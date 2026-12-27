@@ -56,7 +56,7 @@ type SchedulesClient interface {
 	// Create saves a schedule and returns it with its resolved timing and selection.
 	Create(context.Context, *connect.Request[v1.SchedulesCreateRequest]) (*connect.Response[v1.SchedulesCreateResponse], error)
 	// List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
-	// created first, whatever their status.
+	// created first. Every status is listed, unless trim_ended asks for fewer of the ended ones.
 	List(context.Context, *connect.Request[v1.SchedulesListRequest]) (*connect.Response[v1.SchedulesListResponse], error)
 	// Get returns one schedule and a page of its runs, newest first.
 	Get(context.Context, *connect.Request[v1.SchedulesGetRequest]) (*connect.Response[v1.SchedulesGetResponse], error)
@@ -193,7 +193,7 @@ type SchedulesHandler interface {
 	// Create saves a schedule and returns it with its resolved timing and selection.
 	Create(context.Context, *connect.Request[v1.SchedulesCreateRequest]) (*connect.Response[v1.SchedulesCreateResponse], error)
 	// List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
-	// created first, whatever their status.
+	// created first. Every status is listed, unless trim_ended asks for fewer of the ended ones.
 	List(context.Context, *connect.Request[v1.SchedulesListRequest]) (*connect.Response[v1.SchedulesListResponse], error)
 	// Get returns one schedule and a page of its runs, newest first.
 	Get(context.Context, *connect.Request[v1.SchedulesGetRequest]) (*connect.Response[v1.SchedulesGetResponse], error)

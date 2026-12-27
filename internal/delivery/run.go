@@ -190,8 +190,8 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 			return failure
 		}
 	}
-	if err := os.MkdirAll(c.root, 0o700); err != nil {
-		return fmt.Errorf("prepare delivery worktrees: %w", err)
+	if err := c.prepareLaunch(ctx, s, i); err != nil {
+		return err
 	}
 	owned := s.checkoutPaths(i)
 	repo := s.agreement().Repository
@@ -231,6 +231,18 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 }
 
 const launchFailure = "launch failed"
+
+func (c *Controller) prepareLaunch(ctx context.Context, s *state, i *v1.Invocation) error {
+	if i.Role == shipper {
+		if err := c.planGuidance(ctx, s, s.release(i.Subject.Id)); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(c.root, 0o700); err != nil {
+		return fmt.Errorf("prepare delivery worktrees: %w", err)
+	}
+	return nil
+}
 
 func (c *Controller) recordLaunch(
 	ctx context.Context,
@@ -547,8 +559,24 @@ func (s *state) reviewed(i *v1.Invocation) {
 
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
-	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0
-	if r == nil || r.Execution != i.Id || r.Released && !planned {
+	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0 || len(s.record.Ledgers[r.GetCandidate()]) > 0
+	if r == nil || r.Execution != i.Id {
+		return
+	}
+	k := s.candidate(r.Candidate)
+	switch {
+	case r.Discovery:
+		// What it found, asked or could not do is the Director's to judge.
+		if !s.waitingForAnswer(i.Id) {
+			s.direct(i.Id, "publication investigated", i.Base)
+		}
+		return
+	case r.Released && !planned:
+		s.reassured(r, k, i.Id)
+		return
+	case i.Status == blocked && s.waitingForAnswer(i.Id) && s.confirmed(ctx, r, i.Id):
+		// Publication is a fact. The wait for more evidence keeps its Shipper.
+		s.published(r, k, i.Id)
 		return
 	}
 	if planned && r.Released && i.Status != released {
@@ -556,6 +584,11 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 		s.notify(owner, i.Id, "publication unresolved")
 		i.Status = released
 	}
+	s.shippedBy(ctx, r, k, i)
+}
+
+// shippedBy ends a Shipper's work on what it says about the publication.
+func (s *state) shippedBy(ctx context.Context, r *v1.Release, k *v1.Candidate, i *v1.Invocation) {
 	if i.Status != released || !s.confirmed(ctx, r, i.Id) {
 		if i.Status == released {
 			i.Fault = "reported released without confirmation at every destination"
@@ -564,8 +597,21 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 		return
 	}
 	r.Released = true
-	if completed(r) {
-		s.publicationDone(s.candidate(r.Candidate))
+	if completed(r) && !s.expects(r) {
+		s.publicationDone(k)
+	}
+}
+
+// published records a publication whose Shipper still watches its result. The
+// Director hears of it once, and again when the evidence changed.
+func (s *state) published(r *v1.Release, k *v1.Candidate, execution string) {
+	r.Released = true
+	switch {
+	case !completed(r) || s.expects(r):
+	case s.publicationOwed(k):
+		s.publicationDone(k)
+	default:
+		s.reassured(r, k, execution)
 	}
 }
 

@@ -47,6 +47,8 @@ type Request struct {
 type Permit struct {
 	// Approvals are the approvals in force.
 	Approvals []string
+	// Grants name the owner instructions that they come from, where the controller knows them.
+	Grants []string
 	// Expires ends the permit. A zero time means that it does not end by itself.
 	Expires time.Time
 }
@@ -56,6 +58,11 @@ type RefusalError struct {
 	Reason string
 	// Next is when to ask again, such as the next opening of a window. It is zero when no time is known.
 	Next time.Time
+	// Needs names the approvals or definitions that only a decision supplies.
+	Needs []string
+	// Obsolete is set when what was planned is no longer approved, so that somebody has to approve it again or plan
+	// something else.
+	Obsolete bool
 }
 
 // Error returns the reason.
@@ -129,12 +136,18 @@ func (e Engine) ReadBack(ctx context.Context, state State) (State, error) {
 }
 
 // Retry answers a Stop: the failed or uncertain part is examined again by the next Advance. Earlier results are kept.
-// After a Stop because the destination had changed, what it holds now may be replaced.
+// After a Stop because the destination had changed, what it holds now may be replaced. With decision.Verify only the
+// health of a confirmed effect is examined again.
 func (e Engine) Retry(ctx context.Context, state State, decision Decision) (State, error) {
 	decision.Rollback = nil
 	r, repeated, err := e.decide(state, decision)
 	if err != nil || repeated {
 		return state, err
+	}
+	if decision.Verify && !state.verifiable() {
+		return state, errors.New(
+			"rollout: no confirmed effect stopped at its health, so there is nothing to verify again",
+		)
 	}
 	if state.Stop == nil {
 		return state, errors.New("rollout: nothing is stopped, advance the rollout instead")
@@ -147,6 +160,24 @@ func (e Engine) Retry(ctx context.Context, state State, decision Decision) (Stat
 		}
 	}
 	return r.end(ctx, nil)
+}
+
+// verifiable reports whether what stopped is the health of a confirmed effect. An activation that failed or whose
+// result is unknown would have to run again, which verification must not cause.
+func (s State) verifiable() bool {
+	if s.Stop == nil {
+		return false
+	}
+	for n := range s.Effects {
+		e := &s.Effects[n]
+		if e.ID != s.Stop.Effect {
+			continue
+		}
+		last := latest(e.Activations)
+		return e.Receipt != nil && len(e.Verifications) > 0 &&
+			(len(s.destination(e.Destination).Activate) == 0 || last != nil && last.Outcome == Confirmed)
+	}
+	return false
 }
 
 // Rollback requests that decision.Rollback be restored to what they held before this Release. It ends all expansion.
@@ -179,6 +210,31 @@ func (e Engine) Rollback(ctx context.Context, state State, decision Decision) (S
 	return r.end(ctx, nil)
 }
 
+// Drop gives up destinations that nobody wants this Release at any more. A destination that has the content, or may have
+// it, is not given up. A Stop at one that is goes with it.
+func (e Engine) Drop(ctx context.Context, state State, destinations []string) (State, error) {
+	r, err := e.load(state)
+	if err != nil {
+		return state, err
+	}
+	var last *Effect
+	for _, id := range destinations {
+		if !r.state.Droppable([]string{id}) {
+			continue
+		}
+		last = r.state.effect(Publish, id)
+		r.state.Dropped = append(r.state.Dropped, id)
+		r.state.Waits = slices.DeleteFunc(r.state.Waits, func(w Wait) bool { return w.Destination == id })
+		if r.state.Stop != nil && r.state.Stop.Destination == id {
+			r.state.Stop = nil
+		}
+	}
+	if last != nil && len(r.state.Receipts()) > 0 {
+		r.complete(last)
+	}
+	return r.end(ctx, nil)
+}
+
 // decide records decision and clears the Stop it answers. It reports whether the same decision is already recorded.
 func (e Engine) decide(state State, decision Decision) (*run, bool, error) {
 	if decision.ID == "" || decision.Actor == "" || decision.Reason == "" {
@@ -188,7 +244,8 @@ func (e Engine) decide(state State, decision Decision) (*run, bool, error) {
 		if d.ID != decision.ID {
 			continue
 		}
-		if d.Actor == decision.Actor && d.Reason == decision.Reason && slices.Equal(d.Rollback, decision.Rollback) {
+		if d.Actor == decision.Actor && d.Reason == decision.Reason && d.Verify == decision.Verify &&
+			slices.Equal(d.Rollback, decision.Rollback) {
 			return nil, true, nil
 		}
 		return nil, false, fmt.Errorf("rollout: decision %s was already used for something else", decision.ID)

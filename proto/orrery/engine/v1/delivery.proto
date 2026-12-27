@@ -8,12 +8,90 @@ service Delivery {
   rpc Control(ControlRequest) returns (ControlResponse);
   rpc Act(ActRequest) returns (ActResponse);
   rpc Inspect(InspectRequest) returns (InspectResponse);
+  // For the owner, who needs no Design to read or propose a guide.
+  rpc Guide(GuideRequest) returns (GuideResponse);
 }
 
 message Blueprint {
   string id = 1;
   string expected = 2;
   repeated string references = 3;
+}
+
+// Where the agreed Design ends. An unstated decision keeps the meaning that
+// older agreements have: each Change's target decides, and without one the
+// artifact does.
+enum Publication {
+  PUBLICATION_UNSPECIFIED = 0;
+  // Accepted work is owed to the audience, whatever each Change targets.
+  PUBLICATION_REQUIRED = 1;
+  // The Design ends at independent acceptance.
+  PUBLICATION_ACCEPTANCE_ONLY = 2;
+}
+
+enum AudienceState {
+  AUDIENCE_STATE_UNSPECIFIED = 0;
+  AUDIENCE_STATE_REQUIRED = 1;
+  // Still owed. Nothing is attempted there until it is required again.
+  AUDIENCE_STATE_DEFERRED = 2;
+  // Not owed by this Design.
+  AUDIENCE_STATE_EXCLUDED = 3;
+}
+
+// One place or person that the owner's words could mean.
+message AudienceMember {
+  string target = 1;
+  AudienceState state = 2;
+  // Why it is deferred or excluded.
+  string reason = 3;
+  // It could not be reached when the membership was observed.
+  bool offline = 4;
+  // The publication destinations that reach it. The target itself when empty.
+  repeated string destinations = 5;
+}
+
+// The first decision under an audience resolves it and freezes the membership.
+// A later one lists only what the owner changed. Neither one is a grant.
+message AudienceDecision {
+  string id = 1;
+  string actor = 2;
+  int64 generation = 3;
+  int64 recorded = 4;
+  // When the membership was observed, in Unix milliseconds. Defaults to now.
+  int64 observed = 5;
+  // What established the membership, or why the owner changed it.
+  string source = 6;
+  repeated AudienceMember members = 7;
+  // The current owner message verbatim. A role needs it to change a resolved audience.
+  string owner_instruction = 8;
+}
+
+// Derived from one Design's records whenever it is read. Never stored.
+message DesignScope {
+  string design = 1;
+  Publication publication = 2;
+  // False when the older defaults supplied the decision.
+  bool stated = 3;
+  string audience = 4;
+  bool resolved = 5;
+  int64 observed = 6;
+  // The audience decisions in force, oldest first.
+  repeated string decisions = 7;
+  repeated ScopeMember members = 8;
+  // Every owed member has all current accepted work. Not a statement about health.
+  bool released = 9;
+  // The worst health observed at the owed members. Empty when nothing was observed.
+  string health = 10;
+  // What keeps publication from being established.
+  repeated string outstanding = 11;
+}
+
+message ScopeMember {
+  AudienceMember member = 1;
+  bool confirmed = 2;
+  string health = 3;
+  // The accepted Candidates that it does not have yet.
+  repeated string awaits = 4;
 }
 
 message AgreeRequest {
@@ -34,11 +112,16 @@ message AgreeRequest {
   ReviewLimits review_limits = 15;
   // Explicit owner selection of the original single-Reviewer contract.
   bool single_reviewer = 16;
+  Publication publication = 100;
+  // Who must have the outcome, in the owner's words, such as "every enrolled host".
+  string audience = 101;
 }
 
 message AgreeResponse {
   string design_id = 1;
   int64 generation = 2;
+  // The decision in force, also when it was not stated.
+  Publication publication = 100;
 }
 
 enum ExecutionIntent {
@@ -60,6 +143,9 @@ message WaitRequest {
   string detail = 2;
   string change = 4;
   bool require_acceptance = 5;
+  // When to continue without the event, in Unix milliseconds. A Shipper names
+  // it for a time that decides something. A restart does not move it.
+  int64 until = 200;
 }
 
 message PublicationGrant {
@@ -99,6 +185,9 @@ message ControlRequest {
     DiscoveryGrant discovery = 13;
     ShippingInstruction shipping = 14;
     RolloutDecision rollout = 15;
+    AudienceDecision audience = 100;
+    // Records that an incident already reached the owner without the controller.
+    IndependentDelivery delivered_elsewhere = 180;
   }
 }
 
@@ -249,7 +338,83 @@ message ActRequest {
     // The Candidate whose missing acceptance work is requested.
     string request = 28;
     RolloutDecision rollout = 29;
+    GuidanceRefresh refresh_guidance = 120;
+    ReleasePlan plan = 200;
+    ReleaseAssessment assure = 201;
+    AudienceDecision audience = 100;
+    TransitionProposal transition = 240;
   }
+}
+
+// One guarded operation that a Shipper plans for its Release. It names approved
+// commands by their ID and gives no authority.
+message TransitionProposal {
+  string id = 1;
+  string reason = 2;
+  repeated ProposedChange changes = 3;
+  // The command that has all of the changes as its effects. Without it the
+  // operation only establishes that they are there.
+  CommandUse apply = 4;
+  repeated ProposedProbe probes = 5;
+  int64 deadline_seconds = 6;
+  // The pause between looks. Without it there is one look.
+  int64 retry_seconds = 7;
+  // How long after its permit the command may still start. Zero is a minute.
+  int64 start_seconds = 8;
+  // When the operation ends if its command has not started, in Unix milliseconds.
+  int64 expires = 9;
+  // Observations that the plan rests on.
+  repeated string evidence = 10;
+  // Transitions that must be confirmed and healthy first.
+  repeated string after = 11;
+  // The refused or incomplete transition that this one continues.
+  repeated string replaces = 12;
+  // The transition that this one undoes, while nothing has built on it.
+  string restores = 13;
+  // The transition that this one undoes by a new state, because others built on it.
+  string reverses = 14;
+  ProposedRecovery recovery = 15;
+  // The step of the Release's plan that this carries out. It waits for the
+  // claims of that step. Without one it waits for those of every step that
+  // changes the same resources.
+  string step = 16;
+  // A read-only command that says whether an independent watch already told the
+  // owner of a stop. It is asked before the owner is paged, and prints "told".
+  CommandUse told = 17;
+}
+
+message CommandUse {
+  // The ID of an approved command.
+  string binding = 1;
+  repeated string args = 2;
+}
+
+message ProposedChange {
+  string kind = 1;
+  string id = 2;
+  string action = 3;
+  // The identity that may be replaced, and the one to establish.
+  string expect = 4;
+  string desired = 5;
+  bool indirect = 6;
+  // Reads the identity, which is the whole output or the one group of pattern.
+  CommandUse read = 7;
+  string pattern = 8;
+  bool empty_is_absent = 9;
+}
+
+message ProposedProbe {
+  string name = 1;
+  CommandUse run = 2;
+  string expect = 3;
+}
+
+// What the command's host does when the controller does not come back.
+message ProposedRecovery {
+  int64 within_seconds = 1;
+  ProposedProbe health = 2;
+  CommandUse restore = 3;
+  ProposedProbe compatible = 4;
 }
 
 message ActResponse {
@@ -260,6 +425,8 @@ message ActResponse {
   Observation observation = 3;
   Effect effect = 4;
   Signal answer = 5;
+  // The selection now in force, without its texts.
+  ReleaseGuidance guidance = 120;
 }
 
 message InspectRequest {
@@ -272,6 +439,7 @@ message InspectRequest {
 }
 
 message InspectResponse {
+  AssuranceView assurance = 200;
   ShippingView shipping = 45;
   AcceptanceView acceptance = 46;
   RetryBatch batch = 40;
@@ -283,6 +451,7 @@ message InspectResponse {
   int64 version = 2;
   string diff = 3;
   repeated string designs = 4;
+  repeated ReleaseGuidance guidance = 120;
 }
 
 message HistoryEntry {
@@ -421,6 +590,203 @@ message Release {
   string failure = 13;
   // It cannot be planned until somebody decides or repairs what waiting says.
   bool blocked = 14;
+  // Every selection of project instructions, oldest first. The last is in force.
+  repeated ReleaseGuidance guidance = 120;
+  // Destinations and resources whose pending work waits, because the Shipper
+  // found that changed instructions affect it, until the Shipper decides.
+  repeated string reassessing = 121;
+  repeated ReleaseTransition transitions = 160;
+  // The approvals that waiting asks for. Time alone does not bring them.
+  repeated string needs = 180;
+  // Every revision of the Shipper's plan. The last one is in force.
+  repeated ReleasePlan plans = 200;
+  // Every judgement of a claim, in order. None is changed or removed.
+  repeated ReleaseAssessment assessments = 201;
+  // Its Shipper only investigates. Publication is owed and cannot be planned yet.
+  bool discovery = 100;
+  // Destinations that no Design needs from this Release any more.
+  repeated string dropped = 101;
+}
+
+// The project instructions selected for a Release. They are context for the
+// Shipper and give no authority.
+message ReleaseGuidance {
+  string id = 1;
+  int64 unix_millis = 2;
+  string actor = 3;
+  string reason = 4;
+  // The ref of the integration branch, and the commits that were compared.
+  string integration = 5;
+  string main = 6;
+  string shipped = 7;
+  string base = 8;
+  repeated GuidanceDocument documents = 9;
+  // Instructions a Shipper named beside the default guide.
+  repeated string include = 10;
+  repeated string reassess = 11;
+  // Paths that a selection made now would change. Set only on inspection.
+  repeated string newer = 12;
+  repeated string resume = 13;
+  // The record that keeps the texts, when an earlier Release on another one
+  // selected them. Otherwise it is the record that carries the Release.
+  string record = 14;
+}
+
+message GuidanceDocument {
+  string path = 1;
+  // "main", "branch", "both", "reconciled", "undecided" or "missing".
+  string source = 2;
+  string reason = 3;
+  // Empty while undecided or when the instructions were removed.
+  GuidanceText effective = 4;
+  // Both versions, when somebody had to choose between them.
+  GuidanceText main = 5;
+  GuidanceText branch = 6;
+  string linked_from = 7;
+}
+
+message GuidanceText {
+  string revision = 1;
+  string blob = 2;
+  string digest = 3;
+  string text = 4;
+}
+
+// Compares the recorded instructions with those at the source revisions now.
+message GuidanceRefresh {
+  string reason = 1;
+  // One tracked instruction to add, or to decide about with use or text.
+  string path = 2;
+  // "main" or "branch".
+  string use = 3;
+  // The Shipper's own words in place of both versions.
+  string text = 4;
+  // Destinations and resources whose pending work the change affects. Nothing
+  // is written there until the Shipper decides about them.
+  repeated string reassess = 5;
+  // Paused ones whose pending work still applies under the instructions in force.
+  repeated string resume = 6;
+}
+
+// Reads the instructions of a project without a Release. It writes nothing.
+message GuideRequest {
+  string repository = 1;
+  // The branch or revision to compare with the integration branch.
+  string revision = 2;
+  string integration = 3;
+  repeated string include = 4;
+  // The complete text of a proposed guide.
+  string proposal = 5;
+  string path = 6;
+}
+
+message GuideResponse {
+  ReleaseGuidance guidance = 1;
+  GuideProposal proposal = 2;
+}
+
+// A proposed guide as a patch for an authorized writer.
+message GuideProposal {
+  string path = 1;
+  string revision = 2;
+  string patch = 3;
+  // Links that name nothing tracked at the revision.
+  repeated string unresolved = 4;
+}
+
+// The Shipper's current explanation of how one Release reaches its outcome.
+// It grants nothing. Each write is still permitted by itself.
+message ReleasePlan {
+  // What is owed, to whom, and what stays outside.
+  string outcome = 1;
+  repeated PlanStep steps = 2;
+  repeated ReleaseClaim claims = 3;
+  // Why this route, or why the plan changed.
+  string reason = 4;
+  // Set by the controller.
+  string id = 5;
+  string actor = 6;
+  int64 recorded = 7;
+}
+
+message PlanStep {
+  string id = 1;
+  // The method and its inputs.
+  string action = 2;
+  // Everything the step changes, including the indirect effects of a trigger.
+  // Each is named as a grant names it.
+  repeated string resources = 3;
+  // The claims that must be met before the step may write.
+  repeated string requires = 4;
+}
+
+// One observable criterion. Its words are fixed once recorded under an ID.
+message ReleaseClaim {
+  string id = 1;
+  string expected = 2;
+}
+
+// A judgement of one claim from recorded Observations.
+message ReleaseAssessment {
+  string claim = 1;
+  // "met", "failed" or "unknown".
+  string standing = 2;
+  string explanation = 3;
+  repeated string observations = 4;
+  // Set by the controller.
+  string id = 5;
+  string actor = 6;
+  int64 recorded = 7;
+}
+
+// One guarded operation of a Release and what is known of it.
+message ReleaseTransition {
+  string id = 1;
+  string operation_id = 2;
+  string reason = 3;
+  string subject = 4;
+  // The approved command, what approved it and where it runs.
+  string binding = 5;
+  string source = 6;
+  string host = 7;
+  string policy = 8;
+  repeated string evidence = 9;
+  repeated string after = 10;
+  repeated string replaces = 11;
+  string restores = 12;
+  repeated string replaced_by = 13;
+  repeated ReleaseChange changes = 14;
+  // "planned", "waiting", "uncertain", "stopped", "replaced" or "done".
+  string state = 15;
+  string detail = 16;
+  // Empty when no probe was planned.
+  string health = 17;
+  // The owner instructions that permitted the latest command, and its durable identity.
+  repeated string grants = 18;
+  string execution = 19;
+  // What a decision can do now: "retry", "verify", "settle" or "replace".
+  repeated string next = 20;
+  // The permissions that only the owner can give, such as "deploy service:api".
+  repeated string needs = 240;
+  string reverses = 241;
+  string step = 242;
+}
+
+message ReleaseChange {
+  string kind = 1;
+  string id = 2;
+  string action = 3;
+  string expected = 4;
+  string desired = 5;
+  bool indirect = 6;
+  // The latest reading, or why there is none.
+  string observed = 7;
+  int64 observed_at = 8;
+  string unread = 9;
+  bool confirmed = 10;
+  bool changed = 11;
+  bool reconciled = 12;
+  string evidence = 13;
 }
 
 message Observation {
@@ -492,6 +858,7 @@ message Dependency {
   int64 signal_position = 5;
   string operation_id = 6;
   bool require_acceptance = 7;
+  int64 until = 200;
 }
 
 message Notice {
@@ -536,6 +903,11 @@ message Design {
   repeated GrantRecord grants = 22;
   // The accepted Candidates that this record combines. Empty for an owner's Design.
   repeated ShippingMember sources = 23;
+  repeated AudienceDecision audience = 100;
+  DesignScope scope = 101;
+  // What stops a Release until somebody decides or repairs something. A shared
+  // Release gives every member Design the same incidents.
+  repeated ReleaseIncident incidents = 180;
 }
 
 // Controller-only persistence envelope. Never served as an Inspect response.
@@ -560,6 +932,22 @@ message DeliveryRecord {
   ArtifactRecord artifact = 10;
   // Set on a record that ships one combination of other Designs' Candidates.
   ShippingBatch combination = 11;
+  // The guarded transitions of internal/delivery/rollout by Candidate, as JSON.
+  map<string, bytes> ledgers = 160;
+  // Set on the one record that serializes writes to each resource across Releases, by resource.
+  map<string, ResourceClaim> claims = 161;
+  // The plans and assessments of a Release that was withdrawn before it wrote,
+  // by Candidate. The next Release of that Candidate continues from them.
+  map<string, Release> withdrawn = 200;
+}
+
+// One operation that may change a resource now. A committed claim ends only when its operation is settled.
+message ResourceClaim {
+  string operation = 1;
+  string design = 2;
+  string release = 3;
+  bool committed = 4;
+  int64 since = 5;
 }
 
 message OperationReceipt {
@@ -594,6 +982,8 @@ message DesignSubmission {
   int64 expected_generation = 10;
   string expected_draft = 11;
   string owner_instruction = 12;
+  Publication publication = 100;
+  string audience = 101;
 }
 
 message SubmitDesignsRequest {
@@ -607,6 +997,8 @@ message DesignReceipt {
   int64 generation = 4;
   ExecutionIntent execution = 5;
   string refusal = 6;
+  // The decision in force, also when it was not stated.
+  Publication publication = 100;
 }
 
 message SubmitDesignsResponse {
@@ -617,6 +1009,7 @@ message ReadDesignRequest {
   string design_id = 1;
   string part = 2;
   string id = 3;
+  GuideRequest guidance = 120;
 }
 
 message ReadDesignResponse {
@@ -624,6 +1017,8 @@ message ReadDesignResponse {
   int64 version = 2;
   string diff = 3;
   repeated string designs = 4;
+  repeated ReleaseGuidance guidance = 120;
+  GuideResponse reading = 121;
 }
 
 // Values travel only on the private owner request and never enter a Design.
@@ -707,6 +1102,7 @@ message InputManifest {
   int64 timeout_seconds = 9;
   string identity = 10;
   string limitation = 11;
+  HostRecovery recovery = 160;
 }
 
 message CommandAttempt {
@@ -729,6 +1125,31 @@ message CommandAttempt {
   string origin = 17;
   repeated string blueprints = 18;
   string execution = 19;
+  CommandGuard guard = 160;
+}
+
+// What a command that writes carries with it to its host.
+message CommandGuard {
+  // The command does not start after this Unix millisecond.
+  int64 start_by = 1;
+  // The frozen transition of internal/delivery/rollout, as JSON, when its host watches over it.
+  bytes transition = 2;
+  string operation = 3;
+  // When the host judges for itself, in Unix milliseconds. Zero means never.
+  int64 recover_at = 4;
+  // Whether the host may then restore, and until when. Zero does not end.
+  bool restore = 5;
+  int64 restore_until = 6;
+  // Why it may not.
+  string unattended = 7;
+}
+
+// What a host did while no controller was there to judge a command.
+message HostRecovery {
+  // "healthy", "not applied" once restored, "failed" or "unknown".
+  string outcome = 1;
+  string detail = 2;
+  int64 unix_millis = 3;
 }
 
 message ReviewLimits {
@@ -844,6 +1265,53 @@ message ShippingInstruction {
   // The ID of an unfinished batch that gives up its place. Its members return
   // to the queue.
   string dissolve = 17;
+  // The exact effects this instruction permits. With hold, it holds back only these. None covers a restoration unless
+  // its action is "restore".
+  repeated EffectGrant effects = 160;
+  // An approved command. A Shipper can use it for effects that are granted.
+  CommandBinding binding = 161;
+}
+
+// One kind of effect on one resource, or on those that a pattern like "service/*" matches.
+message EffectGrant {
+  string kind = 1;
+  string id = 2;
+  string action = 3;
+}
+
+// A command that the owner or the project's agreed policy approved.
+message CommandBinding {
+  string id = 1;
+  repeated string command = 2;
+  // Where it runs. Its effects can be elsewhere. Empty is the controller's host.
+  string host = 3;
+  // Every effect it can have. Without any it only reads.
+  repeated EffectReach writes = 4;
+  // It changes nothing unless each resource holds the identity it is told to expect.
+  bool enforces = 5;
+  // Its writes have ended when it has.
+  bool synchronous = 6;
+  // Another run for the same operation has no second effect.
+  bool repeatable = 7;
+  // The full commit that supplies its helper files. Empty is the base of the agreed policy.
+  string revision = 8;
+}
+
+message EffectExposure {
+  // Named as a grant names it, such as "service:api".
+  string resource = 1;
+  // The ordinary operation that would do it.
+  string how = 2;
+}
+
+message EffectReach {
+  string kind = 1;
+  string id = 2;
+  string action = 3;
+  // It depends on the arguments. Any other effect happens at every run.
+  bool optional = 4;
+  // What can take up the effect without the Release, while the resource has it.
+  repeated EffectExposure exposes = 240;
 }
 
 message ShippingWindow {
@@ -882,6 +1350,93 @@ message RolloutDecision {
   string candidate = 1;
   string reason = 2;
   repeated string rollback = 3;
+  // The guarded transition this decides about. Empty is the rollout of files.
+  string transition = 160;
+  // Examine the health of a confirmed effect again, and write nothing.
+  bool verify = 161;
+  // An Observation made after the command that shows it can have no further effect.
+  string settled = 162;
+  // The incident this answers. The decision is refused once that is no longer
+  // what the rollout waits for.
+  string incident = 180;
+}
+
+// One occurrence of a condition that needs somebody. Its ID stays the same
+// when it is found, alerted or reported again.
+message ReleaseIncident {
+  string id = 1;
+  // "stopped", "blocked", "authority", "unresolved" or "unreported".
+  string condition = 2;
+  // The record that carries out the Release, and its Candidate there.
+  string host = 3;
+  string candidate = 4;
+  string batch = 5;
+  string stage = 6;
+  string destination = 7;
+  string expected = 8;
+  string observed = 9;
+  // Identifiers of the effects, receipts and health results behind it.
+  repeated string evidence = 10;
+  repeated string published = 11;
+  repeated string untouched = 12;
+  repeated string restored = 13;
+  repeated ReleaseExposure exposures = 14;
+  repeated IncidentAction actions = 15;
+  // Every Design whose work the Release carries.
+  repeated ShippingMember designs = 16;
+  int64 opened = 17;
+  int64 resolved = 18;
+  string resolution = 19;
+  // No Shipper works on the Release any more.
+  bool unattended = 20;
+  // The alert in the owner's inbox, and when the inbox was done with it: a device had it, or the push was recorded.
+  string alert = 21;
+  int64 alerted = 22;
+  // When the inbox recorded the resolution.
+  int64 settled = 23;
+  // Set when the owner heard of it by a route that needs no controller.
+  IndependentDelivery elsewhere = 24;
+  // This record's Director was started or notified about it.
+  bool directed = 25;
+  // It ended because the destinations were verified, not because it was
+  // withdrawn or replaced by another occurrence.
+  bool recovered = 26;
+}
+
+// A place that can still pick up a stopped Release from a destination that
+// has it.
+message ReleaseExposure {
+  string destination = 1;
+  string resource = 2;
+  string how = 3;
+}
+
+// One choice that the owner can make now, as the control that carries it out.
+message IncidentAction {
+  string name = 1;
+  string detail = 2;
+  // The record to address. A combination is addressed by its batch.
+  string design = 3;
+  // Approvals that the owner has yet to give before it can write.
+  repeated string needs = 4;
+  oneof control {
+    RolloutDecision rollout = 5;
+    PublicationGrant grant = 6;
+    ShippingInstruction shipping = 7;
+    // An execution to retry.
+    string retry = 8;
+  }
+}
+
+message IndependentDelivery {
+  string incident = 1;
+  string candidate = 2;
+  // What reported it, such as the name of a watch.
+  string route = 3;
+  // The last state it could confirm.
+  string detail = 4;
+  // When the owner's receiver accepted it, in Unix milliseconds.
+  int64 delivered = 5;
 }
 
 message ShippingMember {
@@ -954,6 +1509,8 @@ message ShippingView {
   repeated ShippingInstruction instructions = 6;
   // Results outside the acceptance obligations, such as hosted CI.
   repeated HostedResult hosted = 7;
+  // What each open Design owes its own audience, apart from any grant.
+  repeated DesignScope scopes = 100;
 }
 
 message ShippingTarget {
@@ -1012,6 +1569,8 @@ message ShippingObligation {
   string owed = 3;
   string destination = 4;
   string batch = 5;
+  // Why it is owed and not under way, such as a deferral.
+  string detail = 100;
 }
 
 message ShippingBatchView {
@@ -1025,6 +1584,7 @@ message ShippingBatchView {
   uint32 reviews = 8;
   // Unread owner notices of a combination, whose record is the batch ID.
   repeated Notice notices = 9;
+  repeated ReleaseIncident incidents = 180;
 }
 
 message HostedResult {
@@ -1061,4 +1621,68 @@ message AcceptanceItem {
   string revision = 7;
   string environment = 8;
   string reason = 9;
+}
+
+// What one Release set out to do and what is established. Publication, health,
+// the claims and fulfillment are separate facts.
+message AssuranceView {
+  string candidate = 1;
+  string revision = 2;
+  ReleasePlan plan = 3;
+  repeated ClaimView claims = 4;
+  repeated StepView steps = 5;
+  repeated ResourceView resources = 6;
+  // What the Shipper waits for, with the time of the next look.
+  repeated Dependency waits = 7;
+  // The Observations that the assessments cite.
+  repeated Observation observations = 8;
+  // Other Releases of the repository that open Designs hold and that went wrong.
+  repeated PriorReleaseSummary prior = 9;
+  bool released = 10;
+  // The health that the publisher's own checks established.
+  string health = 11;
+  // "met", "failed" or "unknown" over all claims. Empty without any.
+  string assurance = 12;
+  bool delivered = 13;
+  // The commands that a transition may name now, with every effect they can have.
+  repeated CommandBinding bindings = 240;
+}
+
+message ClaimView {
+  ReleaseClaim claim = 1;
+  string standing = 2;
+  // The latest assessment.
+  ReleaseAssessment assessment = 3;
+  // Earlier assessments that said otherwise.
+  repeated ReleaseAssessment contrary = 4;
+  // It failed once, and the plan in force leaves it out.
+  bool carried = 5;
+  // The evidence is older than the last write of this Release.
+  bool before_last_write = 6;
+}
+
+message StepView {
+  string id = 1;
+  // Why it may not be dispatched now. Empty when it may.
+  string held = 2;
+}
+
+message ResourceView {
+  string resource = 1;
+  // "confirmed", "uncertain", "authorized" or "withheld".
+  string state = 2;
+  string detail = 3;
+}
+
+// A reading of what an earlier Release recorded. It is not a record itself.
+message PriorReleaseSummary {
+  string design = 1;
+  string candidate = 2;
+  string detail = 3;
+  // The last publication attempt, when there was one.
+  string operation_id = 4;
+  // The Observations of the Design that show the failed claims.
+  repeated string observations = 5;
+  // The incidents of the Release, which part releases shows in full.
+  repeated string incidents = 240;
 }

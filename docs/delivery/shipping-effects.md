@@ -14,6 +14,7 @@ is frozen, supplies authority and storage, and links receipts to Designs. It use
 - An intent is recorded before each write. After a crash the destination is read before anything is repeated. A confirmed
   write is never repeated.
 - A later stage begins only when each earlier destination runs the accepted content and passes its checks in time.
+  The healthy ones are checked once more just before the later stage first writes, so a check can run twice.
   Failure and missing evidence both stop the rollout.
 - A rollback has its own approvals, receipt and verification. The failed attempt stays on record.
 - **Released** means that each required destination was confirmed to hold the artifact. Health is a separate fact, and
@@ -40,7 +41,7 @@ CI that is still pending, is simply not a reason to refuse.
 |---|---|
 | `Start` | Records a plan. The same plan returns the existing State. A different plan for a started Release is refused. |
 | `Advance` | Goes as far as is possible now, then returns with the rollout complete, stopped or waiting. |
-| `Retry` | Answers a stop. The next `Advance` examines the failed or uncertain part again, with a new deadline. After a stop because the destination had changed, it expects what the destination holds at that moment. |
+| `Retry` | Answers a stop. The next `Advance` examines the failed or uncertain part again, with a new deadline. After a stop because the destination had changed, it expects what the destination holds at that moment. With `Verify` it repeats the health checks of confirmed destinations and leads to no write. |
 | `Rollback` | Requests that named destinations be restored. Nothing more is published for this Release. |
 | `ReadBack` | Establishes the result of a write that is unknown, and writes nothing. It serves a Release that may not go on. |
 

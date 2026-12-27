@@ -1,0 +1,277 @@
+#!/usr/bin/env -S python3 -IB
+"""Answers Orrery's controller for orrery-source, which lies beside it.
+
+    orrery-release --bindings FILE suitable REVISION       whether a commit can be published as it is
+    orrery-release --bindings FILE prepare PROPOSAL        signs the commit of a proposal
+    orrery-release --bindings FILE source TITLE REASON     publishes main and the tag of one operation
+    orrery-release --bindings FILE pin                     moves the pin in the configuration
+    orrery-release --bindings FILE unpin REASON            takes that pin back in a new commit
+    orrery-release --bindings FILE read main|tag|pin [VERSION]
+
+source, pin and unpin carry out the operation that the controller describes in its ORRERY_* variables, and no other.
+The read commands print an identity, or nothing for one that is absent. docs/delivery/orrery-source.md explains the rest.
+"""
+
+import argparse
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+BESIDE = str(pathlib.Path(__file__).resolve().with_name("orrery-source"))
+LOADER = importlib.machinery.SourceFileLoader("orrery_source", BESIDE)
+helper = importlib.util.module_from_spec(importlib.util.spec_from_loader("orrery_source", LOADER))
+LOADER.exec_module(helper)
+Invalid, Stop = helper.Invalid, helper.Stop
+
+TAGS = "git-ref"  # The branch and the tags are resources of one kind.
+MAIN, PIN = (TAGS, "main"), ("pin", "orrery")
+ABSENT = "absent"
+
+
+class Operation:
+    """What the controller permitted: the resources with their old and new identities, and the latest start."""
+
+    def __init__(self):
+        try:
+            self.id = helper.text(os.environ["ORRERY_OPERATION"], "ORRERY_OPERATION")
+            self.not_after = int(os.environ["ORRERY_START_BY"]) * 1000
+            self.changes = {(c["kind"], c["id"]): (c["expect"], c["desired"])
+                            for c in json.loads(os.environ["ORRERY_CHANGES"])}
+        except (KeyError, TypeError, ValueError) as error:
+            raise Invalid(f"no operation of the controller is given: {error!r}") from error
+
+    def plan(self, effect, attempt=0):
+        """The same operation finds its plan again after a crash, whatever the remote holds by then.
+        A later attempt of the same operation has its own plan, see planned()."""
+        name = f"{effect}-{hashlib.sha256(self.id.encode()).hexdigest()[:32]}"
+        return name if not attempt else f"{name}-{attempt}"
+
+    def only(self, *names):
+        if set(self.changes) != set(names):
+            raise Invalid(f"the operation changes {sorted(self.changes)}, not {sorted(names)}")
+        return [self.changes[name] for name in names]
+
+    def publish(self, release, plan):
+        return release.run("publish", {"plan": plan["id"], "permit": {
+            "operation": self.id, "effect": plan["effect"], "refs": plan["refs"], "notAfter": self.not_after}})
+
+
+def checkout():
+    """The repository whose approved files this copy is part of."""
+    done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=os.path.dirname(BESIDE),
+                          env=helper.environment(), stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise Stop(f"no repository holds {BESIDE}: {helper.public(done.stderr)}")
+    return pathlib.Path(done.stdout.strip())
+
+
+def local(bindings):
+    return helper.Repository(checkout(), bindings["source"], bindings["signers"])
+
+
+def followed(release, bindings):
+    """Copies the published branch to refs/remotes/release, where the shipping policy can name it as its base."""
+    head, name = release.source.fetch(), bindings["source"]["branch"]
+    local(bindings).git("fetch", "-q", "--no-tags", "--no-write-fetch-head", str(release.source.path),
+                        f"+refs/published/branch:refs/remotes/release/{name}")
+    return head
+
+
+def suitable(bindings, revision):
+    signed = local(bindings).signer("commit", helper.text(revision, "revision", helper.OBJECT))
+    return "yes" if signed else "no"
+
+
+def prepare(bindings, proposal):
+    """Signs the proposed tree once. The same proposal gets the same commit."""
+    name = hashlib.sha256(helper.text(proposal["id"], "id").encode()).hexdigest()
+    release, repository = helper.Helper(bindings), local(bindings)
+    path = release.store / "prepared" / f"{name}.json"
+    if path.exists():
+        saved = json.loads(path.read_text())
+        if saved["proposal"] != proposal:
+            raise Stop(f"{proposal['id']} was signed for other sources")
+        return saved["revision"]
+    parents = [proposal["base"], proposal["revision"]]
+    title = repository.git("show", "-s", "--format=%s", proposal["revision"])
+    revision = repository.commit(proposal["tree"], list(dict.fromkeys(parents)), title)
+    repository.signed("commit", revision)
+    helper.save(path, {"proposal": proposal, "revision": revision})
+    return revision
+
+
+def source(release, operation, title, reason, decided_by):
+    version = next((name for kind, name in operation.changes if kind == TAGS and name != MAIN[1]), "vX.Y.Z")
+    (main, revision), (tag, tagged) = operation.only(MAIN, (TAGS, version))
+    plan = release.run("source", {
+        "id": operation.plan("source"), "title": title, "candidate": {"repository": str(checkout()), "revision": revision},
+        "version": {"name": version, "reason": reason, "decidedBy": decided_by}})
+    # The commit that was accepted, on the main that was read. Never a merge that nobody accepted.
+    if plan["revision"] != revision or plan["refs"][release.source.branch]["expected"] != main:
+        raise Stop("main moved, or the commit has no signature of a bound signer. It needs another commit and acceptance")
+    if tag != ABSENT or tagged != revision:
+        raise Invalid(f"the tag {version} must be absent before and name {revision} after")
+    return operation.publish(release, plan)
+
+
+def made(release, effect, matches):
+    """The published plan of this host that a later operation builds on, or None."""
+    for path in sorted((release.store / "plans").glob(f"{effect}-*.json")):
+        plan = json.loads(path.read_text())
+        if matches(plan) and release.state(plan)[0] in ("published", "advanced"):
+            return plan
+    return None
+
+
+def adopted_source(release, revision):
+    """A source release that another writer published, verified on the remotes and kept as a plan. It needs one
+    version tag that names the commit and is signed by a bound signer, a commit signed by a bound signer, and the
+    commit on main. Nothing is pushed: the plan's refs all hold their desired values, so only a state check reads it."""
+    source = release.source
+    head = source.fetch()
+    if not source.contains(head, revision):
+        raise Stop(f"{revision} is not on main, so no release matches the operation")
+    named = [name for name in source.git("for-each-ref", "--format=%(refname:lstrip=3)", "refs/published/tags/").splitlines()
+             if helper.VERSION.fullmatch(name)
+             and source.git("rev-parse", f"refs/published/tags/{name}^{{commit}}") == revision]
+    if len(named) != 1:
+        raise Stop(f"{len(named)} published versions name {revision}, not one", versions=named)
+    name = named[0]
+    tag = source.git("rev-parse", f"refs/published/tags/{name}")
+    if not source.signer("tag", tag):
+        raise Stop(f"the tag {name} has no valid signature of a bound signer")
+    source.signed("commit", revision)
+    plan = {"id": f"adopted-{revision}", "effect": "source", "revision": revision, "version": {"name": name},
+            "refs": {source.branch: {"expected": head, "desired": head},
+                     f"refs/tags/{name}": {"expected": tag, "desired": tag}}}
+    helper.save(release.store / "plans" / f"{plan['id']}.json", plan)
+    return plan
+
+
+def adopted_pin(release, to, previous):
+    """A pin that another writer made to the configuration, verified on the remote and kept as a plan. It is the
+    oldest commit of the run that pins `to` from the head, signed by a bound signer, and its parent pins `previous`."""
+    config = release.config
+    head = config.fetch()
+    if release.pinned(head)["revision"] != to:
+        raise Stop(f"{head} does not pin {to}")
+    change = head
+    for commit in config.git("rev-list", "--first-parent", head).splitlines():
+        if release.pinned(commit)["revision"] != to:
+            break
+        change = commit
+    parent = config.try_git("rev-parse", "--verify", "-q", f"{change}^")
+    if parent.returncode or release.pinned(parent.stdout.strip())["revision"] != previous:
+        raise Stop(f"the configuration does not change the pin from {previous} to {to} at {change}")
+    config.signed("commit", change)
+    plan = {"id": f"adopted-pin-{change}", "effect": "pin", "revision": change, "adopted": True,
+            "refs": {config.branch: {"expected": parent.stdout.strip(), "desired": change}},
+            "pin": {"from": release.pinned(parent.stdout.strip()), "to": release.pinned(change)}}
+    helper.save(release.store / "plans" / f"{plan['id']}.json", plan)
+    return plan
+
+
+def stale(release, plan, expected):
+    """Whether a plan was never pushed by anything, its remote has moved on, and the pin still has the expected
+    revision. Only then may the retry plan again."""
+    record = release.store / "attempts" / f"{plan['id']}.json"
+    if record.exists() and json.loads(record.read_text())["confirmed"]:
+        return False
+    state, observed = release.state(plan)
+    if state != "drifted" or any(observed[name] == ref["desired"] for name, ref in plan["refs"].items()):
+        return False
+    return release.pinned(release.config.fetch())["revision"] == expected
+
+
+def planned(release, operation, effect, expected):
+    """The plan that this operation publishes. A repeated call finds the latest one. When that one is stale, the
+    retry gets a new plan, which is signed against the configuration as it is now."""
+    last = 0
+    while (release.store / "plans" / f"{operation.plan(effect, last + 1)}.json").exists():
+        last += 1
+    latest = operation.plan(effect, last)
+    if not (release.store / "plans" / f"{latest}.json").exists():
+        return latest
+    if stale(release, release.plan(latest), expected):
+        return operation.plan(effect, last + 1)
+    return latest
+
+
+def pin(release, operation):
+    [(before, after)] = operation.only(PIN)
+    released = made(release, "source", lambda p: p["revision"] == after) or adopted_source(release, after)
+    name = planned(release, operation, "pin", before)
+    return moved(release, operation, release.run("pin", {"id": name, "source": released["id"]}))
+
+
+def unpin(release, operation, reason):
+    [(before, after)] = operation.only(PIN)
+    stopped = made(release, "pin", lambda p: p["pin"]["to"]["revision"] == before and p["pin"]["from"]["revision"] == after) \
+        or adopted_pin(release, before, after)
+    name = planned(release, operation, "reversal", before)
+    return moved(release, operation, release.run("reversal", {"id": name, "pin": stopped["id"], "reason": reason}))
+
+
+def moved(release, operation, plan):
+    if (plan["pin"]["from"]["revision"], plan["pin"]["to"]["revision"]) != operation.changes[PIN]:
+        raise Stop("the configuration pins another revision than the operation expects")
+    return operation.publish(release, plan)
+
+
+def read(release, bindings, what, version):
+    if what == "pin":
+        return release.pinned(release.config.fetch())["revision"]
+    if what == "main":
+        return followed(release, bindings)
+    if what != "tag":
+        raise Invalid(f"read main, tag or pin, not {what!r}")
+    name = "refs/tags/" + helper.text(version, "version", helper.VERSION)
+    observed = release.source.observe([name])
+    return observed[name + "^{}"] or observed[name] or ""
+
+
+def answer(arguments, bindings):
+    words = arguments.words
+    counts = {"suitable": 1, "prepare": 1, "source": 2, "pin": 0, "unpin": 1, "read": 2 if words[:1] == ["tag"] else 1}
+    if len(words) != counts[arguments.operation]:
+        raise Invalid(f"{arguments.operation} takes {counts[arguments.operation]} arguments")
+    if arguments.operation == "suitable":
+        return suitable(bindings, *words)
+    if arguments.operation == "prepare":
+        return prepare(bindings, json.loads(words[0]))
+    release = helper.Helper(bindings)
+    if arguments.operation == "read":
+        return read(release, bindings, words[0], *words[1:] or [None])
+    operation = Operation()
+    if arguments.operation == "source":
+        reply = source(release, operation, *words, arguments.decided_by)
+        if reply["outcome"] == "confirmed":
+            followed(release, bindings)
+        return reply
+    return pin(release, operation) if arguments.operation == "pin" else unpin(release, operation, *words)
+
+
+def main():
+    if helper.repeated_bindings(sys.argv[1:]):
+        reply = {"outcome": "stopped", "reason": "--bindings is given more than once"}
+        print(json.dumps(reply, indent=2))
+        sys.exit(helper.exit_code(reply))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
+    parser.add_argument("--bindings", required=True, type=pathlib.Path, help="the host's approved bindings")
+    parser.add_argument("--decided-by", choices=["owner", "shipper"], default="shipper", help="who chose the version")
+    parser.add_argument("operation", choices=["suitable", "prepare", "source", "pin", "unpin", "read"])
+    parser.add_argument("words", nargs="*")
+    arguments = parser.parse_args()
+    reply = helper.guarded(lambda: answer(arguments, json.loads(arguments.bindings.read_text())))
+    print(reply if isinstance(reply, str) else json.dumps(reply, indent=2))
+    sys.exit(helper.exit_code(reply))
+
+
+if __name__ == "__main__":
+    main()

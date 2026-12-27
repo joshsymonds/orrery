@@ -22,6 +22,13 @@
 #   scripts/test-budget.sh update BASELINE RECORD...
 #       Writes BASELINE from one or more RECORDs, each one run: each package gets the lowest of its runs' CPU seconds,
 #       to one decimal, and a package that no RECORD has is dropped. Exits 1 on a malformed RECORD.
+#   scripts/test-budget.sh inputs [COMMIT]
+#       Prints the ID of the Git tree that the tests read: this checkout with its uncommitted files, or COMMIT. The
+#       baseline is left out, so a commit that only takes a new baseline has the inputs that were measured.
+#   scripts/test-budget.sh runs INPUTS RECORD...
+#       Says how much the RECORDs, each one run, tested, and on which INPUTS, as printed before the first run:
+#           test-budget: 2 test runs, 176 package binaries, on inputs 1a2b3c...
+#       It says so when the checkout changed meanwhile. It is a report and skips no check.
 #
 # Within one RECORD the lines of one package are added up, so a package whose binary ran twice in a run counts both.
 
@@ -32,7 +39,7 @@ export LC_ALL=C
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-    echo "usage: scripts/test-budget.sh check [--lines LINES] RECORD [BASELINE] | update BASELINE RECORD..." >&2
+    echo "usage: scripts/test-budget.sh check [--lines LINES] RECORD [BASELINE] | update BASELINE RECORD... | inputs [COMMIT] | runs INPUTS RECORD..." >&2
     exit 1
 }
 
@@ -124,7 +131,47 @@ update() {
     echo "test-budget: wrote $(jq length "$out") packages to $out"
 }
 
+# inputs [COMMIT]: writes the tree through an index and an object directory of its own, so the repository stays as it is.
+inputs() (
+    scratch=$(mktemp -d)
+    trap 'rm -rf -- "$scratch"' EXIT
+    path() { git -C "$root" rev-parse --path-format=absolute --git-path "$1"; }
+    index=$(path index)
+    GIT_ALTERNATE_OBJECT_DIRECTORIES=$(path objects)
+    export GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_OBJECT_DIRECTORY="$scratch" GIT_INDEX_FILE="$scratch/index"
+    if [ "$#" -gt 0 ]; then
+        git -C "$root" read-tree "$1"
+    else
+        # The copy keeps what Git knows about unchanged files.
+        cp "$index" "$GIT_INDEX_FILE"
+        git -C "$root" add -A
+    fi
+    git -C "$root" rm -qf --cached --ignore-unmatch testdata/test-budget.json
+    git -C "$root" write-tree
+)
+
+runs() {
+    local tested="$1" count binaries now noun=runs
+    shift
+    count=$#
+    [ "$count" -ne 1 ] || noun=run
+    binaries=$(cat "$@" | wc -l)
+    now=$(inputs)
+    [ "$now" = "$tested" ] || tested="that changed meanwhile"
+    echo "test-budget: $count test $noun, $((binaries)) package binaries, on inputs $tested"
+}
+
 case "${1:-}" in
+    inputs)
+        [ "$#" -le 2 ] || usage
+        shift
+        inputs "$@"
+        ;;
+    runs)
+        [ "$#" -ge 3 ] || usage
+        shift
+        runs "$@"
+        ;;
     check)
         shift
         if [ "${1:-}" = --lines ]; then

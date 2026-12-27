@@ -4,13 +4,18 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"errors"
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -21,7 +26,7 @@ func (s *state) ships() bool {
 		return false
 	}
 	return len(s.agreement().Destinations) > 0 || len(s.Grants) > 0 || len(s.Relations) > 0 ||
-		len(s.Instructions) > 0 || len(s.Releases) > 0
+		len(s.Instructions) > 0 || len(s.Releases) > 0 || s.owesPublication()
 }
 
 // wakeLane asks for a new release decision when something it reads changed.
@@ -41,13 +46,28 @@ func (c *Controller) wakeLane(s *state) {
 // shippingInputs is a digest of everything a lane reads of one record.
 func (s *state) shippingInputs() [sha256.Size]byte {
 	parts := &v1.Design{
-		Agreements: s.Agreements, Generation: s.Generation, Execution: s.Execution, Delivered: s.Delivered,
-		Changes: s.Changes, Candidates: s.Candidates, Releases: s.Releases, Relations: s.Relations,
-		Instructions: s.Instructions, Grants: s.Grants, Reviews: s.Reviews,
+		Agreements:   s.Agreements,
+		Generation:   s.Generation,
+		Execution:    s.Execution,
+		Delivered:    s.Delivered,
+		Changes:      s.Changes,
+		Candidates:   s.Candidates,
+		Releases:     s.Releases,
+		Relations:    s.Relations,
+		Instructions: s.Instructions,
+		Grants:       s.Grants,
+		Reviews:      s.Reviews,
+		Audience:     s.Audience,
+		Incidents:    s.Incidents,
 	}
 	for _, a := range s.Attempts {
 		if a.Origin == hostedOrigin {
 			parts.Attempts = append(parts.Attempts, a)
+		}
+	}
+	for _, r := range s.Releases {
+		if i := s.invocation(r.Execution); i.GetState() == running {
+			parts.Invocations = append(parts.Invocations, &v1.Invocation{Id: i.Id})
 		}
 	}
 	if b := s.combination(); b != nil {
@@ -77,6 +97,9 @@ func (c *Controller) repository(lane string) string {
 func (c *Controller) shipments(ctx context.Context, s *state) error {
 	defer c.armRollouts(s)
 	c.wakeLane(s)
+	if err := c.awaken(ctx, s); err != nil {
+		return err
+	}
 	if err := c.assemble(ctx, s); err != nil {
 		return err
 	}
@@ -92,7 +115,10 @@ func (c *Controller) shipments(ctx context.Context, s *state) error {
 			return c.save(ctx, s)
 		}
 	}
-	return c.releases(ctx, s)
+	if err := c.releases(ctx, s); err != nil {
+		return err
+	}
+	return c.incidents(ctx, s)
 }
 
 // change applies one controller decision to a record under its own gate.
@@ -124,11 +150,18 @@ func (c *Controller) carry(ctx context.Context, l *lane, b *v1.ShippingBatch, de
 	case outdated(designs, b):
 		return c.discardPlan(ctx, b)
 	}
+	if err := c.narrow(ctx, b, designs); err != nil {
+		return err
+	}
 	if held(r) {
 		// Time or a record may now allow what its last look could not start.
 		c.wakeDesign(b.Host)
 	}
-	if err := c.linkMembers(ctx, l, b, r); err != nil || !combined {
+	recorded, err := host.rollout(r.GetCandidate())
+	if err != nil {
+		return err
+	}
+	if err = c.linkMembers(ctx, l, b, r, recorded); err != nil || !combined {
 		return err
 	}
 	return c.finishBatch(ctx, l, b, host, r, designs)
@@ -176,7 +209,7 @@ func (s *state) awaitsRelease(b *v1.ShippingBatch) bool {
 		return false
 	}
 	r := s.release(k.Submission.Id)
-	return r == nil || r.Batch != b.Id && (r.Failure != "" || !r.Released)
+	return r == nil || routeless(r) || r.Batch != b.Id && (r.Failure != "" || !r.Released || len(s.further(r)) > 0)
 }
 
 // admitBatch starts the Release of an accepted Candidate that has the target.
@@ -190,8 +223,15 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 		k := s.carries(b)
 		switch r := s.release(k.Submission.Id); {
 		case r == nil:
-		case r.Failure != "" || r.Host != "" && len(r.Attempts) > 0:
+		case r.Failure != "" || r.Released || r.Host != "" && len(r.Attempts) > 0:
 			s.shelve(r)
+			s.unpublished(k)
+		case routeless(r) && len(r.Transitions) > 0:
+			// Its guarded operations go on beside the rollout, which gets a Shipper of its own.
+			s.remember(r)
+			r.Discovery, r.Batch, r.Revision, r.Destinations, r.Execution = false, b.Id, k.Revision, b.Destinations, ""
+			c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, k.Submission.Id))
+			return true
 		case len(r.Attempts) > 0:
 			// It wrote before the project entered the queue, or in a batch that
 			// ended early. Its receipts stay and the rest follows.
@@ -213,13 +253,49 @@ func (s *state) shelve(r *v1.Release) {
 		s.record.Rollouts[r.Candidate+"@"+r.Batch] = data
 		delete(s.record.Rollouts, r.Candidate)
 	}
+	s.shelveLedger(r)
 }
 
 // withdraw removes a Release that wrote nothing. Its Shipper is responsible
 // for nothing then, so it does not start, or it is stopped.
 func (s *state) withdraw(r *v1.Release) {
+	s.remember(r)
 	s.Releases = slices.DeleteFunc(s.Releases, func(other *v1.Release) bool { return other == r })
 	delete(s.record.Rollouts, r.Candidate)
+	s.shelveLedger(r)
+}
+
+// shelveLedger keeps the refused intents of an ended Release, so that the next
+// one starts with a plan of its own. While a write can still happen, or nobody
+// knows its result, the next Release goes on with the plan instead. Nothing else
+// would read it back or free its resource.
+func (s *state) shelveLedger(r *v1.Release) {
+	data := s.record.Ledgers[r.Candidate]
+	if data == nil || r.Host != "" {
+		return
+	}
+	l, err := s.guarded(r.Candidate)
+	if err != nil || l.Unresolved() {
+		return
+	}
+	first := r.Candidate + "@" + cmp.Or(r.Batch, "withdrawn")
+	key := first
+	for n := 2; s.record.Ledgers[key] != nil; n++ {
+		key = fmt.Sprintf("%s#%d", first, n)
+	}
+	// Only claim cleanup can remain once all writes are resolved.
+	if l.Uncertain() {
+		s.retiring = append(s.retiring, key)
+	}
+	s.record.Ledgers[key] = data
+	delete(s.record.Ledgers, r.Candidate)
+}
+
+// unknown reports whether a guarded operation of a Release may still write, or
+// is watched by its host.
+func (s *state) unknown(candidate string) bool {
+	l, err := s.guarded(candidate)
+	return err != nil || l.Unresolved()
 }
 
 // outdated reports the plan of a batch that was set aside before it wrote
@@ -246,7 +322,13 @@ func (c *Controller) discardPlan(ctx context.Context, b *v1.ShippingBatch) error
 	})
 }
 
-func (c *Controller) linkMembers(ctx context.Context, l *lane, b *v1.ShippingBatch, r *v1.Release) error {
+func (c *Controller) linkMembers(
+	ctx context.Context,
+	l *lane,
+	b *v1.ShippingBatch,
+	r *v1.Release,
+	recorded *rollout.State,
+) error {
 	if r == nil {
 		return nil
 	}
@@ -254,7 +336,7 @@ func (c *Controller) linkMembers(ctx context.Context, l *lane, b *v1.ShippingBat
 		if m.Design == b.Host && m.Candidate == b.Candidate || l.latest(m) != b {
 			continue
 		}
-		if err := c.link(ctx, b, m, r); err != nil {
+		if err := c.link(ctx, b, m, r, recorded); err != nil {
 			return err
 		}
 	}
@@ -274,23 +356,35 @@ func (l *lane) latest(m *v1.ShippingMember) *v1.ShippingBatch {
 }
 
 // over reports whether nothing more can come of an ended combination: no
-// hosted result, no decision about its health and no destination that returns.
+// hosted result, no decision about its health, no destination that returns and
+// no evidence that its Shipper still gathers.
 func (l *lane) over(b *v1.ShippingBatch, host *state, r *v1.Release, designs []*state) bool {
 	if slices.ContainsFunc(host.Attempts, func(a *v1.CommandAttempt) bool {
 		return a.Origin == hostedOrigin && a.Ended == 0
 	}) {
 		return false
 	}
-	if len(r.GetAttempts()) == 0 || r.Failure == restored || l.replaced(b) {
+	if r.GetFailure() == restored && host.unrecovered() {
+		// Its next pass records the recovery, which the members then share.
+		return false
+	}
+	if len(r.GetAttempts()) == 0 || r.Failure == restored || l.replaced(b) || !wantedBy(b, designs) {
 		return true
 	}
-	if !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+	return !host.gathering(r) && b.State == batchReleased && r.Waiting == "" && (r.Health == "" || r.Health == healthy)
+}
+
+// gathering reports whether evidence about a Release can still come.
+func (s *state) gathering(r *v1.Release) bool {
+	return s.invocation(r.Execution).GetState() == running || len(assurance.Outstanding(r)) > 0 || s.unrecovered()
+}
+
+// wantedBy reports whether a member of the batch is still open.
+func wantedBy(b *v1.ShippingBatch, designs []*state) bool {
+	return slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
 		s := find(designs, m.Design)
 		return s != nil && !s.closed()
-	}) {
-		return true
-	}
-	return b.State == batchReleased && r.Waiting == "" && (r.Health == "" || r.Health == healthy)
+	})
 }
 
 // replaced reports whether other batches have written to every destination of
@@ -352,32 +446,32 @@ func (s *state) lastRelease(candidate string) *v1.Release {
 
 // link gives one member Design the shared receipt. A closed Design keeps the
 // fact in its history and starts no work.
-func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.ShippingMember, r *v1.Release) error {
+func (c *Controller) link(
+	ctx context.Context,
+	b *v1.ShippingBatch,
+	m *v1.ShippingMember,
+	r *v1.Release,
+	recorded *rollout.State,
+) error {
 	return c.change(ctx, m.Design, func(s *state) bool {
 		k := s.candidate(m.Candidate)
 		if k == nil {
 			return false
 		}
+		if prior := s.release(m.Candidate); prior != nil && prior.Host == "" && prior.Batch != b.Id &&
+			s.unknown(m.Candidate) {
+			// Its own Release still has to learn what became of a write.
+			return false
+		}
 		next := proto.CloneOf(r)
 		next.Candidate, next.Host, next.Batch = m.Candidate, b.Host, b.Id
-		next.Released = completed(r)
-		prior := s.release(m.Candidate)
-		switch {
-		case proto.Equal(prior, next):
+		// Its own audience decides what this Design has of it.
+		next.Released, next.Health = s.share(next, recorded)
+		next.Released = completed(next)
+		if proto.Equal(established(s.release(m.Candidate)), established(next)) {
 			return false
-		case prior == nil:
-		case prior.Batch != b.Id && len(prior.Attempts) == 0:
-			// It belonged to a batch that ended before it wrote anything.
-			s.withdraw(prior)
-			prior = nil
-		case prior.Batch != b.Id:
-			s.shelve(prior)
-			prior = nil
 		}
-		if prior == nil {
-			prior = new(v1.Release)
-			s.Releases = append(s.Releases, prior)
-		}
+		prior := s.receipt(k, b)
 		before := proto.CloneOf(prior)
 		proto.Reset(prior)
 		proto.Merge(prior, next)
@@ -386,22 +480,117 @@ func (c *Controller) link(ctx context.Context, b *v1.ShippingBatch, m *v1.Shippi
 		if s.closed() {
 			return true
 		}
-		switch {
-		case next.Released && !before.Released:
-			s.publicationDone(k)
-		case before.Released && (before.Health != next.Health || before.Failure != next.Failure):
-			s.direct(b.Id, "release health "+cmp.Or(next.Failure, next.Health), k.Revision)
-		}
+		s.learned(b.Id, k, before, next)
 		return true
 	})
+}
+
+// established leaves out when a Release was last looked at and will be again. A
+// destination that is away changes nothing else for days.
+func established(r *v1.Release) *v1.Release {
+	out := proto.CloneOf(r)
+	if out == nil {
+		return nil
+	}
+	out.Waiting = nextTime.ReplaceAllString(out.Waiting, "")
+	for _, t := range out.Transitions {
+		t.Detail = nextTime.ReplaceAllString(t.Detail, "")
+		for _, change := range t.Changes {
+			change.ObservedAt = 0
+		}
+	}
+	return out
+}
+
+// nextTime is what refusal and transitionView add to a reason.
+var nextTime = regexp.MustCompile(` \(next at [^()]*\)`)
+
+// learned tells the Director of a member what changed about the shared Release.
+func (s *state) learned(batch string, k *v1.Candidate, before, next *v1.Release) {
+	switch {
+	case next.Released && s.publicationOwed(k) && !s.expects(next):
+		s.publicationDone(k)
+	case before.Released && !next.Released && next.Failure == "" && s.owesPublication():
+		s.unpublished(k)
+	case before.Released && (before.Health != next.Health || before.Failure != next.Failure):
+		s.direct(batch, "release health "+cmp.Or(next.Failure, next.Health), k.Revision)
+	case before.Released && !sharedAssurance(before, next):
+		s.direct(batch, "release evidence "+assurance.Standing(next), k.Revision)
+	}
+}
+
+// receipt is the record of a batch's Release in a member Design. An earlier
+// Release of the same Candidate stays beside it, unless it wrote nothing.
+func (s *state) receipt(k *v1.Candidate, b *v1.ShippingBatch) *v1.Release {
+	prior := s.release(k.Submission.Id)
+	switch {
+	case prior == nil:
+	case prior.Batch == b.Id:
+		return prior
+	case len(prior.Attempts) == 0:
+		s.withdraw(prior)
+	default:
+		s.shelve(prior)
+		s.unpublished(k)
+	}
+	out := new(v1.Release)
+	s.Releases = append(s.Releases, out)
+	return out
 }
 
 func (s *state) publishedRevision(id string) string {
 	return cmp.Or(s.release(id).GetRevision(), s.candidate(id).GetRevision())
 }
 
-// startHosted begins the checks that run beside a rollout. None of them holds
-// it back, and each result is recorded whenever it arrives.
+// sourcePublished reports whether the revision that a hosted check tests is
+// confirmed at a resource. A Release with guarded operations counts only a
+// confirmed write of that revision, whatever else it wrote first. If none of
+// them names the revision, the whole publication shows it. A Release without
+// any keeps its first confirmed destination as the published source.
+func (s *state) sourcePublished(a *v1.CommandAttempt) bool {
+	r := s.release(a.Subject.GetId())
+	if len(r.GetTransitions()) == 0 {
+		return slices.ContainsFunc(r.GetAttempts(), confirmedWrite)
+	}
+	source := publishing(r, a.Manifest.GetRevision())
+	if len(source) == 0 {
+		return r.Released
+	}
+	return slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool {
+		return confirmedWrite(e) && slices.Contains(source, e.Destination)
+	})
+}
+
+func confirmedWrite(e *v1.Effect) bool { return e.Confirmed && !e.Rollback }
+
+// publishing lists the resources that the operations of a Release put revision at.
+func publishing(r *v1.Release, revision string) []string {
+	var out []string
+	for _, t := range r.GetTransitions() {
+		if t.State == transitionReplaced {
+			continue
+		}
+		for _, change := range t.Changes {
+			if change.Desired == revision {
+				out = append(out, rollout.Resource{Kind: change.Kind, ID: change.Id}.Key())
+			}
+		}
+	}
+	return out
+}
+
+// awaitedSource says what a hosted check of a revision still waits for.
+func (s *state) awaitedSource(a *v1.CommandAttempt) string {
+	revision := a.Manifest.GetRevision()
+	if r := s.release(a.Subject.GetId()); len(r.GetTransitions()) > 0 && len(publishing(r, revision)) == 0 {
+		return "no operation publishes " + revision + " yet, so it waits for the end of the publication"
+	}
+	return "waits for a confirmed write of " + revision
+}
+
+// startHosted records the checks that run beside a rollout, under the policy
+// that planned it. Each waits until the source is published. None of them
+// holds the rollout back, and each result is recorded whenever it arrives.
 func (c *Controller) startHosted(s *state, r *v1.Release, k *v1.Candidate, policy *shippingPolicy) {
 	now := c.now().UnixMilli()
 	for _, h := range policy.Hosted {
@@ -424,9 +613,12 @@ func (c *Controller) startHosted(s *state, r *v1.Release, k *v1.Candidate, polic
 // hostedResult routes a late failure with the revision it tested. A
 // combination's failure goes to the source Design that answers for it.
 func (c *Controller) hostedResult(s *state, a *v1.CommandAttempt, o *v1.Observation) {
-	if o.GetExitCode() == noResult && !s.closed() {
-		// Nothing is known about the revision, so nobody has to correct it.
-		s.notify(owner, o.Id, "hosted check gave no result")
+	if o.GetExitCode() == noResult {
+		// Nothing is known about the revision, so nobody has to correct it. A
+		// closed Design's result reaches its open members through routeHosted.
+		if !s.closed() {
+			s.notify(owner, o.Id, "hosted check gave no result")
+		}
 		return
 	}
 	if o.GetExitCode() == 0 || s.closed() || s.combination() != nil {
@@ -441,41 +633,121 @@ func (c *Controller) hostedResult(s *state, a *v1.CommandAttempt, o *v1.Observat
 	s.inform(ch, o.Id, "hosted check failed at "+o.Revision)
 }
 
-// routeHosted passes a combination's failed hosted checks to the Change that
-// answers for it, once.
+// routeLeft passes on what a hosted check found after the Design with the
+// Release of a shared commit closed. A Design that was open then has told its
+// own Engineer.
+func (c *Controller) routeLeft(ctx context.Context, b *v1.ShippingBatch, designs []*state) error {
+	if b.Host == "" || b.Host == b.Id || len(b.Members) == 1 || !wantedBy(b, designs) {
+		return nil
+	}
+	host := find(designs, b.Host)
+	if host == nil {
+		var err error
+		if host, err = c.snapshot(ctx, b.Host); err != nil {
+			return err
+		}
+	}
+	if !host.closed() {
+		return nil
+	}
+	return c.routeHosted(ctx, host, b)
+}
+
+// A combination has its own record. Other hosts may ship the same
+// revision in several batches under different Candidate IDs.
+func testedBatch(b *v1.ShippingBatch, a *v1.CommandAttempt) bool {
+	return a.Manifest.GetRevision() == b.Revision && (b.Host == b.Id || a.Subject.GetId() == b.Candidate)
+}
+
+// routeHosted passes the failed hosted checks of a batch to the one Change
+// that answers for them, once.
 func (c *Controller) routeHosted(ctx context.Context, host *state, b *v1.ShippingBatch) error {
-	m := b.Members[len(b.Members)-1]
 	for _, a := range host.Attempts {
 		if a.Origin != hostedOrigin || a.Ended == 0 {
 			continue
 		}
+		// A shared commit's Design holds checks of several batches. A check of
+		// another batch's candidate tested that batch's revision, not this one.
+		if !testedBatch(b, a) {
+			continue
+		}
 		n := slices.IndexFunc(host.Observations, func(o *v1.Observation) bool { return o.Id == a.Observation })
-		if n < 0 || host.Observations[n].GetExitCode() == 0 || host.Observations[n].GetExitCode() == noResult {
+		if n < 0 || host.Observations[n].GetExitCode() == 0 {
+			continue
+		}
+		if slices.ContainsFunc(host.Notices, func(n *v1.Notice) bool { return n.Source == a.Observation }) {
 			continue
 		}
 		failure := proto.CloneOf(host.Observations[n])
-		if err := c.restoreOutput(ctx, host, failure); err != nil {
-			return err
-		}
-		failure.Id = b.Id + "/" + failure.Id
-		err := c.change(ctx, m.Design, func(s *state) bool {
-			if slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == failure.Id }) {
-				return false
-			}
-			failure.Attempt, failure.Generation = "", s.Generation
-			failure.Evidence.Subject = subject(candidateKind, m.Candidate)
-			s.Observations = append(s.Observations, failure)
-			c.history(s, controllerActor, "", "hosted check failed", failure.Id, failure.Evidence.Subject)
-			if ch := s.change(s.candidate(m.Candidate).GetAssembler()); ch != nil && !s.closed() {
-				s.inform(ch, failure.Id, "hosted check failed at "+failure.Revision)
-			}
-			return true
-		})
+		routed := b.Id + "/" + failure.Id
+		m, err := c.answerable(ctx, b, routed)
 		if err != nil {
 			return err
 		}
+		if m == nil {
+			continue
+		}
+		if problem := c.restoreOutput(ctx, host, failure); problem != nil {
+			return problem
+		}
+		failure.Id = routed
+		record := func(s *state) bool { return c.hostedFailure(s, m, failure) }
+		if problem := c.change(ctx, m.Design, record); problem != nil {
+			return problem
+		}
 	}
 	return nil
+}
+
+// answerable is the last source whose Design is still open. When all have
+// closed, the last one keeps the result as history. It is nil once any of them
+// has the result.
+func (c *Controller) answerable(
+	ctx context.Context,
+	b *v1.ShippingBatch,
+	failure string,
+) (*v1.ShippingMember, error) {
+	last := b.Members[len(b.Members)-1]
+	var open *v1.ShippingMember
+	for _, m := range slices.Backward(b.Members) {
+		s, err := c.load(ctx, m.Design)
+		if err != nil {
+			return nil, err
+		}
+		if s.observed(failure) {
+			return nil, nil //nolint:nilnil // It was routed before, perhaps to a Design that closed since.
+		}
+		if open == nil && !s.closed() {
+			open = m
+		}
+	}
+	return cmp.Or(open, last), nil
+}
+
+func (s *state) observed(id string) bool {
+	return slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == id })
+}
+
+func (c *Controller) hostedFailure(s *state, m *v1.ShippingMember, failure *v1.Observation) bool {
+	if s.observed(failure.Id) {
+		return false
+	}
+	failure.Attempt, failure.Generation = "", s.Generation
+	failure.Evidence.Subject = subject(candidateKind, m.Candidate)
+	s.Observations = append(s.Observations, failure)
+	c.history(s, controllerActor, "", "hosted check failed", failure.Id, failure.Evidence.Subject)
+	if s.closed() {
+		return true
+	}
+	if failure.GetExitCode() == noResult {
+		// Nothing is known about the revision, so the owner decides and no Engineer is woken.
+		s.notify(owner, failure.Id, "hosted check gave no result")
+		return true
+	}
+	if ch := s.change(s.candidate(m.Candidate).GetAssembler()); ch != nil {
+		s.inform(ch, failure.Id, "hosted check failed at "+failure.Revision)
+	}
+	return true
 }
 
 // relations are the judgements in force. A role can withdraw one, and a later
@@ -562,7 +834,7 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time
 	}
 	if !decides(i) {
 		return invalid("say what the instruction does: hold, waitSeconds, limit, windows, ignoreWindows, approve, " +
-			"withdraw or dissolve")
+			"effects, binding, withdraw or dissolve")
 	}
 	if b := l.batch(i.Dissolve); i.Dissolve != "" && (b == nil || !unfinished(b)) {
 		return invalid("name an unfinished batch to dissolve")
@@ -570,7 +842,7 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time
 	if i.Until != 0 && i.Until <= i.From || i.GetWaitSeconds() < 0 || i.GetLimit() < 0 {
 		return invalid("give the instruction an end after its start and no negative setting")
 	}
-	if err := validTiming(windows(i.Windows), 0, 0); err != nil {
+	if err := cmp.Or(validTiming(windows(i.Windows), 0, 0), validEffects(i)); err != nil {
 		return invalid(err.Error())
 	}
 	s.Instructions = append(s.Instructions, i)
@@ -619,9 +891,37 @@ func inEffect(all []*v1.ShippingInstruction) []string {
 	return out
 }
 
+// validEffects refuses a permission or an approval that leaves its meaning open.
+func validEffects(i *v1.ShippingInstruction) error {
+	reach := rollout.Binding{ID: "effects", Command: []string{"effects"}}
+	for _, e := range i.Effects {
+		reach.Writes = append(reach.Writes, rollout.Reach{Kind: e.Kind, ID: e.Id, Action: e.Action})
+	}
+	if err := reach.Validate(); err != nil {
+		return fmt.Errorf("name each effect: %w", err)
+	}
+	if i.Binding == nil {
+		return nil
+	}
+	if i.Hold {
+		return errors.New("a hold approves no command")
+	}
+	return errors.Join(instructed(i.Binding).Validate())
+}
+
+// queues reports instructions about when work ships. One that only permits
+// effects or approves a command, or that withdraws such a one, puts no project
+// into the queue.
+func queues(all []*v1.ShippingInstruction) bool {
+	return slices.ContainsFunc(all, func(i *v1.ShippingInstruction) bool {
+		return i.Hold && len(i.Effects) == 0 || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 ||
+			i.IgnoreWindows || len(i.Approve) > 0 || i.Dissolve != ""
+	})
+}
+
 func decides(i *v1.ShippingInstruction) bool {
 	return i.Hold || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 || i.IgnoreWindows ||
-		len(i.Approve) > 0 || i.Withdraw != "" || i.Dissolve != ""
+		len(i.Approve) > 0 || i.Withdraw != "" || i.Dissolve != "" || len(i.Effects) > 0 || i.Binding != nil
 }
 
 func windows(all []*v1.ShippingWindow) []selection.Window {

@@ -165,7 +165,9 @@ echo '{"designId":"list","generation":2,"operationId":"pause","execution":"EXECU
 
 The first read lists open Designs. Naming a Design retrieves its record even after closure.
 Use `part` to read the index, agreement, work, observations, findings, history or releases. Part `shipping`
-explains the repository's release queue, and `acceptance` with a Candidate ID lists what its acceptance covers.
+explains the repository's release queue, `guidance` holds the
+[instructions](shipping-guidance.md) of its Releases, and `acceptance` with a Candidate ID lists what its acceptance covers.
+Part `assurance` with a Candidate ID shows [what its Release owes and what is established](shipping-assurance.md).
 For `diff` give the Candidate ID. A positive `afterVersion` waits for a later committed version.
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work and survives amendments to authorized work. Use `stop` with an execution ID
@@ -189,7 +191,9 @@ Recovery records each handoff once. Elapsed time alone triggers no retry.
 A control can instead set `replaceEngineer` to a Change ID, `retry` to a failed, blocked or inconclusive execution ID,
 or `signal` to an object with the requested `event` and an explanatory `detail`. Repeat the same
 operation ID and request to recover a lost response. A different decision needs a new ID. Inspect
-uncertain publication attempts before requesting recovery. Installation compares the actual executable
+uncertain publication attempts before requesting recovery. When no controller answers,
+[`orrery delivery recover`](guarded-operations.md#without-the-controller) shows on its own host what became of a guarded
+command. Installation compares the actual executable
 with the accepted Git blob before replacing anything. If a capture started and its outcome is
 unknown, inspect the command's effects before choosing a new operation. The controller will not
 rerun it with the same ID.

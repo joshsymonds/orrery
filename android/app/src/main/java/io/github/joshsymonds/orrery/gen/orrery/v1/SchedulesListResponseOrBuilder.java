@@ -56,4 +56,23 @@ public interface SchedulesListResponseOrBuilder extends
    * @return The project.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.ScheduleProject getProject();
+
+  /**
+   * <pre>
+   * With index_offset, the total number in this caller's scope before pagination.
+   * </pre>
+   *
+   * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+   * @return Whether the indexTotal field is set.
+   */
+  boolean hasIndexTotal();
+  /**
+   * <pre>
+   * With index_offset, the total number in this caller's scope before pagination.
+   * </pre>
+   *
+   * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+   * @return The indexTotal.
+   */
+  long getIndexTotal();
 }

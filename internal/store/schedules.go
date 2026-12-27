@@ -244,3 +244,36 @@ func scheduleOf(row sqlcgen.ProjectSchedule) Schedule {
 		Data:        row.Data,
 	}
 }
+
+// RecentSchedules returns active and paused schedules and the newest ended ones.
+func (s *Store) RecentSchedules(ctx context.Context, recent int32) ([]Schedule, error) {
+	rows, err := sqlcgen.New(s.read).RecentSchedules(ctx, recent)
+	if err != nil {
+		return nil, fmt.Errorf("recent schedules: %w", err)
+	}
+	return mapInOrder(rows, scheduleOf), nil
+}
+
+// ScheduleIndex pages one caller's schedules in active-first order. The count
+// needs no schedule bodies and lets the caller narrow its page by byte size.
+func (s *Store) ScheduleIndex(
+	ctx context.Context,
+	host, dir string,
+	every bool,
+	skip int64,
+	limit int32,
+) ([]Schedule, int64, error) {
+	q := sqlcgen.New(s.read)
+	total, err := q.ScheduleCount(ctx, sqlcgen.ScheduleCountParams{EveryProject: every, Host: host, Dir: dir})
+	if err != nil {
+		return nil, 0, fmt.Errorf("count schedules: %w", err)
+	}
+	rows, err := q.ScheduleIndex(
+		ctx,
+		sqlcgen.ScheduleIndexParams{EveryProject: every, Host: host, Dir: dir, Skipped: skip, PageSize: limit},
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("index schedules: %w", err)
+	}
+	return mapInOrder(rows, scheduleOf), total, nil
+}

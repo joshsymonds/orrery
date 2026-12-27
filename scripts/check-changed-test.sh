@@ -2,10 +2,12 @@
 #
 # Tests scripts/check-changed.sh without running a check: a scratch git repository holds a small Go module (base; mid,
 # which imports base; top, which imports mid; and other, which is unrelated), a commit that changes proto/, a later
-# commit that changes internal/base, copies of check-changed.sh, lint.sh and test-deadline.sh, a stub of this
-# test and a fake test-budget.sh. The copy runs with fake just, golangci-lint and go first on PATH, and the copy of
-# lint.sh runs the fake golangci-lint, so the lint call shows as a line of the run. The fake go passes every command
-# but `go test` through to the real go, and prints the `go test` call instead of running it. Covers the base each source
+# commit that changes internal/base, copies of check-changed.sh, lint.sh, test-deadline.sh and test-budget.sh, and a stub
+# of this test. The copy runs with fake just, golangci-lint and go first on PATH, and the copy of lint.sh runs the fake
+# golangci-lint, so the lint call shows as a line of the run. The fake go passes every command but `go test` through to
+# the real go, and prints the `go test` call instead of running it; for each package a `go test` names it writes 2 CPU
+# seconds to the budget record, so the budget lines the copy of test-budget.sh reports show what check-changed reports
+# for a run. Covers the base each source
 # selects (argument, the merge base with origin/main) and the first line that names it, the lint call on ./... and on
 # the selected packages, and a change to check-changed.sh selecting this test. Also covers a change to each toolchain
 # file selecting every package, and the holdertest rule: a scratch cmd/orrery imports engine, and server's test imports a
@@ -60,6 +62,12 @@ if [ "$1" = test ]; then
     fi
     if [[ -n "$trace_tests" ]]; then echo "go test $*"; fi
     if [[ -n "$fail_scan" && "$*" == *TestHostSeam* ]]; then exit 1; fi
+    if [[ -n "${ORRERY_TEST_CPU_FILE:-}" ]]; then
+        # Each package argument stands for one test binary, which the budget record charges 2 CPU seconds.
+        for arg in "$@"; do
+            if [[ $arg == ./* ]]; then printf '%s 2.000\n' "${arg#./}" >>"$ORRERY_TEST_CPU_FILE"; fi
+        done
+    fi
     printf 'ok  \texample.com/scratch/gotest\t0.02s\n'
     exit 0
 fi
@@ -154,18 +162,12 @@ cat >scripts/check-changed-test.sh <<'EOF'
 # A stand-in for the self-test in this tree: the copied check-changed.sh runs it, and it prints that it ran.
 echo "check-changed-test: stub ran"
 EOF
-cat >scripts/test-budget.sh <<'EOF'
-#!/usr/bin/env bash
-# A stand-in for test-budget.sh: it prints its call and writes the --lines file that the check reads.
-echo "test-budget $*"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --lines) printf 'test-budget: fake\n' >"$2"; shift 2 ;;
-        *) shift ;;
-    esac
-done
-EOF
+cp "$(dirname "$checked")/test-budget.sh" scripts/test-budget.sh
 cp "$(dirname "$checked")/test-deadline.sh" scripts/test-deadline.sh
+# The baseline the budget check reads. The base-change run costs 2 CPU seconds for each of internal/base, internal/mid and
+# internal/top: internal/base and internal/mid are within their allowances, and internal/top has no baseline.
+mkdir testdata
+printf '{"internal/base": 1, "internal/mid": 2.5}\n' >testdata/test-budget.json
 printf '#!/usr/bin/env bash\n' | tee scripts/hosted-ci.sh >scripts/hosted-ci-test.sh
 mkdir -p internal/store/pgtest
 cp "$(dirname "$checked")/../internal/store/pgtest/scratch.sh" internal/store/pgtest/scratch.sh
@@ -274,6 +276,32 @@ else
     fail "a BASE argument at the parent does not select its package and importers" "$out_arg"
 fi
 
+# The budget report of that run: one cost line per package it tested, the packages with no baseline, the count, and the
+# go test runs it made, with the inputs the run tested. The base change also selects the TestHostSeam scan of
+# internal/hostexec, so the run is two go test calls: the scan, then the selected packages.
+budget_runs="test-budget: 2 test runs, 4 package binaries, on inputs $(cd "$repo" && scripts/test-budget.sh inputs)"
+budget_expected=(
+    "test-budget: cost internal/base 2.0"
+    "test-budget: cost internal/hostexec 2.0"
+    "test-budget: cost internal/mid 2.0"
+    "test-budget: cost internal/top 2.0"
+    "test-budget: internal/hostexec 2 cpu-s, no baseline"
+    "test-budget: internal/top 2 cpu-s, no baseline"
+    "test-budget: 4 packages checked, none over twice its baseline"
+    "$budget_runs"
+)
+budget_missing=""
+for line in "${budget_expected[@]}"; do
+    contains_line "$out_arg" "$line" || budget_missing+="$line"$'\n'
+done
+if [ -z "$budget_missing" ] && [ "$rc_arg" -eq 0 ]; then
+    pass "the budget report of a run names each package's CPU seconds, the packages with no baseline and the inputs it tested"
+else
+    fail "the budget report of a run is not what the run tested" "$out_arg
+missing:
+$budget_missing"
+fi
+
 if contains_line "$out_merge" "check-changed: Go packages: ./..." && [ "$rc_merge" -eq 0 ]; then
     pass "no argument diffs from the merge base with origin/main and selects ./..."
 else
@@ -373,6 +401,32 @@ if [ "$rc" -eq 0 ] && contains_line "$out" "check-changed: Go packages: ./intern
 else
     fail "a change cmd/orrery does not reach selects one of the holdertest or binary packages" "$out"
 fi
+
+# A program that this project's rollouts run is tested by journeys that no import leads to. They take minutes, so
+# preflight leaves them out.
+for case in "scripts/delivery/probes/orrery-probe ^TestProbe" ".orrery/helpers/source/orrery-source ^TestDeliverySource" \
+    ".orrery/helpers/source/orrery-release ^TestRelease" "scripts/delivery/probes/orrery-probe ^TestRollout" \
+    ".orrery/helpers/fleet/orrery-rollout ^TestRollout" ".orrery/helpers/fleet/fleet.json ^TestDeliveryFleet" "scripts/delivery/fleet/testdata/sim.sh ^TestDeliveryFleet"; do
+    read -r f pattern <<<"$case"
+    mkdir -p "$repo/$(dirname "$f")"
+    printf '#!/usr/bin/env python3\n' >"$repo/$f"
+    trace_tests=yes run_check "$base_head"
+    out_full=$out rc_full=$rc
+    trace_tests=yes run_check --preflight "$base_head"
+    rm "$repo/$f"
+    # The rows a path matches share one launch, whose -run joins their patterns with |; the pattern is one of the alternatives.
+    launches=$(grep -c "^go test .* ./internal/integration\$" <<<"$out_full" || true)
+    if [ "$rc_full" -eq 0 ] && [ "$launches" -eq 1 ] && grep -qE "^go test .* -race .*-run ([^ ]*\\|)?${pattern/^/\\^}(\\|[^ ]+)? \./internal/integration\$" <<<"$out_full"; then
+        pass "a change to $f runs its journeys"
+    else
+        fail "a change to $f does not run its journeys" "$out_full"
+    fi
+    if [ "$rc" -eq 0 ] && ! contains "$out" "./internal/integration"; then
+        pass "preflight leaves the journeys of $f out"
+    else
+        fail "preflight runs the journeys of $f" "$out"
+    fi
+done
 
 # A Go file under a package's testdata belongs to no package go list names. Like any other fixture, it selects the
 # package the testdata sits under and that package's importers, and preflight lints that package alone.

@@ -25,6 +25,8 @@ func TestPolicyRefusals(t *testing.T) {
 		"one path twice":   {`{"stages":[{"destinations":[{"path":"/srv/app"},{"id":"b","path":"/srv/app"}]}]}`, "one path of its own"},
 		"no path":          {`{"stages":[{"destinations":[{"id":"b"}]}]}`, "one path of its own"},
 		"hosted unnamed":   {`{"hosted":[{"command":"true"}]}`, "its own ID"},
+		"silent signer":    {`{"integrator":{"timeoutSeconds":60}}`, "give the integrator a command"},
+		"endless signer":   {`{"integrator":{"command":["sign"]}}`, "positive timeoutSeconds"},
 		"build of nothing": {`{"artifact":{"build":"make"}}`, "name the configuration"},
 	} {
 		t.Run(name, func(t *testing.T) {

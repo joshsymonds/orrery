@@ -7,6 +7,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -32,6 +33,12 @@ func (c *Controller) shipmentView(
 	}
 	out := &v1.InspectResponse{Version: s.version}
 	var err error
+	if r.Part == assurancePart {
+		if out.Assurance, err = c.assuranceView(ctx, s, i, r.Id); err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(out), nil
+	}
 	if r.Part == shippingPart {
 		// The version is read first, so a later one shows whatever this misses.
 		if out.Version, err = c.queueVersion(ctx, s, r.AfterVersion); err != nil {
@@ -66,6 +73,7 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 		out.Instructions = merge(out.Instructions, d.Instructions)
 		out.Hosted = append(out.Hosted, hostedResults(d)...)
 	}
+	l.scopes(out, designs)
 	for n, b := range l.Batches {
 		if !unfinished(b) && n < len(l.Batches)-recentBatches {
 			continue
@@ -103,6 +111,63 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 		l.owed(out, d, target)
 	}
 	return out, nil
+}
+
+// scopes adds what each open Design owes its own audience.
+func (l *lane) scopes(out *v1.ShippingView, designs []*state) {
+	for _, d := range designs {
+		if d.combination() == nil && !d.closed() {
+			owes := obligation.Of(d.Design)
+			out.Scopes = append(out.Scopes, owes)
+			out.Obligations = append(out.Obligations, l.publications(d, owes)...)
+		}
+	}
+}
+
+// publications lists what a Design that states its scope still has to publish,
+// for each Change and each destination of its audience, authorized or not.
+func (l *lane) publications(s *state, owes *v1.DesignScope) []*v1.ShippingObligation {
+	if !s.owesPublication() {
+		return nil
+	}
+	var out []*v1.ShippingObligation
+	for _, ch := range s.Changes {
+		if ch.Generation != s.Generation {
+			continue
+		}
+		if len(owes.Members) == 0 {
+			out = append(out, l.publication(s, ch, "", obligation.Unresolved))
+		}
+		for _, m := range owes.Members {
+			for _, d := range s.lacking(ch, m.Member) {
+				out = append(out, l.publication(s, ch, d, obligation.Lacks(m)))
+			}
+		}
+	}
+	return out
+}
+
+// lacking lists the destinations of a member that do not have a Change yet.
+func (s *state) lacking(ch *v1.Change, m *v1.AudienceMember) []string {
+	if m.State == v1.AudienceState_AUDIENCE_STATE_EXCLUDED {
+		return nil
+	}
+	done := s.reviewAccepted(s.candidate(ch.Candidate))
+	return slices.DeleteFunc(slices.Clone(obligation.Destinations(m)), func(d string) bool {
+		return done && obligation.Holds(s.Design, ch.Candidate, d) != nil
+	})
+}
+
+func (l *lane) publication(s *state, ch *v1.Change, destination, detail string) *v1.ShippingObligation {
+	out := &v1.ShippingObligation{
+		Design: s.id, Change: ch.Commission.Id, Owed: string(selection.OwedRelease), Destination: destination,
+		Detail: detail,
+	}
+	b := l.latest(&v1.ShippingMember{Design: s.id, Candidate: ch.Candidate})
+	if b != nil && unfinished(b) && slices.Contains(b.Destinations, destination) {
+		out.Batch = b.Id
+	}
+	return out
 }
 
 // owed adds what each open Design still has left, once across all targets.
@@ -188,6 +253,11 @@ func batchView(b *v1.ShippingBatch, host *state, designs []*state) *v1.ShippingB
 		out.Builds = r.Builds
 	}
 	combinationView(out, host)
+	for _, s := range append([]*state{host}, designs...) {
+		if s != nil && len(out.Incidents) == 0 {
+			out.Incidents = slices.Clone(s.about(b.Id))
+		}
+	}
 	return out
 }
 
@@ -205,7 +275,8 @@ func combinationView(out *v1.ShippingBatchView, host *state) {
 	}
 	out.Reviews = uint32(len(host.Reviews)) //nolint:gosec // The count fits in uint32 for any stored record.
 	for _, a := range host.Attempts {
-		if a.Origin == shippingOrigin {
+		// A reused result was never dispatched here.
+		if a.Origin == shippingOrigin && a.Execution != "" {
 			out.Checks++
 		}
 	}

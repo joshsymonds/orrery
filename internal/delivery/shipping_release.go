@@ -54,15 +54,18 @@ func (s *state) admitRelease(b *v1.ShippingBatch, k *v1.Candidate, destinations 
 	if r := s.release(k.Submission.Id); r != nil && r.Batch == b.Id {
 		return
 	}
+	earlier := s.planned(k.Submission.Id)
 	// An earlier Candidate of a combination can no longer ship.
 	for _, r := range slices.Clone(s.Releases) {
 		if r.Batch == b.Id && r.Host == "" && len(r.Attempts) == 0 {
 			s.withdraw(r)
 		}
 	}
-	s.Releases = append(s.Releases, &v1.Release{
+	next := &v1.Release{
 		Candidate: k.Submission.Id, Destinations: destinations, Batch: b.Id, Revision: k.Revision,
-	})
+	}
+	resume(next, earlier)
+	s.Releases = append(s.Releases, next)
 }
 
 // releases advances each Release this record carries out.
@@ -70,8 +73,20 @@ func (c *Controller) releases(ctx context.Context, s *state) error {
 	// A long step inside one Release reads the record again.
 	for _, k := range slices.Clone(s.Candidates) {
 		id := k.Submission.Id
+		if err := c.operate(ctx, s, id); err != nil {
+			return err
+		}
+		if err := c.reportOperations(ctx, s, id); err != nil {
+			return err
+		}
 		r := s.release(id)
 		recorded, err := s.rollout(id)
+		if err != nil {
+			return err
+		}
+		if s.reshare(r, recorded) {
+			err = c.save(ctx, s)
+		}
 		if err != nil {
 			return err
 		}
@@ -123,11 +138,15 @@ func (s *state) course(r *v1.Release, recorded *rollout.State) course {
 }
 
 // uncertain reports whether a planned write of this record has an unknown
-// result.
+// result, or one whose verification still binds its host and resources.
 func (s *state) uncertain() bool {
 	return slices.ContainsFunc(s.Releases, func(r *v1.Release) bool {
 		recorded, err := s.rollout(r.Candidate)
-		return err == nil && recorded != nil && recorded.Uncertain() && s.course(r, recorded) == readsBack
+		if err == nil && recorded != nil && recorded.Uncertain() && s.course(r, recorded) == readsBack {
+			return true
+		}
+		l, err := s.guarded(r.Candidate)
+		return err != nil || l.Uncertain() || l.Unresolved()
 	})
 }
 
@@ -141,7 +160,7 @@ func (c *Controller) release(
 	if r.Execution == "" {
 		return c.prepareRelease(ctx, s, r, k)
 	}
-	if completed(r) && s.invocation(r.Execution).State == ended && s.publicationOwed(k) {
+	if completed(r) && !s.expects(r) && s.invocation(r.Execution).State == ended && s.publicationOwed(k) {
 		// The rollout went on after its Shipper had returned.
 		s.publicationDone(k)
 		if err := c.save(ctx, s); err != nil {
@@ -226,8 +245,8 @@ func (s *state) rollout(candidate string) (*rollout.State, error) {
 	return recorded, nil
 }
 
-// laneOf reads the current lane and policy that govern this record.
-func (c *Controller) laneOf(ctx context.Context, s *state) (*lane, *shippingPolicy, error) {
+// readLane reads the current lane and policy that govern this record.
+func (c *Controller) readLane(ctx context.Context, s *state) (*lane, *shippingPolicy, error) {
 	l, err := c.loadLane(ctx, laneID(s.agreement().Repository))
 	if err != nil {
 		return nil, nil, err
@@ -244,7 +263,7 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 		if ctx.Err() != nil {
 			return err
 		}
-		return c.holdRelease(ctx, s, r, err.Error())
+		return c.holdRelease(ctx, s, r, err.Error(), nil)
 	}
 	// A Shipper starts only when it has something to do.
 	var refused *rollout.RefusalError
@@ -252,18 +271,21 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 		!errors.As(err, &refused) {
 		return err
 	}
-	if refused != nil && (policy == nil || !r.Blocked) {
+	if refused != nil && (policy == nil || !r.Blocked || operated(r)) {
 		// The lane wakes this record again when time or a decision allows it.
-		return c.holdRelease(ctx, s, r, refusal(refused))
+		return c.holdRelease(ctx, s, r, refusal(refused), refused.Needs)
 	}
 	if policy != nil {
-		ready, prepareErr := c.planRelease(ctx, s, r, k, policy, refused)
-		if prepareErr != nil || !ready {
-			return prepareErr
+		// Its Shipper plans the operations of a Release that installs no file.
+		if !operated(r) {
+			ready, prepareErr := c.planRelease(ctx, s, r, k, policy, refused)
+			if prepareErr != nil || !ready {
+				return prepareErr
+			}
 		}
 		c.startHosted(s, r, k, policy)
 	}
-	r.Waiting, r.Blocked = "", false
+	r.Waiting, r.Blocked, r.Needs = "", false, nil
 	r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, k.Submission.Id)).Id
 	return c.save(ctx, s)
 }
@@ -309,7 +331,7 @@ func (c *Controller) planRelease(
 	artifact, why, err := c.executable(ctx, s, r, k, policy)
 	var busy *rollout.RefusalError
 	if errors.As(err, &busy) {
-		return false, c.holdRelease(ctx, s, r, refusal(busy))
+		return false, c.holdRelease(ctx, s, r, refusal(busy), nil)
 	}
 	if err != nil {
 		return false, err
@@ -325,14 +347,14 @@ func (c *Controller) planRelease(
 		return false, c.blockRelease(ctx, s, r, why)
 	}
 	if artifact == nil {
-		return false, c.holdRelease(ctx, s, r, "the executable is being prepared")
+		return false, c.holdRelease(ctx, s, r, "the executable is being prepared", nil)
 	}
 	plan.Artifact = *artifact
 	if err = plan.Validate(); err != nil {
 		return false, c.blockRelease(ctx, s, r, err.Error())
 	}
 	if refused != nil {
-		return false, c.holdRelease(ctx, s, r, refusal(refused))
+		return false, c.holdRelease(ctx, s, r, refusal(refused), refused.Needs)
 	}
 	r.Digest = artifact.Digest
 	if _, err = c.engine(s, r, k).Start(ctx, plan, nil); err != nil {
@@ -347,20 +369,28 @@ func (c *Controller) blockRelease(ctx context.Context, s *state, r *v1.Release, 
 	if !r.Blocked || r.Waiting != capture.Summary(why) {
 		s.notify(owner, r.Candidate, "release blocked")
 	}
-	return c.waitRelease(ctx, s, r, why, true)
+	return c.waitRelease(ctx, s, r, why, true, nil)
 }
 
 // holdRelease records why a Release cannot start, once per reason.
-func (c *Controller) holdRelease(ctx context.Context, s *state, r *v1.Release, why string) error {
-	return c.waitRelease(ctx, s, r, why, false)
+// needs names the approvals that only a decision brings.
+func (c *Controller) holdRelease(ctx context.Context, s *state, r *v1.Release, why string, needs []string) error {
+	return c.waitRelease(ctx, s, r, why, false, needs)
 }
 
-func (c *Controller) waitRelease(ctx context.Context, s *state, r *v1.Release, why string, blocked bool) error {
+func (c *Controller) waitRelease(
+	ctx context.Context,
+	s *state,
+	r *v1.Release,
+	why string,
+	blocked bool,
+	needs []string,
+) error {
 	why = capture.Summary(why)
-	if r.Waiting == why && r.Blocked == blocked {
+	if r.Waiting == why && r.Blocked == blocked && slices.Equal(r.Needs, needs) {
 		return nil
 	}
-	r.Waiting, r.Blocked = why, blocked
+	r.Waiting, r.Blocked, r.Needs = why, blocked, needs
 	c.history(s, controllerActor, "", "release waits", why, subject(releaseKind, r.Candidate))
 	return c.save(ctx, s)
 }
@@ -440,6 +470,11 @@ func (h *shipment) outside(ctx context.Context, step func()) error {
 		defer h.s.gate.Lock()
 		step()
 	}()
+	return h.refresh(ctx, func(s *state) bool { return s.record.Rollouts[h.r.Candidate] != nil })
+}
+
+// refresh reads the record again after its gate was given up.
+func (h *shipment) refresh(ctx context.Context, stands func(*state) bool) error {
 	fresh, err := h.c.load(context.WithoutCancel(ctx), h.s.id)
 	if err != nil {
 		return err
@@ -447,7 +482,7 @@ func (h *shipment) outside(ctx context.Context, step func()) error {
 	fresh.publishProfile = h.s.publishProfile
 	*h.s = *fresh
 	r := h.s.release(h.r.Candidate)
-	if r == nil || h.s.record.Rollouts[r.Candidate] == nil {
+	if r == nil || !stands(h.s) {
 		return errors.New("the Release was withdrawn meanwhile")
 	}
 	h.r, h.k = r, h.s.candidate(r.Candidate)
@@ -468,12 +503,22 @@ func (h *shipment) Save(ctx context.Context, state rollout.State) error {
 	}
 	h.s.record.Rollouts[h.r.Candidate] = data
 	mirror(h.r, state)
+	if len(h.s.record.Ledgers[h.r.Candidate]) > 0 {
+		l, ledgerErr := h.s.guarded(h.r.Candidate)
+		if ledgerErr != nil {
+			return ledgerErr
+		}
+		if failure := h.s.mirrorTransitions(h.r, &l); failure != nil {
+			return failure
+		}
+	}
+	h.r.Released, h.r.Health = h.s.share(h.r, &state)
 	return h.c.save(ctx, h.s)
 }
 
 // Permit decides on one write from the records as they are now.
 func (h *shipment) Permit(ctx context.Context, request rollout.Request) (rollout.Permit, error) {
-	return h.c.permit(ctx, h.s, h.r, h.k, request.Destination.Path, request.Action == rollout.Rollback)
+	return h.c.permitWrite(ctx, h.s, h.r, h.k, request.Destination.Path, request.Action == rollout.Rollback)
 }
 
 // Retrieve supplies an executable that Git does not track.
@@ -505,7 +550,13 @@ func mirror(r *v1.Release, state rollout.State) {
 	r.Released, r.Health = status.Released, string(status.Health)
 	r.Digest = state.Plan.Artifact.Digest
 	r.Attempts = attempts(state)
-	r.Waiting, r.Failure = waits(state), ""
+	r.Waiting, r.Failure, r.Dropped, r.Needs = waits(state), "", nil, nil
+	for _, id := range state.Dropped {
+		r.Dropped = append(r.Dropped, path(state.Plan, id))
+	}
+	for _, w := range state.Waits {
+		r.Needs = append(r.Needs, w.Needs...)
+	}
 	if len(status.Restored) == 0 || len(status.Restoring) > 0 {
 		return
 	}
@@ -613,10 +664,10 @@ func (c *Controller) permit(
 	}
 	// The owner decides about each destination by itself, and for every
 	// Candidate whose work the write would install.
-	members := []*v1.ShippingMember{{Design: s.id, Candidate: r.Candidate, Changes: k.Submission.Changes}}
 	b := l.batch(r.Batch)
-	if b != nil {
-		members = b.Members
+	members := installed(designs, s, k, b, dest, rollback)
+	if len(members) == 0 {
+		return refuse("no Design wants this at " + dest + " any more")
 	}
 	given := l.approvals(designs, members, dest, c.now())
 	granted, checkErr := selection.Check(l.terms(policy, designs, dest, c.now()), covers(members), rollback)
@@ -647,6 +698,26 @@ func (c *Controller) permit(
 	return given, nil
 }
 
+// installed lists whose work a write concerns and who still wants it there.
+// Restoring earlier software concerns every member that it was installed for.
+func installed(
+	designs []*state,
+	s *state,
+	k *v1.Candidate,
+	b *v1.ShippingBatch,
+	dest string,
+	rollback bool,
+) []*v1.ShippingMember {
+	members := []*v1.ShippingMember{{Design: s.id, Candidate: k.Submission.Id, Changes: k.Submission.Changes}}
+	if b != nil {
+		members = b.Members
+	}
+	if rollback {
+		return members
+	}
+	return wanting(designs, members, dest)
+}
+
 func covers(members []*v1.ShippingMember) []selection.Covered {
 	out := make([]selection.Covered, 0, len(members))
 	for _, m := range members {
@@ -670,6 +741,12 @@ func (c *Controller) timing(
 		return &rollout.RefusalError{Reason: b.Id + " was dissolved: " + b.Detail}
 	case batchAside:
 		return &rollout.RefusalError{Reason: b.Id + " is set aside while other work ships: " + b.Detail}
+	}
+	// A Design may recover before its lane. Honor a recorded dissolution
+	// before permitting another dispatch, even while the batch is active.
+	l.adopt(designs)
+	if l.dismissed(b) {
+		return &rollout.RefusalError{Reason: "the owner requested dissolution of " + b.Id}
 	}
 	base, err := l.targetBase(ctx, policy, b)
 	if err != nil {
@@ -703,12 +780,23 @@ func (c *Controller) timing(
 	return nil
 }
 
+// needs lists what only a decision supplies to end the blockers.
+func needs(blockers []selection.Blocker) []string {
+	var out []string
+	for _, b := range blockers {
+		if need := b.Needs(); need != "" && !slices.Contains(out, need) {
+			out = append(out, need)
+		}
+	}
+	return out
+}
+
 // refusedBy keeps the time at which selection says to ask again.
 func refusedBy(err error) error {
 	var refused *selection.RefusedError
 	switch {
 	case errors.As(err, &refused):
-		return &rollout.RefusalError{Reason: refused.Error(), Next: refused.Wake}
+		return &rollout.RefusalError{Reason: refused.Error(), Next: refused.Wake, Needs: needs(refused.Blockers)}
 	case err != nil:
 		return &rollout.RefusalError{Reason: err.Error()}
 	}
@@ -835,24 +923,47 @@ func (c *Controller) steer(ctx context.Context, s *state, actor, op string, d *v
 	if r.Host != "" {
 		return stale("this Release is carried out by " + r.Host + "; decide there")
 	}
+	if d.Transition != "" {
+		return c.decideTransition(ctx, s, actor, op, d)
+	}
+	if d.Settled != "" || d.Verify && len(d.Rollback) > 0 {
+		return invalid("name a transition to settle, and verify or roll back, not both")
+	}
 	recorded, err := s.rollout(d.Candidate)
 	if err != nil {
 		return err
 	}
-	if recorded == nil && len(d.Rollback) == 0 && r.Execution == "" && (r.Builds > 0 || k.Submission.Package != nil) {
-		return c.rebuild(ctx, s, r, k)
+	if d.Incident != "" {
+		err = s.outstanding(d.Incident, d.Candidate, recorded)
+	}
+	if err != nil {
+		return err
 	}
 	if recorded == nil {
-		return stale("the project's policy defines no staged rollout; publish again to reconcile a destination")
+		return c.steerBuild(ctx, s, r, k, d)
 	}
 	if c.busy(s, r) {
 		return stale("a health check or an activation of this Release runs now; decide when it ends")
 	}
-	choice := rollout.Decision{ID: op, Actor: actor, Reason: capture.Summary(d.Reason)}
+	choice := rollout.Decision{ID: op, Actor: actor, Reason: capture.Summary(d.Reason), Verify: d.Verify}
 	for _, dest := range d.Rollback {
 		choice.Rollback = append(choice.Rollback, destinationID(recorded.Plan, dest))
 	}
 	return answerStop(ctx, c.engine(s, r, k), *recorded, choice)
+}
+
+// steerBuild answers a Release whose rollout was never planned.
+func (c *Controller) steerBuild(
+	ctx context.Context,
+	s *state,
+	r *v1.Release,
+	k *v1.Candidate,
+	d *v1.RolloutDecision,
+) error {
+	if len(d.Rollback) == 0 && r.Execution == "" && (r.Builds > 0 || k.Submission.Package != nil) {
+		return c.rebuild(ctx, s, r, k)
+	}
+	return stale("the project's policy defines no staged rollout; publish again to reconcile a destination")
 }
 
 // answerStop has a rollout look again, or restore what the decision names.
@@ -874,9 +985,14 @@ func answerStop(ctx context.Context, e rollout.Engine, recorded rollout.State, c
 func (c *Controller) armRollouts(s *state) {
 	var next int64
 	for _, r := range s.Releases {
-		if at := c.nextLook(s, r); at != 0 && (next == 0 || at < next) {
-			next = at
+		for _, at := range []int64{c.nextLook(s, r), c.operationLook(s, r)} {
+			if at != 0 && (next == 0 || at < next) {
+				next = at
+			}
 		}
+	}
+	if at := s.nextWait(); at != 0 && (next == 0 || at < next) {
+		next = at
 	}
 	var wake time.Time
 	if next != 0 {

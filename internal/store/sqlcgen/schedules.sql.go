@@ -405,6 +405,46 @@ func (q *Queries) PlannedSchedules(ctx context.Context) ([]ProjectSchedule, erro
 	return items, nil
 }
 
+const recentSchedules = `-- name: RecentSchedules :many
+SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules WHERE NOT orrery_internal.schedule_ended(data)
+UNION ALL
+(SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules WHERE orrery_internal.schedule_ended(data)
+ ORDER BY created DESC, id LIMIT $1)
+ORDER BY created DESC, id
+`
+
+func (q *Queries) RecentSchedules(ctx context.Context, recent int32) ([]ProjectSchedule, error) {
+	rows, err := q.db.QueryContext(ctx, recentSchedules, recent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectSchedule
+	for rows.Next() {
+		var i ProjectSchedule
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectHost,
+			&i.ProjectDir,
+			&i.Version,
+			&i.Created,
+			&i.Due,
+			&i.Runs,
+			&i.Data,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveSchedule = `-- name: SaveSchedule :execrows
 UPDATE project_schedules SET version = version + 1, due = $1, data = $2
 WHERE id = $3 AND version = $4
@@ -428,6 +468,77 @@ func (q *Queries) SaveSchedule(ctx context.Context, arg SaveScheduleParams) (int
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const scheduleCount = `-- name: ScheduleCount :one
+SELECT count(*) FROM project_schedules
+WHERE $1::boolean OR (project_host = $2 AND project_dir = $3)
+`
+
+type ScheduleCountParams struct {
+	EveryProject bool
+	Host         string
+	Dir          string
+}
+
+func (q *Queries) ScheduleCount(ctx context.Context, arg ScheduleCountParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, scheduleCount, arg.EveryProject, arg.Host, arg.Dir)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const scheduleIndex = `-- name: ScheduleIndex :many
+SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules
+WHERE $1::boolean OR (project_host = $2 AND project_dir = $3)
+ORDER BY orrery_internal.schedule_ended(data), created DESC, id
+LIMIT $5 OFFSET $4::bigint
+`
+
+type ScheduleIndexParams struct {
+	EveryProject bool
+	Host         string
+	Dir          string
+	Skipped      int64
+	PageSize     int32
+}
+
+func (q *Queries) ScheduleIndex(ctx context.Context, arg ScheduleIndexParams) ([]ProjectSchedule, error) {
+	rows, err := q.db.QueryContext(ctx, scheduleIndex,
+		arg.EveryProject,
+		arg.Host,
+		arg.Dir,
+		arg.Skipped,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectSchedule
+	for rows.Next() {
+		var i ProjectSchedule
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectHost,
+			&i.ProjectDir,
+			&i.Version,
+			&i.Created,
+			&i.Due,
+			&i.Runs,
+			&i.Data,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const scheduleRunNumber = `-- name: ScheduleRunNumber :one

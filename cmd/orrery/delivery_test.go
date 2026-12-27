@@ -80,6 +80,19 @@ func (f *deliveryFake) Control(
 	return connect.NewResponse(controlAnswer()), nil
 }
 
+func (f *deliveryFake) Guide(
+	_ context.Context, req *connect.Request[v1.GuideRequest],
+) (*connect.Response[v1.GuideResponse], error) {
+	if err := f.record("Guide", req.Msg, req.Header()); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(guideAnswer()), nil
+}
+
+func guideAnswer() *v1.GuideResponse {
+	return &v1.GuideResponse{Proposal: &v1.GuideProposal{Path: ".orrery/delivery.md", Patch: "+# Delivery\n"}}
+}
+
 func (f *deliveryFake) Act(
 	ctx context.Context, req *connect.Request[v1.ActRequest],
 ) (*connect.Response[v1.ActResponse], error) {
@@ -220,6 +233,12 @@ func ownerOperations() []ownerOperation {
 			request: &v1.InspectRequest{DesignId: "list", Part: "history", AfterVersion: 4},
 			answer:  inspectAnswer(),
 		},
+		{
+			verb: "guide", method: "Guide",
+			input:   `{"repository":"/srv/app","revision":"feature","proposal":"# Delivery"}`,
+			request: &v1.GuideRequest{Repository: "/srv/app", Revision: "feature", Proposal: "# Delivery"},
+			answer:  guideAnswer(),
+		},
 	}
 }
 
@@ -279,8 +298,8 @@ func TestDeliveryCommandRefusesBadInput(t *testing.T) {
 		args        []string
 		want        string
 	}{
-		{name: "no verb", want: "agree|control|inspect"},
-		{name: "act is a role's", args: []string{"act"}, stdin: `{}`, want: "agree|control|inspect"},
+		{name: "no verb", want: "agree|control|guide|inspect"},
+		{name: "act is a role's", args: []string{"act"}, stdin: `{}`, want: "agree|control|guide|inspect"},
 		{name: "extra argument", args: []string{"inspect", "list"}, stdin: `{}`, want: "stdin"},
 		{name: "not an object", args: []string{"inspect"}, stdin: `[]`, want: "inspect"},
 		{name: "unknown field", args: []string{"agree"}, stdin: `{"operationId":"a","itent":"x"}`, want: "itent"},
@@ -294,6 +313,8 @@ func TestDeliveryCommandRefusesBadInput(t *testing.T) {
 		},
 		{name: "trailing text", args: []string{"inspect"}, stdin: `{} {}`, want: "inspect"},
 		{name: "agreement without a key", args: []string{"agree"}, stdin: `{"designId":"list"}`, want: "operationId"},
+		{name: "recovery of nothing", args: []string{"recover"}, want: "recover EXECUTION"},
+		{name: "unknown recovery", args: []string{"recover", "one", "--force"}, want: "recover EXECUTION"},
 		{name: "control without a key", args: []string{"control"}, stdin: `{"stop":"x"}`, want: "operationId"},
 	}
 	for _, tc := range tests {
@@ -312,6 +333,23 @@ func TestDeliveryCommandRefusesBadInput(t *testing.T) {
 				t.Errorf("the Delivery service received %+v, want nothing", calls)
 			}
 		})
+	}
+}
+
+// TestDeliveryRecoverNeedsNoController asks for a command on a host where nothing listens. It is answered from the state
+// directory, and a session cannot ask.
+func TestDeliveryRecoverNeedsNoController(t *testing.T) {
+	t.Parallel()
+	state := map[string]string{"HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}
+	nowhere := filepath.Join(t.TempDir(), "orreryd.sock")
+	got := runOrreryCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1")
+	if got.code != exitFailure || !strings.Contains(got.stderr, `no guarded command "operation-1" on this host`) {
+		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
+	}
+	state[protocol.EnvSession] = "session-7"
+	got = runOrreryCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1", "--restore")
+	if got.code != exitFailure || !strings.Contains(got.stderr, "only the owner") {
+		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
 	}
 }
 
@@ -474,24 +512,22 @@ type roleCall struct {
 	request, answer          proto.Message
 }
 
-// roleCalls returns one call for each part delivery_inspect reads and one for each action delivery_act takes.
-func roleCalls(t *testing.T) []roleCall {
+// servedParts returns the parts that delivery_inspect says it reads when it refuses another one.
+func servedParts(t *testing.T, getenv func(string) string, daemon string) []string {
 	t.Helper()
-	parts := []string{
-		"index",
-		"agreement",
-		"work",
-		"observations",
-		"findings",
-		"history",
-		"diff",
-		"releases",
-		"attempt",
-		"batch",
-		"environment",
-		"shipping",
-		"acceptance",
+	got := runToolCommand(t, getenv, daemon, `{"designId":"list","part":"transcript"}`, "delivery_inspect")
+	_, list, found := strings.Cut(got.stdout+got.stderr, "is none of ")
+	parts := strings.Split(strings.TrimSpace(list), ", ")
+	if !found || !slices.Contains(parts, "index") || !slices.Contains(parts, "assurance") {
+		t.Fatalf("the refusal of an unknown part lists %q: %s%s", parts, got.stdout, got.stderr)
 	}
+	return parts
+}
+
+// roleCalls returns one call for each of the parts that delivery_inspect reads and one for each action delivery_act
+// takes.
+func roleCalls(t *testing.T, parts []string) []roleCall {
+	t.Helper()
 	calls := make(
 		[]roleCall,
 		0,
@@ -507,36 +543,49 @@ func roleCalls(t *testing.T) []roleCall {
 	evidence := `{"text":"seen","blueprints":["b"],"observations":["o"],"limitations":"one host",` +
 		`"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"k1"}}`
 	for action, value := range map[string]string{
-		"commission":  `{"id":"c1","objective":"x","blueprints":["b"],"owned":["a"],"revision":"r","target":"Accepted"}`,
-		"delegate":    `{"id":"a1","title":"t","brief":"x","owned":["a"],"base":"r"}`,
-		"submit":      `{"id":"k1","changes":["c1"],"inputs":["i"],"base":"r","package":{"digest":"sha256:0","size":"1"}}`,
-		"observe":     evidence,
-		"finding":     evidence,
-		"note":        `"context"`,
-		"wait":        `{"event":"device","detail":"phone"}`,
-		"ask":         `{"event":"q1","detail":"which?"}`,
-		"resolve":     `{"finding":"f1","explanation":"fixed","observations":["o"]}`,
-		"fulfill":     `{"releases":["r1"],"observations":["o"],"explanation":"works","limitations":"none"}`,
-		"correct":     `{"change":"c1","finding":"f1"}`,
-		"guide":       `{"change":"c1","detail":"Integration owns full checks"}`,
-		"publish":     `"k1"`,
-		"capture":     `{"argv":["./check"],"blueprints":["b"],"release":"r1","destination":"d","revision":"r"}`,
-		"answer":      `{"event":"q1","detail":"that"}`,
-		"acknowledge": `"n1"`,
-		"assess":      `{"assignment":"a1","explanation":"reuse"}`,
-		"consult":     `"Review signed numbers"`,
-		"retain":      `{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"fixed"},"explanation":"Independent work"}`,
-		"retryCheck":  `"check/fixed/0"`,
-		"retryReview": `"fixed"`,
-		"retryChecks": `{"candidates":["fixed"]}`,
-		"stopAttempt": `"check/fixed/0"`,
-		"stopBatch":   `"batch-id"`,
-		"claim":       `{"failure":"incorrect output","anchor":"empty","reproduce":"./list"}`,
-		"verdict":     `{"finding":"f1","result":"confirmed","evidence":"printed null"}`,
-		"discovery":   `{"candidate":"fixed","risk":"missing coverage"}`,
-		"relate":      `{"kind":"companion","change":"c1","withDesign":"notes","withChange":"n1","reason":"one announcement"}`,
-		"request":     `"k1"`,
-		"rollout":     `{"candidate":"k1","reason":"smoke fails","rollback":["d"]}`,
+		"commission":      `{"id":"c1","objective":"x","blueprints":["b"],"owned":["a"],"revision":"r","target":"Accepted"}`,
+		"delegate":        `{"id":"a1","title":"t","brief":"x","owned":["a"],"base":"r"}`,
+		"submit":          `{"id":"k1","changes":["c1"],"inputs":["i"],"base":"r","package":{"digest":"sha256:0","size":"1"}}`,
+		"observe":         evidence,
+		"finding":         evidence,
+		"note":            `"context"`,
+		"wait":            `{"event":"device","detail":"phone"}`,
+		"ask":             `{"event":"q1","detail":"which?"}`,
+		"resolve":         `{"finding":"f1","explanation":"fixed","observations":["o"]}`,
+		"fulfill":         `{"releases":["r1"],"observations":["o"],"explanation":"works","limitations":"none"}`,
+		"correct":         `{"change":"c1","finding":"f1"}`,
+		"guide":           `{"change":"c1","detail":"Integration owns full checks"}`,
+		"publish":         `"k1"`,
+		"capture":         `{"argv":["./check"],"blueprints":["b"],"release":"r1","destination":"d","revision":"r"}`,
+		"answer":          `{"event":"q1","detail":"that"}`,
+		"acknowledge":     `"n1"`,
+		"assess":          `{"assignment":"a1","explanation":"reuse"}`,
+		"consult":         `"Review signed numbers"`,
+		"retain":          `{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"fixed"},"explanation":"Independent work"}`,
+		"retryCheck":      `"check/fixed/0"`,
+		"retryReview":     `"fixed"`,
+		"retryChecks":     `{"candidates":["fixed"]}`,
+		"stopAttempt":     `"check/fixed/0"`,
+		"stopBatch":       `"batch-id"`,
+		"claim":           `{"failure":"incorrect output","anchor":"empty","reproduce":"./list"}`,
+		"verdict":         `{"finding":"f1","result":"confirmed","evidence":"printed null"}`,
+		"discovery":       `{"candidate":"fixed","risk":"missing coverage"}`,
+		"relate":          `{"kind":"companion","change":"c1","withDesign":"notes","withChange":"n1","reason":"one announcement"}`,
+		"request":         `"k1"`,
+		"rollout":         `{"candidate":"k1","reason":"smoke fails","rollback":["d"]}`,
+		"refreshGuidance": `{"reason":"New trigger","path":"docs/deploy.md","use":"main","reassess":["d"],"resume":["e"]}`,
+		"plan": `{"outcome":"every host runs it","steps":[{"id":"s1","action":"dispatch","resources":["d"],` +
+			`"requires":["ready"]}],"claims":[{"id":"ready","expected":"smoke passes"}],"reason":"The guide says so"}`,
+		"assure": `{"claim":"ready","standing":"met","explanation":"smoke passed","observations":["o"]}`,
+		"audience": `{"source":"the enrolled hosts","members":[{"target":"laptop","state":"AUDIENCE_STATE_REQUIRED",` +
+			`"offline":true,"destinations":["/srv/laptop/app"]}]}`,
+		"transition": `{"id":"api","reason":"The guide says so","deadlineSeconds":600,"retrySeconds":5,"startSeconds":120,` +
+			`"expires":1798200000000,"evidence":["o"],"after":["canary"],"apply":{"binding":"deploy","args":["api"]},` +
+			`"changes":[{"kind":"service","id":"api","action":"deploy","expect":"v1","desired":"v2","indirect":true,` +
+			`"read":{"binding":"version","args":["api"]},"pattern":"(v.*)","emptyIsAbsent":true}],` +
+			`"probes":[{"name":"smoke","run":{"binding":"check"},"expect":"ok"}],"recovery":{"withinSeconds":60,` +
+			`"health":{"name":"up","run":{"binding":"check"}},"restore":{"binding":"back"},` +
+			`"compatible":{"name":"old","run":{"binding":"fits"}}}}`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}
@@ -566,7 +615,7 @@ func TestDeliveryToolsCarryRoleCalls(t *testing.T) {
 	cmd.send(mcpInitialize)
 	requireResult(t, cmd.receive(), 1)
 	cmd.send(mcpInitialized)
-	for i, call := range roleCalls(t) {
+	for i, call := range roleCalls(t, servedParts(t, getenv, daemon)) {
 		reply := callMCPTool(t, cmd, i+firstToolCallID, call.tool, json.RawMessage(call.args))
 		if reply.isError {
 			t.Fatalf("%s %s over MCP: %s", call.tool, call.name, reply.text)

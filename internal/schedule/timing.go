@@ -91,35 +91,52 @@ func Resolve(request Request, now time.Time) (Timing, error) {
 
 // Next returns the first run after after, in the timing's zone, or the zero time when none is left.
 func (t Timing) Next(after time.Time) (time.Time, error) {
-	loc, err := t.location()
+	following, err := t.following()
 	if err != nil {
 		return time.Time{}, err
 	}
-	if t.Cron == "" {
-		if at := time.Unix(t.At, 0).In(loc); at.After(after) {
-			return at, nil
-		}
-		return time.Time{}, nil
-	}
-	sched, err := cron.Parse(t.Cron)
-	if err != nil {
-		return time.Time{}, refuse("cron %q is not valid: %v", t.Cron, err)
-	}
-	return sched.Next(after.In(loc)), nil
+	return following(after), nil
 }
 
 // Catch settles a run that was due at due and starts at now. Of the matches from due to now only the latest is run, and
 // missed counts the others. next is the first match after now, or the zero time.
 func (t Timing) Catch(due, now time.Time) (latest, next time.Time, missed int64, err error) {
+	following, err := t.following()
+	if err != nil {
+		return due, time.Time{}, 0, err
+	}
 	latest = due
 	for {
-		next, err = t.Next(latest)
-		if err != nil || next.IsZero() || next.After(now) {
-			return latest, next, missed, err
+		next = following(latest)
+		if next.IsZero() || next.After(now) {
+			return latest, next, missed, nil
 		}
 		latest = next
 		missed++
 	}
+}
+
+// following returns the function that Next is, with the zone read and the cron expression parsed once, so that a walk over
+// many matches does not load the zone or parse the expression again for each one.
+func (t Timing) following() (func(after time.Time) time.Time, error) {
+	loc, err := t.location()
+	if err != nil {
+		return nil, err
+	}
+	if t.Cron == "" {
+		at := time.Unix(t.At, 0).In(loc)
+		return func(after time.Time) time.Time {
+			if at.After(after) {
+				return at
+			}
+			return time.Time{}
+		}, nil
+	}
+	sched, err := cron.Parse(t.Cron)
+	if err != nil {
+		return nil, refuse("cron %q is not valid: %v", t.Cron, err)
+	}
+	return func(after time.Time) time.Time { return sched.Next(after.In(loc)) }, nil
 }
 
 // Show returns at in the timing's zone, as an owner reads it. The zero time is "".

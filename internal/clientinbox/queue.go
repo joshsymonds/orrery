@@ -53,6 +53,18 @@ func (q *DeviceQueue) Queue(ctx context.Context, device string, kind ItemKind, i
 	return seq, nil
 }
 
+// QueueOnce queues an item of kind for device and wakes its Take loops, unless device was queued that item before.
+func (q *DeviceQueue) QueueOnce(ctx context.Context, device string, kind ItemKind, item string) error {
+	queued, err := q.st.QueueDeviceItemOnce(ctx, device, string(kind), item, q.clock.Now())
+	if err != nil {
+		return fmt.Errorf("queue %s item once for device %s: %w", kind, device, err)
+	}
+	if queued {
+		q.wakeDevice(device)
+	}
+	return nil
+}
+
 // Settle settles one unsettled item of device with kind and item. Settling an item that is already settled, or was
 // never queued, is not an error.
 func (q *DeviceQueue) Settle(ctx context.Context, device string, kind ItemKind, item string) error {

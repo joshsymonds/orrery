@@ -216,6 +216,7 @@ func TestPromptIdentifiesTheCommission(t *testing.T) {
 			text := brief.Prompt(d, i)
 			contains(t, text, i.Role, i.Cause, i.Subject.Id, `"designId":"list"`, `"generation":1`)
 			omits(t, text, "session-", "workspace-secret", "/home/user/project\n", "private reasoning", "example-peer")
+			t.Logf("%s: %d bytes", i.Role, len(text))
 			if len(text) >= 4000 {
 				t.Errorf("brief takes %d bytes:\n%s", len(text), text)
 			}
@@ -267,7 +268,10 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 		},
 		"Implementer": {"ask", "capture", "finding", "note", "observe"},
 		"Reviewer":    {"ask", "consult", "correct", "finding", "note", "observe", "wait"},
-		"Shipper":     {"ask", "finding", "note", "observe", "publish", "request", "rollout", "wait"},
+		"Shipper": {
+			"ask", "assure", "capture", "finding", "note", "observe", "plan", "publish", "refreshGuidance", "request",
+			"rollout", "wait",
+		},
 	}
 	for _, i := range calls() {
 		t.Run(i.Role, func(t *testing.T) {
@@ -339,6 +343,41 @@ func first(text string) (json.RawMessage, bool) {
 	var raw json.RawMessage
 	err := json.NewDecoder(strings.NewReader(text)).Decode(&raw)
 	return raw, err == nil
+}
+
+// An amendment of the publication decision or the audience alone still changes what closure and publication owe, so
+// the brief must name it rather than report no listed differences.
+func TestAmendmentNamesPublicationAndAudience(t *testing.T) {
+	cases := map[string]struct {
+		publication v1.Publication
+		audience    string
+		want        string
+	}{
+		"publication only": {v1.Publication_PUBLICATION_ACCEPTANCE_ONLY, "", "Changed since generation 1: publication"},
+		"audience only": {
+			v1.Publication_PUBLICATION_REQUIRED,
+			"a new audience",
+			"Changed since generation 1: audience",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := record()
+			first := d.Agreements[0]
+			first.Publication, first.Audience = v1.Publication_PUBLICATION_REQUIRED, "every host"
+			next, ok := proto.Clone(first).(*v1.AgreeRequest)
+			if !ok {
+				t.Fatal("clone changed type")
+			}
+			next.ExpectedGeneration = 1
+			next.Publication, next.Audience = c.publication, c.audience
+			d.Agreements, d.Generation = append(d.Agreements, next), 2
+			i := call("Director", "phone", v1.SubjectKind_SUBJECT_KIND_DESIGN, "list")
+			i.Generation, i.Cause = 2, "amend"
+			contains(t, brief.Prompt(d, i), c.want)
+			omits(t, brief.Prompt(d, i), "no listed differences")
+		})
+	}
 }
 
 func TestDirectorBrief(t *testing.T) {
@@ -619,6 +658,32 @@ func TestPromptOfUnknownRoleIsEmpty(t *testing.T) {
 	for _, i := range calls() {
 		contains(t, brief.Prompt(&v1.Design{}, i), i.Role, i.Cause, i.Subject.Id, "delivery_inspect")
 	}
+}
+
+// A Director and a Shipper start with what stops a Release, and a notice about it says the same.
+func TestReleaseIncidents(t *testing.T) {
+	d := record()
+	d.Incidents = []*v1.ReleaseIncident{
+		{
+			Id:          "effect-1/stopped/0",
+			Condition:   "stopped",
+			Candidate:   "fixed",
+			Destination: target,
+			Observed:    "check smoke failed",
+			Exposures:   []*v1.ReleaseExposure{{Destination: target, Resource: "controller"}},
+		},
+		{Id: "effect-0/stopped/0", Condition: "stopped", Candidate: "fixed", Observed: "earlier", Resolved: 1},
+		{Id: "effect-2/stopped/0", Condition: "stopped", Candidate: "elsewhere", Observed: "another"},
+	}
+	want := "Release incident: effect-1/stopped/0; stopped; at " + target +
+		"; check smoke failed; controller can still pick it up from " + target
+	shipper := brief.Prompt(d, call("Shipper", "accepted", v1.SubjectKind_SUBJECT_KIND_RELEASE, "fixed"))
+	director := brief.Prompt(d, call("Director", "release stopped", v1.SubjectKind_SUBJECT_KIND_DESIGN, "list"))
+	contains(t, shipper, want)
+	contains(t, director, want, "effect-2/stopped/0")
+	omits(t, shipper, "effect-0/", "effect-2/")
+	omits(t, director, "effect-0/")
+	contains(t, brief.Notice(d, &v1.Notice{Id: "n", Cause: "release stopped", Source: "effect-1/stopped/0"}), want)
 }
 
 func TestShipperSeesOnlyItsDestinations(t *testing.T) {

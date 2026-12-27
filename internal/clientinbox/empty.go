@@ -41,6 +41,11 @@ func (EmptyQueue) Queue(context.Context, string, ItemKind, string) (int64, error
 	return 0, ErrNoDevice
 }
 
+// QueueOnce returns ErrNoDevice and queues nothing.
+func (EmptyQueue) QueueOnce(context.Context, string, ItemKind, string) error {
+	return ErrNoDevice
+}
+
 // Settle returns ErrNoDevice, since no device is known.
 func (EmptyQueue) Settle(context.Context, string, ItemKind, string) error {
 	return ErrNoDevice

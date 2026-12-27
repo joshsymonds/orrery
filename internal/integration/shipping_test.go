@@ -3,7 +3,9 @@ package integration_test
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -193,15 +195,15 @@ func (p *deliveryProject) role(t *testing.T, design, role, cause string) *delive
 	return peer
 }
 
-// each takes one peer of every named Design, in whatever order they arrive.
-func (p *deliveryProject) each(t *testing.T, role, cause string, designs ...string) map[string]*deliveryPeer {
+// directors takes the Director of every named Design, in whatever order they arrive.
+func (p *deliveryProject) directors(t *testing.T, cause string, designs ...string) map[string]*deliveryPeer {
 	t.Helper()
 	peers := map[string]*deliveryPeer{}
 	for range designs {
-		peer := p.next(t, role, cause)
+		peer := p.next(t, "Director", cause)
 		peer.design = serves(t, peer)
 		if peers[peer.design] != nil || !slices.Contains(designs, peer.design) {
-			t.Fatalf("unexpected %s of %s", role, peer.design)
+			t.Fatalf("unexpected Director of %s", peer.design)
 		}
 		peers[peer.design] = peer
 	}
@@ -385,7 +387,7 @@ func TestShippingSharedReceipt(t *testing.T) {
 	killOrreryd(t, daemon)
 	daemon = p.startOrreryd(t, true)
 	shipper.finish(t, "released", "Installed once")
-	directors := p.each(t, "Director", "released", "list", "notes")
+	directors := p.directors(t, "released", "list", "notes")
 	records := make([]*v1.Design, 0, 2)
 	for _, design := range []string{"list", "notes"} {
 		records = append(records, p.design(t, design))
@@ -612,6 +614,32 @@ func TestShippingMissingPolicy(t *testing.T) {
 	blocked("a later arrival", "notes", "other")
 }
 
+func checkMovedRefusal(t *testing.T, shipper *deliveryPeer, target, moved string) {
+	t.Helper()
+	if err := shipper.out.Encode(shipper.action("install", "publish", target)); err != nil {
+		if errors.Is(err, unix.EPIPE) {
+			return
+		}
+		t.Fatal(err)
+	}
+	var reply struct {
+		Code   int
+		Output string
+	}
+	if err := shipper.in.Decode(&reply); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, unix.ECONNRESET) {
+			return
+		}
+		t.Fatal(err)
+	}
+	if reply.Code != 0 {
+		t.Fatalf("publication request failed: %s", reply.Output)
+	}
+	if e := actResponse(t, reply.Output).GetEffect(); e.GetConfirmed() || !strings.Contains(e.GetUncertainty(), moved) {
+		t.Fatalf("want a refusal naming the new base %s, got %v", moved, e)
+	}
+}
+
 // Journey 4. The target's base moves after approval and changes the same file.
 // The approved revision no longer ships, one Engineer gets the conflict, and
 // unrelated work goes ahead. The correction ships after its own acceptance.
@@ -628,11 +656,8 @@ func TestShippingMovedBase(t *testing.T) {
 	stepReadoptWrite(t, filepath.Join(p.repo, "list"), "#!"+p.shell+"\necho \"<${1:-null}>\"\n")
 	p.git(t, "commit", "-qam", "Another format")
 	moved := p.git(t, "rev-parse", "HEAD")
-	// Reconciliation can dissolve the batch before the write. Either refusal must identify the new base.
-	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); e.GetConfirmed() ||
-		!strings.Contains(e.GetUncertainty(), moved) {
-		t.Fatalf("want a refusal naming the new base %s, got %v", moved, e)
-	}
+	// Reconciliation may already have ended the Shipper. If it replies, verify the refusal.
+	checkMovedRefusal(t, shipper, p.target, moved)
 	e := p.next(t, "Engineer", "assembly conflict")
 	e.design = serves(t, e)
 	batch := p.queue(t, batches(2))
@@ -971,10 +996,11 @@ func TestShippingHostedFailure(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	revision := p.accepted(t, p.started(t, "list", "list"), repairList)
 	shipper := p.role(t, "list", "Shipper", "accepted")
-	pending := reached(t, hosted)
 	if e := shipper.act(t, "install", "publish", p.target).GetEffect(); !e.GetConfirmed() || e.Health != "healthy" {
 		t.Fatalf("pending hosted CI held the rollout: %v", e)
 	}
+	// Hosted CI starts from the publication and still runs while the Release completes.
+	pending := reached(t, hosted)
 	shipper.finish(t, "released", "Deployed while CI runs")
 	director := p.role(t, "list", "Director", "released")
 	view := p.shipping(t)
@@ -1060,7 +1086,7 @@ func TestShippingAbsentField(t *testing.T) {
 	}
 	shipper.act(t, "install", "publish", p.target)
 	shipper.finish(t, "released", "Installed the repaired combination")
-	p.each(t, "Director", "released", "list", "notes")
+	p.directors(t, "released", "list", "notes")
 }
 
 // closure finishes the Review of a correction, whatever stages it needs.

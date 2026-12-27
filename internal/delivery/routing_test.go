@@ -12,7 +12,7 @@ import (
 
 func TestDeliveryRoutingGitPath(t *testing.T) {
 	ctx := t.Context()
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	i := s.Invocations[0]
 	i.Generation = s.Generation

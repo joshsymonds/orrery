@@ -28,4 +28,36 @@ public interface SchedulesListRequestOrBuilder extends
    * @return The project.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.ScheduleProject getProject();
+
+  /**
+   * <pre>
+   * Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+   * creation. Other lists get every schedule. It is ignored when project is set.
+   * </pre>
+   *
+   * <code>bool trim_ended = 2 [json_name = "trimEnded"];</code>
+   * @return The trimEnded.
+   */
+  boolean getTrimEnded();
+
+  /**
+   * <pre>
+   * Read a page of the index for schedule_list, starting at this zero-based offset.
+   * Active and paused schedules come before ended ones, newest first within each group.
+   * </pre>
+   *
+   * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+   * @return Whether the indexOffset field is set.
+   */
+  boolean hasIndexOffset();
+  /**
+   * <pre>
+   * Read a page of the index for schedule_list, starting at this zero-based offset.
+   * Active and paused schedules come before ended ones, newest first within each group.
+   * </pre>
+   *
+   * <code>optional int64 index_offset = 3 [json_name = "indexOffset"];</code>
+   * @return The indexOffset.
+   */
+  long getIndexOffset();
 }

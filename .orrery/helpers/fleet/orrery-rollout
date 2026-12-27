@@ -1,0 +1,503 @@
+#!/usr/bin/env -S python3 -IB
+"""Answers Orrery's controller for orrery-fleet and orrery-probe.
+
+    orrery-rollout --bindings FILE distribute CONFIG           builds the package once and puts it into the cache
+    orrery-rollout --bindings FILE switch ROLLOUT CONFIG       switches the host of the operation, and waits for its supervisor
+        [--after HOST]... [--watch HOST | --supervised WHO] [--accept DIGEST]
+    orrery-rollout --bindings FILE restore ROLLOUT SCHEMA...   puts that host's earlier system back
+    orrery-rollout --bindings FILE read host HOST|cache CONFIG
+    orrery-rollout --bindings FILE healthy ROLLOUT HOST        whether the host's supervisor and the probe found it healthy
+        [--adopt CONFIG [--after HOST]...]                     also a host that ran the package of CONFIG before the rollout
+    orrery-rollout --bindings FILE told HOST...                whether a watching host reports the watch of this incident as delivered
+
+distribute, switch and restore carry out the operation that the controller describes in its ORRERY_* variables, and no
+other. The rest only reads rollout resources. told also coordinates the paging receipt. Exit 0 with the expected text is healthy or told, a positive exit is a failure, and exit 0
+with no output is unknown. docs/delivery/orrery-fleet.md explains the bindings and the limits.
+"""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+DONE, FAILED, STOPPED, WAITING = 0, 1, 3, 75
+SERVICE, CACHE = "service", ("cache", "orrery")
+ABSENT = "absent"
+GRACE = 60  # Seconds by which a watch outlasts the operation, so that a host that can answer has settled.
+
+
+class Stop(Exception):
+    """The adapter gives up. A definite stop means that nothing was written and nothing more happens (exit 3). Any other
+    stop may leave a write or a supervisor under way, so it is unknown (exit 75)."""
+
+    def __init__(self, message, definite=True):
+        super().__init__(message)
+        self.definite = definite
+
+
+class Unhealthy(Exception):
+    """The evidence contradicts health. Missing evidence does not."""
+
+
+def save(path, value):
+    """Replaces a record durably, so a crash leaves the old one or the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".partial")
+    with partial.open("w") as out:
+        json.dump(value, out, indent=2)
+        out.flush()
+        os.fsync(out.fileno())
+    partial.replace(path)
+    directory = os.open(path.parent, os.O_RDONLY)
+    os.fsync(directory)
+    os.close(directory)
+
+
+class Operation:
+    """What the controller permitted: resources with their old and new identities, and the latest start."""
+
+    def __init__(self):
+        try:
+            self.id = os.environ["ORRERY_OPERATION"]
+            self.incident = os.environ.get("ORRERY_INCIDENT", "")
+            self.start_by = int(os.environ["ORRERY_START_BY"])
+            self.changes = {(c["kind"], c["id"]): (c["expect"], c["desired"])
+                            for c in json.loads(os.environ["ORRERY_CHANGES"])}
+        except (KeyError, TypeError, ValueError) as error:
+            raise Stop(f"no operation of the controller is given: {error!r}") from error
+
+    def only(self, kind):
+        """The one resource of the operation, with its old and new identity."""
+        if len(self.changes) != 1 or next(iter(self.changes))[0] != kind:
+            raise Stop(f"the operation changes {sorted(self.changes)}, not one {kind}")
+        [((_, name), (before, after))] = self.changes.items()
+        return name, before, after
+
+    def in_time(self):
+        if time.time() >= self.start_by:
+            raise Stop("the permit has expired, nothing was started")
+
+    def permit(self):
+        return {"id": self.id, "expires": self.start_by * 1000}
+
+
+class Rollout:
+    def __init__(self, bindings):
+        self.fleet, self.probe = bindings["fleet"], bindings["probe"]
+        self.state, self.seconds = pathlib.Path(bindings["state"]), bindings["seconds"]
+        # The owner's decision to attend a controller's switch without its watch. Only this file can grant it.
+        self.supervised = list(bindings.get("supervised", []))
+
+    def ask(self, *words, request=None):
+        """One command of the fleet's helper. Its answer always has an outcome. Without a readable answer, or with the
+        helper's own failure, the command may have written, so the stop is unknown."""
+        done = subprocess.run([*self.fleet, *words], input=json.dumps(request) if request else "", capture_output=True,
+                              text=True, check=False)
+        try:
+            answer = json.loads(done.stdout)
+        except ValueError as error:
+            raise Stop(f"{words} exited {done.returncode} without an answer: {done.stderr.strip()}",
+                       definite=False) from error
+        if done.returncode == FAILED:
+            raise Stop(f"{words}: {answer.get('reason')}", definite=False)
+        return answer
+
+    def attempt(self, *words, request=None):
+        """A command whose effect may have happened before its answer was lost. An unreadable answer is unknown, which
+        waits for the status of the operation instead of stopping the rollout."""
+        try:
+            return self.ask(*words, request=request)
+        except Stop as stop:
+            return {"outcome": "offline", "reason": str(stop)}
+
+    def until(self, look, ready, end):
+        """Repeats a look that has to wait, until a moment. The last answer counts."""
+        while True:
+            answer = look()
+            if ready(answer) or time.time() >= end:
+                return answer
+            time.sleep(1)
+
+    def record(self, *names):
+        return self.state / names[0] / (hashlib.sha256("\0".join(names[1:]).encode()).hexdigest() + ".json")
+
+    def package(self, config):
+        path = self.record("packages", config)
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def switched(self, rollout, host):
+        """The one request with which a rollout switched a host, and so the operation whose evidence counts."""
+        request = self.planned(rollout, host)
+        return request if request and not request.get("unsent") else None
+
+    def planned(self, rollout, host):
+        """The same request, also while the host was never asked to take it."""
+        path = self.record("switches", rollout, host)
+        return json.loads(path.read_text()) if path.exists() else None
+
+
+def distribute(run, operation, config):
+    name, before, after = operation.only(CACHE[0])
+    if (CACHE[0], name) != CACHE or before != ABSENT:
+        raise Stop(f"the package of a configuration is absent before it is distributed, as {':'.join(CACHE)}")
+    operation.in_time()
+    answer = run.ask("package", request={"configRef": config, "revision": after, "permit": operation.permit()})
+    if answer["outcome"] == "ready":
+        save(run.record("packages", config), answer["package"])
+    return answer
+
+
+def switch(run, operation, words):
+    host, before, after = operation.only(SERVICE)
+    rollout, config = words.arguments
+    if not operation.incident:
+        raise Stop("the controller names no incident for a stop of this switch")
+    if words.supervised and words.supervised not in run.supervised:
+        raise Stop(f"the owner has not approved {words.supervised!r} to attend a switch without its watch: "
+                   "the bindings name only " + json.dumps(run.supervised))
+    request = run.planned(rollout, host)
+    unsent = request.pop("unsent", False) if request else False
+    if request and request["id"] != operation.id:
+        if not unsent:
+            raise Stop(f"{rollout} has switched {host} as {request['id']}. Name another rollout for a new attempt")
+        # That operation stopped before the host heard of it, so the rollout goes on with this one.
+        if request.get("watch"):
+            run.attempt("on", request["watch"]["host"], "watch-disarm", request["watch"]["id"])
+        request = None
+    if request:
+        receipt = run.attempt("on", host, "status", operation.id)
+        if receipt["outcome"] != "refused" and request["incident"] != operation.incident:
+            # The host keeps the watch that the operation was accepted with. What that reports from now on is the next stop.
+            path = run.record("retries", operation.incident)
+            if not path.exists():
+                save(path, {"incident": request["incident"], "since": int(time.time() * 1000)})
+        if receipt["outcome"] == "offline":
+            # The switch may have been stored before its answer was lost. The same request finds that operation, or
+            # stores it now. A refusal then means that nothing was stored.
+            if run.attempt("on", host, "switch", request=request)["outcome"] == "refused":
+                raise Stop(f"{host} did not take the repeated switch")
+            return settled(run, host, request)
+        if receipt["outcome"] != "refused":
+            # The supervisor took this operation over. It keeps its deadline, and a repeated call only finds it.
+            run.attempt("on", host, "recover", operation.id)
+            return settled(run, host, request)
+    package = run.package(config)
+    if not package or package["revision"] != after:
+        raise Stop(f"no package of {after} was distributed for {config}")
+    prepared = run.until(
+        lambda: run.ask("on", host, "prepare", request={"configRef": config, "package": package, "accept": words.accept or ""}),
+        lambda a: a["outcome"] not in ("pending", "offline", "running"), operation.start_by)
+    if prepared["outcome"] != "ready":
+        raise Stop(f"{host} is not prepared: {prepared['outcome']}. {prepared.get('reason', '')}")
+    now = run.ask("on", host, "observe")["now"]
+    if now.get("revision") != before or now["system"] != prepared["previous"]:
+        raise Stop(f"{host} runs {now.get('revision') or 'no known package'}, not {before}")
+    deadline = int(time.time() + run.seconds) * 1000
+    if request and request["incident"] == operation.incident:
+        # The same attempt was stopped before its switch was accepted. Its deadline stands, so that the watch that was
+        # armed for it still matches the one that it arms again. A stop that was answered begins another attempt.
+        if request["deadline"] <= time.time() * 1000:
+            raise Stop(f"the deadline of the stopped attempt {operation.id} has passed. Name another rollout for a new attempt")
+        deadline = request["deadline"]
+    request = {
+        "id": operation.id, "rollout": rollout, "incident": operation.incident, "host": host, "package": package,
+        "previous": prepared["previous"], "desired": prepared["desired"], "diff": prepared["diff"]["digest"],
+        "deadline": deadline, "permit": operation.permit(), "after": [earlier(run, rollout, h) for h in words.after],
+    }
+    if words.supervised:
+        request["supervised"] = words.supervised
+    watch = operation.incident.replace("/", "-")
+    if words.watch:
+        request["watch"] = {"host": words.watch, "id": watch}
+    record = run.record("switches", rollout, host)
+    save(record, request | {"unsent": True})
+    # Until the host is asked, another operation may take the name of the rollout over. This one keeps its deadline, which a
+    # standing or unknown watch has too. A watch that the receiver refused was never armed and leaves nothing.
+    if words.watch:
+        armed = run.ask("on", words.watch, "watch-arm", request={
+            "id": watch, "incident": request["incident"], "host": host, "operation": operation.id,
+            "deadline": deadline + GRACE * 1000})
+        if armed["outcome"] != "armed":
+            record.unlink(missing_ok=True)
+            raise Stop(f"the watch on {words.watch} is {armed['outcome']}: {armed.get('reason', '')}")
+    operation.in_time()
+    save(record, request)
+    answer = run.attempt("on", host, "switch", request=request)
+    if answer["outcome"] == "refused":
+        # A refusal writes nothing, and the watch of a refused switch disarms itself.
+        record.unlink(missing_ok=True)
+        raise Stop(f"{host} did not take the switch: {answer.get('reason', '')}")
+    # Offline is not a refusal: the switch may have been stored and its supervisor started before the answer was lost.
+    return settled(run, host, request)
+
+
+def earlier(run, rollout, host):
+    request = run.switched(rollout, host)
+    if not request:
+        raise Stop(f"{rollout} has not switched {host}")
+    return {"host": host, "operation": request["id"]}
+
+
+def settled(run, host, request, decision=None):
+    """A status can precede acceptance. Only this switch occurrence or this recovery decision can settle its writes."""
+    def look():
+        answer = run.attempt("on", host, "status", request["id"])
+        operation = answer.get("operation") or {}
+        if operation.get("id") != request["id"] or operation.get("incident") != request.get("incident"):
+            return {"outcome": "pending", "reason": "waiting for the switch receipt"}
+        if decision and not any(d["id"] == decision for d in answer.get("decisions") or []):
+            return {"outcome": "pending", "reason": "waiting for the recovery decision"}
+        return answer
+
+    end = request["deadline"] / 1000 + GRACE
+    return run.until(look, lambda a: a["outcome"] not in ("pending", "running", "offline"), end)
+
+
+def restore(run, operation, rollout, schemas):
+    host, before, after = operation.only(SERVICE)
+    request = run.switched(rollout, host)
+    if not request or request.pop("adopted", False) or request["package"]["revision"] != before:
+        raise Stop(f"{rollout} has not switched {host} to {before}")
+    if not schemas:
+        raise Stop("name each store schema that the earlier system can open")
+    receipt = run.attempt("on", host, "status", request["id"])
+    tried = [d["id"] for d in receipt.get("decisions") or [] if d["id"] == operation.id or d["id"].startswith(operation.id + ".")]
+    last = receipt.get("restoration") or {}
+    # A restoration refused before any write leaves its decision settled, and the same ID only finds that refusal again.
+    refused = last.get("outcome") == "refused" and not last.get("activations") and last.get("exit") is None
+    if not tried or refused:
+        decision = operation.id if not tried else f"{operation.id}.{len(tried)}"
+        operation.in_time()
+        answer = run.attempt("on", host, "recover", request["id"], request={
+            "id": decision, "action": "restore", "restore": {
+                "permit": operation.permit(), "from": request["desired"], "to": request["previous"], "storage": schemas,
+                "seconds": run.seconds}})
+        # Offline is not a refusal: the restoration may have been stored before its answer was lost.
+        if answer["outcome"] == "refused":
+            raise Stop(f"{host} did not take the restoration: {answer.get('reason', '')}")
+    else:
+        decision = tried[-1]
+        run.attempt("on", host, "recover", request["id"])
+    return settled(run, host, request | {"deadline": (time.time() + run.seconds) * 1000}, decision)
+
+
+def read(run, what, name):
+    if what == "host":
+        answer = run.ask("on", name, "observe")
+        if answer["outcome"] != "observed":
+            raise Stop(f"{name} was not observed: {answer.get('reason', '')}")
+        if not answer["now"].get("revision"):
+            raise Stop(f"the services of {name} do not run one known package")
+        return answer["now"]["revision"]
+    if what != "cache":
+        raise Stop(f"read host or cache, not {what!r}")
+    package = run.package(name)
+    if not package:
+        return ABSENT
+    held = run.ask("cached", request=package)
+    if held["outcome"] == "pending" and "cannot be read" not in held.get("reason", ""):
+        return ABSENT
+    if held["outcome"] != "ready":
+        raise Stop(held.get("reason", held["outcome"]))
+    return package["revision"]
+
+
+def adopt(run, rollout, host, config, after):
+    """Has the host's supervisor examine a package that it already runs, under an operation that can write nothing: its
+    earlier and its desired system are the same one, and the host refuses any other. Gives the operation's request, or
+    nothing while the host cannot be examined like that."""
+    record = run.record("switches", rollout, host)
+    request = run.switched(rollout, host)
+    if not request:
+        package = run.package(config)
+        if not package or run.ask("on", host, "observe")["now"].get("revision") != package["revision"]:
+            return None
+        end = time.time() + run.seconds
+        prepared = run.until(
+            lambda: run.ask("on", host, "prepare", request={"configRef": config, "package": package, "accept": ""}),
+            lambda a: a["outcome"] not in ("pending", "offline", "running"), end)
+        if prepared["outcome"] != "installed" or prepared["previous"] != prepared["desired"]:
+            return None
+        name = "adopt-" + hashlib.sha256("\0".join((rollout, host)).encode()).hexdigest()[:32]
+        end = int(time.time() + run.seconds) * 1000
+        request = {
+            "id": name, "rollout": rollout, "incident": name, "host": host, "package": package,
+            "previous": prepared["previous"], "desired": prepared["desired"],
+            "diff": (prepared.get("diff") or {}).get("digest", ""), "deadline": end,
+            "permit": {"id": name, "expires": end}, "after": [earlier(run, rollout, h) for h in after]}
+        save(record, request | {"adopted": True})
+    request.pop("adopted", None)
+    # A repeated request finds the same operation. One that the host refused may be asked again with a new deadline.
+    if run.attempt("on", host, "switch", request=request)["outcome"] == "refused" or \
+            settled(run, host, request)["outcome"] == "refused":
+        record.unlink(missing_ok=True)
+        return None
+    return request
+
+
+def healthy(run, rollout, host, words):
+    """Says healthy only for what the supervisor and the probe found about this very operation in its latest window. Prints
+    nothing while that is not known, which Orrery reads as unknown. A contradiction ends with 1."""
+    request = run.switched(rollout, host)
+    if words.adopt and (not request or request.get("adopted")):
+        request = adopt(run, rollout, host, words.adopt, words.after)
+    if not request:
+        return ""
+    receipt = run.attempt("on", host, "status", request["id"])
+    if not aged(receipt):
+        return verdict(run, rollout, host, request, receipt)
+    # The old pass cannot answer a new look, even if the probe still prints it. Save the deadline before asking:
+    # after a lost reply a second caller may see exactly the same old window.
+    decision = f"{request['id']}.look.{len(receipt.get('decisions') or []) + 1}"
+    path = run.record("looks", rollout, host, decision)
+    # Several followers can check the same predecessor at once.
+    with run.record("switches", rollout, host).open() as switch_record:
+        fcntl.flock(switch_record, fcntl.LOCK_EX)
+        if not path.exists():
+            save(path, {"id": decision, "action": "verify", "deadline": int(time.time() + run.seconds) * 1000})
+        look = json.loads(path.read_text())
+    if time.time() >= look["deadline"] / 1000:
+        return ""
+    asked = run.attempt("on", host, "recover", request["id"], request=look)
+    if asked["outcome"] == "refused":
+        return ""
+    fresh = settled(run, host, request | {"deadline": look["deadline"]}, decision)
+    if fresh["outcome"] in ("healthy", "restored"):
+        phase = "switch" if fresh["outcome"] == "healthy" else "restoration"
+        if aged(fresh) or fresh[phase]["window"] <= receipt[phase]["window"]:
+            return ""
+    return verdict(run, rollout, host, request, fresh)
+
+
+def aged(receipt):
+    """Whether the window in which the supervisor settled is over. An operation that has just ended without an answer is
+    not looked at again by itself."""
+    restored = receipt["outcome"] in ("restored", "restoration-unknown")
+    end = (receipt.get("restoration" if restored else "switch") or {}).get("deadline")
+    late = {"healthy": 0, "restored": 0, "unknown": GRACE, "restoration-unknown": GRACE}.get(receipt["outcome"])
+    return bool(end) and late is not None and time.time() >= end / 1000 + late
+
+
+def verdict(run, rollout, host, request, receipt):
+    """What the supervisor and the probe say together about one receipt."""
+    outcome = receipt["outcome"]
+    if outcome in ("pending", "running", "offline", "unknown", "restoration-unknown"):
+        return ""
+    if outcome == "failed" and (receipt.get("switch") or {}).get("health") == "healthy":
+        # The supervisor kept a working system and only an activation complained. Nothing is contradicted, and the
+        # supervisor chose not to restore, so this is unknown: a restoration must not follow from it.
+        return ""
+    if outcome not in ("healthy", "restored"):
+        raise Unhealthy(f"{outcome}: {receipt.get('reason', '')}")
+    part, phase = ("restoration", 1) if outcome == "restored" else ("switch", 0)
+    done = subprocess.run(
+        [*run.probe["command"], run.probe["phases"][host][phase], *run.probe["arguments"], "--check",
+         "--operation", request["id"], "--rollout", rollout, "--window", str(receipt[part]["window"])],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    if done.returncode == DONE and done.stdout.strip() == "verdict pass":
+        return "" if aged(receipt) else outcome
+    if done.returncode == FAILED and done.stdout.strip() == "verdict fail":
+        # Only the probe's printed verdict is a contradiction. A crash or a missing probe exits 1 too, and is unknown.
+        raise Unhealthy(f"the probe disagrees: {done.stdout.strip()}")
+    return ""
+
+
+def told(run, hosts):
+    """Read the delivery receipt or obtain exclusive responsibility for this incident's page."""
+    incident = os.environ.get("ORRERY_INCIDENT", "")
+    if not incident:
+        return ""
+    names, retry = [(incident, 0)], run.record("retries", incident)
+    if retry.exists():
+        # The host went on with an operation that an earlier incident's watch looks after.
+        kept = json.loads(retry.read_text())
+        names.append((kept["incident"], kept["since"]))
+    pending = False
+    for host in hosts:
+        for name, since in names:
+            try:
+                watch = name.replace("/", "-")
+                record = run.ask("on", host, "watch-status", watch)
+                if (record.get("request") or {}).get("incident") == name and record.get("outcome") == "armed":
+                    # Even an idle watch can start a send before this answer reaches us.
+                    # During a send leave the watch in charge through saving the receipt.
+                    if record.get("running") and record.get("sending", not record.get("notification")):
+                        pending = True
+                        continue
+                    record = run.ask("on", host, "watch-inbox", watch, request={"incident": name})
+                    if record.get("outcome") in ("pending", "armed"):
+                        pending = True
+            except Exception:  # Unreachable or unreadable: not told. Nothing is raised for the engine to page on.
+                continue
+            notice = record.get("notification") or {}
+            if (record.get("request") or {}).get("incident") == name and notice.get("delivered") and \
+                    notice.get("receipt") and notice.get("at", 0) >= since:
+                return "told"
+    return "pending" if pending else ""
+
+
+def answer(words, bindings):
+    run, given = Rollout(bindings), words.arguments
+    if words.command == "told":
+        return told(run, given)
+    counts = {"distribute": 1, "switch": 2, "read": 2, "healthy": 2}
+    if words.command != "restore" and len(given) != counts[words.command] or not given:
+        raise Stop(f"{words.command} takes other arguments than {given}")
+    if words.command == "read":
+        return read(run, *given)
+    if words.command == "healthy":
+        return healthy(run, *given, words)
+    operation = Operation()
+    if words.command == "distribute":
+        return distribute(run, operation, *given)
+    return switch(run, operation, words) if words.command == "switch" else restore(run, operation, given[0], given[1:])
+
+
+def repeated_bindings(argv):
+    """A proposal may not replace the approved bindings with a second --bindings, nor with an abbreviation of it."""
+    return sum(1 for word in argv if word == "--bindings" or word.startswith("--bindings=")) > 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
+    parser.add_argument("--bindings", required=True, type=pathlib.Path, help="the host's approved bindings")
+    parser.add_argument("--after", action="append", default=[], metavar="HOST", help="a host that this rollout switched or adopted first")
+    parser.add_argument("--watch", metavar="HOST", help="where the independent watch of a controller's switch runs")
+    parser.add_argument("--supervised", metavar="WHO", help="a decision to attend a controller's switch, which the bindings must name")
+    parser.add_argument("--accept", metavar="DIGEST", help="an unexpected system change that somebody has accepted")
+    parser.add_argument("--adopt", metavar="CONFIG", help="with healthy: examine a host that already runs this package")
+    parser.add_argument("command", choices=["distribute", "switch", "restore", "read", "healthy", "told"])
+    parser.add_argument("arguments", nargs="*")
+    words = parser.parse_intermixed_args()
+    try:
+        if repeated_bindings(sys.argv[1:]):
+            raise Stop("--bindings is given more than once")
+        reply = answer(words, json.loads(words.bindings.read_text()))
+    except Unhealthy as why:
+        print(why)
+        sys.exit(FAILED)
+    except Exception as error:
+        # healthy and told print nothing and exit 0 for anything they cannot establish, which the engine reads as unknown.
+        if words.command in ("healthy", "told"):
+            sys.exit(DONE)
+        # A stop that is not definite may leave a write or a supervisor under way, so it is unknown, not a stop.
+        definite = isinstance(error, Stop) and error.definite
+        print(json.dumps({"outcome": "stopped" if definite else "unknown", "reason": str(error)}, indent=2))
+        sys.exit(STOPPED if definite else WAITING)
+    if isinstance(reply, str):
+        if reply:
+            print(reply)
+        return
+    print(json.dumps({k: reply[k] for k in ("outcome", "reason", "package") if k in reply}, indent=2))
+    sys.exit(DONE if reply["outcome"] in ("ready", "healthy", "restored") else
+             WAITING if reply["outcome"] in ("pending", "offline", "running") else STOPPED)
+
+
+if __name__ == "__main__":
+    main()

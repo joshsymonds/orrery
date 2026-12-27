@@ -7,7 +7,7 @@ import (
 )
 
 func TestCaptureWithoutExitRemainsUnknown(t *testing.T) {
-	f := newCheckFixture(t, "exit 0", nil)
+	f := newCheckFixture(t, "exit 0")
 	s := f.state(t)
 	s.Agreements[0].Repository = t.TempDir()
 	if err := f.save(t.Context(), s); err != nil {

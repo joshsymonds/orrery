@@ -347,7 +347,7 @@ func TestDecisionWakesOnlyItsDesign(t *testing.T) {
 }
 
 func TestDeliveryNotePersistence(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	ctx := t.Context()
 	baseline := f.state(t)
 	var firstSize int

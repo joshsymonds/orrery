@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/delivery/publication"
 )
 
 // Action is what an effect is for.
@@ -56,6 +59,9 @@ type State struct {
 	Stop *Stop `json:"stop,omitempty"`
 	// Waits are what the last Advance found that can change without a Decision.
 	Waits []Wait `json:"waits,omitempty"`
+	// Dropped are the destinations that nobody wants this Release at any more. Nothing is attempted there, and the
+	// Release is complete without them.
+	Dropped []string `json:"dropped,omitempty"`
 	// Unreported are the events that Hooks.Report has not accepted yet.
 	Unreported []Event `json:"unreported,omitempty"`
 }
@@ -110,9 +116,12 @@ type Result struct {
 	StartedAt time.Time `json:"startedAt"`
 	Deadline  time.Time `json:"deadline"`
 	// Tries counts the looks that Running and Checks summarize with the latest one.
-	Tries   int             `json:"tries"`
-	Outcome Outcome         `json:"outcome"`
-	Detail  string          `json:"detail,omitempty"`
+	Tries   int     `json:"tries"`
+	Outcome Outcome `json:"outcome"`
+	Detail  string  `json:"detail,omitempty"`
+	// Verdict is what a Ledger found while the host of the command could not yet be told to stop judging. Outcome stays
+	// Pending until that is done.
+	Verdict Outcome         `json:"verdict,omitempty"`
 	Running RunningIdentity `json:"running"`
 	Checks  []CheckResult   `json:"checks,omitempty"`
 	// Next is when a pending verification looks again.
@@ -139,13 +148,17 @@ type CheckResult struct {
 
 // Stop is why the rollout may not go on.
 type Stop struct {
-	Effect      string    `json:"effect"`
-	Destination string    `json:"destination"`
-	Outcome     Outcome   `json:"outcome"`
-	Reason      string    `json:"reason"`
-	At          time.Time `json:"at"`
-	// Changed is set when the destination held something else than expected. A Retry then expects what it holds.
+	Effect      string  `json:"effect"`
+	Destination string  `json:"destination"`
+	Outcome     Outcome `json:"outcome"`
+	// Reason is one line. What a command printed follows it on lines of its own.
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+	// Changed is set when the destination held something else than expected. A Retry of a file publication then expects
+	// what it holds. A Transition needs a replacement for that.
 	Changed bool `json:"changed,omitempty"`
+	// Expired is set when a Transition ended before its command could start, or start again. Only a replacement goes on.
+	Expired bool `json:"expired,omitempty"`
 }
 
 // Wait is something that can change without a Decision.
@@ -158,6 +171,10 @@ type Wait struct {
 	Refused bool `json:"refused,omitempty"`
 	// Until is when to advance again, if that is known.
 	Until time.Time `json:"until,omitzero"`
+	// Needs names the approvals that are missing. Only a decision ends such a wait.
+	Needs []string `json:"needs,omitempty"`
+	// Obsolete is that of the refusal.
+	Obsolete bool `json:"obsolete,omitempty"`
 }
 
 // Decision is one authorized request to go on after a Stop, or to restore earlier software.
@@ -168,6 +185,10 @@ type Decision struct {
 	Reason string `json:"reason"`
 	// Rollback lists the destinations to restore. A retry leaves it empty.
 	Rollback []string `json:"rollback,omitempty"`
+	// Verify examines the health of a confirmed effect again. It leads to no write and no activation there.
+	Verify bool `json:"verify,omitempty"`
+	// Settled names the evidence that a command with an unknown result can have no further effect.
+	Settled string `json:"settled,omitempty"`
 	// Cleared is the Stop this decision answered. The Engine fills it in.
 	Cleared *Stop     `json:"cleared,omitempty"`
 	At      time.Time `json:"at,omitzero"`
@@ -194,7 +215,10 @@ type Event struct {
 	Outcome     Outcome   `json:"outcome,omitempty"`
 	Detail      string    `json:"detail,omitempty"`
 	Receipt     *Receipt  `json:"receipt,omitempty"`
-	At          time.Time `json:"at"`
+	// Transition and Change are set for an event of a Ledger.
+	Transition string         `json:"transition,omitempty"`
+	Change     *ChangeReceipt `json:"change,omitempty"`
+	At         time.Time      `json:"at"`
 }
 
 // Status is the owner's view of a State. Publication and health are separate facts, and neither is fulfillment.
@@ -225,12 +249,15 @@ func (s State) Status() Status {
 			}
 			continue
 		}
+		if s.dropped(e) {
+			continue
+		}
 		optional := s.destination(e.Destination).Optional
 		if e.Receipt == nil && !optional {
 			view.Outstanding = append(view.Outstanding, e.Destination)
 		}
 		if e.Receipt != nil || !optional {
-			view.Health = worse(view.Health, e.health())
+			view.Health = Worse(view.Health, e.health())
 		}
 	}
 	for _, w := range s.Waits {
@@ -254,13 +281,142 @@ func (s State) Active() bool {
 		if e.Action == Publish && restoring {
 			return e.uncertain() != nil
 		}
-		return e.health() != Healthy
+		return e.health() != Healthy && !s.dropped(&e)
+	})
+}
+
+// dropped reports an effect that will not happen. A receipt that came first counts like any other.
+func (s State) dropped(e *Effect) bool {
+	return e.Action == Publish && e.Receipt == nil && slices.Contains(s.Dropped, e.Destination)
+}
+
+// Droppable reports whether Drop would change anything. A destination that has the content, or may have it, stays.
+func (s State) Droppable(destinations []string) bool {
+	return slices.ContainsFunc(destinations, func(id string) bool {
+		e := s.effect(Publish, id)
+		return e != nil && e.Receipt == nil && e.uncertain() == nil && !s.dropped(e)
 	})
 }
 
 // Restoring reports whether a rollback was requested, which ends all expansion.
 func (s State) Restoring() bool {
 	return slices.ContainsFunc(s.Effects, func(e Effect) bool { return e.Action == Rollback })
+}
+
+// Occurrence identifies a stop at an effect as the next one would be, in the StoppedEvent and in every alert about it.
+// Each Stop is answered by one Decision before there can be another.
+func (s State) Occurrence(effect string) string {
+	return effect + "/" + string(StoppedEvent) + "/" + strconv.Itoa(len(s.Decisions))
+}
+
+// Holds reports whether a destination has this publication and was not verifiably restored since.
+func (s State) Holds(destination string) bool {
+	published, undone := s.effect(Publish, destination), s.effect(Rollback, destination)
+	return published != nil && published.Receipt != nil && (undone == nil || undone.health() != Healthy)
+}
+
+// Recovered reports whether what stopped at an effect is over: every requested rollback was verified, or without one the
+// effect itself was.
+func (s State) Recovered(effect string) bool {
+	if s.Restoring() {
+		return !slices.ContainsFunc(
+			s.Effects,
+			func(e Effect) bool { return e.Action == Rollback && e.health() != Healthy },
+		)
+	}
+	return slices.ContainsFunc(s.Effects, func(e Effect) bool { return e.ID == effect && e.health() == Healthy })
+}
+
+// touched reports whether an effect wrote to its destination, or may have.
+func (e *Effect) touched() bool {
+	return e.Receipt != nil || slices.ContainsFunc(e.Attempts, func(a Attempt) bool { return a.Outcome != NotApplied })
+}
+
+// Untouched are the destinations that this rollout never wrote to.
+func (s State) Untouched() []string {
+	var out []string
+	for _, e := range s.Effects {
+		if e.Action == Publish && !e.touched() {
+			out = append(out, e.Destination)
+		}
+	}
+	return out
+}
+
+// Evidence identifies the writes and the latest health results at each destination.
+func (s State) Evidence() []string {
+	var out []string
+	for _, e := range s.Effects {
+		if len(e.Attempts) > 0 {
+			out = append(out, e.ID)
+		}
+		if n := len(e.Verifications); n > 0 {
+			out = append(out, e.ID+"/"+string(HealthEvent)+"/"+strconv.Itoa(n))
+		}
+	}
+	return out
+}
+
+// Restorable are the destinations that a Rollback can be requested for now.
+func (s State) Restorable() []string {
+	var out []string
+	for _, e := range s.Effects {
+		if e.Action == Publish && e.Receipt != nil && e.Receipt.Changed && e.Receipt.Before != publication.Absent &&
+			s.destination(e.Destination).Rollback != nil && s.effect(Rollback, e.Destination) == nil {
+			out = append(out, e.Destination)
+		}
+	}
+	return out
+}
+
+// RollbackApprovals are what restoring a destination needs.
+func (s State) RollbackApprovals(destination string) []string {
+	if back := s.destination(destination).Rollback; back != nil {
+		return back.Approvals
+	}
+	return nil
+}
+
+// At is the destination of an effect, or empty.
+func (s State) At(effect string) string {
+	for _, e := range s.Effects {
+		if e.ID == effect {
+			return e.Destination
+		}
+	}
+	return ""
+}
+
+// Verifying reports whether a Retry at an effect only looks again at the health of what is confirmed there.
+func (s State) Verifying(effect string) bool {
+	return slices.ContainsFunc(s.Effects, func(e Effect) bool {
+		last := latest(e.Activations)
+		return e.ID == effect && e.Receipt != nil &&
+			(last != nil && last.Outcome == Confirmed || len(s.destination(e.Destination).Activate) == 0)
+	})
+}
+
+// Exposures are the resources that can still pick up a publication that did not complete, by the destination that
+// offers it to them. One whose write has no known result may offer it.
+func (s State) Exposures() map[string][]Exposure {
+	out := map[string][]Exposure{}
+	if !s.Restoring() && s.Status().Health == Healthy {
+		return out
+	}
+	for _, stage := range s.Plan.Stages {
+		for _, d := range stage.Destinations {
+			published, undone := s.effect(Publish, d.ID), s.effect(Rollback, d.ID)
+			if published == nil || !published.touched() || undone != nil && undone.health() == Healthy {
+				continue
+			}
+			for _, e := range d.Exposes {
+				if !s.Holds(e.Resource) {
+					out[d.ID] = append(out[d.ID], e)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Uncertain reports whether the result of a write is unknown.
@@ -279,8 +435,8 @@ func (s State) Receipts() []Receipt {
 	return receipts
 }
 
-// worse returns the outcome that says more against going on.
-func worse(a, b Outcome) Outcome {
+// Worse returns the outcome that says more against going on.
+func Worse(a, b Outcome) Outcome {
 	order := []Outcome{Healthy, Pending, Unknown, Failed}
 	return order[max(slices.Index(order, a), slices.Index(order, b))]
 }

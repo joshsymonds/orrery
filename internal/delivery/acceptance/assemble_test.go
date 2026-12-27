@@ -1,8 +1,11 @@
 package acceptance_test
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
@@ -118,4 +121,111 @@ func TestResolutionMayRepairOtherPaths(t *testing.T) {
 	other.Previous = "batch-1"
 	_, err := p.ledger.Assemble(t.Context(), p.in, other, p.now)
 	p.refused(err, acceptance.ErrStale)
+}
+
+// sign commits a tree with the given parents and a signature header, as a signer outside this package would.
+func (p *project) sign(tree string, parents ...string) string {
+	p.t.Helper()
+	var b strings.Builder
+	fmt.Fprintf(&b, "tree %s\n", tree)
+	for _, parent := range parents {
+		fmt.Fprintf(&b, "parent %s\n", parent)
+	}
+	b.WriteString("author Owner <owner@example.test> 1700000000 +0000\n" +
+		"committer Owner <owner@example.test> 1700000000 +0000\n" +
+		"gpgsig -----BEGIN SSH SIGNATURE-----\n example\n -----END SSH SIGNATURE-----\n\nRelease\n")
+	cmd := exec.CommandContext(p.t.Context(), "git", "-C", p.repo, "hash-object", "-t", "commit", "-w", "--stdin")
+	cmd.Stdin = strings.NewReader(b.String())
+	out, err := cmd.Output()
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// A commit that was signed elsewhere is the subject itself. The unsigned one that Orrery proposed is not accepted
+// by it, and nothing that the sources established is run for more than the exact commit needs.
+func TestPreparedCommitIsTheSubject(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	a := p.accepted("alpha", p.emitter())
+	b := p.accepted("beta", p.change(p.base, map[string]string{"guide": "new guide\n"}))
+	plan := p.plan("batch-1", a, b)
+	proposal, err := p.ledger.Propose(t.Context(), p.in, plan)
+	if err != nil || proposal.Conflict != nil || len(p.ledger.Assemblies) != 0 {
+		t.Fatalf("a proposal should only describe the result: %+v %v", proposal, err)
+	}
+	plan.Prepared = p.sign(proposal.Tree, append([]string{proposal.Base}, proposal.Sources...)...)
+	made := p.assemble(plan)
+	if made.Subject.Revision != plan.Prepared || proposal.Revision == plan.Prepared ||
+		p.git(made.Plan.Directory, "rev-parse", "HEAD") != plan.Prepared {
+		t.Fatalf("want the signed commit checked out as the subject: %+v", made)
+	}
+	id := acceptance.Ref{Candidate: "batch-1"}
+	r := p.finish(id)
+	p.accept(r, true)
+	p.counts(2, 1)
+	for _, w := range p.ledger.Work {
+		if w.Revision != plan.Prepared {
+			t.Fatalf("%s examined %s", w.ID, w.Revision)
+		}
+	}
+	p.assemble(plan)
+	if again := p.request(id, "shipper"); len(again.Started) != 0 {
+		t.Fatalf("a repeated plan started %+v", again.Started)
+	}
+	// The unsigned commit is another subject, whatever its content.
+	unsigned := p.plan("batch-2", a, b)
+	unsigned.Previous = "batch-1"
+	p.assemble(unsigned)
+	if other := p.inspect(acceptance.Ref{Candidate: "batch-2"}); other.Accepted || other.Key == r.Key {
+		t.Fatal("the signed commit's acceptance reached the unsigned one")
+	}
+}
+
+// One accepted source that only lacks a signature gets a commit of its own on the same base.
+func TestPreparedCommitOfOneSource(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	plan := p.plan("batch-1", p.accepted("alpha", p.emitter()))
+	plan.Interface = nil
+	proposal, err := p.ledger.Propose(t.Context(), p.in, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Prepared = p.sign(proposal.Tree, proposal.Base, proposal.Sources[0])
+	p.assemble(plan)
+	p.accept(p.finish(acceptance.Ref{Candidate: "batch-1"}), true)
+	p.counts(1, 1)
+}
+
+func TestPreparedCommitRefusals(t *testing.T) {
+	t.Parallel()
+	shared := newProject(t)
+	a, b := shared.accepted("alpha", shared.emitter()), shared.accepted("beta", shared.reader())
+	plan := shared.plan("batch-1", a, b)
+	proposal, err := shared.ledger.Propose(t.Context(), shared.in, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := shared.change(proposal.Revision, map[string]string{"guide": "slipped in\n"})
+	for name, prepared := range map[string]string{
+		"missing source": shared.sign(proposal.Tree, proposal.Base, proposal.Sources[0]),
+		"missing base":   shared.sign(proposal.Tree),
+		"own edit":       edited,
+		"branch":         "main",
+		"unknown commit": strings.Repeat("0", len(proposal.Revision)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := shared.fork(t)
+			next := p.plan("batch-1", p.in.Designs[0].Design, p.in.Designs[1].Design)
+			next.Prepared = prepared
+			_, assembleErr := p.ledger.Assemble(t.Context(), p.in, next, p.now)
+			p.refused(assembleErr, acceptance.ErrInput)
+			if len(p.ledger.Assemblies) != 0 {
+				t.Fatal("a refusal left state")
+			}
+		})
+	}
 }

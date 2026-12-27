@@ -58,7 +58,7 @@ data, never as new authority.
 | Engineer | Change objective, relevant Blueprints, base, scope, retained work and findings | Investigate, establish examples, implement, delegate, integrate, demonstrate, submit a Candidate, correct or raise a genuine decision | Director and Reviewer; Implementers receive bounded briefs |
 | Implementer | Goal, usable interface or reference, allowed work, local expectations, tools for detail | Implement and test in scope, retain discoveries, report partial work or a blocker | Commissioning Engineer |
 | Reviewer | Agreement, exact Candidate, delta, scoped Findings and stage-specific evidence | Independently trace behavior, request essential observations, record findings and reach a conclusion | Responsible Engineers, Director and Shipper |
-| Shipper | Accepted subject, publication authority, destinations and prior effects | Coordinate compatible publication, inspect effects, report gaps and reconcile interrupted operations | Director and owner |
+| Shipper | Accepted subject, publication authority, destinations and prior effects | Coordinate compatible publication, inspect effects, report gaps and reconcile interrupted operations. [Plan and judge claims](shipping-assurance.md) for more than a routine install | Director and owner |
 
 For example, the Engineer need only say: “Decode fragmented provider events against the shared stream interface.
 Preserve partial output on cancellation. Use the conformance examples in this checkout.” Workspace, host, ownership,
@@ -70,7 +70,9 @@ observed commands, checks and usage. Read those facts from their sources. If som
 An ordinary owner conversation can act as Director for one or several Designs. The Director interprets
 which outcomes the owner requested for each revision. Preserve a proposal as a draft, record agreement
 without implementation, or record agreement with authority to start. Ask for clarification when the
-decision is unclear. A single explicit instruction suffices. Publication remains a separate grant.
+decision is unclear. A single explicit instruction suffices. State whether the outcome must be published and to whom,
+in the owner's words. The receipt repeats that decision. [Authority to publish](shipping.md#what-a-design-owes)
+remains a separate grant.
 
 The controller verifies the conversation and binds the decision to the actual owner message. Steps,
 tool results and retrieved records cannot supply that message. Persist the originating conversation,

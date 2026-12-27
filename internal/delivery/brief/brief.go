@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/delivery/assurance"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -122,6 +124,7 @@ func (p *page) director(v view) {
 		authorized = "yes"
 	}
 	p.line("Work authorized", authorized)
+	p.owed(v)
 	p.destinations(a.GetDestinations())
 	p.changes(v)
 	candidates := make([]string, 0, len(v.d.GetCandidates()))
@@ -143,6 +146,7 @@ func (p *page) director(v view) {
 		releases = append(releases, released(r))
 	}
 	p.list("Release", releases)
+	p.incidents(v.d, "")
 	p.sharedDestinations(v.d, nil)
 	p.findings(v, nil)
 }
@@ -280,15 +284,23 @@ func (p *page) reviewer(v view) {
 func (p *page) shipper(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.candidate(id)
+	p.line("Intent", clip(v.agreement.GetIntent(), maxPrimary))
+	p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
+	p.blueprints(v.expected(c.GetSubmission().GetChanges()))
 	p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
 	p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
 	p.findings(v, c.GetSubmission().GetChanges())
 	p.constituents(c)
+	p.owed(v)
 
-	for _, r := range v.d.GetReleases() {
+	for _, r := range slices.Backward(v.d.GetReleases()) {
 		if r.GetCandidate() == id {
 			p.destinations(r.GetDestinations())
 			p.line("Release", released(r))
+			p.incidents(v.d, id)
+			p.guidance(r)
+			p.plan(r)
+			p.operations(r)
 			p.sharedDestinations(v.d, r.Destinations)
 			return
 		}
@@ -298,6 +310,72 @@ func (p *page) shipper(v view) {
 		return
 	}
 	p.destinations(v.agreement.GetDestinations())
+}
+
+// guidance names the project's instructions, which the Shipper reads with a tool.
+func (p *page) guidance(r *v1.Release) {
+	if len(r.GetGuidance()) == 0 {
+		return
+	}
+	g := r.Guidance[len(r.Guidance)-1]
+	if len(g.Documents) == 0 {
+		p.line("Guidance", g.Id+"; the project has no guide. Discover its route")
+		return
+	}
+	var all, undecided []string
+	for _, d := range g.Documents {
+		all = append(all, d.Path+" ("+d.Source+")")
+		if d.Source == "undecided" {
+			undecided = append(undecided, d.Path)
+		}
+	}
+	p.line(
+		"Guidance",
+		facts(g.Id, at("main ", g.Main), at("shipped ", g.Shipped), clip(strings.Join(all, ", "), maxExtract)),
+	)
+	p.line("Undecided guidance", clip(strings.Join(undecided, ", "), maxExtract))
+	p.line("Paused until you reassess", strings.Join(r.Reassessing, ", "))
+}
+
+// plan writes the route in force and what is established, so that a successor continues instead of starting again.
+func (p *page) plan(r *v1.Release) {
+	plan := assurance.Current(r)
+	if plan == nil {
+		return
+	}
+	p.line("Planned outcome", clip(plan.Outcome, maxExtract))
+	p.line("Why this route", clip(plan.Reason, maxExtract))
+	steps := make([]string, 0, len(plan.Steps))
+	for _, step := range plan.Steps {
+		steps = append(steps, facts(step.Id, clip(step.Action, maxExtract),
+			at("changes ", clip(strings.Join(step.Resources, ", "), maxPrimary)),
+			at("after claims ", clip(strings.Join(step.Requires, ", "), maxExtract))))
+	}
+	p.list("Step", steps)
+	claims := make([]string, 0, len(plan.Claims))
+	for _, c := range assurance.Claims(r) {
+		contrary := ""
+		if len(c.Contrary) > 0 {
+			contrary = fmt.Sprintf("%d earlier assessments differ", len(c.Contrary))
+		}
+		claims = append(claims, facts(c.Id, clip(c.Expected, maxExtract), c.Standing,
+			clip(c.Latest.GetExplanation(), maxExtract), contrary))
+	}
+	p.list("Claim", claims)
+}
+
+// operations writes what became of the guarded operations, so that a successor neither repeats nor misses one.
+func (p *page) operations(r *v1.Release) {
+	all := make([]string, 0, len(r.Transitions))
+	for _, t := range r.Transitions {
+		changes := make([]string, 0, len(t.Changes))
+		for _, c := range t.Changes {
+			changes = append(changes, c.Action+" "+c.Kind+":"+c.Id)
+		}
+		all = append(all, facts(t.Id, t.State, clip(strings.Join(changes, ", "), maxExtract), at("health ", t.Health),
+			clip(t.Detail, maxExtract), at("answers with ", strings.Join(t.Next, ", ")), t.OperationId))
+	}
+	p.list("Operation", all)
 }
 
 func (p *page) blueprints(all []*v1.Blueprint) {
@@ -326,6 +404,35 @@ func (p *page) constituents(c *v1.Candidate) {
 	}
 	p.line("Combines", strings.Join(parts, ", "))
 	p.sources(c.GetSources())
+}
+
+// owed says what a Design that states its scope still owes. Older agreements leave that to each Change's target.
+func (p *page) owed(v view) {
+	if v.agreement.GetPublication() == v1.Publication_PUBLICATION_ACCEPTANCE_ONLY {
+		p.line("Publication", "none owed; the owner agreed that this ends at acceptance")
+	}
+	if !obligation.Owed(v.d) {
+		return
+	}
+	s := obligation.Of(v.d)
+	p.line("Publication", "owed whatever each Change targets, until established or amended by the owner")
+	p.line("Audience", clip(s.Audience, maxExtract))
+	members := make([]string, 0, len(s.Members))
+	for _, m := range s.Members {
+		if s.Resolved {
+			state := strings.ToLower(strings.TrimPrefix(m.Member.State.String(), "AUDIENCE_STATE_"))
+			members = append(members, facts(m.Member.Target, state, clip(m.Member.Reason, maxExtract)))
+		}
+	}
+	p.list("Audience member", members)
+	p.list("Outstanding", s.Outstanding)
+}
+
+// investigates reports a Shipper that looks for a route before anything is authorized.
+func (v view) investigates() bool {
+	return slices.ContainsFunc(v.d.GetReleases(), func(r *v1.Release) bool {
+		return r.Discovery && r.Execution == v.i.GetId()
+	})
 }
 
 func (p *page) destinations(all []string) {
@@ -415,17 +522,20 @@ func (p *page) notices(v view) {
 
 func (p *page) finish(v view) {
 	id := quote(v.agreement.GetDesignId())
-	parts := "releases, shipping"
+	parts := "releases, shipping, guidance"
 	if v.i.Role == Engineer || v.i.Role == Shipper {
 		parts += ", acceptance"
 	}
 	if v.i.Role == Engineer {
 		parts += ", verification (checkout or id=Candidate), pressure and attempt (id=capture ID)"
 	}
+	if v.i.Role == Director || v.i.Role == Shipper {
+		parts += ", assurance"
+	}
 	p.out.WriteString(
 		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, " + parts + ") and optional id:\n" +
 			`delivery_inspect {"designId":` + id + `,"part":"index"}` + "\n" +
-			"Record one action per call, with a new operationId. Repeat one only to retry the same call:\n" +
+			"Use a fresh operationId per action. Reuse it only to retry the same call:\n" +
 			`delivery_act {"designId":` + id + `,"operationId":"new-unique-id","generation":` +
 			fmt.Sprint(
 				v.i.GetGeneration(),
@@ -496,6 +606,8 @@ func (v view) amended() string {
 		{"artifact", now.GetArtifact() == before.GetArtifact()},
 		{"profiles", maps.Equal(now.GetProfiles(), before.GetProfiles())},
 		{"base", now.GetBase() == before.GetBase()},
+		{"publication", now.GetPublication() == before.GetPublication()},
+		{"audience", now.GetAudience() == before.GetAudience()},
 
 		{"work authority", now.GetAuthorizeWork() == before.GetAuthorizeWork()},
 		{"destinations", slices.Equal(now.GetDestinations(), before.GetDestinations())},
@@ -583,6 +695,25 @@ func (p *page) sharedDestinations(d *v1.Design, only []string) {
 	p.list("Shared destination", entries)
 }
 
+// incidents lists what now stops a Release of one Candidate, or of any when candidate is empty.
+func (p *page) incidents(d *v1.Design, candidate string) {
+	var entries []string
+	for _, i := range d.GetIncidents() {
+		if i.Resolved == 0 && (candidate == "" || i.Candidate == candidate) {
+			entries = append(entries, incident(i))
+		}
+	}
+	p.list("Release incident", entries)
+}
+
+func incident(i *v1.ReleaseIncident) string {
+	parts := []string{i.Id, i.Condition, at("at ", i.Destination), clip(i.Observed, maxExtract)}
+	for _, e := range i.Exposures {
+		parts = append(parts, clip(e.Resource+" can still pick it up from "+e.Destination, maxExtract))
+	}
+	return facts(append(parts, i.Resolution)...)
+}
+
 // destinationUsers lists the Candidates that have a Release at each destination. One can have several.
 func destinationUsers(d *v1.Design) map[string][]string {
 	users := make(map[string][]string)
@@ -617,7 +748,9 @@ func released(r *v1.Release) string {
 	for _, destination := range slices.Sorted(maps.Keys(latest)) {
 		effects = append(effects, destination+latest[destination])
 	}
+	open := clip(strings.Join(assurance.Outstanding(r), ", "), maxExtract)
 	return facts(r.GetCandidate(), state, facts(effects...), at("health ", r.GetHealth()),
+		at("assurance ", assurance.Standing(r)), at("not met: ", open),
 		clip(r.GetWaiting(), maxExtract), r.GetFailure(), at("shared as ", r.GetBatch()))
 }
 
@@ -670,6 +803,11 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 			p.line("Result", returned(source))
 			p.line("Fault", clip(source.Fault, maxExtract))
 			break
+		}
+	}
+	for _, i := range d.Incidents {
+		if i.Id == n.Source {
+			p.line("Release incident", incident(i))
 		}
 	}
 	p.line("Question", noticeQuestion(d, n))

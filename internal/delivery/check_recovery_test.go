@@ -7,7 +7,7 @@ import (
 )
 
 func TestRecoveryAmendInterrupted(t *testing.T) {
-	f := newCheckFixture(t, "exit 0", nil)
+	f := newCheckFixture(t, "exit 0")
 	s := f.state(t)
 	// Stopped controller left a started check. The owner has since amended the agreement.
 	s.Candidates[0].RunningCheck = "check/fixed/0"
@@ -45,9 +45,10 @@ func TestRecoveryAmendInterrupted(t *testing.T) {
 
 // Reproduce the pre-upgrade snapshot shape at the persistence boundary.
 func TestLegacyCheckUpgrade(t *testing.T) {
+	t.Parallel()
 	for _, variant := range []string{"pending", "running"} {
 		t.Run(variant, func(t *testing.T) {
-			f := newCheckFixture(t, "exit 1", nil)
+			f := newCheckFixture(t, "exit 1")
 			s := f.state(t)
 			first := "check/fixed/0"
 			s.Candidates[0].Checks = []string{first}
@@ -79,9 +80,10 @@ func TestLegacyCheckUpgrade(t *testing.T) {
 
 // The durable dispatch is left behind when the process stops before contacting the host.
 func TestCheckBeforeAcceptance(t *testing.T) {
+	t.Parallel()
 	for _, variant := range []string{"pause", "uncertain", "lost-wake", "before-exec"} {
 		t.Run(variant, func(t *testing.T) {
-			f := newCheckFixture(t, "exit 0", nil)
+			f := newCheckFixture(t, "exit 0")
 			s := f.state(t)
 			a := f.newCheck(s, s.Candidates[0], "check/fixed/0", "")
 			a.Execution = "example"
@@ -150,7 +152,7 @@ func TestRetiredWorkCannotRestart(t *testing.T) {
 // Retiring an obsolete command can make an already accepted Candidate ready
 // for handoff. A paused Design must stay untouched until its owner resumes it.
 func TestPausedCheckRetirement(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	s.Execution = paused
 	s.Changes[0].Phase = blocked

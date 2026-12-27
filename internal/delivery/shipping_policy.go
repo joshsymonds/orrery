@@ -42,6 +42,11 @@ type shippingPolicy struct {
 	// Stages defines the publisher, health and rollback of each destination,
 	// in the order that a rollout reaches them.
 	Stages []rollout.Stage `json:"stages"`
+	// Bindings are the commands that a Shipper may plan with, and all of their
+	// effects. They grant none of these.
+	Bindings []rollout.Binding `json:"bindings"`
+	// Integrator makes the commit that the project publishes, for one that signs its releases.
+	Integrator *integratorPolicy `json:"integrator"`
 
 	version string
 	// head is the commit that Base named when the policy was read.
@@ -115,7 +120,20 @@ func (p *shippingPolicy) validate() error {
 			return errors.New("give each local check a command")
 		}
 	}
-	seen := map[string]bool{}
+	if err := errors.Join(p.validateDestinations(), p.validateBindings()); err != nil {
+		return err
+	}
+	if err := errors.Join(p.validateHosted(), p.Integrator.validate()); err != nil {
+		return err
+	}
+	if a := p.Artifact; a != nil && a.Build != "" && a.Configuration == "" {
+		return errors.New("name the configuration that the build produces")
+	}
+	return validTiming(p.Windows, p.WaitSeconds, p.Limit)
+}
+
+func (p *shippingPolicy) validateDestinations() error {
+	seen, operations := map[string]bool{}, 0
 	for n := range p.Stages {
 		for m := range p.Stages[n].Destinations {
 			d := &p.Stages[n].Destinations[m]
@@ -126,9 +144,26 @@ func (p *shippingPolicy) validate() error {
 			if d.Expect != "" {
 				return errors.New("leave expect out, because Orrery reads what the destination holds")
 			}
+			if d.Publisher == guardedPublisher {
+				operations++
+			}
+			if isFile(d.Path) == (d.Publisher == guardedPublisher) {
+				return fmt.Errorf(
+					"destination %q: publisher %s is for resources such as service:api, and for each of them",
+					d.ID,
+					guardedPublisher,
+				)
+			}
 			seen[d.Path] = true
 		}
 	}
+	if operations != 0 && operations != len(seen) {
+		return errors.New("queue either files or resources of guarded operations, because one batch cannot have both")
+	}
+	return nil
+}
+
+func (p *shippingPolicy) validateHosted() error {
 	names := map[string]bool{}
 	for _, h := range p.Hosted {
 		if !validID(h.ID) || h.Command == "" || names[h.ID] {
@@ -136,10 +171,27 @@ func (p *shippingPolicy) validate() error {
 		}
 		names[h.ID] = true
 	}
-	if a := p.Artifact; a != nil && a.Build != "" && a.Configuration == "" {
-		return errors.New("name the configuration that the build produces")
+	return nil
+}
+
+func (p *shippingPolicy) validateBindings() error {
+	known := map[string]bool{}
+	for _, b := range p.Bindings {
+		if err := b.Validate(); err != nil {
+			return errors.Join(err)
+		}
+		if known[b.ID] {
+			return fmt.Errorf("binding %q is defined twice", b.ID)
+		}
+		if b.Source+b.Revision+b.Environment != "" {
+			return fmt.Errorf(
+				"binding %q: leave out source, revision and environment, which follow from the agreement",
+				b.ID,
+			)
+		}
+		known[b.ID] = true
 	}
-	return validTiming(p.Windows, p.WaitSeconds, p.Limit)
+	return nil
 }
 
 // validTiming lets the selection package judge its own settings.

@@ -86,9 +86,9 @@ func exactCommit(ctx context.Context, repo, revision string) (string, error) {
 	return commit, nil
 }
 
-// isAncestor reports whether ancestor is head or an ancestor of it. Both are commit ids.
+// isAncestor reports whether ancestor is head or an ancestor of it. Each may be any name of a commit.
 func isAncestor(ctx context.Context, repo, ancestor, head string) (bool, error) {
-	_, err := git(ctx, repo, nil, "merge-base", "--is-ancestor", ancestor, head)
+	_, err := git(ctx, repo, nil, "merge-base", "--is-ancestor", "--end-of-options", ancestor, head)
 	switch {
 	case answeredNo(err):
 		return false, nil

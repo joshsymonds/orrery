@@ -1,12 +1,14 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
@@ -30,7 +32,8 @@ func (s *state) responsible(i *v1.Invocation) bool {
 		return s.change(i.Subject.Id).Engineer == i.Id
 	case shipper:
 		// It ends with the Release that it was started for.
-		return s.publishable(s.candidate(i.Subject.Id)) && s.release(i.Subject.Id).GetExecution() == i.Id
+		return s.release(i.Subject.Id).GetExecution() == i.Id &&
+			(s.publishable(s.candidate(i.Subject.Id)) || s.undoable(i.Subject.Id))
 	case reviewer:
 		if i.ReviewTask != nil {
 			return s.reviewCurrent(s.reviewFor(i))
@@ -72,26 +75,28 @@ func (c *Controller) Act(
 	}
 	m := r.Msg
 	out := &v1.ActResponse{Id: m.OperationId}
-	err := c.write(ctx, actor, m, out, func(s *state) error {
-		i := s.invocation(actor)
-		if i == nil {
-			return denied("use the assigned session")
-		}
-		if !s.permits(i, m) {
-			return stale("this execution cannot act on amended or reassigned work")
-		}
-		if s.Execution == paused && !recordsDuringPause(m) {
-			if !s.agreement().AuthorizeWork {
-				return denied("discuss the agreement with the owner and request work authorization before starting")
+	err := c.between(ctx, m, actor, func() error {
+		return c.write(ctx, actor, m, out, func(s *state) error {
+			i := s.invocation(actor)
+			if i == nil {
+				return denied("use the assigned session")
 			}
-			return stale("execution paused; record evidence, submit retained work or wait for resume")
-		}
-		if failure := c.act(ctx, s, i, m, out); failure != nil {
-			return failure
-		}
-		out.Version = s.version + 1
-		c.decisionHistory(s, i, m)
-		return nil
+			if !s.permits(i, m) {
+				return stale("this execution cannot act on amended or reassigned work")
+			}
+			if s.Execution == paused && !recordsDuringPause(m) {
+				if !s.agreement().AuthorizeWork {
+					return denied("discuss the agreement with the owner and request work authorization before starting")
+				}
+				return stale("execution paused; record evidence, submit retained work or wait for resume")
+			}
+			if failure := c.act(ctx, s, i, m, out); failure != nil {
+				return failure
+			}
+			out.Version = s.version + 1
+			c.decisionHistory(s, i, m)
+			return nil
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -103,7 +108,8 @@ func recordsDuringPause(m *v1.ActRequest) bool {
 	switch m.Action.(type) {
 	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Note, *v1.ActRequest_Wait,
 		*v1.ActRequest_Submit, *v1.ActRequest_Ask, *v1.ActRequest_Answer, *v1.ActRequest_Acknowledge,
-		*v1.ActRequest_Resolve, *v1.ActRequest_Assess, *v1.ActRequest_Fulfill:
+		*v1.ActRequest_Resolve, *v1.ActRequest_Assess, *v1.ActRequest_Fulfill, *v1.ActRequest_Plan,
+		*v1.ActRequest_Assure, *v1.ActRequest_Audience:
 		return true
 	default:
 		return false
@@ -139,9 +145,7 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
-		w := a.Wait
-		reason := &v1.Signal{Event: w.Event, Detail: w.Detail, Change: w.Change}
-		return s.wait(i, reason, w.RequireAcceptance, out)
+		return c.wait(s, i, a.Wait, out)
 	case *v1.ActRequest_Ask:
 		a.Ask.QuestionId = m.OperationId
 		if failure := s.wait(i, a.Ask, false, out); failure != nil {
@@ -193,10 +197,12 @@ func (c *Controller) decision(
 			}
 			return c.resolve(ctx, s, a.Submit)
 		}
-	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish:
+	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish,
+		*v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure, *v1.ActRequest_Audience,
+		*v1.ActRequest_Transition:
 		return c.shippingAction(ctx, s, i, m, out)
 	default:
-		return s.judge(i, m)
+		return s.judge(ctx, i, m)
 	}
 	return denied("outside this role; ask the responsible party")
 }
@@ -209,6 +215,8 @@ func (c *Controller) shippingAction(
 	out *v1.ActResponse,
 ) error {
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Audience:
+		return s.decideAudience(ctx, i, m.OperationId, a.Audience, c.now())
 	case *v1.ActRequest_Relate:
 		if (i.Role == director || i.Role == engineer) && s.combination() == nil {
 			return s.relate(i, m.OperationId, a.Relate)
@@ -218,21 +226,46 @@ func (c *Controller) shippingAction(
 			return c.requestAcceptance(ctx, s, i.Id, a.Request)
 		}
 	case *v1.ActRequest_Rollout:
-		if a.Rollout.Candidate == "" {
-			a.Rollout.Candidate = i.Subject.Id
+		// The request is hashed again on every try, so it keeps what the Shipper sent.
+		rollout := proto.CloneOf(a.Rollout)
+		if rollout.Candidate == "" {
+			rollout.Candidate = i.Subject.Id
 		}
-		if i.Role == shipper && a.Rollout.Candidate == i.Subject.Id {
-			return c.steer(ctx, s, i.Id, m.OperationId, a.Rollout)
+		if i.Role == shipper && rollout.Candidate == i.Subject.Id {
+			return c.steer(ctx, s, i.Id, m.OperationId, rollout)
 		}
-	case *v1.ActRequest_Publish:
+	case *v1.ActRequest_Publish, *v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure,
+		*v1.ActRequest_Transition:
 		if i.Role == shipper {
-			return c.publish(ctx, s, i, m, out)
+			return c.deliverRelease(ctx, s, i, m, out)
 		}
 	}
 	return denied("outside this role; ask the responsible party")
 }
 
-func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
+// deliverRelease performs what only the Shipper of a Release does.
+func (c *Controller) deliverRelease(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	switch a := m.Action.(type) {
+	case *v1.ActRequest_RefreshGuidance:
+		return c.refreshGuidance(ctx, s, i, a.RefreshGuidance, out)
+	case *v1.ActRequest_Plan:
+		return c.revisePlan(s, i, m.OperationId, a.Plan)
+	case *v1.ActRequest_Assure:
+		return c.assure(s, i, m.OperationId, a.Assure)
+	case *v1.ActRequest_Transition:
+		return c.planTransition(ctx, s, i, a.Transition, out)
+	default:
+		return c.publish(ctx, s, i, m, out)
+	}
+}
+
+func (s *state) judge(ctx context.Context, i *v1.Invocation, m *v1.ActRequest) error {
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_Correct:
 		if i.Role == director || i.Role == reviewer && i.Consultation == "" {
@@ -240,7 +273,7 @@ func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
 		}
 	case *v1.ActRequest_Retain:
 		if i.Role == director {
-			return s.retain(a.Retain)
+			return s.retain(ctx, a.Retain)
 		}
 	case *v1.ActRequest_Fulfill:
 		if i.Role == director {
@@ -499,8 +532,26 @@ func decisionDetail(m *v1.ActRequest) string {
 		return a.Relate.Kind + " " + a.Relate.WithDesign + "/" + a.Relate.WithChange
 	case *v1.ActRequest_Request:
 		return a.Request
+	default:
+		return shippingDetail(m)
+	}
+}
+
+// shippingDetail is the detail of a decision about a Release, or the note.
+func shippingDetail(m *v1.ActRequest) string {
+	switch a := m.Action.(type) {
 	case *v1.ActRequest_Rollout:
 		return capture.Summary(a.Rollout.Reason)
+	case *v1.ActRequest_RefreshGuidance:
+		return capture.Summary(a.RefreshGuidance.Reason)
+	case *v1.ActRequest_Plan:
+		return capture.Summary(cmp.Or(a.Plan.Reason, a.Plan.Outcome))
+	case *v1.ActRequest_Assure:
+		return capture.Summary(a.Assure.Claim + " " + a.Assure.Standing + ": " + a.Assure.Explanation)
+	case *v1.ActRequest_Audience:
+		return audienceDetail(a.Audience)
+	case *v1.ActRequest_Transition:
+		return capture.Summary(a.Transition.Id + ": " + a.Transition.Reason)
 	default:
 		return capture.Summary(m.GetNote())
 	}

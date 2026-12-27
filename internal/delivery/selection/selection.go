@@ -142,6 +142,9 @@ type Input struct {
 	Relations    []Relation
 	// Met are required Changes that the caller found published, by a closed Design or at another destination.
 	Met []ChangeRef
+	// Excused are members of the frozen batch that await nothing at this target. They are in it for its other
+	// destinations.
+	Excused []Covered
 	// State is what the last Decide or Finish for this target returned. It is zero the first time.
 	State State
 }
@@ -314,6 +317,21 @@ const (
 type Blocker struct {
 	Kind   BlockerKind `json:"kind"`
 	Detail string      `json:"detail"`
+}
+
+// revoked ends the detail of a grant that its owner took back.
+const revoked = " is revoked"
+
+// Needs is what only a decision supplies to end the blocker, or nothing when it can end by itself or an owner set it on
+// purpose, as a hold or a revoked grant is.
+func (b Blocker) Needs() string {
+	switch {
+	case b.Kind == BlockedPublisher:
+		return string(b.Kind)
+	case b.Kind == BlockedAuthority && !strings.HasSuffix(b.Detail, revoked):
+		return "grant"
+	}
+	return ""
 }
 
 // Owed is what an Obligation asks for.

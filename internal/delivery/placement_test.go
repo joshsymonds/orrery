@@ -19,7 +19,7 @@ func placementSteps(hosts hostexec.Map) *enginehost.Steps {
 }
 
 func TestPlacementPausedCorrection(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	s.agreement().AuthorizeWork = true
 	s.Execution = paused
@@ -74,7 +74,7 @@ func TestPlacementPausedCorrection(t *testing.T) {
 }
 
 func TestPlacementRefusesUnknownAndLiveWriter(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
 	for _, host := range []string{"build", "missing", ""} {
@@ -89,7 +89,7 @@ func TestPlacementRefusesUnknownAndLiveWriter(t *testing.T) {
 }
 
 func TestPlacementSourceReplacement(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
 	s.Placement = &v1.DesignPlacement{Host: "build"}
@@ -110,7 +110,7 @@ func TestPlacementSourceReplacement(t *testing.T) {
 }
 
 func TestPlacementStepRecovery(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
 	s.Invocations = nil
@@ -153,7 +153,7 @@ func (offlineHost) Reach() (bool, <-chan struct{}) { return false, nil }
 func (offlineHost) Heard() time.Time               { return time.Time{} }
 
 func TestPlacementOffline(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	s.Invocations = nil
 	s.assign(s.Changes[0], "correction")

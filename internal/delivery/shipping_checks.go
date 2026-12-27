@@ -105,12 +105,11 @@ func (c *Controller) queueShippingCheck(s *state, checks []string, sources []*st
 		return false
 	}
 	for _, k := range s.Candidates {
-		if !s.publishable(k) || len(s.destinations(k)) == 0 {
+		r := s.release(k.Submission.Id)
+		if !s.publishable(k) || len(s.destinations(k)) == 0 && !s.operates(r) {
 			continue
 		}
-		// A Release can predate its project's first policy. It still needs
-		// the policy's local checks before the queue can admit it.
-		if r := s.release(k.Submission.Id); r != nil && (r.Released || r.Batch != "" || len(r.Attempts) > 0) {
+		if checked(r) {
 			continue
 		}
 		slot := s.nextShippingCheck(k, checks)
@@ -121,6 +120,19 @@ func (c *Controller) queueShippingCheck(s *state, checks []string, sources []*st
 		return true
 	}
 	return false
+}
+
+// checked reports a Release that is past its local checks. One can predate its
+// project's first policy. It still needs the policy's local checks before the
+// queue can admit it, and before each guarded operation outside the queue.
+func checked(r *v1.Release) bool {
+	return r != nil && (r.Released || r.Batch != "" || len(r.Attempts) > 0 && !operated(r))
+}
+
+// operates reports work that ships by guarded operations without a destination
+// that anybody named for it.
+func (s *state) operates(r *v1.Release) bool {
+	return s.owesPublication() && len(s.resources()) > 0 || len(r.GetTransitions()) > 0
 }
 
 // A combination may already have a passing check from a member at the

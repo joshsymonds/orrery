@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
@@ -18,6 +17,8 @@ type run struct {
 	state State
 	// saved is the State as the controller last recorded it.
 	saved State
+	// freshened holds the stages, by position, whose earlier destinations were verified again in this pass.
+	freshened map[int]bool
 }
 
 // load starts a run on a copy of state.
@@ -122,6 +123,9 @@ func (r *run) advance(ctx context.Context) error {
 	for _, stage := range r.due() {
 		for _, e := range stage {
 			if err := r.settle(ctx, e); err != nil {
+				if errors.Is(err, errHeld) {
+					return nil
+				}
 				return err
 			}
 			if r.state.Stop != nil {
@@ -133,6 +137,51 @@ func (r *run) advance(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// errHeld ends a pass that must not write, because an earlier destination was not confirmed healthy again.
+var errHeld = errors.New("rollout: an earlier destination is not verified again, so nothing is written")
+
+// fresh is called once a write is permitted and before it happens. Where time has passed since the destinations of the
+// earlier stages were last verified, it verifies them again, once for each stage in a pass. A contradiction stops the
+// rollout at that destination, and an unknown result waits. Either way errHeld ends the pass before anything is written.
+func (r *run) fresh(ctx context.Context, e *Effect) error {
+	if e.Action != Publish {
+		return nil
+	}
+	index := r.stageIndex(e.Destination)
+	if index <= 0 || r.freshened[index] {
+		return nil
+	}
+	if r.freshened == nil {
+		r.freshened = map[int]bool{}
+	}
+	r.freshened[index] = true
+	for _, stage := range r.state.Plan.Stages[:index] {
+		for _, d := range stage.Destinations {
+			x := r.state.effect(Publish, d.ID)
+			if x == nil || x.health() != Healthy || !r.now().After(x.Verifications[len(x.Verifications)-1].EndedAt) {
+				continue
+			}
+			if err := r.verify(ctx, x); err != nil {
+				return err
+			}
+			if r.state.Stop != nil || x.health() != Healthy {
+				return errHeld
+			}
+		}
+	}
+	return nil
+}
+
+// stageIndex returns the position of the stage that holds the destination, or -1.
+func (r *run) stageIndex(destination string) int {
+	for i, stage := range r.state.Plan.Stages {
+		if slices.ContainsFunc(stage.Destinations, func(d Destination) bool { return d.ID == destination }) {
+			return i
+		}
+	}
+	return -1
 }
 
 // due returns the effects to carry out, by stage. A requested rollback replaces everything that was left to publish.
@@ -162,13 +211,13 @@ func (r *run) passed(stage []*Effect) bool {
 	return !slices.ContainsFunc(stage, func(e *Effect) bool {
 		away := e.Receipt == nil && r.state.destination(e.Destination).Optional &&
 			slices.ContainsFunc(r.state.Waits, func(w Wait) bool { return w.Destination == e.Destination && w.Offline })
-		return e.health() != Healthy && !away
+		return e.health() != Healthy && !away && !r.state.dropped(e)
 	})
 }
 
 // settle takes one effect as far as it can go now: written, taken into use, and verified.
 func (r *run) settle(ctx context.Context, e *Effect) error {
-	if e.health() == Healthy {
+	if e.health() == Healthy || r.state.dropped(e) {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -208,13 +257,14 @@ func (r *run) stop(ctx context.Context, e *Effect, outcome Outcome, reason strin
 func (r *run) halt(e *Effect, outcome Outcome, reason string) {
 	now := r.now()
 	r.state.Stop = &Stop{Effect: e.ID, Destination: e.Destination, Outcome: outcome, Reason: reason, At: now}
-	// Each Stop is answered by one Decision before there can be another.
-	r.event(e, StoppedEvent, strconv.Itoa(len(r.state.Decisions)), Event{Outcome: outcome, Detail: reason, At: now})
+	r.event(e, StoppedEvent, "", Event{ID: r.state.Occurrence(e.ID), Outcome: outcome, Detail: reason, At: now})
 }
 
 // event makes a fact due for reporting, in the same save that records it.
 func (r *run) event(e *Effect, kind EventKind, part string, event Event) {
-	event.ID = e.ID + "/" + string(kind) + "/" + part
+	if event.ID == "" {
+		event.ID = e.ID + "/" + string(kind) + "/" + part
+	}
 	event.Kind, event.Release, event.Action, event.Destination = kind, r.state.Plan.Release, e.Action, e.Destination
 	r.state.Unreported = append(r.state.Unreported, event)
 }
@@ -224,13 +274,14 @@ func (r *run) cannot(ctx context.Context, e *Effect, err error) error {
 	var refusal *RefusalError
 	var failed *hookError
 	switch {
-	case errors.As(err, &failed):
+	case errors.As(err, &failed), errors.Is(err, errHeld):
 		return err
 	case errors.Is(err, publication.ErrUncertain):
 		return r.stop(ctx, e, Unknown, err.Error())
 	case errors.As(err, &refusal):
 		r.wait(e, refusal.Reason, refusal.Next)
 		r.state.Waits[len(r.state.Waits)-1].Refused = true
+		r.state.Waits[len(r.state.Waits)-1].Needs = refusal.Needs
 	case errors.Is(err, publication.ErrOffline):
 		r.wait(e, err.Error(), time.Time{})
 		r.state.Waits[len(r.state.Waits)-1].Offline = true
@@ -281,8 +332,18 @@ func (r *run) permit(ctx context.Context, e *Effect, step Step, before string) (
 	}
 	for _, approval := range needed {
 		if !slices.Contains(given.Approvals, approval) {
-			return nil, &RefusalError{Reason: fmt.Sprintf("approval %q is missing for this %s", approval, e.Action)}
+			return nil, &RefusalError{
+				Reason: fmt.Sprintf(
+					"approval %q is missing for this %s",
+					approval,
+					e.Action,
+				),
+				Needs: []string{approval},
+			}
 		}
+	}
+	if stale := r.fresh(ctx, e); stale != nil {
+		return nil, stale
 	}
 	if !given.Expires.IsZero() && !r.now().Before(given.Expires) {
 		return nil, &RefusalError{Reason: "the permit expired at " + given.Expires.UTC().Format(time.RFC3339)}

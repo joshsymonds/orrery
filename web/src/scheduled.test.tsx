@@ -107,8 +107,10 @@ test("a schedule unfolds to its prompt, timing, resolved next run, selections an
     const words = page.root.textContent;
     for (const expected of [
       "Compare the control group.\nRecommend one.", "Repeats 0 9 * * 1 (Asia/Tokyo)", "Mon 2026-11-16 09:00 JST",
-      "halyard · inherited", "Claude Code · sonnet · chosen for this schedule", "stands in for 3 missed", "Asia/Tokyo",
+      "halyard · inherited", "Claude Code · sonnet · chosen for this schedule", "stands in for 3 missed",
     ]) assert.ok(words.includes(expected), `the page says ${expected}`);
+    const started = page.root.querySelector<HTMLElement>('li[data-session="run-21"]')!.textContent;
+    assert.ok(started.includes("18:00 Asia/Tokyo"), `run 21 starts in the schedule's zone, read ${started}`);
     page.root.querySelector<HTMLElement>('li[data-session="run-21"] button')!.click();
     assert.deepEqual(page.opened, ["run-21"]);
     assertNone(page.root.querySelector('li[data-session="gone"] button'), "a conversation no longer stored has no link");
@@ -148,6 +150,66 @@ test("Run now pressed again after a lost answer names the same conversation, so 
     await until(t.signal, () => page.fake.calls.filter(({ method }) => method === "runNow").length === 2, "the second press");
     assert.equal(last(page.fake, "runNow").session, lost);
     assert.equal(page.fake.schedules()[0].runCount, 1n);
+  });
+});
+
+test("Run now pressed again after its line was folded and unfolded still names the same conversation", async (t) => {
+  await withPage(t, schedulesServe([makeSchedule({ id: "folded" })]), async (page) => {
+    await page.draw(<Held page={page} open="folded" />);
+    await page.shows("Run now");
+    page.fake.failNext("runNow", Code.Unavailable, "", true);
+    await page.press("Run now");
+    await page.shows("Could not tell");
+    const lost = last(page.fake, "runNow").session;
+    await page.draw(<Held page={page} open="" />);
+    await page.draw(<Held page={page} open="folded" />);
+    await page.press("Run now");
+    await until(t.signal, () => page.fake.calls.filter(({ method }) => method === "runNow").length === 2, "the second press");
+    assert.equal(last(page.fake, "runNow").session, lost);
+    assert.equal(page.fake.schedules()[0].runCount, 1n);
+  });
+});
+
+test("Show earlier pressed again while its read is in flight does not list the same earlier runs twice", async (t) => {
+  const weekly = makeSchedule({ id: "weekly", runCount: 21n, latestRun: makeRun({ number: 21n, session: "run-21" }) });
+  const newer = Array.from({ length: 20 }, (_, index) => makeRun({ number: BigInt(21 - index), session: `run-${21 - index}` }));
+  const earlier = makeRun({ number: 1n, session: "gone", state: "" });
+  await withPage(t, schedulesServe([weekly], { weekly: [...newer, earlier] }), async (page) => {
+    const listed = () => [...page.root.querySelectorAll<HTMLElement>("li[data-session]")].map((item) => item.dataset.session);
+    const showEarlier = () => [...page.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent.trim() === "Show earlier");
+    const gets = () => page.fake.calls.filter(({ method }) => method === "get").length;
+    await page.draw(<Held page={page} open="weekly" />);
+    await page.ready("Show earlier");
+    const release = page.fake.holdNext("get");
+    await page.press("Show earlier");
+    assert.equal(showEarlier()?.disabled, true, "Show earlier is disabled while its read is in flight");
+    await until(t.signal, () => gets() === 2, "the earlier runs requested once");
+    showEarlier()!.dispatchEvent(new Event("click", { bubbles: true }));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    assert.equal(gets(), 2, "one read of the earlier runs was sent, not a second");
+    release();
+    await page.shows("no longer stored");
+    assert.deepEqual(listed(), [...newer.map(({ session }) => session), "gone"]);
+  });
+});
+
+test("an earlier run that changes state is read again when the list is read", async (t) => {
+  const schedule = makeSchedule({ id: "one", runCount: 21n, latestRun: makeRun({ number: 21n, session: "second", state: "working" }) });
+  // The fake serves these run objects as they are, so only a read that is sent again shows the change made below.
+  const first = makeRun({ number: 1n, session: "first", state: "working", title: "First" });
+  const recent = Array.from({ length: 20 }, (_, i) => makeRun({ number: BigInt(21 - i), session: "run-" + i }));
+  await withPage(t, schedulesServe([schedule], { one: [...recent, first] }), async (page) => {
+    await page.draw(<Held page={page} open="one" />);
+    await until(t.signal, () => page.root.querySelectorAll("li[data-session]").length === 20, "first page");
+    await page.press("Show earlier");
+    await page.shows("First");
+    const gets = () => page.fake.calls.filter(({ method }) => method === "get").length;
+    const before = gets();
+    first.state = "failed";
+    first.failure = "brine went quiet";
+    await page.draw(<Held page={page} open="one" beat={1} />);
+    await until(t.signal, () => gets() > before, "the earlier runs read again");
+    await page.shows("brine went quiet");
   });
 });
 
@@ -308,6 +370,24 @@ test("an edit sends only what it changes, drops an override, and recovers from a
     assert.equal(saved[0].title, "Better report");
     assert.equal(saved[0].prompt, "An agent's newer prompt.");
     assert.deepEqual([saved[0].effective?.host, saved[0].effective?.model], ["halyard", "sonnet"]);
+  });
+});
+
+test("an edit refused for another reason does not take a version changed meanwhile, so its next Save is refused with the change", async (t) => {
+  const schedule = makeSchedule({ id: "one", title: "Report" });
+  await withPage(t, schedulesServe([schedule]), async (page) => {
+    const saved: Schedule[] = [];
+    await page.draw(form(page, { schedule }, saved));
+    await page.client.update({ id: "one", prompt: "An agent's newer prompt." });
+    await page.type("Prompt", "My prompt.");
+    page.fake.failNext("update", Code.InvalidArgument, "folder refused");
+    await page.press("Save");
+    await page.shows("folder refused. Nothing changed.");
+    await page.press("Save");
+    await page.shows("the schedule has changed since it was read. Nothing changed.");
+    assert.equal(last(page.fake, "update").version, schedule.version, "the next Save names the version it was opened at");
+    assert.equal(saved.length, 0);
+    assert.equal(page.fake.schedules()[0].prompt, "An agent's newer prompt.");
   });
 });
 

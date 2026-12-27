@@ -128,7 +128,7 @@ func TestGuideReplacement(t *testing.T) {
 }
 
 func TestCarryPortableReturn(t *testing.T) {
-	f := newCheckFixture(t, "true", nil)
+	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
 	repo := s.agreement().Repository

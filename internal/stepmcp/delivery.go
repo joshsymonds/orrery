@@ -24,6 +24,9 @@ const deliveryActName = "delivery_act"
 
 const deliveryInspectName = "delivery_inspect"
 
+// assurancePart reads the plan of one Release and what is established about it.
+const assurancePart = "assurance"
+
 // deliveryInstructions is the text a delivery session's server sends as Instructions in its initialize reply.
 //
 //go:embed delivery_instructions.txt
@@ -65,13 +68,17 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 			},
 		},
 	}
-	if set.deliveryRole == "Director" && set.designs != nil {
+	if set.deliveryRole == directorRole && set.designs != nil {
 		submit, schemaErr := submissionTool(set)
 		if schemaErr != nil {
 			return nil, schemaErr
 		}
-		submit.Step = true
-		tools = append(tools, submit)
+		guide, schemaErr := guideTool(set)
+		if schemaErr != nil {
+			return nil, schemaErr
+		}
+		submit.Step, guide.Step = true, true
+		tools = append(tools, submit, guide)
 		extra, e := directorGoals(set)
 		if e != nil {
 			return nil, e
@@ -181,7 +188,7 @@ func deliveryParts() []string {
 		"attempt",
 		"batch",
 		"environment",
-		"acceptance",
+		"acceptance", assurancePart,
 		"pressure",
 		"verification",
 	)
@@ -197,6 +204,7 @@ func designParts() []string {
 		"diff",
 		"releases",
 		"shipping",
+		guidancePart,
 	}
 }
 
@@ -213,6 +221,13 @@ func inspectParts(role string) []string {
 	}
 	if !reviewStage(role) {
 		parts := append(designParts(), "attempt", "batch", "environment")
+		if role == engineerRole || role == shipperRole {
+			// Their briefs name it.
+			parts = append(parts, "acceptance")
+		}
+		if role == directorRole || role == shipperRole {
+			parts = append(parts, assurancePart)
+		}
 		if role == engineerRole {
 			return append(parts, "pressure", "verification")
 		}

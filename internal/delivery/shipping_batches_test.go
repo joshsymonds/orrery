@@ -113,6 +113,7 @@ func TestFirstLaneWakeIsKept(t *testing.T) {
 
 // Work waits under a policy that cannot be used, and its owner learns why.
 func TestLaneReportsUnusablePolicy(t *testing.T) {
+	t.Parallel()
 	for want, change := range map[string]func(map[string]any){
 		"patience": func(p map[string]any) { p["patience"] = 5 },
 		"zone": func(p map[string]any) {
@@ -445,6 +446,17 @@ func TestRetainedCandidateContinues(t *testing.T) {
 	}
 }
 
+func TestMovedBaseRefusesPublication(t *testing.T) {
+	y := newYard(t)
+	y.policy["base"] = "refs/heads/main"
+	y.singleton(shippedList, "app")
+	y.move()
+	if e := y.publish("list"); e.Confirmed || !strings.Contains(e.Uncertainty, "accept a new assembly") {
+		t.Fatalf("a revision for the earlier base was not refused: %v", e)
+	}
+	y.holds("app", "")
+}
+
 // When the base moves during a rollout, the rest of it is combined again.
 func TestBaseMovesDuringRollout(t *testing.T) {
 	y := newYard(t)
@@ -557,6 +569,7 @@ func TestGrantNarrowsAWaitingRelease(t *testing.T) {
 // Two Designs that accepted one commit ship apart when one Release cannot
 // serve both.
 func TestSharedCommitForDifferentUses(t *testing.T) {
+	t.Parallel()
 	for name, edit := range map[string]func(y *yard) func(*v1.Design){
 		"destinations": func(y *yard) func(*v1.Design) { return y.to("app", "rest") },
 		"artifacts": func(*yard) func(*v1.Design) {
@@ -801,7 +814,7 @@ func TestLinkingResumesBetweenMembers(t *testing.T) {
 	y.publish(id)
 	host, l := y.state(id), y.lane()
 	r := host.release(id + "-1")
-	if err := y.link(t.Context(), l.Batches[0], l.Batches[0].Members[0], r); err != nil {
+	if err := y.link(t.Context(), l.Batches[0], l.Batches[0].Members[0], r, nil); err != nil {
 		t.Fatal(err)
 	}
 	first, second := l.Batches[0].Members[0].Design, l.Batches[0].Members[1].Design
@@ -1015,6 +1028,9 @@ func TestCombinationReusesItsSource(t *testing.T) {
 	}
 	if !y.state(b.Id).reviewAccepted(y.state(b.Id).Candidates[0]) {
 		t.Fatalf("the reused result does not count: %v %v", y.state(b.Id).Candidates, y.state(b.Id).Reviews)
+	}
+	if taken := y.view("list").Batches[0].Checks; taken != 1 {
+		t.Fatalf("the queue reports %d checks for a combination that ran only its interface check", taken)
 	}
 }
 

@@ -61,6 +61,14 @@ func (s *scheduleService) List(
 	listed := s.listed
 	if listed == nil {
 		listed = []*orreryv1.Schedule{weeklySchedule()}
+		return connect.NewResponse(
+				&orreryv1.SchedulesListResponse{
+					Schedules:  listed,
+					IndexTotal: proto.Int64(req.Msg.GetIndexOffset() + 1),
+				},
+			), s.take(
+				req.Msg,
+			)
 	}
 	return connect.NewResponse(&orreryv1.SchedulesListResponse{Schedules: listed}), s.take(req.Msg)
 }
@@ -152,10 +160,10 @@ func TestScheduleToolsSendWhatTheyAreGiven(t *testing.T) {
 				Project: &orreryv1.ScheduleProject{Host: "h2", Dir: "/src/alpha"}, Overrides: &orreryv1.ScheduleOverrides{},
 			},
 		},
-		{"schedule_list", `{}`, &orreryv1.SchedulesListRequest{}},
+		{"schedule_list", `{}`, &orreryv1.SchedulesListRequest{IndexOffset: proto.Int64(0)}},
 		{
-			"schedule_list", `{"project":"/src/alpha","projectHost":"h2"}`,
-			&orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Host: "h2", Dir: "/src/alpha"}},
+			"schedule_list", `{"project":"/src/alpha","projectHost":"h2","skip":42}`,
+			&orreryv1.SchedulesListRequest{IndexOffset: proto.Int64(42), Project: &orreryv1.ScheduleProject{Host: "h2", Dir: "/src/alpha"}},
 		},
 		{"schedule_get", `{"id":"s1","runsBefore":7}`, &orreryv1.SchedulesGetRequest{Id: "s1", RunsBefore: 7}},
 		{

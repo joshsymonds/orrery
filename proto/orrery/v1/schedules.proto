@@ -21,7 +21,7 @@ service Schedules {
   rpc Create(SchedulesCreateRequest) returns (SchedulesCreateResponse);
 
   // List returns the schedules of one project, or of every project for an owner's client that names none. They come newest
-  // created first, whatever their status.
+  // created first. Every status is listed, unless trim_ended asks for fewer of the ended ones.
   rpc List(SchedulesListRequest) returns (SchedulesListResponse);
 
   // Get returns one schedule and a page of its runs, newest first.
@@ -243,6 +243,14 @@ message SchedulesCreateResponse {
 message SchedulesListRequest {
   // The project. Unset, an owner's client gets the schedules of every project, and a conversation gets its own project's.
   ScheduleProject project = 1;
+
+  // Set by the page's list of every project. It keeps the schedules still to run or paused, and the newest 20 that ended, by
+  // creation. Other lists get every schedule. It is ignored when project is set.
+  bool trim_ended = 2;
+
+  // Read a page of the index for schedule_list, starting at this zero-based offset.
+  // Active and paused schedules come before ended ones, newest first within each group.
+  optional int64 index_offset = 3;
 }
 
 // SchedulesListResponse carries the schedules.
@@ -253,6 +261,9 @@ message SchedulesListResponse {
   // The one project they belong to, with its directory resolved as ScheduleProject describes. Unset when the list covers
   // every project.
   ScheduleProject project = 2;
+
+  // With index_offset, the total number in this caller's scope before pagination.
+  optional int64 index_total = 3;
 }
 
 // SchedulesGetRequest names a schedule and the page of runs to read.

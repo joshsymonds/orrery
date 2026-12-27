@@ -50,28 +50,34 @@ type Controller struct {
 	commandWake chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
-	db          *store.Store
-	steps       *enginehost.Steps
-	root, host  string
-	log         *slog.Logger
-	mu          sync.Mutex
-	profileMu   sync.Mutex // Serialize owner changes to the source default across Designs.
-	locks       map[string]*lock
-	snapshots   map[string]chan struct{} // under mu, only during snapshot admission or cleanup
-	checking    sync.Map
-	lanes       sync.Map // lane ID to repository
-	shippable   sync.Map // Design ID to the digest of what its lane last read
-	artifacts   artifacts.Turns
-	underway    sync.Map // Rollouts whose activation or health check runs without the Design's gate
-	moves       sync.Map // Batch ID to the base that its lane was last told of
-	executions  sync.Map // live execution id to Design id, never an authority cache
-	wake        chan struct{}
-	dirty       map[string]bool // Design IDs under mu, empty ID requests full recovery
-	retryScan   chan struct{}
-	intervals   clock.Clock
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	now         func() time.Time
+	// Integrator prepares the commits that a project publishes. New has it run the command of the agreed policy. Another
+	// one is set before Start.
+	Integrator Integrator
+	// Alerts is the owner's alert inbox, set before Start. Without it incidents show in the records only.
+	Alerts     Alerts
+	db         *store.Store
+	steps      *enginehost.Steps
+	root, host string
+	log        *slog.Logger
+	mu         sync.Mutex
+	profileMu  sync.Mutex // Serialize owner changes to the source default across Designs.
+	locks      map[string]*lock
+	snapshots  map[string]chan struct{} // under mu, only during snapshot admission or cleanup
+	checking   sync.Map
+	lanes      sync.Map // lane ID to repository
+	shippable  sync.Map // Design ID to the digest of what its lane last read
+	artifacts  artifacts.Turns
+	underway   sync.Map // Rollouts whose activation or health check runs without the Design's gate
+	moves      sync.Map // Batch ID to the base that its lane was last told of
+	raised     sync.Map // Alert ID to whether the inbox is done with it, since this controller started
+	executions sync.Map // live execution id to Design id, never an authority cache
+	wake       chan struct{}
+	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery
+	retryScan  chan struct{}
+	intervals  clock.Clock
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	now        func() time.Time
 }
 
 type lock struct {
@@ -100,10 +106,12 @@ type state struct {
 	id             string
 	gate           *lock
 	savedEntries   int
+	retiring       []string // shelved ledgers whose claims must end before this save
 	operation      string
 	publishProfile *profile
 	rowClosed      bool // PostgreSQL has closed this row
 	managed        func(*state) bool
+	bodies         map[string][]byte // texts that the next save stores apart from the record
 }
 
 func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
@@ -192,6 +200,9 @@ func (s *state) newHistory() ([]byte, error) {
 }
 
 func (c *Controller) save(ctx context.Context, s *state) error {
+	if err := c.retireClaims(ctx, s); err != nil {
+		return err
+	}
 	for _, i := range s.Invocations {
 		if i.State == queued && i.GetReviewTask().GetStarted() == 0 &&
 			(s.closed() || i.Generation != s.Generation || !s.responsible(i)) {
@@ -216,7 +227,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	if err = c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
 		return fmt.Errorf("commit Design: %w", err)
 	}
-	s.savedEntries, s.operation = len(s.History), ""
+	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
@@ -238,7 +249,9 @@ func (s *state) afterClosure(m mutation) bool {
 	control, ok := m.(*v1.ControlRequest)
 	return ok &&
 		(control.GetObserve() != nil || control.GetMessage() != "" || control.GetStop() != "" ||
-			s.Delivered != nil && control.GetEnvironment().GetActivate() == reuseRelease)
+			s.Delivered != nil && control.GetEnvironment().GetActivate() == reuseRelease ||
+			// A resource stays closed to others until the last write is settled.
+			control.GetRollout().GetSettled() != "")
 }
 
 func (s *state) closed() bool {
@@ -249,7 +262,7 @@ func (s *state) closed() bool {
 // finished reports a closed Design in which nothing runs and no write has an
 // unknown result.
 func (c *Controller) finished(s *state) bool {
-	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain()
+	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain() && !c.alerting(s)
 }
 
 func (s *state) quiet() bool {
@@ -415,7 +428,10 @@ func (c *Controller) view(
 	if r.Part == "verification" {
 		return s.verificationView(ctx, i, r)
 	}
-	if r.Part == shippingPart || r.Part == acceptancePart {
+	if r.Part == guidancePart {
+		return c.guidanceView(ctx, s, i, r)
+	}
+	if r.Part == shippingPart || r.Part == acceptancePart || r.Part == assurancePart {
 		return c.shipmentView(ctx, s, i, r)
 	}
 	return c.recordView(ctx, s, i, r)
@@ -438,7 +454,7 @@ func (c *Controller) recordView(
 		out.Diff, err = workspace.Diff(ctx, s.agreement().Repository, k.Submission.Base, k.Revision)
 	} else {
 		record := s.Design
-		if r.Part == "" || r.Part == "index" || r.Part == "work" {
+		if r.Part == "" || r.Part == "index" || r.Part == "work" || r.Part == "releases" {
 			record = knowledge.WithConditions(record)
 		}
 		out.Design, err = knowledge.View(record, i, r.Part, r.Id)
@@ -463,7 +479,7 @@ func New(
 	if intervals == nil {
 		intervals = clock.System{}
 	}
-	return &Controller{
+	c := &Controller{
 		db:          db,
 		locks:       make(map[string]*lock),
 		snapshots:   make(map[string]chan struct{}),
@@ -477,6 +493,8 @@ func New(
 		intervals:   intervals,
 		retryScan:   make(chan struct{}, 1),
 	}
+	c.Integrator = agreedIntegrator{c}
+	return c
 }
 
 func (c *Controller) authorize(ctx context.Context, actor string) error {

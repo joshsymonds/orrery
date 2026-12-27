@@ -232,6 +232,56 @@ public  final class SchedulesListResponse extends
     bitField0_ = (bitField0_ & ~0x00000001);
   }
 
+  public static final int INDEX_TOTAL_FIELD_NUMBER = 3;
+  private long indexTotal_;
+  /**
+   * <pre>
+   * With index_offset, the total number in this caller's scope before pagination.
+   * </pre>
+   *
+   * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+   * @return Whether the indexTotal field is set.
+   */
+  @java.lang.Override
+  public boolean hasIndexTotal() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * With index_offset, the total number in this caller's scope before pagination.
+   * </pre>
+   *
+   * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+   * @return The indexTotal.
+   */
+  @java.lang.Override
+  public long getIndexTotal() {
+    return indexTotal_;
+  }
+  /**
+   * <pre>
+   * With index_offset, the total number in this caller's scope before pagination.
+   * </pre>
+   *
+   * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+   * @param value The indexTotal to set.
+   */
+  private void setIndexTotal(long value) {
+    bitField0_ |= 0x00000002;
+    indexTotal_ = value;
+  }
+  /**
+   * <pre>
+   * With index_offset, the total number in this caller's scope before pagination.
+   * </pre>
+   *
+   * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+   */
+  private void clearIndexTotal() {
+    bitField0_ = (bitField0_ & ~0x00000002);
+    indexTotal_ = 0L;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.SchedulesListResponse parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -560,6 +610,58 @@ public  final class SchedulesListResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * With index_offset, the total number in this caller's scope before pagination.
+     * </pre>
+     *
+     * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+     * @return Whether the indexTotal field is set.
+     */
+    @java.lang.Override
+    public boolean hasIndexTotal() {
+      return instance.hasIndexTotal();
+    }
+    /**
+     * <pre>
+     * With index_offset, the total number in this caller's scope before pagination.
+     * </pre>
+     *
+     * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+     * @return The indexTotal.
+     */
+    @java.lang.Override
+    public long getIndexTotal() {
+      return instance.getIndexTotal();
+    }
+    /**
+     * <pre>
+     * With index_offset, the total number in this caller's scope before pagination.
+     * </pre>
+     *
+     * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+     * @param value The indexTotal to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIndexTotal(long value) {
+      copyOnWrite();
+      instance.setIndexTotal(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * With index_offset, the total number in this caller's scope before pagination.
+     * </pre>
+     *
+     * <code>optional int64 index_total = 3 [json_name = "indexTotal"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIndexTotal() {
+      copyOnWrite();
+      instance.clearIndexTotal();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.SchedulesListResponse)
   }
   @java.lang.Override
@@ -580,10 +682,11 @@ public  final class SchedulesListResponse extends
             "schedules_",
             io.github.joshsymonds.orrery.gen.orrery.v1.Schedule.class,
             "project_",
+            "indexTotal_",
           };
           java.lang.String info =
-              "\u0000\u0002\u0000\u0001\u0001\u0002\u0002\u0000\u0001\u0000\u0001\u001b\u0002\u1009" +
-              "\u0000";
+              "\u0000\u0003\u0000\u0001\u0001\u0003\u0003\u0000\u0001\u0000\u0001\u001b\u0002\u1009" +
+              "\u0000\u0003\u1002\u0001";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

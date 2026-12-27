@@ -15,6 +15,37 @@ def count(file):
     with open(os.path.join(os.path.dirname(sys.argv[1]), file), "a", encoding="utf-8") as log:
         print(os.environ.get("ORRERY_SESSION", "unattributed"), file=log)
 
+def mcp(server, call):
+    """Call one tool the way a provider does, over the session's own MCP server."""
+    frames = [
+        dict(jsonrpc="2.0", id=1, method="initialize", params=dict(
+            protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="peer", version="1"))),
+        dict(jsonrpc="2.0", method="notifications/initialized"),
+        dict(jsonrpc="2.0", id=2, method="tools/list"),
+        dict(jsonrpc="2.0", id=3, method="tools/call", params=dict(name=call["mcp"], arguments=call["input"])),
+    ]
+    with subprocess.Popen([server["command"], *server.get("args", ["mcp"])], env={**os.environ, **server.get("env", {})},
+                          text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as served:
+        replies = {}
+        for frame in frames:
+            print(json.dumps(frame), file=served.stdin, flush=True)
+            while "id" in frame and frame["id"] not in replies:
+                line = served.stdout.readline()
+                if not line:
+                    return dict(code=1, output="the MCP server ended early")
+                answer = json.loads(line)
+                replies[answer.get("id")] = answer
+        served.stdin.close()
+    schema = next(t["inputSchema"] for t in replies[2]["result"]["tools"] if t["name"] == call["mcp"])
+    for name, value in call["input"].items():
+        offered = schema["properties"].get(name, {}).get("enum")
+        if name not in schema["properties"] or offered and value not in offered:
+            return dict(code=1, output=f"{call['mcp']} does not offer {name}={value}")
+    if "error" in replies[3]:
+        return dict(code=1, output=json.dumps(replies[3]["error"]))
+    result = replies[3]["result"]
+    return dict(code=int(result.get("isError", False)), output="".join(c["text"] for c in result["content"]))
+
 reject_further = False
 count("launches")
 for line in sys.stdin:
@@ -62,6 +93,9 @@ for line in sys.stdin:
                 break
             if "die" in call:
                 sys.exit(3)
+            if "mcp" in call:
+                reply(mcp(config, call))
+                continue
             if "tool" in call:
                 args = [config["command"], "tool", call["tool"]]
             else:

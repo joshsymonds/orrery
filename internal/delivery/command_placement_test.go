@@ -107,8 +107,6 @@ func TestCommandIdentity(t *testing.T) {
 
 func TestFleetCommandPlacement(t *testing.T) {
 	ctx := t.Context()
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	f := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "builder")
 	source := t.TempDir()
 	git := func(args ...string) string {

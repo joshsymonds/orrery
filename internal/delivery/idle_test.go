@@ -12,7 +12,7 @@ import (
 // Recover an earlier record whose last contribution had no receiver.
 // There is no outstanding invocation or wait to drive recovery.
 func TestIdleRecovery(t *testing.T) {
-	f := newCheckFixture(t, "", nil)
+	f := newCheckFixture(t, "")
 	s := f.state(t)
 	s.agreement().AuthorizeWork = true
 	s.Candidates, s.Reviews = nil, nil

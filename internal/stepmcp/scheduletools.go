@@ -268,7 +268,10 @@ func (s scheduleCaller) list(ctx context.Context, call Call) (ToolResult, error)
 	}
 	return callSchedules(ctx, s, call, rpcretry.Unavailable,
 		func(args scheduleListArgs) (*orreryv1.SchedulesListRequest, error) {
-			return &orreryv1.SchedulesListRequest{Project: projectAt(args.ProjectHost, args.Project)}, nil
+			return &orreryv1.SchedulesListRequest{
+				IndexOffset: new(int64(args.Skip)),
+				Project:     projectAt(args.ProjectHost, args.Project),
+			}, nil
 		},
 		orreryv1connect.SchedulesClient.List,
 		func(resp *orreryv1.SchedulesListResponse) any { return viewList(resp, args.Skip) })
@@ -317,15 +320,21 @@ func viewList(resp *orreryv1.SchedulesListResponse, skip int) scheduleList {
 		return 0
 	}
 	slices.SortStableFunc(wires, func(a, b *orreryv1.Schedule) int { return cmp.Compare(ended(a), ended(b)) })
-	skip = min(skip, len(wires))
+	total := len(wires)
+	if resp.IndexTotal != nil {
+		total = int(resp.GetIndexTotal())
+	} else {
+		// An older controller returns the whole project in one answer.
+		wires = wires[min(skip, len(wires)):]
+	}
 	list := scheduleList{Schedules: []scheduleEntry{}}
 	fits := func(list scheduleList) bool {
 		text, err := json.Marshal(list)
 		return err == nil && len(text) <= scheduleListBytes
 	}
-	for i, wire := range wires[skip:] {
+	for i, wire := range wires {
 		longer := scheduleList{Schedules: append(slices.Clip(list.Schedules), viewEntry(wire))}
-		if left := len(wires) - skip - i - 1; left > 0 {
+		if left := total - skip - i - 1; left > 0 {
 			longer.NotShown, longer.Next = left, fmt.Sprintf("call again with skip %d", skip+i+1)
 		}
 		if i > 0 && !fits(longer) {

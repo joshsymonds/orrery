@@ -277,6 +277,7 @@ test-budget-update: reap-test-tmux reap-test-holders
     # Keep the per-run directory short enough for tmux Unix socket names.
     dir=$(mktemp -d /var/tmp/orrery.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
+    inputs=$(scripts/test-budget.sh inputs)
     for run in 1 2; do
         mkdir "$dir/$run"
         : >"$dir/run$run"
@@ -289,6 +290,8 @@ test-budget-update: reap-test-tmux reap-test-holders
     done
     mkdir -p testdata
     scripts/test-budget.sh update testdata/test-budget.json "$dir/run1" "$dir/run2"
+    # Both runs tested what the commit with this baseline holds. Its evidence can cite them by these inputs.
+    scripts/test-budget.sh runs "$inputs" "$dir/run1" "$dir/run2"
 
 # Assemble the debug APK, then run the Android lint and JVM unit tests.
 android-test:

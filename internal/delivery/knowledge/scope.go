@@ -162,6 +162,9 @@ func (s *scope) read(d *v1.Design) *v1.Design {
 		out.Delivered = d.Delivered
 		out.Draft = d.Draft
 	}
+	if role := s.actor.GetRole(); role != implementer && role != reviewer {
+		out.Audience, out.Scope = d.Audience, d.Scope
+	}
 	out.Agreements = s.agreements(d)
 	out.Changes = keep(d.Changes, func(c *v1.Change) bool { return s.subjects[changeKind][c.Commission.GetId()] })
 	out.Assignments = keep(d.Assignments, func(a *v1.Assignment) bool {
@@ -172,6 +175,10 @@ func (s *scope) read(d *v1.Design) *v1.Design {
 	})
 	out.Reviews = keep(d.Reviews, func(r *v1.Review) bool { return s.subjects[candidateKind][r.Candidate] })
 	out.Releases = keep(d.Releases, func(r *v1.Release) bool { return s.subjects[releaseKind][r.Candidate] })
+	out.Incidents = keep(d.Incidents, func(i *v1.ReleaseIncident) bool {
+		// The others get what they have to correct as Findings.
+		return s.whole || s.actor.GetRole() == shipper && s.subjects[releaseKind][i.Candidate]
+	})
 	out.Findings = keep(d.Findings, func(f *v1.Finding) bool {
 		return s.sees(f.Evidence.GetSubject()) ||
 			s.actor.GetRole() == engineer && f.CorrectionChange == s.actor.GetSubject().GetId()

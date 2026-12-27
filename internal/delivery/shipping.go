@@ -44,6 +44,35 @@ type lane struct {
 	id      string
 	version int64
 	saved   []byte
+	// unmet are the decisions that ready work without a Release waits for.
+	unmet []unmet
+	// answers are what the project's integrator said this pass, by policy and revision.
+	answers map[[2]string]suitability
+}
+
+// suitability is the integrator's answer about one revision.
+type suitability struct {
+	ok  bool
+	err error
+}
+
+// suitable asks the project's integrator about a revision once for each lane
+// pass. A batch that gives up its place and takes it back in the same pass would
+// otherwise ask about the same commit again, and the answer cannot change within
+// the pass.
+func (c *Controller) suitable(ctx context.Context, l *lane, policy, revision string) (bool, error) {
+	key := [2]string{policy, revision}
+	if known, ok := l.answers[key]; ok {
+		return known.ok, known.err
+	}
+	ok, err := c.Integrator.Suitable(ctx, l.Repository, policy, revision)
+	if ctx.Err() == nil {
+		if l.answers == nil {
+			l.answers = map[[2]string]suitability{}
+		}
+		l.answers[key] = suitability{ok: ok, err: err}
+	}
+	return ok, err //nolint:wrapcheck // the integrator's reason is shown to the owner as it stands
 }
 
 func identity(parts ...string) string {
@@ -118,9 +147,9 @@ func (l *lane) batch(id string) *v1.ShippingBatch {
 // unfinished reports a batch that has the target or waits to have it again.
 func unfinished(b *v1.ShippingBatch) bool { return b.State == batchActive || b.State == batchAside }
 
-// designs loads every open Design of a repository, and the closed ones that
+// readDesigns loads every open Design of a repository, and the closed ones that
 // an unfinished batch still names.
-func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
+func (c *Controller) readDesigns(ctx context.Context, l *lane) ([]*state, error) {
 	ids, err := c.db.OpenDeliveryIDs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list Designs that ship together: %w", err)
@@ -186,11 +215,17 @@ func (c *Controller) shares(ctx context.Context, id, repository string) (*state,
 // destinations are where the current authority sends a Candidate.
 func (s *state) destinations(k *v1.Candidate) []string {
 	if k == nil {
-		return s.agreement().Destinations
+		return s.needed(s.agreement().Destinations)
 	}
 	r := s.release(k.Submission.Id)
-	if r != nil && r.Failure == "" {
+	if r != nil && r.Failure == "" && !routeless(r) {
+		if more := s.further(r); len(more) > 0 {
+			return more
+		}
 		return r.Destinations
+	}
+	if s.owesPublication() {
+		return s.needed(s.authority(k))
 	}
 	for _, g := range slices.Backward(s.Grants) {
 		if g.Grant.Candidate == k.Submission.Id && !g.Grant.Revoke {
@@ -226,14 +261,16 @@ func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]b
 	foreign := map[string]bool{}
 	for _, k := range s.Candidates {
 		id := k.Submission.Id
-		r := s.release(id)
-		if p.primary(s.destinations(k)) != target && len(s.destinations(k)) > 0 || withheld[s.id+"/"+id] {
+		wanted := s.destinations(k)
+		// Work that its audience keeps from every authorized destination has no target.
+		apart := len(wanted) == 0 && len(s.authority(k)) > 0
+		if p.primary(wanted) != target && len(wanted) > 0 || apart || withheld[s.id+"/"+id] {
 			foreign[id] = true
 			continue
 		}
-		if !slices.Equal(k.Submission.Destinations, s.destinations(k)) && (r == nil || r.Failure != "") {
+		if !slices.Equal(k.Submission.Destinations, wanted) && !s.shows(s.release(id)) {
 			k = proto.CloneOf(k)
-			k.Submission.Destinations = s.destinations(k)
+			k.Submission.Destinations = wanted
 		}
 		out.Candidates = append(out.Candidates, s.shippingCandidate(k, out.Agreements[len(out.Agreements)-1].Checks))
 	}
@@ -249,12 +286,18 @@ func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]b
 	return out
 }
 
+// shows reports a Release that says where its Candidate goes. One that nobody
+// could plan, that was undone or that another must follow does not.
+func (s *state) shows(r *v1.Release) bool {
+	return r != nil && r.Failure == "" && !routeless(r) && len(s.further(r)) == 0
+}
+
 // standing lists the last Release of each Candidate that nobody undid. One
 // that is under way shows no receipts yet.
 func (s *state) standing(foreign map[string]bool) []*v1.Release {
 	var out []*v1.Release
 	for _, r := range s.Releases {
-		if foreign[r.Candidate] || r.Failure != "" || s.release(r.Candidate) != r {
+		if foreign[r.Candidate] || !s.shows(r) || s.release(r.Candidate) != r {
 			continue
 		}
 		if !completed(r) {
@@ -352,6 +395,7 @@ func (c *Controller) input(
 	if in.State, err = l.selection(target); err != nil {
 		return in, err
 	}
+	in.Excused = l.excused(designs, target, in.State)
 	withheld := l.withheld(designs)
 	for _, s := range designs {
 		if s.combination() != nil {
@@ -462,7 +506,8 @@ func (l *lane) instructions(all []*v1.ShippingInstruction) []selection.Instructi
 	standing := inEffect(all)
 	var out []selection.Instruction
 	for _, i := range all {
-		if !slices.Contains(standing, i.Id) {
+		if !slices.Contains(standing, i.Id) || i.Hold && len(i.Effects) > 0 {
+			// A hold of single effects is asked about with each of them.
 			continue
 		}
 		next := selection.Instruction{
@@ -581,16 +626,18 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 		return failure
 	}
 	c.armLane(gate, id, wake)
-	return c.advanceLane(ctx, l, designs)
+	return errors.Join(c.queueIncidents(ctx, l, designs), c.advanceLane(ctx, l, designs))
 }
 
 func (c *Controller) advanceLane(ctx context.Context, l *lane, designs []*state) error {
 	// A step below can wake this lane again. It takes only other gates.
 	var failures []error
 	for _, b := range l.Batches {
+		failures = append(failures, c.shareIncidents(ctx, b, designs))
 		if unfinished(b) || find(designs, b.Host) != nil {
 			failures = append(failures, c.carry(ctx, l, b, designs))
 		}
+		failures = append(failures, c.routeLeft(ctx, b, designs))
 	}
 	return errors.Join(failures...)
 }
@@ -605,12 +652,15 @@ func (c *Controller) consider(ctx context.Context, l *lane, designs []*state) (t
 	var wake time.Time
 	var err error
 	if problem != nil {
+		l.unread(designs, problem)
 		err = c.reportPolicy(ctx, designs, problem)
 	} else {
 		if checksErr := c.localChecks(ctx, designs, policy); checksErr != nil {
 			return time.Time{}, checksErr
 		}
-		wake, err = c.decide(ctx, l, policy, designs)
+		if wake, err = c.decide(ctx, l, policy, designs); err == nil {
+			err = c.unroutable(ctx, policy, designs)
+		}
 	}
 	l.Read = inputs(designs)
 	return wake, err
@@ -689,7 +739,7 @@ func (c *Controller) reportPolicy(ctx context.Context, designs []*state, problem
 // work ships. A project that states no policy, with an owner and roles that
 // state no timing, publishes each accepted Candidate at once as before.
 func (c *Controller) managed(ctx context.Context, s *state) bool {
-	if len(s.Instructions)+len(s.Relations) > 0 {
+	if queues(s.Instructions) || len(s.Relations) > 0 {
 		return true
 	}
 	a := s.agreement()
@@ -705,12 +755,12 @@ func (s *state) inLane() bool { return s.managed != nil && s.managed(s) }
 
 // entered reports whether the queue has ever decided for this project. Work
 // that waits in it cannot leave when whatever put it there has ended.
-func (l *lane) entered() bool { return len(l.Instructions)+len(l.Selections) > 0 }
+func (l *lane) entered() bool { return queues(l.Instructions) || len(l.Selections) > 0 }
 
 // directed reports whether a project without a policy is in the queue.
 func (l *lane) directed(designs []*state) bool {
 	return l.entered() || slices.ContainsFunc(designs, func(s *state) bool {
-		return len(s.Instructions)+len(s.Relations) > 0
+		return queues(s.Instructions) || len(s.Relations) > 0
 	})
 }
 
@@ -771,11 +821,25 @@ func (c *Controller) decide(
 			wake = next
 		}
 	}
+	return c.placeAll(ctx, l, policy, designs, wake)
+}
+
+// placeAll gives each batch without a host one, and returns when to look again.
+func (c *Controller) placeAll(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	designs []*state,
+	wake time.Time,
+) (time.Time, error) {
 	for _, b := range l.Batches {
 		if b.State == batchActive && b.Host == "" {
 			if err := c.place(ctx, l, policy, b, designs); err != nil {
 				return wake, err
 			}
+		}
+		if b.Host == "" && (b.State == batchActive || b.State == batchAside) {
+			wake = earlier(wake, c.now().Add(lookAgain))
 		}
 	}
 	return wake, nil
@@ -800,12 +864,16 @@ func (c *Controller) decideTarget(
 	if err != nil {
 		return time.Time{}, fmt.Errorf("select releases for %s: %w", target, err)
 	}
+	l.lacks(target, d)
 	if b := l.follow(target, in.State.Batch, next.Batch, designs); b != nil {
 		why, impededErr := c.impeded(ctx, l, policy, b, d, designs)
 		if impededErr != nil {
 			return time.Time{}, impededErr
 		}
-		b.Detail = why
+		if why != "" || b.Host != "" {
+			// One without a host keeps why it has none, which its owner knows.
+			b.Detail = why
+		}
 		if why != "" {
 			return c.yield(ctx, l, policy, b, next, why, designs, d.Wake)
 		}
@@ -882,12 +950,31 @@ func (c *Controller) impeded(
 	if d.Action == selection.Blocked {
 		return d.Why, nil
 	}
-	if _, err := l.targetBase(ctx, policy, b); errors.Is(err, errApart) {
-		return err.Error(), c.cannotPlace(ctx, b, designs, err.Error())
-	} else if err != nil {
-		return "", err
+	return c.unplaced(ctx, l, policy, b, designs)
+}
+
+// unplaced says why a batch has nowhere to go now, and tells its owner. One
+// that has no host yet gives up its place when the project cannot examine it.
+func (c *Controller) unplaced(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+	designs []*state,
+) (string, error) {
+	if b.Host == "" {
+		_, _, why, err := c.examine(ctx, l, policy, b)
+		if err != nil || why == "" {
+			return "", err
+		}
+		return why, c.cannotPlace(ctx, b, designs, why)
 	}
-	return "", nil
+	_, err := l.targetBase(ctx, policy, b)
+	if errors.Is(err, errApart) {
+		why := err.Error()
+		return why, c.cannotPlace(ctx, b, designs, why)
+	}
+	return "", err
 }
 
 // yield sets an impeded batch aside when other work could have its place. A
@@ -1218,8 +1305,9 @@ func (c *Controller) conclude(
 	switch why := l.ended(b, designs); {
 	case b.Restored != 0:
 		b.State, b.Detail = batchDissolved, undone(r)
-	case completed(r) && linked(designs, b), r.GetReleased() && settled(r) && find(designs, b.Host).closed():
-		// Nobody follows the health of a Release whose Design has closed.
+	case orphaned(designs, b, r):
+		b.State, b.Detail = batchDissolved, "its Design has closed, and others still await a destination"
+	case shared(designs, b, r):
 		b.State, b.Revision = batchReleased, r.Revision
 	case r != nil && !settled(r):
 	case why != "":
@@ -1238,12 +1326,22 @@ func (c *Controller) conclude(
 	return nil
 }
 
-// verified reports whether everything a Release has written so far is healthy.
-func verified(r *v1.Release) bool {
-	return !slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool { return e.Confirmed && e.Health != healthy })
+// shared reports a Release that has nothing left to do for its members.
+// Nobody follows the health of one whose Design has closed.
+func shared(designs []*state, b *v1.ShippingBatch, r *v1.Release) bool {
+	return completed(r) && linked(designs, b) || r.GetReleased() && settled(r) && find(designs, b.Host).closed()
 }
 
-// moved returns the target's base when a batch no longer contains it.
+// verified reports whether everything a Release has written so far is healthy.
+func verified(r *v1.Release) bool {
+	return !slices.ContainsFunc(r.GetAttempts(), func(e *v1.Effect) bool {
+		unprobed := e.Health == "" && !isFile(e.Destination)
+		return e.Confirmed && e.Health != healthy && !unprobed
+	})
+}
+
+// moved returns the target's base when a batch no longer contains it. A batch
+// without a host has no revision to compare, so it has not moved.
 func (c *Controller) moved(
 	ctx context.Context,
 	l *lane,
@@ -1251,6 +1349,9 @@ func (c *Controller) moved(
 	b *v1.ShippingBatch,
 	designs []*state,
 ) (string, error) {
+	if b.Host == "" {
+		return "", nil
+	}
 	base, err := l.targetBase(ctx, policy, b)
 	if errors.Is(err, errApart) {
 		return "", nil
@@ -1335,8 +1436,20 @@ func frozen(designs []*state, b *v1.ShippingBatch) bool {
 			// Fulfillment ends its authority for anything not published yet.
 			return !s.release(m.Candidate).GetReleased()
 		}
-		return !stands(s, m) || !sameDestinations(s.destinations(s.candidate(m.Candidate)), b.Destinations)
+		return !stands(s, m) || !s.within(m, b)
 	})
+}
+
+// within reports whether a batch still goes where a member's Design sends it.
+// An audience can shrink while the batch goes on. The rollout drops what
+// nobody wants any more.
+func (s *state) within(m *v1.ShippingMember, b *v1.ShippingBatch) bool {
+	destinations := s.destinations(s.candidate(m.Candidate))
+	if !s.owesPublication() {
+		return sameDestinations(destinations, b.Destinations)
+	}
+	return len(destinations) > 0 &&
+		!slices.ContainsFunc(destinations, func(d string) bool { return !slices.Contains(b.Destinations, d) })
 }
 
 // errApart means that no single commit holds what a batch would replace.
@@ -1392,22 +1505,14 @@ func (c *Controller) place(
 	b *v1.ShippingBatch,
 	designs []*state,
 ) error {
-	base, err := l.targetBase(ctx, policy, b)
-	if errors.Is(err, errApart) {
-		return c.cannotPlace(ctx, b, designs, err.Error())
-	}
+	base, combine, why, err := c.examine(ctx, l, policy, b)
 	if err != nil {
 		return err
 	}
-	first := b.Members[0]
-	combine := slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool { return m.Revision != first.Revision })
-	if !combine && base != "" {
-		current, e := workspace.Contains(ctx, l.Repository, first.Revision, base)
-		if e != nil {
-			return fmt.Errorf("compare with the target's base: %w", e)
-		}
-		combine = !current
+	if why != "" {
+		return c.cannotPlace(ctx, b, designs, why)
 	}
+	first := b.Members[0]
 	b.Base, b.Host, b.Candidate, b.Revision, b.Detail = base, first.Design, first.Candidate, first.Revision, ""
 	if combine {
 		b.Host, b.Candidate, b.Revision = b.Id, "", ""
@@ -1415,12 +1520,57 @@ func (c *Controller) place(
 	return nil
 }
 
-// cannotPlace tells the owner once why a batch has nowhere to go.
+// examine finds what a batch is built on and whether that takes a new
+// combination, or says why nobody can tell.
+func (c *Controller) examine(
+	ctx context.Context,
+	l *lane,
+	policy *shippingPolicy,
+	b *v1.ShippingBatch,
+) (base string, combine bool, why string, err error) {
+	base, err = l.targetBase(ctx, policy, b)
+	if errors.Is(err, errApart) {
+		return "", false, err.Error(), nil
+	}
+	if err != nil {
+		return "", false, "", err
+	}
+	first := b.Members[0]
+	if slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool { return m.Revision != first.Revision }) {
+		return base, true, "", nil
+	}
+	if base != "" {
+		current, failure := workspace.Contains(ctx, l.Repository, first.Revision, base)
+		if failure != nil {
+			return "", false, "", fmt.Errorf("compare with the target's base: %w", failure)
+		}
+		if !current {
+			return base, true, "", nil
+		}
+	}
+	suitable, err := c.suitable(ctx, l, b.PolicyRevision, first.Revision)
+	if err != nil && ctx.Err() == nil {
+		// The project's own tool failed on this commit. Other work goes on.
+		return "", false, cannotExamine + ": " + err.Error(), nil
+	}
+	if err != nil {
+		return "", false, "", fmt.Errorf("examine the accepted commit: %w", err)
+	}
+	return base, !suitable, "", nil
+}
+
+// cannotExamine is why a batch has nowhere to go when the project's tool cannot examine its commit.
+const cannotExamine = "the project cannot examine the accepted commit"
+
+// cannotPlace tells the owner once for each cause why a batch has nowhere to
+// go. The rest of the reason is detail, and a tool may word it differently each
+// time it is asked.
 func (c *Controller) cannotPlace(ctx context.Context, b *v1.ShippingBatch, designs []*state, why string) error {
-	if b.Detail == why {
+	fresh := causeOf(b.Detail) != causeOf(why)
+	b.Detail = why
+	if !fresh {
 		return nil
 	}
-	b.Detail = why
 	for _, m := range b.Members {
 		if s := find(designs, m.Design); s == nil || s.closed() {
 			continue
@@ -1434,4 +1584,16 @@ func (c *Controller) cannotPlace(ctx context.Context, b *v1.ShippingBatch, desig
 		}
 	}
 	return nil
+}
+
+// causeOf is what a reason says went wrong. The output that the project's tool
+// printed after one of its own reasons is detail, and is left out. Any other
+// reason is a cause of its own.
+func causeOf(reason string) string {
+	for _, tool := range []string{cannotExamine, errUnprepared.Error()} {
+		if strings.HasPrefix(reason, tool+": ") {
+			return tool
+		}
+	}
+	return reason
 }

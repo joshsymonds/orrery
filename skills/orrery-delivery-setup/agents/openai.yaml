@@ -1,0 +1,4 @@
+interface:
+  display_name: "Orrery Delivery Setup"
+  short_description: "Prepare a project delivery guide for an Orrery Shipper"
+  default_prompt: "Use $orrery-delivery-setup to discover how this project reaches production, draft the Shipper’s guide, and rehearse a release on paper."

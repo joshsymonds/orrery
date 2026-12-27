@@ -1301,7 +1301,7 @@ func startSessions(
 			HostLoad:    hostLoadOf(remotes),
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
-		host.delivery = delivery.New(st, host.steps, stateDir, hostName, logger, opts.intervals)
+		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
 		host.cron.Goals = &enginehost.Goals{
 			DB:       st,
 			Steps:    host.steps,
@@ -1311,7 +1311,6 @@ func startSessions(
 			Logger:   logger,
 		}
 		host.steps.Goals = host.cron.Goals
-		host.delivery.WorkerScope = opts.holderScope
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
@@ -1346,6 +1345,16 @@ func startSessions(
 		cfg.OwnerPeer = host.delivery.OwnerPeer
 	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
+}
+
+// newDelivery returns the delivery controller over st, whose alerts reach the owner's inbox and devices.
+func newDelivery(
+	st *store.Store, steps *enginehost.Steps, stateDir, hostName string, opts options, logger *slog.Logger,
+) *delivery.Controller {
+	d := delivery.New(st, steps, stateDir, hostName, logger, opts.intervals)
+	d.WorkerScope = opts.holderScope
+	wireAlerts(d, st, opts)
+	return d
 }
 
 // hostLoadOf returns the HostLoad of the manager: each host reads its load from its newest health, through its

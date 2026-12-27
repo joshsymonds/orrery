@@ -284,6 +284,31 @@ func TestAlertPushOnce(t *testing.T) {
 	p.requirePublishes(1)
 }
 
+// TestAlertToldElsewhere checks that an alert the owner heard of by another route is recorded and queued, and that
+// neither the raise, a repeated one nor a restart pushes it.
+func TestAlertToldElsewhere(t *testing.T) {
+	t.Parallel()
+	p := newPushHarness(t)
+	p.addDevice(phoneDevice, phoneEndpoint)
+	p.subscribe(phoneEndpoint)
+	p.start()
+
+	a := alertOf("n-told", notice.Key{Alert: "told"})
+	a.Quiet, a.Told = true, true
+	requireSettled(t, p.raiseWithSignal(a))
+	requireSettled(t, p.raiseWithSignal(a))
+	p.restart()
+	p.clock.advance(seenWindow + time.Second)
+	p.inbox.Wait()
+	p.requirePublishes(0)
+	if row := p.alertRow(a.ID); row.Cleared != 0 {
+		t.Fatalf("alert %s is cleared", a.ID)
+	}
+	if _, ok := p.queuedItem(phoneDevice, clientinbox.ItemAlert, a.ID); !ok {
+		t.Fatalf("the phone was not queued alert %s", a.ID)
+	}
+}
+
 // TestAlertPushHeldByForegroundAck checks that an alert a foreground device acks as delivered is not pushed, and that
 // nothing pushes it later.
 func TestAlertPushHeldByForegroundAck(t *testing.T) {

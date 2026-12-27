@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
@@ -37,72 +35,11 @@ func deliverySchemas(t *testing.T) map[string]map[string]any {
 	return schemas
 }
 
-// checkSchemaMatches fails unless schema is a closed object that names exactly message's fields, at every depth, and
-// requires only fields it names.
-func checkSchemaMatches(t *testing.T, path string, schema map[string]any, message protoreflect.MessageDescriptor) {
-	t.Helper()
-	if schema["type"] != "object" || !closedTopLevel(schema) {
-		t.Errorf("%s is not a closed object", path)
-	}
-	properties, _ := schema["properties"].(map[string]any)
-	want := message.Fields().Len()
-	switch message.Name() {
-	case actRequestName, "ShippingRelation":
-		want -= 2
-	case "RolloutDecision":
-		want--
-	}
-	if len(properties) != want {
-		t.Errorf("%s has %d properties, want the %d fields of %s", path, len(properties), want,
-			message.Name())
-	}
-	required, _ := schema["required"].([]any)
-	if len(required) == 0 {
-		t.Errorf("%s requires nothing", path)
-	}
-	for _, name := range required {
-		if _, ok := properties[name.(string)]; !ok {
-			t.Errorf("%s requires %v, which it does not name", path, name)
-		}
-	}
-	for i := range message.Fields().Len() {
-		field := message.Fields().Get(i)
-		property, ok := properties[field.JSONName()].(map[string]any)
-		if field.JSONName() == "retryCheck" || field.JSONName() == "retryChecks" ||
-			message.Name() == "ShippingRelation" && (field.JSONName() == "id" || field.JSONName() == "actor") ||
-			message.Name() == "RolloutDecision" && field.JSONName() == "candidate" {
-			if ok {
-				t.Errorf("controller or retired field %s still offered", field.JSONName())
-			}
-			continue
-		}
-		if !ok {
-			t.Errorf("%s does not name %s", path, field.JSONName())
-			continue
-		}
-		if field.IsList() {
-			if property["type"] != "array" {
-				t.Errorf("%s.%s is not an array", path, field.JSONName())
-			}
-			property, _ = property["items"].(map[string]any)
-		}
-		if field.Kind() == protoreflect.MessageKind {
-			checkSchemaMatches(t, path+"."+field.JSONName(), property, field.Message())
-		}
-	}
-}
-
-// TestDeliverySchemasAreTheClosedRequests checks that each delivery tool's schema is its request message and nothing
-// more, closed at every depth, with no array type and no combinator a provider refuses at the root.
-func TestDeliverySchemasAreTheClosedRequests(t *testing.T) {
+// TestDeliverySchemasSuitEveryProvider checks that no delivery schema has an array type, or a combinator that a provider
+// refuses at the root. TestDeliveryTablesOfferEachRoleItsInputs compares the schemas with their requests.
+func TestDeliverySchemasSuitEveryProvider(t *testing.T) {
 	t.Parallel()
-	schemas := deliverySchemas(t)
-	for name, message := range map[string]protoreflect.MessageDescriptor{
-		"delivery_act":     (&v1.ActRequest{}).ProtoReflect().Descriptor(),
-		"delivery_inspect": (&v1.InspectRequest{}).ProtoReflect().Descriptor(),
-	} {
-		schema := schemas[name]
-		checkSchemaMatches(t, name, schema, message)
+	for name, schema := range deliverySchemas(t) {
 		if hasArrayType(schema) {
 			t.Errorf("%s has a schema whose type is an array", name)
 		}
@@ -164,11 +101,11 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		"findings",
 		"history",
 		"diff",
-		"releases", "shipping", "source", "search", "files", "patch",
+		"releases", "shipping", "guidance", "source", "search", "files", "patch",
 		"attempt",
 		"batch",
 		"environment",
-		"acceptance",
+		"acceptance", "assurance",
 		"pressure",
 		"verification",
 	}
@@ -220,30 +157,6 @@ func TestDeliveryServersSendTheDeliveryInstructions(t *testing.T) {
 		}
 		if want := []string{"delivery_act", "delivery_inspect"}; !slices.Equal(served, want) {
 			t.Errorf("the %s serves %v, want %v", name, served, want)
-		}
-	}
-}
-
-func TestDeliveryRoleInputs(t *testing.T) {
-	t.Parallel()
-	for _, role := range []string{"Implementer", "Engineer", "Director", "Reviewer"} {
-		raw, err := requestSchema(&v1.ActRequest{}, role)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var act choiceSchema
-		if err = json.Unmarshal(raw, &act); err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range []string{"change", "questionId"} {
-			if _, ok := act.Properties["ask"].Properties[name]; ok {
-				t.Errorf("ask offers %s", name)
-			}
-		}
-		for name, want := range map[string]bool{"release": role == "Director", "destination": role == "Director", "revision": role == "Engineer"} {
-			if _, ok := act.Properties["capture"].Properties[name]; ok != want {
-				t.Errorf("%s capture %s offered %t", role, name, ok)
-			}
 		}
 	}
 }

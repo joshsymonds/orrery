@@ -1,6 +1,13 @@
 package brief
 
-import "slices"
+import (
+	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
 
 // The delivery roles, spelled as the record and the owner's profiles spell them.
 const (
@@ -75,11 +82,24 @@ func (v view) duty() string {
 			"and engineering quality, including how its Changes interact. Record defects and leave the software as it " +
 			"is."
 	default:
-		return "Publish this accepted Candidate to its authorized destinations only. After an interrupted attempt, " +
-			"publish again to have the destination inspected before anything is repeated. A released return needs a " +
-			"confirmed effect at every destination. Report an uncertain effect as uncertain. Health is a separate " +
-			"fact: say what is unhealthy or unobserved. Orrery decided when this ships and checks each write again. " +
-			"When it waits, record the wait and end this step."
+		if v.investigates() {
+			return "Publication of this accepted work is owed and cannot start yet, because authority, a publisher or an " +
+				"artifact is missing. Investigate how it can reach its audience, and write nothing by yourself: read the " +
+				"agreement, the accepted diff, earlier Releases, the project's instructions (part guidance, " +
+				"id candidate-id) and the state of the target. Resolve who the " +
+				"owner's words mean, unless that is settled. Record the route as a plan: its steps, their indirect effects and how to tell " +
+				"that it worked. Propose the operations that approved commands can do. Ask for the smallest decision that is " +
+				"missing. Return blocked with what is still needed."
+		}
+		return "Bring this accepted Candidate to the outcome the agreement asks for, at authorized destinations only. " +
+			"For a routine install, publish and return. Otherwise first read the project's instructions (part guidance, " +
+			"id candidate-id or candidate-id/path), which authorize nothing, the diff, earlier Releases, incidents and the " +
+			"target as it is. Then record a plan: every resource each step changes, indirect effects included, and the " +
+			"claims that would show success. Assess each claim from observations. When reality differs, revise the plan and keep confirmed work. After an " +
+			"interruption, publish again to have the destination inspected before anything is repeated. A released " +
+			"return needs a confirmed effect at every destination. Report an uncertain effect as uncertain, and say what " +
+			"is unhealthy or unobserved. Orrery checks each write again. When it waits, " +
+			"record the wait and end this step blocked."
 	}
 }
 
@@ -101,8 +121,62 @@ func meaning(role string) string {
 	}
 }
 
-// actions returns the delivery_act actions offered to role, each a complete example followed by what it does.
+// actions returns what the role can do now. The audience is resolved once, by whoever establishes it first. Then only a
+// Director can change it, for the owner. A Shipper that investigates has nothing to publish.
 func (v view) actions() []string {
+	all := v.roleActions()
+	if v.investigates() {
+		all = slices.DeleteFunc(all, func(a string) bool {
+			return strings.HasPrefix(a, `{"publish"`) || strings.HasPrefix(a, `{"rollout"`)
+		})
+	}
+	operates := v.operates()
+	if operates {
+		all = slices.DeleteFunc(all, func(a string) bool { return strings.HasPrefix(a, `{"publish"`) })
+	}
+	if !obligation.Owed(v.d) && !operates || v.i.Discussion || v.i.Role != Director && v.i.Role != Shipper {
+		return all
+	}
+	for n := range all {
+		all[n] = strings.Replace(all[n], `"Accepted" stops before publication.`,
+			`"Accepted" returns it to you at acceptance, and publication stays owed.`, 1)
+	}
+	if v.i.Role == Shipper {
+		all = append(
+			all,
+			`{"transition":{"id":"new-id","reason":"why","deadlineSeconds":600,"apply":{"binding":"command id"},`+
+				`"changes":[{"kind":"service","id":"api","action":"deploy","expect":"what it has","desired":"what it gets",`+
+				`"read":{"binding":"command id"}}]}} plans an operation that is no file installation, with approved commands `+
+				`(part assurance, bindings). Name every effect. It runs once its effects are permitted, and answers a wait for the `+
+				`id it returns. {"rollout":{"transition":"id","reason":"why"}} answers a stopped one.`,
+		)
+	}
+	resolved := len(obligation.Members(v.d)) > 0
+	switch {
+	case !obligation.Owed(v.d):
+	case !resolved:
+		all = append(all, `{"audience":{"source":"what established it","members":[{"target":"name",`+
+			`"state":"AUDIENCE_STATE_REQUIRED","destinations":["path or kind:id"]}]}} resolves the audience once and freezes it. `+
+			`Name everyone the owner's words could mean. Give a reason with AUDIENCE_STATE_EXCLUDED or `+
+			`AUDIENCE_STATE_DEFERRED, and mark an absent one "offline":true. It grants nothing.`)
+	case v.i.Role == Director:
+		all = append(all, `{"audience":{"source":"why","ownerInstruction":"current owner message verbatim",`+
+			`"members":[{"target":"name","state":"AUDIENCE_STATE_EXCLUDED","reason":"why"}]}} carries the owner's change `+
+			`to the audience. List only what changes. A deferred member stays owed.`)
+	}
+	return all
+}
+
+// operates reports a Shipper whose Release installs no file, because the project's own operations carry it out.
+func (v view) operates() bool {
+	return slices.ContainsFunc(v.d.GetReleases(), func(r *v1.Release) bool {
+		return r.Execution == v.i.GetId() && len(r.Destinations) > 0 &&
+			!slices.ContainsFunc(r.Destinations, func(d string) bool { return !obligation.Guarded(d) })
+	})
+}
+
+// roleActions returns the delivery_act actions offered to role, each a complete example followed by what it does.
+func (v view) roleActions() []string {
 	const (
 		retryReview = `{"retryReview":"candidate-id"} retries failed, inconclusive or disputed Review on unchanged work.`
 		observe     = `{"observe":{"text":"what you saw","blueprints":["id"]}} records what you saw. Add artifacts for source references.`
@@ -129,7 +203,7 @@ func (v view) actions() []string {
 			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts or revises a ` +
 				`Change. Own a file, dir/ or . for the repository. Add "revision" for existing work or "integrates" for other Change IDs to assemble. To change only the target, send id and target. "Accepted" stops before publication.`,
 			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
-				`exercises what was published, records the result and returns its id.`,
+				`exercises what was published and returns an observation id.`,
 			correct,
 			`{"retain":{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"id"},"explanation":"why unaffected"}} retains accepted work or a Change (SUBJECT_KIND_CHANGE) after amendment.`,
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
@@ -187,13 +261,19 @@ func (v view) actions() []string {
 	default:
 		return []string{
 			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
-			`{"rollout":{"reason":"why"}} examines a stopped rollout again. Add "rollback":["destination"] to restore what it held.`,
+			`{"plan":{"outcome":"what is owed","steps":[{"id":"id","action":"how","resources":["all it changes"],"requires":["claim"]}],"claims":[{"id":"claim","expected":"what to observe"}],"reason":"why"}} ` +
+				`records or replaces the plan. It grants nothing. A write waits for the claims its step requires.`,
+			`{"capture":{"argv":["./probe"]}} observes without changing the target, and returns an observation id.`,
+			`{"assure":{"claim":"id","standing":"met","explanation":"why","observations":["id"]}} judges a claim. Also failed, unknown.`,
+			`{"rollout":{"reason":"why"}} looks at a stopped rollout again. Add "rollback":["destination"] to restore, and "incident":"id" to answer only that stop.`,
+			`{"refreshGuidance":{"reason":"why","reassess":["destination or resource"]}} ` +
+				`rereads the instructions and pauses work there until you publish, replace it or send "resume":["resource"]. Add "path" for another runbook. "use" (main, branch) or your own "text" decides a conflict.`,
 			request,
 			observe,
 			finding,
 			note,
 			ask,
-			wait,
+			wait + ` Add "until" in Unix milliseconds to continue at that time.`,
 		}
 	}
 }

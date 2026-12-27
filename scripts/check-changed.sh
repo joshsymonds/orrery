@@ -26,6 +26,8 @@
 #     sources of other packages, such as the host seam's scan, or the docs, the README or another package's fixtures,
 #     which the import graph does not lead to. The scans table below lists each with the changed paths that run
 #     it. Only the scan's own tests run, with -race.
+#   - The journeys, in the same way: tests that run a program of this project's rollouts, which is not Go. They take
+#     minutes, so --preflight leaves them out.
 #   - doc-cites when docs/ changed, or when a Go file did, since a rename can leave a doc's cite behind.
 #   - sqlc-diff when internal/store SQL or sqlc.yaml changed.
 #   - proto-lint, proto-breaking and gen-diff when proto/ changed.
@@ -99,6 +101,15 @@ scans='
 ./cmd/orreryd ^TestMetrics ^observability/
 ./internal/holder . ^internal/enginehost/testdata/
 ./internal/engine/session . ^internal/engine/capture/testdata/
+'
+
+# The journeys, in the same form.
+journeys='
+./internal/integration ^TestDeliverySource ^\.orrery/helpers/source/
+./internal/integration ^TestRelease ^\.orrery/helpers/source/
+./internal/integration ^TestProbe ^scripts/delivery/probes/
+./internal/integration ^TestDeliveryFleet ^(\.orrery/helpers|scripts/delivery)/fleet/
+./internal/integration ^TestRollout ^(\.orrery/helpers/fleet|scripts/delivery/(fleet|probes))/
 '
 
 # Fast feedback only. Check directly edited Go packages without expanding to their importers.
@@ -206,11 +217,23 @@ fi
 
 scan_runs=""
 if [ "$all_go" = no ]; then
+    # The patterns of the rows that name one package are joined into one -run, so the package's TestMain (a build of both
+    # binaries, a database template and the relay controller) is set up once for all of them.
+    declare -A scan_patterns=()
+    scan_order=""
     while read -r scan_pkg scan_pattern scan_paths; do
         if [ -n "$scan_pkg" ] && has "$scan_paths" && [[ " $pkgs " != *" $scan_pkg "* ]]; then
-            scan_runs="$scan_runs $scan_pkg|$scan_pattern"
+            if [ -n "${scan_patterns[$scan_pkg]+set}" ]; then
+                scan_patterns[$scan_pkg]="${scan_patterns[$scan_pkg]}|$scan_pattern"
+            else
+                scan_patterns[$scan_pkg]="$scan_pattern"
+                scan_order="$scan_order $scan_pkg"
+            fi
         fi
-    done <<< "$scans"
+    done <<< "$scans$journeys"
+    for scan_pkg in $scan_order; do
+        scan_runs="$scan_runs $scan_pkg|${scan_patterns[$scan_pkg]}"
+    done
 fi
 
 if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
@@ -229,14 +252,19 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     # so a run that fails or times out leaves them on disk.
     artifacts="$PWD/test-artifacts"
     rm -rf "$artifacts" && mkdir "$artifacts"
-    # Each test binary runs through scripts/test-deadline.sh, which appends the package's CPU seconds to the record for
-    # the budget check below. -timeout=8m is cover's hang guard, which no passing binary reaches (the slowest takes 234.4 s
-    # on the 32-core fallback machine) and which ends a hang with its running tests named while one 10-minute shell call
-    # still has room for lint, build and the other checks.
+    # Each test binary runs through scripts/test-deadline.sh, which appends the package's CPU seconds to the record of its
+    # go test call, one record per call, so the budget check below sees one record and runs counts the calls. -timeout=8m
+    # is cover's hang guard, which no passing binary reaches (the slowest takes 234.4 s on the 32-core fallback machine)
+    # and which ends a hang with its running tests named while one 10-minute shell call still has room for lint, build
+    # and the other checks.
     record="$artifacts/test-budget.record"
-    : >"$record"
+    inputs=$(scripts/test-budget.sh inputs)
+    calls=0
     go_test() {
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+        calls=$((calls + 1))
+        local call_record="$artifacts/test-budget.call$calls.record"
+        : >"$call_record"
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$call_record" \
             scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
             -outputdir "$artifacts" "$@"
     }
@@ -258,8 +286,12 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
             exit 1
         fi
     fi
-    # One line per package over its CPU budget. The check is advisory and exits 0 whatever the lines say.
+    # One line per package over its CPU budget. The check is advisory and exits 0 whatever the lines say. The records of
+    # the calls are joined for the check, and runs gets them one per call.
+    cat "$artifacts"/test-budget.call*.record >"$record"
+    call_records=("$artifacts"/test-budget.call*.record)
     scripts/test-budget.sh check --lines "$artifacts/test-budget.lines" "$record"
+    scripts/test-budget.sh runs "$inputs" "${call_records[@]}" | tee -a "$artifacts/test-budget.lines"
     lines_file="$artifacts/test-budget.lines"
 else
     echo "check-changed: no Go package affected"

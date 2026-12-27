@@ -33,6 +33,12 @@ report() {
 if [[ $mode == merge ]]; then
     scripts/ci-shards.py merge "$2"
     report
+    inputs=$(scripts/test-budget.sh inputs)
+    records=("$2"/*.record)
+    for record in "${records[@]}"; do
+        if [[ $(cat "${record%.record}.inputs") != "$inputs" ]]; then inputs=changed; fi
+    done
+    scripts/test-budget.sh runs "$inputs" "${records[@]}" | tee -a test-artifacts/test-budget.lines
     exit 0
 fi
 
@@ -63,9 +69,15 @@ case "$mode" in
         ;;
     *) exit 2 ;;
 esac
+inputs=$(scripts/test-budget.sh inputs)
 : >"$record"
 
 env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$executor" -timeout=8m -count=1 "${instrumentation[@]}" -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@"
+
+if [[ $mode == shard ]]; then
+    if [[ $(scripts/test-budget.sh inputs) != "$inputs" ]]; then inputs=changed; fi
+    echo "$inputs" >"$artifacts/ci/$name.inputs"
+fi
 
 # A test that kills its -L server without tmuxtest.Stop leaves the socket file in this directory. -count=1
 # above keeps a cached pass from skipping a leaking test on a rerun.
@@ -89,4 +101,5 @@ if [[ $mode == shard ]]; then
     touch "$artifacts/ci/$name.tmux"
 else
     report
+    scripts/test-budget.sh runs "$inputs" "$record" | tee -a "$artifacts/test-budget.lines"
 fi

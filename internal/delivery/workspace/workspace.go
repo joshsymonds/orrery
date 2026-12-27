@@ -260,15 +260,17 @@ func Contains(ctx context.Context, repo, head, ancestor string) (bool, error) {
 	if err := checkAbsolute(repo); err != nil {
 		return false, err
 	}
-	to, err := resolveCommit(ctx, repo, head)
-	if err != nil {
-		return false, err
+	contained, err := isAncestor(ctx, repo, ancestor, head)
+	if err == nil {
+		return contained, nil
 	}
-	from, err := resolveCommit(ctx, repo, ancestor)
-	if err != nil {
-		return false, err
+	// Git resolves both names itself. When it could not, say which of them names no commit.
+	for _, name := range []string{head, ancestor} {
+		if _, missing := resolveCommit(ctx, repo, name); missing != nil {
+			return false, missing
+		}
 	}
-	return isAncestor(ctx, repo, from, to)
+	return false, err
 }
 
 // touchedPaths returns the paths changed by the commits of repo that head reaches and base does not, sorted. A merge

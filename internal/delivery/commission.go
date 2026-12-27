@@ -14,9 +14,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/records"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -33,13 +33,17 @@ const (
 	done           = "done"
 	accepted       = "accepted"
 	released       = "released"
-	targetAccepted = "Accepted"
+	targetAccepted = obligation.Accepted
 	designKind     = v1.SubjectKind_SUBJECT_KIND_DESIGN
 	changeKind     = v1.SubjectKind_SUBJECT_KIND_CHANGE
 	assignmentKind = v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT
 	candidateKind  = v1.SubjectKind_SUBJECT_KIND_CANDIDATE
 	waitKind       = v1.SubjectKind_SUBJECT_KIND_WAIT
 	releaseKind    = v1.SubjectKind_SUBJECT_KIND_RELEASE
+
+	unstated            = v1.Publication_PUBLICATION_UNSPECIFIED
+	publicationRequired = v1.Publication_PUBLICATION_REQUIRED
+	acceptanceOnly      = v1.Publication_PUBLICATION_ACCEPTANCE_ONLY
 )
 
 func subject(kind v1.SubjectKind, id string) *v1.Subject { return &v1.Subject{Kind: kind, Id: id} }
@@ -111,7 +115,7 @@ func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocatio
 		Base:         base,
 		State:        queued,
 		PriorSignals: int64(len(s.Signals)),
-		Profile:      cmp.Or(s.agreement().Profiles[role], brief.DefaultProfile(role)),
+		Profile:      profileFor(s.agreement(), role),
 	}
 	s.Invocations = append(s.Invocations, i)
 	return i
@@ -174,11 +178,25 @@ func (s *state) validateCommission(ctx context.Context, m *v1.Commission) error 
 	return nil
 }
 
-func (s *state) commission(ctx context.Context, m *v1.Commission) error {
-	switch m.Target {
-	case "", targetAccepted, "Released", "Delivered":
+func (s *state) validTarget(target string) error {
+	switch target {
+	case "", targetAccepted:
+	case "Released", "Delivered":
+		if s.agreement().Publication == acceptanceOnly {
+			return invalid(
+				"the owner agreed that this Design ends at acceptance; use the target Accepted, or have the " +
+					"owner agree that publication is required",
+			)
+		}
 	default:
 		return invalid("select Accepted, Released or Delivered as the target")
+	}
+	return nil
+}
+
+func (s *state) commission(ctx context.Context, m *v1.Commission) error {
+	if err := s.validTarget(m.Target); err != nil {
+		return err
 	}
 	m.Objective, _ = capture.Prose(m.Objective)
 	ch := s.change(m.Id)
@@ -294,6 +312,7 @@ func (s *state) startAssignment(ch *v1.Change, m *v1.Delegate) {
 func maskAgreement(a *v1.AgreeRequest) {
 	a.Intent, _ = capture.Prose(a.Intent)
 	a.Constraints, _ = capture.Prose(a.Constraints)
+	a.Audience, _ = capture.Prose(a.Audience)
 	for _, b := range a.Blueprints {
 		b.Expected, _ = capture.Prose(b.Expected)
 	}
@@ -317,20 +336,43 @@ func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
 		}
 		ids[b.Id] = true
 	}
+	if refusal := validateScope(a); refusal != nil {
+		return refusal
+	}
 	return validateGrant(a)
+}
+
+// validateScope refuses an agreement that contradicts its own decision.
+func validateScope(a *v1.AgreeRequest) error {
+	switch a.Publication {
+	case unstated, publicationRequired:
+	case acceptanceOnly:
+		if len(a.Destinations) > 0 || a.Audience != "" {
+			return invalid("a Design that ends at acceptance has no destination and no audience; agree that " +
+				"publication is required instead")
+		}
+	default:
+		return invalid("say that publication is required, or that the Design ends at acceptance")
+	}
+	if a.Audience != "" && a.Publication != publicationRequired {
+		return invalid("agree that publication is required to name an audience")
+	}
+	return nil
 }
 
 func validateGrant(a *v1.AgreeRequest) error {
 	if a.Artifact == "." || strings.ContainsRune(a.Artifact, 0) {
 		return invalid("name a repository-relative executable")
 	}
-	if len(a.Destinations) > 0 && (!filepath.IsLocal(a.Artifact) || a.Profiles[shipper] == "") {
-		return invalid("publication requires a relative artifact and Shipper profile")
+	if slices.ContainsFunc(a.Destinations, isFile) && !filepath.IsLocal(a.Artifact) {
+		return invalid("to install a file, name its relative artifact")
 	}
 	seen := map[string]bool{}
 	for _, dest := range a.Destinations {
-		if !filepath.IsAbs(dest) || dest != filepath.Clean(dest) || seen[dest] {
-			return invalid("supply distinct absolute destinations")
+		if seen[dest] || isFile(dest) && (!filepath.IsAbs(dest) || dest != filepath.Clean(dest)) {
+			return invalid(
+				"supply distinct absolute destinations, or resources of guarded operations such as service:api",
+			)
 		}
 		seen[dest] = true
 	}
@@ -361,7 +403,7 @@ func (c *Controller) Agree(
 		if err := c.applyAgreement(ctx, s, a); err != nil {
 			return err
 		}
-		out.Generation = s.Generation
+		out.Generation, out.Publication = s.Generation, obligation.Decision(s.Design)
 		return nil
 	})
 	if err != nil {
@@ -378,6 +420,9 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 	}
 	if a.ExpectedGeneration != s.Generation {
 		return stale("agreement changed")
+	}
+	if s.Generation > 0 {
+		keepScope(s.agreement(), a)
 	}
 	if err := validateAgreement(ctx, a); err != nil {
 		return err
@@ -409,6 +454,17 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 	return nil
 }
 
+// keepScope carries the owner's stated decision into an amendment that does
+// not mention it. Only words can end or change what is owed.
+func keepScope(before, a *v1.AgreeRequest) {
+	if a.Publication == unstated {
+		a.Publication = before.Publication
+	}
+	if a.Publication == publicationRequired && a.Audience == "" {
+		a.Audience = before.Audience
+	}
+}
+
 func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string) {
 	// First authorization starts work. Amending authorized work does
 	// not revoke the owner's explicit pause.
@@ -436,7 +492,7 @@ func (c *Controller) updateSettings(s *state, a *v1.AgreeRequest) {
 			if pending.GetReviewTask().GetStage() == experiment {
 				role = engineer
 			}
-			pending.Profile = cmp.Or(current.Profiles[role], brief.DefaultProfile(role))
+			pending.Profile = profileFor(current, role)
 		}
 	}
 
@@ -516,8 +572,11 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 			return invalid(err.Error())
 		}
 		return nil
-	case *v1.ControlRequest_Grant, *v1.ControlRequest_Shipping, *v1.ControlRequest_Rollout:
+	case *v1.ControlRequest_Grant, *v1.ControlRequest_Shipping, *v1.ControlRequest_Rollout,
+		*v1.ControlRequest_Audience:
 		return c.shippingControl(ctx, s, m)
+	case *v1.ControlRequest_DeliveredElsewhere:
+		return s.deliveredElsewhere(a.DeliveredElsewhere, c.now())
 	case *v1.ControlRequest_Acknowledge:
 		return s.acknowledge(owner, a.Acknowledge)
 	case *v1.ControlRequest_Execution:
@@ -565,6 +624,8 @@ func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.Contro
 			return err
 		}
 		return s.instruct(m.OperationId, a.Shipping, l, c.now())
+	case *v1.ControlRequest_Audience:
+		return s.resolveAudience(ctx, m.OperationId, owner, true, a.Audience, c.now())
 	default:
 		return c.steer(ctx, s, owner, m.OperationId, m.GetRollout())
 	}
@@ -644,21 +705,28 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 	return nil
 }
 
+// retryable reports an execution that ended without what it was for.
+func retryable(i *v1.Invocation) bool {
+	return i.State == ended && (i.Fault != "" || i.Status == blocked || i.Status == inconclusive)
+}
+
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
 	if i.GetReviewTask() != nil {
 		return stale("bounded Review cannot be retried as a step")
 	}
+	pause := false
 	if i.GetRole() == shipper {
-		if s.release(i.Subject.Id).GetReleased() {
+		r := s.release(i.Subject.Id)
+		pause = r.GetExecution() == id && s.leavesPause(r)
+		if r.GetReleased() && !pause {
 			return stale("already released")
 		}
 		if i.Generation != s.Generation && s.retryRetained(i) {
 			return nil
 		}
 	}
-	if !s.authorized(i) || !s.latest(i) || i.State != ended ||
-		i.Fault == "" && i.Status != blocked && i.Status != inconclusive {
+	if !s.authorized(i) || !s.latest(i) || !retryable(i) && (!pause || i.State != ended) {
 		return stale("choose a failed, blocked or inconclusive current execution")
 	}
 	if i.Role == reviewer {
@@ -693,6 +761,13 @@ func (s *state) latest(i *v1.Invocation) bool {
 	return false
 }
 
+func environmentDetail(m *v1.ControlRequest) string {
+	if env := m.GetEnvironment(); env.GetActivate() == reuseRelease {
+		return reuseRelease + " " + env.ApprovedRevision
+	}
+	return m.PreserveChecksFrom
+}
+
 func controlDetail(m *v1.ControlRequest) string {
 	switch a := m.Action.(type) {
 	case *v1.ControlRequest_MoveHost:
@@ -704,10 +779,7 @@ func controlDetail(m *v1.ControlRequest) string {
 	case *v1.ControlRequest_Stop:
 		return a.Stop
 	case *v1.ControlRequest_Environment:
-		if a.Environment.Activate == reuseRelease {
-			return reuseRelease + " " + a.Environment.ApprovedRevision
-		}
-		return m.PreserveChecksFrom
+		return environmentDetail(m)
 	case *v1.ControlRequest_Retry:
 		return a.Retry
 	case *v1.ControlRequest_Acknowledge:
@@ -718,10 +790,14 @@ func controlDetail(m *v1.ControlRequest) string {
 		return fmt.Sprintf("%s %q", a.Grant.Candidate, a.Grant.Destinations)
 	case *v1.ControlRequest_Shipping:
 		return capture.Summary(a.Shipping.Text)
+	case *v1.ControlRequest_Audience:
+		return audienceDetail(a.Audience)
 	case *v1.ControlRequest_Rollout:
 		return capture.Summary(a.Rollout.Candidate + " " + a.Rollout.Reason)
 	case *v1.ControlRequest_Signal:
 		return a.Signal.Event + " " + a.Signal.Detail
+	case *v1.ControlRequest_DeliveredElsewhere:
+		return capture.Summary(a.DeliveredElsewhere.Incident + " " + a.DeliveredElsewhere.Route)
 	default:
 		return ""
 	}

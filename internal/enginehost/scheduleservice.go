@@ -21,10 +21,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// How many runs Get answers with when the request names no limit, and at most.
+// How many runs Get answers with when the request names no limit, and at most. scheduleRecentEnded is how many schedules
+// that ended a trimmed list of every project keeps.
 const (
 	scheduleRunsDefault = 20
 	scheduleRunsMax     = 100
+	scheduleRecentEnded = 20
 )
 
 var errScheduleCancelled = errors.New("the schedule is cancelled; create a new one instead")
@@ -410,8 +412,30 @@ func (s *Schedules) List(
 	var rows []store.Schedule
 	if found {
 		resp.Project = &orreryv1.ScheduleProject{Host: where.host, Dir: where.dir}
+	}
+	switch {
+	case req.Msg.IndexOffset != nil:
+		if req.Msg.GetIndexOffset() < 0 || req.Msg.TrimEnded {
+			return nil, refuse(
+				connect.CodeInvalidArgument,
+				"index_offset must be nonnegative and used without trim_ended",
+			)
+		}
+		var total int64
+		rows, total, err = s.cfg.Store.ScheduleIndex(
+			ctx,
+			where.host,
+			where.dir,
+			!found,
+			req.Msg.GetIndexOffset(),
+			scheduleRecentEnded,
+		)
+		resp.IndexTotal = &total
+	case found:
 		rows, err = s.cfg.Store.ProjectSchedules(ctx, where.host, where.dir)
-	} else {
+	case req.Msg.TrimEnded:
+		rows, err = s.cfg.Store.RecentSchedules(ctx, scheduleRecentEnded)
+	default:
 		rows, err = s.cfg.Store.AllSchedules(ctx)
 	}
 	if err != nil {
@@ -672,7 +696,7 @@ func (s *Schedules) RunNow(
 	}
 	_, found, err := s.cfg.Store.ScheduleRunOf(ctx, row.ID, session)
 	if err == nil && !found {
-		if err = s.start(ctx, row.ID, session); err == nil {
+		if _, err = s.start(ctx, row.ID, session); err == nil {
 			s.changed()
 		}
 	}

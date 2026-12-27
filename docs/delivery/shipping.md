@@ -11,9 +11,44 @@ still judges fulfillment alone.
 | This page | The policy file, the owner's controls, what each role sees and the limits |
 | [Selection](shipping-selection.md) | How work is ordered, how long it waits and when a batch freezes |
 | [Acceptance and assembly](shipping-acceptance.md) | What makes a combination accepted, and how a conflict is corrected |
+| [Guidance](shipping-guidance.md) | The project's own instructions, and how they travel with a Release |
 | [Artifacts](shipping-artifacts.md) | Trusted packages and shared builds |
 | [Publication and rollout](shipping-effects.md) | Guards, health checks, uncertain writes and rollback |
+| [Plans and evidence](shipping-assurance.md) | What a Release owes, which claims hold a write back and what fulfillment sees |
+| [Guarded operations](guarded-operations.md) | Commands of the project whose effects are no file on this host |
 | [Journeys](journeys.md#shipping-acceptance--24-december-2026) | The evidence |
+
+## What a Design owes
+
+An agreement can state `publication` and, in the owner's words, the `audience` that must have the outcome.
+
+| `publication` | Meaning |
+|---|---|
+| `PUBLICATION_REQUIRED` | Accepted work is owed to the audience, even if every Change targets Accepted. Fulfillment is refused until each owed member has it, or the owner amends the agreement. |
+| `PUBLICATION_ACCEPTANCE_ONLY` | The Design ends at Review. Nothing ships, and it cannot name destinations, an audience or a Change with the target Released. |
+| Not stated | As in older agreements. Each Change's target decides, and without a target its artifact or destinations do. |
+
+An amendment that does not mention them keeps both. The view gives the decision in force under `scope`.
+
+The Director or the Shipper resolves the audience once with the action `audience`: its members, what established them
+and when they were observed. The owner can use the same control. **That freezes the membership.** A host that joins later
+is not owed anything. After that, a role can change it only with the owner's current message. It can still add a way to
+reach a member, and never drops one that was named. A destination that two members share serves both.
+
+| Member state | Meaning |
+|---|---|
+| `AUDIENCE_STATE_REQUIRED` | Owed. With `offline` it stays owed and gets the work when it reconnects. |
+| `AUDIENCE_STATE_DEFERRED` | Still owed, but nothing is attempted there. The Design stays open. |
+| `AUDIENCE_STATE_EXCLUDED` | Not owed by this Design. A Release stops waiting for it, unless a write there has started. |
+
+**An audience is not a grant.** A member without one shows as outstanding, and a grant for a place outside the audience
+publishes nothing there. When a Design states its publication, a later grant adds to the earlier ones, and only `revoke`
+takes a destination away. A Candidate whose submission names destinations is owed only there.
+
+Accepted work that is owed gets a Shipper even when no artifact, publisher or grant exists. Its Release is marked
+`discovery`. It can read, resolve the audience, propose a route and report what is missing, and cannot write. It runs
+once for each Candidate, and again after an amendment. Its Director is told the result. When a write becomes possible, the same Release continues,
+or the queue takes the Candidate into a batch.
 
 ## Projects without a policy
 
@@ -22,7 +57,7 @@ at once, by itself. No health check runs. A revoked or expired grant still stops
 
 An owner instruction or a relation between Changes puts the whole repository in the queue. **Its work then waits until a
 policy defines the publisher, the health checks and their deadlines.** The view shows the blocker `publisher` with `no
-shipping policy`, and no Shipper starts. A grant authorizes a destination and defines none of this. Withdrawing the
+shipping policy`. No Shipper starts, except to [investigate](#what-a-design-owes) work that its Design states is owed. A grant authorizes a destination and defines none of this. Withdrawing the
 instruction, or closing the Design that recorded the relation, ends that constraint but leaves the project in the queue.
 To release the work, commit a policy and agree a Design with a destination on a base that has it.
 
@@ -71,6 +106,19 @@ force supplies the policy for the whole repository. The view names its Git blob 
 | `stages` | The [destinations](shipping-effects.md#a-destination) in rollout order. The path identifies one, and `id` is optional. Leave out `expect`: Orrery reads it. | No publisher, so nothing ships |
 | `artifact` | How to get an executable Git does not track. `trusted` is a directory of accepted packages named by their SHA-256. | Only a tracked executable ships |
 | `hosted` | Commands that run beside the rollout and never hold it back | None |
+| `integrator` | The command that makes [the commit to publish](shipping-acceptance.md#a-commit-that-the-project-prepared), for a project that signs its releases | An accepted revision ships as it is |
+| `bindings` | Commands that a [guarded operation](guarded-operations.md) may use, with every effect they can have | Only those that an owner instruction defines |
+
+A destination can list what it `exposes`: resources that pick up the content it holds by themselves, such as a machine
+that installs whatever a shared pin names. `{"resource": "/srv/main/app", "how": "an ordinary switch"}` keeps a warning on a
+stopped Release while the destination holds it and that resource does not. Name a later destination by its `id` or path.
+
+A destination can also be a resource that only the project's own commands change:
+`{"path": "service:api", "publisher": "guarded-transition"}`. The queue then decides when work for it ships and with what,
+as for a file: companions, windows, holds, the moved base, the `integrator` and the combined Review all apply. Its
+Shipper plans [guarded operations](guarded-operations.md) instead of a `publish`, and each still needs its own permission. A
+policy has either such destinations or files, because one batch cannot have both. Name what the audience gets, such as
+each host's service. A push or a pin on the way there is an operation and no destination.
 
 `"approvals": ["grant"]` is satisfied by the publication grant of every Design in the batch. Any other name needs an
 owner instruction with that name in `approve`. An unknown setting makes the whole policy invalid. Work then waits, and
@@ -88,14 +136,17 @@ echo '{"designId":"list","generation":1,"operationId":"freeze","shipping":{"text
 echo '{"designId":"list","generation":1,"operationId":"thaw","shipping":{"text":"The demo is over","withdraw":"freeze"}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"urgent","shipping":{"text":"Ship outside the window","ignoreWindows":true}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"apart","shipping":{"text":"Ship these one by one","dissolve":"ship-1f0c…-batch-2"}}' | orrery delivery control
+echo '{"designId":"list","generation":1,"operationId":"later","audience":{"source":"The laptop is away until Monday","members":[{"target":"laptop","state":"AUDIENCE_STATE_DEFERRED","reason":"Away until Monday"}]}}' | orrery delivery control
 echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candidate":"fixed","reason":"Smoke fails","rollback":["/srv/canary/app"]}}' | orrery delivery control
 ```
 
 | Control | What it does |
 |---|---|
-| `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows` or `approve`. It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
-| `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing. |
-| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. |
+| `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows`, `approve`, or the `effects` or `binding` of a [guarded operation](guarded-operations.md). It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
+| `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing, unless its Design states its publication. |
+| `audience` | Resolves who must have the outcome, or changes it. A change lists only the members that differ. See [What a Design owes](#what-a-design-owes). |
+| `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. `incident` names the [incident](#release-incidents) it answers, and the decision is refused once that is over. With `verify` it repeats the health checks of what is confirmed and writes nothing. `transition` and `settled` answer a [guarded operation](guarded-operations.md#when-it-stops). |
+| `deliveredElsewhere` | Records that a route outside this controller already told the owner of an incident. It decides nothing. See [below](#when-another-route-told-the-owner). |
 
 A combination has no authority of its own. A `grant`, or a `shipping` instruction for one Design, is refused on its record
 with the names of the Designs that can take it. Instructions with `repository`, `withdraw` or `dissolve` work there. To
@@ -105,7 +156,7 @@ The view shows for each target what is Ready and Coming, with exact Changes, blo
 decision, the reason, the rules with their sources and the next wake time. Its `version` counts the queue's decisions, so
 `afterVersion` waits for the next one. Under `batches` it shows members, receipts,
 health, and the builds, checks and Reviews that a combination took, for every unfinished batch and the latest ten. `obligations` lists what every open Design of the
-repository still owes. A conversation that owns one Design can read this view, so it can see the names of others there.
+repository still owes, and `scopes` its audience, member by member, with what each one has and lacks. A conversation that owns one Design can read this view, so it can see the names of others there.
 
 ## What the roles do
 
@@ -116,7 +167,8 @@ repository still owes. A conversation that owns one Design can read this view, s
   `request`. A repeated request starts nothing.
 - **A Shipper** starts when a write is permitted, not when the work is accepted. One `publish` carries the plan as far
   as it can go, through every stage. Orrery continues after a wait without another model turn. For a stopped rollout
-  the Shipper has `rollout`, within the approvals that exist.
+  the Shipper has `rollout`, within the approvals that exist. For more than a routine install it records a
+  [plan and judges its claims](shipping-assurance.md).
 
 ## Combinations
 
@@ -126,7 +178,17 @@ with the longest source timeout. The combined Candidate gets its own Review unde
 The sources keep their acceptance.
 
 A check that passed on the same revision, command and environment is not run again. The new Candidate gets an Observation
-that names the first one.
+that names the first one. The `checks` of a batch count only those that ran.
+
+What agents measured or reported about the sources comes along as Observations named `DESIGN/ID`, with their output,
+inputs and original revision. An earlier combination of a source adds what its own agents recorded. The Reviewers that
+adjudicate, and the Engineer of a conflict, judge whether each still applies and give a reason when they rely on one. It
+never satisfies a check or a Review, and Reviewers in discovery do not see it.
+
+A project that signs what it publishes names an [`integrator`](shipping-acceptance.md#a-commit-that-the-project-prepared).
+A Candidate that is suitable already ships unchanged. Otherwise the batch becomes a combination of that one Candidate, and
+the prepared commit is what gets checked, reviewed and published. While no commit can be prepared, the batch's
+`detail` says why, the owner gets one notice for each cause, whatever detail the tool prints, and Orrery asks again.
 
 A merge conflict or a failed check starts **one** Engineer on the combination. The sources' Engineers are not
 disturbed. The correction may touch any path, and needs its own checks and verdict. The checks are those of the policy
@@ -158,6 +220,11 @@ effect IDs, each in its own commit. A restart in between continues with the Desi
 health are separate facts. Each Director is started once, when both are known, and decides for its own Design. A receipt or
 hosted result that arrives after Delivered is added to the history and starts nothing.
 
+A Design that states its publication gets the receipts of its own audience only. It is Released when those are there,
+while the shared Release may still go on for another Design. Its Director can then close it. That retires its own wakes
+and leaves the others' work and authority alone. If the Design that holds the Release closes first, the batch ends and
+the remaining Designs ship what they still lack in a new one.
+
 ## After a rollback
 
 A batch whose software was removed everywhere is dissolved, and nothing counts as shipped by it. The same members do not
@@ -167,28 +234,98 @@ names it, and it stays the base there.
 A Release also finishes what it began after its Design was amended and its Candidate retained. If a Design ends while the
 result of a write is unknown, Orrery reads the destination and records the result, and writes nothing.
 
+## Release incidents
+
+An incident is one occurrence of something that a Release waits for and time alone does not bring. It is derived from
+the saved rollout and queue, and committed before anyone hears of it. After a crash at any point the next pass finds the
+same incident and raises the same alert.
+
+| `condition` | What happened | Choices offered |
+|---|---|---|
+| `stopped` | A write, an activation or a health check failed or has no known result | Look or try again, replace a changed destination, restore what can be restored |
+| `blocked` | A failed build, an unreadable policy, no publisher, a plan that cannot be made, or a guarded operation whose command is no longer approved as it was planned | Prepare the package again or start another Shipper, when that is possible |
+| `authority` | A grant or a named approval is missing or expired | Give it, for each Design |
+| `unresolved` | The Shipper ended before a confirmed result and named no event that it waits for | Start another Shipper |
+| `unreported` | Another route told the owner, and no record here explains it yet | None until the outcome is known |
+
+A hold and a revoked grant are the owner's own decisions, so they raise nothing. Neither does a window, a transient
+retry or an offline destination.
+
+Each incident has an `id` that stays the same however often it is found. The ID of a stop is that of its effect with the
+number of decisions so far, so a decision followed by another failure is a new occurrence. The incident shows
+the stage, destination, observed and expected facts, evidence IDs, and what is published, `untouched` or restored. Under
+`exposures` it names what can still pick the version up. `actions` holds each choice as the exact control that carries it out,
+with the approvals that it `needs` first.
+
+- **The owner** gets one alert in the [inbox](../reference.md#client-inbox) for each occurrence, on every device, also while
+  the Shipper still runs. A combined Release raises one that names every Design. The alert states the outcome
+  and never what a command printed. That stays in the record. When the incident ends its alert is cleared. A verified
+  recovery replaces it quietly. If a crash cut the raise short and the incident ended before it was repeated, the inbox
+  decides: an alert that it took is cleared in the same way, and one that it never took is not raised any more.
+- **Every member Design** links the same incident before anything is Released. For each stop its
+  Director is started or notified once, when no Shipper works on the Release any more, and again when the software was
+  taken back. The other conditions start nobody.
+- **A Shipper and a Director** read open incidents in their brief, in part `index` and, with evidence and actions, in
+  `releases`. The view of part `shipping` shows them with the batch. Engineers get defects as Findings.
+
+Reading an alert decides nothing. An answer is checked again when it arrives, so one from an old device is refused after
+the incident ended or a later stop replaced it. A stop with exposures stays open after its canary was restored, until the
+destination that offers the version was restored too, with its own approval.
+
+### When another route told the owner
+
+A watch that does not depend on this controller can tell the owner that an activation did not report back. Arm it with the
+ID that a stop of that effect would have: `<effect>/stopped/<decisions so far>`, from `attempts` and the rollout. Once the
+controller is back, record the delivery before anything else.
+
+```sh
+echo '{"designId":"list","generation":1,"operationId":"watch","deliveredElsewhere":{"incident":"effect-1f0c…/stopped/0","candidate":"fixed","route":"standby-watch","detail":"no answer by the deadline","delivered":1798200000000}}' | orrery delivery control
+```
+
+The incident then reaches the inbox quietly and rings no phone. If the controller finds the stop itself, both are the same incident.
+A lost connection says nothing about the destination, so the report changes no rollout and offers no restoration. An alert
+that the controller raised before the report arrived has already rung. A guarded operation can avoid that: its
+[`told`](guarded-operations.md#a-transition) command reads the watch's own receipt before the controller pages anybody.
+
 ## Hosted checks
 
-A `hosted` command starts with the rollout, on a clean checkout of the released revision. A failure goes to the Engineer
-who assembled the Candidate, with the tested revision. For a combination that is the last source in the batch. The project’s `local` and
-`interface` checks must pass before publication. A Design limited to acceptance starts neither. Historical
-agreements can still show retired commands. Those commands never become release checks.
+A `hosted` command starts once the first write of the Release is confirmed, on a clean checkout of the released revision.
+Hosted CI can test only what was published, so a project that publishes source puts that destination first. When a
+[guarded operation](guarded-operations.md) puts the released revision somewhere, the command waits for that receipt, and
+no other write starts it. If no operation names the revision, it starts after the whole publication. This holds for a
+Release that began as an investigation too.
+
+A failure goes to the Engineer who assembled the Candidate, with the tested revision. For a combination that is the last
+source in the batch whose Design is still open. When several Designs ship one identical commit, it is the Design that holds
+the Release, or the last one that is still open once that one closed. When none is, the result is kept as history and wakes
+nobody. The project’s `local` and `interface` checks must pass before publication. A Design limited to acceptance starts
+neither. Historical agreements can still show retired commands. Those commands never become release checks.
 
 A command that exits with 75 found nothing to report. That is `no result`, not a failure: the owner gets a notice and no
 Engineer does. A combination stays open until its hosted checks end.
 
 This repository's own policy runs [`scripts/hosted-ci.sh`](../../scripts/hosted-ci.sh), which waits up to half an hour for
-the GitHub run of the revision and then follows it. It defines no stages, so Orrery cannot publish itself until the owner adds a publisher that can.
+the GitHub run of the revision and then follows it. It defines no stages, bindings or integrator, so Orrery cannot publish itself until the owner agrees on a policy that does.
+[Orrery's own source and pin](orrery-source.md#binding-it-to-a-release) shows one.
 
 ## Limits
 
-- `local-executable` on the controller's host is the only publisher. The journeys use separate directories as hosts.
+- A required member that is offline keeps its batch open. Later work for the same destinations waits behind it until it
+  returns, or the owner defers or excludes it.
+- A Design gets receipts only for its own accepted Candidate. If another Design's Release happens to contain the same
+  commit, that is not attributed to it.
+
+- `local-executable` on the controller's host is the only publisher of files. The journeys use separate directories as hosts.
+- `base` is read from a local ref. Something has to fetch it, or work is combined with an old base and refused at its push.
 - A repository is recognized by the exact path in the agreement. Two checkouts of one project are two queues.
 - A batch competes for its first destination in stage order. Before each write, the grant, holds, windows and base of
   that destination are read again.
-- A batch waits in place while its Review simply runs. Only one that needs somebody is set aside.
+- A batch waits in place while its Review simply runs. Only one that needs somebody is set aside, or whose commit the
+  project's `integrator` cannot examine. That one is examined again each minute, and its owner is told once for each
+  cause, whatever detail the tool prints.
 - A named package is tied to its source by the Engineer's submission and the Review. Orrery verifies its digest only.
 - A moved base is noticed at the next record change or before a write. No ref is watched.
-- A destination that is offline is looked for once a minute.
-- A changed revision gets fresh checks. No role can declare that earlier evidence covers it.
+- A destination that is offline is looked for once a minute. No incident says that its window is about to close.
+- An alert names its Release and Design. The clients have no Release page to open from it.
+- A changed revision gets fresh checks. No role can declare that earlier evidence covers a check or a Review.
 - Finished batches stay in the queue's record. Nothing prunes them, or the packages kept for rollback.
