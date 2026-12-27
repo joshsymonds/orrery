@@ -1,13 +1,24 @@
 package integration_test
 
 import (
+	"os"
 	"path/filepath"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"strings"
 	"testing"
 )
 
 // Scripted peers exercise handoffs and authority. Their judgments are fixture data.
 func TestConversationDeliberation(t *testing.T) {
+	deliberate(t, false)
+}
+
+func TestDraftDefaultPlacement(t *testing.T) {
+	deliberate(t, true)
+}
+
+func deliberate(t *testing.T, fleet bool) {
 	p := newDeliveryProject(t)
 	stepReadoptWrite(
 		t,
@@ -18,7 +29,18 @@ func TestConversationDeliberation(t *testing.T) {
 	p.git(t, "add", "README.md")
 	p.git(t, "commit", "-qm", "Describe installation")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	startDaemon := func() *orreryProcess { return p.startOrreryd(t, true) }
+	var addr, secret string
+	if fleet {
+		secret = p.destination(t)
+		writeFile(t, filepath.Join(p.root, "config", "orrery", "hosts.toml"), "default = \"destination\"\nname = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n", 0600)
+		startDaemon, addr = portableController(t, p, secret)
+	}
+	daemon := startDaemon()
+	if fleet {
+		node := portableNode(t, p, addr, secret)
+		defer func() { wantExit(t, node.stop(t), 0) }()
+	}
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const request = "I want to go to bed and wake up to a deployed list command."
 	const fact = "Installation is per host."
@@ -28,6 +50,14 @@ func TestConversationDeliberation(t *testing.T) {
 	const negative = "Every release needs manual operator preparation"
 	const reuse = "check covers empty and populated output. After two unattended releases, check the installed ./list 3 in that same launch."
 	d := p.conversation(t, request)
+	if fleet {
+		// The controller can read this checkout, but its node admits only p.root.
+		checkout := t.TempDir()
+		p.git(t, "clone", "--quiet", "--no-local", p.repo, checkout)
+		p.repo = checkout
+		p.git(t, "config", "--local", "orrery.environment", "host")
+		t.Logf("controller %s node root %s, checkout %s, default destination", testHost, p.root, p.repo)
+	}
 	draft := p.proposal("list", "DRAFT", request)
 	draft["intent"] = "Director proposal: " + extra
 	if got := submitDesigns(t, d, draft); strings.Contains(got, "refusal") {
@@ -59,6 +89,24 @@ func TestConversationDeliberation(t *testing.T) {
 	receipt := d.run(t, fields{"mcp": "delivery_submit", "input": fields{"designs": []fields{review}}}, true)
 	if strings.Contains(receipt, "refusal") {
 		t.Fatal(receipt)
+	}
+	if fleet {
+		s := p.until(t, func(s *v1.Design) bool {
+			for _, i := range s.Invocations {
+				if i.State == "queued" {
+					return false
+				}
+			}
+			return len(s.Invocations) == 6
+		})
+		for _, i := range s.Invocations {
+			if i.Host != "destination" || i.State != "running" {
+				t.Errorf("draft %s %s host=%q state=%s fault=%s", i.Id, i.ReviewTask.Scope, i.Host, i.State, i.Fault)
+			}
+		}
+		if t.Failed() {
+			t.FailNow()
+		}
 	}
 	// All six must be dispatched before a single handoff.
 	peers := map[string]*deliveryPeer{}
@@ -108,7 +156,7 @@ func TestConversationDeliberation(t *testing.T) {
 	peers["rigidity"].act(t, "prep", "finding", fields{"text": negative})
 	a.act(t, "sleep", "finding", fields{"text": positive})
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = startDaemon()
 	if got := submitDesigns(t, d, review); got != receipt {
 		t.Fatal(got)
 	}
@@ -211,6 +259,19 @@ func TestConversationDeliberation(t *testing.T) {
 		if !strings.Contains(r.Prompt, negative) || !strings.Contains(r.Prompt, positive) ||
 			!strings.Contains(r.Prompt, reuse) {
 			t.Fatal(r.Prompt)
+		}
+	}
+
+	if fleet {
+		data, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := p.inspect(t, 0).Design
+		for _, i := range s.Invocations {
+			if i.Host != "destination" || !strings.Contains(string(data), i.Id) || i.Workspace == "" || i.Workspace == p.repo {
+				t.Errorf("missing destination witness for %v", i)
+			}
 		}
 	}
 }
