@@ -31,22 +31,17 @@ func (s *state) captureCandidate(i *v1.Invocation, revision string) (*v1.Candida
 	return k, nil
 }
 
-// Link a fresh run only to a completed failure. Neither a concurrent run
-// nor a command whose retained arguments are ambiguous is a retry.
+// Choose a predecessor under the Design gate, before appending the new
+// attempt. A worker's end time need not agree with the controller's clock.
 func (s *state) verificationRetry(a *v1.CommandAttempt, argv []string) string {
-	if a.Origin != requiredCapture || !slices.Equal(argv, a.Manifest.Argv) {
+	if a.Origin != requiredCapture || s.attempt(a.Id) != nil || !slices.Equal(argv, a.Manifest.Argv) {
 		return ""
-	}
-	for _, arg := range argv {
-		if strings.Contains(arg, "[redacted]") || strings.Contains(arg, "[output omitted]") {
-			return ""
-		}
 	}
 	for _, prior := range slices.Backward(s.Attempts) {
 		if !sameVerification(prior, a) {
 			continue
 		}
-		if prior.Ended != 0 && prior.Status.GetPhase() == failed && prior.Observation == prior.Id {
+		if verificationFailure(prior) {
 			return prior.Id
 		}
 		break
@@ -54,10 +49,32 @@ func (s *state) verificationRetry(a *v1.CommandAttempt, argv []string) string {
 	return ""
 }
 
+// Explicit retry history also includes stopped and uncertain attempts.
+// Only an observed failure with unambiguous arguments can be superseded.
+func verificationFailure(a *v1.CommandAttempt) bool {
+	if a.Ended == 0 || a.Status.GetPhase() != failed || a.Observation != a.Id || a.Host == "" {
+		return false
+	}
+	for _, arg := range a.Manifest.GetArgv() {
+		if strings.Contains(arg, "[redacted]") || strings.Contains(arg, "[output omitted]") {
+			return false
+		}
+	}
+	return true
+}
+
+// A queued retry is constrained to the failed host by its order.
+// Once assigned, require the actual host even before the receipt.
+func retryHostMatches(prior, next *v1.CommandAttempt) bool {
+	return prior.Host == next.Host ||
+		next.Schedule != nil && next.Host == "" && next.Started == 0 && next.Ended == 0
+}
+
 func sameVerification(a, b *v1.CommandAttempt) bool {
 	m, n := a.Manifest, b.Manifest
-	return a.Origin == requiredCapture && proto.Equal(a.Subject, b.Subject) &&
-		a.Agreement == b.Agreement && a.Host == b.Host && slices.Equal(a.Blueprints, b.Blueprints) &&
+	return a.Origin == requiredCapture && b.Origin == requiredCapture && proto.Equal(a.Subject, b.Subject) &&
+		a.Agreement == b.Agreement && retryHostMatches(a, b) && slices.Equal(a.Blueprints, b.Blueprints) &&
+		proto.Equal(a.Schedule, b.Schedule) && a.Placement.GetComparison() == b.Placement.GetComparison() &&
 		m.GetRevision() == n.GetRevision() && m.GetDirectory() == n.GetDirectory() &&
 		m.GetEnvironment() == n.GetEnvironment() && slices.Equal(m.GetArgv(), n.GetArgv())
 }
@@ -74,7 +91,7 @@ func (s *state) verificationStatus(k *v1.Candidate) (runningIDs []string, unreso
 		// Compare the completed manifests as well as the dispatch inputs.
 		if a.Previous != "" {
 			prior := s.attempt(a.Previous)
-			if a.Ended == 0 || proto.Equal(prior.GetManifest(), a.Manifest) {
+			if matchesRetry(prior, a) {
 				retried[a.Previous] = true
 			}
 		}
@@ -137,4 +154,9 @@ func (s *state) finishVerification(r *v1.Review, now time.Time) bool {
 	r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
 	s.offer(k)
 	return true
+}
+
+func matchesRetry(prior, a *v1.CommandAttempt) bool {
+	return prior != nil && verificationFailure(prior) && sameVerification(prior, a) &&
+		(a.Ended == 0 || proto.Equal(prior.Manifest, a.Manifest))
 }

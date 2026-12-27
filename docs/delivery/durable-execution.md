@@ -75,8 +75,8 @@ Engineer and Implementer trees, experimental workspaces and agreed-base comparis
 each get their own inputs. A dependency command runs when its declared outputs are missing. Verify
 outputs, HEAD and cleanliness before handing off the tree. Installation must leave only ignored
 outputs. Keep credentials out of derivations and the store. An authorized process can disclose what it
-reads. Same-user processes share access to the account. This is no sandbox. Only local execution is
-supported. No binding is sent to another host, a model provider or a publication destination.
+reads. Same-user processes share access to the account. This is no sandbox. Remote commands require [placement authority](placement.md).
+[Scheduling](fleet-scheduling.md) also requires a project grant and explicit binding permission.
 
 ## Reuse a trusted Release
 
@@ -119,13 +119,14 @@ After submission and before returning ready, the assembler can instead set `revi
 Candidate ID for a check required for acceptance. Set `async` to return after durable submission
 and allow independent Review to overlap those checks. See the [operator guide](operator.md). Inspect or await the operation ID with `delivery_inspect`.
 A cursor counts Unicode characters of the bounded redacted output. A live preview can lag.
-Fresh runs are the default. Only explicitly shareable base comparisons under an approved `share`
+Fresh runs are the default. For ordinary captures, only explicitly shareable base comparisons under an approved `share`
 profile can join equivalent active work in the same scope. Each consumer retains its operation ID.
 The linked attempt names one physical execution and Observation. Access is checked on each read.
 
 The versioned manifest records revision, tree, relative directory, arguments, platform, binding
 version, available dependency identities, store paths and execution limits. Mutable tools, external
-effects and dirty inputs limit equivalence. No completed-result lookup, eviction or fleet cache runs.
+effects and dirty inputs limit equivalence. Completed-result lookup requires opt-in [Scheduling](fleet-scheduling.md) and separate
+approval for deterministic reuse.
 
 ## Recovery
 

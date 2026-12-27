@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -43,28 +44,28 @@ func roleTables() map[string]roleTable {
 			parts: record + " source search files patch attempt batch environment acceptance assurance pressure verification",
 		},
 		"Director": {
-			actions: common + "capture commission resolve fulfill correct answer retain retryReview stopBatch guide " +
+			actions: common + "capture retryAttempt commission resolve fulfill correct answer retain retryReview stopBatch guide " +
 				"discovery relate audience",
 			reads:  reads,
 			parts:  staffed + " assurance deliberation",
 			extras: "delivery_guide delivery_submit goal_control goal_get goal_list step_start",
 		},
 		"Engineer": {
-			actions: common + "capture delegate submit resolve answer assess retryReview stopBatch relate request",
+			actions: common + "capture retryAttempt delegate submit resolve answer assess retryReview stopBatch relate request",
 			reads:   reads,
 			parts:   staffed + " acceptance pressure verification",
 		},
 		"delivery": {
-			actions: common + "capture request refreshGuidance audience confirm",
+			actions: common + "capture retryAttempt request refreshGuidance audience confirm",
 			reads:   reads,
 			parts:   staffed + " acceptance assurance",
 		},
 		"Shipper": {
-			actions: common + "capture publish rollout request refreshGuidance plan assure audience transition confirm",
+			actions: common + "capture retryAttempt publish rollout request refreshGuidance plan assure audience transition confirm",
 			reads:   reads,
 			parts:   staffed + " acceptance assurance",
 		},
-		"Implementer": {actions: common + "capture", reads: reads, parts: staffed},
+		"Implementer": {actions: common + "capture retryAttempt", reads: reads, parts: staffed},
 		"Reviewer": {
 			actions: common + "resolve correct consult",
 			reads:   reads,
@@ -106,7 +107,7 @@ func withheld(role string) map[string]string {
 			delete(fields, "delivery_act."+path)
 		}
 		fields["delivery_act.ask"] = "change"
-		fields["delivery_act.capture"] = "readback"
+		fields["delivery_act.capture"] = "schedule readback"
 		// A guarded transition is answered by a Shipper, whose session names its role.
 		fields["delivery_act.rollout"] += " transition verify settled"
 	case "deliberation", "journeys":
@@ -125,7 +126,7 @@ func withheld(role string) map[string]string {
 		// The controller identifies what a Shipper records.
 		fields["delivery_act.plan"], fields["delivery_act.assure"] = "id actor recorded", "id actor recorded"
 	case "experiment":
-		fields["delivery_act.capture"] += " async share"
+		fields["delivery_act.capture"] += " async share schedule"
 	case "closure":
 		delete(fields, "delivery_act.discovery")
 	case "materiality":
@@ -176,6 +177,7 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"Assessment":           "assignment explanation",
 		"Correction":           "change finding",
 		"Guidance":             "change detail",
+		"Schedule":             "cpus memoryMib",
 		"Capture":              "argv",
 		"Confirmation":         "observation explanation",
 		"ShippingRelation":     "reason",
@@ -357,8 +359,62 @@ func resolvedSchema(t *testing.T, raw json.RawMessage) map[string]any {
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		t.Fatalf("decode input schema: %v", err)
 	}
+	// Translate named anchors to pointers for the shared test resolver.
+	defs, _ := schema["$defs"].(map[string]any)
+	for name, def := range defs {
+		obj, ok := def.(map[string]any)
+		if !ok {
+			t.Fatalf("invalid definition %s", name)
+		}
+		if anchor, ok := obj["$anchor"].(string); ok {
+			delete(obj, "$anchor")
+			replaceAnchor(schema, "#"+anchor, "#/$defs/"+name)
+		}
+	}
 	resolveLocalSchemas(t, schema, schema)
 	return schema
+}
+
+func replaceAnchor(schema map[string]any, anchor, pointer string) {
+	if schema["$ref"] == anchor {
+		schema["$ref"] = pointer
+	}
+	for _, value := range schema {
+		if child, ok := value.(map[string]any); ok {
+			replaceAnchor(child, anchor, pointer)
+		}
+	}
+}
+
+func TestShipperScheduleDevices(t *testing.T) {
+	t.Parallel()
+	for _, tool := range servedTable(t, "Shipper").Tools() {
+		if tool.Name != "delivery_act" {
+			continue
+		}
+		var schema jsonschema.Schema
+		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		resolved, err := schema.Resolve(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		schedule := map[string]any{"cpus": 1, "memoryMib": 512, "devices": []any{"gpu"}}
+		request := map[string]any{
+			"designId": "d", "operationId": "op", "generation": 2,
+			"capture": map[string]any{"argv": []any{"./check"}, "schedule": schedule},
+		}
+		if err := resolved.Validate(request); err != nil {
+			t.Fatal(err)
+		}
+		schedule["devices"] = []any{42}
+		if resolved.Validate(request) == nil {
+			t.Fatal("accepted a non-string device")
+		}
+		return
+	}
+	t.Fatal("missing delivery_act")
 }
 
 func deliveryRequests() map[string]proto.Message {
@@ -417,6 +473,7 @@ func TestDeliveryTableCheckCatchesMistakes(t *testing.T) {
 		"missing action":    {"properties", "publish", drop, "omits publish"},
 		"exposed action":    {"properties", "commission", map[string]any{}, "offers commission"},
 		"missing nested":    {"properties rollout properties", "rollback", drop, "omits rollback"},
+		"missing device":    {"properties capture properties schedule properties", "devices", drop, "omits devices"},
 		"exposed nested":    {"properties rollout properties", "candidate", map[string]any{}, "offers candidate"},
 		"open nested":       {"properties observe properties subject", "additionalProperties", drop, "not a closed object"},
 		"optional input":    {"properties capture", "required", drop, "requires []"},

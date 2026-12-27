@@ -517,6 +517,13 @@ CREATE TABLE delivery_outputs (
     body BYTEA NOT NULL,
     PRIMARY KEY (design_id, observation_id)
 );
+-- One row per record the whole fleet shares, such as its capacity ledger. A save
+-- follows the version it read. Designs refer to it and never contain it.
+CREATE TABLE scheduling_records (
+    key TEXT PRIMARY KEY CHECK (key <> ''),
+    version BIGINT NOT NULL CHECK (version > 0),
+    data BYTEA NOT NULL
+);
 CREATE INDEX deliveries_open ON deliveries (id) WHERE NOT closed;
 -- Fresh database seeds
 INSERT INTO "pending_notice_ids" ("id", "high") VALUES (1,0);

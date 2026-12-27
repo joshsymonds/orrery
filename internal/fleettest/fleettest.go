@@ -1548,3 +1548,16 @@ func (c *fakeClock) waitsAtLeast(dur time.Duration, n int) bool {
 	defer c.mu.Unlock()
 	return c.waits[dur] >= n
 }
+
+// PinTake forwards the connection guard used by scheduled commands.
+func (k *inboxCounter) PinTake(ctx context.Context, name string) (context.Context, context.CancelFunc, error) {
+	keeper, ok := k.Keeper.(fleethost.TakeKeeper)
+	if !ok {
+		return nil, nil, fmt.Errorf("fleettest: no connection guard for %s", name)
+	}
+	bound, cancel, err := keeper.PinTake(ctx, name)
+	if err != nil {
+		return nil, nil, fmt.Errorf("fleettest: pin %s: %w", name, err)
+	}
+	return bound, cancel, nil
+}

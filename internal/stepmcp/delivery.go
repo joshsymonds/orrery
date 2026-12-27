@@ -121,7 +121,8 @@ func CallDelivery[Req, Res any, ReqMessage deliveryMessage[Req], ResMessage deli
 	if err := protojson.Unmarshal(raw, req); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrDeliveryRequest, err)
 	}
-	if keyed, ok := any(req).(interface{ GetOperationId() string }); ok {
+	fleet, roster := any(req).(*v1.FleetRequest)
+	if keyed, ok := any(req).(interface{ GetOperationId() string }); ok && (!roster || fleet.Action != nil) {
 		if err := requireString("operationId", keyed.GetOperationId()); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrDeliveryRequest, err)
 		}

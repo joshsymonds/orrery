@@ -3,7 +3,6 @@ package delivery
 import (
 	"context"
 	"crypto/rand"
-
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -79,8 +78,27 @@ func (c *Controller) observe(
 	if err := c.prepareDelivery(ctx, s, attempt); err != nil {
 		return err
 	}
-	attempt.Previous = s.verificationRetry(attempt, a.Argv)
+	if a.Schedule == nil {
+		attempt.Previous = s.verificationRetry(attempt, a.Argv)
+	}
 	attempt.Status = status(running, "dispatch committed", attempt.Execution, now)
+	return c.submitCapture(ctx, s, i, m, out, attempt)
+}
+
+func (c *Controller) submitCapture(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+	attempt *v1.CommandAttempt,
+) error {
+	a := m.GetCapture()
+	if a.Schedule != nil {
+		if err := c.scheduleCapture(ctx, s, i, attempt, a); err != nil {
+			return err
+		}
+	}
 	if a.Share {
 		joined, err := s.shared(attempt, a)
 		if err != nil {
@@ -91,17 +109,23 @@ func (c *Controller) observe(
 
 	if attempt.Id == m.OperationId {
 		s.Attempts = append(s.Attempts, attempt)
-		if err := c.stage(s, attempt, a.Argv...); err != nil {
-			return err
+		if a.Schedule == nil {
+			if err := c.stage(s, attempt, a.Argv...); err != nil {
+				return err
+			}
 		}
 	}
+	s.registerConsumer(m.OperationId, attempt.Id)
+	out.Attempt = attempt
+	c.history(s, i.Id, m.OperationId, "capture started", captureIntent(a), attempt.Subject)
+	return nil
+}
+
+func (s *state) registerConsumer(operation, attempt string) {
 	if s.record.Consumers == nil {
 		s.record.Consumers = map[string]string{}
 	}
-	s.record.Consumers[m.OperationId] = attempt.Id
-	out.Attempt = attempt
-	c.history(s, i.Id, m.OperationId, "capture started", captureIntent(a), sub)
-	return nil
+	s.record.Consumers[operation] = attempt
 }
 
 // A synchronous caller is a subscriber. Its disconnect only detaches it.
@@ -112,7 +136,7 @@ func (c *Controller) captureAnswer(ctx context.Context, s *state, req *v1.ActReq
 		return stale("capture pending or interrupted; inspect history before choosing a new operation")
 	}
 	out.Attempt = a
-	if req.GetCapture().Async {
+	if req.GetCapture().Async || a.Schedule != nil {
 		return nil
 	}
 	if a.Ended == 0 {

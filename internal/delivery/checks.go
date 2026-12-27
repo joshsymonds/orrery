@@ -4,11 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 
@@ -44,7 +45,7 @@ func (c *Controller) commands(ctx context.Context, s *state) error {
 
 func (c *Controller) advance(ctx context.Context, s *state) error {
 	for _, a := range s.Attempts {
-		if a.Ended != 0 {
+		if a.Ended != 0 && !c.openAccount(a) {
 			continue
 		}
 		if failure := c.advanceAttempt(ctx, s, a); failure != nil {
@@ -94,8 +95,36 @@ func (c *Controller) dispatch(ctx context.Context, s *state, a *v1.CommandAttemp
 	return c.follow(ctx, s, a)
 }
 
+// unsettled reports a run whose host has not verified its cleanup. Its cost and capacity may still be open.
+func unsettled(a *v1.CommandAttempt) bool {
+	p := a.GetPlacement()
+	return a.GetSchedule() != nil && p.GetHost() != "" && p.GetOutcome() == ranHere && !p.GetCleaned()
+}
+
+// openAccount reports a run whose final cost the Design does not have yet. A host that was lost may never confirm its
+// cleanup, and the Design does not wait for that.
+func (c *Controller) openAccount(a *v1.CommandAttempt) bool {
+	if a.Schedule == nil || a.Placement == nil {
+		return false
+	}
+	if unsettled(a) {
+		f, err := readRecord[flight](c.sourceDir(a), flightFile)
+		if err != nil || !f.Closed {
+			return true
+		}
+	}
+	// Detach can precede the durable grant record. Even an ended request
+	// without a host may be the bearer. A replacement can also owe a late charge.
+	shown := proto.CloneOf(a)
+	c.showFlight(shown)
+	return !proto.Equal(shown, a)
+}
+
 func (c *Controller) pendingChecks(s *state) bool {
-	return slices.ContainsFunc(s.Attempts, func(a *v1.CommandAttempt) bool { return a.Ended == 0 }) ||
+	return slices.ContainsFunc(
+		s.Attempts,
+		func(a *v1.CommandAttempt) bool { return a.Ended == 0 || c.openAccount(a) },
+	) ||
 		slices.ContainsFunc(s.Candidates, func(k *v1.Candidate) bool { return k.RunningCheck != "" })
 }
 
@@ -229,14 +258,19 @@ func (c *Controller) applyCheck(s *state, a *v1.CommandAttempt, o *v1.Observatio
 }
 
 func (c *Controller) advanceAttempt(ctx context.Context, s *state, a *v1.CommandAttempt) error {
-	if s.obsolete(a) {
-		if a.Cancel == "" {
-			cancelAttempt(a, superseded)
-			if err := c.save(ctx, s); err != nil {
-				return err
-			}
+	if a.Ended == 0 && a.Cancel == "" && s.obsolete(a) {
+		cancelAttempt(a, superseded)
+		if err := c.save(ctx, s); err != nil {
+			return err
 		}
 	}
+	if a.Schedule != nil {
+		return c.placeCapture(ctx, s, a)
+	}
+	return c.advanceDirect(ctx, s, a)
+}
+
+func (c *Controller) advanceDirect(ctx context.Context, s *state, a *v1.CommandAttempt) error {
 	switch {
 	case a.Started != 0:
 		if failure := c.follow(ctx, s, a); failure != nil {
@@ -292,15 +326,18 @@ func (s *state) obsolete(a *v1.CommandAttempt) bool {
 	if a.Candidate != "" {
 		return true
 	}
-	if i := s.invocation(
-		a.Actor,
-	); i.GetRole() == reviewer &&
-		(!projectRole(i) || !s.responsible(i) || i.State == ended) {
+	if s.obsoleteReviewer(s.invocation(a.Actor)) {
 		return true
 	}
-	return s.closed() || a.Started == 0 && a.Agreement != s.Generation ||
+	// A scheduled Started records a grant, possibly before the worker
+	// acknowledged anything. Withdraw the obsolete consumer even then.
+	return s.closed() || (a.Started == 0 || a.Schedule != nil) && a.Agreement != s.Generation ||
 		a.Origin == prepareRole &&
 			(s.invocation(a.Actor).State != queued || a.Manifest.Environment != s.Environment.GetVersion())
+}
+
+func (s *state) obsoleteReviewer(i *v1.Invocation) bool {
+	return i.GetRole() == reviewer && (!projectRole(i) || !s.responsible(i) || i.State == ended)
 }
 
 // retireChecks preserves immutable agreements and operation receipts. Started

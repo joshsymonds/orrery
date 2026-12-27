@@ -249,6 +249,11 @@ func TestCandidateVerificationRetry(t *testing.T) {
 	if _, gap := s.verificationStatus(k); gap != "" || retry.Previous != first.Id {
 		t.Fatalf("successful retry did not resolve %q, predecessor %q", gap, retry.Previous)
 	}
+	retry.Host = "elsewhere"
+	if _, gap := s.verificationStatus(k); gap == "" {
+		t.Fatal("different host cleared failure")
+	}
+	retry.Host = first.Host
 	retry.Manifest.Environment = "another"
 	if _, gap := s.verificationStatus(k); gap == "" {
 		t.Fatal("different environment cleared failure")
@@ -264,6 +269,12 @@ func TestVerificationRetryScope(t *testing.T) {
 		Manifest: &v1.InputManifest{Argv: []string{"check"}, Revision: "rev", Environment: "env"},
 	}
 	s := &state{Design: &v1.Design{Attempts: []*v1.CommandAttempt{prior}}}
+	next := proto.CloneOf(prior)
+	next.Id, next.Observation, next.Ended, next.Submitted = "new-check", "", 0, 2
+	next.Status = &v1.ExecutionStatus{Phase: running}
+	if id := s.verificationRetry(next, next.Manifest.Argv); id != prior.Id {
+		t.Fatalf("expected retry of %s, got %q", prior.Id, id)
+	}
 	for name, mutate := range map[string]func(*v1.CommandAttempt){
 		"concurrent":            func(p *v1.CommandAttempt) { p.Ended = 0 },
 		"different host":        func(p *v1.CommandAttempt) { p.Host = "other" },
@@ -275,7 +286,7 @@ func TestVerificationRetryScope(t *testing.T) {
 		p := proto.CloneOf(prior)
 		mutate(p)
 		s.Attempts[0] = p
-		if id := s.verificationRetry(prior, prior.Manifest.Argv); id != "" {
+		if id := s.verificationRetry(next, next.Manifest.Argv); id != "" {
 			t.Errorf("%s replaced %s", name, id)
 		}
 	}

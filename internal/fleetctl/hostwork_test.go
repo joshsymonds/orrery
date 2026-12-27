@@ -159,3 +159,50 @@ func TestCallForConversationImage(t *testing.T) {
 	}
 	endTake(t, cancelTake, takeErr)
 }
+
+// A scheduled transfer, stage or probe is authorized against the connection
+// that supplied the target identity. Ordinary work still follows a new Take.
+func TestPinnedHostWork(t *testing.T) {
+	t.Parallel()
+	rig := newPaneRig(t)
+	cancel, works, done := startOpenTake(t, rig.keeper)
+	defer cancel()
+	ctx, stop, err := rig.keeper.PinTake(t.Context(), paneHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	answers := startCallHost(ctx, rig.keeper, fileWork())
+	sent := <-works
+	if sent.GetFile() == nil {
+		t.Fatal(sent)
+	}
+	// Replace the open stream without first going offline. A second Take
+	// must not inherit the unsettled file, even before cancellation runs.
+	next, finish := runTake(t.Context(), rig.keeper)
+	endTake(t, cancel, done)
+	ordinary := startCallHost(t.Context(), rig.keeper, sessionsWork())
+	for {
+		select {
+		case err := <-finish:
+			t.Fatal("replacement ended", err)
+		case got := <-next:
+			if got.GetFile() != nil {
+				t.Fatal("replayed transfer to replacement", got)
+			}
+			reportFrom(t, rig.keeper, resultReport(got.GetId()))
+			if got.GetSessions() != nil {
+				if answer := <-ordinary; answer.err != nil {
+					t.Fatal(answer.err)
+				}
+				if answer := <-answers; answer.err == nil {
+					t.Fatal("lost transfer reported success")
+				}
+				if _, err := rig.keeper.CallHost(ctx, paneHost, sessionsWork()); err == nil {
+					t.Fatal("accepted a new call authorized on the old Take")
+				}
+				return
+			}
+		}
+	}
+}

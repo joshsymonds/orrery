@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -84,7 +85,7 @@ func (c *Controller) watch(ctx context.Context, dir, id, host string) (*receipt,
 }
 
 func savedReceipt(dir, id string) (*receipt, error) {
-	var r receipt
+	r := receipt{Result: capture.Result{ExitCode: capture.NoExit}}
 	if valid := readPrivate(filepath.Join(dir, "receipt"), &r) == nil && r.Execution == id; !valid {
 		return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
 	}
@@ -95,7 +96,7 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 	id := j.Attempt.Execution
 	// The capture caller and recovery scan may both observe acceptance.
 	// Wait for the transfer owner, or take over if it exits before staging.
-	for !exists(dir, "staged") {
+	for !exists(dir, "staged") && (j.Source == nil || !dispatched(dir)) {
 		r, err := c.stageRemote(ctx, dir, j, target)
 		if !errors.Is(err, holder.ErrLocked) {
 			if r != nil || err != nil && !errors.Is(err, errAwait) {
@@ -110,22 +111,38 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 		}
 	}
 	if exists(dir, "receipt") {
-		return savedReceipt(dir, id)
+		return j.savedNodeReceipt(dir)
+	}
+	if j.Source != nil {
+		return c.followScheduled(ctx, dir, j, target)
 	}
 	if deliveryAttempt(j.Attempt) {
-		// The node starts a staged job on the first wait. Recheck after transfer
-		// and on reconnect. Cancellation still collects any existing receipt.
-		s, err := c.snapshot(ctx, j.Design)
-		if err != nil {
+		if err := c.checkStagedDelivery(ctx, j, dir); err != nil {
 			return nil, err
-		}
-		if err = c.authorizeDelivery(ctx, s, j.Attempt); err != nil {
-			if failure := markOnce(dir, "cancel"); failure != nil {
-				return nil, failure
-			}
 		}
 	}
 	return target.follow(ctx, dir, id, j.Prepare)
+}
+
+func (j *job) savedNodeReceipt(dir string) (*receipt, error) {
+	r, err := savedReceipt(dir, j.Attempt.Execution)
+	if j.Source != nil && err == nil && !r.matchesPlacement(j.Attempt.Placement) {
+		return lostReceipt("Unverifiable scheduled receipt. Inspect original execution."), nil
+	}
+	return r, err
+}
+
+// The node starts a staged job on the first wait. Recheck after transfer
+// and on reconnect. Cancellation still collects any existing receipt.
+func (c *Controller) checkStagedDelivery(ctx context.Context, j *job, dir string) error {
+	s, err := c.snapshot(ctx, j.Design)
+	if err != nil {
+		return err
+	}
+	if err = c.authorizeDelivery(ctx, s, j.Attempt); err != nil {
+		return markOnce(dir, "cancel")
+	}
+	return nil
 }
 
 func (target commandTarget) follow(ctx context.Context, dir, id string, prepare bool) (*receipt, error) {
@@ -167,7 +184,7 @@ func (c *Controller) stageRemote(ctx context.Context, dir string, j *job, target
 		return nil, fmt.Errorf("lock command transfer: %w", err)
 	}
 	defer lock.Close()
-	if exists(dir, "staged") {
+	if exists(dir, "staged") || j.Source != nil && dispatched(dir) {
 		return nil, errAwait
 	}
 	if exists(dir, "cancel") {
@@ -177,6 +194,11 @@ func (c *Controller) stageRemote(ctx context.Context, dir string, j *job, target
 	transfer, stop := context.WithCancel(ctx)
 	defer stop()
 	go watchStop(transfer, dir, stop)
+	if j.Source != nil {
+		if failure := c.verifyTarget(transfer, target, j.scheduledTarget(), "", false); failure != nil {
+			return nil, failure
+		}
+	}
 	answer, err := target.send(transfer, &fleet.CommandWork{Operation: reserveCommand, Execution: id})
 	if err != nil {
 		if exists(dir, "cancel") {
@@ -185,6 +207,9 @@ func (c *Controller) stageRemote(ctx context.Context, dir string, j *job, target
 		return nil, fmt.Errorf("reserve command: %w", err)
 	}
 	if answer.Staged {
+		if j.Source != nil && answer.Fence != j.Attempt.Placement.Fence {
+			return nil, errors.New("another dispatch fence owns the node spool")
+		}
 		return nil, mark(dir, "staged")
 	}
 	return c.installJob(transfer, dir, j, target, answer.Root)
@@ -214,6 +239,11 @@ func (c *Controller) installJob(
 		}
 		j.Profile = p
 	}
+	if j.Source != nil {
+		if err := c.checkScheduledGrant(j, j.Profile); err != nil {
+			return lostReceipt(err.Error()), nil
+		}
+	}
 	work := filepath.Join(root, "commands", id, "work")
 	if failure := c.transfer(ctx, j, target, work); failure != nil {
 		if exists(dir, "cancel") {
@@ -225,6 +255,11 @@ func (c *Controller) installJob(
 		r.Limit = "Could not transfer the Git workspace. Check the source revision, destination and host access."
 		r.Missing = r.Limit
 		return r, nil
+	}
+	if j.Source != nil {
+		if err := c.checkTransfer(ctx, j, target, root); err != nil {
+			return lostReceipt(err.Error()), nil
+		}
 	}
 	data := encodeJob(j)
 	_, err := target.send(
@@ -238,6 +273,9 @@ func (c *Controller) installJob(
 }
 
 func (c *Controller) transfer(ctx context.Context, j *job, target commandTarget, work string) error {
+	if j.Source != nil {
+		return c.transferSnapshot(ctx, j, target, work)
+	}
 	if j.Attempt.Origin == ordinary || j.Attempt.Origin == workspaceCapture {
 		if j.SourceHost == j.Attempt.Host {
 			j.Repo = j.Dir

@@ -1302,6 +1302,7 @@ func startSessions(
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
+		host.delivery.Scheduler = haiku
 		host.cron.Goals = &enginehost.Goals{
 			DB:       st,
 			Steps:    host.steps,

@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -18,7 +19,7 @@ import (
 )
 
 // wireFingerprints pins, for each FleetProtocolVersion, the fingerprint of the wire that version speaks: the descriptor of
-// the fleet proto and the Work id form the Keeper gives. A change to either changes the fingerprint. A change that breaks
+// the fleet proto, the imported types its fields carry and the Work id form the Keeper gives. A change that breaks
 // the wire raises FleetProtocolVersion and adds its row here; an additive change keeps FleetProtocolVersion, and the row
 // of the current version is re-pinned to the new fingerprint.
 func wireFingerprints() map[uint32]string {
@@ -29,6 +30,7 @@ func wireFingerprints() map[uint32]string {
 		5: "111245a3f5255eaf520bfadd329cb5ab7ee8e413b28862b616bca5fbf8d7e638",
 		6: "093b3dc6a6b432d50e279d43dfb2f2891701050be2c7434ea09f8a5274d0666b",
 		7: "29527c62eb2e1ca871f6f175cbf80de969b7d419ef89b09bf520da2d1f266c7f",
+		8: "d5901886ef53431c0672fe940673cb1376ba11d9b81c83aee437cd02491b97e1",
 	}
 }
 
@@ -42,12 +44,64 @@ func inboxIDForm(seq int64) (string, error) {
 	return work.GetId(), nil
 }
 
+// fleetWire keeps fleet.proto first and adds imported definitions in field traversal order.
+// Including entire imports would tie the protocol to unrelated delivery messages.
+func fleetWire() *descriptorpb.FileDescriptorSet {
+	fleet := fleetv1.File_orrery_fleet_v1_fleet_proto
+	files := &descriptorpb.FileDescriptorSet{
+		File: []*descriptorpb.FileDescriptorProto{protodesc.ToFileDescriptorProto(fleet)},
+	}
+	imports := make(map[string]*descriptorpb.FileDescriptorProto)
+	seen := make(map[protoreflect.FullName]bool)
+	var visit func(protoreflect.Descriptor)
+	visit = func(d protoreflect.Descriptor) {
+		if d == nil || seen[d.FullName()] {
+			return
+		}
+		seen[d.FullName()] = true
+		file := d.ParentFile()
+		if parent, nested := d.Parent().(protoreflect.MessageDescriptor); nested {
+			visit(parent)
+		}
+		// A message descriptor already includes its nested declarations.
+		if file != fleet && d.Parent() == file {
+			fd := imports[file.Path()]
+			if fd == nil {
+				fd = &descriptorpb.FileDescriptorProto{
+					Name:    proto.String(file.Path()),
+					Package: proto.String(string(file.Package())),
+					Syntax:  proto.String(file.Syntax().String()),
+				}
+				imports[file.Path()] = fd
+				files.File = append(files.File, fd)
+			}
+			switch typ := d.(type) {
+			case protoreflect.MessageDescriptor:
+				fd.MessageType = append(fd.MessageType, protodesc.ToDescriptorProto(typ))
+			case protoreflect.EnumDescriptor:
+				fd.EnumType = append(fd.EnumType, protodesc.ToEnumDescriptorProto(typ))
+			}
+		}
+		if msg, ok := d.(protoreflect.MessageDescriptor); ok {
+			for i := range msg.Fields().Len() {
+				field := msg.Fields().Get(i)
+				visit(field.Message())
+				visit(field.Enum())
+			}
+		}
+	}
+	for i := range fleet.Messages().Len() {
+		visit(fleet.Messages().Get(i))
+	}
+	return files
+}
+
 // wireFingerprint returns the fingerprint of a wire: the sha256, in hex, of the deterministic marshal of fd followed by the
 // Work id form. The id form is the id that idForm gives for each of the numbers 1, 10 and 255.
-func wireFingerprint(fd *descriptorpb.FileDescriptorProto, idForm func(int64) (string, error)) (string, error) {
+func wireFingerprint(fd *descriptorpb.FileDescriptorSet, idForm func(int64) (string, error)) (string, error) {
 	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(fd)
 	if err != nil {
-		return "", fmt.Errorf("marshal the fleet proto descriptor: %w", err)
+		return "", fmt.Errorf("marshal fleet wire descriptors: %w", err)
 	}
 	ids := "inbox:decimal"
 	for _, seq := range []int64{1, 10, 255} {
@@ -63,7 +117,7 @@ func wireFingerprint(fd *descriptorpb.FileDescriptorProto, idForm func(int64) (s
 
 // checkWire reports why a wire does not match the fingerprint pinned for version: it names the fingerprint of the wire and
 // the pinned one, or that no row is pinned. It returns nil when the wire matches.
-func checkWire(version uint32, fd *descriptorpb.FileDescriptorProto, idForm func(int64) (string, error)) error {
+func checkWire(version uint32, fd *descriptorpb.FileDescriptorSet, idForm func(int64) (string, error)) error {
 	got, err := wireFingerprint(fd, idForm)
 	if err != nil {
 		return err
@@ -88,7 +142,7 @@ const probeFieldNumber = 536870911
 // message changes, or the Work id form does.
 func TestFleetProtocolCoversWire(t *testing.T) {
 	t.Run("current_wire_matches_version", func(t *testing.T) {
-		fd := protodesc.ToFileDescriptorProto(fleetv1.File_orrery_fleet_v1_fleet_proto)
+		fd := fleetWire()
 		if err := checkWire(protocol.FleetProtocolVersion, fd, inboxIDForm); err != nil {
 			t.Fatal(err)
 		}
@@ -96,9 +150,9 @@ func TestFleetProtocolCoversWire(t *testing.T) {
 
 	// reportsChange checks that the wire of changed fingerprints differently from the current wire, and that the check
 	// against the current version reports the changed fingerprint.
-	reportsChange := func(t *testing.T, changed *descriptorpb.FileDescriptorProto, idForm func(int64) (string, error)) {
+	reportsChange := func(t *testing.T, changed *descriptorpb.FileDescriptorSet, idForm func(int64) (string, error)) {
 		t.Helper()
-		currentFD := protodesc.ToFileDescriptorProto(fleetv1.File_orrery_fleet_v1_fleet_proto)
+		currentFD := fleetWire()
 		current, err := wireFingerprint(currentFD, inboxIDForm)
 		if err != nil {
 			t.Fatal(err)
@@ -120,8 +174,8 @@ func TestFleetProtocolCoversWire(t *testing.T) {
 	}
 
 	t.Run("proto_change_needs_new_version", func(t *testing.T) {
-		changed := protodesc.ToFileDescriptorProto(fleetv1.File_orrery_fleet_v1_fleet_proto)
-		msg := changed.GetMessageType()[0]
+		changed := fleetWire()
+		msg := changed.File[0].GetMessageType()[0]
 		msg.Field = append(msg.Field, &descriptorpb.FieldDescriptorProto{
 			Name:     proto.String("probe"),
 			Number:   proto.Int32(probeFieldNumber),
@@ -132,8 +186,31 @@ func TestFleetProtocolCoversWire(t *testing.T) {
 		reportsChange(t, changed, inboxIDForm)
 	})
 
+	t.Run("schedule_flag_swap_needs_new_version", func(t *testing.T) {
+		changed := fleetWire()
+		for _, file := range changed.File {
+			for _, msg := range file.MessageType {
+				if file.GetPackage() != "orrery.engine.v1" || msg.GetName() != "Schedule" {
+					continue
+				}
+				fields := make(map[string]*descriptorpb.FieldDescriptorProto)
+				for _, field := range msg.Field {
+					fields[field.GetName()] = field
+				}
+				selected, base := fields["selected"], fields["include_base"]
+				if selected == nil || base == nil {
+					t.Fatal("missing Schedule flags")
+				}
+				selected.Number, base.Number = base.Number, selected.Number
+				reportsChange(t, changed, inboxIDForm)
+				return
+			}
+		}
+		t.Fatal("fleet wire omits Schedule")
+	})
+
 	t.Run("id_form_change_needs_new_version", func(t *testing.T) {
-		changed := protodesc.ToFileDescriptorProto(fleetv1.File_orrery_fleet_v1_fleet_proto)
+		changed := fleetWire()
 		prefixed := func(seq int64) (string, error) { return "x" + strconv.FormatInt(seq, 10), nil }
 		reportsChange(t, changed, prefixed)
 	})

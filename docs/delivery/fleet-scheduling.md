@@ -1,0 +1,273 @@
+# Scheduling a durable process
+
+A Director or Worker can request placement on a capture it is already authorized to make.
+This choice applies to that process alone. Omitting `schedule` keeps [ordinary execution](durable-execution.md)
+and [manual placement](placement.md). No session is moved. An installed Release observation, guarded
+effect, manual host selection or direct `share` request cannot also request Scheduling.
+
+## Owner controls
+
+Use the private session socket. Each line below is a separate JSON input to `orrery delivery fleet`.
+An empty object reads current state. Give each change its own stable operation ID.
+
+```json
+{"operationId":"add-a","enroll":{"name":"a","cpus":8,"memoryMib":16384,"devices":["gpu"]}}
+{"operationId":"add-b","enroll":{"name":"b","cpus":4,"memoryMib":8192}}
+{"operationId":"sharing","enable":{"reuse":true}}
+{"operationId":"pause","enable":{"placement":false,"reuse":false}}
+{"operationId":"continue","enable":{"placement":true}}
+{"operationId":"maintenance","drain":"a"}
+{"operationId":"ready","resume":"a"}
+{}
+```
+
+Enroll an existing local or connected command host. Supply usable ceilings, including
+`storageMib` if requested. The protected CPU, memory and storage fields subtract from those
+ceilings. A device name stands for one unit. Capabilities and isolation labels describe guarantees
+the operator has established on that host. They do not install tools or create a sandbox.
+Admission reserves declared resources and accounts for sampled use and overruns. It does
+not impose per-process kernel quotas. Unmanaged activity can affect even a quiet measurement.
+
+For a preauthorized temporary worker, including one already running on EC2, set `transient`
+and an absolute `expires` in Unix milliseconds. Priced temporary capacity needs a host
+`budgetMicros`. Supply `hourlyMicros` in millionths of a dollar. No provisioning or provider
+billing API is involved. Only repeatable work fits transient membership. Drain stops admission
+and lets current work finish. Use `{"operationId":"lost","interrupt":"a"}` only when that
+boot has actually been lost. It retires the boot and can permit replacement. A mere connection
+failure is insufficient evidence of loss. Watch the account for unresolved cleanup or budget holds.
+Disabling placement or sharing keeps history and existing work.
+
+Enrollment grants no access to a project. Approve the entire project recipe with
+`orrery delivery control` on the owner socket. For example, given an existing locked flake
+and two already enrolled hosts, an approval could be
+
+```json
+{
+  "operationId": "approve-tests", "designId": "example", "generation": 1,
+  "environment": {
+    "activate": "flake", "shell": "ci",
+    "scheduling": {
+      "hosts": [{"host": "a"}, {"host": "b"}],
+      "budgetMicros": 0,
+      "outputs": [{"argv": ["./bench"], "paths": ["report.json"]}],
+      "reusable": [{"argv": ["./lint"], "freshSeconds": 600}]
+    }
+  }
+}
+```
+
+A zero Design budget permits only free placement. An additional `bindings:true` on a host
+grant and the existing project binding permission are both necessary for private data.
+Retain existing recipe approvals when changing policy. The input version stays stable on
+a scheduling-only edit. Actual binding changes require a different version. Project policy
+is read again during placement and sharing. Same-user access is a trust boundary. Do not
+approve a command or host that cannot be trusted with the inputs.
+
+## Request and read
+
+Use these objects with the role's MCP tools or as stdin to `orrery tool delivery_act` and
+`orrery tool delivery_inspect`. The first returns a durable attempt. Inspect without `await`
+to see current placement. Await can return a prerequisite that needs attention.
+
+```json
+{"designId":"example","generation":1,"operationId":"measure","capture":{"argv":["./bench"],"schedule":{"cpus":4,"memoryMib":8192,"quiet":true}}}
+{"designId":"example","part":"attempt","id":"measure","await":true}
+```
+
+A surviving authorized reader can recover by operation ID after session loss. Repeat a
+submission unchanged to recover its receipt. Different content under that ID is refused.
+To withdraw an active consumer or explicitly retry an ended one, use separate actions.
+
+```json
+{"designId":"example","generation":1,"operationId":"withdraw","stopAttempt":"measure"}
+{"designId":"example","generation":1,"operationId":"measure-again","retryAttempt":"measure"}
+```
+
+Retry starts fresh on the pinned source, subject to current approvals and retained inputs.
+Use a new capture to change placement terms or return to ordinary execution.
+The full schedule takes `cpus`, `memoryMib`, optional `storageMib`, `devices`, `capabilities`,
+`isolation`, `platform` (defaults to the controller OS/architecture), `quiet`, `maxMicros`,
+`priority`, `deadline` (Unix milliseconds), `seconds` (default 3600), `repeatable`, `reuse`
+and the input selectors below. The Shipper's MCP tool and role CLI both accept
+the full request. For delegated delivery, commands and readbacks use the accepted
+commit and run fresh. Omit edits and reuse. The controller rechecks the delivery
+mandate before dispatch. Sessions without a role hint omit
+Scheduling from the advertised table.
+
+For a workspace, list every uncommitted change in `edits`. For a deliberately narrower
+request set `selected:true` to send HEAD with just the listed edits. Omit edits in that
+mode for the committed tree. Inspect `placement.excluded` for the number of excluded
+changes. Ignored local files do not travel as source. `includeBase:true` includes the
+agreed base for a comparison, without exporting intermediate history. For a base or
+frozen Candidate use the usual `revision` field on the Engineer's capture and omit edits. Remote
+workspace snapshots are taken on the role host. Committed local source can be packed
+after a miss. The destination verifies the pack, commit and tree, uses its configured
+builders and substituters for activation, and records store path and closure evidence.
+Use `external` for ordered SHA-256 content identities in `sha256:<lowercase hex>` form.
+These are caller assertions. They do not transfer files or pin a changing service.
+
+An assembler can designate a frozen Candidate capture before Review. That check must
+run fresh. A retry on a different host cannot discharge a failure. Static Review and
+the synchronous experimental exception retain their existing scopes. No automatic list
+of Candidate commands runs. A hit provides evidence only. Independent Review and the
+Director's fulfillment decision remain necessary.
+
+## Placement, recovery and reuse
+
+The planner considers the whole waiting queue, including resource contention, age,
+runtime and demand samples for comparable inputs, uncertainty, locality, deadlines,
+cost, fairness and interruption risk. Safe backfill protects older work. Routine decisions
+are mechanical. A contested choice can present bounded feasible alternatives to the
+Scheduler. The ledger rejects stale or invented answers and rechecks admission before
+starting. Inspect `placement.reason`, `nextWake` when known, host, boot and fence.
+Quiet placement excludes competitors through setup, execution and cleanup. Evidence
+includes sampled interference, queue and execution milliseconds, acknowledged starts,
+attributed cost and cleanup status. Sampling can miss short processes.
+
+The dispatch hold commits capacity and the maximum price. The worker records a launch
+before setup. A cancelled transfer has no launch charge. Costs use the configured
+hourly rate and the largest resource share, or the whole host for quiet work. The ledger
+rounds time up to seconds and charges once through completion or last contact.
+An interrupted dispatch with no acknowledgment retains a budget hold pending evidence.
+A lost response is reconciled against the same node spool. A lost non-repeatable run
+can leave effects unknown. For repeatable work automatic replacement is bounded to
+three attempts in total. Detaching one subscriber leaves the others running.
+
+Remote scheduled transfers, staging and launch probes stay on the connection that
+identified the worker. Reconnecting requires a new check of the spool and permission
+to start. An amendment withdraws superseded scheduled consumers even after a grant.
+If the host reboots before the final quiet observation, the controller records the
+gap and reconciles the old run before admitting work on the new boot. Incomplete
+workspace measurements leave no storage headroom until a complete sample succeeds.
+
+On Linux, a helper in the scheduled command's session allows cleanup to identify
+surviving session members after the worker and command leader disappear. This also
+covers children that close inherited descriptors and clear their environment.
+The helper uses a separate process group. A descendant that also starts a separate
+session can escape this tracking. Use the worker scope for stronger containment.
+
+Fresh requests use independent checkouts and launches. Realized immutable dependencies
+may already exist. Output collection requires the exact approved argv and relative paths
+to regular files. A fresh benchmark can produce a report without permission to share.
+Look in `placement.outputs` on the controller for the consumer's private copy.
+Use `reuse:true` only for project-approved deterministic commands with declared inputs,
+no external effects and no need for a new health check or sample. Sharing is off by
+default. The first realization can establish a closure for later matching. Host tools
+with unknown identity run privately. Matching includes source and edits, activation,
+closure, command, platform, bindings, external identities, isolation, outputs and limits.
+A zero freshness interval permits joins only. Incomplete, failed, damaged or uncertain
+results cannot supply a completed hit. Access and artifacts are checked at delivery.
+Inspect the original execution and end time alongside the consumer's own receipt.
+
+The shared store targets 24-hour retention, 10 GiB and 10,000 attempts. Receipt history
+and private outputs have a 30-day retention window with periodic cleanup. Active claims
+and unresolved accounts can extend retention. Design history survives eviction.
+The PostgreSQL baseline adds `scheduling_records`. Follow the [schema cutover](../../internal/store/postgres/README.md)
+before running on an existing cluster. Upgrade command nodes together with the controller for fleet protocol version 8.
+The controller moves inline fleet accounts into a separate `fleet.settled` record
+on the first ledger change. The two records share a transaction. Earlier controllers
+cannot read the split format. Coordinate any rollback with database recovery.
+
+## Port evidence
+
+Local runs on Vermissian used the linked checkout based on
+`fe64dbc095ed7771cc3b34010ac5ce408d052f9d`. The retained work supplied fleet algorithms,
+the result store, source packaging, PostgreSQL version checks and parts of controller
+reconciliation. This port uses the current command node and project preparation. Prior
+worker protocols, automatic Candidate check lists, historical machine timings and prior
+gate results do not establish results for this checkout.
+
+### Regression runs at the retained port (fce422c4)
+
+The following Go commands ran through `scripts/in-devenv -c`. These were incremental
+runs. The combined gates also select packages outside Delivery because the wire and
+store definitions changed.
+
+| Command | Observed result |
+|---|---|
+| `go test ./internal/delivery/scheduling/fleet -run "TestTransferIsNotALaunch\|TestReplayConsumers"` | Initially counted one launch and 5,000 micros without a worker. The replay admitted a cross-closure join, measured one wait and missed the late subscriber. Both corrected cases passed. |
+| `go test ./internal/delivery/scheduling/fleet -run TestInterruptBeforeAcknowledgment` | Initially dropped a 100,000-micro commitment and refused the recovered start. Passed with one launch and 5,000 micros after replaying the acknowledgment twice. |
+| `go test ./internal/integration -run TestSchedulingRecoversByOperation -count=1` | Initially rejected the fleet verb. Passed after integration, with two recorded starts across controller death, recovered output, exit status and changed-content refusal. |
+| `go test -timeout=100s -v ./internal/integration -run TestSchedulingSharesOneLaunch -count=1` | Caught a read requiring an operation ID, then a retry losing its attempt on replay. Passed with CLI and MCP submissions and reads, a named shell, fresh output without sharing approval, concurrent subscribers, observed detach, hit, independent retries and a shell change. |
+| `go test -v -count=1 -timeout=100s ./internal/delivery -run "TestCancelEndsASilentTransfer\|TestScheduledTerminalBeforeReply\|TestScheduledPacking"` | Passed with disposable command agents. Both packing orders held until the full queue existed. A lost terminal reply recovered selected edits and one execution. A silent transfer cancelled with zero launches, charges and reserved CPUs. |
+| `go test -v -count=1 ./internal/delivery -run "TestStoreLearnsWhatItMissed\|TestSharedRunSurvivesTheLossOfAnyWrite\|TestInterruptedPreparationLeavesNoEdits"` | Passed. Faults cover the fleet and Design writes, subscription reply loss, store absence and retained versus abandoned inputs. They do not enumerate every disk write. |
+| `go test -timeout=100s -v ./internal/integration -run TestSchedulingReportsAContaminatedQuietRun -count=1` | Passed with a clean control, short and sampled simulated interference, deferred competing work and separate wait and run durations. |
+| `go test ./internal/fleetctl ./internal/delivery -run "TestFleetIsProtobuf\|TestFleetProtocolCoversWire\|TestScheduledTerminalBeforeReply"` | The first combined gate rejected encoded source and sample fields and the stale fleet version. Typed protobuf messages and a new fingerprint passed the protocol and lost-reply tests. |
+
+The same public fixtures exercised a synthetic private profile, transient enrollment during
+a backlog, budget and non-repeatable refusal, drain and interruption, and a fresh frozen
+Candidate capture beside an ordinary check. The transient case withdrew the queued
+replacement. No cloud worker was bought. The synthetic flake distinguishes shell names
+and rejects default activation. These journeys make no measurement of a real remote
+builder, a paid model, cloud cost, deployment or a production speedup.
+
+### Generation 2 corrections
+
+The corrected port rechecks demand, host permission and binding versions before an
+unacknowledged start. A queued subscriber must agree on repeatability and maximum
+price to take responsibility for a launch. Source transfer size comes from the pinned
+pack. Setup reserves room for both incoming and indexed copies even without an explicit
+storage request. An explicit zero project budget overrides a tracked budget.
+
+The quiet placement fixture uses both submission orders. A quiet test on B leaves room
+for an ordinary third job on A alongside the GPU job. A quiet third job waits for a
+host to empty. The public journeys check live subscriptions before releasing the
+producer, remote private bindings on a separate disposable worker, and output from
+the frozen Candidate. These tests exercise local agents on Vermissian.
+
+A retrospective comparison in `TestSchedulingLedgerTransfer` seeded 1,000 settled
+accounts and repeated a queued lookup, budget refresh, enqueue and active read three
+times. Record payloads read across the SQL boundary fell from 2,296,440 bytes to
+zero on a warm, unchanged ledger. Changing the budget wrote 586 bytes and the peer
+read 586 bytes. These counts exclude query and protocol overhead. A cold load or
+change to settled accounts still processes retained history.
+
+### Retrospective synthetic replay
+
+The integrated fleet suite at `901f36e896` ran `TestReplayConstraints` for 20 seeds.
+Every policy received the same 70 arrivals per seed, giving 4,200 consumer outcomes.
+The simulation uses synthetic durations, rates, closures, transfers and authorization.
+It includes cleanup time, timeouts, cache freshness and interrupted transfers. It uses
+the production planner without inference. Against first fit the Scheduler improved
+makespan in 13 seeds and missed fewer deadlines in 17, while median wait was longer
+in 18. Aggregate durations are minutes, transfers are GiB and spend is simulated USD.
+
+Seed 101, 70 requests
+
+| Measured in simulation | Local only | First fit | Scheduler |
+|---|---|---|---|
+| Makespan | 310.9 min | 218.4 min | 219.4 min |
+| Median wait | 17.7 min | 7.1 min | 13.9 min |
+| p95 wait | 171.5 min | 79.0 min | 80.0 min |
+| Longest wait | 192.9 min | 100.3 min | 101.3 min |
+| Timed out launches | 0 | 0 | 0 |
+| Failed consumers | 0 | 0 | 0 |
+| Deadline misses | 10 | 4 | 3 |
+| Waited over an hour | 24 | 5 | 7 |
+| Idle CPU-hours with eligible work | 0.00 | 0.00 | 1.41 |
+| Peak CPU / memory | 8 / 16 GiB | 20 / 36 GiB | 20 / 36 GiB |
+| Transfers | 7.00 GiB | 17.00 GiB | 20.00 GiB |
+| Reuse hits / joins | 2 / 3 | 1 / 3 | 1 / 3 |
+| Launches (interrupted) | 65 (0) | 67 (1) | 67 (1) |
+| Spend | $0.000 | $0.193 | $0.192 |
+
+Seeds 101 to 120, medians, and how often the Scheduler was better / equal / worse
+
+| Measured in simulation | Local only | First fit | Scheduler | Against local only | Against first fit |
+|---|---|---|---|---|---|
+| Makespan | 349.51 | 240.72 | 218.36 | 20 / 0 / 0 | 13 / 0 / 7 |
+| Median wait | 26.16 | 15.17 | 32.72 | 13 / 0 / 7 | 2 / 0 / 18 |
+| p95 wait | 239.97 | 118.49 | 109.46 | 20 / 0 / 0 | 13 / 0 / 7 |
+| Longest wait | 261.89 | 139.87 | 122.60 | 20 / 0 / 0 | 14 / 0 / 6 |
+| Timed out launches | 0.00 | 0.00 | 0.00 | 1 / 19 / 0 | 1 / 19 / 0 |
+| Failed consumers | 0.00 | 0.00 | 0.00 | 1 / 19 / 0 | 1 / 19 / 0 |
+| Deadline misses | 13.00 | 9.00 | 5.00 | 20 / 0 / 0 | 17 / 2 / 1 |
+| Waited over an hour | 26.00 | 12.00 | 19.00 | 17 / 1 / 2 | 1 / 1 / 18 |
+| Idle CPU-hours with eligible work | 0.00 | 0.00 | 0.55 | 0 / 0 / 20 | 0 / 0 / 20 |
+| Transfers | 7.00 | 19.00 | 22.00 | 0 / 0 / 20 | 1 / 4 / 15 |
+| Launches (interrupted) | 68.00 | 70.00 | 70.00 | 0 / 2 / 18 | 5 / 10 / 5 |
+| Spend USD | 0.00 | 0.19 | 0.19 | 0 / 0 / 20 | 15 / 0 / 5 |
+
+| Estimate, not measured (seed 101) | Local only | First fit | Scheduler |
+|---|---|---|---|
+| Runtime avoided by reuse, from declared estimates | 0.4 h | 0.3 h | 0.3 h |
