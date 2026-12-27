@@ -87,6 +87,7 @@ func (c *Controller) scheduleCapture(
 		}
 		a.Manifest.Revision, a.Manifest.Tree = src.Revision, src.Tree
 		a.Placement.Excluded, a.Placement.Comparison = src.Excluded, comparison
+		a.Previous = s.verificationRetry(a, q.Argv)
 		return src, nil
 	})
 }
@@ -172,6 +173,7 @@ func (c *Controller) retryAttempt(
 		return failure
 	}
 	s.Attempts = append(s.Attempts, next)
+	s.registerConsumer(m.OperationId, next.Id)
 	out.Attempt = next
 	return nil
 }

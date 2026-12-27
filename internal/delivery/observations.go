@@ -110,13 +110,17 @@ func (c *Controller) submitCapture(
 			}
 		}
 	}
-	if s.record.Consumers == nil {
-		s.record.Consumers = map[string]string{}
-	}
-	s.record.Consumers[m.OperationId] = attempt.Id
+	s.registerConsumer(m.OperationId, attempt.Id)
 	out.Attempt = attempt
 	c.history(s, i.Id, m.OperationId, "capture started", captureIntent(a), attempt.Subject)
 	return nil
+}
+
+func (s *state) registerConsumer(operation, attempt string) {
+	if s.record.Consumers == nil {
+		s.record.Consumers = map[string]string{}
+	}
+	s.record.Consumers[operation] = attempt
 }
 
 // A synchronous caller is a subscriber. Its disconnect only detaches it.
