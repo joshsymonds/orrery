@@ -242,6 +242,7 @@ func TestShipperBlockRouting(t *testing.T) {
 	y.delegatedService()
 	for _, route := range []string{"active Director", "paused", "combination"} {
 		t.Run(route, func(t *testing.T) {
+			t.Parallel()
 			s := y.state("list")
 			i := s.invocation(s.release(releaseID).Execution)
 			recipient := owner
@@ -257,7 +258,8 @@ func TestShipperBlockRouting(t *testing.T) {
 			before, notices := len(s.Invocations), len(s.Notices)
 			i.Status, i.Summary = blocked, "Observation 17 shows a missing adapter."
 			y.end(t.Context(), s, i, store.StepRow{End: "returned"})
-			if len(s.Invocations) != before || len(s.Notices) != notices+1 || s.Notices[notices].Recipient != recipient ||
+			if len(s.Invocations) != before || len(s.Notices) != notices+1 ||
+				s.Notices[notices].Recipient != recipient ||
 				!strings.Contains(brief.Notice(s.Design, s.Notices[notices]), i.Summary) {
 				t.Fatal("wrong recipient or missing context", s.Invocations, s.Notices)
 			}
