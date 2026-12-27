@@ -93,8 +93,14 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	}
 	add := store.EngineAdd{
 		PlacementReason: step.PlacementReason,
-		ID:              step.ID, Dir: step.Dir, State: string(protocol.StateWorking), Kind: store.KindStep, Host: place.name,
-		Harness: sp.harness, Model: sp.model, Effort: sp.effort,
+		ID:              step.ID,
+		Dir:             step.Dir,
+		State:           string(protocol.StateWorking),
+		Kind:            store.KindStep,
+		Host:            place.name,
+		Harness:         sp.harness,
+		Model:           sp.model,
+		Effort:          sp.effort,
 	}
 	// The step's lock is held from the row to the registered process, as start holds it (see start), so a
 	// reconcile pass of the host never reads the step's new holder before its process is live.

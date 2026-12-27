@@ -687,8 +687,12 @@ func commandError(err error) error {
 		errors.Is(err, session.ErrUnverifiedAnswer), errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost),
 		errors.Is(err, store.ErrBadTitle):
 		code = connect.CodeInvalidArgument
-	case errors.Is(err, errStartPlacement), errors.Is(err, ErrNotResumable), errors.Is(err, ErrUnknownPrompt), errors.Is(err, ErrQuestionNotOpen),
-		errors.Is(err, ErrPaneInMode), errors.Is(err, ErrDeliveryRefused):
+	case errors.Is(err, errStartPlacement),
+		errors.Is(err, ErrNotResumable),
+		errors.Is(err, ErrUnknownPrompt),
+		errors.Is(err, ErrQuestionNotOpen),
+		errors.Is(err, ErrPaneInMode),
+		errors.Is(err, ErrDeliveryRefused):
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, ErrNoPane):
 		code = connect.CodeNotFound

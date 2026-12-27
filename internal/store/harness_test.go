@@ -11,7 +11,13 @@ func TestHarnessIdentitySurvivesRestart(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
-	caller := EngineAdd{ID: "caller", PlacementReason: "Default", Harness: "codex", Model: "caller-model", Effort: "high"}
+	caller := EngineAdd{
+		ID:              "caller",
+		PlacementReason: "Default",
+		Harness:         "codex",
+		Model:           "caller-model",
+		Effort:          "high",
+	}
 	step := EngineAdd{ID: "worker", Kind: KindStep, PlacementReason: "Caller",
 		Harness: "codex", Model: "step-model", Effort: "medium"}
 	worker := stepAddOf(step.ID)

@@ -259,7 +259,11 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		return "", err
 	}
 	defer release()
-	hostName, host, err := s.startHost(start)
+	hostName, reason, err := startTarget(s.placement, s.host, start.Host, start.Arrived)
+	if err != nil {
+		return "", err
+	}
+	host, err := s.hostNamed(hostName)
 	if err != nil {
 		return "", err
 	}
@@ -315,7 +319,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 
 	run := newStepRun(cfg)
 	step := StepSession{
-		PlacementReason: s.startReason(start),
+		PlacementReason: cmp.Or(start.PlacementReason, reason),
 		ID:              id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
 		Schema: start.Schema, Host: stepSessionHost(hostName, s.host), Files: host,
 		ReadOnly: start.ReadOnly, Observer: run, Ops: []store.EngineOp{add},
@@ -438,64 +442,6 @@ func (s *Steps) startPlace(ctx context.Context, host hostexec.Host, start StepSt
 		return "", fmt.Errorf("resolve revision %q: %w", revision, err)
 	}
 	return commit, nil
-}
-
-// startHost returns the name of the host start runs on, and the Host of that name (see startHostName). A name that
-// resolves to no Host is returned wrapped with the name.
-func (s *Steps) startHost(start StepStart) (string, hostexec.Host, error) {
-	name, err := s.startHostName(start)
-	if err != nil {
-		return "", nil, err
-	}
-	host, err := s.hostNamed(name)
-	if err != nil {
-		return "", nil, err
-	}
-	return name, host, nil
-}
-
-func (s *Steps) startReason(start StepStart) string {
-	switch {
-	case start.PlacementReason != "":
-		return start.PlacementReason
-	case start.Host != "":
-		return "Explicit host"
-	case s.DeliveryDefault() != "":
-		return "hosts.toml default"
-	case start.Arrived != "":
-		return "Caller host"
-	default:
-		return "Controller (no default configured)"
-	}
-}
-
-// startHostName returns the orrery name of the host start runs on, in this order: start.Host, placed by Placement; the
-// default host, when Placement names one; start.Arrived when it is set; else the Steps' own host. A nil Placement
-// places nothing, so start.Host is taken as it is named and has no default.
-func (s *Steps) startHostName(start StepStart) (string, error) {
-	if start.Host != "" {
-		if s.placement == nil {
-			return start.Host, nil
-		}
-		return s.place(start.Host)
-	}
-	if s.placement != nil && s.placement.Default() != "" {
-		return s.place("")
-	}
-	if start.Arrived != "" {
-		return start.Arrived, nil
-	}
-	return s.host, nil
-}
-
-// place returns the name Placement places named on, wrapping its error with the placement. A named host that is unknown
-// or unreachable keeps its name at the end of the error.
-func (s *Steps) place(named string) (string, error) {
-	name, err := s.placement.Place(named)
-	if err != nil {
-		return "", fmt.Errorf("place host: %w", err)
-	}
-	return name, nil
 }
 
 // hostNamed returns the Host named name on the Steps' Hosts. A Steps with no Hosts, which a Steps built without
@@ -714,7 +660,7 @@ func (s *Steps) DeliveryHost(name string) (hostexec.Host, error) {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownHost, name)
 	}
 	if s.placement != nil {
-		placed, err := s.place(name)
+		placed, _, err := startTarget(s.placement, s.host, name, "")
 		if err != nil {
 			return nil, err
 		}

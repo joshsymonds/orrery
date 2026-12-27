@@ -262,7 +262,14 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(panesPath, panesService)
-	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.DefaultHost, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)
+	hostPath, hostService := newHostHandler(
+		cfg.Web,
+		hostName,
+		cfg.DefaultHost,
+		cfg.Sessions,
+		now,
+		cfg.Hosts,
+		cfg.HandlerOptions...)
 	mux.Handle(hostPath, hostService)
 	presencePath := registerPresence(mux, cfg, now)
 	devicesPath, inboxPath := registerClientInbox(mux, cfg)

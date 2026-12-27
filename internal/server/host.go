@@ -66,7 +66,14 @@ func newHostHandler(
 	hosts []string,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
-	answers := hostServer{defaultHost: defaultHost, pageBuild: pageBuildOf(web), name: name, hosts: hosts, reader: reader, now: now}
+	answers := hostServer{
+		defaultHost: defaultHost,
+		pageBuild:   pageBuildOf(web),
+		name:        name,
+		hosts:       hosts,
+		reader:      reader,
+		now:         now,
+	}
 	return orreryv1connect.NewHostHandler(answers, opts...)
 }
 

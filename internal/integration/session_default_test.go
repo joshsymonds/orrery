@@ -8,18 +8,23 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	engine "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/waittest"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func (p *deliveryProject) defaultDestination(t *testing.T) string {
 	t.Helper()
 	secret := p.destination(t)
-	writeFile(t, filepath.Join(p.root, "config", "orrery", "hosts.toml"),
-		"default = \"destination\"\nname = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n", 0o600)
+	writeFile(
+		t,
+		filepath.Join(p.root, "config", "orrery", "hosts.toml"),
+		"default = \"destination\"\nname = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n",
+		0o600,
+	)
 	return secret
 }
 
@@ -27,6 +32,11 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.fakeClaude = os.Getenv(fakeClaudeEnv)
 	secret := p.defaultDestination(t)
+	stepReadoptWrite(
+		t,
+		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+		"[implementer]\nharness = \"claude\"\n",
+	)
 	start, addr := portableController(t, p, secret)
 	daemon := start()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -42,20 +52,31 @@ func TestSessionDefaultPlacement(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := status.Msg
-		if s.Host != testHost || s.DefaultHost != "destination" || len(s.Hosts) != 2 || s.Hosts[0].Name != testHost || s.Hosts[1].Reachable {
+		if s.Host != testHost || s.DefaultHost != "destination" || len(s.Hosts) != 2 || s.Hosts[0].Name != testHost ||
+			s.Hosts[1].Reachable {
 			t.Errorf("offline inventory %v", s)
 		}
 	}
 	control := orreryv1connect.NewControlClient(&http.Client{}, base)
 	send := func(id, name, dir string) error {
-		_, err := control.Start(t.Context(), guardedRequest(&v1.StartRequest{Host: name, Dir: dir, Prompt: "hello", Id: id}))
+		_, err := control.Start(
+			t.Context(),
+			guardedRequest(&v1.StartRequest{Host: name, Dir: dir, Prompt: "hello", Id: id}),
+		)
 		return err
 	}
 	const ui = "1234567890abcdef1234567890abcdef"
 	if err := send(ui, "", p.repo); err == nil || !strings.Contains(err.Error(), "destination") {
 		t.Errorf("offline default: %v", err)
 	}
-	if out := p.orrery(t, "session", "start", p.repo, "hello"); out.code == 0 || !strings.Contains(out.stderr, "destination") {
+	if out := p.orrery(
+		t,
+		"session",
+		"start",
+		p.repo,
+		"hello",
+	); out.code == 0 ||
+		!strings.Contains(out.stderr, "destination") {
 		t.Errorf("offline CLI: %+v", out)
 	}
 	if t.Failed() {
@@ -94,11 +115,12 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.waitForBlock(t, named, "fake reply 1")
+	stepID := p.defaultStep(t, daemon, localID)
 	witness, err := os.ReadFile(filepath.Join(dir, "peers"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Fields(string(witness)); !slices.Equal(got, []string{ui, cli, named}) {
+	if got := strings.Fields(string(witness)); !slices.Equal(got, []string{ui, cli, named, stepID}) {
 		t.Fatalf("destination provider starts %v", got)
 	}
 	sessions := orreryv1connect.NewSessionsClient(&http.Client{}, base)
@@ -114,7 +136,11 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		out := p.orrery(t, "session", "inspect", id)
 		wantExit(t, out, 0)
 		var at engine.Placement
-		if err = protojson.Unmarshal([]byte(out.stdout), &at); err != nil || at.GetActual().GetHost() != name || at.GetActual().GetDir() != folder || at.PlacementReason != want {
+		if err = protojson.Unmarshal(
+			[]byte(out.stdout),
+			&at,
+		); err != nil || at.GetActual().GetHost() != name || at.GetActual().GetDir() != folder ||
+			at.PlacementReason != want {
 			t.Fatalf("inspect %s: %s %v", id, out.stdout, err)
 		}
 		matches := func(row *v1.HeadlessSession) bool {
@@ -123,7 +149,10 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		if !slices.ContainsFunc(list.Msg.Sessions, matches) {
 			t.Fatalf("missing %s on %s (%s) from list", id, name, want)
 		}
-		stream, e := sessions.WatchConversation(t.Context(), guardedRequest(&v1.SessionsWatchConversationRequest{Id: id, Limit: 1}))
+		stream, e := sessions.WatchConversation(
+			t.Context(),
+			guardedRequest(&v1.SessionsWatchConversationRequest{Id: id, Limit: 1}),
+		)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -132,4 +161,23 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		}
 		stream.Close()
 	}
+}
+
+// Start a standalone step from a caller pinned to the controller.
+func (p *deliveryProject) defaultStep(t *testing.T, daemon *orreryProcess, caller string) string {
+	t.Helper()
+	dir := filepath.Join(p.root, "step")
+	stepReadoptWrite(t, filepath.Join(p.repo, ".gitignore"), "fakeclaude.*\n")
+	p.git(t, "add", ".gitignore")
+	p.git(t, "commit", "-qm", "Ignore provider scratch files")
+	p.git(t, "worktree", "add", "--detach", dir, "HEAD")
+	r := stepReadoptRig{f: p.engineFixture, caller: caller, worktree: dir}
+	id := r.startStep(t, stepReadoptPrompt)
+	stepReadoptTouch(t, filepath.Join(dir, "fakeclaude.release"))
+	step := r.awaitEnd(t, daemon, id)
+	r.requireDone(t, step)
+	if step.Host != "destination" || step.PlacementReason != "hosts.toml default" || step.Workspace != dir {
+		t.Fatal(step)
+	}
+	return id
 }

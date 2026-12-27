@@ -19,6 +19,7 @@ func TestDraftDefaultPlacement(t *testing.T) {
 }
 
 func deliberate(t *testing.T, fleet bool) {
+	t.Helper()
 	p := newDeliveryProject(t)
 	stepReadoptWrite(
 		t,
@@ -92,43 +93,21 @@ func deliberate(t *testing.T, fleet bool) {
 		t.Fatal(receipt)
 	}
 	if fleet {
-		waiting := p.until(t, func(s *v1.Design) bool {
-			return strings.Contains(s.Placement.GetStatus(), "waiting") || s.Placement.GetObservedHost() != ""
-		})
-		if waiting.Placement.Host != "destination" || !strings.Contains(waiting.Placement.Status, "Reconnect") || len(waiting.Invocations) != 6 {
-			t.Fatal(waiting)
-		}
-		for _, i := range waiting.Invocations {
-			if i.State != "queued" {
-				t.Fatal(i)
-			}
-		}
-		node := portableNode(t, p, addr, secret)
-		defer func() { wantExit(t, node.stop(t), 0) }()
-		s := p.until(t, func(s *v1.Design) bool {
-			for _, i := range s.Invocations {
-				if i.State == "queued" {
-					return false
-				}
-			}
-			return len(s.Invocations) == 6
-		})
-		if s.Placement.GetReason() != "hosts.toml default" || s.Placement.GetObservedHost() != "destination" {
-			t.Errorf("placement %v", s.Placement)
-		}
-		for _, i := range s.Invocations {
-			if i.Host != "destination" || i.State != "running" {
-				t.Errorf("draft %s %s host=%q state=%s fault=%s", i.Id, i.ReviewTask.Scope, i.Host, i.State, i.Fault)
-			}
-		}
-		if t.Failed() {
-			t.FailNow()
-		}
+		p.recoverDiscovery(t, addr, secret)
 	}
 	// All six must be dispatched before a single handoff.
 	peers := map[string]*deliveryPeer{}
+	launches := map[string]struct{ dir, head string }{}
+	witness := func(r *deliveryPeer) *deliveryPeer {
+		t.Helper()
+		if fleet {
+			head := r.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
+			launches[r.Session] = struct{ dir, head string }{r.Cwd, head}
+		}
+		return r
+	}
 	for range 6 {
-		r := p.next(t, "Reviewer", "discovery")
+		r := witness(p.next(t, "Reviewer", "discovery"))
 		r.generation = 0
 		for _, scope := range []string{"steelman", "rigidity", "security", "performance", "test parsimony", "independent acceptance"} {
 			if strings.Contains(r.Prompt, "Independent read-only "+scope) {
@@ -223,7 +202,7 @@ func deliberate(t *testing.T, fleet bool) {
 	if strings.Contains(result, "refusal") {
 		t.Fatal(result)
 	}
-	c := p.next(t, "Reviewer", "closure")
+	c := witness(p.next(t, "Reviewer", "closure"))
 	c.generation = 0
 	c.run(t, c.action("more", "finding", fields{"text": "another search"}), false)
 	c.finish(t, "blocked", "First installation still unclear")
@@ -264,8 +243,8 @@ func deliberate(t *testing.T, fleet bool) {
 	) {
 		t.Fatal(got)
 	}
-	p.commissioned(t, p.next(t, "Director", "agreement"))
-	e := p.next(t, "Engineer", "commission")
+	p.commissioned(t, witness(p.next(t, "Director", "agreement")))
+	e := witness(p.next(t, "Engineer", "commission"))
 	if !strings.Contains(e.Prompt, reuse) || !strings.Contains(e.Prompt, negative) {
 		t.Fatal(e.Prompt)
 	}
@@ -273,6 +252,7 @@ func deliberate(t *testing.T, fleet bool) {
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "repaired")
 	for _, r := range wave(t, p, p.base) {
+		witness(r)
 		if !strings.Contains(r.Prompt, negative) || !strings.Contains(r.Prompt, positive) ||
 			!strings.Contains(r.Prompt, reuse) {
 			t.Fatal(r.Prompt)
@@ -286,9 +266,47 @@ func deliberate(t *testing.T, fleet bool) {
 		}
 		s := p.inspect(t, 0).Design
 		for _, i := range s.Invocations {
-			if i.Host != "destination" || strings.Count(string(data), i.Id) != 1 || i.Workspace == "" || i.Workspace == p.repo {
-				t.Errorf("missing destination witness for %v", i)
+			if i.Host != "destination" || strings.Count(string(data), i.Id) != 1 || i.Workspace == "" ||
+				i.Workspace == p.repo || launches[i.Id].dir != i.Workspace || launches[i.Id].head != i.Base {
+				t.Errorf("destination provider reported %v for %v", launches[i.Id], i)
 			}
 		}
+	}
+}
+
+func (p *deliveryProject) recoverDiscovery(t *testing.T, addr, secret string) {
+	t.Helper()
+	waiting := p.until(t, func(s *v1.Design) bool {
+		return strings.Contains(s.Placement.GetStatus(), "waiting") || s.Placement.GetObservedHost() != ""
+	})
+	if waiting.Placement.Host != "destination" || !strings.Contains(waiting.Placement.Status, "Reconnect") ||
+		len(waiting.Invocations) != 6 {
+		t.Fatal(waiting)
+	}
+	for _, i := range waiting.Invocations {
+		if i.State != "queued" {
+			t.Fatal(i)
+		}
+	}
+	node := portableNode(t, p, addr, secret)
+	t.Cleanup(func() { wantExit(t, node.stop(t), 0) })
+	s := p.until(t, func(s *v1.Design) bool {
+		for _, i := range s.Invocations {
+			if i.State == "queued" {
+				return false
+			}
+		}
+		return len(s.Invocations) == 6
+	})
+	if s.Placement.GetReason() != "hosts.toml default" || s.Placement.GetObservedHost() != "destination" {
+		t.Errorf("placement %v", s.Placement)
+	}
+	for _, i := range s.Invocations {
+		if i.Host != "destination" || i.State != "running" {
+			t.Errorf("draft %s %s host=%q state=%s fault=%s", i.Id, i.ReviewTask.Scope, i.Host, i.State, i.Fault)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
 	}
 }

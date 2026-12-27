@@ -58,7 +58,7 @@ type ScheduleStore interface {
 
 // ScheduleStarter starts the conversations of due runs. *Manager satisfies it.
 type ScheduleStarter interface {
-	ScheduleDefault() string
+	DefaultHost() string
 	Start(ctx context.Context, req StartRequest) (string, error)
 	ResolveSelection(selection schedule.Selection) (schedule.Selection, error)
 	SelectionResolver() func(schedule.Selection) (schedule.Selection, error)

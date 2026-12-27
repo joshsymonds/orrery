@@ -441,13 +441,15 @@ type Manager struct {
 func NewManager(cfg Config) *Manager {
 	manager := &Manager{
 		files: cfg.Files, moves: newHousekeepWake(nil),
-		actionCounts: map[string]int{},
-		nativeUsage:  cfg.NativeUsage,
-		processLocks: make(map[string]*processLock),
-		watching:     map[string]*hostWatch{},
-		environ:      cfg.Environ,
-		holderScope:  cfg.HolderScope,
-		hostName:     cfg.HostName, placement: cfg.Placement, folders: cfg.Folders,
+		actionCounts:  map[string]int{},
+		nativeUsage:   cfg.NativeUsage,
+		processLocks:  make(map[string]*processLock),
+		watching:      map[string]*hostWatch{},
+		environ:       cfg.Environ,
+		holderScope:   cfg.HolderScope,
+		hostName:      cfg.HostName,
+		placement:     cfg.Placement,
+		folders:       cfg.Folders,
 		hosts:         cfg.Hosts,
 		holderVersion: cfg.HolderVersion,
 		writer:        cfg.Writer,
@@ -736,7 +738,7 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err != nil {
 		return "", err
 	}
-	if err := m.checkOpen(); err != nil {
+	if err = m.checkOpen(); err != nil {
 		return "", err
 	}
 	from := m.now()
@@ -759,14 +761,15 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	// Re-adoption can then send the original write if the holder missed it.
 	lock := m.lockSession(id)
 	add := store.EngineAdd{
-		ManagedGoals: true, PlacementReason: req.PlacementReason,
-		ID:      id,
-		Dir:     req.Dir,
-		State:   string(protocol.StateWorking),
-		Host:    place.name,
-		Harness: sp.harness,
-		Model:   sp.model,
-		Effort:  sp.effort,
+		ManagedGoals:    true,
+		PlacementReason: req.PlacementReason,
+		ID:              id,
+		Dir:             req.Dir,
+		State:           string(protocol.StateWorking),
+		Host:            place.name,
+		Harness:         sp.harness,
+		Model:           sp.model,
+		Effort:          sp.effort,
 	}
 	launch := store.EngineLaunch{ID: id, Model: sp.model, Effort: sp.effort}
 	prompt := store.EnginePrompt{

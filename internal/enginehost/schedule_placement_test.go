@@ -21,6 +21,7 @@ func TestSchedulePlacement(t *testing.T) {
 		{"conversation", alphaSession, "", "", "", testHostName, "Schedule creator"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newScheduleRig(t)
 			r.starter.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: otherHost})
 			msg := &orreryv1.SchedulesCreateRequest{

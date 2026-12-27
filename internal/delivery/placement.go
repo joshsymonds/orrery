@@ -14,11 +14,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+const placementSelected = "selected"
+
 func (c *Controller) initialPlacement() *v1.DesignPlacement {
 	if name := c.steps.DeliveryDefault(); name != "" {
-		return &v1.DesignPlacement{Host: name, Reason: "hosts.toml default", Status: "selected"}
+		return &v1.DesignPlacement{Host: name, Reason: "hosts.toml default", Status: placementSelected}
 	}
-	return &v1.DesignPlacement{Host: c.host, Reason: "Controller (no default configured)", Status: "selected"}
+	return &v1.DesignPlacement{Host: c.host, Reason: "Controller (no default configured)", Status: placementSelected}
 }
 
 func (c *Controller) placementHost(s *state) string {
@@ -52,7 +54,12 @@ func (c *Controller) move(ctx context.Context, s *state, name string, out *v1.Co
 		}
 	}
 	if s.Placement.GetHost() != name {
-		s.Placement = &v1.DesignPlacement{Host: name, Reason: "Owner move", Status: "selected", ObservedHost: s.Placement.GetObservedHost()}
+		s.Placement = &v1.DesignPlacement{
+			Host:         name,
+			Reason:       "Owner move",
+			Status:       placementSelected,
+			ObservedHost: s.Placement.GetObservedHost(),
+		}
 	}
 	out.Placement = s.Placement
 	return nil
@@ -76,7 +83,9 @@ func (c *Controller) placementFailure(ctx context.Context, s *state, err error) 
 	reason := "waiting for workspace transfer. Restore host access or checkout. " + capture.Summary(err.Error())
 	switch {
 	case errors.Is(err, errImport):
-		reason = "waiting to retain committed work. Restore the original host and checkout. " + capture.Summary(err.Error())
+		reason = "waiting to retain committed work. Restore the original host and checkout. " + capture.Summary(
+			err.Error(),
+		)
 	case errors.Is(err, enginehost.ErrHostUnreachable), errors.Is(err, context.Canceled):
 		reason = "waiting for host contact. Reconnect the node or move the idle Design"
 	case errors.Is(err, enginehost.ErrUnknownHost), errors.Is(err, hostexec.ErrUnknownHost):

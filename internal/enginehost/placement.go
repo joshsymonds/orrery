@@ -13,30 +13,73 @@ import (
 
 var errStartPlacement = errors.New("cannot start session")
 
-// Only new conversations resolve a default. Resumes, moves, and steps
-// have already selected their host and use resolveHost directly.
-func (m *Manager) placeStart(ctx context.Context, req *StartRequest) (placedHost, error) {
-	name := req.Host
-	if name != "" && !req.PageDefault {
-		req.PlacementReason = cmp.Or(req.PlacementReason, "Explicit host")
-		return m.resolveHost(name)
+// DefaultHost is the configured choice for a new session. Empty leaves the
+// host to the caller's locality rules.
+func (m *Manager) DefaultHost() string {
+	if m.placement == nil {
+		return ""
 	}
-	name = m.ScheduleDefault()
-	req.PlacementReason = "Controller (no default configured)"
-	if name != "" {
-		req.PlacementReason = "hosts.toml default"
+	return m.placement.Default()
+}
+
+// startTarget is used only at creation. Explicit choices, including a
+// stored schedule or Design, have priority over today's default.
+func startTarget(p HostPlacer, controller, named, arrived string) (string, string, error) {
+	reason := "Explicit host"
+	if named == "" {
+		if p == nil || p.Default() == "" {
+			if arrived != "" {
+				return arrived, "Caller host", nil
+			}
+			return controller, "Controller (no default configured)", nil
+		}
+		reason = "hosts.toml default"
+	}
+	if p == nil {
+		return named, reason, nil
+	}
+	host, err := p.Place(named)
+	if err != nil {
+		return "", "", fmt.Errorf("place host: %w", err)
+	}
+	return host, reason, nil
+}
+
+// A resume uses resolveHost on the durable row without resolving a new default.
+func (m *Manager) placeStart(ctx context.Context, req *StartRequest) (placedHost, error) {
+	named := req.Host
+	if req.PageDefault {
+		named = ""
+	}
+	name, reason, err := startTarget(m.placement, m.hostName, named, "")
+	if err != nil {
+		return placedHost{}, err
 	}
 	place, err := m.resolveHost(name)
 	if err != nil {
 		return placedHost{}, err
 	}
-	if req.PageDefault && req.Host != place.name {
-		return placedHost{}, fmt.Errorf("%w: default host changed from %s to %s. Refresh hosts or choose a host", errStartPlacement, req.Host, place.name)
+	req.PlacementReason = cmp.Or(req.PlacementReason, reason)
+	if req.PageDefault && req.Host != name {
+		return placedHost{}, fmt.Errorf(
+			"%w: default host changed from %s to %s. Refresh hosts or choose a host",
+			errStartPlacement,
+			req.Host,
+			name,
+		)
 	}
-	if req.PageDefault || name != "" && name != m.hostName && m.folders.Work != nil {
-		dir, failure := m.folders.Admit(ctx, place.name, req.Dir)
+	// Before accepting a new remote default, admit the folder on that node.
+	// Explicit CLI starts retain their existing durable queue behavior.
+	if req.PageDefault || named == "" && name != m.hostName {
+		dir, failure := m.folders.Admit(ctx, name, req.Dir)
 		if failure != nil {
-			return placedHost{}, fmt.Errorf("%w on %s (%s): %v. Restore the host and directory or choose another host", errStartPlacement, place.name, req.PlacementReason, failure)
+			return placedHost{}, fmt.Errorf(
+				"%w on %s (%s): %w. Restore the host and directory or choose another host",
+				errStartPlacement,
+				name,
+				reason,
+				failure,
+			)
 		}
 		req.Dir = dir
 	}

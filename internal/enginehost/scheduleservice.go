@@ -302,7 +302,7 @@ func (s *Schedules) origin(
 		host := where.host
 		// Only the run takes the fleet default. The project still determines which callers reach the schedule.
 		if caller.owner && msg.GetProject().GetHost() == "" && msg.GetOverrides().GetHost() == "" {
-			host = cmp.Or(s.cfg.Starter.ScheduleDefault(), host)
+			host = cmp.Or(s.cfg.Starter.DefaultHost(), host)
 		}
 		inherited, err = s.cfg.Starter.ResolveSelection(schedule.Selection{Host: host, Dir: where.dir})
 		if err != nil {

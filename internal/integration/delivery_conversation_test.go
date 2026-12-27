@@ -50,7 +50,7 @@ func TestConversationDelivery(t *testing.T) {
 		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
 		"[astra-high]\nharness = \"claude\"\n",
 	)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startOrreryd(t, true, "--host", testHost)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const words = "Agree list without starting work and save second as a draft."
 	d := p.conversation(t, words)
@@ -61,6 +61,9 @@ func TestConversationDelivery(t *testing.T) {
 		!strings.Contains(got, "refusal") {
 		t.Fatal(got)
 	}
+	// The owner can explicitly place a draft before agreement.
+	move := p.orrery(t, "delivery", "move", "second", "--host", testHost)
+	wantExit(t, move, 0)
 	s := p.inspect(t, 0).Design
 	if s.Generation != 1 || s.Agreements[0].AuthorizeWork || len(s.Invocations) != 0 ||
 		s.History[0].Actor != d.Session {

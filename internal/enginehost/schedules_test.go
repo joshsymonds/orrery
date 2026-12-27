@@ -59,8 +59,8 @@ type scheduleStarter struct {
 	failing error
 }
 
-func (f *scheduleStarter) ScheduleDefault() string {
-	return (&Manager{placement: f.placement}).ScheduleDefault()
+func (f *scheduleStarter) DefaultHost() string {
+	return (&Manager{placement: f.placement}).DefaultHost()
 }
 
 func (f *scheduleStarter) ResolveSelection(selection schedule.Selection) (schedule.Selection, error) {
