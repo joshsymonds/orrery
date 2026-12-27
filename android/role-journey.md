@@ -28,8 +28,8 @@ hold, owner text and answer. The service records establish the effect.
 ## Render and build for private handoff
 
 Run `just android-test` from the combined checkout. This assembles the debug variant, runs
-lint and exercises the JVM tests. `WorkspaceCaptureTest` renders native Inbox and Shipper
-screens to `android/app/build/outputs/workspace/{roles,shipper}-{320,360,390,412}.png`.
+lint and exercises the JVM tests. `WorkspaceCaptureTest` renders native Inbox, Scheduler and Shipper
+screens to `android/app/build/outputs/workspace/{roles,scheduler,shipper}-{320,360,390,412}.png`.
 The narrow profile uses 1.3× text. Compare against the read-only compact v3 Inbox and chat.
 These are Robolectric captures with synthetic data. They do not exercise device installation.
 

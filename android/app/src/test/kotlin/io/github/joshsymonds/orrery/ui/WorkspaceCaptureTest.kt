@@ -107,12 +107,21 @@ class WorkspaceCaptureTest {
             rule.onNodeWithText("Held").assertDoesNotExist()
             button("head-back").performClick()
             rule.awaitUntil { rule.onAllNodesWithTag("convo:session:s").fetchSemanticsNodes().isNotEmpty() }
+            val policy = server.live("/orrery.v1.Sessions/WatchConversation")
+            button("convo:session:s").performClick()
+            policy.push(SessionsWatchConversationResponse.newBuilder().setTranscript("s").setSeq(1)
+                .setState(ConversationState.newBuilder().setSession(fleet)).build())
+            rule.awaitUntil { rule.onAllNodesWithText("Entire fleet").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Light work").assertExists()
+            rule.onNodeWithTag("composer").assertIsDisplayed()
+            capture("scheduler-$width")
+            button("head-back").performClick()
+            rule.awaitUntil { rule.onAllNodesWithTag("convo:session:s").fetchSemanticsNodes().isNotEmpty() }
             rule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasTestTag("convo:session:s")))
                 .performScrollToNode(hasTestTag("convo:session:b"))
             button("convo:session:b")
         }
     }
-
 
     private fun capture(name: String, dialog: Boolean = false) {
         rule.waitForIdle()

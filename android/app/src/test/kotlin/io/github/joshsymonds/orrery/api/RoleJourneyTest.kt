@@ -46,7 +46,7 @@ class RoleJourneyTest {
         val after = fixture.read()
         lifted.writeText(after.toString(2))
         verify(before, after)
-        assertTrue(after.similar(fixture.read()))
+        assertEquals(fields(after), fields(fixture.read()))
     }
 
     private class Fixture(private val url: String, private val repository: String) {
@@ -89,14 +89,21 @@ class RoleJourneyTest {
         }
     }
 
+    // Compare parsed snapshots without relying on JSON object key order.
+    private fun fields(value: Any): Any = when (value) {
+        is JSONObject -> value.keys().asSequence().associateWith { fields(value.get(it)) }
+        is JSONArray -> (0 until value.length()).map { fields(value.get(it)) }
+        else -> value
+    }
+
     private fun verify(before: JSONObject, after: JSONObject) {
         val target = before.getString("target")
         assertEquals(target, after.getString("target"))
         val initial = before.getJSONObject("threads")
         val current = after.getJSONObject("threads")
-        assertEquals(initial.keySet(), current.keySet())
-        for (key in initial.keySet() - target) {
-            assertTrue("Unrelated Shipper changed: $key", initial.getJSONObject(key).similar(current.getJSONObject(key)))
+        assertEquals(initial.keys().asSequence().toSet(), current.keys().asSequence().toSet())
+        for (key in initial.keys().asSequence().toSet() - target) {
+            assertEquals("Unrelated Shipper changed: $key", fields(initial.getJSONObject(key)), fields(current.getJSONObject(key)))
         }
         val a = initial.getJSONObject(target)
         val b = current.getJSONObject(target)
@@ -104,7 +111,7 @@ class RoleJourneyTest {
         assertNotEquals(a.getString("status"), b.getString("status"))
         val prior = a.getJSONArray("history")
         val history = b.getJSONArray("history")
-        for (i in 0 until prior.length()) assertTrue(prior.getJSONObject(i).similar(history.getJSONObject(i)))
+        for (i in 0 until prior.length()) assertEquals(fields(prior.getJSONObject(i)), fields(history.getJSONObject(i)))
         val added = (prior.length() until history.length()).map(history::getJSONObject)
         assertTrue(added.any { it.getString("kind") == "prompt" })
         assertTrue(added.any { it.getString("kind") == "reply" })
@@ -136,7 +143,7 @@ class RoleJourneyTest {
             serve(true)
             val after = fixture.read()
             verify(before, after)
-            assertTrue(after.similar(fixture.read()))
+            assertEquals(fields(after), fields(fixture.read()))
             for (request in server.requests) {
                 assertEquals("android", request.headers["x-orrery-device"])
                 assertEquals("orrery-android", request.headers["x-orrery-client"])

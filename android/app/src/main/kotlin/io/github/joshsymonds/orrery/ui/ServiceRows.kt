@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
@@ -41,44 +41,41 @@ internal val Pane.roleTitle: String? get() = when (serviceRole) {
     else -> null
 }
 
-private val mint = Color(0xFF79ECD4)
-private val lilac = Color(0xFFD4B6FF)
-private val fleetLine = Color(0xFF346065)
 
 @Composable
 private fun RoleIcon(fleet: Boolean) {
     if (!fleet) {
-        GlyphIcon(Glyph.SHIPPER, lilac)
+        GlyphIcon(Glyph.SHIPPER, T.Role.primary)
         return
     }
-    Canvas(Modifier.size(40.dp).background(mint.copy(alpha = .08f), CircleShape)
-        .border(1.dp, mint.copy(alpha = .22f), CircleShape).padding(7.dp)) {
+    Canvas(Modifier.size(T.Space.thirtyTwo + T.Space.eight).background(T.Role.engineFill, CircleShape)
+        .border(T.Size.hairline, T.Role.engineLine, CircleShape).padding(T.Space.eight)) {
         val unit = size.width / 24
         val outline = Stroke(1.4f * unit)
-        drawCircle(mint, 7.6f * unit, style = outline)
-        drawCircle(mint, 2f * unit)
+        drawCircle(T.Role.engine, 7.6f * unit, style = outline)
+        drawCircle(T.Role.engine, 2f * unit)
         rotate(-35f) {
-            drawOval(mint, Offset(1.3f * unit, 6.7f * unit), Size(21.4f * unit, 10.6f * unit), style = outline)
+            drawOval(T.Role.engine, Offset(1.3f * unit, 6.7f * unit), Size(21.4f * unit, 10.6f * unit), style = outline)
         }
-        drawCircle(mint, 1.5f * unit, Offset(18.5f * unit, 5.6f * unit))
+        drawCircle(T.Role.engine, 1.5f * unit, Offset(18.5f * unit, 5.6f * unit))
     }
 }
 
 @Composable
 private fun SchedulerHosts(hosts: List<SchedulerHost>) {
     if (hosts.isEmpty()) return
-    HorizontalDivider(color = fleetLine)
+    HorizontalDivider(color = T.Role.engineLine)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = (maxWidth / (92.dp * LocalDensity.current.fontScale)).toInt().coerceAtLeast(1)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val columns = (maxWidth / (T.Size.controlTouch * 2 * LocalDensity.current.fontScale)).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(T.Space.eight)) {
             for (line in hosts.chunked(columns)) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                     line.forEachIndexed { index, host ->
-                        if (index > 0) Box(Modifier.fillMaxHeight().width(1.dp).background(fleetLine))
-                        Column(Modifier.weight(1f).padding(start = if (index > 0) 8.dp else 0.dp, end = 4.dp)) {
+                        if (index > 0) Box(Modifier.fillMaxHeight().width(T.Size.hairline).background(T.Role.engineLine))
+                        Column(Modifier.weight(1f).padding(start = if (index > 0) T.Space.eight else 0.dp, end = T.Space.four)) {
                             Text(host.name, color = T.Ink.one, style = T.Type.small, fontWeight = FontWeight.Bold)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.size(6.dp).background(mint, CircleShape))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
+                                Box(Modifier.size(T.Size.dot).background(T.Role.engine, CircleShape))
                                 Text(host.status, color = T.Ink.one, style = T.Type.small)
                             }
                         }
@@ -92,17 +89,20 @@ private fun SchedulerHosts(hosts: List<SchedulerHost>) {
 @Composable
 internal fun ServiceRow(pane: Pane, modifier: Modifier, onOpen: () -> Unit) {
     val fleet = pane.serviceRole == "scheduler"
-    val shape = RoundedCornerShape(if (fleet) 13.dp else 9.dp)
-    val tone = if (fleet) mint else lilac
+    val shape = RoundedCornerShape(if (fleet) T.Radius.three else T.Radius.two)
+    val tone = if (fleet) T.Role.engine else T.Role.primary
     val status = pane.roleStatus.ifBlank { "Status unavailable" }
-    Column(modifier.fillMaxWidth().padding(if (fleet) 0.dp else 4.dp).clip(shape)
-        .background(if (fleet) Color(0xFF1A2C35) else Color(0xFF2C2741))
-        .border(1.dp, if (fleet) fleetLine else Color(0xFF4B4065), shape)
+    val background = if (fleet) T.Role.engineFill.compositeOver(T.Surface.side)
+        else T.Role.primaryFill.compositeOver(T.Surface.well)
+    val inset = if (fleet) T.Space.twelve else T.Space.eight
+    Column(modifier.fillMaxWidth().padding(if (fleet) 0.dp else T.Space.four).clip(shape)
+        .background(background)
+        .border(T.Size.hairline, if (fleet) T.Role.engineLine else T.Role.primaryLine, shape)
         .testTag("convo:${convoKeyOf(pane)}")
         .clickable(role = Role.Button, onClickLabel = "Open ${pane.roleTitle}", onClick = onOpen)
-        .heightIn(min = T.Size.controlTouch).padding(if (fleet) 14.dp else 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        .heightIn(min = T.Size.controlTouch).padding(inset + T.Space.two),
+        verticalArrangement = Arrangement.spacedBy(T.Space.twelve)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.eight + T.Space.two)) {
             RoleIcon(fleet)
             if (fleet) {
                 Column(Modifier.weight(1f)) {
@@ -114,24 +114,24 @@ internal fun ServiceRow(pane: Pane, modifier: Modifier, onOpen: () -> Unit) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     // The badge is decoration only. Always show the server's full status.
                     val badge = if (status.equals("Held", ignoreCase = true)) T.Role.attention else T.Ink.one
-                    Row(Modifier.background(badge.copy(alpha = .09f), RoundedCornerShape(7.dp))
-                        .padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.background(badge.copy(alpha = T.Alpha.tintFill), RoundedCornerShape(T.Radius.two))
+                        .padding(horizontal = T.Space.eight, vertical = T.Space.two), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
                         when {
                             status.equals("Held", ignoreCase = true) -> {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    repeat(2) { Box(Modifier.size(2.dp, 10.dp).background(badge)) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
+                                    repeat(2) { Box(Modifier.size(T.Space.two, T.Space.eight + T.Space.two).background(badge)) }
                                 }
                             }
                             status.equals("Idle", ignoreCase = true) ->
-                                Box(Modifier.size(8.dp).border(1.dp, badge, CircleShape))
+                                Box(Modifier.size(T.Space.eight).border(T.Size.hairline, badge, CircleShape))
                         }
                         Text(status, color = badge, style = T.Type.small, fontWeight = FontWeight.Medium)
                     }
                 }
             }
             if (pane.unread()) NewDot(true)
-            GlyphIcon(Glyph.CHEVRON_RIGHT, tone, Modifier.size(16.dp))
+            GlyphIcon(Glyph.CHEVRON_RIGHT, tone, Modifier.size(T.Size.icon))
         }
         if (fleet) SchedulerHosts(pane.schedulerHosts)
         if (waitsOnYou(pane)) Text(waitingLine(pane), style = T.Type.small, color = T.Role.attention)
@@ -146,21 +146,21 @@ internal fun ServiceHead(pane: Pane, failure: String?, back: () -> Unit, switch:
         rows?.panes.orEmpty().filter { it.serviceRole == "shipper" && it.id != pane.id }
     }
     var choosing by remember(pane.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().testTag("head").padding(horizontal = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().testTag("head").padding(horizontal = T.Space.eight)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.four + T.Space.two)) {
             IconButton(Glyph.BACK, "Back to Inbox", back, Modifier.testTag("head-back"))
             RoleIcon(fleet)
             Column(Modifier.weight(1f)) {
-                Text(pane.scopeName, Modifier.heightIn(max = 64.dp).verticalScroll(rememberScrollState()),
+                Text(pane.scopeName, Modifier.heightIn(max = T.Space.thirtyTwo * 2).verticalScroll(rememberScrollState()),
                     style = T.Type.small, color = T.Role.place)
                 Text(if (fleet) "Scheduler" else "Shipper", style = T.Type.body, fontWeight = FontWeight.Bold,
-                    color = if (fleet) mint else lilac)
+                    color = if (fleet) T.Role.engine else T.Role.primary)
             }
             IconButton(Glyph.SEARCH, "Find in conversation", find)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).heightIn(max = 100.dp).verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f).heightIn(max = T.Size.controlTouch * 2).verticalScroll(rememberScrollState())
+                .padding(horizontal = T.Space.eight, vertical = T.Space.four), verticalArrangement = Arrangement.spacedBy(T.Space.four)) {
                 if (failure != null) Text(failure, style = T.Type.small, color = T.Role.attention)
                 Text(pane.roleStatus.ifEmpty { "Status unavailable" }, style = T.Type.small, color = T.Ink.one)
                 if (fleet) SchedulerHosts(pane.schedulerHosts)
@@ -168,14 +168,14 @@ internal fun ServiceHead(pane: Pane, failure: String?, back: () -> Unit, switch:
             }
             if (!fleet && others.isNotEmpty()) {
                 Box {
-                    Text("Switch repo", Modifier.clip(RoundedCornerShape(8.dp)).background(T.Role.primaryFill)
+                    Text("Switch repo", Modifier.clip(RoundedCornerShape(T.Radius.two)).background(T.Role.primaryFill)
                         .testTag("switch-repo").clickable(role = Role.Button) { choosing = true }
-                        .heightIn(min = T.Size.controlTouch).padding(12.dp), color = lilac, style = T.Type.small)
+                        .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), color = T.Role.primary, style = T.Type.small)
                     DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                         others.forEach { other ->
                             Text(other.scopeName, Modifier.fillMaxWidth().testTag("switch:${other.id}")
                                 .clickable(role = Role.Button) { choosing = false; switch(other.id) }
-                                .heightIn(min = T.Size.controlTouch).padding(12.dp), style = T.Type.body)
+                                .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), style = T.Type.body)
                         }
                     }
                 }
