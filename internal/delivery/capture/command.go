@@ -36,14 +36,12 @@ func executionFile(id string) string {
 	return fmt.Sprintf("orrery-%x", sha256.Sum256([]byte(id)))
 }
 
-func attachExecution(cmd *exec.Cmd, id string) error {
-	name := executionFile(id)
+func markFile(name string) (*os.File, error) {
 	fd, err := unix.MemfdCreate(name, unix.MFD_CLOEXEC)
 	if err != nil {
-		return fmt.Errorf("capture: mark scheduled process: %w", err)
+		return nil, fmt.Errorf("capture: mark scheduled process: %w", err)
 	}
-	cmd.ExtraFiles = []*os.File{os.NewFile(uintptr(fd), name)}
-	return nil
+	return os.NewFile(uintptr(fd), name), nil
 }
 
 // ReapExecution stops surviving descendants of an interrupted scheduled worker.
@@ -51,13 +49,18 @@ func ReapExecution(id string) error {
 	if id == "" {
 		return errors.New("missing scheduled execution")
 	}
-	tree := processTree{
-		root:   -1,
-		mark:   scheduledMark(id),
-		worker: WorkerMark(id),
-		file:   "/memfd:" + executionFile(id) + " (deleted)",
-	}
+	tree := scheduledTree(id)
+	tree.worker = WorkerMark(id)
 	return tree.stop()
+}
+
+func scheduledTree(id string) processTree {
+	return processTree{
+		root:    -1,
+		mark:    scheduledMark(id),
+		witness: "/memfd:" + witnessMark(id),
+		file:    "/memfd:" + executionFile(id) + " (deleted)",
+	}
 }
 
 // command returns argv ready to start in dir, at the head of its own session so that it has no terminal to ask. A name

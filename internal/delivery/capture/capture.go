@@ -93,10 +93,13 @@ func execute(ctx context.Context, clk clock.Clock, dir string, argv []string, e 
 	}
 	defer out.Close()
 	cmd.Stdout, cmd.Stderr = childEnd, childEnd
+	var report *os.File
 	if e.Execution != "" {
-		if failure := attachExecution(cmd, e.Execution); failure != nil {
-			return unseen, errors.Join(failure, childEnd.Close())
+		report, err = wrapLaunch(cmd, e.Execution)
+		if err != nil {
+			return unseen, errors.Join(err, childEnd.Close())
 		}
+		defer report.Close()
 	}
 	waited, err := childproc.Start(cmd)
 	// The output ends only once no process holds the pipe's write end, this one included.
@@ -109,8 +112,15 @@ func execute(ctx context.Context, clk clock.Clock, dir string, argv []string, e 
 	}
 
 	written := followOutput(out, e)
-	seen, runErr := await(ctx, clk, waited, written.ended, processTree{root: cmd.Process.Pid, mark: mark})
+	tree := processTree{root: cmd.Process.Pid, mark: mark}
+	if report != nil {
+		tree = scheduledTree(e.Execution)
+	}
+	seen, runErr := await(ctx, clk, waited, written.ended, tree)
 	outErr := written.finish()
+	if failure := launchError(report, seen.exit); failure != nil {
+		return unseen, errors.Join(failure, runErr, outErr, closeErr)
+	}
 	got := written.text.result(e.Private...)
 	got.Truncated = got.Truncated || !seen.output
 	got.Host = host

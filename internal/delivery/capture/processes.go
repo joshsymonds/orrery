@@ -25,10 +25,11 @@ const (
 // processTree identifies the processes of one run: those in the session root leads, those holding mark in their
 // environment or the execution file, and their children.
 type processTree struct {
-	root   int
-	mark   string
-	file   string
-	worker string
+	root    int
+	mark    string
+	file    string
+	worker  string
+	witness string
 }
 
 // process is one entry of the process table.
@@ -37,6 +38,7 @@ type process struct {
 	// started tells this process from a later one given the same pid.
 	started string
 	dead    bool
+	witness bool
 }
 
 // stop kills the processes of t and returns once none is running. A process can start another between a scan and its
@@ -70,7 +72,7 @@ func (t processTree) running() ([]process, error) {
 		return nil, fmt.Errorf("capture: list processes: %w", err)
 	}
 	children := map[int][]process{}
-	var found []process
+	var found, witnesses, others []process
 	for _, entry := range entries {
 		pid, parseErr := strconv.Atoi(entry.Name())
 		if parseErr != nil {
@@ -80,10 +82,22 @@ func (t processTree) running() ([]process, error) {
 		if !ok || p.dead {
 			continue
 		}
-		children[p.parent] = append(children[p.parent], p)
-		if p.session == t.root || t.marked(pid) {
-			found = append(found, p)
+		marked, witness := t.marked(p)
+		if witness {
+			p.witness = true
+			witnesses = append(witnesses, p)
+			continue
 		}
+		children[p.parent] = append(children[p.parent], p)
+		if p.session == t.root || marked {
+			found = append(found, p)
+		} else if t.witness != "" {
+			others = append(others, p)
+		}
+	}
+	found = append(found, sessionMembers(witnesses, others)...)
+	if len(found) == 0 {
+		return witnesses, nil
 	}
 	// found grows while it is walked, so grandchildren are reached through the children added here.
 	for i := 0; i < len(found); i++ {
@@ -96,21 +110,46 @@ func (t processTree) running() ([]process, error) {
 	return found, nil
 }
 
+// A live witness pins its session ID even after the leader dies.
+// Validate after collecting candidates so reuse during the scan
+// cannot authorize a later session. Keep it through the last scan
+// that finds work, including across interrupted cleanup attempts.
+func sessionMembers(witnesses, others []process) []process {
+	var members []process
+	for _, w := range witnesses {
+		now, ok := readProcess(w.pid)
+		if !ok || now.dead || now.started != w.started || now.session != w.session {
+			continue
+		}
+		for _, p := range others {
+			if p.session == w.session {
+				members = append(members, p)
+			}
+		}
+	}
+	return members
+}
+
 // marked reports whether pid holds the mark. A process that has ended, or that belongs to another user, does not.
-func (t processTree) marked(pid int) bool {
+func (t processTree) marked(p process) (marked, witness bool) {
+	pid := p.pid
 	if t.file != "" {
-		if name, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/3", pid)); err == nil && name == t.file {
-			return true
+		name, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/3", pid))
+		if err == nil && name == t.file {
+			return true, false
+		}
+		if strings.HasPrefix(name, t.witness) && name == t.witness+strconv.Itoa(p.session)+" (deleted)" {
+			return false, true
 		}
 	}
 	environ, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
 	// One stop looks at every process, and nearly all lack the mark, so they are not split into entries.
 	if err != nil || !bytes.Contains(environ, []byte(markName+"=")) {
-		return false
+		return false, false
 	}
 	return slices.ContainsFunc(bytes.Split(environ, []byte{0}), func(entry []byte) bool {
 		return string(entry) == t.mark || (t.worker != "" && string(entry) == t.worker)
-	})
+	}), false
 }
 
 // readProcess reads pid from the process table. It reports false when the process is gone.
@@ -149,7 +188,17 @@ func (p process) kill() (err error) {
 	if err = unix.PidfdSendSignal(fd, unix.SIGKILL, nil, 0); err != nil && !errors.Is(err, unix.ESRCH) {
 		return fmt.Errorf("capture: kill process %d: %w", p.pid, err)
 	}
-	return awaitDeath(fd, p.pid)
+	err = awaitDeath(fd, p.pid)
+	if err != nil {
+		return err
+	}
+	if p.witness && p.parent == os.Getpid() {
+		// The worker owns the witness on the normal path.
+		if err = unix.Waitid(unix.P_PIDFD, fd, nil, unix.WEXITED, nil); err != nil && !errors.Is(err, unix.ECHILD) {
+			return fmt.Errorf("capture: wait for witness: %w", err)
+		}
+	}
+	return nil
 }
 
 // awaitDeath returns once the process of the pidfd fd has ended.
