@@ -118,10 +118,12 @@ const tellsWithin = 15 * time.Second
 
 // heardElsewhere asks, before the owner is paged about a stopped operation,
 // whether the independent watch of its plan already did that. A live watch
-// can still be delivering. Only those incidents wait for its answer.
+// can still be delivering. Return only IDs cleared to raise in this pass.
+// Asking outside the gate can reveal new incidents that have not been checked.
 func (c *Controller) heardElsewhere(ctx context.Context, s *state) (map[string]bool, error) {
-	sending := map[string]bool{}
+	ready := map[string]bool{}
 	for _, i := range slices.Clone(s.Incidents) {
+		ready[i.Id] = true
 		if _, raising := c.raised.Load(i.Alert); raising ||
 			i.Host != s.id || i.Resolved != 0 || i.Alerted != 0 || i.Elsewhere != nil {
 			continue
@@ -131,7 +133,7 @@ func (c *Controller) heardElsewhere(ctx context.Context, s *state) (map[string]b
 			return nil, err
 		}
 		if pending {
-			sending[i.Id] = true
+			delete(ready, i.Id)
 			select {
 			case c.retryScan <- struct{}{}:
 			default:
@@ -151,7 +153,7 @@ func (c *Controller) heardElsewhere(ctx context.Context, s *state) (map[string]b
 			return nil, failure
 		}
 	}
-	return sending, nil
+	return ready, nil
 }
 
 // askWatch runs the command of an operation that reads its watch, and returns

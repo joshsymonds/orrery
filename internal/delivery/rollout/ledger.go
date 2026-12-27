@@ -68,6 +68,9 @@ type Dispatch struct {
 	Judged bool `json:"judged,omitempty"`
 	// Answered is set once a Decision answered the Stop that this command led to. Only then can the command run again.
 	Answered bool `json:"answered,omitempty"`
+	// Detached means the original claim ended. A later look can establish
+	// presence but cannot attribute a new change to this dispatch.
+	Detached bool `json:"detached,omitempty"`
 	// Unstarted is set when the host could not start the command, and Detail says why.
 	Unstarted bool `json:"unstarted,omitempty"`
 }
@@ -106,7 +109,7 @@ type ChangeReceipt struct {
 	Before     string `json:"before"`
 	Identity   string `json:"identity"`
 	Indirect   bool   `json:"indirect,omitempty"`
-	// Changed is false when the desired identity was there before any command ran.
+	// Changed requires evidence under the uninterrupted claim of the dispatch.
 	Changed bool `json:"changed"`
 	// Reconciled is true when the reply of the command was lost or was a failure, and the reading alone decided.
 	Reconciled bool `json:"reconciled,omitempty"`

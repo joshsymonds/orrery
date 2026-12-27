@@ -389,7 +389,8 @@ func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision De
 
 // Retry the release of a claim after a crash between saving and freeing.
 func (r *pass) repeatDecision(ctx context.Context, p *Progress, d Decision) error {
-	if d.Settled != "" && p.latest() != nil && p.latest().Settled == d.Settled {
+	if d.Settled != "" && p.Decisions[len(p.Decisions)-1].ID == d.ID && p.latest() != nil &&
+		p.latest().Settled == d.Settled {
 		return r.free(ctx, p)
 	}
 	return nil
@@ -399,6 +400,11 @@ func (r *pass) repeatDecision(ctx context.Context, p *Progress, d Decision) erro
 // stopped writer can leave an unreadable resource. Preserve that uncertainty.
 func (r *pass) settleCommand(ctx context.Context, p *Progress) (Ledger, error) {
 	a := p.latest()
+	// Settlement is the last read of the original dispatch. Never take a
+	// new claim to support it, even if the resource is free now.
+	if err := r.Commands.Commit(ctx, p.Operation, p.Transition.Resources()); err != nil {
+		return r.saved, fmt.Errorf("rollout: cannot establish ownership for settlement: %w", err)
+	}
 	if err := r.read(ctx, p); err != nil {
 		return r.saved, err
 	}
@@ -427,7 +433,9 @@ func (p *Progress) answerable(decision Decision) error {
 	}
 	a := p.outstanding()
 	switch {
-	case decision.Settled != "" && (a == nil || !a.Returned || a.Settled != ""):
+	case decision.Settled != "" && p.settled():
+		return errors.New("the command is already settled")
+	case decision.Settled != "" && (a == nil || !a.Returned):
 		return errors.New("no ended command has an unknown result")
 	case p.Stop == nil:
 		return errors.New("nothing is stopped")
@@ -460,6 +468,7 @@ func (p *Progress) answer(decision Decision, now time.Time) error {
 	}
 	p.Stop, p.Wait, p.Doubts = nil, nil, nil
 	if a != nil {
+		a.Detached = p.settled()
 		a.ReadBy, a.Judged, a.Answered = time.Time{}, a.Recovered != nil, true
 	}
 	if decision.Verify && p.Health() == Healthy {

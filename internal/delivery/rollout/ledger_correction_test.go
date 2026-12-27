@@ -655,3 +655,127 @@ func TestLedgerSilentCanaryRefresh(t *testing.T) {
 	w.done("controller")
 	w.wrote("canary", "controller")
 }
+
+// The two Releases have independent durable ledgers and one resource claim table.
+// Reload A after its decision while B can still put the service back.
+func TestLedgerReleasedWriter(t *testing.T) {
+	for _, mode := range []string{"settle", "advance", "read back", "already installed"} {
+		t.Run(mode, func(t *testing.T) {
+			a, b := newWorld(t), newWorld(t)
+			b.held, b.claims = a.held, a.claims
+			b.record = []byte(`{"release":"second"}`)
+			const key = "service:api"
+			one := a.transition("A", service("api"))
+			one.Apply.Binding.Repeatable = true
+			a.apply["A"] = func() int32 { return 3 }
+			a.propose(one)
+			a.advance()
+			first := a.stopped("A", rollout.Failed, "exited with 3").Occurrence()
+			if len(a.claims) != 0 || a.held[key] != "v1" {
+				t.Fatal("A has not given up the resource")
+			}
+
+			b.propose(b.guardedSwitch(service("api")))
+			b.crashes("before the receipt")
+			owner := b.ledger().Transitions[0].Operation
+			if b.claims[key] != owner || b.held[key] != "v2" || !b.starts[0].Restore {
+				t.Fatal("B has no provisional installation")
+			}
+			reads := len(a.limits)
+			switch mode {
+			case "settle":
+				if err := a.decide("A", rollout.Decision{ID: "late", Settled: "termination-observed"}); err == nil {
+					t.Error("accepted settlement of a synchronous dispatch")
+				}
+			case "read back":
+				a.mustDecide("A", rollout.Decision{ID: "again"})
+				if _, err := a.dispatcher().ReadBack(t.Context(), a.ledger()); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				a.mustDecide("A", rollout.Decision{ID: "again"})
+				a.advance()
+			}
+			l := a.ledger()
+			p := l.Find("A")
+			if p.Done() || len(p.Receipts) != 0 || len(a.limits) != reads || a.claims[key] != owner {
+				t.Errorf(
+					"A read %d times, receipts %+v, done %v, claims %v",
+					len(a.limits)-reads,
+					p.Receipts,
+					p.Done(),
+					a.claims,
+				)
+			}
+			a.wrote("A")
+			if mode == "already installed" {
+				b.advance()
+				b.done("switch")
+				a.advance()
+				if a.done("A").Receipts[0].Changed {
+					t.Error("A took credit for B's installation")
+				}
+				a.wrote("A")
+				return
+			}
+			b.held[key] = "v1"
+			b.recovered = &rollout.Recovered{Outcome: rollout.NotApplied, Detail: "restored"}
+			b.advance()
+			b.stopped("switch", rollout.Failed, "restored")
+			if mode == "settle" {
+				if a.stopped("A", rollout.Failed, "exited with 3").Occurrence() != first {
+					t.Error("changed the original incident")
+				}
+				return
+			}
+			delete(a.apply, "A")
+			a.advance()
+			if !a.done("A").Receipts[0].Changed {
+				t.Error("missed A's actual write")
+			}
+			a.wrote("A", "A")
+		})
+	}
+}
+
+// Replaying the settlement of a partial result may finish freeing its
+// original claim. It cannot free another writer or a later retry of its own.
+func TestLedgerSettlementReplayAfterRetry(t *testing.T) {
+	w := newWorld(t)
+	one := w.transition("A", service("api"))
+	w.apply["A"] = func() int32 { return rollout.Unsettled }
+	w.propose(one)
+	w.advance()
+	p := w.stopped("A", rollout.Unknown, "supervisor")
+	d := rollout.Decision{ID: "ended", Settled: "supervisor-ended"}
+	const key = "service:api"
+	w.claims[key] = "B"
+	reads := len(w.limits)
+	if err := w.decide("A", d); err == nil || len(w.limits) != reads {
+		t.Fatal("settled without owning the final read")
+	}
+	w.claims[key] = p.Operation
+	w.mustDecide("A", d)
+	w.claims[key] = "B"
+	w.mustDecide("A", d)
+	if w.claims[key] != "B" {
+		t.Fatal("replay freed the other Release")
+	}
+	w.mustDecide("A", rollout.Decision{ID: "retry"})
+	delete(w.claims, key)
+	w.unread[key] = true
+	w.advance()
+	w.waits("A", "no route")
+	w.mustDecide("A", d)
+	if w.claims[key] != p.Operation {
+		t.Fatal("replay freed the later retry")
+	}
+	w.unread[key] = false
+	w.held[key] = "v2"
+	w.pass(time.Minute)
+	w.advance()
+	if w.done("A").Receipts[0].Changed || len(w.claims) != 0 {
+		t.Fatal("later presence was attributed to the ended writer or claim leaked")
+	}
+	w.wrote("A")
+}

@@ -2,6 +2,8 @@ package delivery
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -307,9 +309,8 @@ func TestSettledWriterResolvesIncident(t *testing.T) {
 	w.writes(1)
 }
 
-// Run the project's told adapter against a live watch whose receiver accepted
-// the test, then rejected the page. The inbox must not defer forever.
-func TestWatchRejectionHandsBackThePage(t *testing.T) {
+func watchedStop(t *testing.T, status, notice string) (*site, *receiver, string) {
+	t.Helper()
 	w := newSite(t)
 	inbox := w.alerted()
 	adapter, err := os.ReadFile("../../.orrery/helpers/fleet/orrery-rollout")
@@ -317,11 +318,7 @@ func TestWatchRejectionHandsBackThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.write("tools/adapter", string(adapter))
-	w.write("tools/status", `#!/bin/sh
-echo "$ORRERY_INCIDENT" >`+w.world+`/asked
-printf '{"request":{"incident":"%s"},"outcome":"armed","running":true,"test":{"delivered":true},' "$ORRERY_INCIDENT"
-cat `+w.world+`/notice
-`)
+	w.write("tools/status", "#!/bin/sh\nworld="+w.world+"\n"+status)
 	w.write("tools/config", `{"state":"`+w.world+`","seconds":60,"fleet":["./tools/status"],"probe":{}}`)
 	bindings, _ := w.policy["bindings"].([]any)
 	w.policy["bindings"] = append(bindings, map[string]any{
@@ -329,7 +326,7 @@ cat `+w.world+`/notice
 	})
 	w.set("api", "v1")
 	w.set("smoke", "down")
-	w.set("notice", `"notification":{"attempts":1,"delivered":false,"problem":"rejected"},"sending":true}`)
+	w.set("notice", notice)
 	w.agree()
 	w.owing("service:api")
 	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
@@ -337,7 +334,23 @@ cat `+w.world+`/notice
 	up.Told = &v1.CommandUse{Binding: "watch"}
 	op := w.shipping("up", up)
 	w.in("list", "up", transitionStopped, "smoke")
-	w.has("asked", op+"/stopped/0")
+	return w, inbox, op + "/stopped/0"
+}
+
+// Run the project's told adapter against a live watch whose receiver accepted
+// the test, then rejected the page. The inbox must not defer forever.
+func TestWatchRejectionHandsBackThePage(t *testing.T) {
+	w, inbox, id := watchedStop(t, `
+if [ "$3" = watch-inbox ]; then
+	echo "$ORRERY_INCIDENT" >"$world/taken"
+	echo '{"outcome":"transferred"}'
+	exit
+fi
+echo "$ORRERY_INCIDENT" >"$world/asked"
+printf '{"request":{"incident":"%s"},"outcome":"armed","running":true,"test":{"delivered":true},' "$ORRERY_INCIDENT"
+cat "$world/notice"
+`, `"notification":{"attempts":1,"delivered":false,"problem":"rejected"},"sending":true}`)
+	w.has("asked", id)
 	inbox.wantPages(0)
 	w.set("notice", `"notification":{"attempts":2,"delivered":false,"problem":"rejected"},"sending":false}`)
 	for range 2 {
@@ -345,10 +358,116 @@ cat `+w.world+`/notice
 		w.settle()
 	}
 	inbox.wantPages(1)
+	w.has("taken", id)
 	if i := w.incident(
 		"list",
-	); i.Id != op+"/stopped/0" || i.Alerted == 0 || i.Elsewhere != nil ||
+	); i.Id != id || i.Alerted == 0 || i.Elsewhere != nil ||
 		i.Alert != inbox.one().Id {
 		t.Fatalf("wrong incident after handoff: %v", i)
 	}
+}
+
+// Hold the idle status response until the actual watch has checked the empty
+// inbox and received its delivery receipt. No sleeps or shared receiver.
+func TestWatchIdleReply(t *testing.T) {
+	fleet := filepath.Join(t.TempDir(), "fleet")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", fleet, "../../scripts/delivery/fleet").
+		CombinedOutput(); err != nil {
+		t.Fatalf("build watch: %v %s", err, out)
+	}
+	for name, notice := range map[string]string{
+		"grace": `"read":1`,
+		"retry": `"read":1,"notification":{"attempts":1,"problem":"rejected"},"retryAt":1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, inbox, id := watchedStop(t, `
+set -eu
+cd "$world"
+id=$4
+watch() { `+fleet+` --config fleet.json --host watcher "$1" "$id"; }
+if [ ! -f fleet.json ]; then
+	mkdir watches
+	cat >fleet.json <<JSON
+{"defaults":{"state":"$world","current":"unused","profile":"unused","services":[{}]},
+ "hosts":{"watcher":{"inbox":["sh","inbox"],"receiver":["sh","receiver"]},"controller":{"reach":["sh","status"]}}}
+JSON
+	echo 'echo checked >>checks; exit 1' >inbox
+	cat >receiver <<SH
+cat >/dev/null
+echo "$ORRERY_INCIDENT" >>phone-log
+echo '{"id":"$ORRERY_INCIDENT","receipt":"accepted"}'
+SH
+	echo "echo '{\"outcome\":\"failed\",\"operation\":{\"id\":\"op\",\"incident\":\"$ORRERY_INCIDENT\"}}'" >status
+	echo "{\"request\":{\"id\":\"$4\",\"incident\":\"$ORRERY_INCIDENT\",\"operation\":\"op\",\"host\":\"controller\"},\"outcome\":\"armed\",\"running\":true,\"sending\":false,$(cat notice)}" >idle
+	cp idle "watches/$4.json"
+	watch watch-run >/dev/null
+	cat idle
+else
+	watch "$3"
+fi
+`, notice)
+			w.has("checks", "checked")
+			w.has("phone-log", id)
+			w.yard.restart(inbox)
+			w.settle()
+			inbox.wantPages(0)
+			i, open := w.incident("list"), inbox.open()
+			if i.Id != id || i.Elsewhere == nil || i.Alerted == 0 || len(open) != 1 || !open[0].Quiet ||
+				open[0].Id != i.Alert {
+				t.Fatalf("watch delivery did not reconcile: %v, alerts %v", i, open)
+			}
+		})
+	}
+}
+
+// The controller must reject late evidence even without an incident ID.
+// Both Releases have the same target. B's supervisor may still restore v1.
+func TestLateSettlementAtController(t *testing.T) {
+	w := newSite(t)
+	inbox := w.alerted()
+	w.write("tools/change", changeTool+`
+if [ -e "$world/skip-api" ]; then exit 3; fi
+exit 75
+`)
+	w.set("api", "v1")
+	w.set("skip-api", "")
+	w.agree()
+	for _, design := range []string{"list", "notes"} {
+		w.start(design)
+		w.permit(design, "go", &v1.ShippingInstruction{}, "deploy service api")
+	}
+	w.propose("list", w.plan("first", w.change("service", "api", "deploy", "v1", "v2")))
+	w.settle()
+	w.in("list", "first", transitionStopped, "exited with 3")
+	stop := w.incident("list").Id
+	if err := os.Remove(filepath.Join(w.world, "skip-api")); err != nil {
+		t.Fatal(err)
+	}
+	w.propose("notes", w.plan("other", w.change("service", "api", "deploy", "v1", "v2")))
+	w.settle()
+	w.in("notes", "other", transitionStopped, "supervisor")
+	w.has("api", "v2")
+	w.yard.restart(inbox)
+	w.edit("list", func(s *state) {
+		s.Observations = append(s.Observations, &v1.Observation{Id: "ended", UnixMillis: time.Now().UnixMilli()})
+	})
+	refusedWith(
+		t,
+		w.decide(
+			"late",
+			&v1.RolloutDecision{Candidate: "list-candidate", Transition: "first", Reason: "A ended", Settled: "ended"},
+		),
+		"already settled",
+	)
+	w.set("api", "v1")
+	w.settle()
+	w.in("list", "first", transitionStopped, "exited with 3")
+	if i := w.incident(
+		"list",
+	); i.Id != stop || i.Resolved != 0 ||
+		len(w.ledgerOf("list").Transitions[0].Receipts) != 0 {
+		t.Fatalf("lost stop or credited B: %v", i)
+	}
+	w.writes(2)
+	inbox.wantPages(2)
 }

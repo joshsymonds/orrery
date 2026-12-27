@@ -50,6 +50,7 @@ stores it with the same request.
 | `exposure` | `configRef`, `package` | Names the hosts where an ordinary switch would install a stopped package |
 | `hold ID`, `unhold ID` | | Stops every later write on this host, also a restoration |
 | `watch-arm` | `id`, `incident`, `host`, `operation`, `deadline` | Tests the owner's independent route, then watches another host |
+| `watch-inbox ID` | `incident` | Returns the watch's receipt, defers during delivery, or records that the controller owns the page for this incident |
 | `watch-status`, `watch-disarm`, `watch-reconcile` | | See [the watch](#the-independent-watch) |
 | `observe` | | The profile, the running system, and the package behind each service process with its revision |
 | `cached` | `path`, `revision`, `narHash` | Whether the cache holds this package. Builds and pushes nothing |
@@ -164,7 +165,7 @@ unless the receiver confirms it. Give it a later deadline than the operation, so
 |---|---|
 | `disarmed` | The switch was healthy or refused. Nobody was paged |
 | `notified` | The owner was told once, with the last confirmed state and the recovery command |
-| `transferred` | Orrery's inbox already had the incident, or `watch-disarm` handed it over |
+| `transferred` | Orrery owns the page, its inbox already had the incident, or `watch-disarm` handed it over |
 | `reconciled` | The host was read again. `final` has its outcome |
 
 After a settled outcome of a host that answered, the watch keeps asking the inbox for `graceMillis` of `fleet.json`, two
@@ -317,13 +318,18 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   Missing status or decision at the end of the wait is unknown. It allows neither promotion nor restoration.
   If the host never received a decision whose deadline passed, inspect its status and request a fresh `verify`
   on the host to establish a new window.
-- `told HOST...` is read-only. With `ORRERY_INCIDENT` it asks each watching host, through `watch-status`, whether the
-  watch of that incident delivered its alert. It prints `told` for a receipt and `pending` while a live watch is
-  sending, including while it saves the receipt. Between failed attempts the controller can page through the inbox.
-  Older watch records without `sending` defer the inbox until the first attempt ends or the watch stops.
-  An operator taking over can use `watch-disarm`. An unreachable watch gives no answer, so the controller pages.
-  A partition or lost receipt can leave both routes delivering. To guarantee one page across routes, both must
-  use a shared receiver that durably deduplicates by incident ID. Separate receivers cannot guarantee this.
+- After recording an incident, the controller asks `told HOST...` for the receipt under `ORRERY_INCIDENT`.
+  It reads `watch-status` and prints `told` for a matching receipt. An armed watch can start a send at any time.
+  Before the inbox can take responsibility, `watch-inbox` checks the incident on the watch host under the same
+  lock that protects the start of every send. It returns any delivery that won the race. While a send is in
+  progress the adapter answers `pending`, including while the watch saves its receipt. Otherwise the watch host
+  saves the handoff before answering. Even after restart, a watch checks that record before sending. A controller
+  that crashes after takeover owes the page from its durable incident on recovery. Only notification records change.
+- Upgrade the watch and adapter together. Older watches lack this handoff. An operator taking over can use
+  `watch-disarm`. If the watch is unreachable or the receipt query times out the controller pages. An incompatible
+  watch, partition or lost receipt can leave both routes delivering. To guarantee one page, the shared receiver or
+  final device must map the watch and inbox IDs to the same occurrence, durably deduplicate it and return a stable
+  receipt. A later occurrence needs its own key.
 - `switch` ends when the supervisor has settled. The plan's probe therefore needs no `retrySeconds`. Give the transition a
   `deadlineSeconds` that is longer than `seconds` in the bindings.
 - The watch uses the key of the incident that Orrery would raise, so the owner hears of a stopped switch once.

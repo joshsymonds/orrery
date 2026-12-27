@@ -252,6 +252,10 @@ func (r *pass) ready(ctx context.Context, p *Progress) (bool, error) {
 		return false, r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
 	}
 	if len(p.at(desired)) == len(p.Transition.Changes) {
+		// A different writer can take a provisional claim during the read.
+		if err = r.Commands.Commit(ctx, p.Operation, p.Transition.Resources()); err != nil {
+			return false, r.refused(ctx, p, err)
+		}
 		return false, r.confirm(ctx, p, false)
 	}
 	for _, c := range p.Transition.Changes {
@@ -434,6 +438,9 @@ func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
 		}
 		return r.wait(ctx, p, Wait{Reason: ended.Detail, Until: r.later(p)})
 	}
+	if err = r.ownReading(ctx, p, a); err != nil || p.Wait != nil {
+		return err
+	}
 	if !a.Returned {
 		a.Returned, a.ExitCode, a.Output = true, ended.Result.ExitCode, brief(ended.Result.Text)
 		a.Detail = ended.Detail
@@ -446,6 +453,34 @@ func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
 		return failure
 	}
 	return r.reconcile(ctx, p, a)
+}
+
+// ownReading also covers ReadBack and a restart between releasing a claim
+// and saving the stop. Only a committed claim excludes other writers during
+// the reads outside the controller gate.
+func (r *pass) ownReading(ctx context.Context, p *Progress, a *Dispatch) error {
+	resources := p.Transition.Resources()
+	if !a.Detached {
+		err := r.Commands.Commit(ctx, p.Operation, resources)
+		var refused *RefusalError
+		if err == nil {
+			return nil
+		}
+		if !errors.As(err, &refused) || !p.settled() {
+			return r.refused(ctx, p, err)
+		}
+		a.Detached = true
+		if failure := r.save(ctx); failure != nil {
+			return failure
+		}
+	}
+	if err := r.Commands.Claim(ctx, p.Operation, resources); err != nil {
+		return r.refused(ctx, p, err)
+	}
+	if err := r.Commands.Commit(ctx, p.Operation, resources); err != nil {
+		return r.refused(ctx, p, err)
+	}
+	return nil
 }
 
 // unstarted counts the attempts in a row that the host could not start, since somebody last decided.
@@ -477,8 +512,7 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 	}
 	if p.acted(a) {
 		if a.Answered && a.Recovered.Outcome == NotApplied && p.repeats(a) {
-			a.close(NotApplied, a.Detail, r.now())
-			return r.record(ctx)
+			return r.retryReady(ctx, p, a, a.Detail)
 		}
 		return r.recovered(ctx, p, a)
 	}
@@ -512,11 +546,19 @@ func (r *pass) missing(ctx context.Context, p *Progress, a *Dispatch, left strin
 		return r.wait(ctx, p, Wait{Reason: why, Offline: true, Until: r.later(p)})
 	}
 	if a.Outcome == Unknown && p.repeats(a) {
-		a.close(NotApplied, "settled without "+left, r.now())
-		return r.record(ctx)
+		return r.retryReady(ctx, p, a, "settled without "+left)
 	}
 	a.close(Unknown, a.unproven(left), r.now())
 	return r.unfinished(ctx, p, a)
+}
+
+// A new dispatch must get its own permits and claim, even if it cannot start today.
+func (r *pass) retryReady(ctx context.Context, p *Progress, a *Dispatch, detail string) error {
+	a.close(NotApplied, detail, r.now())
+	if err := r.record(ctx); err != nil {
+		return err
+	}
+	return r.free(ctx, p)
 }
 
 // repeats reports whether somebody answered the Stop of this command, which is over and which a second run cannot harm.
@@ -600,7 +642,7 @@ func (r *pass) collect(p *Progress, a *Dispatch) (left, foreign string) {
 		held := p.identity(c.Resource)
 		switch held {
 		case c.Desired:
-			r.receive(p, c, prior(a, c.Resource) != c.Desired, a.ExitCode != 0)
+			r.receive(p, c, !a.Detached && prior(a, c.Resource) != c.Desired, a.ExitCode != 0)
 		case "":
 			missing = append(missing, c.Key())
 			unread = append(unread, "\n"+c.Key()+": "+p.reading(c.Resource).Detail)
@@ -638,7 +680,7 @@ func (r *pass) recovered(ctx context.Context, p *Progress, a *Dispatch) error {
 		for _, c := range p.Transition.Changes {
 			// What the restoration does not reach stays, and has its receipt.
 			if !p.Transition.restorable(c.Resource) && p.identity(c.Resource) == c.Desired {
-				r.receive(p, c, prior(a, c.Resource) != c.Desired, true)
+				r.receive(p, c, !a.Detached && prior(a, c.Resource) != c.Desired, true)
 			}
 		}
 		outcome = Failed

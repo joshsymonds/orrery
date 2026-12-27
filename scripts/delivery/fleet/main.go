@@ -124,6 +124,10 @@ func (h *host) command(ctx context.Context, name, id string, stdin io.Reader) (a
 		return input(ctx, stdin, h.exposure)
 	case "switch":
 		return input(ctx, stdin, h.accept)
+	case "watch-inbox":
+		return input(ctx, stdin, func(_ context.Context, q inboxRequest) (any, error) {
+			return h.inboxReceipt(id, q)
+		})
 	case "watch-arm":
 		return input(ctx, stdin, h.arm)
 	case "observe":

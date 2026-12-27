@@ -123,7 +123,7 @@ Name that `step` when several change the same resource: without it the write wai
 | `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
 | `step` | The step of the plan that this carries out. It has to change every resource of `changes`. |
 | `probes` | Health checks by read-only commands |
-| `told` | A read-only command that prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `ORRERY_…` variables of the operation. The incident is then recorded without a page. `pending` defers this page while the watch delivers. Orrery asks again. Any other answer or no answer in 15 seconds pages the owner. |
+| `told` | A command with read-only access to rollout resources. It prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `ORRERY_…` variables of the operation. A delivery receipt makes the inbox alert quiet. A watch can record the handoff of paging responsibility for that incident. `pending` defers this page while the watch delivers. Orrery asks again. Any other answer or no answer in 15 seconds pages the owner. |
 | `replaces` | The refused or incomplete transitions that this one continues, as a list. The old intents stay on record. If the host of an old command still watches over it, that watch ends first. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left, and put back only what that one replaced. Another state is an operation of its own. |
 | `reverses` | The confirmed transition that this one undoes by a new state, after others have built on it |
@@ -158,6 +158,11 @@ grants and receipts. `next` names what a decision can do now:
 | `verify` | `"verify": true` | Runs the probes of a confirmed transition again. It cannot write. |
 | `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. Orrery records a final reading before freeing the resources. A complete reading clears the write stop and leaves any required probes to run. A failed probe has its own incident. Partial or unreadable effects keep the uncertainty on the Release. A successor must check its own preconditions. |
 | `replace` | | A new transition with `replaces` |
+
+Settlement needs the original resource claim. An ended synchronous command has already settled even if its
+effects are uncertain. A new settlement is refused before any reading. Replaying the original decision can finish
+releasing its claim. After a claim ends, a retry must acquire the resources again before reading them. An installation
+found then can satisfy the target, but the earlier command gets no credit for changing it. Existing receipts stand.
 
 `verify` works for a file rollout too, without `transition`.
 

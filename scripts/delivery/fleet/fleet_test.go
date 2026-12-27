@@ -520,3 +520,64 @@ grep -q '"sending": true' "$1" && echo '{"id":"op/stopped/0","receipt":"ok"}'`, 
 		t.Fatalf("no independent retry: %+v", retry)
 	}
 }
+
+// The controller can win while the watcher still holds an armed record in
+// memory. The transfer survives a restart before either side sends a page.
+func TestWatchInboxTransfer(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		h := &host{settings: settings{State: t.TempDir(), Receiver: []string{"false"}}}
+		q := inboxRequest{Incident: "op/stopped/0"}
+		w := &watchRecord{verdict: verdict{Outcome: watchArmed}, Request: watchRequest{ID: "w", Incident: q.Incident}}
+		if retry {
+			w.Notification = &delivery{ID: q.Incident, Attempts: 1, Problem: "rejected"}
+		}
+		if err := save(h.record(watches, "w"), w); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.inboxReceipt("w", inboxRequest{Incident: "op/stopped/1"}); err == nil {
+			t.Fatal("transferred a different occurrence")
+		}
+		for range 2 {
+			answer, err := h.inboxReceipt("w", q)
+			if err != nil || answer.Outcome != watchTransferred {
+				t.Fatalf("handoff: %+v, %v", answer, err)
+			}
+			before := w.Notification
+			if err = h.notify(t.Context(), w, false, outcomeFailed, "stopped"); err != nil ||
+				w.Outcome != watchTransferred || w.Notification != before {
+				t.Fatalf("sent after handoff: %+v, %v", w, err)
+			}
+			w, err = h.watchRecord("w")
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestWatchSendingKeepsPage(t *testing.T) {
+	h := &host{settings: settings{State: t.TempDir()}}
+	lock, err := claim(h.lockPath(watches, "w"))
+	if err != nil || lock == nil {
+		t.Fatal("could not start watch", err)
+	}
+	defer lock.Close()
+	q := inboxRequest{Incident: "op/stopped/0"}
+	w := &watchRecord{verdict: verdict{Outcome: watchArmed}, Request: watchRequest{ID: "w", Incident: q.Incident}}
+	if err = h.beginSend(w); err != nil || !w.Sending {
+		t.Fatal("could not announce send", err)
+	}
+	answer, err := h.inboxReceipt("w", q)
+	if err != nil || answer.Outcome != watchArmed {
+		t.Fatalf("inbox won during send: %+v, %v", answer, err)
+	}
+	w.Sending, w.Outcome = false, watchNotified
+	w.Notification = &delivery{ID: q.Incident, Delivered: true, Receipt: "page"}
+	if err = save(h.record(watches, "w"), w); err != nil {
+		t.Fatal(err)
+	}
+	answer, err = h.inboxReceipt("w", q)
+	if err != nil || answer.Notification == nil || answer.Notification.Receipt != "page" {
+		t.Fatalf("lost receipt: %+v, %v", answer, err)
+	}
+}

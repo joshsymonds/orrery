@@ -283,14 +283,75 @@ func (h *host) advance(ctx context.Context, w *watchRecord) error {
 	return h.notify(ctx, w, waiting, outcome, detail)
 }
 
+// The controller has a durable incident before asking for its page. The
+// watch host arbitrates that request against the start of each send. The
+// lock covers local records only, never the receiver or an inbox lookup.
+type inboxRequest struct {
+	Incident string `json:"incident"`
+}
+
+const pages = "pages"
+
+func (h *host) inboxReceipt(id string, q inboxRequest) (*watchRecord, error) {
+	if !identifier.MatchString(id) || q.Incident == "" {
+		return nil, refuse("name the watch and its incident")
+	}
+	lock, err := claim(h.lockPath(pages, id))
+	if err != nil {
+		return nil, err
+	}
+	if lock == nil {
+		return &watchRecord{verdict: verdict{outcomePending, "a send is starting"}}, nil
+	}
+	defer lock.Close()
+	w, err := h.watchStatus(id)
+	if err != nil {
+		return nil, err
+	}
+	if w.Request.Incident != q.Incident {
+		return nil, refuse("the incident does not match watch %s", id)
+	}
+	if w.Outcome != watchArmed || w.Sending && w.Running {
+		return w, nil
+	}
+	// A restarted watcher must see the takeover even if it last saved
+	// an armed record. Never overwrite the watch loop's own record.
+	if failure := save(h.record(pages, id), q); failure != nil {
+		return nil, failure
+	}
+	w.verdict = verdict{watchTransferred, "the controller owns the page"}
+	return w, nil
+}
+
+func (h *host) beginSend(w *watchRecord) error {
+	id := w.Request.ID
+	lock, err := claim(h.lockPath(pages, id))
+	if err != nil || lock == nil {
+		// A controller checking the receipt can finish first. The next
+		// pass will see its durable answer or attempt the send again.
+		return err
+	}
+	defer lock.Close()
+	var taken inboxRequest
+	found, err := load(h.record(pages, id), &taken)
+	if err != nil {
+		return err
+	}
+	if found && taken.Incident == w.Request.Incident {
+		w.verdict = verdict{watchTransferred, "the controller owns the page"}
+		return nil
+	}
+	w.Sending = true
+	return save(h.record(watches, id), w)
+}
+
 func (h *host) notify(ctx context.Context, w *watchRecord, waiting bool, outcome, detail string) error {
 	q := w.Request
 	// Announce the attempt before the final inbox check. A previous failure
 	// must neither mask a send in progress nor suppress the inbox between tries.
 	waiting = waiting || time.Now().UnixMilli() < w.RetryAt
 	if !waiting {
-		w.Sending = true
-		if err := save(h.record(watches, q.ID), w); err != nil {
+		if err := h.beginSend(w); err != nil || !w.Sending {
 			return err
 		}
 		defer func() { w.Sending = false }()

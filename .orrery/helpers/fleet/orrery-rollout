@@ -11,7 +11,7 @@
     orrery-rollout --bindings FILE told HOST...                whether a watching host reports the watch of this incident as delivered
 
 distribute, switch and restore carry out the operation that the controller describes in its ORRERY_* variables, and no
-other. The rest only reads. Exit 0 with the expected text is healthy or told, a positive exit is a failure, and exit 0
+other. The rest only reads rollout resources. told also coordinates the paging receipt. Exit 0 with the expected text is healthy or told, a positive exit is a failure, and exit 0
 with no output is unknown. docs/delivery/orrery-fleet.md explains the bindings and the limits.
 """
 
@@ -408,8 +408,7 @@ def verdict(run, rollout, host, request, receipt):
 
 
 def told(run, hosts):
-    """Whether a watching host's receipt says that the independent watch of this incident reached the owner. Read only.
-    Every failure to find out is silence, which the engine reads as not told."""
+    """Read the delivery receipt or obtain exclusive responsibility for this incident's page."""
     incident = os.environ.get("ORRERY_INCIDENT", "")
     if not incident:
         return ""
@@ -422,16 +421,23 @@ def told(run, hosts):
     for host in hosts:
         for name, since in names:
             try:
-                record = run.ask("on", host, "watch-status", name.replace("/", "-"))
+                watch = name.replace("/", "-")
+                record = run.ask("on", host, "watch-status", watch)
+                if (record.get("request") or {}).get("incident") == name and record.get("outcome") == "armed":
+                    # Even an idle watch can start a send before this answer reaches us.
+                    # During a send leave the watch in charge through saving the receipt.
+                    if record.get("running") and record.get("sending", not record.get("notification")):
+                        pending = True
+                        continue
+                    record = run.ask("on", host, "watch-inbox", watch, request={"incident": name})
+                    if record.get("outcome") in ("pending", "armed"):
+                        pending = True
             except Exception:  # Unreachable or unreadable: not told. Nothing is raised for the engine to page on.
                 continue
             notice = record.get("notification") or {}
             if (record.get("request") or {}).get("incident") == name and notice.get("delivered") and \
                     notice.get("receipt") and notice.get("at", 0) >= since:
                 return "told"
-            if (record.get("request") or {}).get("incident") == name and record.get("running") and \
-                    record.get("outcome") == "armed" and record.get("sending", not notice):
-                pending = True
     return "pending" if pending else ""
 
 

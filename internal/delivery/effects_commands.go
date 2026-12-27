@@ -606,8 +606,10 @@ func (h *operations) evidence(event rollout.Event) {
 	var argv []string
 	exit := int32(0)
 	if receipt := event.Change; receipt != nil {
-		text = fmt.Sprintf("%s holds %q. Before %s it held %q.",
-			receipt.Resource.Key(), receipt.Identity, event.Transition, receipt.Before)
+		text = fmt.Sprintf("%s holds %q.", receipt.Resource.Key(), receipt.Identity)
+		if receipt.Changed {
+			text += fmt.Sprintf(" Before %s it held %q.", event.Transition, receipt.Before)
+		}
 		for _, change := range p.Transition.Changes {
 			if change.Resource == receipt.Resource {
 				argv = change.Read.Argv()

@@ -138,7 +138,14 @@ func (w *world) Claim(_ context.Context, operation string, resources []rollout.R
 	return nil
 }
 
-func (w *world) Commit(context.Context, string, []rollout.Resource) error { return nil }
+func (w *world) Commit(_ context.Context, operation string, resources []rollout.Resource) error {
+	for _, r := range resources {
+		if w.claims[r.Key()] != operation {
+			return &rollout.RefusalError{Reason: "lost claim for " + r.Key()}
+		}
+	}
+	return nil
+}
 
 func (w *world) Free(_ context.Context, operation string) error {
 	maps.DeleteFunc(w.claims, func(_, by string) bool { return by == operation })
