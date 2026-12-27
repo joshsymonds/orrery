@@ -56,6 +56,9 @@ func TestHistoryWorkOnUnchangedQueue(t *testing.T) {
 	y.must(y.storage.Save(ctx, version+1, data))
 	retained := measure()
 	withHistory := placement()
+	if got := len(y.snapshot().Settled); got != len(accounts) {
+		t.Fatalf("retained %d settled accounts, want %d", got, len(accounts))
+	}
 	t.Logf("allocations for active, pending and miss: empty %.0f, retained %.0f", baseline, withHistory)
 	if withHistory > baseline+50 {
 		t.Fatal("placement reprocessed retained history")

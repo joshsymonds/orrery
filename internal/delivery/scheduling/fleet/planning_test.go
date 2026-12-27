@@ -82,10 +82,35 @@ func TestPlanningEveryOfferedStartFitsSharedBudget(t *testing.T) {
 	if r.Offer == nil {
 		t.Fatal("missing choice between one and two starts")
 	}
-	opt := optionStarting(t, r.Offer, "large", false)
-	got, err := y.Choose(t.Context(), fleet.Choice{Offer: r.Offer.ID, Option: opt.ID})
-	if err != nil || len(got) != 2 {
-		t.Fatalf("admitted %v then chose %v: %v", placed(r), got, err)
+	// Each choice consumes the offer. Replay it from the same ledger, including common admissions.
+	_, data, err := y.storage.Load(t.Context())
+	y.must(err)
+	var large, pair bool
+	for _, opt := range r.Offer.Options {
+		trial := newYard(t, offering)
+		trial.must(trial.storage.Save(t.Context(), 1, data))
+		got, err := trial.Choose(t.Context(), fleet.Choice{Offer: r.Offer.ID, Option: opt.ID})
+		if err != nil {
+			t.Fatalf("%s %v after %v: %v", opt.ID, opt.Start, placed(r), err)
+		}
+		want := map[string]string{}
+		for _, p := range opt.Start {
+			want[p.Request] = p.Host
+		}
+		wantPlaced(t, fleet.Round{Admitted: got}, want)
+		large = large || want["large"] == "a"
+		pair = pair || len(got) == 2 && got[0].Request.Need.MilliCPU == 2000 && got[1].Request.Need.MilliCPU == 2000
+		// A four-CPU host costs 4000 micros for 20 minutes, or one micro per milliCPU.
+		var cost int64
+		for _, reservation := range slices.Concat(r.Admitted, got) {
+			cost += reservation.Request.Need.MilliCPU
+		}
+		if committed := trial.snapshot().Budgets[0].CommittedMicros; committed != cost || cost > 4000 {
+			t.Errorf("%s after %v: committed %d, want %d within 4000", opt.Summary, placed(r), committed, cost)
+		}
+	}
+	if !large || !pair {
+		t.Fatalf("want both large and a pair of two-CPU jobs, got %+v", r.Offer.Options)
 	}
 }
 

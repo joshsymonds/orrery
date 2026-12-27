@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -145,8 +146,8 @@ func TestSupersededChoiceStops(t *testing.T) {
 
 func TestSharedEvidenceBudget(t *testing.T) {
 	o := &order{Schedule: &v1.Schedule{}}
-	if inputsOf(o, "").Limits.OutputBytes <= outputLimit {
-		t.Fatal("a full artifact leaves no room for the worker log")
+	if slack := inputsOf(o, "").Limits.OutputBytes - outputLimit; slack < capture.MaxText {
+		t.Fatalf("a full artifact leaves %d bytes for the worker log, want at least %d", slack, capture.MaxText)
 	}
 }
 

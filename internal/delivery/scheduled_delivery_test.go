@@ -134,37 +134,42 @@ func TestScheduledDeliveryReplay(t *testing.T) {
 	s := f.state(t)
 	a, b := s.attempt("first"), s.attempt("second")
 	dir := f.spool(a)
-	o, err := readRecord[order](dir, orderFile)
+	o, fl, r := physicalResult(t, f, a)
+	consumer, err := readRecord[order](f.spool(b), orderFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	fl := &flight{}
-	fl.Target.Host = "local"
-	if err = persist(filepath.Join(dir, flightFile), fl); err != nil {
-		t.Fatal(err)
-	}
 	asked := publishPassed(t, f, a)
-	if _, err = f.resultFor(ctx, s, b, o); !errors.Is(err, reuse.ErrPending) {
+	if _, err = f.resultFor(ctx, s, b, consumer); !errors.Is(err, reuse.ErrPending) {
 		t.Errorf("unconfirmed success: %v", err)
 	}
 	o.Outputs = []string{"report"}
 	if err = os.Mkdir(filepath.Join(dir, outputsDir), dirMode); err != nil {
 		t.Fatal(err)
 	}
-	r := &receipt{Artifacts: []*wire.CommandArtifact{{Path: "report"}}}
+	r.Artifacts = []*wire.CommandArtifact{{Path: "report"}}
 	if err = f.keepEvidence(ctx, dir, o, fl, r); err != nil {
 		t.Fatal(err)
 	}
 	if r.Result.ExitCode != capture.NoExit || exists(dir, outputsDir) {
 		t.Errorf("revoked outputs survived: %+v", r)
 	}
-	if _, failure := f.resultFor(ctx, s, b, o); !errors.Is(failure, reuse.ErrDamaged) {
+	if _, failure := f.resultFor(ctx, s, b, consumer); !errors.Is(failure, reuse.ErrDamaged) {
 		t.Errorf("shared success survived uncertain replay: %v", failure)
 	}
 	asked.Attempt, asked.Consumer = "third", s.id+"/third/third"
 	if d, failure := f.shared.Claim(ctx, *asked); failure != nil || d.Kind != reuse.Run {
 		t.Errorf("new claim after uncertain replay: %+v %v", d, failure)
+	}
+
+	// With only the exit restored, the same evidence must satisfy the join.
+	r.Result.ExitCode = 0
+	if err = persist(filepath.Join(dir, receiptFile), r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.resultFor(ctx, s, b, consumer); err != nil {
+		t.Fatalf("matching success refused: %v", err)
 	}
 }
 

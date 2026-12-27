@@ -10,11 +10,11 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-func (f *captureFixture) queueVerification(t *testing.T, s *state, id string) *v1.CommandAttempt {
+func (f *captureFixture) queueVerification(t *testing.T, s *state, id string, seconds int64) *v1.CommandAttempt {
 	t.Helper()
 	check := &v1.Capture{
 		Revision: "first", Argv: []string{"check"},
-		Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 1, IncludeBase: true},
+		Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 1, IncludeBase: true, Seconds: seconds},
 	}
 	req := &v1.ActRequest{OperationId: id, Action: &v1.ActRequest_Capture{Capture: check}}
 	out := new(v1.ActResponse)
@@ -28,8 +28,8 @@ func TestVerificationRetryConcurrent(t *testing.T) {
 	f := submittedChange(t)
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
-	first := f.queueVerification(t, s, "initial")
-	next := f.queueVerification(t, s, "parallel")
+	first := f.queueVerification(t, s, "initial", 0)
+	next := f.queueVerification(t, s, "parallel", 0)
 	// The receipt arrived after submission but before placement. On the
 	// worker's clock, the failure could appear to predate the second order.
 	first.Host = "worker"
@@ -53,10 +53,10 @@ func TestVerificationRetryOrder(t *testing.T) {
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
 	k := s.candidate("first")
-	first := f.queueVerification(t, s, "initial")
+	first := f.queueVerification(t, s, "initial", 0)
 	first.Host = "worker"
 	first.Ended, first.Observation, first.Status.Phase = first.Submitted+10000, first.Id, failed
-	retry := f.queueVerification(t, s, "repeat")
+	retry := f.queueVerification(t, s, "repeat", 0)
 	if retry.Previous != first.Id || retry.Host != "" || retry.Placement.Comparison != s.agreement().Base {
 		t.Error("queued repeat lost its predecessor or comparison", retry)
 	}
@@ -70,12 +70,43 @@ func TestVerificationRetryOrder(t *testing.T) {
 	}
 }
 
+func TestVerificationRetryTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		initial, repeat int64
+		link            bool
+	}{
+		{"explicit default", 0, 3600, true},
+		{"implicit default", 3600, 0, true},
+		{"changed limit", 0, 3601, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := submittedChange(t)
+			s := f.state(t)
+			s.Environment = f.source(t.Context(), s)
+			first := f.queueVerification(t, s, "initial", tc.initial)
+			first.Host = "worker"
+			first.Ended, first.Observation, first.Status.Phase = first.Submitted, first.Id, failed
+			retry := f.queueVerification(t, s, "repeat", tc.repeat)
+			wantPrevious, wantGap := "", first.Id
+			if tc.link {
+				wantPrevious, wantGap = first.Id, ""
+			}
+			retry.Host = first.Host
+			retry.Ended, retry.Observation, retry.Status.Phase = retry.Submitted, retry.Id, passed
+			if _, gap := s.verificationStatus(s.candidate("first")); retry.Previous != wantPrevious || gap != wantGap {
+				t.Errorf("previous %q, gap %q, want %q, %q", retry.Previous, gap, wantPrevious, wantGap)
+			}
+		})
+	}
+}
+
 func TestVerificationExplicitRetry(t *testing.T) {
 	f := submittedChange(t)
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
 	e := s.invocation(engineer)
-	first := f.queueVerification(t, s, "initial")
+	first := f.queueVerification(t, s, "initial", 0)
 	out := new(v1.ActResponse)
 	first.Host = "worker"
 	first.Ended, first.Observation, first.Status.Phase = first.Submitted, first.Id, failed
