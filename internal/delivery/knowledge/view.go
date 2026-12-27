@@ -179,6 +179,13 @@ func compact(d *v1.Design, role string) {
 		r.Delta = nil
 		shorten(&r.Gap, &r.Risk)
 	}
+	for _, review := range d.Deliberations {
+		review.Request, review.Assignments, review.Findings = nil, nil, nil
+		if summary := review.Synthesis; summary != nil {
+			summary.Resolutions = nil
+			shorten(&summary.Summary, &summary.Extras)
+		}
+	}
 	compactWork(d)
 	compactKnowledge(d)
 	for _, i := range d.Invocations {

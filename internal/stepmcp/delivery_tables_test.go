@@ -46,7 +46,7 @@ func roleTables() map[string]roleTable {
 			actions: common + "capture commission resolve fulfill correct answer retain retryReview stopBatch guide " +
 				"discovery relate audience",
 			reads:  reads,
-			parts:  staffed + " assurance",
+			parts:  staffed + " assurance deliberation",
 			extras: "delivery_guide delivery_submit goal_control goal_get goal_list step_start",
 		},
 		"Engineer": {
@@ -71,6 +71,9 @@ func roleTables() map[string]roleTable {
 			parts:   record + " source search files patch",
 		},
 		"Specialist":   {actions: common, reads: reads, parts: record + " source search files patch"},
+		"deliberation": {actions: "finding", reads: "cursor", parts: "request source search"},
+		"journeys":     {actions: "finding", reads: "cursor", parts: "request"},
+		"revision":     {reads: "cursor", parts: "request source search"},
 		"discovery":    {actions: "claim", reads: "cursor", parts: frozen},
 		"mapping":      {reads: "cursor", parts: frozen},
 		"verification": {actions: "verdict", reads: "cursor", parts: frozen},
@@ -106,6 +109,8 @@ func withheld(role string) map[string]string {
 		fields["delivery_act.capture"] = "readback"
 		// A guarded transition is answered by a Shipper, whose session names its role.
 		fields["delivery_act.rollout"] += " transition verify settled"
+	case "deliberation", "journeys":
+		fields["delivery_act.finding"] = "subject observations blueprints artifacts"
 	case "Director":
 		fields["delivery_act.capture"] = "revision"
 		fields["delivery_act.audience"] = "id actor generation recorded"
@@ -151,6 +156,10 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"ActRequest":           "operationId designId generation",
 		"InspectRequest":       "designId part",
 		"SubmitDesignsRequest": "designs",
+		"ProjectExcerpt":       "path quote",
+		"DesignReviewRequest":  "ownerWords",
+		"DesignSynthesis":      "summary",
+		"DesignResolution":     "finding result",
 		"DesignSubmission":     "operationId designId decision ownerInstruction",
 		"Blueprint":            "id expected",
 		"Commission":           "id",

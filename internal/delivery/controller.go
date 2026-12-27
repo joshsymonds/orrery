@@ -439,6 +439,9 @@ func (c *Controller) view(
 	if scopedReviewRead(i, r.Part) {
 		return c.reviewView(ctx, s, i, r)
 	}
+	if r.Part == deliberationPart {
+		return s.deliberationView(i, r)
+	}
 	if r.Part == "verification" {
 		return s.verificationView(ctx, i, r)
 	}
@@ -630,7 +633,11 @@ func (c *Controller) inspect(
 			return nil, refuse(connect.CodeNotFound, "unknown Design")
 		}
 		if req.Await || req.Part == attemptPart || req.Part == "batch" || req.Part == environmentPart {
-			answer, e := c.executionView(ctx, s, actor, req)
+			read := c.executionView
+			if req.Part == deliberationPart {
+				read = c.view
+			}
+			answer, e := read(ctx, s, actor, req)
 			if !errors.Is(e, errAwait) {
 				return answer, e
 			}

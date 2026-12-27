@@ -102,6 +102,10 @@ func (s *state) finding(id string) *v1.Finding {
 }
 
 func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocation {
+	return s.queue(s.agreement(), role, cause, base, sub)
+}
+
+func (s *state) queue(a *v1.AgreeRequest, role, cause, base string, sub *v1.Subject) *v1.Invocation {
 	hint := role
 	if role == shipper && s.delegated() {
 		hint = "delivery"
@@ -118,7 +122,7 @@ func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocatio
 		Base:         base,
 		State:        queued,
 		PriorSignals: int64(len(s.Signals)),
-		Profile:      profileFor(s.agreement(), role),
+		Profile:      profileFor(a, role),
 	}
 	s.Invocations = append(s.Invocations, i)
 	return i
@@ -548,8 +552,9 @@ func (c *Controller) Control(
 	}
 	out := new(v1.ControlResponse)
 	err := c.write(ctx, owner, m, out, func(s *state) error {
-		withdrawDraft := s.Draft != nil && m.GetExecution() == withdrawn
-		if s.Generation != m.Generation || s.Generation == 0 && !withdrawDraft {
+		draftControl := s.Draft != nil &&
+			(m.GetExecution() == withdrawn || s.invocation(m.GetStop()).GetReviewTask().GetDraft() != "")
+		if s.Generation != m.Generation || s.Generation == 0 && !draftControl {
 			return stale("unknown Design revision")
 		}
 		if err := c.control(ctx, s, m, out); err != nil {
@@ -776,7 +781,8 @@ func (s *state) retrySingleReviewer(i *v1.Invocation) error {
 func (s *state) latest(i *v1.Invocation) bool {
 	for n := len(s.Invocations) - 1; n >= 0; n-- {
 		next := s.Invocations[n]
-		if next.Consultation == "" && next.Role == i.Role && next.Subject.Id == i.Subject.Id {
+		if next.Consultation == "" && next.Role == i.Role && next.Subject.Kind == i.Subject.Kind &&
+			next.Subject.Id == i.Subject.Id {
 			return next == i
 		}
 	}
@@ -933,7 +939,9 @@ func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {
 		// A crash after starting the step can leave it queued in the Design.
 		if _, err := c.db.Step(ctx, id); errors.Is(err, store.ErrNoStep) {
 			i.State, i.Fault = ended, "stopped before launch"
-			if s.responsible(i) {
+			if i.GetReviewTask().GetDraft() != "" {
+				i.ReviewTask.Sealed = c.now().UnixMilli()
+			} else if s.responsible(i) {
 				s.stopped(i)
 			}
 			return nil

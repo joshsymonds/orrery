@@ -194,7 +194,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		return err
 	}
 	owned := s.checkoutPaths(i)
-	repo := s.agreement().Repository
+	repo := s.roleRepository(i)
 	start := enginehost.StepStart{
 		DeliveryID: i.Id,
 		Agent:      i.Profile,
@@ -225,7 +225,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		return fmt.Errorf("launch interrupted: %w", ctx.Err())
 	}
 	if err != nil && shared && start.PreparedWorktree != "" {
-		c.releaseSnapshot(ctx, s, start.Host, start.PreparedWorktree, i.Base)
+		c.releaseSnapshot(ctx, repo, start.Host, start.PreparedWorktree, i.Base)
 	}
 	return c.recordLaunch(ctx, s, i, start, err)
 }
@@ -272,7 +272,11 @@ func (c *Controller) recordLaunch(
 
 func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row store.StepRow) {
 	i.State = ended
-	c.history(s, i.Id, "", "return", i.Status, i.Subject)
+	cause := "return"
+	if i.GetReviewTask().GetDraft() != "" {
+		cause = "Design Review return"
+	}
+	c.history(s, i.Id, "", cause, i.Status, i.Subject)
 	if i.ReviewTask != nil {
 		t := i.ReviewTask
 		t.Sealed = c.now().UnixMilli()
@@ -1142,7 +1146,7 @@ func (c *Controller) launchPrepared(
 	start *enginehost.StepStart,
 ) error {
 	var err error
-	repo := s.agreement().Repository
+	repo := s.roleRepository(i)
 	if start.Host == c.host && start.ReadOnly && i.Role == reviewer {
 		dir := c.roleDir(s, i)
 		if err = workspace.Checkout(ctx, repo, dir, i.Base); err == nil {

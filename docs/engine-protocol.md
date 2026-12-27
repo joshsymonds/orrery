@@ -446,6 +446,11 @@ two its `ReadDesign`. `delivery_guide` reads or proposes a project's [delivery g
 without a Design. The step server omits all three. See the [operator guide](delivery/operator.md#from-a-conversation)
 for the decision and receipt contract. The controller verifies the session independently of the table.
 
+For [Design Review](delivery/operator.md#optional-design-review), Discovery uses `finding` on the
+draft, with generation zero before the first agreement. Reviewers can reread the selected excerpts
+with part `request`. Only the five proposal readers and Closure can inspect `source` and `search`.
+The Director reads `deliberation` and submits the revised draft.
+
 A delivery session's table is `stepmcp.NewDeliveryTable`, which `cmd/orrery.newToolTable` builds when `ORRERY_SESSION` is a delivery session id (`protocol.DeliverySession`). It holds `delivery_act` and `delivery_inspect` and no step or cron tool. The Director also gets `delivery_submit` for the assigned Design, and `delivery_guide`. Both `orrery mcp` and `orrery mcp --step` serve the role tools with stage-specific Review guidance or the text of `internal/stepmcp/delivery_instructions.txt`. Act and inspect each make one call of the `orrery.engine.v1.Delivery` service, `Act` or `Inspect`. The arguments are the request in protobuf's JSON form and the result is the response in the same form (`stepmcp.CallDelivery`). The input schemas are read from the request messages and closed at every depth (`stepmcp.requestSchema`). `delivery_act` takes `operationId`, `designId`, `generation` and exactly one action, which its schema states as `minProperties` and `maxProperties`, because the Claude API refuses `oneOf` at the root of a tool's schema. `delivery_inspect` takes `designId` and a `part` offered to that role, such as `index`, `agreement`, `work`, `observations`, `findings`, `history`, `diff`, `releases`, `shipping`, `guidance`, `assurance` `acceptance`, Engineer `pressure` and `verification`, or Reviewer `files` and `patch` (`stepmcp.checkAct`, `stepmcp.checkInspect`). A call that lacks one of these, or holds an unknown field, is a tool error and sends nothing. The service judges everything else, including the role's authority. An `Unavailable` answer is retried with the same request.
 
 

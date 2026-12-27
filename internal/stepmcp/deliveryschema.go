@@ -14,6 +14,11 @@ import (
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
 	rolloutField    = "rollout"
+	requestField    = "request"
+	resultField     = "result"
+	draftRole       = "deliberation"
+	journeysRole    = "journeys"
+	revisionRole    = "revision"
 	askKey          = "ask"
 	answerKey       = "answer"
 	refKey          = "$ref"
@@ -64,6 +69,10 @@ func deliveryRequired() map[protoreflect.Name][]string {
 	return map[protoreflect.Name][]string{
 		"RunCommandRequest":    {operationField},
 		"SubmitDesignsRequest": {"designs"},
+		"ProjectExcerpt":       {"path", "quote"},
+		"DesignReviewRequest":  {"ownerWords"},
+		"DesignSynthesis":      {"summary"},
+		"DesignResolution":     {findingField, resultField},
 		"DesignSubmission":     {operationField, designID, decisionField, instructionField},
 		"Blueprint":            {"id", "expected"},
 		actRequestName:         {operationField, designID, generationField},
@@ -106,7 +115,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		},
 		"Claim":        {"failure", "anchor", "reproduce", "rating"},
 		"ReviewRating": {"impact", "frequency", "reach", "persistence"},
-		"Verdict":      {findingField, "result", evidenceField},
+		"Verdict":      {findingField, resultField, evidenceField},
 	}
 }
 
@@ -117,6 +126,8 @@ func deliveryNotes() map[protoreflect.FullName]string {
 	const audience = "orrery.engine.v1.Audience"
 
 	return map[protoreflect.FullName]string{
+		proposal + "review":              "One parallel Discovery. ownerWords quotes only the original request and decisions verbatim, excluding review permission, proposed solutions and tests. Supply repository and exact base. Optional projectFacts quote relevant existing behavior from tracked paths. Exclude proposal, implementation, tests and other findings.",
+		proposal + "synthesis":           "Resolve every Finding by ID. Use adopt with revised blueprint ID and acceptance, unacceptable or optional reuse guidance, or explain a different adoption. Use reject with reason, defer with boundary in explanation, or open. Give brief summary and extras for unrequested differences, especially manual work. Optional closure checks only adopted/open IDs and revision risks. Await deliberation again.",
 		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
 		proposal + "owner_instruction":   "Full latest owner message verbatim. One decision per Design per message.",
 		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
@@ -263,6 +274,12 @@ func guardedChoices() []string { return []string{transitionField, "verify", "set
 
 func roleInputs(schema, fields map[string]any, action, role string) {
 	switch action {
+	case findingField:
+		if role == draftRole || role == journeysRole {
+			for _, name := range []string{subjectField, "observations", "blueprints", "artifacts"} {
+				delete(fields, name)
+			}
+		}
 	case audienceField:
 		if role != directorRole {
 			// Only a Director can carry the owner's change to a resolved audience.
@@ -318,7 +335,7 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 			return map[string]any{enumKey: deliveryParts()}, nil
 		}
 		if field.FullName() == "orrery.engine.v1.ReadDesignRequest.part" {
-			return map[string]any{enumKey: designParts()}, nil
+			return map[string]any{enumKey: append(designParts(), draftRole)}, nil
 		}
 		return map[string]any{typeKey: stringType}, nil
 	case protoreflect.BoolKind:
@@ -366,7 +383,7 @@ func legacyReviewer(role string) bool { return role == reviewerRole || role == "
 
 func reviewStage(role string) bool {
 	switch role {
-	case experimentRole,
+	case draftRole, journeysRole, revisionRole, experimentRole,
 		assessmentRole,
 		"mapping",
 		discoveryRole,
@@ -395,7 +412,7 @@ func offered(role, name string) bool {
 		return role == engineerRole
 	case "consult":
 		return role == reviewerRole
-	case "publish", rolloutField, "request", refreshField, audienceField:
+	case "publish", rolloutField, requestField, refreshField, audienceField:
 		return releaseField(role, name)
 	case answerKey, "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == directorRole
@@ -430,7 +447,7 @@ func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 }
 
 func releaseField(role, name string) bool {
-	return role == shipperRole || role == engineerRole && name == "request" ||
+	return role == shipperRole || role == engineerRole && name == requestField ||
 		role == directorRole && name == audienceField
 }
 
@@ -438,6 +455,8 @@ func reviewField(role, name string) bool {
 	switch name {
 	case captureField, "await":
 		return role == experimentRole
+	case findingField:
+		return role == draftRole || role == journeysRole
 	case operationField, generationField, "designId", partField, "id", "cursor":
 		return true
 	case discoveryRole:
@@ -447,7 +466,10 @@ func reviewField(role, name string) bool {
 	case claimField:
 		return role == discoveryRole
 	case verdictField:
-		return role != discoveryRole && role != decisionField && role != "mapping" && role != "convergence"
+		return role != draftRole && role != journeysRole && role != revisionRole && role != discoveryRole &&
+			role != decisionField &&
+			role != "mapping" &&
+			role != "convergence"
 	default:
 		return false
 	}
@@ -524,7 +546,7 @@ func shareCopies(schema map[string]any, inFinding bool) {
 
 func verdictInputs(schema, fields map[string]any, role string) {
 	if role == materialityRole || role == assessmentRole {
-		schema["required"] = []string{findingField, "result", evidenceField, "rating"}
+		schema["required"] = []string{findingField, resultField, evidenceField, "rating"}
 	} else {
 		delete(fields, "rating")
 		delete(fields, "owned")

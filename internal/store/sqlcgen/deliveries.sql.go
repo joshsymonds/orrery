@@ -41,6 +41,51 @@ func (q *Queries) DeliveryHistory(ctx context.Context, arg DeliveryHistoryParams
 	return items, nil
 }
 
+const designOwnerWords = `-- name: DesignOwnerWords :many
+SELECT e.payload, CAST(COALESCE((
+    SELECT state FROM prompt_states WHERE session_id = e.session_id AND write_id = e.write_id
+    ORDER BY seq DESC LIMIT 1
+), '') AS TEXT) AS state
+FROM events e
+WHERE e.session_id = $1 AND e.seq <= $2 AND e.kind = 'engine_prompt'
+  AND COALESCE(orrery_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')
+ORDER BY e.seq
+`
+
+type DesignOwnerWordsParams struct {
+	SessionID string
+	Seq       int64
+}
+
+type DesignOwnerWordsRow struct {
+	Payload string
+	State   string
+}
+
+// Prior words can inform independent acceptance but can never authorize work.
+func (q *Queries) DesignOwnerWords(ctx context.Context, arg DesignOwnerWordsParams) ([]DesignOwnerWordsRow, error) {
+	rows, err := q.db.QueryContext(ctx, designOwnerWords, arg.SessionID, arg.Seq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DesignOwnerWordsRow
+	for rows.Next() {
+		var i DesignOwnerWordsRow
+		if err := rows.Scan(&i.Payload, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDelivery = `-- name: GetDelivery :one
 SELECT id, version, data, closed FROM deliveries WHERE id = $1
 `

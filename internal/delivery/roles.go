@@ -79,7 +79,7 @@ func (c *Controller) releaseWorkspace(ctx context.Context, s *state, i *v1.Invoc
 	}
 	if staticReviewer(i) && i.Workspace == c.snapshotDir(s, i) {
 		defer c.lockSnapshot(i.Workspace)()
-		c.releaseSnapshot(ctx, s, i.Host, i.Workspace, i.Base)
+		c.releaseSnapshot(ctx, s.roleRepository(i), i.Host, i.Workspace, i.Base)
 		return
 	}
 	c.cleanRole(ctx, s, i)
@@ -90,7 +90,7 @@ func (c *Controller) releaseWorkspace(ctx context.Context, s *state, i *v1.Invoc
 		return
 	}
 	if i.Revision != "" || i.Role == reviewer {
-		c.cleanup(ctx, s.agreement().Repository, i.Workspace)
+		c.cleanup(ctx, s.roleRepository(i), i.Workspace)
 	}
 }
 

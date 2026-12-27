@@ -161,6 +161,7 @@ func (s *scope) read(d *v1.Design) *v1.Design {
 	if s.whole {
 		out.Delivered = d.Delivered
 		out.Draft = d.Draft
+		out.Deliberations = d.Deliberations
 	}
 	if role := s.actor.GetRole(); role != implementer && role != reviewer {
 		out.Audience, out.Scope = d.Audience, d.Scope

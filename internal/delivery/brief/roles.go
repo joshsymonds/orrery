@@ -72,7 +72,7 @@ func (v view) duty() string {
 		}
 		return "Own corrections. Integrate work as it arrives. Work test-first where possible. " +
 			"Keep the failing example, control or measurement. Label later comparisons retrospective. " +
-			"Avoid unrequested limits, assert behavior and reuse test harnesses and safe setup. " +
+			"Avoid unrequested limits, assert behavior and reuse test harnesses and safe setup. Check Blueprint references for optional test reuse guidance. " +
 			"For decisions ask the Director. " + triage
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Use targeted TDD where applicable, keep the shared examples as " +

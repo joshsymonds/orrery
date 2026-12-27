@@ -68,7 +68,7 @@ func (c *Controller) SubmitDesigns(
 	for _, item := range r.Msg.Designs {
 		result := new(v1.DesignReceipt)
 		err = c.write(ctx, actor, item, result, func(s *state) error {
-			return c.submit(ctx, s, actor, item, result)
+			return c.submit(ctx, s, actor, proto.CloneOf(item), result)
 		})
 		if err != nil {
 			if errors.Is(err, store.ErrCommitUnknown) {
@@ -97,7 +97,10 @@ func (c *Controller) submit(
 	if m.ExpectedGeneration != s.Generation || m.ExpectedDraft != s.Draft.GetOperationId() {
 		return stale("revision changed; inspect the current agreement and draft")
 	}
-	source, err := c.instruction(ctx, s, actor, m.OwnerInstruction)
+	if invalidReviewRequest(m) {
+		return invalid("use review or synthesis only on a draft")
+	}
+	source, err := c.instruction(ctx, s, actor, m.OwnerInstruction, m.Synthesis != nil)
 	if err != nil {
 		return err
 	}
@@ -109,6 +112,9 @@ func (c *Controller) submit(
 	case draftDecision:
 		if a.Intent == "" {
 			return invalid("give the draft an intent")
+		}
+		if failure := c.reviewDraft(ctx, s, actor, a, m); failure != nil {
+			return failure
 		}
 		maskAgreement(a)
 		s.Draft = a
@@ -241,13 +247,20 @@ func (c *Controller) ReadDesign(
 	if part == "" {
 		part = "index"
 	}
-	view, err := c.view(ctx, s, "", &v1.InspectRequest{DesignId: m.DesignId, Part: part, Id: m.Id})
+	if m.Await && part != deliberationPart {
+		return nil, invalid("await deliberation")
+	}
+	req := &v1.InspectRequest{DesignId: m.DesignId, Part: part, Id: m.Id, Await: m.Await}
+	view, err := c.view(ctx, s, "", req)
+	if errors.Is(err, errAwait) && m.Await {
+		view, err = c.inspect(ctx, "", req)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(
 		&v1.ReadDesignResponse{
-			Design: view.Msg.Design, Version: s.version, Diff: view.Msg.Diff,
+			Design: view.Msg.Design, Version: view.Msg.Version, Diff: view.Msg.Diff,
 			Guidance: view.Msg.Guidance,
 		},
 	), nil
@@ -255,13 +268,13 @@ func (c *Controller) ReadDesign(
 
 // The Director judges what the owner requested. Bind its decision to the
 // actual message, never to provider text, a tool return or a step brief.
-func (c *Controller) instruction(ctx context.Context, s *state, actor, words string) (string, error) {
+func (c *Controller) instruction(ctx context.Context, s *state, actor, words string, synthesis bool) (string, error) {
 	words = strings.TrimSpace(words)
 	if words == "" {
 		return "", invalid("cite the owner's instruction")
 	}
 	if protocol.DeliverySession(actor) {
-		return s.directorInstruction(actor, words)
+		return s.directorMessage(actor, words, synthesis)
 	}
 	if s.version != 0 && s.record.Conversation != actor {
 		return "", denied("choose a new Design ID or use the originating conversation")
@@ -273,6 +286,10 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 	if strings.TrimSpace(text) != words {
 		return "", denied("cite the latest owner message in full and verbatim")
 	}
+	// A synthesis is a continuation of review, never a second owner decision.
+	if synthesis && seq == s.record.InstructionSeq {
+		return "Director synthesis", nil
+	}
 	if seq <= s.record.InstructionSeq {
 		return "", stale("owner message already recorded for this Design")
 	}
@@ -281,6 +298,10 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 }
 
 func (s *state) directorInstruction(actor, words string) (string, error) {
+	return s.directorMessage(actor, words, false)
+}
+
+func (s *state) directorMessage(actor, words string, synthesis bool) (string, error) {
 	i := s.invocation(actor)
 	if i == nil || i.Role != director || i.State != running || !s.authorized(i) {
 		return "", denied("submit as the active Director of this Design")
@@ -292,6 +313,9 @@ func (s *state) directorInstruction(actor, words string) (string, error) {
 		}
 		if h.Generation != s.Generation || h.Cause != "message" || strings.TrimSpace(h.Detail) != words {
 			break
+		}
+		if synthesis && h.OperationId == s.record.DirectorMessage {
+			return "Director synthesis", nil
 		}
 		if h.OperationId == s.record.DirectorMessage {
 			return "", stale("owner message already recorded for this Design")

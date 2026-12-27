@@ -805,7 +805,7 @@ func (s *state) openAssignments(m *v1.Fulfillment) map[string]bool {
 }
 
 func (s *state) accountedExecution(m *v1.Fulfillment, i *v1.Invocation) bool {
-	if !s.currentRecipient(i) || !s.responsible(i) {
+	if i.GetReviewTask().GetDraft() != "" || !s.currentRecipient(i) || !s.responsible(i) {
 		return true
 	}
 	switch i.Role {

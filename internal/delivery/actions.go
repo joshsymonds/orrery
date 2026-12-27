@@ -20,6 +20,9 @@ func (s *state) authorized(i *v1.Invocation) bool {
 	if i == nil || i.Generation != s.Generation || s.closed() {
 		return false
 	}
+	if i.GetReviewTask().GetDraft() != "" {
+		return !s.reviewHeld() && s.responsible(i)
+	}
 	// An explicit owner message can commission discussion before work
 	// is authorized. It confers no permission to launch implementation.
 	discuss := i.Role == director && i.Discussion && !s.agreement().AuthorizeWork
@@ -35,6 +38,9 @@ func (s *state) responsible(i *v1.Invocation) bool {
 		return s.release(i.Subject.Id).GetExecution() == i.Id &&
 			(s.publishable(s.candidate(i.Subject.Id)) || s.undoable(i.Subject.Id))
 	case reviewer:
+		if draft := i.GetReviewTask().GetDraft(); draft != "" {
+			return s.currentDraftTask(i)
+		}
 		if i.ReviewTask != nil {
 			return s.reviewCurrent(s.reviewFor(i))
 		}
