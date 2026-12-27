@@ -452,3 +452,59 @@ func TestThreadInterrupted(t *testing.T) {
 		t.Fatal(history)
 	}
 }
+
+// A failed reply commit can leave a prompt behind a terminal receipt.
+// It is no longer resumable by Sender.Start and must not block later turns.
+func TestThreadFailedReply(t *testing.T) {
+	y := newYard(t)
+	id := threadHold(t, y)
+	ctx := t.Context()
+	_, _, sender := threadClients(t, y, true)
+	sender.Close()
+	save := func(name, words, state string, seq int64) store.ClientMessage {
+		t.Helper()
+		body, err := proto.Marshal(
+			&public.ClientMessage{
+				Id:        name,
+				DeviceSeq: seq,
+				Body:      &public.ClientMessage_Say{Say: &public.SayRequest{Id: id, Text: words}},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := y.db.StoreClientMessage(
+			ctx,
+			store.ClientMessage{
+				ID:        name,
+				Device:    "web",
+				DeviceSeq: seq,
+				Kind:      store.ServiceSay,
+				Target:    clientsend.SessionTarget(id),
+				Body:      body,
+				State:     state,
+				Told:      true,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	prior := save("earlier", "lift list/demo", "failed", 1)
+	d, err := y.directory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = y.beginService(ctx, d, id, prior.ID, "lift list/demo", "orrery web"); err != nil {
+		t.Fatal(err)
+	}
+	if err = y.ServiceSay(ctx, save("later", "Why is publication held?", "sent", 2), "orrery web"); err != nil {
+		t.Fatal(err)
+	}
+	turns, err := y.db.ServiceTurns(ctx, id)
+	if err != nil || len(turns) != 2 || !strings.Contains(turns[0].Reply, "confirm") ||
+		!strings.Contains(turns[1].Reply, "Wait for demo") || len(y.state("list").Instructions) != 1 {
+		t.Fatal(turns, err)
+	}
+}
