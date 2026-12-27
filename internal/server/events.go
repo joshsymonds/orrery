@@ -309,14 +309,22 @@ func setWriteDeadline(ctx context.Context, deadline time.Time) error {
 	return nil
 }
 
-// checkCursor returns the out-of-range error for a cursor the page's log bounds cannot resume from: a cursor past
-// the newest event, or, when the log holds events, one older than the event before the oldest.
+// checkCursor rejects cursors outside the log or whose replay crosses a pruned event.
 func checkCursor(after int64, page store.EventPage) error {
 	if after > page.Newest {
 		return listError(connect.CodeOutOfRange, "cursor is past the end of the log")
 	}
 	if page.Newest > 0 && after < page.Earliest-1 {
 		return listError(connect.CodeOutOfRange, "cursor is older than the log")
+	}
+	// The store allocates consecutive positions transactionally. Durable transcripts
+	// can survive past a newer deletion, so check each raw page before sendPage
+	// skips untyped events (which would also leave gaps on the wire).
+	for _, event := range page.Events {
+		if event.Seq != after+1 {
+			return listError(connect.CodeOutOfRange, "event replay crosses a pruned event")
+		}
+		after = event.Seq
 	}
 	return nil
 }
