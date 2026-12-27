@@ -69,6 +69,66 @@ and the event as the ID. Record the answer with `delivery_act`. If a Director fi
 without answering or recording a dependency, Orrery hands it to a fresh Director. A second missing
 answer raises an owner notice. The original question stays open until answered.
 
+### Optional Design Review
+
+Ask the conversational Director to “steelman the draft”. Direct submission stays available throughout.
+In this example the owner said “Deploy while I sleep.” The Director saved draft `nightly` with the
+repository, full base commit and a `release` Blueprint. The owner then said “Steelman the draft.”
+The Director can use the same JSON over MCP or CLI.
+
+```sh
+orrery tool delivery_submit <<'JSON'
+{"designs":[{"designId":"deployment","operationId":"challenge","expectedDraft":"nightly",
+ "decision":"DESIGN_DECISION_DRAFT","ownerInstruction":"Steelman the draft.",
+ "review":{"ownerWords":["Deploy while I sleep."]}}]}
+JSON
+echo '{"designId":"deployment","part":"deliberation","await":true}' | orrery tool delivery_inspect
+```
+
+Alternatively include complete draft content in that submission. Use the current `expectedGeneration` and
+`expectedDraft`. Quote only the request and explicit decisions in `ownerWords`. Optional `projectFacts`
+take a tracked `path` and verbatim `quote` of relevant existing behavior. Orrery checks provenance.
+The Director selects relevant excerpts and excludes review permission, proposals, implementation,
+solution tests and other findings. Keep the base and role configuration free of proposal material.
+
+One Discovery starts six independent read-only Reviewer steps with the configured Reviewer profile
+(default `astra-high`, override with `review.reviewerProfile`). Steelman, rigidity, security,
+performance and test parsimony inspect the same draft and frozen base. Independent acceptance
+derives journeys from the excerpts before seeing any proposal. No minimum number of Findings.
+Use `await` to wait for the wave. Inspect again after disconnection. Failed or stopped steps retain
+recorded Findings and leave their gaps with the Director.
+
+Compare the independent journeys with the proposal. Consolidate overlaps and resolve every ID once.
+If the only Finding is `prep`, the Director can amend the Blueprint under the same instruction.
+
+```sh
+orrery tool delivery_submit <<'JSON'
+{"designs":[{"designId":"deployment","operationId":"revision","expectedDraft":"challenge",
+ "decision":"DESIGN_DECISION_DRAFT","ownerInstruction":"Steelman the draft.",
+ "synthesis":{"summary":"The second release must also finish while you sleep.",
+ "extras":"Removed a manual preparation step before each release.",
+ "resolutions":[{"finding":"prep","result":"adopt","blueprint":"release",
+ "unacceptable":"Every release needs operator preparation."}],"closure":true}}]}
+JSON
+```
+
+Include complete replacement content for other edits. An adoption can add `acceptance` or
+`unacceptable` examples to the Blueprint or put optional `reuse` advice in its references for
+the Engineer and test Reviewer. Use `explanation` for other adoptions, the reason for `reject`
+or the boundary for `defer`. Use `open` for an outstanding choice. Report material differences,
+especially owner work, under **Things you did not ask for** when applicable. Show examples and
+real choices. Keep the detailed record available without asking for approval per Finding.
+
+With `closure:true`, await the same part again. One Reviewer checks adopted and open IDs and
+material problems introduced by the revision. Residual issues return to the Director or owner.
+Neither a revision nor an unsuccessful Closure renews Discovery. A new agreed generation can have
+its own deliberation. To agree the revised draft on a subsequent owner decision, name its operation
+in `expectedDraft` and omit replacement content. A complete replacement supersedes the draft.
+
+Read the compact summary in `index`. For detail use `deliberation` with the original review operation
+as `id` (default latest), or `history` with a specific draft operation. Outside a session use
+`orrery delivery inspect` with the same read JSON.
+
 ## Private owner commands
 
 Run the owner commands on the Linux controller host in a shell outside a held session. They use

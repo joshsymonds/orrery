@@ -19,6 +19,13 @@ when choosing draft, agreement or implementation for each Design. An appointed D
 references the latest owner message on its assigned Design. New agreements use the same generation,
 Git retention and scheduling rules as the private owner command.
 
+[Design Review](delivery/operator.md#optional-design-review) reserves six parallel Review tasks on the
+draft operation. The controller verifies owner excerpts against the conversation and project quotations
+against the base. Only those excerpts reach the independent acceptance brief. The Director can await
+the sealed steps, record one synthesis and request one focused Closure. The Design keeps these Findings
+apart from Candidate Review. Revising the draft retires obsolete tasks. The current agreement retains
+its own execution authority and fulfillment path.
+
 Each Design has a PostgreSQL version and a protobuf record. The controller serializes decisions on one Design.
 A write commits the decision, the roles or notices it makes due, and the operation receipt together. The
 controller wakes on startup, on those commits and on step updates. It reads open Designs, looks up the
