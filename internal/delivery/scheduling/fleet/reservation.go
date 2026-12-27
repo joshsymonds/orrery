@@ -15,7 +15,7 @@ func checkRequest(q Request) error {
 	switch {
 	case q.ID == "" || q.Project == "" || q.Platform == "":
 		return fmt.Errorf("%w: a request needs an id, a project and a platform", ErrInvalid)
-	case !q.Need.valid() || q.Need.MilliCPU == 0 || q.Need.Memory == 0:
+	case q.SetupStorage < 0 || !q.Need.valid() || q.Need.MilliCPU == 0 || q.Need.Memory == 0:
 		return fmt.Errorf("%w: request %s must declare CPU and memory", ErrInvalid, q.ID)
 	case q.Limit <= 0 || q.Expected < 0 || q.Cleanup < 0 || q.MaxMicros < 0:
 		return fmt.Errorf("%w: request %s needs a time limit", ErrInvalid, q.ID)
@@ -121,6 +121,9 @@ func (l *Ledger) Launch(ctx context.Context, t Ticket, boot string) (Grant, erro
 		}
 		m := s.Hosts[r.Host]
 		reasons := s.refusals(l.policy, m, r.Request, r.Held, now)
+		if r.delaysHead(now) {
+			reasons = append(reasons, Reason{Code: ReasonHeld, Host: r.Host, Detail: "late dispatch would delay protected work"})
+		}
 		if boot != r.Boot {
 			reasons = append(reasons, Reason{Code: ReasonRebooted, Host: r.Host, Detail: "worker is on another boot"})
 		}
@@ -347,11 +350,11 @@ func (s *state) status(p Policy, m *member, now time.Time) HostStatus {
 	for _, r := range live {
 		st.Held = st.Held.plus(r.charge())
 		st.OverrunMilliCPU += r.Overrun
-		st.CommittedMicros += r.CeilingMicros
+		st.CommittedMicros = addCost(st.CommittedMicros, r.CeilingMicros)
 	}
 	for _, r := range s.Unanswered {
 		if r.Host == m.Host.ID {
-			st.CommittedMicros += r.CeilingMicros
+			st.CommittedMicros = addCost(st.CommittedMicros, r.CeilingMicros)
 		}
 	}
 	st.Free = s.free(m)
@@ -402,10 +405,10 @@ func (s *state) resolveDispatch(t Ticket, at time.Time) (Reservation, error) {
 		r.CostMicros = price(held.Rate, max(0, r.ReleasedAt.Sub(r.StartedAt)))
 		s.Totals.Launches++
 		s.Totals.QueueTime += r.StartedAt.Sub(r.Request.Submitted)
-		s.Totals.CostMicros += r.CostMicros
-		s.Spent[r.Host] += r.CostMicros
+		s.Totals.CostMicros = addCost(s.Totals.CostMicros, r.CostMicros)
+		s.Spent[r.Host] = addCost(s.Spent[r.Host], r.CostMicros)
 		if b := s.Budgets[r.Request.Budget]; b != nil {
-			b.Spent += r.CostMicros
+			b.Spent = addCost(b.Spent, r.CostMicros)
 		}
 		data, failure := json.Marshal(r)
 		if failure != nil {

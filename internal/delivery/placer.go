@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/orrery/internal/haikuprompt"
 )
@@ -163,7 +164,7 @@ func swept(dir string) ([]string, error) {
 	for _, entry := range entries {
 		name := entry.Name()
 		if slices.Contains([]string{outputsDir, packFile, landedFile}, name) || slices.ContainsFunc(
-			[]string{transport.SnapshotPrefix, outputsPrefix, writingPrefix},
+			[]string{transport.SnapshotPrefix, outputsPrefix, writingPrefix, reuse.StagingPrefix},
 			func(prefix string) bool { return strings.HasPrefix(name, prefix) },
 		) {
 			names = append(names, name)

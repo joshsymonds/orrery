@@ -266,7 +266,7 @@ func inputsOf(o *order, closure string) reuse.Inputs {
 		Isolation: isolationOf(o.Request), Outputs: []reuse.Output{},
 		Limits: reuse.Limits{
 			Timeout: o.Request.Limit, MilliCPU: o.Request.Need.MilliCPU, MemoryBytes: o.Request.Need.Memory,
-			OutputBytes: outputLimit,
+			OutputBytes: outputLimit + capture.MaxText,
 		},
 	}
 	for _, out := range o.Outputs {

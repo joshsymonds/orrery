@@ -157,6 +157,9 @@ func TestInterruptedPreparationLeavesNoEdits(t *testing.T) {
 	held := fleet.Snapshot{Queue: []fleet.Queued{{Request: fleet.Request{ID: "live"}}}}
 	for _, id := range []string{"lost", "live"} {
 		dir := c.flightDir(id)
+		if err := os.MkdirAll(filepath.Join(dir, ".reuse-unfinished"), dirMode); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.MkdirAll(filepath.Join(dir, transport.SnapshotPrefix+"scratch"), dirMode); err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +174,7 @@ func TestInterruptedPreparationLeavesNoEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{packFile, transport.SnapshotPrefix + "scratch"} {
+	for _, name := range []string{packFile, transport.SnapshotPrefix + "scratch", ".reuse-unfinished"} {
 		if exists(c.flightDir("lost"), name) || !exists(c.flightDir("live"), name) {
 			t.Error(name)
 		}

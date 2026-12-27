@@ -58,7 +58,7 @@ func (c *Controller) watchScheduled(
 	if err != nil {
 		return nil, err
 	}
-	if result, failure := c.prepareDispatch(ctx, dir, o, f); result != nil || failure != nil {
+	if result, failure := prepareDispatch(dir, o, f); result != nil || failure != nil {
 		return result, failure
 	}
 	a := &v1.CommandAttempt{
@@ -117,7 +117,7 @@ func (f *flight) matchesOrder(o *order) bool {
 		r.Ticket.Fence > 0
 }
 
-func (c *Controller) prepareDispatch(ctx context.Context, dir string, o *order, f *flight) (*receipt, error) {
+func prepareDispatch(dir string, o *order, f *flight) (*receipt, error) {
 	r := f.Reservation
 	if !f.matchesOrder(o) {
 		return nil, fleet.ErrFenced
@@ -128,19 +128,7 @@ func (c *Controller) prepareDispatch(ctx context.Context, dir string, o *order, 
 		}
 	}
 	if !exists(dir, "staged") && !dispatched(dir) && o.Source.Pack == "" {
-		path := filepath.Join(dir, packFile)
-		if failure := drop(dir, packFile); failure != nil {
-			return nil, failure
-		}
-		src, failure := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, path)
-		if failure != nil || src.Tree != o.Source.Tree {
-			return lostReceipt("pinned revision unavailable"), nil //nolint:nilerr // terminal input failure
-		}
-		src.Excluded = o.Source.Excluded
-		o.Source = src
-		if saveErr := persist(filepath.Join(dir, orderFile), o); saveErr != nil {
-			return nil, saveErr
-		}
+		return lostReceipt("missing pinned source pack"), nil
 	}
 	return nil, nil //nolint:nilnil // ready to watch
 }
@@ -273,6 +261,18 @@ func (c *Controller) beforeProbe(
 	}
 	if f.Launch != "" || !f.Reservation.StartedAt.IsZero() {
 		return lostReceipt("Lost worker acknowledgment. Inspect possible effects."), nil
+	}
+	o, failure := readRecord[order](dir, orderFile)
+	if failure != nil {
+		return nil, failure
+	}
+	wanted, failure := c.wanted(ctx, o)
+	if failure != nil {
+		return nil, failure
+	}
+	if !wanted {
+		// Hold a paused attempt. Withdrawal fences the worker separately.
+		return nil, errors.New("waiting for an active request")
 	}
 	err = c.launchPermission(ctx, f)
 	if err == nil {

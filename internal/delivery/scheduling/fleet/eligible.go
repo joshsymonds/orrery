@@ -34,6 +34,9 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	if q.Isolation != "" && !slices.Contains(h.Isolation, q.Isolation) {
 		add(ReasonIsolation, "does not offer %s", q.Isolation)
 	}
+	if h.SetupOnly && q.Need.Storage > 0 {
+		add(ReasonTooLarge, "host offers only workspace setup storage")
+	}
 	if short := need.shortfall(h.Capacity.minus(h.Protected)); short != "" {
 		add(ReasonTooLarge, "%s at most", short)
 	}
@@ -61,21 +64,7 @@ func ceiling(h Host, q Request, need Resources) int64 {
 	if q.Cleanup > time.Duration(math.MaxInt64)-q.Limit {
 		return math.MaxInt64
 	}
-	seconds := ceilDiv(int64(q.Limit+q.Cleanup), int64(time.Second))
-	hourly := rate(h, need, q.Quiet)
-	// Never commit a wrapped rate or a ceiling the settlement path cannot charge.
-	share := int64(ppm)
-	if !q.Quiet {
-		share = need.share(h.Capacity)
-	}
-	if hourly != mulDivCeil(h.MicrosPerHour, share, ppm) {
-		return math.MaxInt64
-	}
-	cost := mulDivCeil(hourly, seconds, secondsPerHour)
-	if cost != price(hourly, q.Limit+q.Cleanup) {
-		return math.MaxInt64
-	}
-	return cost
+	return price(rate(h, need, q.Quiet), q.Limit+q.Cleanup)
 }
 
 // unaffordable reports limits that settled spending alone already exceeds.
@@ -198,7 +187,7 @@ func (s *state) refusals(p Policy, m *member, q Request, need Resources, now tim
 	out := append(s.unfit(m, q, need, now), s.unready(p, m, q, need, now)...)
 	// A reservation commits both a ceiling and the rate used at settlement.
 	// Requeue it if re-enrollment changed either, even if both prices fit.
-	if r := s.Live[q.ID]; r != nil && r.Phase == Reserved && r.Host == m.Host.ID &&
+	if r := s.Live[q.ID]; r != nil && (r.Phase == Reserved || r.Phase == Launched) && r.Host == m.Host.ID &&
 		(r.Rate != rate(m.Host, need, q.Quiet) || r.CeilingMicros != ceiling(m.Host, q, need)) {
 		out = append(
 			out,

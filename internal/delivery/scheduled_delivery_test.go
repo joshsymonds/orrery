@@ -222,6 +222,7 @@ func TestScheduledDeliveryOutputOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	access := reuse.Access{
+		Consumer:  consumerOf(s.id, a),
 		Principal: principalOf(o.Request.Project, s.id),
 		Boundary:  o.Request.Project,
 		Attempt:   a.Execution,

@@ -13,6 +13,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// StagingPrefix identifies unpublished materializations for crash cleanup.
+const StagingPrefix = ".reuse-"
+
 // Receipt returns what a consumer was given, with its original evidence. It asks the policy about this reader before
 // saying anything, and again after reading the content.
 func (s *Store) Receipt(ctx context.Context, reader Reader) (Receipt, error) {
@@ -29,7 +32,7 @@ func (s *Store) Materialize(ctx context.Context, reader Reader, dir string) (Rec
 	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
 		return Receipt{}, fmt.Errorf("reuse: destination: %w", errors.Join(err, os.ErrExist))
 	}
-	staging, err := os.MkdirTemp(filepath.Dir(dir), ".reuse-*")
+	staging, err := os.MkdirTemp(filepath.Dir(dir), StagingPrefix+"*")
 	if err != nil {
 		return Receipt{}, fmt.Errorf("reuse: prepare destination: %w", err)
 	}

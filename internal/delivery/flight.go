@@ -122,7 +122,7 @@ func (c *Controller) fly(ctx context.Context, r fleet.Reservation) {
 			delay = min(delay+delay, retryAtMost)
 
 			// Another round may have moved or ended the reservation meanwhile.
-			snap, readErr := c.ledger.Snapshot(ctx)
+			snap, readErr := c.ledger.Active(ctx)
 			if readErr != nil {
 				continue
 			}
@@ -239,6 +239,17 @@ func (c *Controller) launchFlight(
 			return nil, err
 		}
 	}
+	c.placing.accounts.Lock()
+	defer c.placing.accounts.Unlock()
+	wanted, err := c.wanted(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	if !wanted {
+		_, err = c.withdrawRun(ctx, r.Request.ID)
+		c.wakeConsumers(r.Request)
+		return nil, err
+	}
 	grant, err := c.ledger.Launch(ctx, r.Ticket, id.Boot)
 	if errors.As(err, new(*fleet.IneligibleError)) || errors.Is(err, fleet.ErrFenced) {
 		return nil, nil //nolint:nilnil // no longer admitted // the ledger queued it again or withdrew it
@@ -246,7 +257,7 @@ func (c *Controller) launchFlight(
 	if err != nil {
 		return nil, fmt.Errorf("launch: %w", err)
 	}
-	return f, c.begin(dir, f, grant.Reservation)
+	return f, c.beginLocked(dir, f, grant.Reservation)
 }
 
 // begin records a granted start. Whoever waits first answers for it, since the request that asked first may be gone.

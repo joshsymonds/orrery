@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	// maxText bounds the text of a Result.
-	maxText = 64 << 10
+	// MaxText bounds the text of a Result, in bytes.
+	MaxText = 64 << 10
+	maxText = MaxText
 	// omitted marks where text was left out.
 	omitted = "\n[output omitted]\n"
 	// masked stands in for each credential, as it does in package redact.

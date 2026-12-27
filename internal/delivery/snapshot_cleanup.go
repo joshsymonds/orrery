@@ -76,7 +76,7 @@ func removeSnapshot(ctx context.Context, target commandTarget, id, root string) 
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), contactLimit)
 	defer cancel()
 	if root == "" {
-		answer, err := target.send(cleanup, &wire.CommandWork{Operation: probeCommand, Execution: id})
+		answer, err := target.send(cleanup, &wire.CommandWork{Operation: sampleCommand, Execution: id})
 		if err != nil {
 			return fmt.Errorf("locate remote snapshot: %w", err)
 		}

@@ -154,7 +154,7 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 			o.Source = src
 		}
 		// The incoming pack coexists with the indexed copy during setup.
-		o.Request.Need.Storage = max(o.Request.Need.Storage, 2*o.Source.Size)
+		o.Request.SetupStorage = 2 * o.Source.Size
 		// The ledger refuses a request that changes, so what is known now stays.
 		if o.Request.Inputs, err = c.transferInputs(ctx, o); err != nil {
 			return err
@@ -385,22 +385,41 @@ func (c *Controller) hold(
 
 // wantedElsewhere reports whether another Design still wants a run to start.
 func (c *Controller) wantedElsewhere(ctx context.Context, design, run string) (bool, error) {
-	asked := map[string]bool{design: true}
-	for _, consumer := range c.subscribers(run) {
-		id, _, _ := strings.Cut(consumer, "/")
-		if asked[id] {
+	return c.liveDemand(ctx, design, c.subscribers(run))
+}
+
+// A subscription can outlive the authority that created it. Read committed
+// Design state because fleet recovery can run before command reconciliation.
+func (c *Controller) liveDemand(ctx context.Context, skip string, consumers []string) (bool, error) {
+	seen := map[string]*state{}
+	for _, consumer := range consumers {
+		id, rest, _ := strings.Cut(consumer, "/")
+		if id == skip {
 			continue
 		}
-		asked[id] = true
-		other, err := c.snapshot(ctx, id)
-		if err != nil {
-			return false, err
+		s := seen[id]
+		if s == nil {
+			var err error
+			if s, err = c.snapshot(ctx, id); err != nil {
+				return false, err
+			}
+			seen[id] = s
 		}
-		if other.Execution == active && !other.closed() {
+		name, _, _ := strings.Cut(rest, "/")
+		a := s.attempt(name)
+		if s.Execution == active && a != nil && a.Schedule != nil && a.Cancel == "" && a.Ended == 0 &&
+			a.Agreement == s.Generation && consumerOf(id, a) == consumer && !s.obsolete(a) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func (c *Controller) wanted(ctx context.Context, o *order) (bool, error) {
+	if exists(c.flightDir(o.Request.ID), sharedFile) {
+		return c.wantedElsewhere(ctx, "", o.Request.ID)
+	}
+	return c.liveDemand(ctx, "", []string{o.consumer()})
 }
 
 // rebindOrder asks again under the terms that hold for the request now. It returns a run that has started after all.

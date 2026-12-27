@@ -55,7 +55,7 @@ func TestPlacementSeesCommittedSourceSize(t *testing.T) {
 	if q.Inputs[0].Bytes <= 0 {
 		t.Error("missing source transfer size")
 	}
-	if q.Need.Storage < q.Inputs[0].Bytes {
+	if q.SetupStorage < 2*q.Inputs[0].Bytes {
 		t.Error("no storage reserved for setup")
 	}
 }
@@ -118,4 +118,40 @@ func TestSupersededChoiceStops(t *testing.T) {
 	if old.Err() == nil {
 		t.Fatal("stale call still active")
 	}
+}
+
+func TestSharedEvidenceBudget(t *testing.T) {
+	o := &order{Schedule: &v1.Schedule{}}
+	if inputsOf(o, "").Limits.OutputBytes <= outputLimit {
+		t.Fatal("a full artifact leaves no room for the worker log")
+	}
+}
+
+// Fleet recovery can precede Design reconciliation. The subscription list
+// can still contain consumers that no longer have authority to launch.
+func TestRecoveredDispatchNeedsLiveConsumer(t *testing.T) {
+	f := claimedPair(t)
+	f.recoverClaims(t)
+	ctx := t.Context()
+	s := f.state(t)
+	run := s.attempt("first").Execution
+	check := func(want bool) {
+		t.Helper()
+		if err := f.save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := f.wantedElsewhere(ctx, "another", run); err != nil || got != want {
+			t.Errorf("generation %d, execution %s, wanted %v, want %v: %v", s.Generation, s.Execution, got, want, err)
+		}
+	}
+	s.Execution = paused
+	check(false)
+	s.Execution = active
+	s.Generation++
+	check(false)
+	s.Generation--
+	cancelAttempt(s.attempt("first"), stopped)
+	check(true)
+	cancelAttempt(s.attempt("second"), stopped)
+	check(false)
 }

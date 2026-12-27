@@ -246,12 +246,12 @@ func (s *state) settle(r *holding, phase Phase, at time.Time) (Reservation, erro
 		}
 		r.CostMicros = price(r.Rate, max(0, end.Sub(r.StartedAt)))
 	}
-	s.Spent[r.Host] += r.CostMicros
+	s.Spent[r.Host] = addCost(s.Spent[r.Host], r.CostMicros)
 	if b := s.Budgets[r.Request.Budget]; b != nil && r.Rate > 0 {
-		b.Spent += r.CostMicros
+		b.Spent = addCost(b.Spent, r.CostMicros)
 	}
 	t := &s.Totals
-	t.CostMicros += r.CostMicros
+	t.CostMicros = addCost(t.CostMicros, r.CostMicros)
 	if r.Interference != nil && r.Interference.Count > 0 {
 		t.Contaminated++
 	}
@@ -333,7 +333,7 @@ func later(a, b time.Time) time.Time {
 
 // price rounds up to whole seconds and micros.
 func price(rate int64, d time.Duration) int64 {
-	return ceilDiv(rate*ceilDiv(int64(d), int64(time.Second)), secondsPerHour)
+	return mulDivCeil(rate, ceilDiv(int64(d), int64(time.Second)), secondsPerHour)
 }
 
 // rate is the part of a host's hourly price that a reservation carries: its largest share of any resource.
@@ -342,7 +342,7 @@ func rate(h Host, need Resources, quiet bool) int64 {
 	if !quiet {
 		share = need.share(h.Capacity)
 	}
-	return ceilDiv(h.MicrosPerHour*share, ppm)
+	return mulDivCeil(h.MicrosPerHour, share, ppm)
 }
 
 func (s *state) holdUnanswered(r *holding, phase Phase) {

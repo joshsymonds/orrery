@@ -232,7 +232,14 @@ func (c *Controller) enroll(ctx context.Context, r roster, h *v1.FleetHost) (fun
 			return nil, fmt.Errorf("replace %s: %w", h.Name, failure)
 		}
 	}
-	if failure := c.setHost(ctx, ledgerHost(h, target)); failure != nil {
+	host := ledgerHost(h, target)
+	if h.StorageMib == 0 {
+		// Without an explicit offer the disk may support setup, but no
+		// user-requested storage. Samples reduce this as the disk fills.
+		host.SetupOnly = true
+		host.Capacity.Storage = sample.AvailableStorage
+	}
+	if failure := c.setHost(ctx, host); failure != nil {
 		return nil, fmt.Errorf("enroll %s: %w", h.Name, failure)
 	}
 	own := proto.CloneOf(h)
@@ -282,7 +289,7 @@ func (c *Controller) amendHost(ctx context.Context, name string, change func(*fl
 }
 
 func (c *Controller) hostStatus(ctx context.Context, name string) (*fleet.HostStatus, error) {
-	snap, err := c.ledger.Snapshot(ctx)
+	snap, err := c.ledger.Active(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read fleet: %w", err)
 	}
@@ -420,7 +427,7 @@ func (c *Controller) interruptHost(ctx context.Context, name, id string, sum []b
 }
 
 func (c *Controller) fleetView(ctx context.Context) (*v1.FleetResponse, error) {
-	snap, err := c.ledger.Snapshot(ctx)
+	snap, err := c.ledger.Active(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read fleet: %w", err)
 	}

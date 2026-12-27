@@ -43,6 +43,7 @@ func (s *state) measure(r *Reservation) {
 // a peak never asks for more than that host offers.
 func (s *state) demand(q Request) Resources {
 	need := q.Need
+	need.Storage = max(need.Storage, q.SetupStorage)
 	for _, x := range s.Samples[q.Workload] {
 		peak := x.Peak
 		if m := s.Hosts[x.Host]; m != nil {

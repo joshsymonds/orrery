@@ -478,7 +478,7 @@ func (pl *planner) backfillUntil(j *job, st seat) time.Time {
 	return time.Time{}
 }
 
-func (s *state) delaysHead(_ Policy, r *holding, now time.Time) bool {
+func (r *holding) delaysHead(now time.Time) bool {
 	return !r.BackfillUntil.IsZero() && now.Add(r.Request.Limit+r.Request.Cleanup).After(r.BackfillUntil)
 }
 

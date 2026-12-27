@@ -1,6 +1,7 @@
 package reuse_test
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -174,12 +175,11 @@ func TestRevocationDuringMaterializationLeavesNothing(t *testing.T) {
 	f := newFixture(t)
 	f.finished(withOutputs("a", reuse.Output{Path: "out"}), "out", "private output")
 	parent := t.TempDir()
-	calls := 0
 	f.policy.set(func(p *policy) {
 		p.authorize = func(reuse.Access) {
-			if calls++; calls == 2 {
-				staged, err := filepath.Glob(filepath.Join(parent, ".reuse-*", "out"))
-				isNil(t, err)
+			staged, err := filepath.Glob(filepath.Join(parent, "*", "out"))
+			isNil(t, err)
+			if len(staged) != 0 {
 				count(t, staged, 1)
 				data, err := os.ReadFile(staged[0])
 				isNil(t, err)
@@ -298,8 +298,15 @@ func TestDamagedRecordIsNeitherServedNorRelaunched(t *testing.T) {
 	for name, damage := range map[string]func(string) string{
 		"outcome": func(s string) string { return strings.Replace(s, `"passed"`, `"failed"`, 1) },
 		"cut":     func(s string) string { return s[:len(s)/2] },
-		"format":  func(s string) string { return strings.Replace(s, `"format":`, `"format":-`, 1) },
-		"empty":   func(string) string { return "" },
+		"format": func(s string) string {
+			var envelope map[string]json.RawMessage
+			isNil(t, json.Unmarshal([]byte(s), &envelope))
+			envelope["format"] = json.RawMessage("-1")
+			data, err := json.Marshal(envelope)
+			isNil(t, err)
+			return string(data)
+		},
+		"empty": func(string) string { return "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

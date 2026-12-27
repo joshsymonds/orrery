@@ -19,6 +19,8 @@ type Host struct {
 	Platform string    `json:"platform"`
 	Capacity Resources `json:"capacity"`
 	// Protected is held back for work outside Orrery. Observed unmanaged use is charged to it first.
+	// SetupOnly permits temporary checkout space but no explicit storage demand.
+	SetupOnly bool      `json:"setupOnly,omitempty"`
 	Protected Resources `json:"protected"`
 	// Slots bounds simultaneous reservations. Zero leaves only the resource limits.
 	Slots        int      `json:"slots,omitempty"`
@@ -53,8 +55,10 @@ type Request struct {
 	Project string `json:"project"`
 	Title   string `json:"title,omitempty"`
 	// Workload names comparable runs. Measured runtimes and peaks are shared under it.
-	Workload     string    `json:"workload,omitempty"`
-	Platform     string    `json:"platform"`
+	Workload string `json:"workload,omitempty"`
+	Platform string `json:"platform"`
+	// SetupStorage accounts for immutable input preparation, independently of declared limits.
+	SetupStorage int64     `json:"setupStorage,omitempty"`
 	Need         Resources `json:"need"`
 	Capabilities []string  `json:"capabilities,omitempty"`
 	Trust        []string  `json:"trust,omitempty"`

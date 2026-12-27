@@ -68,3 +68,23 @@ func TestAdmissionCostWrap(t *testing.T) {
 		}
 	}
 }
+
+func TestStartAfterRateCut(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	h := hostA()
+	h.MicrosPerHour = 3600
+	y.join(h)
+	q := job("pending", h.Capacity, quiet)
+	q.Budget = "budget"
+	y.must(y.SetBudget(t.Context(), q.Budget, 10000))
+	y.enqueue(q)
+	r := admitted(t, y.round(), q.ID)
+	_, err := y.Launch(t.Context(), r.Ticket, r.Boot)
+	y.must(err)
+	h.MicrosPerHour, h.BudgetMicros = 3, 1
+	y.must(y.SetHost(t.Context(), h))
+	if y.CheckStart(t.Context(), r.Ticket) == nil {
+		t.Fatal("old rate exceeds new budget")
+	}
+}

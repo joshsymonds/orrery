@@ -29,7 +29,7 @@ func idleNode(ctx context.Context, stateDir, scope string, q *wire.CommandWork) 
 	if err := holder.PrepareDir(root); err != nil {
 		return nil, errors.Join(err)
 	}
-	sample := &wire.CommandSample{Boot: bootID(), Root: sourceID(root), Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	sample := &wire.CommandSample{AvailableStorageBytes: 1 << 30, Boot: bootID(), Root: sourceID(root), Platform: runtime.GOOS + "/" + runtime.GOARCH}
 	return &wire.CommandAnswer{Root: root, Sample: sample}, nil
 }
 
@@ -280,7 +280,7 @@ func TestScheduledPacking(t *testing.T) {
 				return a.Started != 0 || strings.Contains(a.Placement.Reason, "quiet")
 			})
 			quiet := waiting.attempt("quiet")
-			if quiet.Started != 0 || !strings.Contains(quiet.Placement.Reason, "alpha (quiet") {
+			if quiet.Started != 0 || quiet.Placement.NextWake == 0 || !strings.Contains(quiet.Placement.Reason, "alpha (quiet") {
 				t.Fatal(quiet)
 			}
 			close(release)
