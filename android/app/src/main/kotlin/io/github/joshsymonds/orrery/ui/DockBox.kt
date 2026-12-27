@@ -98,7 +98,7 @@ private sealed interface SendFailure {
  * What the server made of a dock send: the id of the message it took and whether it was queued, which holds the message
  * in the host's inbox to land. An empty [id] names no message, so the dock watches no receipts for it.
  */
-data class SentMessage(val id: String, val queued: Boolean)
+data class SentMessage(val id: String, val queued: Boolean, val draftSettled: Boolean = false)
 
 /**
  * How a send came to an end: the server took the draft, [Landed] with what it made of the message and, for a message
@@ -166,11 +166,19 @@ class DockDraft {
         persist()
     }
 
+    // A switch can cancel the field before IO returns. Settle an unchanged draft here, including
+    // its saved copy. If an append invalidated the retry, the field still owns removing the sent prefix.
     @Synchronized
-    internal fun settleSay(id: String, failed: Boolean) {
-        if (pendingSay?.message?.id != id) return
+    internal fun settleSay(id: String, failed: Boolean): Boolean {
+        val pending = pendingSay ?: return false
+        if (pending.message.id != id) return true // A newer send owns the draft.
         pendingSay = null
-        if (failed) persist() else save?.invoke("", emptySet(), null)
+        if (!failed && text.isNotEmpty() && text == pending.message.say.text) {
+            change("")
+        } else {
+            persist()
+        }
+        return true
     }
 
     @Synchronized
@@ -215,9 +223,11 @@ class DockDraft {
     }
 
     /** The kept replies the draft holds now, which a send of the draft as it is now takes. */
+    @Synchronized
     internal fun heldNow(): List<KeptReply> = held.toList()
 
     /** A send that landed took [sent] from the draft, and the kept replies [sentHeld] it held: they are let go. */
+    @Synchronized
     internal fun landed(sent: String, sentHeld: List<KeptReply>) {
         letGo(sentHeld)
         change(text.removePrefix(sent).removePrefix(DRAFT_BREAK))
@@ -478,7 +488,7 @@ private fun DockField(
                         sending = false
                         when (outcome) {
                             is SendOutcome.Landed -> {
-                                draft.landed(text, sentHeld)
+                                if (!outcome.sent.draftSettled) draft.landed(text, sentHeld)
                                 queued = outcome.sent.queued
                                 val final = outcome.later?.first {
                                     it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED

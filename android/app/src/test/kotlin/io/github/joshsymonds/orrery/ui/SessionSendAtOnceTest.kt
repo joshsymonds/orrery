@@ -38,6 +38,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRespo
 import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
@@ -152,6 +154,51 @@ class SessionSendAtOnceTest {
             val (first, fresh) = inbox.sent
             assertNotEquals(first.id, fresh.id)
             assertNotEquals(first.deviceSeq, fresh.deviceSeq)
+        }
+    }
+
+    @Test
+    fun lateSuccessClearsTheOriginalShipperDraftInTheSameWorkspace() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            val context = composeRule.activity
+            val client = OrreryClient(server.baseUrl, device = DeviceIdentity(context))
+            val book = WorkspaceBook(context, client.controllerKey)
+            val a = Destination(SESSION_ID)
+            val b = Destination("fedcba9876543210fedcba9876543210")
+            val selected = mutableStateOf(a)
+            val release = CountDownLatch(1)
+            inbox.answerSends {
+                check(release.await(10, TimeUnit.SECONDS))
+                receipt(it, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+            }
+            composeRule.setContent {
+                val target = selected.value
+                key(target) {
+                    val draft = book.draft(target)
+                    val sender = remember { SessionSender(client, target.id, draft) }
+                    MaterialTheme {
+                        DockBox(draft, client, target.id, "", send = { sender.send(it) })
+                    }
+                }
+            }
+            setDraft(SYNTHETIC_DRAFT)
+            try {
+                composeRule.onNodeWithText("Send").performClick()
+                composeRule.awaitUntil("A reached the inbox") { inbox.sent.size == 1 }
+                composeRule.runOnIdle { selected.value = b }
+                composeRule.waitForIdle()
+                setDraft("B stays here")
+            } finally {
+                release.countDown()
+            }
+            composeRule.awaitUntil("A settled") { book.draft(a).pendingSay == null }
+            assertEquals("B stays here", editField().text.toString())
+            composeRule.runOnIdle { selected.value = a }
+            composeRule.waitForIdle()
+            assertEquals("", editField().text.toString())
+            assertEquals("", WorkspaceBook(context, client.controllerKey).draft(a).text)
+            assertEquals(a.id, inbox.sent.single().say.id)
         }
     }
 

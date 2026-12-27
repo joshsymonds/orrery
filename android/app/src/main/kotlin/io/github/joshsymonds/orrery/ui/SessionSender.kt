@@ -32,8 +32,8 @@ class SessionSender(
         draft.keepSay(PendingSay(client.controllerKey, device, message))
         val receipt = client.receipts.sendPrepared(message)
         val failed = receipt.state == ReceiptState.FAILED
-        draft.settleSay(promptId, failed)
+        val draftSettled = draft.settleSay(promptId, failed)
         if (failed) throw failure(receipt)
-        return SentMessage(id = promptId, queued = receipt.queued)
+        return SentMessage(id = promptId, queued = receipt.queued, draftSettled = draftSettled)
     }
 }
