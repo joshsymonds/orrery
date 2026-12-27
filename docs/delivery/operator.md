@@ -106,6 +106,9 @@ operation ID with `expectedGeneration` set to that generation and `authorizeWork
 can then commission Changes. For existing work the Director supplies its full commit as the Change's
 `revision`. The agreement's base remains the comparison point. The Director can name other Change IDs in
 `integrates` so an Engineer can read their contributions and submit a combination.
+The assembler gets a notice as usable contributions arrive and can merge each retained commit while
+other Engineers continue. For a conflict, record a Finding, ask the Director to route it to the responsible
+Change and carry on with independent work. A revised contribution keeps its own commit identity.
 
 A publication grant adds `artifact`, a repository-relative executable tracked in Git, and `destinations`,
 absolute local filenames in existing private directories. Each installation can replace the regular file
@@ -176,6 +179,13 @@ A wait for the event `resume` wakes on the owner's return to active execution. R
 in `work` and use `acknowledge` with the notice ID to mark one read. Answering a question uses
 `signal` with the event ID, independently of that acknowledgment.
 
+When an authorized Design has no remaining way to make progress after an Engineer returns, the
+controller hands the situation to the Director. If the Director finishes with no work scheduled,
+the owner gets a notice in `work`. Inspect the handoff and use `delivery tell` to continue. A wait
+for an external event, a paused Design or an outstanding approval stays in effect. A watch for an
+internal contribution or acceptance stays open but cannot by itself advance the Design.
+Recovery records each handoff once. Elapsed time alone triggers no retry.
+
 A control can instead set `replaceEngineer` to a Change ID, `retry` to a failed, blocked or inconclusive execution ID,
 or `signal` to an object with the requested `event` and an explanatory `detail`. Repeat the same
 operation ID and request to recover a lost response. A different decision needs a new ID. Inspect
@@ -243,6 +253,47 @@ commit is unchanged, Review proceeds on that exact revision in its own workspace
 Later commits stay on the Engineer's return. Review examines the submitted revision.
 A commit outside the assigned paths remains reachable with an explicit scope fault.
 A revised commission can adopt it when the new scope covers the work.
+
+### Verification during assembly
+
+Start a slow check with `async` and keep its operation ID. Work on independent inputs while it runs.
+A workspace command reads a live checkout. To compare with the agreed base while editing, set
+`revision` to the full base commit. An Engineer can use `delivery_act` and then `delivery_inspect` as follows.
+
+```json
+{"designId":"list","generation":1,"operationId":"compare","capture":{"revision":"<agreed base>","argv":["./check"],"async":true}}
+```
+
+```json
+{"designId":"list","part":"attempt","id":"compare","await":true}
+```
+
+The second call waits for the receipt. An interrupted read can reconnect by ID. Keep the original
+operation ID to recover a submission with an uncertain reply. Starting another capture with a fresh ID
+can run the command again.
+
+To yield the Engineer instead of keeping the session open, register the following wait in place of the
+second call. Use the capture's operation ID, including when another command shares the execution.
+
+```json
+{"designId":"list","generation":1,"operationId":"yield-compare","wait":{"event":"capture:compare","detail":"Need the baseline result"}}
+```
+
+An inline `answer` means the command already finished. Otherwise commit progress and return `blocked`.
+The controller records completion with the receipt and wakes the Engineer for that Change. A fresh
+Engineer can read the result by attempt ID. Use `ready` for submitted Candidates to let Review proceed.
+An ordinary async capture needs no model wake.
+
+The Engineer can also use two focused reads through `delivery_inspect`.
+
+| Part | Selection | Evidence |
+|---|---|---|
+| `verification` | Omit `id` for the working checkout or pass a Candidate ID. Follow a nonzero `cursor` for older attempts. | Compare the recorded subject, revision, tree, binding, tracked inputs and outcomes. Use the attempt ID for the command output and manifest. |
+| `pressure` | Pass the attempt ID. | Compare host readings during dispatch with the latest sample, overlapping dispatches in this Design and current step count on that host. Missing readings leave pressure unknown. |
+
+Use these facts to decide whether prior assertions still apply and what to check next. A busy host
+can explain a slowdown, but it cannot establish the cause of a failure or waive a check. A matching tree
+does not establish identical uncommitted inputs, dependencies or external state.
 
 To overlap Review with verification, the assembling Engineer submits a coherent commit with focused
 evidence, then starts each remaining required check before returning `ready`. For example, after

@@ -250,6 +250,7 @@ func TestDeliveryResumptionLateContribution(t *testing.T) {
 	rev := b.commit(t, "echo v1 >wire")
 	b.finish(t, "ready", "wire contribution")
 	p.returned(t, b.Session)
+	a.notice(t, b.Session, rev)
 	routingMerge(t, a, rev)
 	original := a.commit(t, "sed -i 's/:-null/-/' list")
 	a.act(t, "combine", "submit", fields{"id": "combined", "changes": []string{"render", "wire"}})

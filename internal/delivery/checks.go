@@ -190,6 +190,7 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 			o.Origin = workspaceCapture
 		}
 		c.history(s, a.Actor, a.Id, "capture completed", o.Id+" "+r.Limit, a.Subject)
+		s.captureCompleted(a)
 	}
 	c.updateBatches(s)
 	return c.save(ctx, s)

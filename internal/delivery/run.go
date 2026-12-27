@@ -150,6 +150,9 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if failure := c.shipments(ctx, s); failure != nil {
 		return failure
 	}
+	if c.recoverIdle(s) {
+		return c.save(ctx, s)
+	}
 	return c.commands(ctx, s)
 }
 
@@ -227,6 +230,8 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	return c.recordLaunch(ctx, s, i, start, err)
 }
 
+const launchFailure = "launch failed"
+
 func (c *Controller) recordLaunch(
 	ctx context.Context,
 	s *state,
@@ -243,7 +248,7 @@ func (c *Controller) recordLaunch(
 		} else {
 			i.ReviewTask.Sealed = c.now().UnixMilli()
 		}
-		c.history(s, i.Id, "", "launch failed", i.Fault, i.Subject)
+		c.history(s, i.Id, "", launchFailure, i.Fault, i.Subject)
 	} else {
 		if failure := c.started(ctx, s, i, start); failure != nil {
 			return failure
@@ -429,7 +434,7 @@ func (s *state) resumeAnswered(i *v1.Invocation) {
 		return
 	}
 	for _, w := range slices.Backward(s.Waits) {
-		if w.Recipient != i.Id {
+		if w.Recipient != i.Id || !resumesOnCompletion(i, w) {
 			continue
 		}
 		if w.Satisfied && !w.Inline && !s.consumed(w) {
@@ -468,7 +473,7 @@ func (s *state) engineered(i *v1.Invocation, now time.Time) {
 	// Submit identifies the exact Candidate. Keep later commits on the
 	// execution without silently substituting them for the submission.
 	ch.Revision = k.Revision
-	s.contribution(ch)
+	s.shareContribution(ch)
 	if slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
 		s.resumeAssessment(ch, k, i)
 		return
@@ -629,6 +634,7 @@ func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invo
 		s.observeHost(i, row.Host)
 	}
 	c.end(ctx, s, i, row)
+	c.recoverIdle(s)
 	c.clearMaterials(ctx, s, i)
 	if failure := c.save(ctx, s); failure != nil {
 		return failure
@@ -918,13 +924,7 @@ func (c *Controller) drain(ctx context.Context) error {
 
 func (s *state) available(ch *v1.Change, i *v1.Invocation) {
 	ch.Phase = availablePhase
-	used := s.reassemble(ch, i)
-	for _, a := range s.Changes {
-		if a.Generation == s.Generation && slices.Contains(a.Commission.Integrates, ch.Commission.Id) {
-			used = true
-		}
-	}
-	if !s.contribution(ch) && !used {
+	if !s.shareContribution(ch) {
 		s.direct(i.Id, "ready without Candidate", i.Base)
 	}
 }
@@ -944,7 +944,7 @@ func (s *state) contribution(ch *v1.Change) bool {
 
 // Either side of a dependency can become current last.
 func (s *state) offerContribution(ch *v1.Change, w *v1.Dependency) bool {
-	revision := s.contributionRevision(ch, w)
+	revision := s.contributionRevision(ch, w.RequireAcceptance)
 	if revision == "" || !s.currentRecipient(s.invocation(w.Recipient)) {
 		return false
 	}
@@ -952,31 +952,6 @@ func (s *state) offerContribution(ch *v1.Change, w *v1.Dependency) bool {
 	s.Signals = append(s.Signals, reply)
 	s.match(w, reply)
 	return true
-}
-
-// A contributor can correct its own paths on the combined base. The Engineer
-// commissioned to assemble those inputs receives the retained commit.
-func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) bool {
-	for _, k := range slices.Backward(s.Candidates) {
-		if !s.applicable(k) || !slices.Contains(k.Submission.Changes, ch.Commission.Id) {
-			continue
-		}
-		a := s.change(k.Assembler)
-		if a == nil || a == ch {
-			break
-		}
-		r := s.lastReview(k)
-		batch := r.GetStage() != "" && r.Conclusion == v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
-		if batch && s.pendingCorrections(k.Assembler, k.Submission.Changes) {
-			return true
-		}
-		if a.Candidate == k.Submission.Id || batch && a.Candidate == "" {
-			s.inform(a, i.Id, "reassemble")
-			return true
-		}
-		break
-	}
-	return false
 }
 
 // The consultation ID also names its completion event. A result racing
@@ -1007,7 +982,7 @@ func (s *state) launchFailed(i *v1.Invocation) {
 	case i.Consultation != "":
 		s.advice(i, "specialist launch failed")
 	default:
-		s.failedRole(i, "launch failed")
+		s.failedRole(i, launchFailure)
 	}
 }
 

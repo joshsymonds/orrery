@@ -214,6 +214,7 @@ func TestDeliveryInterleavingCorrectionWait(t *testing.T) {
 	rev := b.commit(t, "echo bad >wire")
 	b.finish(t, "ready", "Wire available")
 	p.returned(t, b.Session)
+	a.notice(t, b.Session, rev)
 	a.run(t, fields{"argv": []string{"git", "merge", "--ff-only", rev}}, true)
 	a.commit(t, "sed -i 's/:-null/-/' list")
 	a.act(t, "send", "submit", fields{"id": "combo", "changes": []string{"render", "wire"}})

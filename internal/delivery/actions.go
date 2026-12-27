@@ -268,12 +268,15 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, requireAcceptance bool
 	signal.Detail, _ = capture.Prose(signal.Detail)
 	w := &v1.Dependency{Reason: signal, Recipient: i.Id, OperationId: out.Id, RequireAcceptance: requireAcceptance}
 	s.Waits = append(s.Waits, w)
+	if captureWait(w) {
+		return s.waitForCapture(w, out)
+	}
 	if signal.Change != "" {
 		ch := s.change(signal.Change)
 		if ch == nil || signal.QuestionId != "" {
 			return invalid("wait for an existing Change")
 		}
-		if revision := s.contributionRevision(ch, w); revision != "" {
+		if revision := s.contributionRevision(ch, w.RequireAcceptance); revision != "" {
 			out.Answer = &v1.Signal{Event: signal.Event, Change: signal.Change, Detail: revision}
 			s.Signals = append(s.Signals, out.Answer)
 			w.Inline, w.Satisfied = true, true
@@ -287,7 +290,7 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, requireAcceptance bool
 	return nil
 }
 
-func (s *state) contributionRevision(ch *v1.Change, w *v1.Dependency) string {
+func (s *state) contributionRevision(ch *v1.Change, requireAcceptance bool) string {
 	if ch.Generation != s.Generation {
 		return ""
 	}
@@ -295,7 +298,7 @@ func (s *state) contributionRevision(ch *v1.Change, w *v1.Dependency) string {
 	if s.reviewAccepted(k) {
 		return k.Revision
 	}
-	if w.RequireAcceptance {
+	if requireAcceptance {
 		return ""
 	}
 	e := s.invocation(ch.Engineer)
@@ -314,6 +317,10 @@ func (s *state) contributionRevision(ch *v1.Change, w *v1.Dependency) string {
 // have their own histories, including signals that arrived before the wait.
 func (s *state) matchEarlier(i *v1.Invocation, w *v1.Dependency, out *v1.ActResponse) {
 	signal := w.Reason
+	// A completion cannot stand in for the owner's answer to a Director.
+	if strings.HasPrefix(signal.Event, captureEvent) {
+		return
+	}
 	offset := i.PriorSignals
 	for _, prior := range s.Waits {
 		if prior.Recipient == i.Id && prior.Reason.Event == signal.Event {
@@ -341,7 +348,7 @@ func (s *state) signal(signal *v1.Signal) error {
 func (s *state) broadcast(signal *v1.Signal) error {
 	s.Signals = append(s.Signals, signal)
 	for _, w := range s.Waits {
-		if w.Reason.QuestionId == "" && w.Reason.Change == "" {
+		if w.Reason.QuestionId == "" && w.Reason.Change == "" && !captureWait(w) {
 			s.match(w, signal)
 		}
 	}
@@ -382,6 +389,9 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 		}
 		if i.Consultation != "" {
 			s.answerNotice(i.Recipient, w)
+			return
+		}
+		if !resumesOnCompletion(i, w) {
 			return
 		}
 		if awaits(i) {

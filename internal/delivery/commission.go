@@ -761,6 +761,13 @@ func (s *state) retainChange(a *v1.Accounting) error {
 		}
 	}
 	s.retainEngineer(ch, prior)
+	// Either end of an assembly can be retained last.
+	for _, id := range ch.Commission.Integrates {
+		input := s.change(id)
+		if input != nil && input != ch {
+			s.offerInput(ch, input)
+		}
+	}
 	for _, w := range s.Waits {
 		if !w.Satisfied && w.Reason.Change != "" {
 			s.offerContribution(s.change(w.Reason.Change), w)
@@ -796,7 +803,6 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	// A return between amendment and retention belongs to the earlier
 	// generation. The Director has now chosen to continue that work.
 	contribution := ch.Candidate == "" && priorEngineer.Revision != "" && !priorEngineer.OutsideScope
-	available := ch.Revision == priorEngineer.Revision
 	if contribution && priorEngineer.Generation == prior {
 		ch.Revision = priorEngineer.Revision
 	}
@@ -804,9 +810,9 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	if awaits(priorEngineer) && s.continuing(ch, priorEngineer) {
 		return
 	}
-	if contribution && committedReady(priorEngineer) &&
-		(available || s.contribution(ch)) {
+	if contribution && committedReady(priorEngineer) && ch.Revision == priorEngineer.Revision {
 		ch.Phase = availablePhase
+		s.shareContribution(ch)
 		return
 	}
 	s.assign(ch, "retained")

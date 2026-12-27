@@ -136,6 +136,7 @@ func TestDeliveryOrderForwardIntegration(t *testing.T) {
 	rev := wire.commit(t, "echo good >wire")
 	wire.finish(t, "ready", "Wire available")
 	p.returned(t, wire.Session)
+	render.notice(t, wire.Session, rev)
 	render.run(t, fields{"argv": []string{"git", "merge", "--ff-only", rev}}, true)
 	render.commit(t, "sed -i 's/:-null/-/' list")
 	render.act(t, "send", "submit", fields{"id": "combined", "changes": []string{"render", "wire"}})

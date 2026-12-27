@@ -2,9 +2,11 @@ package integration_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 func TestDeliveryAmendCorrection(t *testing.T) {
@@ -176,7 +178,12 @@ func TestDeliveryRestoreReplaced(t *testing.T) {
 }
 
 func TestDeliveryAwaitAssembly(t *testing.T) {
-	p, d := routingSetup(t)
+	p := newDeliveryProject(t)
+	held := p.holdFirstCheck(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.agree(t)
+	d := p.next(t, "Director", "agreement")
 	d.act(t, "one", "commission", orderedChange("wire", "wire"))
 	wire := p.next(t, "Engineer", "commission")
 	a := orderedChange("render", "list")
@@ -185,12 +192,41 @@ func TestDeliveryAwaitAssembly(t *testing.T) {
 	render := p.next(t, "Engineer", "commission")
 	d.send(t, fields{"prose": "Combine"})
 	p.returned(t, d.Session)
-	rev := wire.commit(t, "echo wire >wire")
-	wire.finish(t, "ready", "For assembly")
-	p.returned(t, wire.Session)
-	routingMerge(t, render, rev)
-	render.commit(t, "sed -i 's/:-null/-/' list")
+	// The baseline is deliberately broken. Its isolated check must neither
+	// delay integration in the Engineer's tree nor block the fixed Candidate.
+	render.act(t, "baseline", "capture", fields{"revision": p.base, "async": true, "argv": []string{"./check"}})
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case conn := <-held:
+		defer conn.Close()
+		rev := wire.commit(t, "echo wire >wire")
+		wire.finish(t, "ready", "For assembly")
+		p.returned(t, wire.Session)
+		render.notice(t, wire.Session, rev)
+		routingMerge(t, render, rev)
+		render.commit(t, "sed -i 's/:-null/-/' list")
+		conn.Close()
+	case <-guard:
+		t.Fatal("baseline check never started")
+	}
+	after := p.until(t, func(s *v1.Design) bool { return len(s.Observations) > 0 })
+	if o := observed(t, after, "baseline"); o.Revision != p.base || o.GetExitCode() != 1 {
+		t.Fatal("baseline result attached to the wrong inputs", o)
+	}
 	render.act(t, "sub", "submit", fields{"id": "fixed", "changes": []string{"wire", "render"}})
+	for _, read := range []struct {
+		part, id, want string
+	}{
+		{"pressure", "baseline", "baseline"},
+		{"verification", "fixed", p.base},
+	} {
+		input := fields{"designId": "list", "part": read.part, "id": read.id}
+		report := render.run(t, fields{"tool": "delivery_inspect", "input": input}, true)
+		if !strings.Contains(report, read.want) {
+			t.Errorf("%s lost the comparison: %s", read.part, report)
+		}
+	}
 	render.act(
 		t,
 		"w",
@@ -261,6 +297,7 @@ func TestDeliveryAssemblyResume(t *testing.T) {
 	rev := wire.commit(t, "echo wire >wire")
 	wire.finish(t, "ready", "For assembly")
 	p.returned(t, wire.Session)
+	e.notice(t, wire.Session, rev)
 	routingMerge(t, e, rev)
 	combined := e.commit(t, "sed -i 's/:-null/-/' list")
 	e.act(t, "need", "wait", fields{"event": "phone", "detail": "Exercise assembly before submission"})

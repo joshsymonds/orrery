@@ -60,6 +60,7 @@ func TestDeliveryJ2ContributorCorrection(t *testing.T) {
 	rev := b.commit(t, "echo bad >wire")
 	b.finish(t, "ready", "Wire available")
 	p.returned(t, b.Session)
+	a.notice(t, b.Session, rev)
 	a.run(t, fields{"argv": []string{"git", "merge", "--ff-only", rev}}, true)
 	a.commit(t, "sed -i 's/:-null/-/' list")
 	a.act(t, "send", "submit", fields{"id": "combined", "changes": []string{"render", "wire"}})
@@ -121,14 +122,15 @@ func TestDeliveryJ6AssemblyResponsibility(t *testing.T) {
 	rev := b.commit(t, "echo good >wire")
 	b.finish(t, "ready", "Wire available")
 	p.returned(t, b.Session)
+	a.notice(t, b.Session, rev)
 	a.run(t, fields{"argv": []string{"git", "merge", "--ff-only", rev}}, true)
 	a.commit(t, "echo '# test' >>list")
 	a.act(t, "send", "submit", fields{"id": "combined", "changes": []string{"wire", "render"}})
 	a.finish(t, "ready", "Combined, list still prints null")
 	p.next(t, "Reviewer", "candidate").finish(t, "changes_requested", "Empty list still prints null")
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
-
-	if s.Changes[1].Engineer != s.Notices[0].Recipient || s.Changes[0].Engineer != b.Session {
+	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 1 })
+	n := s.Notices[1]
+	if n.Cause != "correction" || s.Changes[1].Engineer != n.Recipient || s.Changes[0].Engineer != b.Session {
 		t.Fatal("correction followed input order", s.Notices)
 	}
 	wantExit(t, daemon.stop(t), 0)

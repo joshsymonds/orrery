@@ -306,6 +306,11 @@ func kindName(subject *v1.Subject) string {
 
 // CanRead applies the Observation reader's scope to a command before its result exists.
 func CanRead(d *v1.Design, actor *v1.Invocation, subject *v1.Subject) bool {
+	return ReadableSubjects(d, actor)(subject)
+}
+
+// ReadableSubjects applies CanRead to a batch of subjects with one commission lookup.
+func ReadableSubjects(d *v1.Design, actor *v1.Invocation) func(*v1.Subject) bool {
 	s, err := commission(d, actor)
-	return err == nil && s.sees(subject)
+	return func(subject *v1.Subject) bool { return err == nil && s.sees(subject) }
 }

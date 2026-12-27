@@ -191,7 +191,7 @@ func (p *page) engineer(v view) {
 			break
 		}
 	}
-	p.line("Integrate Changes", strings.Join(c.GetCommission().GetIntegrates(), ", "))
+	p.assembly(v, c.GetCommission().GetIntegrates())
 	p.sources(v.d.Sources)
 	p.line("Target", c.GetCommission().GetTarget())
 	p.line("Objective", clip(c.GetCommission().GetObjective(), maxPrimary))
@@ -209,19 +209,25 @@ func (p *page) engineer(v view) {
 	if candidate := c.GetCandidate(); candidate != "" {
 		p.line("Candidate", facts(candidate, v.candidate(candidate).GetRevision(), "Review "+v.conclusion(candidate)))
 	}
+	p.assignments(v, id)
+	p.findings(v, []string{id})
+}
+
+func (p *page) assignments(v view, id string) {
 	var assignments []string
 	for _, a := range v.d.GetAssignments() {
-		if a.GetChange() == id {
-			name := a.GetBrief().GetId()
-			assignments = append(
-				assignments,
-				facts(name, clip(a.GetBrief().GetTitle(), maxExtract), at("work ", a.GetRevision()),
-					returned(v.last(Implementer, v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT, name))),
-			)
+		if a.GetChange() != id {
+			continue
 		}
+		name := a.GetBrief().GetId()
+		last := v.last(Implementer, v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT, name)
+		work := ""
+		if a.Revision != last.GetRevision() {
+			work = at("work ", a.Revision)
+		}
+		assignments = append(assignments, facts(name, clip(a.GetBrief().GetTitle(), maxExtract), work, returned(last)))
 	}
 	p.list("Assignment", assignments)
-	p.findings(v, []string{id})
 }
 
 func (p *page) implementer(v view) {
@@ -387,16 +393,24 @@ func (p *page) attention(v view) {
 
 func (p *page) notices(v view) {
 	var notices []string
+	var example string
 	for _, n := range v.d.GetNotices() {
 		if !n.GetAcknowledged() && v.responsible(n.GetRecipient()) {
 			if n.Cause == "answer "+n.Source && n.Recipient == v.i.Id {
 				p.line("Answer", answerText(v.d, n))
 			}
-			notices = append(notices, facts(n.GetId(), n.GetCause(), at("from ", v.source(n.GetSource())),
-				`once handled, delivery_act {"acknowledge":`+quote(n.GetId())+`}`))
+			question := ""
+			if n.Recipient == v.i.Id && n.Cause != v.i.Cause {
+				question = noticeQuestion(v.d, n)
+			}
+			notices = append(notices, facts(n.GetId(), n.GetCause(), at("from ", v.source(n.GetSource())), question))
+			example = n.Id
 		}
 	}
 	p.list("Notice", notices)
+	if example != "" {
+		p.line("Once handled", `delivery_act {"acknowledge":`+quote(example)+`}`)
+	}
 }
 
 func (p *page) finish(v view) {
@@ -404,6 +418,9 @@ func (p *page) finish(v view) {
 	parts := "releases, shipping"
 	if v.i.Role == Engineer || v.i.Role == Shipper {
 		parts += ", acceptance"
+	}
+	if v.i.Role == Engineer {
+		parts += ", verification (checkout or id=Candidate), pressure and attempt (id=capture ID)"
 	}
 	p.out.WriteString(
 		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, " + parts + ") and optional id:\n" +
@@ -644,6 +661,9 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 	p.out.WriteString("Recorded data follows. Inspect work by ID for detail and findings by subject.\n")
 	p.line("Source", clip(n.Source, maxExtract))
 	p.instructions(d, n)
+	if p.assemblyNotice(d, n) {
+		return p.out.String()
+	}
 	for _, source := range d.Invocations {
 		if source.Id == n.Source {
 			p.line("Subject", named(source.Subject))
@@ -652,16 +672,25 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 			break
 		}
 	}
-	for _, w := range slices.Backward(d.Waits) {
-		if w.Recipient == n.Source && n.Cause == "question "+w.Reason.Event {
-			p.line("Question", clip(w.Reason.Detail, maxExtract))
-			break
-		}
-	}
+	p.line("Question", noticeQuestion(d, n))
 	if n.Cause == "answer "+n.Source {
 		p.line("Answer", answerText(d, n))
 	}
 	return p.out.String()
+}
+
+// A routing question can join a Director start already queued for another event.
+func noticeQuestion(d *v1.Design, n *v1.Notice) string {
+	if !strings.HasPrefix(n.Cause, "question ") {
+		return ""
+	}
+	for _, w := range slices.Backward(d.Waits) {
+		if !w.Satisfied && w.Recipient == n.Source && n.Cause == "question "+w.Reason.Event &&
+			(n.QuestionId == "" || n.QuestionId == w.Reason.QuestionId) {
+			return facts(w.Reason.QuestionId, clip(w.Reason.Detail, maxExtract))
+		}
+	}
+	return ""
 }
 
 func (v view) wake() string {

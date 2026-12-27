@@ -315,6 +315,12 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 					if act.Action == nil || act.DesignId != "list" || act.Generation != 1 || act.OperationId == "" {
 						t.Errorf("incomplete act %s", encoded)
 					}
+					if c := act.GetCapture(); c != nil && (i.Role == "Engineer" || i.Role == "Implementer") {
+						if !c.Async || len(c.Argv) == 0 || c.Revision != "" {
+							t.Errorf("expected a usable asynchronous workspace example, got %v", c)
+						}
+						contains(t, text, "attempt", "await")
+					}
 					got = append(got, slices.Collect(maps.Keys(action))...)
 				}
 			}
@@ -408,6 +414,7 @@ func TestEngineerBrief(t *testing.T) {
 		t,
 		text,
 		"submit before returning ready",
+		"capture:<operationId>", "verification", "pressure",
 		"unrequested limits", "reuse test harnesses",
 		"render reconnect receipt once",
 		"list prints []",

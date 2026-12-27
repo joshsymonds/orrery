@@ -89,6 +89,7 @@ func acceptedCombination(t *testing.T) (*deliveryProject, *deliveryPeer, *delive
 	rev := wire.commit(t, "echo bad >wire")
 	wire.finish(t, "ready", "ready")
 	p.returned(t, wire.Session)
+	render.notice(t, wire.Session, rev)
 	routingMerge(t, render, rev)
 	render.commit(t, "sed -i 's/:-null/-/' list")
 	render.act(t, "sub", "submit", fields{"id": "fixed", "changes": []string{"wire", "render"}})
@@ -102,9 +103,14 @@ func TestDeliveryClosureDuplicate(t *testing.T) {
 	p, d, _ := acceptedCombination(t)
 	d.notice(t, "accepted", "fixed")
 	s := p.inspect(t, 0).Design
-	if len(s.Notices) > 1 {
-		d.notice(t, "accepted", "fixed")
-		t.Errorf("two notices for same candidate delivered: %v", s.Notices)
+	var count int
+	for _, n := range s.Notices {
+		if n.Recipient == d.Session {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("expected one Director notice for the Candidate: %v", s.Notices)
 	}
 }
 

@@ -54,16 +54,16 @@ func (v view) duty() string {
 			"Consider other approaches or conditions. Retry only with reason to expect progress. Keep other work moving. " +
 			"Record answers with delivery_act before returning. If waiting, record the dependency. Ask only for owner decisions."
 	case Engineer:
-		const triage = "Keep required checks. Reassess changed inputs and interactions. Reuse valid evidence. " +
-			"Fix reproducible failures. For broad slowdowns retry the same revision in healthy conditions before " +
-			"changing shared infrastructure. Separate performance work."
+		const triage = "Read verification before repeating work. Keep required checks. Reassess inputs and interactions. " +
+			"For slow checks inspect pressure by attempt id. Retry the same revision in healthy conditions before " +
+			"changing shared infrastructure."
 		if len(v.d.Sources) > 0 {
 			return "You own this combination of accepted Candidates through correction. Merge every source commit, keep " +
 				"what each one does, and change only what makes them work together. Retain the failing example that " +
 				"shows the problem. Submit the committed result for its own checks and Review. The owner decides what " +
 				"the sources leave open. " + triage
 		}
-		return "Own corrections. Inspect and integrate Assignments. Work test-first where possible. " +
+		return "Own corrections. Integrate work as it arrives. Work test-first where possible. " +
 			"Keep the failing example, control or measurement. Label later comparisons retrospective. " +
 			"Avoid unrequested limits, assert behavior and reuse test harnesses and safe setup. " +
 			"For decisions ask the Director. " + triage
@@ -110,7 +110,7 @@ func (v view) actions() []string {
 		note        = `{"note":"context"} helps a successor.`
 		ask         = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
 		wait        = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
-		capture     = `{"capture":{"argv":["./tool","arg"],"blueprints":["id"]}} runs a command, records the result and returns its id.`
+		capture     = `{"capture":{"argv":["./tool"],"async":true}} for slow checks. Keep inputs stable. Work in parallel. Inspect attempt by id (await=true to wait).`
 		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
 		relate      = `{"relate":{"kind":"companion","change":"id","withDesign":"id","withChange":"id","reason":"why"}} says what ships together. Other kinds: requires, conflicts. {"relate":{"withdraw":"operation-id","reason":"why"}} ends one.`
 		request     = `{"request":"candidate-id"} asks for the checks and Review a Candidate still lacks, without repeating any.`
@@ -147,12 +147,12 @@ func (v view) actions() []string {
 		}
 	case Engineer:
 		actions := []string{
-			capture + ` Set revision to the agreed base for comparison. After submit, use the Candidate ID as revision with async=true for remaining required checks. Before Review, retry a failed check with the same capture and a fresh operationId. Return ready with evidence and gaps while checks run. All must pass.`,
-			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} delegates from HEAD. ` +
-				`Use owned files or dir/. Optional "base" is a full commit ID.`,
+			capture + ` Compare with revision=agreed base. After submit, revision=Candidate ID requires a pass. Before Review, retry failures with identical inputs and new operationId. Return ready with gaps while checks run.`,
+			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} uses HEAD. ` +
+				`Own files or dir/. Optional base is a full commit ID.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
-			`{"assess":{"assignment":"id","explanation":"what to use and why"}} records your decision on returned work.`,
-			`{"submit":{"id":"new-id"}} submits HEAD. For assembly list your ID and integrated IDs in "changes". Narrow the grant with destinations.`,
+			`{"assess":{"assignment":"id","explanation":"what to use and why"}} assesses returned work.`,
+			`{"submit":{"id":"new-id"}} submits HEAD. List all assembled IDs in changes. Use destinations to narrow the grant.`,
 			relate,
 			request,
 			observe,
@@ -160,7 +160,7 @@ func (v view) actions() []string {
 			resolve,
 			note,
 			ask,
-			wait,
+			wait + " For a capture use event capture:<operationId>. Inspect an inline answer now, otherwise commit and return blocked.",
 		}
 		if v.agreement.GetSingleReviewer() {
 			actions = append(actions, retryReview)

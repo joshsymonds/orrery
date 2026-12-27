@@ -58,7 +58,7 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 		{
 			Name:        deliveryInspectName,
 			Step:        true,
-			Description: "Inspect.",
+			Description: "Read.",
 			InputSchema: inspectInput,
 			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 				return deliveryResult(CallDelivery(ctx, set.clock, delivery.Inspect, call.Arguments, checkInspect))
@@ -176,7 +176,15 @@ func checkInspect(req *v1.InspectRequest) error {
 
 // deliveryParts returns the parts of a Design's record that delivery_inspect reads.
 func deliveryParts() []string {
-	return append(reviewParts(designParts()), "attempt", "batch", "environment", "acceptance")
+	return append(
+		reviewParts(designParts()),
+		"attempt",
+		"batch",
+		"environment",
+		"acceptance",
+		"pressure",
+		"verification",
+	)
 }
 func designParts() []string {
 	return []string{
@@ -204,7 +212,11 @@ func inspectParts(role string) []string {
 		return reviewParts(designParts())
 	}
 	if !reviewStage(role) {
-		return append(designParts(), "attempt", "batch", "environment")
+		parts := append(designParts(), "attempt", "batch", "environment")
+		if role == engineerRole {
+			return append(parts, "pressure", "verification")
+		}
+		return parts
 	}
 	parts := reviewParts([]string{"agreement", "diff"})
 	switch role {

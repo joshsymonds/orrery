@@ -35,31 +35,38 @@ func (t contents) requireClean(dir string) error {
 // for an enclosing repository, or for the worktree a copied link names, so any other directory is ErrNotWorkspace. A
 // branch with no commit yet is ErrRevision.
 func Head(ctx context.Context, dir string) (string, bool, error) {
+	head, changes, err := HeadChanges(ctx, dir)
+	return head, len(changes) > 0, err
+}
+
+// HeadChanges is Head with the paths and unfinished Git operations that
+// account for its dirty flag, obtained in the same worktree inspection.
+func HeadChanges(ctx context.Context, dir string) (string, []string, error) {
 	err := checkAbsolute(dir)
 	if err != nil {
-		return "", false, err
+		return "", nil, err
 	}
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", false, fmt.Errorf("inspect worktree %s: %w", dir, err)
+		return "", nil, fmt.Errorf("inspect worktree %s: %w", dir, err)
 	}
 	// The git directory comes last, since its path can hold a newline. The path up to the root is empty at the root.
 	out, err := git(ctx, root, nil, "rev-parse", "--is-inside-work-tree", "--show-cdup", "--absolute-git-dir")
 	if err != nil {
-		return "", false, fmt.Errorf("inspect worktree %s: %w", dir, err)
+		return "", nil, fmt.Errorf("inspect worktree %s: %w", dir, err)
 	}
 	admin, atRoot := strings.CutPrefix(strings.TrimSuffix(out, "\n"), "true\n\n")
 	if !atRoot || !namesBack(admin, root) {
-		return "", false, fmt.Errorf("%w: %s is not the root of one", ErrNotWorkspace, dir)
+		return "", nil, fmt.Errorf("%w: %s is not the root of one", ErrNotWorkspace, dir)
 	}
 	tree, err := place{dir: root}.inspect(ctx, finding{state: present, admin: admin})
 	if err != nil {
-		return "", false, err
+		return "", nil, err
 	}
 	if tree.head == "" {
-		return "", false, fmt.Errorf("%w: %s is on a branch with no commit yet", ErrRevision, dir)
+		return "", nil, fmt.Errorf("%w: %s is on a branch with no commit yet", ErrRevision, dir)
 	}
-	return tree.head, len(tree.changes) > 0, nil
+	return tree.head, tree.changes, nil
 }
 
 // namesBack reports whether the git directory admin is that of the worktree at root. A linked worktree's names its

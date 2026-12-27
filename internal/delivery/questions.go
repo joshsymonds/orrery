@@ -34,6 +34,7 @@ func (s *state) ask(i *v1.Invocation, q *v1.Signal) {
 		return
 	}
 	cause := "question " + q.Event
+	before := len(s.Notices)
 	switch i.Role {
 	case director:
 		s.notify(owner, i.Id, q.Event)
@@ -41,6 +42,10 @@ func (s *state) ask(i *v1.Invocation, q *v1.Signal) {
 		s.inform(s.change(s.assignment(i.Subject.Id).Change), i.Id, cause)
 	default:
 		s.direct(i.Id, cause, s.agreement().Base)
+	}
+	// Several questions from one Engineer can share an event and a Director turn.
+	if len(s.Notices) > before {
+		s.Notices[before].QuestionId = q.QuestionId
 	}
 }
 

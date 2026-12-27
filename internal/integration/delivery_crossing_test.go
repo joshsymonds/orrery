@@ -289,6 +289,7 @@ func TestDeliveryCrossingContributor(t *testing.T) {
 	rev := b.commit(t, "echo ok >wire")
 	b.finish(t, "ready", "Ready for assembly")
 	p.returned(t, b.Session)
+	a.notice(t, b.Session, rev)
 	a.run(t, fields{"argv": []string{"git", "merge", "--ff-only", rev}}, true)
 	a.commit(t, "sed -i 's/:-null/-/' list")
 	a.act(t, "send", "submit", fields{"id": "combined", "changes": []string{"render", "wire"}})

@@ -530,6 +530,7 @@ func boundedAssembly(t *testing.T, mixed bool) {
 	rev := b.commit(t, "echo bad >wire")
 	b.finish(t, "ready", "input")
 	p.returned(t, b.Session)
+	a.notice(t, b.Session, rev)
 	a.run(t, fields{"argv": []string{"git", "merge", "--ff-only", rev}}, true)
 	head := a.commit(t, "sed -i 's/:-null/-/' list")
 	submit := func(e *deliveryPeer, id string) {

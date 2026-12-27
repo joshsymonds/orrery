@@ -86,7 +86,15 @@ func TestDeliveryJ2(t *testing.T) {
 		}
 		return complete == 2
 	})
-	a.notice(t, "right")
+	first := a.run(t, fields{"notice": true}, true)
+	switch {
+	case strings.Contains(first, right.Session):
+		a.notice(t, b.Session, "change transport")
+	case strings.Contains(first, b.Session):
+		a.notice(t, right.Session, "assignment right")
+	default:
+		t.Fatal("missing concurrent contribution", first)
+	}
 	left.commit(t, "echo receipt >left")
 	left.finish(t, "done", "Left marker ready")
 	p.until(t, func(s *v1.Design) bool {

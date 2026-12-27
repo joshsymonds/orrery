@@ -33,6 +33,12 @@ creation. A persistent acceptance marker prevents duplicate starts. Open Design 
 notifications. An unavailable receipt can leave the outcome uncertain. The source approval and
 private binding snapshot are separate from model-visible evidence.
 
+The controller records an Engineer's [capture wait](delivery/operator.md#verification-during-assembly)
+against the logical operation. The physical attempt can have other consumers. A contribution arriving
+first can transfer the pending wait to the next assembler. Completion then updates that Engineer
+without starting another. A Director handoff for stranded work is keyed to the return in Design
+history, so replaying reconciliation does not create another turn.
+
 An Engineer and each Implementer work in linked Git worktrees. The controller checks ancestry and ownership
 and retains exact revisions under Git refs. Static Reviewers share a read-only checkout of the assembled
 commit on each host. Experiments and writers keep separate worktrees. [Bounded Review](delivery/bounded-review.md) stores assignments, mapped ranges, coverage gaps and outcomes

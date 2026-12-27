@@ -120,6 +120,7 @@ func TestDeliveryRoutingParallelRepair(t *testing.T) {
 		rev := e.commit(t, "echo wrong >"+id)
 		e.finish(t, "ready", "available")
 		p.returned(t, e.Session)
+		lead.notice(t, e.Session, rev)
 		routingMerge(t, lead, rev)
 	}
 	d.finish(t, "done", "commissioned")

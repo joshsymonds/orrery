@@ -412,6 +412,9 @@ func (c *Controller) view(
 	if scopedReviewRead(i, r.Part) {
 		return c.reviewView(ctx, s, i, r)
 	}
+	if r.Part == "verification" {
+		return s.verificationView(ctx, i, r)
+	}
 	if r.Part == shippingPart || r.Part == acceptancePart {
 		return c.shipmentView(ctx, s, i, r)
 	}
@@ -579,6 +582,9 @@ func (c *Controller) inspect(
 	actor string,
 	req *v1.InspectRequest,
 ) (*connect.Response[v1.InspectResponse], error) {
+	if req.Part == "pressure" {
+		return c.pressureView(ctx, actor, req)
+	}
 	l := c.gate(req.DesignId)
 	for {
 		l.Lock()
