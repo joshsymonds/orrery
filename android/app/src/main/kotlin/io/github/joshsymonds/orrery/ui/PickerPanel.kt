@@ -30,6 +30,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -225,7 +226,7 @@ fun PickerPanel(
     val selected = host.ifEmpty { defaultHost }
     val available = hosts.isEmpty() || reachable.any { it.name == selected }
     val folders = reachable.firstOrNull { it.name == selected }?.folders.orEmpty()
-    var retry by remember { mutableStateOf(0) }
+    var retry by remember { mutableIntStateOf(0) }
     val canStart = !loading && available && text.isNotBlank() && folder.startsWith('/') && !starting
 
     LaunchedEffect(client.controllerKey, retry) {

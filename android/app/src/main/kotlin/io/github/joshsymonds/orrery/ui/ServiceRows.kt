@@ -158,24 +158,28 @@ internal fun ServiceHead(pane: Pane, failure: String?, back: () -> Unit, switch:
             }
             IconButton(Glyph.SEARCH, "Find in conversation", find)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).heightIn(max = T.Size.controlTouch * 2).verticalScroll(rememberScrollState())
-                .padding(horizontal = T.Space.eight, vertical = T.Space.four), verticalArrangement = Arrangement.spacedBy(T.Space.four)) {
-                if (failure != null) Text(failure, style = T.Type.small, color = T.Role.attention)
-                Text(pane.roleStatus.ifEmpty { "Status unavailable" }, style = T.Type.small, color = T.Ink.one)
-                if (fleet) SchedulerHosts(pane.schedulerHosts)
-                if (pane.placementReason.isNotEmpty()) Text(pane.placement(), color = T.Ink.two, style = T.Type.small)
-            }
-            if (!fleet && others.isNotEmpty()) {
-                Box {
-                    Text("Switch repo", Modifier.clip(RoundedCornerShape(T.Radius.two)).background(T.Role.primaryFill)
-                        .testTag("switch-repo").clickable(role = Role.Button) { choosing = true }
-                        .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), color = T.Role.primary, style = T.Type.small)
-                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                        others.forEach { other ->
-                            Text(other.scopeName, Modifier.fillMaxWidth().testTag("switch:${other.id}")
-                                .clickable(role = Role.Button) { choosing = false; switch(other.id) }
-                                .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), style = T.Type.body)
+        // Let wrapped policy rows use the available height while keeping the composer reachable.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val panelHeight = maxHeight / 3
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).heightIn(max = panelHeight).verticalScroll(rememberScrollState())
+                    .padding(horizontal = T.Space.eight, vertical = T.Space.four), verticalArrangement = Arrangement.spacedBy(T.Space.four)) {
+                    if (failure != null) Text(failure, style = T.Type.small, color = T.Role.attention)
+                    Text(pane.roleStatus.ifEmpty { "Status unavailable" }, style = T.Type.small, color = T.Ink.one)
+                    if (fleet) SchedulerHosts(pane.schedulerHosts)
+                    if (pane.placementReason.isNotEmpty()) Text(pane.placement(), color = T.Ink.two, style = T.Type.small)
+                }
+                if (!fleet && others.isNotEmpty()) {
+                    Box {
+                        Text("Switch repo", Modifier.clip(RoundedCornerShape(T.Radius.two)).background(T.Role.primaryFill)
+                            .testTag("switch-repo").clickable(role = Role.Button) { choosing = true }
+                            .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), color = T.Role.primary, style = T.Type.small)
+                        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                            others.forEach { other ->
+                                Text(other.scopeName, Modifier.fillMaxWidth().testTag("switch:${other.id}")
+                                    .clickable(role = Role.Button) { choosing = false; switch(other.id) }
+                                    .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), style = T.Type.body)
+                            }
                         }
                     }
                 }

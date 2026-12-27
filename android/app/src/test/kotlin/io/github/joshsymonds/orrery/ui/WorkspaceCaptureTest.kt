@@ -112,7 +112,7 @@ class WorkspaceCaptureTest {
             policy.push(SessionsWatchConversationResponse.newBuilder().setTranscript("s").setSeq(1)
                 .setState(ConversationState.newBuilder().setSession(fleet)).build())
             rule.awaitUntil { rule.onAllNodesWithText("Entire fleet").fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithText("Light work").assertExists()
+            rule.onNodeWithText("Light work").assertIsDisplayed()
             rule.onNodeWithTag("composer").assertIsDisplayed()
             capture("scheduler-$width")
             button("head-back").performClick()

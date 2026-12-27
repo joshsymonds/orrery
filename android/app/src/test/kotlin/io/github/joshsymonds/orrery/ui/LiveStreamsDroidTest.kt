@@ -322,18 +322,21 @@ class LiveStreamsDroidTest {
         FakeOrreryServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
+            // Events arrive through the socket after the fake server accepts a push.
+            // As in the list-change test, let the Compose clock run until the event lands.
+            composeRule.mainClock.autoAdvance = true
             fun publish(seq: Long, status: String) {
                 val row = HeadlessSession.newBuilder().setId(SESSION_ID).setServiceRole("scheduler")
                     .setRoleStatus("Fleet").addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(HOST).setStatus(status))
                 server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(row).build())
                 phone.inbox.watch.push(sessionChanged(seq))
-                awaitDrawn("Scheduler draws $status") { countNodes(hasText(status)) == 1 }
+                composeRule.awaitUntil("Scheduler draws $status") { countNodes(hasText(status)) == 1 }
             }
             val before = server.calls()
             publish(CURSOR_SEQ + 1, "Gaming")
             publish(CURSOR_SEQ + 2, "Available")
             assertEquals(0, countNodes(hasText("Gaming")))
-            assertEquals(0, server.callsSince(before, HOST_STATUS))
+            assertEquals(ROW_LISTS.associateWith { 2 }, server.rowListCallsSince(before))
             stop(phone)
         }
     }
