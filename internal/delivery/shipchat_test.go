@@ -42,8 +42,13 @@ func TestShipChatReconnect(t *testing.T) {
 	history := `[{"owner":"Why held?","reply":"Wait for demo","references":` + stringQuoted(refs) + `}]`
 	y.tell("list", "later", &v1.ShippingInstruction{Text: "Wait for signoff", Hold: true})
 	const lift = `{"action":"lift","target":"","intent":"lift that one"}`
-	for _, words := range []string{"Why held?", `They wrote "lift that one"`, "lift that one?"} {
-		y.chat("bad"+identity(words), words, history, lift)
+	before := y.state("list").version
+	for _, words := range []string{"Why held?", `They wrote "lift that one"`, "lift that one?", "Example\n> lift that one", "Example 'lift that one'"} {
+		decision := `{"action":"lift","target":"list/demo","intent":` + stringQuoted(words) + `}`
+		refused, _ := y.chat("bad"+identity(words), words, history, decision)
+		if !strings.Contains(refused, "No change") || y.state("list").version != before {
+			t.Fatal(words, refused)
+		}
 	}
 	if len(y.state("list").Instructions) != 2 {
 		t.Fatal("quoted or stale intent accepted")

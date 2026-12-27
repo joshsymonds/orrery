@@ -60,14 +60,37 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 	if prior >= 0 {
 		turns = turns[:len(turns)-1]
 	} else {
-		if len(turns) > 0 && turns[len(turns)-1].Reply == "" {
-			return stale("an earlier turn still needs recovery")
+		if failure := c.finishFailedTurn(ctx, id, turns); failure != nil {
+			return failure
 		}
 		if failure := c.beginService(ctx, d, id, msg.ID, say.Text, client); failure != nil {
 			return failure
 		}
 	}
 	return c.answerService(ctx, project, msg, say, turns)
+}
+
+// Pending receipts are recovered in sender order. A terminal failure (for
+// example a lost reply commit) must neither replay an effect nor strand chat.
+func (c *Controller) finishFailedTurn(ctx context.Context, id string, turns []store.ServiceTurn) error {
+	if len(turns) == 0 {
+		return nil
+	}
+	last := &turns[len(turns)-1]
+	if last.Reply != "" {
+		return nil
+	}
+	msg, err := c.db.ClientMessage(ctx, last.ID)
+	if err != nil || msg.State != "failed" || msg.Kind != store.ServiceSay ||
+		msg.Target != clientsend.SessionTarget(id) {
+		return stale("an earlier turn still needs recovery")
+	}
+	last.Reply = "I couldn't confirm the previous result. Check current status before requesting another change."
+	r := store.ServiceReply{ID: id, Message: digestID(id, msg.Device, msg.ID), Text: last.Reply}
+	if err = c.db.ApplyEngine(ctx, []store.EngineOp{r}, c.now()); err != nil {
+		return refuse(connect.CodeUnavailable, "could not record interrupted reply")
+	}
+	return nil
 }
 
 func (c *Controller) trustedSay(ctx context.Context, msg store.ClientMessage) (*public.SayRequest, error) {

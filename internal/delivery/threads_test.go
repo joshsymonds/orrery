@@ -70,6 +70,7 @@ type threadClient struct {
 	sessions api.SessionsClient
 	inbox    api.InboxClient
 	device   string
+	origin   string
 }
 
 func (c threadClient) headers(req connect.AnyRequest) {
@@ -200,7 +201,7 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 		return threadClient{
 			api.NewSessionsClient(srv.Client(), srv.URL),
 			api.NewInboxClient(srv.Client(), srv.URL),
-			device,
+			device, srv.URL,
 		}
 	}
 	return client("web"), client("android"), sender
@@ -404,8 +405,13 @@ func TestThreadSchedulerPolicy(t *testing.T) {
 			}
 		}
 	}
+	version := schedulerSnapshot(t, y.Controller).Version
 	reply := send("example", "Here is an example\n> Give me builder for three hours", 1)
-	if !schedulerSnapshot(t, y.Controller).PolicyDeadline.IsZero() || !strings.Contains(reply, "No change") {
+	if snap := schedulerSnapshot(
+		t,
+		y.Controller,
+	); snap.Version != version || !snap.PolicyDeadline.IsZero() ||
+		!strings.Contains(reply, "No change") {
 		t.Fatal("quoted example changed policy", reply)
 	}
 	reply = send("reserve", "Give me builder for three hours", 2)
