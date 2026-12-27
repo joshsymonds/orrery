@@ -90,12 +90,27 @@ func TestSharedRunSurvivesTheLossOfAnyWrite(t *testing.T) {
 		f.Controller = f.restarted()
 		f.openSharing(ctx)
 	}
-	f.recoverClaims(t)
-	// The claim file is the reply to an already durable subscription.
-	if err := os.Remove(filepath.Join(f.spool(f.state(t).attempt("second")), claimFile)); err != nil {
+	// Lose the reply after the subscription commits but before the Design records the Join.
+	s := f.state(t)
+	dir := f.spool(s.attempt("second"))
+	stop := errors.New("stop before saving the Join")
+	f.writes.FailStatement(func(query string) bool {
+		return query == "ReplaceDelivery" && exists(dir, claimFile)
+	}, stop)
+	if err := f.advance(ctx, s); !errors.Is(err, stop) {
+		t.Fatalf("fault saving the Join: %v", err)
+	}
+	if p := f.state(t).attempt("second").Placement; p.GetOutcome() != "" || p.GetOriginal() != "" {
+		t.Fatalf("placement already saved: %v", p)
+	}
+	if err := os.Remove(filepath.Join(dir, claimFile)); err != nil {
 		t.Fatal(err)
 	}
 	f.recoverClaims(t)
+	reply, err := readRecord[reuse.Decision](dir, claimFile)
+	if err != nil || !reply.Replayed || reply.Kind != reuse.Join || reply.Attempt != s.attempt("first").Execution {
+		t.Fatalf("expected replayed Join for first run, got %+v, %v", reply, err)
+	}
 }
 
 func TestStoreLearnsWhatItMissed(t *testing.T) {
