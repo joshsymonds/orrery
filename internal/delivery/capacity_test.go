@@ -172,7 +172,12 @@ func TestObservedStorageUnreadableCheckout(t *testing.T) {
 	if s.AvailableStorageBytes != 0 || s.WorkStorageBytes["other"] <= 0 {
 		t.Fatalf("incomplete storage sample: %v", s)
 	}
-	if _, err := NodeCommand(ctx, state, "", &wire.CommandWork{Operation: cleanCommand, Execution: "broken"}); err != nil {
+	if _, err := NodeCommand(
+		ctx,
+		state,
+		"",
+		&wire.CommandWork{Operation: cleanCommand, Execution: "broken"},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(locked); !errors.Is(err, os.ErrNotExist) {

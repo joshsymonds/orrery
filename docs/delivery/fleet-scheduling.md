@@ -131,6 +131,19 @@ A lost response is reconciled against the same node spool. A lost non-repeatable
 can leave effects unknown. For repeatable work automatic replacement is bounded to
 three attempts in total. Detaching one subscriber leaves the others running.
 
+Remote scheduled transfers, staging and launch probes stay on the connection that
+identified the worker. Reconnecting requires a new check of the spool and permission
+to start. An amendment withdraws superseded scheduled consumers even after a grant.
+If the host reboots before the final quiet observation, the controller records the
+gap and reconciles the old run before admitting work on the new boot. Incomplete
+workspace measurements leave no storage headroom until a complete sample succeeds.
+
+On Linux, a helper in the scheduled command's session allows cleanup to identify
+surviving session members after the worker and command leader disappear. This also
+covers children that close inherited descriptors and clear their environment.
+The helper uses a separate process group. A descendant that also starts a separate
+session can escape this tracking. Use the worker scope for stronger containment.
+
 Fresh requests use independent checkouts and launches. Realized immutable dependencies
 may already exist. Output collection requires the exact approved argv and relative paths
 to regular files. A fresh benchmark can produce a report without permission to share.
@@ -149,6 +162,9 @@ and private outputs have a 30-day retention window with periodic cleanup. Active
 and unresolved accounts can extend retention. Design history survives eviction.
 The PostgreSQL baseline adds `scheduling_records`. Follow the [schema cutover](../../internal/store/postgres/README.md)
 before running on an existing cluster. Upgrade command nodes together with the controller for fleet protocol version 8.
+The controller moves inline fleet accounts into a separate `fleet.settled` record
+on the first ledger change. The two records share a transaction. Earlier controllers
+cannot read the split format. Coordinate any rollback with database recovery.
 
 ## Port evidence
 
@@ -196,6 +212,13 @@ for an ordinary third job on A alongside the GPU job. A quiet third job waits fo
 host to empty. The public journeys check live subscriptions before releasing the
 producer, remote private bindings on a separate disposable worker, and output from
 the frozen Candidate. These tests exercise local agents on Vermissian.
+
+A retrospective comparison in `TestSchedulingLedgerTransfer` seeded 1,000 settled
+accounts and repeated a queued lookup, budget refresh, enqueue and active read three
+times. Record payloads read across the SQL boundary fell from 2,296,440 bytes to
+zero on a warm, unchanged ledger. Changing the budget wrote 586 bytes and the peer
+read 586 bytes. These counts exclude query and protocol overhead. A cold load or
+change to settled accounts still processes retained history.
 
 ### Retrospective synthetic replay
 

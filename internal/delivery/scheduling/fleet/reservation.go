@@ -230,6 +230,9 @@ func (l *Ledger) Finish(ctx context.Context, c Receipt) (Reservation, error) {
 		r.Peak = r.Peak.most(c.Peak)
 		if r.Request.Quiet {
 			r.watch(l.policy, later(s.Hosts[r.Host].SeenAt, r.LaunchedAt), r.FinishedAt)
+			if c.FinalSampleLost && r.Interference == nil {
+				r.Interference = &Interference{Detail: "Host rebooted before the final quiet observation"}
+			}
 		}
 		return r.Reservation, nil
 	})

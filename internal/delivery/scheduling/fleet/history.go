@@ -119,6 +119,16 @@ func loadParts(ctx context.Context, p Parts, cached *record) (*record, error) {
 	return r, nil
 }
 
+func (r *record) save(ctx context.Context, storage Storage, changed bool) error {
+	if parts, ok := storage.(Parts); ok {
+		return r.saveParts(ctx, parts, changed)
+	}
+	if err := storage.Save(ctx, r.version, r.data()); err != nil {
+		return fmt.Errorf("save combined fleet: %w", err)
+	}
+	return nil
+}
+
 func (r *record) saveParts(ctx context.Context, p Parts, changed bool) error {
 	var history []byte
 	if changed || r.historyVersion == 0 {

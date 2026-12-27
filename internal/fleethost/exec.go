@@ -330,3 +330,23 @@ func (e *Exec) RunCommand(ctx context.Context, q *fleetv1.CommandWork) (*fleetv1
 	}
 	return res.GetRunCommand(), nil
 }
+
+// TakeKeeper can restrict calls to the connection on which a caller
+// established the host identity.
+type TakeKeeper interface {
+	PinTake(context.Context, string) (context.Context, context.CancelFunc, error)
+}
+
+// PinTake ends the returned context on disconnect and prevents dispatch
+// on any successor connection, even if the host name is unchanged.
+func (e *Exec) PinTake(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	k, ok := e.host.cfg.Keeper.(TakeKeeper)
+	if !ok {
+		return nil, nil, errors.New("fleet keeper cannot pin connections")
+	}
+	bound, cancel, err := k.PinTake(ctx, e.host.cfg.Name)
+	if err != nil {
+		return nil, nil, e.host.opErr("pin connection", err)
+	}
+	return bound, cancel, nil
+}

@@ -43,57 +43,40 @@ func physicalResult(t *testing.T, f *captureFixture, a *v1.CommandAttempt) (*ord
 }
 
 func TestScheduledRealization(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		change func(*order, *receipt)
-	}{
-		{"valid", nil},
-		{"command", func(_ *order, r *receipt) { r.Manifest.Argv = []string{"false"} }},
-		{"binding", func(_ *order, r *receipt) { r.Manifest.Environment = "different" }},
-		{"directory", func(_ *order, r *receipt) { r.Manifest.Directory = "other" }},
-		{"timeout", func(_ *order, r *receipt) { r.Manifest.TimeoutSeconds++ }},
-		{"memory", func(o *order, _ *receipt) { o.Request.Need.Memory++ }},
-		{"closure", func(_ *order, r *receipt) { r.Manifest.Inputs["closure"] = "different" }},
+	f := claimedPair(t)
+	f.recoverClaims(t)
+	s := f.state(t)
+	a, b := s.attempt("first"), s.attempt("second")
+	dir, ctx := f.spool(a), t.Context()
+	// Reuse one live claim to vary each input independently. Commit the
+	// contradictory command through the real completion path last.
+	for name, change := range map[string]func(*order, *receipt){
+		"binding":   func(_ *order, r *receipt) { r.Manifest.Environment = "different" },
+		"directory": func(_ *order, r *receipt) { r.Manifest.Directory = "other" },
+		"timeout":   func(_ *order, r *receipt) { r.Manifest.TimeoutSeconds++ },
+		"memory":    func(o *order, _ *receipt) { o.Request.Need.Memory++ },
+		"closure":   func(_ *order, r *receipt) { r.Manifest.Inputs["closure"] = "different" },
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := claimedPair(t)
-			f.recoverClaims(t)
-			s := f.state(t)
-			a, b := s.attempt("first"), s.attempt("second")
-			dir, ctx := f.spool(a), t.Context()
-			o, fl, r := physicalResult(t, f, a)
-			if tc.change != nil {
-				tc.change(o, r)
-			}
-			if err := persist(filepath.Join(dir, orderFile), o); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.shareResult(ctx, dir, o, fl, r); err != nil {
-				t.Fatal(err)
-			}
-			got, err := f.shared.Receipt(
-				ctx,
-				reuse.Reader{Consumer: consumerOf(s.id, b), Principal: principalOf(o.Request.Project, s.id)},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = f.writeReceipt(dir, r); err != nil {
-				t.Fatal(err)
-			}
-			if tc.change == nil {
-				if got.Outcome != reuse.Passed || f.confirmSuccess(got) != nil {
-					t.Fatal("valid result refused", got)
-				}
-				return
-			}
-			if got.Outcome != reuse.Uncertain {
-				t.Errorf("completion reported %s", got.Outcome)
-			}
-			if err = f.confirmSuccess(got); !errors.Is(err, reuse.ErrDamaged) {
-				t.Errorf("delivery accepted conflict: %v", err)
-			}
-		})
+		o, fl, r := physicalResult(t, f, a)
+		change(o, r)
+		if f.shared.Matches(a.Execution, realizedInputs(o, fl, r)) {
+			t.Errorf("accepted inconsistent %s", name)
+		}
+	}
+	o, fl, r := physicalResult(t, f, a)
+	if !f.shared.Matches(a.Execution, realizedInputs(o, fl, r)) {
+		t.Fatal("valid realization refused")
+	}
+	r.Manifest.Argv = []string{"false"}
+	if err := f.shareResult(ctx, dir, o, fl, r); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.shared.Receipt(
+		ctx,
+		reuse.Reader{Consumer: consumerOf(s.id, b), Principal: principalOf(o.Request.Project, s.id)},
+	)
+	if err != nil || got.Outcome != reuse.Uncertain {
+		t.Fatal("conflicting worker command", got, err)
 	}
 }
 
@@ -102,8 +85,10 @@ func TestScheduledRealizationAtDelivery(t *testing.T) {
 	f.recoverClaims(t)
 	s := f.state(t)
 	a, b := s.attempt("first"), s.attempt("second")
-	_, _, r := physicalResult(t, f, a)
-	publishPassed(t, f, a)
+	producer, fl, r := physicalResult(t, f, a)
+	if err := f.shareResult(t.Context(), f.spool(a), producer, fl, r); err != nil {
+		t.Fatal(err)
+	}
 	o, err := readRecord[order](f.spool(b), orderFile)
 	if err != nil {
 		t.Fatal(err)

@@ -117,13 +117,13 @@ func TestScheduledDeliveryHit(t *testing.T) {
 	}
 	reader := reuse.Reader{Consumer: asked.Consumer, Principal: asked.Principal}
 	got, err := f.shared.Receipt(t.Context(), reader)
-	if err != nil || f.confirmSuccess(got) != nil {
+	if err != nil || f.confirmSuccess(got, o) != nil {
 		t.Fatal("valid hit refused", got, err)
 	}
 	if err = os.Remove(filepath.Join(dir, flightFile)); err != nil {
 		t.Fatal(err)
 	}
-	if f.stillGranted(o, a.Execution) || !errors.Is(f.confirmSuccess(got), reuse.ErrDenied) {
+	if f.stillGranted(o, a.Execution) || !errors.Is(f.confirmSuccess(got, o), reuse.ErrDenied) {
 		t.Error("missing flight treated as queued")
 	}
 }

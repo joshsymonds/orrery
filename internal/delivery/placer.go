@@ -455,6 +455,8 @@ func (c *Controller) observeLater(ctx context.Context, host string) {
 	})
 }
 
+var errPreviousBoot = fmt.Errorf("%w: reconciling previous boot", fleet.ErrStale)
+
 // observeHost records how much of a host other work uses.
 func (c *Controller) observeHost(ctx context.Context, host string) error {
 	r, _, err := c.roster(ctx)
@@ -479,7 +481,7 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 		return fmt.Errorf("read fleet: %w", err)
 	}
 	if c.rebooting(snap, host, now.Boot) {
-		return fmt.Errorf("%w: reconciling previous boot of %s", fleet.ErrStale, host)
+		return fmt.Errorf("%w of %s", errPreviousBoot, host)
 	}
 	var live []int64
 	for _, r := range snap.Live {

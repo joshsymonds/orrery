@@ -40,6 +40,9 @@ func hostKind(kind string) bool {
 // replaced, leaves the item to the next Take, and it is answered by the first Result that settles it. CallHost queues whether or
 // not host holds an open Take, and whether or not it is behind, and it has no timeout of its own.
 //
+// PinTake restricts a call to a single open stream. In that case only an
+// inbox id persists, and losing the stream ends the caller's context.
+//
 // When ctx ends first, the item is cancelled. An item no Take has sent is settled on the controller with a Result of code
 // canceled, and is never sent. An item a Take has sent gets a cancel Work that names it, which the host carries out, and the
 // item is not sent again: the cancel's Result settles the item too. CallHost reports the unconfirmed outcome and names
@@ -246,12 +249,26 @@ func (k *Keeper) queueHost(
 ) (int64, *waiter, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	id, err := k.cfg.Store.QueueWork(ctx, host, kind, body, k.cfg.Now())
+	// Persist the id for settlement and cancellation, but keep the payload
+	// of a connection-bound call only with its waiter. There is nothing
+	// to replay after the controller or the verified connection goes away.
+	pin, pinned := ctx.Value(takeKey{}).(*take)
+	stored := body
+	if pinned {
+		if pin != k.takes[host] || pin.behind || pin.ended(ctx) {
+			return 0, nil, fmt.Errorf("connection to %s changed", host)
+		}
+		stored = []byte{}
+	}
+	id, err := k.cfg.Store.QueueWork(ctx, host, kind, stored, k.cfg.Now())
 	if err != nil {
 		return 0, nil, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
 	k.callQueued(host, id)
 	waiting := newWaiter(host)
+	if pinned {
+		waiting.stream, waiting.payload = pin, body
+	}
 	k.waiters[id] = waiting
 	k.signalTakeLocked(host)
 	return id, waiting, nil
@@ -347,4 +364,30 @@ func canceledResult(id int64) *fleetv1.Result {
 		Detail:     detailCallerWent,
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_CANCELED,
 	}
+}
+
+type takeKey struct{}
+
+// PinTake binds command and file calls to the current stream. A caller that
+// has checked a node's identity must repeat that check after any disconnect,
+// including replacement without a change in readiness.
+func (k *Keeper) PinTake(ctx context.Context, host string) (context.Context, context.CancelFunc, error) {
+	k.mu.Lock()
+	open := k.takes[host]
+	ready := open != nil && !open.behind
+	k.mu.Unlock()
+	if !ready {
+		return nil, nil, fmt.Errorf("no ready connection to %s", host)
+	}
+	pinned, cancel := context.WithCancel(context.WithValue(ctx, takeKey{}, open))
+	go func() {
+		select {
+		case <-pinned.Done():
+		case <-open.done:
+		case <-open.exited:
+		case <-open.replaced:
+		}
+		cancel()
+	}()
+	return pinned, cancel, nil
 }

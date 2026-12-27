@@ -66,6 +66,7 @@ func TestSchedulingRecordsCompareAndSwap(t *testing.T) {
 type measuredLedger struct {
 	db            *Store
 	read, written int
+	historyBytes  int
 	loseReply     bool
 }
 
@@ -110,7 +111,7 @@ func TestSchedulingLedgerTransfer(t *testing.T) {
 	}
 	must(l.Enqueue(ctx, q))
 	must(l.SetBudget(ctx, "design", 1))
-	m.read, m.written = 0, 0
+	m.read, m.written, m.historyBytes = 0, 0, 0
 	for range 3 {
 		_, ok, err := l.Lookup(ctx, q.ID)
 		must(err)
@@ -129,7 +130,7 @@ func TestSchedulingLedgerTransfer(t *testing.T) {
 	peer := restart()
 	_, err = peer.Active(ctx)
 	must(err)
-	m.read, m.written = 0, 0
+	m.read, m.written, m.historyBytes = 0, 0, 0
 	must(l.SetBudget(ctx, "design", 2))
 	snap, err := peer.Active(ctx)
 	must(err)
@@ -137,7 +138,7 @@ func TestSchedulingLedgerTransfer(t *testing.T) {
 		t.Fatal("peer missed changed budget")
 	}
 	t.Logf("budget change and peer refresh read %d wrote %d", m.read, m.written)
-	if m.read == 0 || m.written == 0 || m.read > 4096 || m.written > 4096 {
+	if m.read == 0 || m.written == 0 || m.historyBytes != 0 {
 		t.Error("active change should transfer only active state")
 	}
 	for _, reader := range []*fleet.Ledger{peer, restart()} {
@@ -151,11 +152,13 @@ func TestSchedulingLedgerTransfer(t *testing.T) {
 
 func (m *measuredLedger) LoadFleetParts(ctx context.Context, v, h int64) (int64, int64, []byte, []byte, error) {
 	version, hv, active, history, err := m.db.FleetParts(ctx, v, h)
+	m.historyBytes += len(history)
 	m.read += len(active) + len(history)
 	return version, hv, active, history, err
 }
 
 func (m *measuredLedger) SaveFleetParts(ctx context.Context, v int64, active, history []byte) error {
+	m.historyBytes += len(history)
 	m.written += len(active) + len(history)
 	err := m.db.WriteFleetParts(ctx, v, active, history)
 	if err == nil && m.loseReply {

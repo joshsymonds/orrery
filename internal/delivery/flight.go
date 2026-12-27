@@ -353,21 +353,11 @@ func (c *Controller) writeReceipt(dir string, r *receipt) error {
 
 // land settles a run whose worker has ended. The host keeps its records and outputs until everything here is durable.
 func (c *Controller) land(ctx context.Context, dir string, o *order, f *flight, out *receipt) error {
-	if f.Receipt == nil {
-		f.Receipt = c.account(f, out)
-		if exists(dir, "staged") {
-			f.Receipt.TransferBytes = o.Source.Size
-		}
-		if err := persist(filepath.Join(dir, flightFile), f); err != nil {
-			return err
-		}
-	}
 	c.placing.Lock()
 	c.placing.watch.finish(f.Target.Host, f.Reservation.Ticket.Fence, time.Duration(out.CPU))
 	c.placing.Unlock()
-	if f.Reservation.Request.Quiet && f.Reservation.FinishedAt.IsZero() {
-		// The last stretch of a quiet run is only observable now.
-		if err := c.observeHost(ctx, f.Target.Host); err != nil {
+	if f.Receipt == nil {
+		if err := c.finishAccount(ctx, dir, o, f, out); err != nil {
 			return err
 		}
 	}
@@ -387,6 +377,24 @@ func (c *Controller) land(ctx context.Context, dir string, o *order, f *flight, 
 		return failure
 	}
 	return c.vacate(ctx, dir, o, f)
+}
+
+func (c *Controller) finishAccount(ctx context.Context, dir string, o *order, f *flight, out *receipt) error {
+	f.Receipt = c.account(f, out)
+	if exists(dir, "staged") {
+		f.Receipt.TransferBytes = o.Source.Size
+	}
+	if f.Reservation.Request.Quiet {
+		// A new boot cannot sample the old run. Record that gap with the
+		// receipt before Finish so a retry uses the same evidence.
+		err := c.observeHost(ctx, f.Target.Host)
+		if errors.Is(err, errPreviousBoot) {
+			f.Receipt.FinalSampleLost = true
+		} else if err != nil {
+			return err
+		}
+	}
+	return persist(filepath.Join(dir, flightFile), f)
 }
 
 func (c *Controller) lastSample(host string) *seenSample {
@@ -525,6 +533,9 @@ func interference(i *fleet.Interference) string {
 			text += ", most of it " + i.Detail
 		}
 		return text
+	}
+	if i.Detail != "" {
+		return i.Detail
 	}
 	return fmt.Sprintf("Nobody observed the host for %s of this quiet run", i.Unobserved.Round(time.Second))
 }

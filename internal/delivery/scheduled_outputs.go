@@ -82,7 +82,12 @@ func (c *Controller) receiveOutputs(ctx context.Context, dir string, o *order, f
 	if err != nil {
 		return err
 	}
-	answer, err := target.send(ctx, &wire.CommandWork{Operation: reserveCommand, Execution: o.Request.ID})
+	ctx, cancel, err := c.pinTarget(ctx, f.Target.Host, target)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	answer, err := c.scheduledSpool(ctx, target, f)
 	if err != nil {
 		return fmt.Errorf("locate outputs: %w", err)
 	}

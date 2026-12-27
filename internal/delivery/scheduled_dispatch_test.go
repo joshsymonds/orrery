@@ -238,3 +238,87 @@ func TestDispatchReceiptOutsideSpool(t *testing.T) {
 		t.Fatal("accepted a receipt from outside the command spool")
 	}
 }
+
+// Stop after the ledger granted a quiet launch and the Design displayed
+// Started, before staging. Neither a new boot nor an amendment may strand it.
+func TestQuietGrantRecovery(t *testing.T) {
+	f := newCaptureFixture(t)
+	ctx := t.Context()
+	var reboot atomic.Bool
+	f.scheduledHost(t, fleettest.Options{
+		RunCommand: func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+			if q.Operation == probeCommand || q.Operation == stageCommand {
+				return nil, errors.New("unexpected dispatch")
+			}
+			answer, err := idleNode(ctx, root, scope, q)
+			if err == nil && q.Operation == sampleCommand && reboot.Load() {
+				answer.Sample.Boot = "new-boot"
+			}
+			return answer, err
+		},
+	}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	for _, id := range []string{"reboot", "amend"} {
+		q := &v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Quiet: true, Cpus: 1, MemoryMib: 512}}
+		if _, err := f.capture(ctx, f.Controller, engineer, id, q); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.advance(ctx, f.state(t)); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := f.ledger.Active(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = f.syncGrants(ctx, snap); err != nil {
+			t.Fatal(err)
+		}
+		if err = f.observeHost(ctx, "builder"); err != nil {
+			t.Fatal(err)
+		}
+		round, err := f.ledger.Schedule(ctx)
+		if err != nil || len(round.Admitted) != 1 {
+			t.Fatal(round, err)
+		}
+		dir := f.spool(f.state(t).attempt(id))
+		o, err := readRecord[order](dir, orderFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := f.launchFlight(ctx, dir, o, nil, round.Admitted[0])
+		if err != nil || run == nil {
+			t.Fatal(run, err)
+		}
+		if err = f.advance(ctx, f.state(t)); err != nil {
+			t.Fatal(err)
+		}
+		s := f.state(t)
+		if s.attempt(id).Started == 0 {
+			t.Fatal("missing grant")
+		}
+		if id == "amend" {
+			f.recordAgreement(s, s.agreement(), "amend")
+			if err = f.save(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+			if err = f.advance(ctx, f.state(t)); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			reboot.Store(true)
+		}
+		if err = f.drive(ctx, run.Reservation, nil); err != nil {
+			t.Fatal(id, err)
+		}
+		if err = f.advance(ctx, f.state(t)); err != nil {
+			t.Fatal(err)
+		}
+		a := f.state(t).attempt(id)
+		if id == "reboot" && len(a.Placement.Interference) == 0 {
+			t.Fatal("lost final quiet observation was not reported")
+		}
+		if a.Ended == 0 || a.Placement.Launches != 0 || !a.Placement.Cleaned ||
+			id == "amend" && a.Cancel != superseded {
+			t.Fatal(id, a)
+		}
+	}
+}

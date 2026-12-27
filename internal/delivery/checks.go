@@ -326,15 +326,18 @@ func (s *state) obsolete(a *v1.CommandAttempt) bool {
 	if a.Candidate != "" {
 		return true
 	}
-	if i := s.invocation(
-		a.Actor,
-	); i.GetRole() == reviewer &&
-		(!projectRole(i) || !s.responsible(i) || i.State == ended) {
+	if s.obsoleteReviewer(s.invocation(a.Actor)) {
 		return true
 	}
-	return s.closed() || a.Started == 0 && a.Agreement != s.Generation ||
+	// A scheduled Started records a grant, possibly before the worker
+	// acknowledged anything. Withdraw the obsolete consumer even then.
+	return s.closed() || (a.Started == 0 || a.Schedule != nil) && a.Agreement != s.Generation ||
 		a.Origin == prepareRole &&
 			(s.invocation(a.Actor).State != queued || a.Manifest.Environment != s.Environment.GetVersion())
+}
+
+func (s *state) obsoleteReviewer(i *v1.Invocation) bool {
+	return i.GetRole() == reviewer && (!projectRole(i) || !s.responsible(i) || i.State == ended)
 }
 
 // retireChecks preserves immutable agreements and operation receipts. Started

@@ -809,10 +809,7 @@ func (c *Controller) resultFor(ctx context.Context, s *state, a *v1.CommandAttem
 	}
 	got, err := store.Receipt(ctx, reader)
 	if err == nil && got.Outcome == reuse.Passed {
-		err = c.confirmSuccess(got)
-		if err == nil && !store.Matches(got.Attempt, inputsOf(o, o.Closure)) {
-			return nil, reuse.ErrDamaged
-		}
+		err = c.confirmSuccess(got, o)
 	}
 	if err == nil && len(got.Artifacts) > 0 {
 		got, err = store.Materialize(ctx, reader, outputs)
@@ -856,7 +853,7 @@ func (c *Controller) checkOriginalOutputs(dir string, o *order, r *receipt) erro
 
 // Complete can precede the physical receipt. Recovery may reject the outputs even
 // after the store committed success, so check before copying any shared files.
-func (c *Controller) confirmSuccess(got reuse.Receipt) error {
+func (c *Controller) confirmSuccess(got reuse.Receipt, consumer *order) error {
 	dir := c.flightDir(got.Attempt)
 	f, err := readRecord[flight](dir, flightFile)
 	if err != nil || f.Target.Host != got.Evidence.Host {
@@ -870,7 +867,8 @@ func (c *Controller) confirmSuccess(got reuse.Receipt) error {
 		return reuse.ErrDamaged
 	}
 	o, err := readRecord[order](dir, orderFile)
-	if err != nil || !c.shared.Matches(got.Attempt, realizedInputs(o, f, r)) {
+	if err != nil || !c.shared.Matches(got.Attempt, realizedInputs(o, f, r)) ||
+		!c.shared.Matches(got.Attempt, inputsOf(consumer, consumer.Closure)) {
 		return reuse.ErrDamaged
 	}
 	return nil

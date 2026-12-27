@@ -45,6 +45,30 @@ func routingID(f *flight) string {
 	return fmt.Sprintf("%s/%d", f.Reservation.Request.ID, f.Reservation.Ticket.Fence)
 }
 
+// Pin before the first identity check. A reconnect must come back through
+// spool reconciliation and current launch permission, never inbox replay.
+func (c *Controller) pinTarget(
+	ctx context.Context,
+	name string,
+	target commandTarget,
+) (context.Context, context.CancelFunc, error) {
+	if name == c.host {
+		local, cancel := context.WithCancel(ctx)
+		return local, cancel, nil
+	}
+	remote, ok := target.Host.(interface {
+		PinTake(context.Context) (context.Context, context.CancelFunc, error)
+	})
+	if !ok {
+		return nil, nil, errors.New("command host cannot pin connections")
+	}
+	bound, cancel, err := remote.PinTake(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("pin scheduled host: %w", err)
+	}
+	return bound, cancel, nil
+}
+
 // watchScheduled uses the same transfer lease, node spool and worker as directly placed commands.
 func (c *Controller) watchScheduled(
 	ctx context.Context,
@@ -88,7 +112,10 @@ func (c *Controller) watchScheduled(
 		Closure:    o.Closure,
 		Disposable: true,
 	}
-	waiting, cancel := context.WithCancel(ctx)
+	waiting, cancel, err := c.pinTarget(ctx, r.Host, target)
+	if err != nil {
+		return nil, err
+	}
 	defer cancel()
 	go func() {
 		select {
@@ -279,9 +306,9 @@ func (c *Controller) beforeProbe(
 		// Hold a paused attempt. Withdrawal fences the worker separately.
 		return nil, errors.New("waiting for an active request")
 	}
-	err = c.launchPermission(ctx, f)
+	err = c.verifyTarget(ctx, target, f.Target, "", true)
 	if err == nil {
-		err = c.verifyTarget(ctx, target, f.Target, "", true)
+		err = c.launchPermission(ctx, f)
 	}
 	if err != nil {
 		return c.withdrawDispatch(ctx, dir, a, target, f, err)
@@ -365,6 +392,11 @@ func (c *Controller) cleanupScheduled(ctx context.Context, f *flight, stop bool)
 	if err != nil {
 		return err
 	}
+	ctx, cancel, err := c.pinTarget(ctx, f.Target.Host, target)
+	if err != nil {
+		return err
+	}
+	defer cancel()
 	dir := c.flightDir(f.Reservation.Request.ID)
 	if stop || exists(dir, "staged") || exists(dir, "dispatch") {
 		if _, err = c.scheduledSpool(ctx, target, f); err != nil {

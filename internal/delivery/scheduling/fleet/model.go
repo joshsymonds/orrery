@@ -168,15 +168,16 @@ type Reservation struct {
 
 // Receipt is the worker's terminal account of one physical execution. Setup and Runtime are measured by the worker.
 type Receipt struct {
-	Ticket        Ticket        `json:"ticket"`
-	Boot          string        `json:"boot"`
-	At            time.Time     `json:"at"`
-	Outcome       Outcome       `json:"outcome"`
-	Setup         time.Duration `json:"setup,omitempty"`
-	Runtime       time.Duration `json:"runtime,omitempty"`
-	CPUTime       time.Duration `json:"cpuTime,omitempty"`
-	Peak          Resources     `json:"peak"`
-	TransferBytes int64         `json:"transferBytes,omitempty"`
+	FinalSampleLost bool          `json:"finalSampleLost,omitempty"`
+	Ticket          Ticket        `json:"ticket"`
+	Boot            string        `json:"boot"`
+	At              time.Time     `json:"at"`
+	Outcome         Outcome       `json:"outcome"`
+	Setup           time.Duration `json:"setup,omitempty"`
+	Runtime         time.Duration `json:"runtime,omitempty"`
+	CPUTime         time.Duration `json:"cpuTime,omitempty"`
+	Peak            Resources     `json:"peak"`
+	TransferBytes   int64         `json:"transferBytes,omitempty"`
 }
 
 // Grant permits one start. First is false when the same Ticket was already granted: reconcile with the worker by
