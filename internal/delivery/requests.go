@@ -421,26 +421,28 @@ func (c *Controller) liveDemand(ctx context.Context, skip string, consumers []st
 		}
 		name, _, _ := strings.Cut(rest, "/")
 		a := s.attempt(name)
-		if s.Execution == active && a != nil && a.Schedule != nil && a.Cancel == "" && a.Ended == 0 &&
-			a.Agreement == s.Generation && consumerOf(id, a) == consumer && !s.obsolete(a) {
-			// Placement can outlive a Release hold, replacement or withdrawal.
-			if deliveryAttempt(a) {
-				// Release authority includes the project lane and controller-ordered receipts.
-				current, err := c.load(ctx, id)
-				if err != nil {
-					return false, err
-				}
-				cmd := current.attempt(name)
-				if current.Execution != active || cmd == nil || cmd.Execution != a.Execution ||
-					cmd.Ended != 0 || cmd.Cancel != "" || current.obsolete(cmd) ||
-					c.authorizeDelivery(ctx, current, cmd) != nil {
-					continue
-				}
-			}
+		if !s.demands(a, consumer) {
+			continue
+		}
+		if !deliveryAttempt(a) {
+			return true, nil
+		}
+		// Release authority includes the project lane and controller-ordered receipts.
+		current, err := c.load(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		cmd := current.attempt(name)
+		if current.demands(cmd, consumer) && c.authorizeDelivery(ctx, current, cmd) == nil {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func (s *state) demands(a *v1.CommandAttempt, consumer string) bool {
+	return s.Execution == active && a != nil && a.Schedule != nil && a.Cancel == "" && a.Ended == 0 &&
+		a.Agreement == s.Generation && consumerOf(s.id, a) == consumer && !s.obsolete(a)
 }
 
 func (c *Controller) wanted(ctx context.Context, o *order) (bool, error) {
@@ -1022,7 +1024,14 @@ func (c *Controller) runPrivately(ctx context.Context, s *state, a *v1.CommandAt
 	if f != nil && f.bears(a) {
 		next.Round++
 		if next.Round >= mostRuns {
-			return c.record(ctx, s, a, lostReceipt("The shared result is unavailable and the request has exhausted its attempts. Inspect before retrying."))
+			return c.record(
+				ctx,
+				s,
+				a,
+				lostReceipt(
+					"The shared result is unavailable and the request has exhausted its attempts. Inspect before retrying.",
+				),
+			)
 		}
 	}
 	if _, err = c.leaveShared(ctx, s, a); err != nil {

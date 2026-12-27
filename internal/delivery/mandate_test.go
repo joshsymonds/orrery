@@ -584,7 +584,10 @@ func TestScheduledShipperHost(t *testing.T) {
 	y.design("list", y.commit(y.base, map[string]string{"notes": "candidate"}), intended(publicationRequired))
 	ctx := t.Context()
 	y.edit("list", func(s *state) {
-		recipe := &v1.ProjectRecipe{Activate: hostTools, Scheduling: &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "worker"}}}}
+		recipe := &v1.ProjectRecipe{
+			Activate:   hostTools,
+			Scheduling: &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "worker"}}},
+		}
 		if err := y.configure(ctx, s, recipe, ""); err != nil {
 			t.Fatal(err)
 		}

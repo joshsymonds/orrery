@@ -49,10 +49,10 @@ func sourceRepository(dir string) repository {
 // Git can run a clean driver during status, before the selected tree exists
 // for checkPortable. Disable configured drivers while retaining ignore rules
 // and built-in conversions for files that can travel.
-func (r *repository) disableFilters(ctx context.Context) error {
+func (r repository) withoutFilters(ctx context.Context) (repository, error) {
 	keys, err := r.records(ctx, "config", "--null", "--name-only", "--list")
 	if err != nil {
-		return err
+		return r, err
 	}
 	for _, key := range keys {
 		if !strings.HasPrefix(key, "filter.") {
@@ -65,7 +65,7 @@ func (r *repository) disableFilters(ctx context.Context) error {
 			r.options = append(r.options, "-c", key+"=")
 		}
 	}
-	return nil
+	return r, nil
 }
 
 // realizedRepository works in a target's workspace, where no setting of the host may change what is checked out.

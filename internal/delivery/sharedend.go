@@ -205,14 +205,19 @@ func (c *Controller) recoverCollections(ctx context.Context) error {
 			failures = append(failures, fmt.Errorf("recover shared receipt: %w", err))
 			continue
 		}
-		if !exists(dir, claimFile) || exists(dir, collectedMark) {
-			continue
-		}
-		if err := mark(dir, collectedMark); err != nil && !errors.Is(err, os.ErrExist) {
-			failures = append(failures, err)
-		}
+		failures = append(failures, markCollected(dir))
 	}
 	return errors.Join(failures...)
+}
+
+func markCollected(dir string) error {
+	if !exists(dir, claimFile) || exists(dir, collectedMark) {
+		return nil
+	}
+	if err := mark(dir, collectedMark); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return nil
 }
 
 func (c *Controller) endedConsumers(ctx context.Context, design string) (map[string]bool, error) {

@@ -129,6 +129,10 @@ func (s *state) scheduledAuthority(i *v1.Invocation, a *v1.CommandAttempt) bool 
 		actor != nil && actor.Role == i.Role && proto.Equal(actor.Subject, i.Subject)
 }
 
+func (s *state) fileProbe(a *v1.CommandAttempt) bool {
+	return a.Origin == workspaceCapture && s.invocation(a.Actor).GetRole() == shipper
+}
+
 // retryAttempt starts an independent run of the same pinned inputs. It is an
 // explicit decision, so the actor has already seen the earlier outcome.
 func (c *Controller) retryAttempt(
@@ -143,7 +147,7 @@ func (c *Controller) retryAttempt(
 		!s.scheduledAuthority(i, prior) {
 		return denied("choose a scheduled capture within your commission")
 	}
-	if prior.Origin == workspaceCapture && s.invocation(prior.Actor).GetRole() == shipper {
+	if s.fileProbe(prior) {
 		return denied("use an unscheduled workspace probe for file rollout")
 	}
 	if prior.Origin == requiredCapture {

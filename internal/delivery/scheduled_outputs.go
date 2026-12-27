@@ -107,10 +107,8 @@ func (c *Controller) receiveOutputs(ctx context.Context, dir string, o *order, f
 func copyArtifacts(ctx context.Context, tmp, dir, root string, o *order, target commandTarget, r *receipt) error {
 	// Before the physical receipt, a previous copy is provisional. Retrying
 	// must fit in the same space, even after a failed shared upload.
-	if exists(dir, outputsDir) {
-		if err := discardOutputs(dir); err != nil {
-			return err
-		}
+	if err := discardOutputs(dir); err != nil {
+		return err
 	}
 	var err error
 	for i, a := range r.Artifacts {

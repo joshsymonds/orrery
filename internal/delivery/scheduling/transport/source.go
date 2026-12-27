@@ -46,7 +46,8 @@ func Select(
 	if head != revision {
 		return Source{}, fmt.Errorf("%w: the worktree is at %s, not %q", ErrInvalid, head, revision)
 	}
-	if err = repo.disableFilters(ctx); err != nil {
+	repo, err = repo.withoutFilters(ctx)
+	if err != nil {
 		return Source{}, err
 	}
 	var excluded int64
@@ -70,7 +71,13 @@ type workspaceEdit struct {
 }
 
 // checkDeclared refuses a declaration that differs from the uncommitted changes in either direction.
-func checkDeclared(ctx context.Context, repo repository, declared []string, selected bool, excluded *int64) ([]workspaceEdit, error) {
+func checkDeclared(
+	ctx context.Context,
+	repo repository,
+	declared []string,
+	selected bool,
+	excluded *int64,
+) ([]workspaceEdit, error) {
 	for i, name := range declared {
 		if !localPath(name) || slices.Contains(declared[:i], name) {
 			return nil, fmt.Errorf("%w: declared edit %q", ErrInvalid, name)
@@ -90,6 +97,10 @@ func checkDeclared(ctx context.Context, repo repository, declared []string, sele
 	if err != nil {
 		return nil, err
 	}
+	return declaredEdits(status, declared, selected, excluded)
+}
+
+func declaredEdits(status, declared []string, selected bool, excluded *int64) ([]workspaceEdit, error) {
 	changed := make(map[string]workspaceEdit, len(declared))
 	for _, entry := range status {
 		const prefix = 3

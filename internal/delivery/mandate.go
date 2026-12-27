@@ -132,6 +132,10 @@ func (c *Controller) deliverySubject(ctx context.Context, s *state, cmd *v1.Comm
 		!s.publishable(k) || k.Revision != cmd.Manifest.Revision || s.Generation != cmd.Agreement {
 		return denied("delivery needs the current accepted Release and its active Shipper")
 	}
+	return c.deliveryHost(ctx, s, i, cmd)
+}
+
+func (c *Controller) deliveryHost(ctx context.Context, s *state, i *v1.Invocation, cmd *v1.CommandAttempt) error {
 	p, profileErr := c.currentProfile(ctx, s)
 	if cmd.Manifest.Environment == "" || cmd.Manifest.Environment != s.Environment.GetVersion() ||
 		profileErr != nil {

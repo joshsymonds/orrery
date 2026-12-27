@@ -40,7 +40,7 @@ func TestObservedStorage(t *testing.T) {
 			return a, err
 		}
 		var sample hostSample
-		if err = sample.measureStorage(a.Root); err != nil {
+		if err := sample.measureStorage(a.Root); err != nil {
 			return nil, err
 		}
 		a.Sample.AvailableStorageBytes, a.Sample.WorkStorageBytes = sample.AvailableStorage, sample.WorkStorage
