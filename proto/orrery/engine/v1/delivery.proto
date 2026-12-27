@@ -873,6 +873,7 @@ message Notice {
 }
 
 message Design {
+  repeated Deliberation deliberations = 24;
   DesignPlacement placement = 60;
   ProjectEnvironment environment = 40;
   repeated CommandAttempt attempts = 41;
@@ -970,6 +971,8 @@ enum DesignDecision {
 }
 
 message DesignSubmission {
+  DesignReviewRequest review = 13;
+  DesignSynthesis synthesis = 14;
   string operation_id = 1;
   string design_id = 2;
   DesignDecision decision = 3;
@@ -1006,6 +1009,7 @@ message SubmitDesignsResponse {
 }
 
 message ReadDesignRequest {
+  bool await = 4;
   string design_id = 1;
   string part = 2;
   string id = 3;
@@ -1192,6 +1196,8 @@ message Verdict {
 }
 
 message ReviewTask {
+  // Only on pre-agreement Review. Identifies the exact draft under inspection.
+  string draft = 17;
   string stage = 1;
   string scope = 2;
   repeated uint32 groups = 3;
@@ -1685,4 +1691,47 @@ message PriorReleaseSummary {
   repeated string observations = 5;
   // The incidents of the Release, which part releases shows in full.
   repeated string incidents = 240;
+}
+
+// Original intent and decisions selected verbatim by the Director. The latest
+// instruction authorizing review is verified separately.
+message DesignReviewRequest {
+  repeated string owner_words = 1;
+  string reviewer_profile = 2;
+  repeated ProjectExcerpt project_facts = 3;
+}
+
+message ProjectExcerpt {
+  string path = 1;
+  string quote = 2;
+}
+
+message DesignResolution {
+  string finding = 1;
+  string result = 2;
+  string explanation = 3;
+  string blueprint = 4;
+  string acceptance = 5;
+  string unacceptable = 6;
+  string reuse = 7;
+}
+
+message DesignSynthesis {
+  string summary = 1;
+  string extras = 2;
+  repeated DesignResolution resolutions = 3;
+  bool closure = 4;
+}
+
+// One Discovery per pending agreement generation. Proposal and revision
+// identify history entries. Assignments and closure identify Invocations.
+message Deliberation {
+  int64 generation = 1;
+  string proposal = 2;
+  DesignReviewRequest request = 3;
+  repeated string assignments = 4;
+  repeated Finding findings = 5;
+  string revision = 6;
+  DesignSynthesis synthesis = 7;
+  string closure = 8;
 }

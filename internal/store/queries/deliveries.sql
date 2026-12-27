@@ -39,3 +39,14 @@ FROM events e
 WHERE e.session_id = $1 AND (e.kind = 'engine_interrupt' OR
     (e.kind = 'engine_prompt' AND COALESCE(orrery_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')))
 ORDER BY e.seq DESC LIMIT 1;
+
+-- name: DesignOwnerWords :many
+-- Prior words can inform independent acceptance but can never authorize work.
+SELECT e.payload, CAST(COALESCE((
+    SELECT state FROM prompt_states WHERE session_id = e.session_id AND write_id = e.write_id
+    ORDER BY seq DESC LIMIT 1
+), '') AS TEXT) AS state
+FROM events e
+WHERE e.session_id = $1 AND e.seq <= $2 AND e.kind = 'engine_prompt'
+  AND COALESCE(orrery_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')
+ORDER BY e.seq;

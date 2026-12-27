@@ -154,3 +154,27 @@ func (s *Store) DesignInstruction(ctx context.Context, session string) (int64, s
 	}
 	return row.Seq, p.Text, nil
 }
+
+// DesignOwnerWords returns verified owner messages through the instruction
+// authorizing review. Only DesignInstruction can establish fresh authority.
+func (s *Store) DesignOwnerWords(ctx context.Context, session string, through int64) ([]string, error) {
+	rows, err := sqlcgen.New(s.read).
+		DesignOwnerWords(ctx, sqlcgen.DesignOwnerWordsParams{SessionID: session, Seq: through})
+	if err != nil {
+		return nil, fmt.Errorf("read Design intent: %w", err)
+	}
+	var words []string
+	for _, row := range rows {
+		if row.State == PromptCancelled || row.State == PromptDiscarded {
+			continue
+		}
+		var p enginePromptPayload
+		if err = json.Unmarshal([]byte(row.Payload), &p); err != nil {
+			return nil, fmt.Errorf("decode Design intent: %w", err)
+		}
+		if p.OwnerVerified {
+			words = append(words, p.Text)
+		}
+	}
+	return words, nil
+}

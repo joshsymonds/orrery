@@ -13,6 +13,13 @@ import (
 )
 
 func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, error) {
+	if i.ReviewTask.Draft != "" {
+		return s.draftPrompt(i), nil
+	}
+	return s.candidatePrompt(ctx, i)
+}
+
+func (s *state) candidatePrompt(ctx context.Context, i *v1.Invocation) (string, error) {
 	r := s.reviewFor(i)
 	a := s.agreement()
 	k := s.candidate(r.Candidate)
@@ -97,7 +104,7 @@ func discoveryInstructions(scope string) string {
 	case rigidityScope:
 		return `Challenge unrequested limits, defaults, policies and abstractions. Distinguish necessary safeguards and engineering choices from invented restrictions. For excess complexity, show a valid operation prevented or concrete maintenance burden avoidable with a simpler design preserving the agreement. `
 	case parsimonyScope:
-		return `For each changed test in your primary ranges, identify a plausible regression it uniquely helps catch. Check for tautologies, brittle snapshots or assertions tied to incidental implementation details. Inspect shared harnesses and other callers as needed. Look for avoidable waits, duplicated coverage and repeated expensive launches. Show how to reuse setup or batch calls while preserving isolation, meaningful coverage and outstanding uncertainty. Cite evidence of cost or a counterexample. If no relevant tests or infrastructure are affected, return zero Findings. `
+		return `Consider optional test reuse guidance in Blueprint references. For each changed test in your primary ranges, identify a plausible regression it uniquely helps catch. Check for tautologies, brittle snapshots or assertions tied to incidental implementation details. Inspect shared harnesses and other callers as needed. Look for avoidable waits, duplicated coverage and repeated expensive launches. Show how to reuse setup or batch calls while preserving isolation, meaningful coverage and outstanding uncertainty. Cite evidence of cost or a counterexample. If no relevant tests or infrastructure are affected, return zero Findings. `
 	default:
 		return ""
 	}

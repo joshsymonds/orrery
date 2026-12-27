@@ -35,6 +35,9 @@ func (c *Controller) recoverIdle(s *state) bool {
 // failed launch. Only a new return can warrant another one.
 func (s *state) idleSource() *v1.Invocation {
 	for _, h := range slices.Backward(s.History) {
+		if h.Cause == launchFailure && s.invocation(h.Actor).GetReviewTask().GetDraft() != "" {
+			continue
+		}
 		if h.Generation != s.Generation || h.Actor == controllerActor && h.Cause == idleCause ||
 			h.Cause == launchFailure || h.Actor == owner && h.Cause == "stop" {
 			return nil
@@ -73,12 +76,19 @@ func (s *state) routedToOwner() bool {
 	return false
 }
 
+func pendingRole(i *v1.Invocation) bool {
+	return i.State == running || i.State == queued || i.Role == engineer && i.Stopped
+}
+
 func (s *state) progressPending() bool {
 	if s.blockedRevision(s.agreement().Base) || s.Environment.GetStatus().GetPhase() == waiting {
 		return true
 	}
 	for _, i := range s.Invocations {
-		if (i.State == running || i.State == queued || i.Role == engineer && i.Stopped) && s.authorized(i) {
+		if i.GetReviewTask().GetDraft() != "" {
+			continue
+		}
+		if pendingRole(i) && s.authorized(i) {
 			return true
 		}
 	}

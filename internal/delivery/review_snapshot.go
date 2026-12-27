@@ -20,7 +20,7 @@ func staticReviewer(i *v1.Invocation) bool {
 }
 
 func (c *Controller) snapshotDir(s *state, i *v1.Invocation) string {
-	key := cmp.Or(i.Host, c.placementHost(s)) + "\x00" + s.agreement().Repository + "\x00" + i.Base
+	key := cmp.Or(i.Host, c.placementHost(s)) + "\x00" + s.roleRepository(i) + "\x00" + i.Base
 	return filepath.Join(c.root, fmt.Sprintf("review-%x", sha256.Sum256([]byte(key))))
 }
 
@@ -59,7 +59,7 @@ func placeSnapshot(ctx context.Context, to portable.Location, repo, base string)
 
 // Open step rows survive controller restarts, including held readers. The
 // caller holds the snapshot lock. Keep the tree if readership is uncertain.
-func (c *Controller) releaseSnapshot(ctx context.Context, s *state, host, dir, base string) {
+func (c *Controller) releaseSnapshot(ctx context.Context, repo, host, dir, base string) {
 	rows, err := c.db.RunningStepListings(ctx)
 	if err != nil {
 		c.log.InfoContext(ctx, "kept review snapshot", "directory", dir, "reason", err)
@@ -71,7 +71,7 @@ func (c *Controller) releaseSnapshot(ctx context.Context, s *state, host, dir, b
 		}
 	}
 	if host == c.host {
-		c.cleanup(ctx, s.agreement().Repository, dir)
+		c.cleanup(ctx, repo, dir)
 		return
 	}
 	h, err := c.placementFiles(host)

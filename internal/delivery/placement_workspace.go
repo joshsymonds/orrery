@@ -59,7 +59,7 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 	checkout := portable.Location{Host: h, Dir: dir}
 	a := s.latestPreparation(i, i.EnvironmentVersion)
 	if a == nil && staticReviewer(i) {
-		if failure := placeSnapshot(ctx, checkout, s.agreement().Repository, i.Base); failure != nil {
+		if failure := placeSnapshot(ctx, checkout, s.roleRepository(i), i.Base); failure != nil {
 			return failure
 		}
 		start.Workspace, start.PreparedWorktree = dir, dir

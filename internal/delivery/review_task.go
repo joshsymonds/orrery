@@ -26,7 +26,7 @@ func returnRole(i *v1.Invocation) string {
 		return i.Role
 	}
 
-	if t.Stage == decision || t.Stage == closure {
+	if t.Draft == "" && (t.Stage == decision || t.Stage == closure) {
 		return "Review decision"
 	}
 	return implementer // the existing closed done/blocked return
@@ -39,7 +39,7 @@ func (c *Controller) admit(ctx context.Context, s *state, i *v1.Invocation) (boo
 		return false, nil
 	}
 	t := i.ReviewTask
-	if t.Stage == closure && t.Started == 0 {
+	if t.Draft == "" && t.Stage == closure && t.Started == 0 {
 		if ok, err := c.prepareClosure(ctx, s, i); !ok || err != nil {
 			return ok, err
 		}
@@ -64,6 +64,20 @@ func (c *Controller) reviewAction(
 	if !s.authorized(i) || t.Sealed != 0 {
 		return stale("Review ledger closed")
 	}
+	if t.Draft != "" {
+		return c.draftFinding(s, i, m)
+	}
+	return c.candidateAction(ctx, s, i, m, out)
+}
+
+func (c *Controller) candidateAction(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	t := i.ReviewTask
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_Capture:
 		if !experimentCapture(t, a.Capture) {
@@ -163,11 +177,15 @@ func (s *state) verdict(t *v1.ReviewTask, v *v1.Verdict) error {
 	return nil
 }
 
-const diffPart = "diff"
+const (
+	sourcePart = "source"
+	searchPart = "search"
+	diffPart   = "diff"
+)
 
 func scopedReviewRead(i *v1.Invocation, part string) bool {
 	return i.GetReviewTask() != nil ||
-		i.GetRole() == reviewer && (part == "source" || part == "search" || part == "files" || part == "patch")
+		i.GetRole() == reviewer && (part == sourcePart || part == searchPart || part == "files" || part == "patch")
 }
 
 // A positive projection, also for named reads. Never send an independent
@@ -183,6 +201,9 @@ func (c *Controller) reviewView(
 	}
 	d := &v1.Design{Generation: s.Generation, Execution: s.Execution}
 	out := &v1.InspectResponse{Version: s.version, Design: d}
+	if i.GetReviewTask().GetDraft() != "" {
+		return s.draftRead(ctx, i, req, out)
+	}
 	switch req.Part {
 	case "findings", "work":
 		if !adjudicator(i.ReviewTask.Stage) {
@@ -200,7 +221,7 @@ func (c *Controller) reviewView(
 		if err := s.reviewDiff(ctx, i, req, out); err != nil {
 			return nil, err
 		}
-	case "source", "search":
+	case sourcePart, searchPart:
 		k := s.candidate(i.Subject.Id)
 		body, err := workspace.Lookup(ctx, s.agreement().Repository, k.Revision, req.Part, req.Id)
 		if err != nil {
@@ -359,4 +380,35 @@ func (s *state) reopenFinding(i *v1.Invocation, v *v1.Verdict) error {
 	r.Blockers = append(r.Blockers, v.Finding)
 	delete(r.Carried, v.Finding)
 	return nil
+}
+
+func (s *state) draftRead(
+	ctx context.Context,
+	i *v1.Invocation,
+	req *v1.InspectRequest,
+	out *v1.InspectResponse,
+) (*connect.Response[v1.InspectResponse], error) {
+	t := i.ReviewTask
+	d := out.Design
+
+	if req.Part == "request" {
+		d.Deliberations = []*v1.Deliberation{
+			{
+				Request: &v1.DesignReviewRequest{
+					OwnerWords:   s.deliberation().Request.OwnerWords,
+					ProjectFacts: s.deliberation().Request.ProjectFacts,
+				},
+			},
+		}
+		return connect.NewResponse(out), nil
+	}
+	if t.Scope == journeysScope || (req.Part != sourcePart && req.Part != searchPart) {
+		return nil, denied("stay within the Design Review assignment")
+	}
+	body, e := workspace.Lookup(ctx, s.Draft.Repository, i.Base, req.Part, req.Id)
+	if e != nil {
+		return nil, invalid("select a tracked path or literal at the reviewed base")
+	}
+	out.Diff, _ = capture.Mask(body)
+	return connect.NewResponse(out), nil
 }

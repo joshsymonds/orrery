@@ -558,15 +558,23 @@ effort = "high"
 
 func TestStaticReviewHarness(t *testing.T) {
 	for _, h := range []string{"claude", "codex"} {
-		step := StepSession{
-			ID:       protocol.NewDeliverySession("verification"),
-			Agent:    "review",
-			ReadOnly: true,
-			Agents:   `{"review":{"harness":"` + h + `","model":"example"}}`,
-		}
-		sp, err := new(Manager).stepSpawn(step)
-		if err != nil || !slices.Contains(sp.disallowedTools, "Bash") {
-			t.Errorf("%s review has shell: %v %v", h, sp.disallowedTools, err)
+		for _, stage := range []string{"verification", "deliberation", "journeys", "revision"} {
+			step := StepSession{
+				ID:       protocol.NewDeliverySession(stage),
+				Agent:    "review",
+				ReadOnly: true,
+				Agents:   `{"review":{"harness":"` + h + `","model":"example"}}`,
+			}
+			sp, err := new(Manager).stepSpawn(step)
+			if err != nil || !slices.Contains(sp.disallowedTools, "Bash") {
+				t.Errorf("%s review has shell: %v %v", h, sp.disallowedTools, err)
+			}
+			if h == "codex" && slices.Contains(sp.disallowedTools, "Read") {
+				t.Error("Codex cannot launch with Claude read tool exclusions")
+			}
+			if h == "claude" && stage == "journeys" && slices.Contains(sp.tools, "Read") {
+				t.Error("blind reviewer has file access")
+			}
 		}
 	}
 }
