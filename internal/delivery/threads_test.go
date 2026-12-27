@@ -534,6 +534,36 @@ func TestThreadFailedReply(t *testing.T) {
 		!strings.Contains(turns[1].Reply, "Wait for demo") || len(y.state("list").Instructions) != 1 {
 		t.Fatal(turns, err)
 	}
+
+	// New failures must be visible after restart without another owner send.
+	if err = y.db.ChangeClientMessage(ctx, "later", "delivered", "", "", time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	d, err = y.directory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := save("terminal", "lift list/demo", "sent", 3)
+	if err = y.beginService(ctx, d, id, last.ID, "lift list/demo", "orrery web"); err != nil {
+		t.Fatal(err)
+	}
+	if err = y.db.ChangeClientMessage(
+		ctx,
+		last.ID,
+		"failed",
+		"unavailable",
+		"lost reply",
+		time.Now().Unix(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	y.Controller = y.restarted()
+	_, phone, _ := threadClients(t, y, true)
+	items := nextThread(t, phone.open(t, id)).Items
+	if len(items) != 6 || items[4].Message != last.ID || !strings.Contains(items[5].Text, "couldn't confirm") ||
+		len(y.state("list").Instructions) != 1 {
+		t.Fatal(items)
+	}
 }
 
 func TestThreadSchedulingRounds(t *testing.T) {
