@@ -1,0 +1,29 @@
+package server
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func TestDiscoverServiceThreadsWithoutRecentSessions(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "private")
+	db := openHeadlessStore(t, path)
+	defer db.Close()
+	project := t.TempDir()
+	applyHeadless(t, db, time.Now().Add(-2*store.EventRetention), store.EngineAdd{ID: headlessOldID, Dir: project, Host: "local", State: "done"})
+	client := listHeadlessClient(t, path)
+	res, err := client.ListHeadless(t.Context(), connect.NewRequest(&v1.ListHeadlessRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := res.Msg.Sessions
+	if len(rows) != 2 || rows[0].Label != "Scheduler" || rows[1].Label != "Shipper" || rows[1].Dir != project {
+		t.Fatalf("want fleet Scheduler and unconfigured project Shipper without reviving stale session, got %v", rows)
+	}
+}
