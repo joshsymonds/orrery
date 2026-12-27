@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -22,7 +24,7 @@ const (
 
 func nodeEvidence(dir string, answer *wire.CommandAnswer) {
 	var j job
-	if readPrivate(filepath.Join(dir, "request"), &j) == nil && j.Source != nil {
+	if readPrivate(filepath.Join(dir, "request"), &j) == nil && j.Source != nil && j.Attempt != nil {
 		answer.Fence = j.Attempt.Placement.GetFence()
 		if err := readPrivate(filepath.Join(dir, "launch"), &answer.Acknowledged); err != nil {
 			answer.Acknowledged = 0
@@ -56,20 +58,8 @@ func (c *Controller) watchScheduled(
 	if err != nil {
 		return nil, err
 	}
-	if !exists(dir, "staged") && o.Source.Pack == "" {
-		path := filepath.Join(dir, packFile)
-		if failure := drop(dir, packFile); failure != nil {
-			return nil, failure
-		}
-		src, failure := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, path)
-		if failure != nil || src.Tree != o.Source.Tree {
-			return lostReceipt("pinned revision unavailable"), nil
-		}
-		src.Excluded = o.Source.Excluded
-		o.Source = src
-		if saveErr := persist(filepath.Join(dir, orderFile), o); saveErr != nil {
-			return nil, saveErr
-		}
+	if result, failure := c.prepareDispatch(ctx, dir, o, f); result != nil || failure != nil {
+		return result, failure
 	}
 	a := &v1.CommandAttempt{
 		Execution: o.Request.ID,
@@ -119,7 +109,46 @@ func (c *Controller) watchScheduled(
 	return result, nil
 }
 
+func (f *flight) matchesOrder(o *order) bool {
+	r := f.Reservation
+	return f.Target.Host == r.Host && f.Target.Boot == r.Boot && f.Target.Platform == o.Request.Platform &&
+		r.Ticket.Request == o.Request.ID &&
+		r.Request.ID == o.Request.ID &&
+		r.Ticket.Fence > 0
+}
+
+func (c *Controller) prepareDispatch(ctx context.Context, dir string, o *order, f *flight) (*receipt, error) {
+	r := f.Reservation
+	if !f.matchesOrder(o) {
+		return nil, fleet.ErrFenced
+	}
+	if f.Launch != "" || !r.StartedAt.IsZero() {
+		if err := markOnce(dir, "dispatch"); err != nil {
+			return nil, err
+		}
+	}
+	if !exists(dir, "staged") && !dispatched(dir) && o.Source.Pack == "" {
+		path := filepath.Join(dir, packFile)
+		if failure := drop(dir, packFile); failure != nil {
+			return nil, failure
+		}
+		src, failure := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, path)
+		if failure != nil || src.Tree != o.Source.Tree {
+			return lostReceipt("pinned revision unavailable"), nil //nolint:nilerr // terminal input failure
+		}
+		src.Excluded = o.Source.Excluded
+		o.Source = src
+		if saveErr := persist(filepath.Join(dir, orderFile), o); saveErr != nil {
+			return nil, saveErr
+		}
+	}
+	return nil, nil //nolint:nilnil // ready to watch
+}
+
 func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
+	if p == nil || p.Public == nil {
+		return transport.ErrDenied
+	}
 	grant, err := (grants{c}).host(sourceKey(p.Public), j.Attempt.Host)
 	if err != nil {
 		return err
@@ -130,12 +159,32 @@ func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
 	return nil
 }
 
+// Host.WriteFile owns a complete byte slice until it returns. Bound that
+// allocation across concurrent flights, including backpressure from the node.
+var packTransfer = make(chan struct{}, 1) //nolint:gochecknoglobals // process-wide pack limit
+
 func (c *Controller) transferSnapshot(ctx context.Context, j *job, target commandTarget, work string) error {
 	j.Dir = filepath.Join(work, "checkout")
 	j.Repo = j.Dir
+	select {
+	case packTransfer <- struct{}{}:
+		defer func() { <-packTransfer }()
+	case <-ctx.Done():
+		return errors.Join(ctx.Err())
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err)
+	}
 	data, err := os.ReadFile(filepath.Join(c.spool(j.Attempt), packFile))
 	if err != nil || digestBytes(data) != j.Source.Pack {
 		return errors.New("invalid source pack")
+	}
+	root := filepath.Join(work, "../../..")
+	if work != filepath.Join(root, "commands", j.Attempt.Execution, "work") {
+		return transport.ErrTarget
+	}
+	if failure := c.checkTransfer(ctx, j, target, root); failure != nil {
+		return failure
 	}
 	start := time.Now()
 	if err = target.MkdirAll(ctx, work, dirMode); err == nil {
@@ -160,19 +209,23 @@ func (c *Controller) acknowledgeLaunch(ctx context.Context, dir string, f *fligh
 	return c.track(dir, f, r)
 }
 
-// Only the first probe may start work. After acknowledgment a wait only follows the accepted execution.
+// Each probe may start work. After acknowledgment only follow the accepted execution.
 func (c *Controller) followScheduled(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
 	f, err := readRecord[flight](dir, flightFile)
 	if err != nil {
 		return nil, err
 	}
 	a := j.Attempt
-	if f.Launch == "" && !exists(dir, cancelFile) {
+	if f.Reservation.Ticket.Fence != a.Placement.Fence || f.Reservation.Ticket.Request != a.Execution ||
+		f.Target.Root != j.RootID ||
+		f.Target.Boot != a.Placement.Boot ||
+		f.Target.Host != a.Host {
+		return nil, fleet.ErrFenced
+	}
+	for {
 		if result, failure := c.beforeProbe(ctx, dir, a, target, f); result != nil || failure != nil {
 			return result, failure
 		}
-	}
-	for {
 		op := probeCommand
 		if f.Launch != "" {
 			op = waitCommand
@@ -180,7 +233,7 @@ func (c *Controller) followScheduled(ctx context.Context, dir string, j *job, ta
 		if exists(dir, cancelFile) {
 			op = cancelCommand
 		}
-		answer, sendErr := target.send(ctx, &wire.CommandWork{Operation: op, Execution: a.Execution})
+		answer, sendErr := target.send(ctx, f.control(op))
 		if sendErr != nil {
 			return nil, fmt.Errorf("observe scheduled command: %w", sendErr)
 		}
@@ -205,23 +258,37 @@ func (c *Controller) beforeProbe(
 	target commandTarget,
 	f *flight,
 ) (*receipt, error) {
-	if exists(dir, "dispatch") {
-		answer, err := target.send(ctx, &wire.CommandWork{Operation: reserveCommand, Execution: a.Execution})
-		if err != nil {
-			return nil, fmt.Errorf("reconcile dispatch: %w", err)
-		}
-		if !answer.Staged || answer.Fence != a.Placement.Fence || answer.Acknowledged != 0 {
-			return c.observeScheduled(ctx, dir, f, a, answer)
-		}
+	answer, err := c.scheduledSpool(ctx, target, f)
+	if err != nil {
+		return nil, err
 	}
-	if err := c.launchPermission(ctx, f); err != nil {
+	if !answer.Staged {
+		return lostReceipt("Lost staged command. Inspect possible effects."), nil
+	}
+	if answer.Acknowledged > 0 {
+		return c.observeScheduled(ctx, dir, f, a, answer)
+	}
+	if exists(dir, cancelFile) {
+		return nil, nil //nolint:nilnil // cancellation cannot start work
+	}
+	if f.Launch != "" || !f.Reservation.StartedAt.IsZero() {
+		return lostReceipt("Lost worker acknowledgment. Inspect possible effects."), nil
+	}
+	err = c.launchPermission(ctx, f)
+	if err == nil {
+		err = c.verifyTarget(ctx, target, f.Target, "", true)
+	}
+	if err != nil {
+		if _, failure := c.scheduledSpool(ctx, target, f); failure != nil {
+			return nil, failure
+		}
 		// Race cancellation with any probe that was already in transit.
-		answer, failure := target.send(ctx, &wire.CommandWork{Operation: cancelCommand, Execution: a.Execution})
+		stopped, failure := target.send(ctx, f.control(cancelCommand))
 		if failure != nil {
 			return nil, fmt.Errorf("withdraw dispatch: %w", failure)
 		}
-		result, failure := c.observeScheduled(ctx, dir, f, a, answer)
-		if result != nil && answer.Acknowledged == 0 {
+		result, failure := c.observeScheduled(ctx, dir, f, a, stopped)
+		if result != nil && stopped.Acknowledged == 0 {
 			result.Limit = err.Error()
 		}
 		if result == nil && failure == nil {
@@ -232,17 +299,40 @@ func (c *Controller) beforeProbe(
 	return nil, markOnce(dir, "dispatch")
 }
 
+func (c *Controller) scheduledSpool(ctx context.Context, target commandTarget, f *flight) (*wire.CommandAnswer, error) {
+	if err := c.verifyTarget(ctx, target, f.Target, "", false); err != nil {
+		return nil, err
+	}
+	answer, err := target.send(ctx, &wire.CommandWork{Operation: reserveCommand, Execution: f.Reservation.Request.ID})
+	if err != nil {
+		return nil, fmt.Errorf("reconcile dispatch: %w", err)
+	}
+	if answer.Staged && answer.Fence != f.Reservation.Ticket.Fence || answer.Acknowledged < 0 ||
+		!answer.Staged && (answer.Fence != 0 || answer.Acknowledged != 0) {
+		return nil, fleet.ErrFenced
+	}
+	return answer, nil
+}
+
 func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
+	if failure := c.observeHost(ctx, f.Target.Host); failure != nil {
+		return failure
+	}
 	q := f.Reservation.Request
 	grant, err := (grants{c}).host(q.Project, f.Target.Host)
 	if err != nil {
 		return err
 	}
-	if len(q.Trust) > 0 && !grant.Bindings {
-		return transport.ErrDenied
-	}
-	if failure := c.observeHost(ctx, f.Target.Host); failure != nil {
-		return failure
+	if len(q.Trust) > 0 {
+		o, failure := readRecord[order](c.flightDir(q.ID), orderFile)
+		if failure != nil {
+			return failure
+		}
+		p, failure := c.approvedProfile(o.Environment)
+		if failure != nil || !grant.Bindings || !p.allows(f.Target.Host) || p.Source != q.Project ||
+			!c.currentBindings(p.Public) {
+			return transport.ErrDenied
+		}
 	}
 	policy, err := c.policyOf(q.Project)
 	if err != nil {
@@ -259,9 +349,14 @@ func (c *Controller) cleanupScheduled(ctx context.Context, f *flight, stop bool)
 	if err != nil {
 		return err
 	}
-	id := f.Reservation.Request.ID
+	dir := c.flightDir(f.Reservation.Request.ID)
+	if stop || exists(dir, "staged") || exists(dir, "dispatch") {
+		if _, err = c.scheduledSpool(ctx, target, f); err != nil {
+			return err
+		}
+	}
 	if stop {
-		answer, sendErr := target.send(ctx, &wire.CommandWork{Operation: cancelCommand, Execution: id})
+		answer, sendErr := target.send(ctx, f.control(cancelCommand))
 		if sendErr != nil {
 			return fmt.Errorf("stop interrupted command: %w", sendErr)
 		}
@@ -269,7 +364,10 @@ func (c *Controller) cleanupScheduled(ctx context.Context, f *flight, stop bool)
 			return failure
 		}
 	}
-	_, err = target.send(ctx, &wire.CommandWork{Operation: cleanCommand, Execution: id})
+	if failure := c.verifyTarget(ctx, target, f.Target, "", false); failure != nil {
+		return failure
+	}
+	_, err = target.send(ctx, f.control(cleanCommand))
 	return errors.Join(err)
 }
 
@@ -286,15 +384,15 @@ func (c *Controller) observeScheduled(
 		}
 		return nil, fleet.ErrFenced
 	}
+	if err := validateAnswer(a, answer); err != nil {
+		return nil, err
+	}
 	if answer.Acknowledged > 0 {
 		if err := c.acknowledgeLaunch(ctx, dir, f, answer.Acknowledged); err != nil {
 			return nil, err
 		}
 	}
 	if data := answer.Receipt; data != nil {
-		if data.Fence != a.Placement.Fence || data.Boot != a.Placement.Boot {
-			return nil, fleet.ErrFenced
-		}
 		return decodeReceipt(data, a.Execution)
 	}
 	return nil, nil //nolint:nilnil // still running
@@ -304,6 +402,11 @@ func (c *Controller) reconcileStop(ctx context.Context, f *flight, answer *wire.
 	t := f.Reservation.Ticket
 	if answer.Fence != 0 && answer.Fence != t.Fence {
 		return fleet.ErrFenced
+	}
+	if answer.Fence != 0 {
+		if err := validateAnswer(f.control(cancelCommand).Request.Attempt, answer); err != nil {
+			return err
+		}
 	}
 	if answer.Fence != 0 && answer.Receipt == nil {
 		return errors.New("command still stopping")
@@ -326,4 +429,97 @@ func (c *Controller) reconcileStop(ctx context.Context, f *flight, answer *wire.
 func (c *Controller) currentBindings(env *v1.ProjectEnvironment) bool {
 	var current v1.ProjectEnvironment
 	return readPrivate(profilePath(c.root, sourceKey(env)), &current) == nil && current.Version == env.Version
+}
+
+// A lost staging marker cannot undo a possible launch.
+func dispatched(dir string) bool {
+	return exists(dir, "dispatch") || exists(dir, receiptFile)
+}
+
+func (r *receipt) matchesPlacement(p *v1.ProcessPlacement) bool {
+	return r.Fence > 0 && r.Fence == p.GetFence() && r.Boot != "" && r.Boot == p.GetBoot() &&
+		r.Acknowledged >= 0 && (r.Acknowledged > 0 || r.Result.ExitCode == capture.NoExit)
+}
+
+// Validate the worker's own record before the node attaches evidence to
+// synthetic lost responses. An unfenced stored exit must never inherit a fence.
+func validWorkerReceipt(dir string, r *receipt) bool {
+	var j job
+	if err := readPrivate(filepath.Join(dir, "request"), &j); err != nil {
+		return errors.Is(err, os.ErrNotExist) && r.Fence == 0 && !exists(dir, "launch")
+	}
+	if j.Source == nil && j.Attempt.GetSchedule() == nil {
+		return true
+	}
+	if j.Attempt.GetExecution() != r.Execution || !r.matchesPlacement(j.Attempt.GetPlacement()) {
+		return false
+	}
+	var at int64
+	err := readPrivate(filepath.Join(dir, "launch"), &at)
+	if errors.Is(err, os.ErrNotExist) {
+		return r.Acknowledged == 0
+	}
+	return err == nil && at > 0 && at == r.Acknowledged
+}
+
+// Verify the connection we will actually use. A reboot can still answer for
+// the previous boot's spool, but cannot receive its inputs or start its work.
+func (c *Controller) verifyTarget(
+	ctx context.Context,
+	target commandTarget,
+	want transport.Target,
+	root string,
+	start bool,
+) error {
+	member, err := c.member(ctx, want.Host)
+	if err != nil {
+		return err
+	}
+	if want.Root == "" || want.Root != member.Target.Root || want.Platform != member.Target.Platform {
+		return transport.ErrTarget
+	}
+	contact, cancel := context.WithTimeout(ctx, contactLimit)
+	defer cancel()
+	answer, err := target.send(contact, &wire.CommandWork{Operation: sampleCommand, Execution: rand.Text()})
+	if err != nil {
+		return fmt.Errorf("verify scheduled target: %w", err)
+	}
+	s := answer.GetSample()
+	if s.GetRoot() != want.Root || s.Platform != want.Platform || s.Boot == "" || root != "" && answer.Root != root {
+		return transport.ErrTarget
+	}
+	if start && (s.Boot != want.Boot || !member.Target.Expires.IsZero() && !c.now().Before(member.Target.Expires)) {
+		return fleet.ErrFenced
+	}
+	return nil
+}
+
+func (j *job) scheduledTarget() transport.Target {
+	a := j.Attempt
+	return transport.Target{Host: a.Host, Root: j.RootID, Boot: a.Placement.Boot, Platform: a.Manifest.Platform}
+}
+
+func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTarget, root string) error {
+	if root == "" || !filepath.IsAbs(root) {
+		return transport.ErrTarget
+	}
+	if err := c.verifyTarget(ctx, target, j.scheduledTarget(), root, true); err != nil {
+		return err
+	}
+	return c.checkScheduledGrant(j, j.Profile)
+}
+
+func validateAnswer(a *v1.CommandAttempt, answer *wire.CommandAnswer) error {
+	if answer.Acknowledged < 0 {
+		return fleet.ErrFenced
+	}
+	if data := answer.Receipt; data != nil {
+		if data.Execution != a.Execution || data.Fence != a.Placement.Fence || data.Boot != a.Placement.Boot ||
+			data.Acknowledged != answer.Acknowledged ||
+			data.GetResult() == nil ||
+			data.Acknowledged == 0 && data.Result.ExitCode != capture.NoExit {
+			return fleet.ErrFenced
+		}
+	}
+	return nil
 }

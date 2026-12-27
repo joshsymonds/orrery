@@ -93,8 +93,9 @@ func decided(dir, who string) (string, error) {
 // watched returns the receipt of an ended command, with whatever its host did
 // about the result since. While the host acts, there is no answer yet.
 func watched(dir, execution string, live bool) (*receipt, error) {
-	var r receipt
-	if ok := readPrivate(filepath.Join(dir, "receipt"), &r) == nil && r.Execution == execution; !ok {
+	r := receipt{Result: capture.Result{ExitCode: capture.NoExit}}
+	if readPrivate(filepath.Join(dir, receiptFile), &r) != nil || r.Execution != execution ||
+		!validWorkerReceipt(dir, &r) {
 		return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
 	}
 	who, err := os.ReadFile(filepath.Clean(filepath.Join(dir, decisionFile)))

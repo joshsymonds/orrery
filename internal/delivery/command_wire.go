@@ -176,3 +176,18 @@ func decodeReceipt(data *fleet.CommandReceipt, id string) (*receipt, error) {
 	}
 	return r, nil
 }
+
+// Control requests carry only the identity of the original placement.
+func (f *flight) control(op fleet.CommandOperation) *fleet.CommandWork {
+	r := f.Reservation
+	a := &v1.CommandAttempt{
+		Execution: r.Request.ID,
+		Host:      r.Host,
+		Placement: &v1.ProcessPlacement{Host: r.Host, Boot: r.Boot, Fence: r.Ticket.Fence},
+	}
+	return &fleet.CommandWork{
+		Operation: op,
+		Execution: a.Execution,
+		Request:   &fleet.CommandJob{Attempt: a, RootId: f.Target.Root},
+	}
+}
