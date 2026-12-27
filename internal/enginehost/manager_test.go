@@ -446,3 +446,24 @@ func TestCloseEndsEverySessionAndRefusesStart(t *testing.T) {
 	}
 	m.Close()
 }
+
+func TestSeenServiceThread(t *testing.T) {
+	t.Parallel()
+	m, path := newTestManager(t, fakeClaudePath(t))
+	id := protocol.ServiceID("scheduler")
+	if err := m.Seen(t.Context(), id); err != nil {
+		t.Fatal("empty service conversation", err)
+	}
+	if err := m.writer.Commit(t.Context(), id, store.EngineAdd{ID:id, Kind:store.KindService, State:"done"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Seen(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, fields := range changedFields(t, historyOf(t, path, id)) {
+		if fields["seen"] == strconv.FormatInt(fixedClock().Unix(), 10) {
+			return
+		}
+	}
+	t.Fatal("missing service read marker")
+}
