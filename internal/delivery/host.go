@@ -125,8 +125,8 @@ func readPrivate(path string, value any) error {
 	if err != nil {
 		return fmt.Errorf("open private record directory: %w", err)
 	}
-	defer root.Close()
 	b, err := root.ReadFile(filepath.Base(path))
+	err = errors.Join(err, root.Close())
 	if err == nil {
 		err = json.Unmarshal(b, value)
 	}
