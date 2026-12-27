@@ -288,9 +288,7 @@ func (c *Controller) commitSnapshot(
 	s.version++
 	s.rowClosed = row.Closed
 	c.indexInvocations(ctx, s)
-	if len(s.Agreements) > 0 {
-		c.notifyShipper(s.agreement().Repository)
-	}
+	c.notifyDesign(s)
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	if s.Delivered == nil || s.publishProfile == nil {

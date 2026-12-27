@@ -119,3 +119,62 @@ func TestThreadDelayedFollowup(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadProjectedChanges(t *testing.T) {
+	y := newYard(t)
+	var wakes []string
+	y.ThreadChanges = func(_ int64, ids []string) { wakes = append(wakes, ids...) }
+	id := threadHold(t, y)
+	wakes = nil
+	y.edit("list", func(s *state) { y.history(s, "engineer", "note", "note", "still working", nil) })
+	if len(wakes) != 0 {
+		t.Error("internal note woke Shipper", wakes)
+	}
+	wakes = nil
+	y.tell("list", "lift", &v1.ShippingInstruction{Text: "resume", Withdraw: "demo"})
+	if len(wakes) != 1 || wakes[0] != id {
+		t.Fatal("lost visible change", wakes)
+	}
+}
+
+func TestThreadRemoteWorkspace(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	root := "/work/app"
+	host := "worker"
+	data, err := proto.Marshal(&fleetv1.Heartbeat{Checkouts: map[string]string{root: root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = y.db.SaveHostReport(ctx, host, time.Now(), data); err != nil {
+		t.Fatal(err)
+	}
+	if err = y.db.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: "parent", Dir: root, Host: host}, store.EngineAdd{ID: "child", Dir: root + "/src", Host: host}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(c *Controller, want string) {
+		t.Helper()
+		for _, id := range []string{"", "child"} {
+			rows, readErr := c.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Id: id}))
+			if readErr != nil || rows.Msg.Repositories["child"] != want || id == "" && rows.Msg.Repositories["parent"] != want {
+				t.Fatal(rows, readErr)
+			}
+		}
+	}
+	check(y.Controller, projectLocation{host, root}.key())
+	y.agree()
+	y.design("list", y.base, func(d *v1.Design) { d.Invocations[0].Host = host; d.Invocations[0].Workspace = root })
+	lane := y.lane()
+	lane.Repository = y.repo
+	lane.PolicyVersion = "v1"
+	if err = y.saveLane(ctx, lane); err != nil {
+		t.Fatal(err)
+	}
+	want := projectLocation{dir: y.repo}.key()
+	check(y.Controller, want)
+	y.edit("list", func(s *state) { s.Execution = withdrawn })
+	if !y.state("list").rowClosed {
+		t.Fatal("expected closed Design")
+	}
+	check(y.restarted(), want)
+}

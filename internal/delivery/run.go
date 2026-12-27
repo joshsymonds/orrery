@@ -95,6 +95,7 @@ func (c *Controller) Start(parent context.Context) {
 // Stop cancels recovery. The session manager releases in-flight writes when
 // it detaches its holders, so the caller waits only after closing sessions.
 func (c *Controller) Stop() {
+	c.threadIndex.close()
 	if c.cancel != nil {
 		c.cancel()
 	}

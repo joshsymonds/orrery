@@ -71,7 +71,7 @@ func (e eventsServer) watch(
 	if e.reader == nil {
 		return listError(connect.CodeUnavailable, "store unavailable")
 	}
-	wake, cancel := e.changes.subscribe(ctx)
+	sub, cancel := e.changes.eventSubscription(ctx)
 	defer cancel()
 	sent := map[textKey]string{}
 	for {
@@ -96,12 +96,18 @@ func (e eventsServer) watch(
 		if err != nil {
 			return err
 		}
+		for _, id := range e.changes.takeRoles(sub) {
+			hint := &orreryv1.WatchResponse{SessionId: id, Seq: after, Event: &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}}}
+			if sendErr := sendWithin(ctx, e.sendTimeout, e.shutdown, stream.Send, hint); sendErr != nil {
+				return fmt.Errorf("send service refresh: %w", sendErr)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("watch events: %w", ctx.Err())
 		case <-e.shutdown:
 			return shutdownError()
-		case <-wake:
+		case <-sub.wake:
 		}
 	}
 }

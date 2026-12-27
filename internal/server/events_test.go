@@ -18,6 +18,7 @@ import (
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -233,7 +234,7 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openFilledEventStore(t, path, "state", replayCount, writeStateEvents)
-	_, changes := startChanges(t, s)
+	feed, changes := startChanges(t, s)
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 0)
@@ -252,6 +253,21 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 	if got := msg.GetSessionChanged().GetState(); got != fmt.Sprintf("state-%d", replayCount+1) {
 		t.Fatalf("followed message state: got %q", got)
 	}
+	id := protocol.ServiceID("scheduler")
+	feed.Publish(0, []string{id, id})
+	select {
+	case hint := <-w.msgs:
+		if hint.GetSessionId() != id || hint.GetSeq() != msg.Seq || hint.GetAt() != 0 || !proto.Equal(hint.GetEngineChanged(), &orreryv1.EngineChanged{}) {
+			t.Fatal("missing cursor-preserving refresh", hint)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("quiet role refresh lost")
+	}
+	writeState(t, s, replayCount+2)
+	if next := w.next(t); next.Seq != msg.Seq+1 || next.GetSessionChanged() == nil {
+		t.Fatal("refresh consumed or duplicated an event", next)
+	}
+
 }
 
 func TestWatchAfterCursorResumesAtNextSeq(t *testing.T) {

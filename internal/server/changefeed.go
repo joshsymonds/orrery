@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -34,6 +36,8 @@ type changeHub struct {
 type hubSubscriber struct {
 	wake    chan struct{}
 	session string
+	roles   map[string]struct{}
+	opened  bool
 }
 
 // newChangeHub returns a hub over changes that arms its retry timer through newTimer, or through time.NewTimer when
@@ -80,7 +84,24 @@ func (h *changeHub) subscribeFiltered(ctx context.Context) (<-chan struct{}, fun
 // open registers a new subscriber, and opens the call when no subscriber holds one, as subscribe documents. A nil
 // changes registers nothing.
 func (h *changeHub) open(ctx context.Context) (*hubSubscriber, func()) {
-	sub := &hubSubscriber{wake: make(chan struct{}, 1)}
+	return h.register(ctx, &hubSubscriber{wake: make(chan struct{}, 1)})
+}
+
+// The public event log does not contain changes to shipping and scheduling
+// records. Keep coalesced refresh hints separate from the stored cursor.
+func (h *changeHub) eventSubscription(ctx context.Context) (*hubSubscriber, func()) {
+	return h.register(ctx, &hubSubscriber{wake: make(chan struct{}, 1), roles: map[string]struct{}{}})
+}
+
+func (h *changeHub) takeRoles(sub *hubSubscriber) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ids := slices.Sorted(maps.Keys(sub.roles))
+	clear(sub.roles)
+	return ids
+}
+
+func (h *changeHub) register(ctx context.Context, sub *hubSubscriber) (*hubSubscriber, func()) {
 	if h.changes == nil {
 		return sub, func() {}
 	}
@@ -124,6 +145,21 @@ func (h *changeHub) signal(msg *enginev1.ChangesWatchResponse) {
 	for sub := range h.subs {
 		if !sub.concerns(msg) {
 			continue
+		}
+		if sub.roles != nil {
+			if msg.GetOpened() {
+				// A private feed reconnect can have lost any number of status
+				// updates. One role hint refreshes the client directory.
+				if sub.opened {
+					sub.roles[protocol.ServiceID("scheduler")] = struct{}{}
+				}
+				sub.opened = true
+			}
+			for _, id := range msg.GetSessions() {
+				if protocol.ServiceThread(id) {
+					sub.roles[id] = struct{}{}
+				}
+			}
 		}
 		select {
 		case sub.wake <- struct{}{}:

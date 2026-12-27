@@ -55,6 +55,8 @@ type threadIndex struct {
 	records    map[string]threadRecord
 	discovered map[string]projectLocation
 	changes    sync.Map
+	timers     map[string]roleTimer
+	stopped    bool
 }
 
 type threadRecord struct {
@@ -297,6 +299,7 @@ func (p *projectView) status(c *Controller) string {
 		l.ShippingLane = proto.CloneOf(p.lane)
 	}
 	l.adopt(p.designs)
+	c.armRole(p.location.threadID(), l, p.designs)
 	for _, s := range p.designs {
 		s.project = l.projectMandate()
 	}
