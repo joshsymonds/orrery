@@ -1,0 +1,329 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+)
+
+const (
+	dirMode     = 0o700
+	privateMode = 0o600
+)
+
+func nodeEvidence(dir string, answer *wire.CommandAnswer) {
+	var j job
+	if readPrivate(filepath.Join(dir, "request"), &j) == nil && j.Source != nil {
+		answer.Fence = j.Attempt.Placement.GetFence()
+		if err := readPrivate(filepath.Join(dir, "launch"), &answer.Acknowledged); err != nil {
+			answer.Acknowledged = 0
+		}
+	}
+}
+
+func (j *job) validateStart(ctx context.Context) error {
+	a := j.Attempt
+	if a.Placement.Boot != bootID() || j.RootID != sourceID(j.Root) ||
+		a.Manifest.Platform != runtime.GOOS+"/"+runtime.GOARCH {
+		return errors.New("scheduled command reached the wrong incarnation or platform")
+	}
+	return errors.Join(ctx.Err())
+}
+
+func routingID(f *flight) string {
+	return fmt.Sprintf("%s/%d", f.Reservation.Request.ID, f.Reservation.Ticket.Fence)
+}
+
+// watchScheduled uses the same transfer lease, node spool and worker as directly placed commands.
+func (c *Controller) watchScheduled(
+	ctx context.Context,
+	dir string,
+	o *order,
+	f *flight,
+	poke <-chan struct{},
+) (*receipt, error) {
+	r := f.Reservation
+	target, err := c.target(r.Host)
+	if err != nil {
+		return nil, err
+	}
+	if !exists(dir, "staged") && o.Source.Pack == "" {
+		path := filepath.Join(dir, packFile)
+		if failure := drop(dir, packFile); failure != nil {
+			return nil, failure
+		}
+		src, failure := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, path)
+		if failure != nil || src.Tree != o.Source.Tree {
+			return lostReceipt("pinned revision unavailable"), nil
+		}
+		src.Excluded = o.Source.Excluded
+		o.Source = src
+		if saveErr := persist(filepath.Join(dir, orderFile), o); saveErr != nil {
+			return nil, saveErr
+		}
+	}
+	a := &v1.CommandAttempt{
+		Execution: o.Request.ID,
+		Host:      r.Host,
+		Origin:    o.Origin,
+		Schedule:  o.Schedule,
+		Placement: &v1.ProcessPlacement{Boot: r.Boot, Fence: r.Ticket.Fence, Host: r.Host},
+		Deadline:  r.LaunchedAt.Add(o.Request.Limit).UnixMilli(),
+		Manifest: &v1.InputManifest{
+			Revision:       o.Source.Revision,
+			Tree:           o.Source.Tree,
+			Environment:    o.Environment,
+			Platform:       o.Request.Platform,
+			Directory:      ".",
+			TimeoutSeconds: int64(o.Request.Limit / time.Second),
+		},
+	}
+	j := &job{
+		Root:       c.root,
+		Repo:       o.Repository,
+		Attempt:    a,
+		Argv:       o.Argv,
+		Source:     &o.Source,
+		Outputs:    o.Outputs,
+		RootID:     f.Target.Root,
+		Closure:    o.Closure,
+		Disposable: true,
+	}
+	waiting, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-waiting.Done():
+		case <-poke:
+			cancel()
+		}
+	}()
+	result, err := c.watchNode(waiting, dir, j, target)
+	if err != nil {
+		return nil, err
+	}
+	if result.Acknowledged != 0 {
+		if failure := c.acknowledgeLaunch(ctx, dir, f, result.Acknowledged); failure != nil {
+			return nil, failure
+		}
+	}
+	return result, nil
+}
+
+func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
+	grant, err := (grants{c}).host(sourceKey(p.Public), j.Attempt.Host)
+	if err != nil {
+		return err
+	}
+	if len(p.Files)+len(p.Values) > 0 && (!grant.Bindings || !c.currentBindings(p.Public)) {
+		return errors.New("private bindings not granted for scheduled host")
+	}
+	return nil
+}
+
+func (c *Controller) transferSnapshot(ctx context.Context, j *job, target commandTarget, work string) error {
+	j.Dir = filepath.Join(work, "checkout")
+	j.Repo = j.Dir
+	data, err := os.ReadFile(filepath.Join(c.spool(j.Attempt), packFile))
+	if err != nil || digestBytes(data) != j.Source.Pack {
+		return errors.New("invalid source pack")
+	}
+	start := time.Now()
+	if err = target.MkdirAll(ctx, work, dirMode); err == nil {
+		err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode)
+	}
+	if err != nil {
+		return fmt.Errorf("transfer source pack: %w", err)
+	}
+	c.rate(ctx, j.Attempt.Host, j.Source.Size, time.Since(start))
+	return nil
+}
+
+func (c *Controller) acknowledgeLaunch(ctx context.Context, dir string, f *flight, at int64) error {
+	if f.Launch != "" {
+		return nil
+	}
+	r, err := c.ledger.Acknowledge(ctx, f.Reservation.Ticket, time.UnixMilli(at))
+	if err != nil {
+		return fmt.Errorf("acknowledge worker: %w", err)
+	}
+	f.Launch = routingID(f)
+	return c.track(dir, f, r)
+}
+
+// Only the first probe may start work. After acknowledgment a wait only follows the accepted execution.
+func (c *Controller) followScheduled(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
+	f, err := readRecord[flight](dir, flightFile)
+	if err != nil {
+		return nil, err
+	}
+	a := j.Attempt
+	if f.Launch == "" && !exists(dir, cancelFile) {
+		if result, failure := c.beforeProbe(ctx, dir, a, target, f); result != nil || failure != nil {
+			return result, failure
+		}
+	}
+	for {
+		op := probeCommand
+		if f.Launch != "" {
+			op = waitCommand
+		}
+		if exists(dir, cancelFile) {
+			op = cancelCommand
+		}
+		answer, sendErr := target.send(ctx, &wire.CommandWork{Operation: op, Execution: a.Execution})
+		if sendErr != nil {
+			return nil, fmt.Errorf("observe scheduled command: %w", sendErr)
+		}
+		result, failure := c.observeScheduled(ctx, dir, f, a, answer)
+		if result != nil || failure != nil {
+			return result, failure
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err())
+		case <-time.After(refresh):
+		}
+	}
+}
+
+// An interrupted dispatch might have reached the worker. Read its durable
+// acknowledgment without starting anything, then recheck any unaccepted start.
+func (c *Controller) beforeProbe(
+	ctx context.Context,
+	dir string,
+	a *v1.CommandAttempt,
+	target commandTarget,
+	f *flight,
+) (*receipt, error) {
+	if exists(dir, "dispatch") {
+		answer, err := target.send(ctx, &wire.CommandWork{Operation: reserveCommand, Execution: a.Execution})
+		if err != nil {
+			return nil, fmt.Errorf("reconcile dispatch: %w", err)
+		}
+		if !answer.Staged || answer.Fence != a.Placement.Fence || answer.Acknowledged != 0 {
+			return c.observeScheduled(ctx, dir, f, a, answer)
+		}
+	}
+	if err := c.launchPermission(ctx, f); err != nil {
+		// Race cancellation with any probe that was already in transit.
+		answer, failure := target.send(ctx, &wire.CommandWork{Operation: cancelCommand, Execution: a.Execution})
+		if failure != nil {
+			return nil, fmt.Errorf("withdraw dispatch: %w", failure)
+		}
+		result, failure := c.observeScheduled(ctx, dir, f, a, answer)
+		if result != nil && answer.Acknowledged == 0 {
+			result.Limit = err.Error()
+		}
+		if result == nil && failure == nil {
+			return nil, errors.New("waiting for withdrawn dispatch")
+		}
+		return result, failure
+	}
+	return nil, markOnce(dir, "dispatch")
+}
+
+func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
+	q := f.Reservation.Request
+	grant, err := (grants{c}).host(q.Project, f.Target.Host)
+	if err != nil {
+		return err
+	}
+	if len(q.Trust) > 0 && !grant.Bindings {
+		return transport.ErrDenied
+	}
+	if failure := c.observeHost(ctx, f.Target.Host); failure != nil {
+		return failure
+	}
+	policy, err := c.policyOf(q.Project)
+	if err != nil {
+		return err
+	}
+	if err = c.ledger.SetBudget(ctx, q.Budget, policy.GetBudgetMicros()); err != nil {
+		return fmt.Errorf("refresh budget: %w", err)
+	}
+	return errors.Join(c.ledger.CheckStart(ctx, f.Reservation.Ticket))
+}
+
+func (c *Controller) cleanupScheduled(ctx context.Context, f *flight, stop bool) error {
+	target, err := c.target(f.Target.Host)
+	if err != nil {
+		return err
+	}
+	id := f.Reservation.Request.ID
+	if stop {
+		answer, sendErr := target.send(ctx, &wire.CommandWork{Operation: cancelCommand, Execution: id})
+		if sendErr != nil {
+			return fmt.Errorf("stop interrupted command: %w", sendErr)
+		}
+		if failure := c.reconcileStop(ctx, f, answer); failure != nil {
+			return failure
+		}
+	}
+	_, err = target.send(ctx, &wire.CommandWork{Operation: cleanCommand, Execution: id})
+	return errors.Join(err)
+}
+
+func (c *Controller) observeScheduled(
+	ctx context.Context,
+	dir string,
+	f *flight,
+	a *v1.CommandAttempt,
+	answer *wire.CommandAnswer,
+) (*receipt, error) {
+	if answer.Fence != a.Placement.Fence {
+		if answer.Fence == 0 {
+			return lostReceipt("Lost staged command. Inspect possible effects."), nil
+		}
+		return nil, fleet.ErrFenced
+	}
+	if answer.Acknowledged > 0 {
+		if err := c.acknowledgeLaunch(ctx, dir, f, answer.Acknowledged); err != nil {
+			return nil, err
+		}
+	}
+	if data := answer.Receipt; data != nil {
+		if data.Fence != a.Placement.Fence || data.Boot != a.Placement.Boot {
+			return nil, fleet.ErrFenced
+		}
+		return decodeReceipt(data, a.Execution)
+	}
+	return nil, nil //nolint:nilnil // still running
+}
+
+func (c *Controller) reconcileStop(ctx context.Context, f *flight, answer *wire.CommandAnswer) error {
+	t := f.Reservation.Ticket
+	if answer.Fence != 0 && answer.Fence != t.Fence {
+		return fleet.ErrFenced
+	}
+	if answer.Fence != 0 && answer.Receipt == nil {
+		return errors.New("command still stopping")
+	}
+	if f.Reservation.Phase != fleet.Interrupted || f.Launch != "" {
+		return nil
+	}
+	if answer.Acknowledged > 0 {
+		r, err := c.ledger.Acknowledge(ctx, t, time.UnixMilli(answer.Acknowledged))
+		if err != nil {
+			return fmt.Errorf("reconcile start: %w", err)
+		}
+		f.Reservation, f.Launch = r, routingID(f)
+	} else if answer.Fence == t.Fence || !exists(c.flightDir(t.Request), "dispatch") {
+		return errors.Join(c.ledger.ConfirmUnstarted(ctx, t))
+	}
+	return nil
+}
+
+func (c *Controller) currentBindings(env *v1.ProjectEnvironment) bool {
+	var current v1.ProjectEnvironment
+	return readPrivate(profilePath(c.root, sourceKey(env)), &current) == nil && current.Version == env.Version
+}

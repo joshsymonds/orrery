@@ -140,8 +140,12 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 	case *v1.ActRequest_RetryReview:
 		return s.retryReview(i, a.RetryReview)
 
-	case *v1.ActRequest_RetryCheck, *v1.ActRequest_RetryChecks, *v1.ActRequest_StopBatch, *v1.ActRequest_StopAttempt:
-		return c.commandAction(s, i, m)
+	case *v1.ActRequest_RetryCheck,
+		*v1.ActRequest_RetryChecks,
+		*v1.ActRequest_StopBatch,
+		*v1.ActRequest_StopAttempt,
+		*v1.ActRequest_RetryAttempt:
+		return c.commandAction(ctx, s, i, m, out)
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
@@ -595,14 +599,24 @@ func (s *state) continueReview(i, next *v1.Invocation) {
 func (s *state) stopAttempt(i *v1.Invocation, id string) error {
 	attempt := s.attempt(id)
 	if attempt == nil ||
-		attempt.Actor != i.Id && (attempt.Candidate == "" || !s.canRetry(i, s.candidate(attempt.Candidate))) ||
+		attempt.Actor != i.Id && !s.scheduledAuthority(i, attempt) &&
+			(attempt.Candidate == "" || !s.canRetry(i, s.candidate(attempt.Candidate))) ||
 		!s.stopCheck(attempt.Id) {
 		return denied("choose an active command within your commission")
 	}
 	return nil
 }
 
-func (c *Controller) commandAction(s *state, i *v1.Invocation, m *v1.ActRequest) error {
+func (c *Controller) commandAction(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+) error {
+	if m.GetRetryAttempt() != "" {
+		return c.retryAttempt(ctx, s, i, m, out)
+	}
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_RetryCheck, *v1.ActRequest_RetryChecks:
 		return invalid("Candidate checks retired; request a targeted observation")

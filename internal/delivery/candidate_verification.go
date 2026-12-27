@@ -43,10 +43,11 @@ func (s *state) verificationRetry(a *v1.CommandAttempt, argv []string) string {
 		}
 	}
 	for _, prior := range slices.Backward(s.Attempts) {
-		if !sameVerification(prior, a) {
+		if prior == a || prior.Submitted > a.Submitted || !sameVerification(prior, a) {
 			continue
 		}
-		if prior.Ended != 0 && prior.Status.GetPhase() == failed && prior.Observation == prior.Id {
+		if prior.Ended != 0 && prior.Ended <= a.Submitted && prior.Status.GetPhase() == failed &&
+			prior.Observation == prior.Id {
 			return prior.Id
 		}
 		break
@@ -74,7 +75,7 @@ func (s *state) verificationStatus(k *v1.Candidate) (runningIDs []string, unreso
 		// Compare the completed manifests as well as the dispatch inputs.
 		if a.Previous != "" {
 			prior := s.attempt(a.Previous)
-			if a.Ended == 0 || proto.Equal(prior.GetManifest(), a.Manifest) {
+			if matchesRetry(prior, a) {
 				retried[a.Previous] = true
 			}
 		}
@@ -137,4 +138,8 @@ func (s *state) finishVerification(r *v1.Review, now time.Time) bool {
 	r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
 	s.offer(k)
 	return true
+}
+
+func matchesRetry(prior, a *v1.CommandAttempt) bool {
+	return prior != nil && sameVerification(prior, a) && (a.Ended == 0 || proto.Equal(prior.GetManifest(), a.Manifest))
 }

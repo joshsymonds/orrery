@@ -20,6 +20,16 @@ func newMark() string {
 	return markName + "=" + rand.Text()
 }
 
+func scheduledMark(id string) string { return markName + "=scheduled-" + id }
+
+// ReapExecution stops surviving descendants of an interrupted scheduled worker.
+func ReapExecution(id string) error {
+	if id == "" {
+		return errors.New("missing scheduled execution")
+	}
+	return (processTree{root: -1, mark: scheduledMark(id)}).stop()
+}
+
 // command returns argv ready to start in dir, at the head of its own session so that it has no terminal to ask. A name
 // without a slash is looked up on PATH, and a relative path names a file in dir.
 func command(dir string, argv []string, mark string, extra ...string) (*exec.Cmd, error) {

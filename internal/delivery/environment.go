@@ -126,6 +126,9 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 		}
 		r = merged
 	}
+	if err := checkPolicy(r.Scheduling); err != nil {
+		return invalid(err.Error())
+	}
 	p := profile{Public: env, Values: map[string]string{}, Files: map[string][]byte{}, Source: sourceKey(env)}
 	env.Provenance = "source approval"
 	if err := p.pinInputs(ctx, repo, r); err != nil {
@@ -176,14 +179,25 @@ func (c *Controller) currentProfile(ctx context.Context, s *state) (*profile, er
 	var p profile
 	if version == "" || readPrivate(profilePath(c.root, key), &current) != nil || current.Version != version ||
 		readPrivate(profilePath(c.root, version), &p) != nil || p.Public.GetVersion() != version ||
-		p.Source != key || p.Public.Recipe == nil || !proto.Equal(p.Public.Recipe, s.Environment.Recipe) {
+		p.Source != key || p.Public.Recipe == nil || !proto.Equal(current.Recipe, s.Environment.Recipe) || !proto.Equal(inputRecipe(p.Public), inputRecipe(&current)) {
 		return nil, stale("restore the current source profile or approve the environment explicitly")
 	}
+	p.Public.Recipe = current.Recipe
 	return &p, nil
 }
 
 func (c *Controller) saveProfile(s *state, p *profile) error {
 	env := p.Public
+	var old profile
+	if s.Environment.GetVersion() != "" && readPrivate(profilePath(c.root, s.Environment.Version), &old) == nil &&
+		equivalentProfile(old, *p) &&
+		!proto.Equal(s.Environment.GetRecipe().GetScheduling(), env.Recipe.GetScheduling()) {
+		env.Version = old.Public.Version
+		env.Status = proto.CloneOf(s.Environment.Status)
+		s.Environment = env
+		s.publishProfile = p
+		return nil
+	}
 	env.Version = rand.Text()
 	c.retainTrust(s, p)
 	env.Status = &v1.ExecutionStatus{Generation: s.Environment.GetStatus().GetGeneration() + 1}
@@ -474,9 +488,17 @@ func sourceRecipe(ctx context.Context, repo string, r *v1.ProjectRecipe) (*v1.Pr
 	return base, nil
 }
 
+func inputRecipe(e *v1.ProjectEnvironment) *v1.ProjectRecipe {
+	r := proto.CloneOf(e.GetRecipe())
+	if r != nil {
+		r.Scheduling = nil
+	}
+	return r
+}
+
 func equivalentProfile(prev, next profile) bool {
 	return prev.Setup == next.Setup && prev.Source == next.Source &&
-		proto.Equal(prev.Public.GetRecipe(), next.Public.GetRecipe()) &&
+		proto.Equal(inputRecipe(prev.Public), inputRecipe(next.Public)) &&
 		maps.Equal(prev.Trusted, next.Trusted) &&
 		maps.Equal(prev.Values, next.Values) &&
 		maps.EqualFunc(prev.Files, next.Files, bytes.Equal)

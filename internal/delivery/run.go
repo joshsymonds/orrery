@@ -49,6 +49,7 @@ func (c *Controller) wakeDesign(id string) {
 func (c *Controller) Start(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
 	c.cancel = cancel
+	c.startFleet(ctx)
 	c.wg.Go(func() {
 		c.wakeDesign("")
 		c.resumeCommands(ctx)

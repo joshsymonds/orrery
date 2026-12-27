@@ -4,6 +4,7 @@ package orrery.engine.v1;
 // Private controller socket only. Role calls carry the active session header.
 // Mutations are keyed within a Design. Reuse requires identical actor and input.
 service Delivery {
+  rpc Fleet(FleetRequest) returns (FleetResponse);
   rpc Agree(AgreeRequest) returns (AgreeResponse);
   rpc Control(ControlRequest) returns (ControlResponse);
   rpc Act(ActRequest) returns (ActResponse);
@@ -282,6 +283,7 @@ message Correction {
 }
 
 message Capture {
+  Schedule schedule = 42;
   string host = 80;
   bool async = 40;
   bool share = 41;
@@ -330,6 +332,7 @@ message ActRequest {
     RetryChecks retry_checks = 40;
     string stop_batch = 41;
     string stop_attempt = 42;
+    string retry_attempt = 44;
     Guidance guide = 43;
     Claim claim = 24;
     Verdict verdict = 25;
@@ -1023,6 +1026,7 @@ message ReadDesignResponse {
 
 // Values travel only on the private owner request and never enter a Design.
 message ProjectRecipe {
+  SchedulingPolicy scheduling = 11;
   repeated string binding_hosts = 80;
   repeated string command_hosts = 81;
   string activate = 1;
@@ -1106,6 +1110,8 @@ message InputManifest {
 }
 
 message CommandAttempt {
+  Schedule schedule = 20;
+  ProcessPlacement placement = 21;
   string id = 1;
   string actor = 2;
   int64 agreement = 3;
@@ -1685,4 +1691,144 @@ message PriorReleaseSummary {
   repeated string observations = 5;
   // The incidents of the Release, which part releases shows in full.
   repeated string incidents = 240;
+}
+
+// What this project allows on the fleet. Enrolling a host grants it nothing.
+message SchedulingPolicy {
+  repeated CommandOutputs outputs = 4;
+  repeated HostGrant hosts = 1;
+  repeated ReusableCommand reusable = 2;
+  // Most this Design may spend on placed work, in millionths of a dollar. Zero allows only free hosts.
+  int64 budget_micros = 3;
+}
+
+message HostGrant {
+  string host = 1;
+  // Also sends this project's approved private bindings to the host.
+  bool bindings = 2;
+}
+
+// A deterministic command whose verified result may answer an opted-in request.
+message ReusableCommand {
+  repeated string argv = 1;
+  int64 fresh_seconds = 2;
+}
+
+message CommandOutputs {
+  repeated string argv = 1;
+  repeated string paths = 2;
+}
+
+// What one opted-in process needs. The run starts in a fresh workspace.
+message Schedule {
+  int64 cpus = 1;
+  int64 memory_mib = 2;
+  int64 storage_mib = 3;
+  repeated string devices = 4;
+  // Reserves a whole host from setup through cleanup.
+  bool quiet = 5;
+  // Accepts a verified result or live run of the same approved work.
+  bool reuse = 6;
+  // Safe to start again after an unknown outcome.
+  bool repeatable = 7;
+  // Longest setup and run together, in seconds. Zero allows an hour, including preparation.
+  int64 seconds = 8;
+  int64 priority = 9;
+  // Unix milliseconds by which the result is needed.
+  int64 deadline = 10;
+  // Uncommitted workspace paths to ship with the revision.
+  repeated string edits = 11;
+  bool selected = 12;
+  bool include_base = 13;
+  string platform = 14;
+  repeated string external = 15;
+  repeated string capabilities = 16;
+  string isolation = 17;
+  int64 max_micros = 18;
+}
+
+// Where scheduled work stands, why, and what it used.
+message ProcessPlacement {
+  string host = 1;
+  string boot = 2;
+  // ran, joined or hit.
+  string outcome = 3;
+  string reason = 4;
+  int64 next_wake = 5;
+  int64 fence = 6;
+  // Starts the worker acknowledged for this consumer's work.
+  int64 launches = 7;
+  int64 queue_millis = 8;
+  int64 run_millis = 9;
+  int64 cost_micros = 10;
+  // Processes outside the reservation seen during a quiet run.
+  repeated string interference = 11;
+  // The execution that produced the result, when another request started it.
+  string original = 12;
+  // The host verified that nothing of the run remains. Only a request that ran has this. It can come after the end, for
+  // a host that its owner interrupted.
+  bool cleaned = 13;
+  // Private directory that holds the declared outputs.
+  string outputs = 14;
+  int64 excluded = 15;
+  string comparison = 16;
+  int64 original_ended = 17;
+}
+
+message FleetHost {
+  repeated string capabilities = 21;
+  repeated string isolation = 22;
+  int64 committed_micros = 23;
+  string name = 1;
+  int64 protected_storage_mib = 2;
+  int64 cpus = 3;
+  int64 memory_mib = 4;
+  int64 storage_mib = 5;
+  repeated string devices = 6;
+  // Held back for work outside Orrery.
+  int64 protected_cpus = 7;
+  int64 protected_memory_mib = 8;
+  // May be lost at any time. Needs expires, and runs only repeatable work.
+  bool transient = 9;
+  // Unix milliseconds by which everything here must have ended.
+  int64 expires = 10;
+  int64 hourly_micros = 11;
+  int64 budget_micros = 12;
+  // The rest is reported, not set.
+  string platform = 13;
+  string state = 14;
+  string boot = 15;
+  int64 seen = 16;
+  int64 reserved_cpus = 17;
+  int64 reserved_memory_mib = 18;
+  int64 spent_micros = 19;
+  // Projects that approved this host.
+  int64 projects = 20;
+}
+
+message FleetSwitch {
+  optional bool placement = 1;
+  optional bool reuse = 2;
+}
+
+message FleetRequest {
+  string operation_id = 1;
+  oneof action {
+    FleetHost enroll = 2;
+    string drain = 3;
+    string resume = 4;
+    string interrupt = 5;
+    FleetSwitch enable = 6;
+  }
+}
+
+message FleetResponse {
+  int64 version = 1;
+  repeated FleetHost hosts = 2;
+  FleetSwitch enabled = 3;
+  // Requests waiting for a host, and why.
+  repeated string waiting = 4;
+  // Physical starts and what they cost since the first host was enrolled.
+  int64 launches = 5;
+  int64 cost_micros = 6;
 }

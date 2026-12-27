@@ -57,9 +57,11 @@ func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Resul
 // Environment supplies the approved overrides after reduction. Private values
 // are removed before truncation and before any bytes leave the worker.
 type Environment struct {
-	Values   []string
-	Private  []string
-	Progress func(Result)
+	// Execution lets a surviving node reap children if their supervisor dies.
+	Execution string
+	Values    []string
+	Private   []string
+	Progress  func(Result)
 }
 
 // Run applies this checkout's environment to a command.
@@ -78,6 +80,9 @@ func execute(ctx context.Context, clk clock.Clock, dir string, argv []string, e 
 	}
 	unseen.Host = host
 	mark := newMark()
+	if e.Execution != "" {
+		mark = scheduledMark(e.Execution)
+	}
 	cmd, err := command(dir, argv, mark, e.Values...)
 	if err != nil {
 		return unseen, err

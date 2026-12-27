@@ -1,7 +1,10 @@
 package delivery
 
 import (
+	"encoding/json"
 	"errors"
+
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -19,6 +22,13 @@ const (
 
 func encodeJob(j *job) *fleet.CommandJob {
 	out := &fleet.CommandJob{Attempt: j.Attempt, Argv: j.Argv, Prepare: j.Prepare, Disposable: j.Disposable}
+	if j.Source != nil {
+		data, err := json.Marshal(j.Source)
+		if err == nil {
+			out.Source = data
+		}
+		out.Closure, out.Outputs, out.RootId = j.Closure, j.Outputs, j.RootID
+	}
 	if p := j.Profile; p != nil {
 		out.Profile = &v1.CommandProfile{
 			Public:  p.Public,
@@ -47,6 +57,15 @@ func decodeJob(q *fleet.CommandWork) (*job, error) {
 		Prepare:    data.Prepare,
 		Disposable: data.Disposable,
 		OnNode:     true,
+	}
+	if a.Schedule != nil {
+		j.Source = new(transport.Source)
+		if json.Unmarshal(data.Source, j.Source) != nil || a.Placement.GetFence() <= 0 ||
+			j.Source.Revision != a.Manifest.Revision ||
+			j.Source.Tree != a.Manifest.Tree {
+			return nil, errors.New("invalid scheduled manifest")
+		}
+		j.Closure, j.Outputs, j.RootID = data.Closure, data.Outputs, data.RootId
 	}
 	if p := data.Profile; p != nil {
 		j.Profile = &profile{Public: p.Public, Values: p.Values, Files: p.Files, Trusted: p.Trusted}
@@ -84,6 +103,13 @@ func commandResult(r *fleet.CommandOutput) capture.Result {
 
 func encodeReceiptData(r *receipt) *fleet.CommandReceipt {
 	out := &fleet.CommandReceipt{
+		Fence:          r.Fence,
+		Boot:           r.Boot,
+		Acknowledged:   r.Acknowledged,
+		Prepared:       r.Prepared,
+		CpuNanos:       r.CPU,
+		Closure:        r.Closure,
+		Artifacts:      r.Artifacts,
 		Execution:      r.Execution,
 		Result:         commandOutput(r.Result),
 		Ended:          r.Ended,
@@ -106,6 +132,13 @@ func decodeReceipt(data *fleet.CommandReceipt, id string) (*receipt, error) {
 		return nil, errors.New("unverifiable command receipt")
 	}
 	r := &receipt{
+		Fence:          data.Fence,
+		Boot:           data.Boot,
+		Acknowledged:   data.Acknowledged,
+		Prepared:       data.Prepared,
+		CPU:            data.CpuNanos,
+		Closure:        data.Closure,
+		Artifacts:      data.Artifacts,
 		Execution:      id,
 		Result:         commandResult(data.Result),
 		Ended:          data.Ended,

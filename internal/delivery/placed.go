@@ -112,6 +112,9 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 	if exists(dir, "receipt") {
 		return savedReceipt(dir, id)
 	}
+	if j.Source != nil {
+		return c.followScheduled(ctx, dir, j, target)
+	}
 	return target.follow(ctx, dir, id, j.Prepare)
 }
 
@@ -172,6 +175,9 @@ func (c *Controller) stageRemote(ctx context.Context, dir string, j *job, target
 		return nil, fmt.Errorf("reserve command: %w", err)
 	}
 	if answer.Staged {
+		if j.Source != nil && answer.Fence != j.Attempt.Placement.Fence {
+			return nil, errors.New("another dispatch fence owns the node spool")
+		}
 		return nil, mark(dir, "staged")
 	}
 	return c.installJob(transfer, dir, j, target, answer.Root)
@@ -201,6 +207,11 @@ func (c *Controller) installJob(
 		}
 		j.Profile = p
 	}
+	if j.Source != nil {
+		if err := c.checkScheduledGrant(j, j.Profile); err != nil {
+			return lostReceipt(err.Error()), nil
+		}
+	}
 	work := filepath.Join(root, "commands", id, "work")
 	if failure := c.transfer(ctx, j, target, work); failure != nil {
 		if exists(dir, "cancel") {
@@ -212,6 +223,11 @@ func (c *Controller) installJob(
 		r.Limit = "Could not transfer the Git workspace. Check the source revision, destination and host access."
 		r.Missing = r.Limit
 		return r, nil
+	}
+	if j.Source != nil {
+		if err := c.checkScheduledGrant(j, j.Profile); err != nil {
+			return lostReceipt(err.Error()), nil
+		}
 	}
 	data := encodeJob(j)
 	_, err := target.send(
@@ -225,6 +241,9 @@ func (c *Controller) installJob(
 }
 
 func (c *Controller) transfer(ctx context.Context, j *job, target commandTarget, work string) error {
+	if j.Source != nil {
+		return c.transferSnapshot(ctx, j, target, work)
+	}
 	if j.Attempt.Origin == ordinary || j.Attempt.Origin == workspaceCapture {
 		if j.SourceHost == j.Attempt.Host {
 			j.Repo = j.Dir

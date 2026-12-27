@@ -3,7 +3,6 @@ package delivery
 import (
 	"context"
 	"crypto/rand"
-
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -15,7 +14,7 @@ import (
 )
 
 func (c *Controller) observe(
-	_ context.Context,
+	ctx context.Context,
 	s *state,
 	i *v1.Invocation,
 	m *v1.ActRequest,
@@ -74,8 +73,27 @@ func (c *Controller) observe(
 			Argv:        displayArgs(a.Argv),
 		},
 	}
-	attempt.Previous = s.verificationRetry(attempt, a.Argv)
+	if a.Schedule == nil {
+		attempt.Previous = s.verificationRetry(attempt, a.Argv)
+	}
 	attempt.Status = status(running, "dispatch committed", attempt.Execution, now)
+	return c.submitCapture(ctx, s, i, m, out, attempt)
+}
+
+func (c *Controller) submitCapture(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	out *v1.ActResponse,
+	attempt *v1.CommandAttempt,
+) error {
+	a := m.GetCapture()
+	if a.Schedule != nil {
+		if err := c.scheduleCapture(ctx, s, i, attempt, a); err != nil {
+			return err
+		}
+	}
 	if a.Share {
 		joined, err := s.shared(attempt, a)
 		if err != nil {
@@ -86,8 +104,10 @@ func (c *Controller) observe(
 
 	if attempt.Id == m.OperationId {
 		s.Attempts = append(s.Attempts, attempt)
-		if err := c.stage(s, attempt, a.Argv...); err != nil {
-			return err
+		if a.Schedule == nil {
+			if err := c.stage(s, attempt, a.Argv...); err != nil {
+				return err
+			}
 		}
 	}
 	if s.record.Consumers == nil {
@@ -95,7 +115,7 @@ func (c *Controller) observe(
 	}
 	s.record.Consumers[m.OperationId] = attempt.Id
 	out.Attempt = attempt
-	c.history(s, i.Id, m.OperationId, "capture started", captureIntent(a), sub)
+	c.history(s, i.Id, m.OperationId, "capture started", captureIntent(a), attempt.Subject)
 	return nil
 }
 
@@ -107,7 +127,7 @@ func (c *Controller) captureAnswer(ctx context.Context, s *state, req *v1.ActReq
 		return stale("capture pending or interrupted; inspect history before choosing a new operation")
 	}
 	out.Attempt = a
-	if req.GetCapture().Async {
+	if req.GetCapture().Async || a.Schedule != nil {
 		return nil
 	}
 	if a.Ended == 0 {

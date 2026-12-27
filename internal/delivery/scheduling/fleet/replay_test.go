@@ -641,8 +641,7 @@ func report(all []contest) string {
 	return b.String()
 }
 
-// wantClaims checks what the report says about the tables in words, so rewriting the tables cannot hide a planner that
-// became worse than a baseline.
+// The report describes the outcomes. Only safety and consumer accounting are invariants.
 func TestReplayConstraints(t *testing.T) {
 	t.Parallel()
 	all := make([]contest, replaySeeds)

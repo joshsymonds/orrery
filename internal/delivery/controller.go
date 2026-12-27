@@ -13,6 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -47,6 +50,16 @@ const (
 // Controller serializes decisions for one Design, while unrelated Designs and
 // external checks can proceed independently. PostgreSQL is authoritative.
 type Controller struct {
+	// Scheduler chooses between feasible placements, set before Start. Without one the ledger's default applies.
+	Scheduler Chooser
+	owning    sync.Mutex // serializes the owner's fleet operations
+	ledger    *fleet.Ledger
+
+	shared    *reuse.Store // nil when shared results are unavailable
+	fleetWake chan struct{}
+	flights   sync.Map // execution to its running driver
+	placing   placer
+
 	commandWake chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
@@ -492,6 +505,12 @@ func New(
 		now:         intervals.Now,
 		intervals:   intervals,
 		retryScan:   make(chan struct{}, 1),
+		fleetWake:   make(chan struct{}, 1),
+		ledger:      fleet.New(ledgerStorage{db}, fleet.DefaultPolicy(), intervals.Now),
+		placing: placer{
+			verdicts: map[string]verdict{}, watch: newHostWatch(), probing: map[string]time.Time{},
+			silent: map[string]bool{}, debts: map[string]*debt{},
+		},
 	}
 	c.Integrator = agreedIntegrator{c}
 	return c
@@ -530,16 +549,23 @@ func (c *Controller) replay(
 		return fmt.Errorf("recover operation: %w", err)
 	}
 	act, ok := m.(*v1.ActRequest)
-	if !ok || act.GetCapture() == nil {
+	if !ok || act.GetCapture() == nil && act.GetRetryAttempt() == "" {
 		return nil
 	}
 	response, valid := out.(*v1.ActResponse)
 	if !valid {
 		return errors.New("expected a capture response")
 	}
+	if act.GetRetryAttempt() != "" {
+		response.Attempt = s.attempt(act.OperationId)
+		return nil
+	}
+	return c.replayCapture(ctx, s, act, response)
+}
+func (c *Controller) replayCapture(ctx context.Context, s *state, act *v1.ActRequest, response *v1.ActResponse) error {
 	if s.record.Consumers[act.OperationId] != "" {
 		a := s.attempt(s.record.Consumers[act.OperationId])
-		if a != nil && a.Ended == 0 && !act.GetCapture().Async && !exists(c.spool(a), "receipt") {
+		if a != nil && a.Ended == 0 && a.Schedule == nil && !act.GetCapture().Async && !exists(c.spool(a), "receipt") {
 			return stale("capture in progress; inspect attempt " + a.Id)
 		}
 		return c.captureAnswer(ctx, s, act, response)
@@ -636,7 +662,10 @@ func (c *Controller) publishSource(ctx context.Context, s *state) {
 		s.publishProfile = nil
 		if failure := persist(profilePath(c.root, p.Source), p.Public); failure != nil {
 			c.log.ErrorContext(ctx, "save approved source profile", "design", s.id, "error", failure)
+			return
 		}
+		c.wakeDesign("")
+		c.wakeFleet()
 	}
 }
 

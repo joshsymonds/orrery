@@ -249,6 +249,11 @@ func TestCandidateVerificationRetry(t *testing.T) {
 	if _, gap := s.verificationStatus(k); gap != "" || retry.Previous != first.Id {
 		t.Fatalf("successful retry did not resolve %q, predecessor %q", gap, retry.Previous)
 	}
+	retry.Host = "elsewhere"
+	if _, gap := s.verificationStatus(k); gap == "" {
+		t.Fatal("different host cleared failure")
+	}
+	retry.Host = first.Host
 	retry.Manifest.Environment = "another"
 	if _, gap := s.verificationStatus(k); gap == "" {
 		t.Fatal("different environment cleared failure")

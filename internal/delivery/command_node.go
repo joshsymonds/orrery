@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
@@ -32,8 +33,15 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	c := &Controller{root: root, WorkerScope: scope}
 	answer := &fleet.CommandAnswer{Root: root}
 	switch q.Operation {
+	case sampleCommand:
+		return answer, nodeSample(root, answer)
+	case snapshotCommand:
+		return answer, nodeSnapshot(ctx, dir, q, answer)
 	case reserveCommand:
 		answer.Staged = exists(dir, "request")
+		if answer.Staged {
+			nodeEvidence(dir, answer)
+		}
 		return answer, errors.Join(holder.PrepareDir(dir))
 	case stageCommand:
 		return answer, stageNode(root, dir, q)
@@ -47,6 +55,16 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	default:
 		return nil, errors.New("unknown command operation")
 	}
+	return c.answerCommand(ctx, q, dir, answer)
+}
+
+func (c *Controller) answerCommand(
+	ctx context.Context,
+	q *fleet.CommandWork,
+	dir string,
+	answer *fleet.CommandAnswer,
+) (*fleet.CommandAnswer, error) {
+	id := q.Execution
 	var r *receipt
 	var err error
 	if q.Operation == waitCommand {
@@ -54,6 +72,7 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	} else {
 		r, err = c.probe(ctx, dir, id)
 	}
+	nodeEvidence(dir, answer)
 	if errors.Is(err, errAwait) {
 		return answer, nil
 	}
@@ -61,6 +80,14 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 		return nil, err
 	}
 	r.Execution = id
+	if r.Fence == 0 && answer.Fence != 0 {
+		r.Fence = answer.Fence
+		r.Acknowledged = answer.Acknowledged
+		var j job
+		if readPrivate(filepath.Join(dir, "request"), &j) == nil {
+			r.Boot = j.Attempt.Placement.GetBoot()
+		}
+	}
 	answer.Receipt = encodeReceiptData(r)
 	return answer, nil
 }
@@ -95,7 +122,20 @@ func stageNode(root, dir string, q *fleet.CommandWork) error {
 	}
 	defer lock.Close()
 	if exists(dir, "request") {
+		if j.Source != nil {
+			var saved job
+			if readPrivate(filepath.Join(dir, "request"), &saved) != nil ||
+				saved.Attempt.Placement.GetFence() != j.Attempt.Placement.Fence ||
+				digestOf(saved.Source) != digestOf(j.Source) ||
+				!slices.Equal(saved.Argv, j.Argv) {
+				return errors.New("scheduled identity changed")
+			}
+		}
 		return nil
+	}
+	if j.Source != nil &&
+		(j.RootID != sourceID(root) || j.Attempt.Placement.Boot != bootID() || j.Dir != filepath.Join(dir, "work", "checkout")) {
+		return errors.New("wrong scheduled host")
 	}
 	j.Root = root
 
@@ -105,7 +145,7 @@ func stageNode(root, dir string, q *fleet.CommandWork) error {
 func cleanNode(dir string) error {
 	var j job
 	if !exists(dir, "request") {
-		return nil
+		return errors.Join(os.RemoveAll(filepath.Join(dir, "work")))
 	}
 	path := filepath.Join(dir, "request")
 	if err := readPrivate(path, &j); err != nil {
@@ -113,6 +153,11 @@ func cleanNode(dir string) error {
 	}
 	if !j.OnNode || j.spool() != dir {
 		return errors.New("foreign command spool")
+	}
+	if j.Source != nil {
+		if failure := fenceCleanup(dir, j.Attempt.Execution); failure != nil {
+			return failure
+		}
 	}
 	// A read has no guard, so no record waits for it on this host. The
 	// controller keeps its own receipt, and nothing asks for this spool again.
@@ -143,4 +188,22 @@ func markOnce(dir, name string) error {
 		return nil
 	}
 	return err
+}
+
+// Fence delayed probes before erasing the request's private inputs.
+func fenceCleanup(dir, id string) error {
+	lock, err := holder.Lock(filepath.Join(dir, "lock"))
+	if err != nil {
+		return fmt.Errorf("wait for scheduled worker: %w", err)
+	}
+	defer lock.Close()
+	if failure := markOnce(dir, cancelFile); failure != nil {
+		return failure
+	}
+	if exists(dir, "accepted") && !exists(dir, receiptFile) {
+		if failure := capture.ReapExecution(id); failure != nil {
+			return fmt.Errorf("reap scheduled command: %w", failure)
+		}
+	}
+	return nil
 }
