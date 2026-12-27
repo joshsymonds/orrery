@@ -371,6 +371,8 @@ message Placement {
   string state = 13;
   string state_reason = 14;
   bool reachable = 15;
+  // Why actual.host was selected, independent of pending moves or failures.
+  string placement_reason = 16;
 }
 
 message SessionLocation {

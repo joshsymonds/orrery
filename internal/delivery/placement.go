@@ -6,12 +6,20 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+func (c *Controller) initialPlacement() *v1.DesignPlacement {
+	if name := c.steps.DeliveryDefault(); name != "" {
+		return &v1.DesignPlacement{Host: name, Reason: "hosts.toml default", Status: "selected"}
+	}
+	return &v1.DesignPlacement{Host: c.host, Reason: "Controller (no default configured)", Status: "selected"}
+}
 
 func (c *Controller) placementHost(s *state) string {
 	if host := s.Placement.GetHost(); host != "" {
@@ -44,7 +52,7 @@ func (c *Controller) move(ctx context.Context, s *state, name string, out *v1.Co
 		}
 	}
 	if s.Placement.GetHost() != name {
-		s.Placement = &v1.DesignPlacement{Host: name, Status: "selected", ObservedHost: s.Placement.GetObservedHost()}
+		s.Placement = &v1.DesignPlacement{Host: name, Reason: "Owner move", Status: "selected", ObservedHost: s.Placement.GetObservedHost()}
 	}
 	out.Placement = s.Placement
 	return nil
@@ -65,14 +73,14 @@ func (c *Controller) authorizeRole(ctx context.Context, h http.Header, actor str
 }
 
 func (c *Controller) placementFailure(ctx context.Context, s *state, err error) error {
-	reason := "waiting for workspace transfer; check host access, source approval and checkout"
+	reason := "waiting for workspace transfer. Restore host access or checkout. " + capture.Summary(err.Error())
 	switch {
 	case errors.Is(err, errImport):
-		reason = "waiting to retain committed work"
+		reason = "waiting to retain committed work. Restore the original host and checkout. " + capture.Summary(err.Error())
 	case errors.Is(err, enginehost.ErrHostUnreachable), errors.Is(err, context.Canceled):
-		reason = "waiting for host contact"
+		reason = "waiting for host contact. Reconnect the node or move the idle Design"
 	case errors.Is(err, enginehost.ErrUnknownHost), errors.Is(err, hostexec.ErrUnknownHost):
-		reason = "host no longer configured"
+		reason = "host no longer configured. Restore the host or move the idle Design"
 	}
 	if p := s.Placement; p != nil && p.Status != reason {
 		p.Status = reason

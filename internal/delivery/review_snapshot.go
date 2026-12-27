@@ -51,7 +51,10 @@ func placeSnapshot(ctx context.Context, to portable.Location, repo, base string)
 	if errors.Is(err, fs.ErrNotExist) {
 		return errors.Join(portable.Copy(ctx, localSource(repo), to, base))
 	}
-	if err != nil || !info.IsDir() {
+	if err != nil {
+		return fmt.Errorf("inspect review snapshot %s: %w", to.Dir, err)
+	}
+	if !info.IsDir() {
 		return errors.New("unavailable review snapshot directory")
 	}
 	return cleanSource(ctx, to, base)

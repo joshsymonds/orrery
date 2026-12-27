@@ -12,7 +12,7 @@ public interface StartRequestOrBuilder extends
 
   /**
    * <pre>
-   * The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
+   * Existing absolute directory admitted on the selected host after symlinks resolve.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -21,7 +21,7 @@ public interface StartRequestOrBuilder extends
   java.lang.String getDir();
   /**
    * <pre>
-   * The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
+   * Existing absolute directory admitted on the selected host after symlinks resolve.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -92,8 +92,7 @@ public interface StartRequestOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
-   * controller's.
+   * Empty selects the configured default, or the controller when unset. A named host is explicit.
    * </pre>
    *
    * <code>string host = 5 [json_name = "host"];</code>
@@ -102,8 +101,7 @@ public interface StartRequestOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
-   * controller's.
+   * Empty selects the configured default, or the controller when unset. A named host is explicit.
    * </pre>
    *
    * <code>string host = 5 [json_name = "host"];</code>

@@ -245,6 +245,9 @@ message HeadlessSession {
   string goal_summary = 30;
   repeated string goal_actions = 31;
   repeated string goal_history = 32;
+
+  // Why this session runs on host. Empty for older records.
+  string placement_reason = 36;
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -524,7 +527,7 @@ message StartRequest {
   reserved 6, 8, 9, 10, 11, 12;
   reserved "about", "description", "code", "colour", "place_column", "place_row";
 
-  // The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
+  // Existing absolute directory admitted on the selected host after symlinks resolve.
   string dir = 1;
 
   // The first prompt.
@@ -536,8 +539,7 @@ message StartRequest {
   // A client-chosen session id, 32 lowercase hex digits. A start that names an existing session's id returns it and starts nothing.
   string id = 4;
 
-  // The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
-  // controller's.
+  // Empty selects the configured default, or the controller when unset. A named host is explicit.
   string host = 5;
 
   // The new conversation's title. Empty means none.
@@ -1635,6 +1637,9 @@ message HostStatusResponse {
 
   // The status of each host: the controller first, then each hosts.toml host in file order.
   repeated HostEntry hosts = 4;
+
+  // Configured session default even when offline. Empty means the controller.
+  string default_host = 5;
 }
 
 // HostStat is one stat of the host.

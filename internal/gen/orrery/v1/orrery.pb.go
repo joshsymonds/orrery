@@ -460,12 +460,14 @@ type HeadlessSession struct {
 	// The session harness (claude or codex). Empty on records predating harness selection.
 	Harness string `protobuf:"bytes,28,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The model selected for this session, when known.
-	Model         string   `protobuf:"bytes,29,opt,name=model,proto3" json:"model,omitempty"`
-	GoalSummary   string   `protobuf:"bytes,30,opt,name=goal_summary,json=goalSummary,proto3" json:"goal_summary,omitempty"`
-	GoalActions   []string `protobuf:"bytes,31,rep,name=goal_actions,json=goalActions,proto3" json:"goal_actions,omitempty"`
-	GoalHistory   []string `protobuf:"bytes,32,rep,name=goal_history,json=goalHistory,proto3" json:"goal_history,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Model       string   `protobuf:"bytes,29,opt,name=model,proto3" json:"model,omitempty"`
+	GoalSummary string   `protobuf:"bytes,30,opt,name=goal_summary,json=goalSummary,proto3" json:"goal_summary,omitempty"`
+	GoalActions []string `protobuf:"bytes,31,rep,name=goal_actions,json=goalActions,proto3" json:"goal_actions,omitempty"`
+	GoalHistory []string `protobuf:"bytes,32,rep,name=goal_history,json=goalHistory,proto3" json:"goal_history,omitempty"`
+	// Why this session runs on host. Empty for older records.
+	PlacementReason string `protobuf:"bytes,36,opt,name=placement_reason,json=placementReason,proto3" json:"placement_reason,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *HeadlessSession) Reset() {
@@ -664,6 +666,13 @@ func (x *HeadlessSession) GetGoalHistory() []string {
 		return x.GoalHistory
 	}
 	return nil
+}
+
+func (x *HeadlessSession) GetPlacementReason() string {
+	if x != nil {
+		return x.PlacementReason
+	}
+	return ""
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -1993,7 +2002,7 @@ func (*SessionRemoved) Descriptor() ([]byte, []int) {
 // StartRequest asks for a new headless session.
 type StartRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
+	// Existing absolute directory admitted on the selected host after symlinks resolve.
 	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
 	// The first prompt.
 	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
@@ -2001,8 +2010,7 @@ type StartRequest struct {
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// A client-chosen session id, 32 lowercase hex digits. A start that names an existing session's id returns it and starts nothing.
 	Id string `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`
-	// The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
-	// controller's.
+	// Empty selects the configured default, or the controller when unset. A named host is explicit.
 	Host string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	// The new conversation's title. Empty means none.
 	Title string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
@@ -6784,7 +6792,9 @@ type HostStatusResponse struct {
 	// page or its page has no build.txt. A page whose own build differs is a page an earlier serve sent, and reloads.
 	PageBuild string `protobuf:"bytes,3,opt,name=page_build,json=pageBuild,proto3" json:"page_build,omitempty"`
 	// The status of each host: the controller first, then each hosts.toml host in file order.
-	Hosts         []*HostEntry `protobuf:"bytes,4,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	Hosts []*HostEntry `protobuf:"bytes,4,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	// Configured session default even when offline. Empty means the controller.
+	DefaultHost   string `protobuf:"bytes,5,opt,name=default_host,json=defaultHost,proto3" json:"default_host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6845,6 +6855,13 @@ func (x *HostStatusResponse) GetHosts() []*HostEntry {
 		return x.Hosts
 	}
 	return nil
+}
+
+func (x *HostStatusResponse) GetDefaultHost() string {
+	if x != nil {
+		return x.DefaultHost
+	}
+	return ""
 }
 
 // HostStat is one stat of the host.
@@ -8206,7 +8223,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\"\x15\n" +
 	"\x13ListHeadlessRequest\"N\n" +
 	"\x14ListHeadlessResponse\x126\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xd3\x06\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xfe\x06\n" +
 	"\x0fHeadlessSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x14\n" +
@@ -8232,7 +8249,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05model\x18\x1d \x01(\tR\x05model\x12!\n" +
 	"\fgoal_summary\x18\x1e \x01(\tR\vgoalSummary\x12!\n" +
 	"\fgoal_actions\x18\x1f \x03(\tR\vgoalActions\x12!\n" +
-	"\fgoal_history\x18  \x03(\tR\vgoalHistoryJ\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bR\adesignsR\x04codeR\x06colourR\x06symbolR\fplace_columnR\tplace_rowR\vdescriptionR\x0etitle_by_owner\"^\n" +
+	"\fgoal_history\x18  \x03(\tR\vgoalHistory\x12)\n" +
+	"\x10placement_reason\x18$ \x01(\tR\x0fplacementReasonJ\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bR\adesignsR\x04codeR\x06colourR\x06symbolR\fplace_columnR\tplace_rowR\vdescriptionR\x0etitle_by_owner\"^\n" +
 	" SessionsWatchConversationRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x14\n" +
@@ -8708,13 +8726,14 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x12PullQueuedResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"<\n" +
 	"\x11HostStatusRequest\x12'\n" +
-	"\x0finclude_folders\x18\x01 \x01(\bR\x0eincludeFolders\"\x9e\x01\n" +
+	"\x0finclude_folders\x18\x01 \x01(\bR\x0eincludeFolders\"\xc1\x01\n" +
 	"\x12HostStatusResponse\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12)\n" +
 	"\x05stats\x18\x02 \x03(\v2\x13.orrery.v1.HostStatR\x05stats\x12\x1d\n" +
 	"\n" +
 	"page_build\x18\x03 \x01(\tR\tpageBuild\x12*\n" +
-	"\x05hosts\x18\x04 \x03(\v2\x14.orrery.v1.HostEntryR\x05hosts\"w\n" +
+	"\x05hosts\x18\x04 \x03(\v2\x14.orrery.v1.HostEntryR\x05hosts\x12!\n" +
+	"\fdefault_host\x18\x05 \x01(\tR\vdefaultHost\"w\n" +
 	"\bHostStat\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x1d\n" +

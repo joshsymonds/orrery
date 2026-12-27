@@ -680,6 +680,15 @@ func (s *Steps) wakeGoal(start StepStart) {
 	}
 }
 
+// DeliveryDefault names the configured host before a Design prepares its first workspace.
+// Empty leaves selection to the controller, including in single-host installations.
+func (s *Steps) DeliveryDefault() string {
+	if s == nil || s.placement == nil {
+		return ""
+	}
+	return s.placement.Default()
+}
+
 // DeliveryHost resolves an exact fleet name using the same placement and
 // filesystem as a step start. The implicit local resolver cannot place work
 // away from the controller.

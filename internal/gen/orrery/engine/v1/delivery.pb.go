@@ -1314,6 +1314,7 @@ type DesignPlacement struct {
 	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	ObservedHost  string                 `protobuf:"bytes,2,opt,name=observed_host,json=observedHost,proto3" json:"observed_host,omitempty"`
 	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1365,6 +1366,13 @@ func (x *DesignPlacement) GetObservedHost() string {
 func (x *DesignPlacement) GetStatus() string {
 	if x != nil {
 		return x.Status
+	}
+	return ""
+}
+
+func (x *DesignPlacement) GetReason() string {
+	if x != nil {
+		return x.Reason
 	}
 	return ""
 }
@@ -15373,11 +15381,12 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\"\n" +
 	"\fdestinations\x18\x02 \x03(\tR\fdestinations\x12\x18\n" +
 	"\aexpires\x18\x03 \x01(\x03R\aexpires\x12\x16\n" +
-	"\x06revoke\x18\x04 \x01(\bR\x06revoke\"b\n" +
+	"\x06revoke\x18\x04 \x01(\bR\x06revoke\"z\n" +
 	"\x0fDesignPlacement\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12#\n" +
 	"\robserved_host\x18\x02 \x01(\tR\fobservedHost\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"\xde\b\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xde\b\n" +
 	"\x0eControlRequest\x120\n" +
 	"\x14preserve_checks_from\x18+ \x01(\tR\x12preserveChecksFrom\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +

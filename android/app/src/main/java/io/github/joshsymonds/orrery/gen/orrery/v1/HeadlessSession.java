@@ -36,6 +36,7 @@ public  final class HeadlessSession extends
     goalSummary_ = "";
     goalActions_ = emptyProtobufList();
     goalHistory_ = emptyProtobufList();
+    placementReason_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1473,6 +1474,73 @@ public  final class HeadlessSession extends
     checkByteStringIsUtf8(value);
     ensureGoalHistoryIsMutable();
     goalHistory_.add(value.toStringUtf8());
+  }
+
+  public static final int PLACEMENT_REASON_FIELD_NUMBER = 36;
+  private java.lang.String placementReason_;
+  /**
+   * <pre>
+   * Why this session runs on host. Empty for older records.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @return The placementReason.
+   */
+  @java.lang.Override
+  public java.lang.String getPlacementReason() {
+    return placementReason_;
+  }
+  /**
+   * <pre>
+   * Why this session runs on host. Empty for older records.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @return The bytes for placementReason.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPlacementReasonBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(placementReason_);
+  }
+  /**
+   * <pre>
+   * Why this session runs on host. Empty for older records.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @param value The placementReason to set.
+   */
+  private void setPlacementReason(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    placementReason_ = value;
+  }
+  /**
+   * <pre>
+   * Why this session runs on host. Empty for older records.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   */
+  private void clearPlacementReason() {
+
+    placementReason_ = getDefaultInstance().getPlacementReason();
+  }
+  /**
+   * <pre>
+   * Why this session runs on host. Empty for older records.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @param value The bytes for placementReason to set.
+   */
+  private void setPlacementReasonBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    placementReason_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession parseFrom(
@@ -3059,6 +3127,75 @@ public  final class HeadlessSession extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Why this session runs on host. Empty for older records.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @return The placementReason.
+     */
+    @java.lang.Override
+    public java.lang.String getPlacementReason() {
+      return instance.getPlacementReason();
+    }
+    /**
+     * <pre>
+     * Why this session runs on host. Empty for older records.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @return The bytes for placementReason.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPlacementReasonBytes() {
+      return instance.getPlacementReasonBytes();
+    }
+    /**
+     * <pre>
+     * Why this session runs on host. Empty for older records.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @param value The placementReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlacementReason(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setPlacementReason(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Why this session runs on host. Empty for older records.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlacementReason() {
+      copyOnWrite();
+      instance.clearPlacementReason();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why this session runs on host. Empty for older records.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @param value The bytes for placementReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlacementReasonBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPlacementReasonBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HeadlessSession)
   }
   @java.lang.Override
@@ -3100,12 +3237,14 @@ public  final class HeadlessSession extends
             "goalSummary_",
             "goalActions_",
             "goalHistory_",
+            "placementReason_",
           };
           java.lang.String info =
-              "\u0000\u0018\u0000\u0001\u0001 \u0018\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003" +
+              "\u0000\u0019\u0000\u0001\u0001$\u0019\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003" +
               "\u0208\u0004\u0208\u0005\u0002\u0006\u0002\u0007\u0208\b\u0208\t\u0002\n\u0007\u000b" +
               "\u0208\f\u0007\r\u0007\u000e\u0002\u000f\u0208\u0011\u0002\u0012\u0208\u0013\u1009" +
-              "\u0000\u001b\u0208\u001c\u0208\u001d\u0208\u001e\u0208\u001f\u021a \u021a";
+              "\u0000\u001b\u0208\u001c\u0208\u001d\u0208\u001e\u0208\u001f\u021a \u021a$\u0208" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

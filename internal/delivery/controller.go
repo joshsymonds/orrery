@@ -180,7 +180,11 @@ func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 		return nil, fmt.Errorf("read Design: %w", err)
 	}
 	record := &v1.DeliveryRecord{Design: &v1.Design{}}
-	if found {
+	if !found {
+		// Pin before the first draft or agreement. Loading an older Design with
+		// implicit controller placement must never relocate running work.
+		record.Design.Placement = c.initialPlacement()
+	} else {
 		if err = proto.Unmarshal(row.Data, record); err != nil {
 			return nil, fmt.Errorf("decode Design: %w", err)
 		}

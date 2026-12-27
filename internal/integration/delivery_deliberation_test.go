@@ -99,6 +99,9 @@ func deliberate(t *testing.T, fleet bool) {
 			}
 			return len(s.Invocations) == 6
 		})
+		if s.Placement.GetReason() != "hosts.toml default" || s.Placement.GetObservedHost() != "destination" {
+			t.Errorf("placement %v", s.Placement)
+		}
 		for _, i := range s.Invocations {
 			if i.Host != "destination" || i.State != "running" {
 				t.Errorf("draft %s %s host=%q state=%s fault=%s", i.Id, i.ReviewTask.Scope, i.Host, i.State, i.Fault)

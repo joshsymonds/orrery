@@ -421,4 +421,24 @@ public interface HeadlessSessionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getGoalHistoryBytes(int index);
+
+  /**
+   * <pre>
+   * Why this session runs on host. Empty for older records.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @return The placementReason.
+   */
+  java.lang.String getPlacementReason();
+  /**
+   * <pre>
+   * Why this session runs on host. Empty for older records.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @return The bytes for placementReason.
+   */
+  com.google.protobuf.ByteString
+      getPlacementReasonBytes();
 }

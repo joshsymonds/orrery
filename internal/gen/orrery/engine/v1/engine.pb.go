@@ -1850,8 +1850,10 @@ type Placement struct {
 	State                string                 `protobuf:"bytes,13,opt,name=state,proto3" json:"state,omitempty"`
 	StateReason          string                 `protobuf:"bytes,14,opt,name=state_reason,json=stateReason,proto3" json:"state_reason,omitempty"`
 	Reachable            bool                   `protobuf:"varint,15,opt,name=reachable,proto3" json:"reachable,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Why actual.host was selected, independent of pending moves or failures.
+	PlacementReason string `protobuf:"bytes,16,opt,name=placement_reason,json=placementReason,proto3" json:"placement_reason,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Placement) Reset() {
@@ -1987,6 +1989,13 @@ func (x *Placement) GetReachable() bool {
 		return x.Reachable
 	}
 	return false
+}
+
+func (x *Placement) GetPlacementReason() string {
+	if x != nil {
+		return x.PlacementReason
+	}
+	return ""
 }
 
 type SessionLocation struct {
@@ -2320,7 +2329,7 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\fMoveResponse\x129\n" +
 	"\tplacement\x18\x01 \x01(\v2\x1b.orrery.engine.v1.PlacementR\tplacement\"S\n" +
 	"\x16InspectSessionResponse\x129\n" +
-	"\tplacement\x18\x01 \x01(\v2\x1b.orrery.engine.v1.PlacementR\tplacement\"\xc4\x04\n" +
+	"\tplacement\x18\x01 \x01(\v2\x1b.orrery.engine.v1.PlacementR\tplacement\"\xef\x04\n" +
 	"\tPlacement\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x12\x1e\n" +
@@ -2341,7 +2350,8 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x13checkpoint_revision\x18\f \x01(\tR\x12checkpointRevision\x12\x14\n" +
 	"\x05state\x18\r \x01(\tR\x05state\x12!\n" +
 	"\fstate_reason\x18\x0e \x01(\tR\vstateReason\x12\x1c\n" +
-	"\treachable\x18\x0f \x01(\bR\treachable\"g\n" +
+	"\treachable\x18\x0f \x01(\bR\treachable\x12)\n" +
+	"\x10placement_reason\x18\x10 \x01(\tR\x0fplacementReason\"g\n" +
 	"\x0fSessionLocation\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x18\n" +
