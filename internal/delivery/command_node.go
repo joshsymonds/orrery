@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -49,7 +50,7 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	case stageCommand:
 		return answer, stageNode(root, dir, q)
 	case cleanCommand:
-		return answer, cleanNode(dir)
+		return answer, cleanNode(ctx, dir)
 	case cancelCommand:
 		if err := endNode(dir); err != nil {
 			return nil, err
@@ -176,14 +177,34 @@ func stageNode(root, dir string, q *fleet.CommandWork) error {
 	return persist(filepath.Join(dir, "request"), j)
 }
 
-func cleanNode(dir string) error {
+// The capture caller and recovery scan can both collect a receipt.
+// Wait for the other cleanup without relaxing the worker lease.
+func lockForCleanup(ctx context.Context, dir string) (*os.File, error) {
+	path := filepath.Join(dir, "stage.lock")
+	for {
+		stage, err := holder.Lock(path)
+		if err == nil {
+			return stage, nil
+		}
+		if !errors.Is(err, holder.ErrLocked) {
+			return nil, fmt.Errorf("lock command for cleanup: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for staging: %w", ctx.Err())
+		case <-time.After(refresh):
+		}
+	}
+}
+
+func cleanNode(ctx context.Context, dir string) error {
 	// Serialize with staging even if the original spool has disappeared.
 	if err := holder.PrepareDir(dir); err != nil {
 		return fmt.Errorf("prepare cleanup: %w", err)
 	}
-	stage, err := holder.Lock(filepath.Join(dir, "stage.lock"))
+	stage, err := lockForCleanup(ctx, dir)
 	if err != nil {
-		return fmt.Errorf("wait for staging: %w", err)
+		return err
 	}
 	defer stage.Close()
 	var j job

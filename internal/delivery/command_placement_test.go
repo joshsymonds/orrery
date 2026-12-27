@@ -60,6 +60,44 @@ func TestNodeCommandRecovery(t *testing.T) {
 	if b, err := os.ReadFile(count); err != nil || string(b) != "$(false); *\n" {
 		t.Fatalf("effects %q %v", b, err)
 	}
+
+	// The caller and a recovery scan can collect the same terminal receipt.
+	// Hold the first cleanup's lock while the second arrives.
+	synctest.Test(t, func(t *testing.T) {
+		dir := filepath.Join(root, "delivery", "commands", execution)
+		lock, err := holder.Lock(filepath.Join(dir, "stage.lock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		clean := &fleet.CommandWork{Operation: cleanCommand, Execution: execution}
+		done := make(chan error, 1)
+		go func() {
+			_, failure := NodeCommand(t.Context(), root, "", clean)
+			done <- failure
+		}()
+		synctest.Wait()
+		select {
+		case failure := <-done:
+			t.Fatalf("cleanup returned while another observer held the lock: %v", failure)
+		default:
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := NodeCommand(ctx, root, "", clean); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled cleanup wait: %v", err)
+		}
+		if err := lock.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		var saved job
+		if err := readPrivate(filepath.Join(dir, "request"), &saved); err != nil || len(saved.Argv) != 0 {
+			t.Fatalf("cleanup did not clear command arguments: %v", err)
+		}
+	})
 }
 
 func TestRemoteBindingGrant(t *testing.T) {

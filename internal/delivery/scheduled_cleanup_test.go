@@ -68,7 +68,7 @@ func TestScheduledCleanup(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				failure := cleanNode(dir)
+				failure := cleanNode(t.Context(), dir)
 				if err = lock.Close(); err != nil {
 					t.Fatal(err)
 				}
@@ -77,7 +77,7 @@ func TestScheduledCleanup(t *testing.T) {
 					t.Fatalf("expected cancellation with cleanup pending under active worker lease, got %v", failure)
 				}
 			}
-			if err := cleanNode(dir); err != nil {
+			if err := cleanNode(t.Context(), dir); err != nil {
 				t.Fatal(err)
 			}
 			if !exectest.KilledOrGone(t, pid) || exectest.KilledOrGone(t, other) {
