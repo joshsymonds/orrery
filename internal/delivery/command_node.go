@@ -30,6 +30,11 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	}
 	root := filepath.Join(stateDir, "delivery")
 	dir := filepath.Join(root, "commands", id)
+	if q.Operation != stageCommand && q.Request != nil {
+		if err := checkNodeControl(root, dir, q); err != nil {
+			return nil, err
+		}
+	}
 	c := &Controller{root: root, WorkerScope: scope}
 	answer := &fleet.CommandAnswer{Root: root}
 	switch q.Operation {
@@ -56,6 +61,31 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 		return nil, errors.New("unknown command operation")
 	}
 	return c.answerCommand(ctx, q, dir, answer)
+}
+
+// A controller can reconnect between checking the target and sending a
+// control. Match the staged identity before acting, including on cancellation.
+func checkNodeControl(root, dir string, q *fleet.CommandWork) error {
+	a := q.Request.Attempt
+	p := a.GetPlacement()
+	if q.Request.RootId == "" || q.Request.RootId != sourceID(root) ||
+		a.GetExecution() != q.Execution || p.GetFence() == 0 || p.Boot == "" {
+		return errors.New("invalid scheduled control")
+	}
+	var j job
+	err := readPrivate(filepath.Join(dir, "request"), &j)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // Missing spools still need cleanup and lost-result handling.
+	}
+	if err != nil {
+		return fmt.Errorf("check scheduled placement: %w", err)
+	}
+	saved := j.Attempt.GetPlacement()
+	if j.RootID != q.Request.RootId || j.Attempt.GetExecution() != q.Execution || j.Attempt.Host != a.Host ||
+		saved.GetFence() != p.Fence || saved.GetBoot() != p.Boot {
+		return errors.New("scheduled placement changed")
+	}
+	return nil
 }
 
 func (c *Controller) answerCommand(

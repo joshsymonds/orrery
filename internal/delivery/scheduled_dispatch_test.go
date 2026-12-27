@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -201,5 +202,25 @@ func TestDispatchCancelWhilePackBusy(t *testing.T) {
 		context.Canceled,
 	) {
 		t.Fatal(err)
+	}
+}
+
+func TestDispatchStaleControl(t *testing.T) {
+	stateDir := t.TempDir()
+	root := filepath.Join(stateDir, "delivery")
+	dir := filepath.Join(root, "commands", "run")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	j := dispatchJob()
+	j.RootID = sourceID(root)
+	if err := persist(filepath.Join(dir, "request"), j); err != nil {
+		t.Fatal(err)
+	}
+	stale := encodeJob(j)
+	stale.Attempt.Placement.Fence--
+	q := &wire.CommandWork{Operation: cancelCommand, Execution: "run", Request: stale}
+	if _, err := NodeCommand(t.Context(), stateDir, "", q); err == nil || exists(dir, cancelFile) {
+		t.Fatal("worker acted on an older placement", err)
 	}
 }

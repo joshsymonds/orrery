@@ -116,7 +116,7 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 	if err != nil {
 		return err
 	}
-	if err := leaseSnapshot(dir); err != nil {
+	if err = leaseSnapshot(dir); err != nil {
 		return err
 	}
 	out.Source = encodeSource(src)

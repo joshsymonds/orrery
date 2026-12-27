@@ -88,8 +88,8 @@ Use a new capture to change placement terms or return to ordinary execution.
 The full schedule takes `cpus`, `memoryMib`, optional `storageMib`, `devices`, `capabilities`,
 `isolation`, `platform` (defaults to the controller OS/architecture), `quiet`, `maxMicros`,
 `priority`, `deadline` (Unix milliseconds), `seconds` (default 3600), `repeatable`, `reuse`
-and the input selectors below. The Shipper's compact MCP listing shows CPU, memory, quiet
-and reuse. Its role CLI accepts the full request. Sessions without a role hint omit
+and the input selectors below. The Shipper's MCP tool and role CLI both accept
+the full request. Sessions without a role hint omit
 Scheduling from the advertised table.
 
 For a workspace, list every uncommitted change in `edits`. For a deliberately narrower
@@ -159,7 +159,7 @@ reconciliation. This port uses the current command node and project preparation.
 worker protocols, automatic Candidate check lists, historical machine timings and prior
 gate results do not establish results for this checkout.
 
-### Regression runs
+### Regression runs at the retained port (fce422c4)
 
 The following Go commands ran through `scripts/in-devenv -c`. These were incremental
 runs. The combined gates also select packages outside Delivery because the wire and
@@ -183,48 +183,66 @@ replacement. No cloud worker was bought. The synthetic flake distinguishes shell
 and rejects default activation. These journeys make no measurement of a real remote
 builder, a paid model, cloud cost, deployment or a production speedup.
 
-### Synthetic replay
+### Generation 2 corrections
 
-`go test -v ./internal/delivery/scheduling/fleet -run TestReplay` passed.
-Every policy received the same 70 arrivals for each of 20 seeds, giving 4,200 consumer
-outcomes. The replay uses synthetic durations, worker rates, closure identities, transfer
-sizes and authorization. It separately checks feasible starts and accounts for joins,
-hits and deadlines per consumer. The scheduler uses the production planner without
-inference. A lower makespan sometimes comes with longer waits. Durations in the aggregate
-table are minutes, transfers are GiB and spend is simulated USD.
+The corrected port rechecks demand, host permission and binding versions before an
+unacknowledged start. A queued subscriber must agree on repeatability and maximum
+price to take responsibility for a launch. Source transfer size comes from the pinned
+pack. Setup reserves room for both incoming and indexed copies even without an explicit
+storage request. An explicit zero project budget overrides a tracked budget.
+
+The quiet placement fixture uses both submission orders. A quiet test on B leaves room
+for an ordinary third job on A alongside the GPU job. A quiet third job waits for a
+host to empty. The public journeys check live subscriptions before releasing the
+producer, remote private bindings on a separate disposable worker, and output from
+the frozen Candidate. These tests exercise local agents on Vermissian.
+
+### Retrospective synthetic replay
+
+The integrated fleet suite at `901f36e896` ran `TestReplayConstraints` for 20 seeds.
+Every policy received the same 70 arrivals per seed, giving 4,200 consumer outcomes.
+The simulation uses synthetic durations, rates, closures, transfers and authorization.
+It includes cleanup time, timeouts, cache freshness and interrupted transfers. It uses
+the production planner without inference. Against first fit the Scheduler improved
+makespan in 13 seeds and missed fewer deadlines in 17, while median wait was longer
+in 18. Aggregate durations are minutes, transfers are GiB and spend is simulated USD.
 
 Seed 101, 70 requests
 
 | Measured in simulation | Local only | First fit | Scheduler |
 |---|---|---|---|
-| Makespan | 307.0 min | 212.8 min | 205.1 min |
-| Median wait | 15.7 min | 8.6 min | 10.1 min |
-| p95 wait | 167.6 min | 73.4 min | 65.7 min |
-| Longest wait | 189.0 min | 94.8 min | 87.0 min |
-| Deadline misses | 9 | 4 | 1 |
-| Waited over an hour | 23 | 5 | 6 |
-| Idle CPU-hours with eligible work | 0.00 | 0.00 | 0.43 |
-| Peak CPU / memory | 8 / 16 GiB | 20 / 36 GiB | 20 / 38 GiB |
-| Transfers | 7 GiB | 20 GiB | 19 GiB |
-| Reuse hits / joins | 5 / 3 | 3 / 5 | 4 / 4 |
-| Launches (interrupted) | 62 (0) | 63 (1) | 64 (2) |
-| Spend | $0.000 | $0.200 | $0.205 |
+| Makespan | 310.9 min | 218.4 min | 219.4 min |
+| Median wait | 17.7 min | 7.1 min | 13.9 min |
+| p95 wait | 171.5 min | 79.0 min | 80.0 min |
+| Longest wait | 192.9 min | 100.3 min | 101.3 min |
+| Timed out launches | 0 | 0 | 0 |
+| Failed consumers | 0 | 0 | 0 |
+| Deadline misses | 10 | 4 | 3 |
+| Waited over an hour | 24 | 5 | 7 |
+| Idle CPU-hours with eligible work | 0.00 | 0.00 | 1.41 |
+| Peak CPU / memory | 8 / 16 GiB | 20 / 36 GiB | 20 / 36 GiB |
+| Transfers | 7.00 GiB | 17.00 GiB | 20.00 GiB |
+| Reuse hits / joins | 2 / 3 | 1 / 3 | 1 / 3 |
+| Launches (interrupted) | 65 (0) | 67 (1) | 67 (1) |
+| Spend | $0.000 | $0.193 | $0.192 |
 
-Seeds 101 to 120, medians, and in how many the Scheduler was better / equal / worse
+Seeds 101 to 120, medians, and how often the Scheduler was better / equal / worse
 
 | Measured in simulation | Local only | First fit | Scheduler | Against local only | Against first fit |
 |---|---|---|---|---|---|
-| Makespan | 343.83 | 227.83 | 211.40 | 20 / 0 / 0 | 15 / 0 / 5 |
-| Median wait | 26.17 | 14.08 | 32.23 | 12 / 0 / 8 | 5 / 0 / 15 |
-| p95 wait | 230.72 | 103.20 | 109.35 | 20 / 0 / 0 | 14 / 0 / 6 |
-| Longest wait | 256.97 | 129.10 | 122.60 | 20 / 0 / 0 | 15 / 0 / 5 |
-| Deadline misses | 13.00 | 9.00 | 6.00 | 20 / 0 / 0 | 17 / 2 / 1 |
-| Waited over an hour | 26.00 | 12.00 | 16.00 | 18 / 0 / 2 | 3 / 2 / 15 |
-| Idle CPU-hours with eligible work | 0.00 | 0.00 | 0.42 | 0 / 0 / 20 | 0 / 0 / 20 |
-| Transfers | 7.00 | 19.00 | 21.00 | 0 / 0 / 20 | 2 / 5 / 13 |
-| Launches | 66.00 | 66.00 | 66.00 | 0 / 2 / 18 | 3 / 13 / 4 |
-| Spend USD | 0.00 | 0.20 | 0.19 | 0 / 0 / 20 | 15 / 0 / 5 |
+| Makespan | 349.51 | 240.72 | 218.36 | 20 / 0 / 0 | 13 / 0 / 7 |
+| Median wait | 26.16 | 15.17 | 32.72 | 13 / 0 / 7 | 2 / 0 / 18 |
+| p95 wait | 239.97 | 118.49 | 109.46 | 20 / 0 / 0 | 13 / 0 / 7 |
+| Longest wait | 261.89 | 139.87 | 122.60 | 20 / 0 / 0 | 14 / 0 / 6 |
+| Timed out launches | 0.00 | 0.00 | 0.00 | 1 / 19 / 0 | 1 / 19 / 0 |
+| Failed consumers | 0.00 | 0.00 | 0.00 | 1 / 19 / 0 | 1 / 19 / 0 |
+| Deadline misses | 13.00 | 9.00 | 5.00 | 20 / 0 / 0 | 17 / 2 / 1 |
+| Waited over an hour | 26.00 | 12.00 | 19.00 | 17 / 1 / 2 | 1 / 1 / 18 |
+| Idle CPU-hours with eligible work | 0.00 | 0.00 | 0.55 | 0 / 0 / 20 | 0 / 0 / 20 |
+| Transfers | 7.00 | 19.00 | 22.00 | 0 / 0 / 20 | 1 / 4 / 15 |
+| Launches (interrupted) | 68.00 | 70.00 | 70.00 | 0 / 2 / 18 | 5 / 10 / 5 |
+| Spend USD | 0.00 | 0.19 | 0.19 | 0 / 0 / 20 | 15 / 0 / 5 |
 
-| Estimated savings (seed 101) | Local only | First fit | Scheduler |
+| Estimate, not measured (seed 101) | Local only | First fit | Scheduler |
 |---|---|---|---|
-| Runtime avoided by reuse, from declared estimates | 0.6 h | 0.6 h | 0.6 h |
+| Runtime avoided by reuse, from declared estimates | 0.4 h | 0.3 h | 0.3 h |

@@ -113,7 +113,7 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		NonRepeatable: !n.Repeatable,
 	}
 	if a.Origin == requiredCapture && a.Previous != "" {
-		if previous := s.attempt(a.Previous); previous != nil && previous.Host != "" {
+		if previous := s.attempt(a.Previous); previous != nil && verificationFailure(previous) {
 			o.Request.Hosts = []string{previous.Host}
 		}
 	}
@@ -124,6 +124,34 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 }
 
 func budgetOf(project, design string) string { return project + "/" + design }
+
+func preparePack(ctx context.Context, dir string, o *order) error {
+	// Count the actual immutable bytes before admission. A retry after
+	// retention can recreate a committed pack, but never lost edits.
+	if o.Source.Pack == "" {
+		if len(o.Source.Edits) > 0 {
+			return transport.ErrInvalid
+		}
+		if failure := drop(dir, packFile); failure != nil {
+			return failure
+		}
+		src, failure := transport.Commit(
+			ctx,
+			o.Repository,
+			o.Source.Revision,
+			o.Source.Comparison,
+			filepath.Join(dir, packFile),
+		)
+		if failure != nil || src.Tree != o.Source.Tree {
+			return errors.Join(transport.ErrInvalid, failure)
+		}
+		src.Excluded = o.Source.Excluded
+		o.Source = src
+	}
+	// The incoming pack coexists with the indexed copy during setup.
+	o.Request.SetupStorage = o.Source.Size + o.Source.Size
+	return nil
+}
 
 // prepareOrder completes an order with what the current approval says. It fails with what the owner has to change.
 func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) error {
@@ -137,24 +165,9 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 		return err
 	}
 	if len(o.Request.Inputs) == 0 {
-		// Count the actual immutable bytes before admission. A retry after
-		// retention can recreate a committed pack, but never lost edits.
-		if o.Source.Pack == "" {
-			if len(o.Source.Edits) > 0 {
-				return transport.ErrInvalid
-			}
-			if failure := drop(dir, packFile); failure != nil {
-				return failure
-			}
-			src, failure := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, filepath.Join(dir, packFile))
-			if failure != nil || src.Tree != o.Source.Tree {
-				return errors.Join(transport.ErrInvalid, failure)
-			}
-			src.Excluded = o.Source.Excluded
-			o.Source = src
+		if err = preparePack(ctx, dir, o); err != nil {
+			return err
 		}
-		// The incoming pack coexists with the indexed copy during setup.
-		o.Request.SetupStorage = 2 * o.Source.Size
 		// The ledger refuses a request that changes, so what is known now stays.
 		if o.Request.Inputs, err = c.transferInputs(ctx, o); err != nil {
 			return err
@@ -599,7 +612,10 @@ func (c *Controller) sourceDir(a *v1.CommandAttempt) string { return c.flightDir
 // showFlight copies what the physical run's own record says into the request.
 func (c *Controller) showFlight(a *v1.CommandAttempt) {
 	p := a.Placement
-	o, _ := readRecord[order](c.spool(a), orderFile)
+	o, err := readRecord[order](c.spool(a), orderFile)
+	if err != nil {
+		o = nil
+	} // Keep the last charges if this order is unavailable.
 	if a.Ended != 0 && p.Cleaned && (o == nil || len(o.Unconfirmed) == 0) {
 		return
 	}

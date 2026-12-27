@@ -122,7 +122,10 @@ func (l *Ledger) Launch(ctx context.Context, t Ticket, boot string) (Grant, erro
 		m := s.Hosts[r.Host]
 		reasons := s.refusals(l.policy, m, r.Request, r.Held, now)
 		if r.delaysHead(now) {
-			reasons = append(reasons, Reason{Code: ReasonHeld, Host: r.Host, Detail: "late dispatch would delay protected work"})
+			reasons = append(
+				reasons,
+				Reason{Code: ReasonHeld, Host: r.Host, Detail: "late dispatch would delay protected work"},
+			)
 		}
 		if boot != r.Boot {
 			reasons = append(reasons, Reason{Code: ReasonRebooted, Host: r.Host, Detail: "worker is on another boot"})

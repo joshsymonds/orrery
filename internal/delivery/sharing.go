@@ -118,6 +118,23 @@ func (p sharing) Approve(ctx context.Context, r reuse.Request) (reuse.Grant, err
 	}, nil
 }
 
+func (p sharing) compatibleLaunch(o *order, a reuse.Access) bool {
+	// A subscriber can become responsible for a launch if the original
+	// consumer leaves. Match launch constraints before joining. Once the
+	// worker has started, reading its result incurs no new launch.
+	if id := executionOf(a.Consumer); id != a.Attempt && !exists(p.c.flightDir(a.Attempt), receiptFile) {
+		f, readErr := readRecord[flight](p.c.flightDir(a.Attempt), flightFile)
+		if readErr != nil || f.Launch == "" {
+			other, failure := readRecord[order](p.c.flightDir(id), orderFile)
+			if failure != nil || o.Request.NonRepeatable != other.Request.NonRepeatable ||
+				o.Request.MaxMicros != other.Request.MaxMicros {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Authorize keeps private work with its own Design and shared work within the project, as long as the project still
 // approves the exact command that ran.
 func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
@@ -141,18 +158,8 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	if err != nil {
 		return err
 	}
-	// A subscriber can become responsible for a launch if the original
-	// consumer leaves. Match launch constraints before joining. Once the
-	// worker has started, reading its result incurs no new launch.
-	if id := executionOf(a.Consumer); id != a.Attempt && !exists(p.c.flightDir(a.Attempt), receiptFile) {
-		f, readErr := readRecord[flight](p.c.flightDir(a.Attempt), flightFile)
-		if readErr != nil || f.Launch == "" {
-			other, failure := readRecord[order](p.c.flightDir(id), orderFile)
-			if failure != nil || o.Request.NonRepeatable != other.Request.NonRepeatable ||
-				o.Request.MaxMicros != other.Request.MaxMicros {
-				return reuse.ErrDenied
-			}
-		}
+	if !p.compatibleLaunch(o, a) {
+		return reuse.ErrDenied
 	}
 	if !p.c.stillGranted(o, a.Attempt) || reusable(policy, o.Argv) == nil ||
 		!sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {

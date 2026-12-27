@@ -358,7 +358,7 @@ func allocatedStorage(fsys fs.FS) (int64, error) {
 
 // observeStorage bounds the offered capacity by space available on disk. The ledger charges
 // each reservation separately, so add back the bytes those reservations already occupy.
-func (s hostSample) observeStorage(snap fleet.Snapshot, o *fleet.Observation) {
+func (s *hostSample) observeStorage(snap fleet.Snapshot, o *fleet.Observation) {
 	var capacity int64
 	for _, st := range snap.Hosts {
 		if st.Host.ID == o.Host {

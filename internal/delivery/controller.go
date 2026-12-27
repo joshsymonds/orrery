@@ -381,11 +381,6 @@ func (c *Controller) write(
 	// Every completed response carries at least a version or identity.
 	// A publication intent with no response can be inspected under current authority.
 	if len(receipt.GetResponse()) > 0 {
-		if control, ok := m.(*v1.ControlRequest); ok && control.GetEnvironment() != nil {
-			if failure := c.resumeSource(ctx, sourceKey(c.source(ctx, s))); failure != nil {
-				return failure
-			}
-		}
 		return c.replay(ctx, s, receipt, m, out)
 	}
 	if act, ok := m.(*v1.ActRequest); receipt != nil && ok && act.GetCapture() != nil {
@@ -574,6 +569,11 @@ func (c *Controller) replay(
 	m mutation,
 	out proto.Message,
 ) error {
+	if control, ok := m.(*v1.ControlRequest); ok && control.GetEnvironment() != nil {
+		if failure := c.resumeSource(ctx, sourceKey(c.source(ctx, s))); failure != nil {
+			return failure
+		}
+	}
 	if err := proto.Unmarshal(receipt.Response, out); err != nil {
 		return fmt.Errorf("recover operation: %w", err)
 	}

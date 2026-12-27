@@ -14,39 +14,6 @@ import (
 func TestWithdrawSubscriberCompletesCaptureWait(t *testing.T) {
 	f := claimedPair(t)
 	f.recoverClaims(t)
-	s := f.state(t)
-	a := s.attempt("second")
-	if err := s.wait(s.invocation(a.Actor), &v1.Signal{Event: "capture:second", Detail: "need outcome"}, false, &v1.ActResponse{Id: "wait"}); err != nil {
-		t.Fatal(err)
-	}
-	cancelAttempt(a, stopped)
-	if err := f.advanceAttempt(t.Context(), s, a); err != nil {
-		t.Fatal(err)
-	}
-	saved := f.state(t)
-	if !saved.Waits[len(saved.Waits)-1].Satisfied || saved.attempt("second").Ended == 0 || saved.attempt("first").Ended != 0 {
-		t.Fatal("detaching a subscriber must answer its wait and leave the producer running")
-	}
-}
-
-func TestQueueUpdatesNumericDetails(t *testing.T) {
-	c := New(nil, nil, t.TempDir(), "local", nil, nil)
-	a := &v1.CommandAttempt{Id: "q", Execution: "q", Status: status(pending, "queued", "q", 1), Placement: &v1.ProcessPlacement{Outcome: ranHere}}
-	snap := fleet.Snapshot{Queue: []fleet.Queued{{Request: fleet.Request{ID: "q", Design: "d"}}}}
-	for _, code := range []fleet.ReasonCode{fleet.ReasonCapability, fleet.ReasonBudget, fleet.ReasonQuiet} {
-		for _, detail := range []string{"value 1.0", "value 2.0"} {
-			c.publishRound(fleet.Round{Decisions: []fleet.Decision{{Action: fleet.ActionBlocked, Request: "q", Reasons: []fleet.Reason{{Host: "h", Code: code, Detail: detail}}}}}, snap)
-			c.showQueue(a)
-			if !strings.Contains(a.Placement.Reason, detail) || !strings.Contains(a.Status.Condition.Reason, detail) {
-				t.Errorf("%s still shows %s", code, a.Placement.Reason)
-			}
-		}
-	}
-}
-
-func TestPlacementSeesCommittedSourceSize(t *testing.T) {
-	f := claimedPair(t)
-	f.recoverClaims(t)
 	snap, err := f.ledger.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +24,56 @@ func TestPlacementSeesCommittedSourceSize(t *testing.T) {
 	}
 	if q.SetupStorage < 2*q.Inputs[0].Bytes {
 		t.Error("no storage reserved for setup")
+	}
+	s := f.state(t)
+	a := s.attempt("second")
+	if err := s.wait(
+		s.invocation(a.Actor),
+		&v1.Signal{Event: "capture:second", Detail: "need outcome"},
+		false,
+		&v1.ActResponse{Id: "wait"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	cancelAttempt(a, stopped)
+	if err := f.advanceAttempt(t.Context(), s, a); err != nil {
+		t.Fatal(err)
+	}
+	saved := f.state(t)
+	if !saved.Waits[len(saved.Waits)-1].Satisfied || saved.attempt("second").Ended == 0 ||
+		saved.attempt("first").Ended != 0 {
+		t.Fatal("detaching a subscriber must answer its wait and leave the producer running")
+	}
+}
+
+func TestQueueUpdatesNumericDetails(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	a := &v1.CommandAttempt{
+		Id:        "q",
+		Execution: "q",
+		Status:    status(pending, "queued", "q", 1),
+		Placement: &v1.ProcessPlacement{Outcome: ranHere},
+	}
+	snap := fleet.Snapshot{Queue: []fleet.Queued{{Request: fleet.Request{ID: "q", Design: "d"}}}}
+	for _, code := range []fleet.ReasonCode{fleet.ReasonCapability, fleet.ReasonBudget, fleet.ReasonQuiet} {
+		for _, detail := range []string{"value 1.0", "value 2.0"} {
+			c.publishRound(
+				fleet.Round{
+					Decisions: []fleet.Decision{
+						{
+							Action:  fleet.ActionBlocked,
+							Request: "q",
+							Reasons: []fleet.Reason{{Host: "h", Code: code, Detail: detail}},
+						},
+					},
+				},
+				snap,
+			)
+			c.showQueue(a)
+			if !strings.Contains(a.Placement.Reason, detail) || !strings.Contains(a.Status.Condition.Reason, detail) {
+				t.Errorf("%s still shows %s", code, a.Placement.Reason)
+			}
+		}
 	}
 }
 
@@ -79,7 +96,13 @@ func TestJoinLaunchTerms(t *testing.T) {
 		"repeatable": {Repeatable: true},
 	} {
 		q.Cpus, q.MemoryMib, q.Reuse = 1, 512, true
-		if _, err := f.capture(ctx, f.Controller, engineer, id, &v1.Capture{Argv: []string{"true"}, Schedule: q}); err != nil {
+		if _, err := f.capture(
+			ctx,
+			f.Controller,
+			engineer,
+			id,
+			&v1.Capture{Argv: []string{"true"}, Schedule: q},
+		); err != nil {
 			t.Fatal(err)
 		}
 	}

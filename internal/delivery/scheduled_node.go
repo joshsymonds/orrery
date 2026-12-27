@@ -197,6 +197,14 @@ func (c *Controller) acknowledgeLaunch(ctx context.Context, dir string, f *fligh
 	return c.track(dir, f, r)
 }
 
+func (f *flight) matchesJob(j *job) bool {
+	a := j.Attempt
+	return f.Reservation.Ticket.Fence == a.Placement.Fence && f.Reservation.Ticket.Request == a.Execution &&
+		f.Target.Root == j.RootID &&
+		f.Target.Boot == a.Placement.Boot &&
+		f.Target.Host == a.Host
+}
+
 // Each probe may start work. After acknowledgment only follow the accepted execution.
 func (c *Controller) followScheduled(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
 	f, err := readRecord[flight](dir, flightFile)
@@ -204,10 +212,7 @@ func (c *Controller) followScheduled(ctx context.Context, dir string, j *job, ta
 		return nil, err
 	}
 	a := j.Attempt
-	if f.Reservation.Ticket.Fence != a.Placement.Fence || f.Reservation.Ticket.Request != a.Execution ||
-		f.Target.Root != j.RootID ||
-		f.Target.Boot != a.Placement.Boot ||
-		f.Target.Host != a.Host {
+	if !f.matchesJob(j) {
 		return nil, fleet.ErrFenced
 	}
 	for {
@@ -279,24 +284,35 @@ func (c *Controller) beforeProbe(
 		err = c.verifyTarget(ctx, target, f.Target, "", true)
 	}
 	if err != nil {
-		if _, failure := c.scheduledSpool(ctx, target, f); failure != nil {
-			return nil, failure
-		}
-		// Race cancellation with any probe that was already in transit.
-		stopped, failure := target.send(ctx, f.control(cancelCommand))
-		if failure != nil {
-			return nil, fmt.Errorf("withdraw dispatch: %w", failure)
-		}
-		result, failure := c.observeScheduled(ctx, dir, f, a, stopped)
-		if result != nil && stopped.Acknowledged == 0 {
-			result.Limit = err.Error()
-		}
-		if result == nil && failure == nil {
-			return nil, errors.New("waiting for withdrawn dispatch")
-		}
-		return result, failure
+		return c.withdrawDispatch(ctx, dir, a, target, f, err)
 	}
 	return nil, markOnce(dir, "dispatch")
+}
+
+func (c *Controller) withdrawDispatch(
+	ctx context.Context,
+	dir string,
+	a *v1.CommandAttempt,
+	target commandTarget,
+	f *flight,
+	cause error,
+) (*receipt, error) {
+	if _, failure := c.scheduledSpool(ctx, target, f); failure != nil {
+		return nil, failure
+	}
+	// Race cancellation with any probe that was already in transit.
+	stopped, failure := target.send(ctx, f.control(cancelCommand))
+	if failure != nil {
+		return nil, fmt.Errorf("withdraw dispatch: %w", failure)
+	}
+	result, failure := c.observeScheduled(ctx, dir, f, a, stopped)
+	if result != nil && stopped.Acknowledged == 0 {
+		result.Limit = cause.Error()
+	}
+	if result == nil && failure == nil {
+		return nil, errors.New("waiting for withdrawn dispatch")
+	}
+	return result, failure
 }
 
 func (c *Controller) scheduledSpool(ctx context.Context, target commandTarget, f *flight) (*wire.CommandAnswer, error) {

@@ -26,7 +26,8 @@ func leaseSnapshot(dir string) error {
 	}
 	time.AfterFunc(snapshotLease, func() {
 		if err := expireSnapshot(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("snapshot expiry failed, will retry on next snapshot", "error", err)
+			slog.New(slog.NewTextHandler(os.Stderr, nil)).
+				Warn("snapshot expiry failed, will retry on next snapshot", "error", err)
 		}
 	})
 	return nil
@@ -41,7 +42,7 @@ func sweepSnapshots(parent string) error {
 		if !entry.IsDir() {
 			continue
 		}
-		err := expireSnapshot(filepath.Join(parent, entry.Name()))
+		err = expireSnapshot(filepath.Join(parent, entry.Name()))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("expire snapshot: %w", err)
 		}

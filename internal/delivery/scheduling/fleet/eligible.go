@@ -22,7 +22,7 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	if !slices.Contains(h.Projects, q.Project) {
 		add(ReasonProject, "not granted project %s", q.Project)
 	}
-	if len(q.Hosts) > 0 && !slices.Contains(q.Hosts, h.ID) {
+	if !allowedHost(q.Hosts, h.ID) {
 		add(ReasonPinned, "restricted to %v", q.Hosts)
 	}
 	if lacks := missingFrom(h.Trust, q.Trust); len(lacks) > 0 {
@@ -47,6 +47,10 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 		add(ReasonLifetime, "may need %v, membership ends %s", occupied, h.ExpiresAt.Format(time.RFC3339))
 	}
 	return append(out, s.unaffordable(m, q, need)...)
+}
+
+func allowedHost(hosts []string, id string) bool {
+	return len(hosts) == 0 || slices.Contains(hosts, id)
 }
 
 func missingFrom(have, want []string) []string {

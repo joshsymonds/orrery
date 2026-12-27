@@ -121,7 +121,7 @@ func syncDirectory(dir string) error {
 
 func readPrivate(path string, value any) error {
 	// The private spool path is built from validated command IDs.
-	b, err := os.ReadFile(filepath.Clean(path)) //nolint:gosec // validated spool
+	b, err := os.ReadFile(filepath.Clean(path))
 	if err == nil {
 		err = json.Unmarshal(b, value)
 	}
