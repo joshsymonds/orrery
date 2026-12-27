@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -113,6 +112,11 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		Budget:        budgetOf(project, s.id),
 		NonRepeatable: !n.Repeatable,
 	}
+	if a.Origin == requiredCapture && a.Previous != "" {
+		if previous := s.attempt(a.Previous); previous != nil && previous.Host != "" {
+			o.Request.Hosts = []string{previous.Host}
+		}
+	}
 	if n.Deadline > 0 {
 		o.Request.Deadline = time.UnixMilli(n.Deadline).UTC()
 	}
@@ -133,6 +137,24 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 		return err
 	}
 	if len(o.Request.Inputs) == 0 {
+		// Count the actual immutable bytes before admission. A retry after
+		// retention can recreate a committed pack, but never lost edits.
+		if o.Source.Pack == "" {
+			if len(o.Source.Edits) > 0 {
+				return transport.ErrInvalid
+			}
+			if failure := drop(dir, packFile); failure != nil {
+				return failure
+			}
+			src, failure := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, filepath.Join(dir, packFile))
+			if failure != nil || src.Tree != o.Source.Tree {
+				return errors.Join(transport.ErrInvalid, failure)
+			}
+			src.Excluded = o.Source.Excluded
+			o.Source = src
+		}
+		// The incoming pack coexists with the indexed copy during setup.
+		o.Request.Need.Storage = max(o.Request.Need.Storage, 2*o.Source.Size)
 		// The ledger refuses a request that changes, so what is known now stays.
 		if o.Request.Inputs, err = c.transferInputs(ctx, o); err != nil {
 			return err
@@ -282,9 +304,6 @@ func (c *Controller) adopt(ctx context.Context, s *state, a *v1.CommandAttempt, 
 		}
 	}
 	a.Started, a.Host, a.Manifest.Environment = r.LaunchedAt.UnixMilli(), r.Host, o.Environment
-	if a.Origin == requiredCapture && a.Previous == "" {
-		a.Previous = s.verificationRetry(a, o.Argv)
-	}
 	assess(a.Status, running, "starting on "+r.Host, a.Execution, c.now().UnixMilli())
 	return nil
 }
@@ -484,7 +503,7 @@ func (c *Controller) requestRun(ctx context.Context, s *state, a *v1.CommandAtte
 	if !known {
 		c.wakeFleet()
 	}
-	if p.Outcome == joinedRun && v.heldByTerms(run, o.Request) {
+	if p.Outcome == joinedRun && v.action == fleet.ActionBlocked && run.Budget != o.Request.Budget {
 		return c.askAnew(ctx, s, a, o)
 	}
 	return nil
@@ -502,24 +521,6 @@ func (c *Controller) queueRun(ctx context.Context, run fleet.Request) error {
 		return fmt.Errorf("queue for a host: %w", err)
 	}
 	return nil
-}
-
-// heldByTerms reports a run that no host may start under the terms of the request it was made for, while some host may
-// start it under those of another.
-func (v verdict) heldByTerms(run, other fleet.Request) bool {
-	if v.action != fleet.ActionBlocked {
-		return false
-	}
-	fits := map[string]bool{}
-	for _, r := range v.reasons {
-		own := r.Code == fleet.ReasonBudget && run.Budget != other.Budget ||
-			r.Code == fleet.ReasonInterruptible && !other.NonRepeatable
-		if before, seen := fits[r.Host]; seen {
-			own = own && before
-		}
-		fits[r.Host] = own
-	}
-	return slices.Contains(slices.Collect(maps.Values(fits)), true)
 }
 
 // askAnew leaves a run that cannot start, and asks for one of the request's own. Nobody else joins the old one.
@@ -663,24 +664,9 @@ func (c *Controller) showQueue(a *v1.CommandAttempt) {
 		if !v.next.IsZero() {
 			a.Placement.NextWake = v.next.UnixMilli()
 		}
-		// Say why the plan last changed, and not each new measurement.
-		if a.Status.Phase == phase && sameKind(a.Placement.Reason, reason) {
-			return
-		}
 		a.Placement.Reason = reason
 	}
 	assess(a.Status, phase, reason, a.Id, c.now().UnixMilli())
-}
-
-// sameKind compares two explanations without their numbers.
-func sameKind(a, b string) bool {
-	strip := func(r rune) rune {
-		if r >= '0' && r <= '9' || r == '.' {
-			return -1
-		}
-		return r
-	}
-	return strings.Map(strip, a) == strings.Map(strip, b)
 }
 
 // deliverPlaced records the outcome for this request, or starts a safe replacement.
@@ -1034,6 +1020,7 @@ func (c *Controller) leave(ctx context.Context, s *state, a *v1.CommandAttempt) 
 func (c *Controller) withdrawn(ctx context.Context, s *state, a *v1.CommandAttempt, why string) error {
 	a.Ended = c.now().UnixMilli()
 	assess(a.Status, a.Cancel, why, a.Id, a.Ended)
+	s.captureCompleted(a)
 	c.updateBatches(s)
 	return c.save(ctx, s)
 }

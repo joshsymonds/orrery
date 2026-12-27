@@ -36,7 +36,7 @@ func (c *Controller) results() *reuse.Store {
 	if c.shared == nil {
 		return nil
 	}
-	if _, err := c.shared.Live(); errors.Is(err, reuse.ErrUncertain) {
+	if errors.Is(c.shared.Available(), reuse.ErrUncertain) {
 		return nil
 	}
 	return c.shared
@@ -155,12 +155,8 @@ func executionOf(consumer string) string { return consumer[strings.LastIndex(con
 // subscribers lists the consumers that still wait for a run, in the order they asked.
 func (c *Controller) subscribers(run string) []string {
 	if store := c.results(); store != nil {
-		if live, err := store.Live(); err == nil {
-			for _, l := range live {
-				if l.Attempt == run {
-					return l.Consumers
-				}
-			}
+		if waiting := store.Subscribers(run); len(waiting) > 0 {
+			return waiting
 		}
 	}
 	dir := c.flightDir(run)

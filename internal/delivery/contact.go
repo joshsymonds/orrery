@@ -56,31 +56,28 @@ func (c *Controller) owe(f *flight) {
 	c.placing.debts[f.Reservation.Request.ID] = &debt{host: f.Target.Host, pause: retryAfter, next: c.now()}
 }
 
-// answered has a host that was just reached asked at once for the cleanups it owes.
-func (c *Controller) answered(host string) {
-	c.placing.Lock()
-	defer c.placing.Unlock()
-	for _, d := range c.placing.debts {
-		if d.host == host {
-			d.next = c.now()
-		}
-	}
-}
-
 // collectDebts asks for each cleanup that is due, and returns when the next one is. Zero means that none is owed.
 func (c *Controller) collectDebts(ctx context.Context) time.Duration {
 	c.placing.Lock()
 	defer c.placing.Unlock()
 	var next time.Duration
-	for id, d := range c.placing.debts {
+	// Serialize cleanups per worker. Its current contact wakes the fleet
+	// on completion. Routine capacity samples do not reset retry backoff.
+	busy := make(map[string]bool)
+	for _, d := range c.placing.debts {
 		if d.busy {
+			busy[d.host] = true
+		}
+	}
+	for id, d := range c.placing.debts {
+		if busy[d.host] {
 			continue
 		}
 		if wait := d.next.Sub(c.now()); wait > 0 {
 			next = sooner(next, wait)
 			continue
 		}
-		d.busy = true
+		d.busy, busy[d.host] = true, true
 		patience := silentLimit + d.pause
 		c.wg.Go(func() {
 			contact, cancel := context.WithTimeout(ctx, patience)

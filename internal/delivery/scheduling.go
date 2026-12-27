@@ -7,7 +7,6 @@ import (
 	"math"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -227,10 +226,17 @@ func checkOutputs(p *v1.SchedulingPolicy) error {
 
 // distinctOutputs refuses outputs of which one is another or lies within it. Neither could be kept beside the other.
 func distinctOutputs(outputs []string) error {
-	for i, a := range outputs {
-		for _, b := range outputs[i+1:] {
-			if a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/") {
-				return fmt.Errorf("a command cannot declare output %s together with %s", a, b)
+	paths := make(map[string]bool, len(outputs))
+	for _, name := range outputs {
+		if paths[name] {
+			return fmt.Errorf("duplicate output %s", name)
+		}
+		paths[name] = true
+	}
+	for _, name := range outputs {
+		for i, ch := range name {
+			if ch == '/' && paths[name[:i]] {
+				return fmt.Errorf("a command cannot declare output %s together with %s", name[:i], name)
 			}
 		}
 	}

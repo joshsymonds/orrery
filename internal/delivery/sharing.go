@@ -141,6 +141,19 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	if err != nil {
 		return err
 	}
+	// A subscriber can become responsible for a launch if the original
+	// consumer leaves. Match launch constraints before joining. Once the
+	// worker has started, reading its result incurs no new launch.
+	if id := executionOf(a.Consumer); id != a.Attempt && !exists(p.c.flightDir(a.Attempt), receiptFile) {
+		f, readErr := readRecord[flight](p.c.flightDir(a.Attempt), flightFile)
+		if readErr != nil || f.Launch == "" {
+			other, failure := readRecord[order](p.c.flightDir(id), orderFile)
+			if failure != nil || o.Request.NonRepeatable != other.Request.NonRepeatable ||
+				o.Request.MaxMicros != other.Request.MaxMicros {
+				return reuse.ErrDenied
+			}
+		}
+	}
 	if !p.c.stillGranted(o, a.Attempt) || reusable(policy, o.Argv) == nil ||
 		!slices.Equal(o.Outputs, outputsOf(policy, o.Argv)) {
 		return fmt.Errorf("%w: the project no longer approves sharing this command", reuse.ErrDenied)
@@ -224,7 +237,7 @@ func closureKey(e transport.Environment, platform string) string {
 }
 
 // isolationOf names what a run is guaranteed. A shared one is evidence only for requests that ask for the same.
-func isolationOf(r fleet.Request) string {
+func isolationOf(r fleet.Request, storageMib int64) string {
 	text := freshWorkspace + ", host requirements " + digestOf([]any{r.Isolation, r.Capabilities})
 	if r.Quiet {
 		text += ", quiet host"
@@ -232,7 +245,7 @@ func isolationOf(r fleet.Request) string {
 	for _, kind := range slices.Sorted(maps.Keys(r.Need.Devices)) {
 		text += fmt.Sprintf(", %d of device %q", r.Need.Devices[kind], kind)
 	}
-	return text + fmt.Sprintf(", %d bytes of storage", r.Need.Storage)
+	return text + fmt.Sprintf(", %d bytes of storage", storageMib*mebibyte)
 }
 
 // inputsOf lists everything that may change a shared result. What cannot be pinned is named, which keeps the work
@@ -242,7 +255,7 @@ func inputsOf(o *order, closure string) reuse.Inputs {
 		Repository: o.Request.Project, Revision: o.Source.Revision, Tree: o.Source.Tree, Edits: editsOf(o.Source.Edits),
 		Directory: ".", Command: o.Argv, Closure: pinned(closure), Platform: o.Request.Platform,
 		Bindings: map[string]string{}, External: map[string]string{"environment": pinned(digestOf(o.Activation))},
-		Isolation: isolationOf(o.Request), Outputs: []reuse.Output{},
+		Isolation: isolationOf(o.Request, o.Schedule.GetStorageMib()), Outputs: []reuse.Output{},
 		Limits: reuse.Limits{
 			Timeout: o.Request.Limit, MilliCPU: o.Request.Need.MilliCPU, MemoryBytes: o.Request.Need.Memory,
 			OutputBytes: outputLimit,

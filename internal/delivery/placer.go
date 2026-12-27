@@ -42,9 +42,10 @@ type placer struct {
 	verdicts map[string]verdict
 	watch    hostWatch
 	// probing holds when each question to a host was sent, and silent the hosts whose last one failed.
-	probing map[string]time.Time
-	silent  map[string]bool
-	asked   string
+	probing  map[string]time.Time
+	silent   map[string]bool
+	asked    string
+	choosing context.CancelFunc
 	// closed holds the settled runs whose own records are complete, and tidied when retention was last applied. Only the
 	// placing loop uses them.
 	closed map[string]bool
@@ -59,11 +60,8 @@ type placer struct {
 
 type verdict struct {
 	action fleet.Action
-	key    string
 	reason string
 	next   time.Time
-	// reasons says what stops the request on each host.
-	reasons []fleet.Reason
 }
 
 func (c *Controller) wakeFleet() {
@@ -279,6 +277,7 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 	c.closeSettled(ctx, snap)
 	if len(snap.Queue)+len(snap.Live) == 0 {
 		// What an earlier round said about work that has left the queue must not explain its return.
+		c.ask(ctx, nil)
 		c.publishRound(fleet.Round{}, snap)
 		return 0, nil
 	}
@@ -477,13 +476,12 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 	if now.Root != member.Target.Root {
 		return fmt.Errorf("%s was rebuilt; enroll it again", host)
 	}
-	c.answered(host)
 	snap, err := c.ledger.Snapshot(ctx)
 	if err != nil {
 		return fmt.Errorf("read fleet: %w", err)
 	}
 	if c.rebooting(snap, host, now.Boot) {
-		return nil
+		return fmt.Errorf("%w: reconciling previous boot of %s", fleet.ErrStale, host)
 	}
 	var live []int64
 	for _, r := range snap.Live {
@@ -535,24 +533,25 @@ func (c *Controller) publishRound(round fleet.Round, snap fleet.Snapshot) {
 	for _, q := range snap.Queue {
 		queued[q.Request.ID] = q.Request
 	}
-	c.placing.Lock()
-	defer c.placing.Unlock()
 	verdicts := make(map[string]verdict, len(round.Decisions))
 	for _, d := range round.Decisions {
-		request, ok := queued[d.Request]
-		if !ok {
-			continue
-		}
-		v := verdict{action: d.Action, key: string(d.Action), reason: explain(d), next: d.Earliest, reasons: d.Reasons}
-		for _, r := range d.Reasons {
-			v.key += " " + r.Host + "=" + string(r.Code)
-		}
-		verdicts[d.Request] = v
-		if c.placing.verdicts[d.Request].key != v.key {
-			c.wakeConsumers(request)
+		if _, ok := queued[d.Request]; ok {
+			verdicts[d.Request] = verdict{action: d.Action, reason: explain(d), next: d.Earliest}
 		}
 	}
+	c.placing.Lock()
+	previous := c.placing.verdicts
 	c.placing.verdicts = verdicts
+	c.placing.Unlock()
+
+	// Subscriber lookup and wakeups can take other locks. Only the
+	// immutable verdict swap needs to block host observations.
+	for id, v := range verdicts {
+		if old := previous[id]; old.action != v.action || old.reason != v.reason ||
+			old.next.IsZero() != v.next.IsZero() {
+			c.wakeConsumers(queued[id])
+		}
+	}
 }
 
 func explain(d fleet.Decision) string {
@@ -607,20 +606,29 @@ const chooseInstruction = "Several plans for waiting work are feasible, and poli
 // ask lets the Scheduler choose between feasible plans, once for each offer. Without an answer in time the ledger
 // applies its default, so work never depends on a model.
 func (c *Controller) ask(ctx context.Context, offer *fleet.Offer) {
-	if offer == nil {
-		return
-	}
 	c.placing.Lock()
-	asked := c.placing.asked == offer.ID
-	c.placing.asked = offer.ID
-	c.placing.Unlock()
-	if asked {
+	defer c.placing.Unlock()
+	if c.placing.choosing != nil {
+		if offer == nil || c.placing.asked != offer.ID {
+			c.placing.choosing()
+		}
+		// The departing call wakes the fleet to pick up the latest offer.
 		return
 	}
+	if offer == nil || c.placing.asked == offer.ID {
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, max(offer.DecideBy.Sub(c.now()), 0))
+	c.placing.asked, c.placing.choosing = offer.ID, cancel
 	c.wg.Go(func() {
-		limited, cancel := context.WithTimeout(ctx, max(offer.DecideBy.Sub(c.now()), 0))
-		defer cancel()
-		if err := c.choose(limited, offer); err != nil {
+		defer func() {
+			cancel()
+			c.placing.Lock()
+			c.placing.choosing = nil
+			c.placing.Unlock()
+			c.wakeFleet()
+		}()
+		if err := c.choose(limited, offer); err != nil && !errors.Is(limited.Err(), context.Canceled) {
 			c.log.WarnContext(ctx, "Scheduler gave no choice; the default applies", "offer", offer.ID, "error", err)
 			// Nobody else will answer, so the work need not wait until the offer closes.
 			_, err = c.ledger.Choose(ctx, fleet.Choice{
@@ -630,7 +638,6 @@ func (c *Controller) ask(ctx context.Context, offer *fleet.Offer) {
 				c.log.WarnContext(ctx, "apply the default plan", "offer", offer.ID, "error", err)
 			}
 		}
-		c.wakeFleet()
 	})
 }
 

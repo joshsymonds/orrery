@@ -37,6 +37,7 @@ type member struct {
 
 // entry is a queued Request with its arrival order.
 type entry struct {
+	BackfillByHost map[string]time.Time `json:"backfillByHost,omitempty"`
 	Queued
 
 	Seq int64 `json:"seq"`
@@ -44,6 +45,7 @@ type entry struct {
 
 // holding is a live Reservation with what is needed to price it or return it to the queue.
 type holding struct {
+	BackfillUntil time.Time `json:"backfillUntil,omitzero"`
 	Reservation
 
 	// Rate is this reservation's part of the host's price, in micros per hour.

@@ -370,3 +370,20 @@ func (s *Store) attempt(ctx context.Context, id string) (*record, error) {
 	}
 	return r, nil
 }
+
+// Available reports whether the in-memory index can still serve requests.
+func (s *Store) Available() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unusable
+}
+
+// Subscribers returns one pending execution without enumerating the store.
+func (s *Store) Subscribers(attempt string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.attempts[attempt]; s.unusable == nil && r != nil && r.Result == nil {
+		return r.active()
+	}
+	return nil
+}
