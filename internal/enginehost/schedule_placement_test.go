@@ -12,18 +12,19 @@ import (
 func TestSchedulePlacement(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, caller, creator, projectHost, override, wantHost, reason string
+		name, defaultHost, caller, creator, projectHost, override, wantHost, reason string
 	}{
-		{"owner", "", "", "", "", otherHost, "Schedule default"},
-		{"project", "", "", testHostName, "", testHostName, "Schedule project"},
-		{"override", "", "", "", testHostName, testHostName, "Schedule override"},
-		{"creator", "", alphaSession, "", "", testHostName, "Schedule creator"},
-		{"conversation", alphaSession, "", "", "", testHostName, "Schedule creator"},
+		{"owner", otherHost, "", "", "", "", otherHost, "Schedule default"},
+		{"local default", testHostName, "", "", "", "", testHostName, "Schedule default"},
+		{"project", otherHost, "", "", testHostName, "", testHostName, "Schedule project"},
+		{"override", otherHost, "", "", "", testHostName, testHostName, "Schedule override"},
+		{"creator", otherHost, "", alphaSession, "", "", testHostName, "Schedule creator"},
+		{"conversation", otherHost, alphaSession, "", "", "", testHostName, "Schedule creator"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := newScheduleRig(t)
-			r.starter.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: otherHost})
+			r.starter.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: tc.defaultHost})
 			msg := &orreryv1.SchedulesCreateRequest{
 				Project: &orreryv1.ScheduleProject{Host: tc.projectHost, Dir: alphaDir},
 				Creator: tc.creator, Timing: &orreryv1.ScheduleTiming{After: "1h"},
