@@ -3,6 +3,7 @@ package fleet_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,16 +65,26 @@ func TestTradeoffIsOfferedAndTheChoiceCarriedOut(t *testing.T) {
 		}
 		choice := fleet.Choice{Offer: r.Offer.ID, Option: optionStarting(t, r.Offer, "contested", spend).ID,
 			Reason: "judged"}
-		for range 2 {
+		var first fleet.Reservation
+		for attempt := range 2 {
 			got, err := y.Choose(t.Context(), choice)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if want := map[bool]int{true: 1}[spend]; len(got) != want {
-				t.Errorf("choice admitted %+v, want %d", got, want)
+				t.Fatalf("choice admitted %+v, want %d", got, want)
 			}
-			if spend && (got[0].Host != "paid" || got[0].Why != "chosen: start contested on paid. judged") {
-				t.Errorf("choice admitted %+v", got[0])
+			if !spend {
+				continue
+			}
+			a := got[0]
+			if a.Request.ID != "contested" || a.Host != "paid" || !strings.Contains(a.Why, choice.Reason) {
+				t.Errorf("choice admitted %s on %s with explanation %q", a.Request.ID, a.Host, a.Why)
+			}
+			if attempt == 0 {
+				first = a
+			} else if a.Ticket != first.Ticket || a.Why != first.Why {
+				t.Errorf("replay returned %+v with %q, want %+v with %q", a.Ticket, a.Why, first.Ticket, first.Why)
 			}
 		}
 		r = y.round()
