@@ -134,6 +134,9 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	}
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
+	if cfg.Threads != nil {
+		mux.Handle(enginev1connect.NewServiceThreadsHandler(cfg.Threads, cfg.Options...))
+	}
 	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)
 	return mux
 }
@@ -171,9 +174,6 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	}
 	if cfg.Runs != nil {
 		mux.Handle(enginev1connect.NewCommandsHandler(cfg.Runs, opts...))
-	}
-	if cfg.Threads != nil {
-		mux.Handle(enginev1connect.NewServiceThreadsHandler(cfg.Threads, opts...))
 	}
 	if cfg.Designs != nil {
 		mux.Handle(enginev1connect.NewDesignsHandler(cfg.Designs, opts...))

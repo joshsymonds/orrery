@@ -162,3 +162,22 @@ func (c *Controller) beginService(ctx context.Context, d *threadDirectory, id, m
 	}
 	return nil
 }
+
+// The model judges meaning. Delimited quotations and examples cannot be
+// evidence of a direct instruction, even if the model treats them as one.
+func quotedTurn(words string) bool {
+	if strings.ContainsAny(words, "\"“”`‘«»") {
+		return true
+	}
+	for line := range strings.Lines(words) {
+		if strings.HasPrefix(strings.TrimSpace(line), ">") {
+			return true
+		}
+	}
+	for _, word := range strings.Fields(words) {
+		if strings.HasPrefix(strings.TrimLeft(word, "([{"), "'") {
+			return true
+		}
+	}
+	return false
+}

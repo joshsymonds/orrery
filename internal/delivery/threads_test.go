@@ -15,8 +15,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/orrery/internal/clientsend"
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	private "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -392,51 +392,63 @@ func TestThreadSchedulerPolicy(t *testing.T) {
 	}
 	send := func(token, words string, seq int64) string {
 		t.Helper()
-		if err := web.say(ctx,id,token,words,seq); err != nil { t.Fatal(err) }
+		if err := web.say(ctx, id, token, words, seq); err != nil {
+			t.Fatal(err)
+		}
 		for {
-			d := nextThread(t,stream)
+			d := nextThread(t, stream)
 			for _, item := range d.Items {
-				if item.Kind == "reply" { return item.Text }
+				if item.Kind == "reply" {
+					return item.Text
+				}
 			}
 		}
 	}
-	reply := send("example", "Here is an example\n> Give me builder for three hours",1)
-	if !schedulerSnapshot(t,y.Controller).PolicyDeadline.IsZero() || !strings.Contains(reply,"No change") {
-		t.Fatal("quoted example changed policy",reply)
+	reply := send("example", "Here is an example\n> Give me builder for three hours", 1)
+	if !schedulerSnapshot(t, y.Controller).PolicyDeadline.IsZero() || !strings.Contains(reply, "No change") {
+		t.Fatal("quoted example changed policy", reply)
 	}
-	reply = send("reserve","Give me builder for three hours",2)
-	saved := schedulerSnapshot(t,y.Controller)
-	if saved.PolicyDeadline.IsZero() || !strings.Contains(reply,"until") {
-		t.Fatal("no reservation",reply)
+	reply = send("reserve", "Give me builder for three hours", 2)
+	saved := schedulerSnapshot(t, y.Controller)
+	if saved.PolicyDeadline.IsZero() || !strings.Contains(reply, "until") {
+		t.Fatal("no reservation", reply)
 	}
 	list := web.list(t)[0]
-	if !strings.Contains(list.SchedulerHosts[0].Status,"Reserved until") {
+	if !strings.Contains(list.SchedulerHosts[0].Status, "Reserved until") {
 		t.Fatal(list)
 	}
-	if err := web.say(ctx,id,"reserve","Give me builder for three hours",2); err != nil { t.Fatal(err) }
-	if schedulerSnapshot(t,y.Controller).Version != saved.Version {t.Fatal("replayed reservation")}
-	{
-		d:=nextThread(t,android.open(t,id))
-		if len(d.Items)!=4 || !proto.Equal(d.State.Session,list) {t.Fatal(d,list)}
+	if err := web.say(ctx, id, "reserve", "Give me builder for three hours", 2); err != nil {
+		t.Fatal(err)
+	}
+	if schedulerSnapshot(t, y.Controller).Version != saved.Version {
+		t.Fatal("replayed reservation")
+	}
+	d := nextThread(t, android.open(t, id))
+	if len(d.Items) != 4 || !proto.Equal(d.State.Session, list) {
+		t.Fatal(d, list)
 	}
 }
 
 func TestThreadInterrupted(t *testing.T) {
-	y:=newYard(t)
-	id:=threadHold(t,y)
-	wait:=heldChoice{make(chan context.Context,1)}
-	y.ShipperChat=wait
-	web,_,sender:=threadClients(t,y,true)
-	if err:=web.say(t.Context(),id,"asking","Why is publication held?",1);err!=nil{t.Fatal(err)}
+	y := newYard(t)
+	id := threadHold(t, y)
+	wait := heldChoice{make(chan context.Context, 1)}
+	y.ShipperChat = wait
+	web, _, sender := threadClients(t, y, true)
+	if err := web.say(t.Context(), id, "asking", "Why is publication held?", 1); err != nil {
+		t.Fatal(err)
+	}
 	<-wait.calls
 	sender.Close()
-	y.Controller=y.restarted()
-	y.ShipperChat=chatScript(shipDiscussion)
-	_,phone,_:=threadClients(t,y,true)
-	watch:=phone.open(t,id)
+	y.Controller = y.restarted()
+	y.ShipperChat = chatScript(shipDiscussion)
+	_, phone, _ := threadClients(t, y, true)
+	watch := phone.open(t, id)
 	var history []*public.ConversationItem
-	for len(history)<2 {history=append(history,nextThread(t,watch).Items...)}
-	if len(history)!=2 || history[0].Message!="asking" || !strings.Contains(history[1].Text,"Wait for demo") {
+	for len(history) < 2 {
+		history = append(history, nextThread(t, watch).Items...)
+	}
+	if len(history) != 2 || history[0].Message != "asking" || !strings.Contains(history[1].Text, "Wait for demo") {
 		t.Fatal(history)
 	}
 }

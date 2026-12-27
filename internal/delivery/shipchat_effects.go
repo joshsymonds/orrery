@@ -172,11 +172,6 @@ func (c *Controller) checkShipTarget(ctx context.Context, s *state, repository s
 }
 
 func (choice shipChoice) direct(words string) bool {
-	text := strings.TrimSpace(words)
-	if choice.Intent != words || text == "" || strings.ContainsAny(text, "\"“”`?") ||
-		strings.HasPrefix(text, ">") || strings.Count(text, "'") >= 2 || strings.Contains(text, "‘") {
-		return false
-	}
-
-	return true
+	return choice.Intent == words && strings.TrimSpace(words) != "" && !strings.Contains(words, "?") &&
+		!quotedTurn(words)
 }

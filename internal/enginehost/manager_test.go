@@ -454,7 +454,11 @@ func TestSeenServiceThread(t *testing.T) {
 	if err := m.Seen(t.Context(), id); err != nil {
 		t.Fatal("empty service conversation", err)
 	}
-	if err := m.writer.Commit(t.Context(), id, store.EngineAdd{ID:id, Kind:store.KindService, State:"done"}); err != nil {
+	if err := m.writer.Commit(
+		t.Context(),
+		id,
+		store.EngineAdd{ID: id, Kind: store.KindService, State: "done"},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Seen(t.Context(), id); err != nil {

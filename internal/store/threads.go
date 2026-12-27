@@ -103,3 +103,14 @@ func (r ServiceReply) applyEngine(ctx context.Context, q *sqlcgen.Queries, now t
 		now,
 	)
 }
+
+// ServiceSeen records a read without creating a row for an empty thread.
+type ServiceSeen struct{ ID, Seen string }
+
+func (r ServiceSeen) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
+	err := (EngineSet{ID: r.ID, Changes: EngineChanges{Seen: &r.Seen}}).applyEngine(ctx, q, now)
+	if errors.Is(err, ErrNoEngineSession) {
+		return nil
+	}
+	return err
+}

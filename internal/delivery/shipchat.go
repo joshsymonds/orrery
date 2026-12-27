@@ -226,6 +226,9 @@ func (c *Controller) shipperTurn(
 		return "", "", fmt.Errorf("interpret Shipper decision: %w", failure)
 	}
 	if choice.Action == "status" {
+		if !slices.Contains(strings.Fields(ownerText), choice.Target) {
+			choice.Target = ""
+		}
 		return facts.status(status, choice.Target)
 	}
 	target, ok := facts.resolve(choice, ownerText, history)

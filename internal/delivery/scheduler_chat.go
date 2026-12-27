@@ -163,6 +163,10 @@ func (c *Controller) decideScheduling(
 		return d, nil
 	}
 	d.Change, d.Reply = intent.resolve(key, snap)
+	if d.Change != nil && (quotedTurn(words) || strings.Contains(words, "?")) {
+		d.Change = nil
+		d.Reply = "No change. Please state the scheduling instruction directly, outside a question or quotation."
+	}
 	return d, nil
 }
 

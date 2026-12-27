@@ -886,6 +886,11 @@ func (m *Manager) dropKeptLocked(id string) {
 // the session's notice. It returns an error wrapping ErrNoSession when no engine row has that id.
 func (m *Manager) Seen(ctx context.Context, id string) error {
 	defer m.calls.enter()()
+	if protocol.ServiceThread(id) {
+		// An empty service conversation has no session or holder yet.
+		seen := strconv.FormatInt(m.now().Unix(), 10)
+		return m.writer.Commit(ctx, id, store.ServiceSeen{ID: id, Seen: seen})
+	}
 	if _, err := m.engineRow(ctx, id); err != nil {
 		return fmt.Errorf("mark session %s seen: %w", id, err)
 	}
