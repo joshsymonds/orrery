@@ -299,7 +299,12 @@ func (s *Schedules) origin(
 			return where, inherited, "", refuse(connect.CodeInvalidArgument, "name a project or a creator conversation")
 		}
 		// The default is settled now, so that the schedule keeps what it showed when it was made.
-		inherited, err = s.cfg.Starter.ResolveSelection(schedule.Selection{Host: where.host, Dir: where.dir})
+		host := where.host
+		// Only the run takes the fleet default. The project still determines which callers reach the schedule.
+		if caller.owner && msg.GetProject().GetHost() == "" && msg.GetOverrides().GetHost() == "" {
+			host = cmp.Or(s.cfg.Starter.ScheduleDefault(), host)
+		}
+		inherited, err = s.cfg.Starter.ResolveSelection(schedule.Selection{Host: host, Dir: where.dir})
 		if err != nil {
 			return where, inherited, "", scheduleError(err)
 		}

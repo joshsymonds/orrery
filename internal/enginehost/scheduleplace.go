@@ -18,6 +18,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/schedule"
 )
 
+// ScheduleDefault names the fleet default for a new owner schedule without a host.
+// An empty result keeps the project's host.
+func (m *Manager) ScheduleDefault() string {
+	if m.placement == nil {
+		return ""
+	}
+	return m.placement.Default()
+}
+
 // ResolveSelection returns what a Start of selection would run, once the harness default, the routing registry and the
 // controller's conversation default have been applied. It fails for a host this controller does not run sessions on, and
 // for a harness or model it does not accept. It does not ask the host anything.

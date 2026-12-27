@@ -58,6 +58,7 @@ type ScheduleStore interface {
 
 // ScheduleStarter starts the conversations of due runs. *Manager satisfies it.
 type ScheduleStarter interface {
+	ScheduleDefault() string
 	Start(ctx context.Context, req StartRequest) (string, error)
 	ResolveSelection(selection schedule.Selection) (schedule.Selection, error)
 	SelectionResolver() func(schedule.Selection) (schedule.Selection, error)
@@ -299,7 +300,7 @@ func (s *Schedules) startAt(
 	case a.placeErr != nil:
 		return false, false, s.holdUp(ctx, row, state, a.placeErr)
 	}
-	launch, err := s.launch(ctx, state, a)
+	launch, err := s.launch(ctx, state, row.ProjectHost, a)
 	switch {
 	case err != nil && (manual || stopping(err)):
 		return false, false, err
@@ -336,10 +337,21 @@ func (s *Schedules) startable(
 }
 
 // launch starts the conversation of the run a works out, with its selection, and returns the run. The caller holds s.mu.
-func (s *Schedules) launch(ctx context.Context, state schedule.State, a scheduleAttempt) (store.ScheduleLaunch, error) {
+func (s *Schedules) launch(
+	ctx context.Context, state schedule.State, projectHost string, a scheduleAttempt,
+) (store.ScheduleLaunch, error) {
 	launch := a.launch
 	if a.launchErr != nil {
 		return launch, a.launchErr
+	}
+	reason := "Schedule project"
+	switch {
+	case state.Overrides.Host != "":
+		reason = "Schedule override"
+	case state.Creator != "":
+		reason = "Schedule creator"
+	case state.Inherited.Host != projectHost:
+		reason = "Schedule default"
 	}
 	selection := a.selection
 	launch.Run.Host, launch.Run.Dir = selection.Host, selection.Dir
@@ -348,7 +360,7 @@ func (s *Schedules) launch(ctx context.Context, state schedule.State, a schedule
 	_, err := s.cfg.Starter.Start(context.WithoutCancel(ctx), StartRequest{
 		ID: launch.Run.Session, Host: selection.Host, Dir: selection.Dir, Harness: selection.Harness,
 		Model: selection.Model, Effort: selection.Effort, Title: state.Title, Prompt: state.Prompt,
-		With: []store.EngineOp{launch},
+		PlacementReason: reason, With: []store.EngineOp{launch},
 	})
 	if err != nil {
 		return launch, fmt.Errorf("start conversation: %w", err)
