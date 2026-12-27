@@ -141,14 +141,25 @@ func (p *page) director(v view) {
 		)
 	}
 	p.list("Candidate", candidates)
-	releases := make([]string, 0, len(v.d.GetReleases()))
-	for _, r := range v.d.GetReleases() {
-		releases = append(releases, released(r))
-	}
-	p.list("Release", releases)
+	p.releases(v)
 	p.incidents(v.d, "")
 	p.sharedDestinations(v.d, nil)
 	p.findings(v, nil)
+}
+
+// A fresh Director gets the same handoff as a running one, even if the
+// blocked Release would otherwise fall outside the brief.
+func (p *page) releases(v view) {
+	var releases, blocked []string
+	for _, r := range v.d.GetReleases() {
+		i := v.last(Shipper, v1.SubjectKind_SUBJECT_KIND_RELEASE, r.Candidate)
+		if i.GetStatus() == "blocked" && i.Id == r.Execution && i.Generation == v.i.Generation {
+			blocked = append(blocked, facts(released(r), "Shipper "+i.Id, returned(i)))
+		} else {
+			releases = append(releases, released(r))
+		}
+	}
+	p.list("Release", append(releases, blocked...))
 }
 
 // Keep blocked handoffs visible even when newer commissions fill the index.
@@ -295,7 +306,7 @@ func (p *page) shipper(v view) {
 
 	for _, r := range slices.Backward(v.d.GetReleases()) {
 		if r.GetCandidate() == id {
-			p.destinations(r.GetDestinations())
+			p.deliveryAccess(v, r)
 			p.line("Release", released(r))
 			p.incidents(v.d, id)
 			p.guidance(r)
@@ -480,25 +491,71 @@ func (p *page) attention(v view) {
 	default:
 	}
 	p.line("Event", v.wake())
-	var waits []string
+	var waits, questions []string
+	shown := map[string]bool{}
 	for _, w := range v.d.GetWaits() {
-		if !w.GetSatisfied() && v.i.Cause == "question "+w.GetReason().GetEvent() && v.answers(w) {
-			p.line("Question", facts(w.Reason.Event, w.Reason.QuestionId, clip(w.Reason.Detail, maxExtract)))
+		if w.GetSatisfied() {
+			continue
 		}
-		if !w.GetSatisfied() && v.responsible(w.GetRecipient()) {
+		if v.answers(w) {
+			q := w.Reason
+			release := v.askingRelease(w.Recipient)
+			entry := facts(release, q.Event, q.QuestionId, clip(q.Detail, maxExtract))
+			switch {
+			case v.i.Cause == "question "+q.Event:
+				p.line("Question", entry)
+			case release != "":
+				questions = append(questions, entry)
+				shown[q.QuestionId] = true
+			}
+		}
+		if v.responsible(w.GetRecipient()) {
 			waits = append(
 				waits,
 				facts(w.GetReason().GetEvent(), w.OperationId, clip(w.GetReason().GetDetail(), maxExtract)),
 			)
 		}
 	}
+	if v.i.Role == Director {
+		for _, n := range v.d.Notices {
+			if n.Forwarded != nil && n.SignalPosition == 0 {
+				questions = append(questions, noticeQuestion(v.d, n))
+				shown[n.QuestionId] = true
+			}
+		}
+	}
+	p.list("Question", questions)
 	p.list("Waiting for", waits)
 	subject := v.i.GetSubject()
 	p.line("Previous attempt", returned(v.last(v.i.GetRole(), subject.GetKind(), subject.GetId())))
-	p.notices(v)
+	p.notices(v, shown)
 }
 
-func (p *page) notices(v view) {
+// A question remains with its Release while the Director waits for a
+// decision or Change, even when a different event resumes the Shipper.
+func (v view) askingRelease(recipient string) string {
+	if v.i.Role != Director || recipient == "" {
+		return ""
+	}
+	n := slices.IndexFunc(v.d.Invocations, func(i *v1.Invocation) bool {
+		return i.Id == recipient && i.Role == Shipper && i.Generation == v.i.Generation && !i.Stopped
+	})
+	if n < 0 {
+		return ""
+	}
+	for _, r := range slices.Backward(v.d.Releases) {
+		if r.Candidate != v.d.Invocations[n].Subject.GetId() {
+			continue
+		}
+		if r.Execution == recipient {
+			return "Release " + r.Candidate
+		}
+		break
+	}
+	return ""
+}
+
+func (p *page) notices(v view, shown map[string]bool) {
 	var notices []string
 	var example string
 	for _, n := range v.d.GetNotices() {
@@ -507,7 +564,7 @@ func (p *page) notices(v view) {
 				p.line("Answer", answerText(v.d, n))
 			}
 			question := ""
-			if n.Recipient == v.i.Id && n.Cause != v.i.Cause {
+			if n.Recipient == v.i.Id && n.Cause != v.i.Cause && !shown[n.QuestionId] {
 				question = noticeQuestion(v.d, n)
 			}
 			notices = append(notices, facts(n.GetId(), n.GetCause(), at("from ", v.source(n.GetSource())), question))
@@ -525,6 +582,9 @@ func (p *page) finish(v view) {
 	parts := "releases, shipping, guidance"
 	if v.i.Role == Engineer || v.i.Role == Shipper {
 		parts += ", acceptance"
+	}
+	if v.i.Role == Shipper {
+		parts += ", environment, attempt (id=capture ID)"
 	}
 	if v.i.Role == Engineer {
 		parts += ", verification (checkout or id=Candidate), pressure and attempt (id=capture ID)"
@@ -819,12 +879,16 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 
 // A routing question can join a Director start already queued for another event.
 func noticeQuestion(d *v1.Design, n *v1.Notice) string {
+	if q := n.Forwarded; q != nil {
+		return facts("Shared Release", q.Event, q.QuestionId, clip(q.Detail, maxExtract))
+	}
 	if !strings.HasPrefix(n.Cause, "question ") {
 		return ""
 	}
 	for _, w := range slices.Backward(d.Waits) {
-		if !w.Satisfied && w.Recipient == n.Source && n.Cause == "question "+w.Reason.Event &&
-			(n.QuestionId == "" || n.QuestionId == w.Reason.QuestionId) {
+		// A successor may hold the wait by the time this notice arrives.
+		if !w.Satisfied && n.Cause == "question "+w.Reason.Event &&
+			(n.QuestionId != "" && n.QuestionId == w.Reason.QuestionId || n.QuestionId == "" && w.Recipient == n.Source) {
 			return facts(w.Reason.QuestionId, clip(w.Reason.Detail, maxExtract))
 		}
 	}
@@ -880,5 +944,25 @@ func (p *page) instructions(d *v1.Design, n *v1.Notice) {
 				break
 			}
 		}
+	}
+}
+
+func (p *page) deliveryAccess(v view, r *v1.Release) {
+	if obligation.Delegated(v.d) {
+		if m := obligation.Mandate(v.d); m != nil {
+			p.line("Owner mandate", facts(m.Id, clip(m.Text, maxPrimary)))
+		} else {
+			p.line("Owner mandates", v.agreement.GetConstraints())
+		}
+		p.line("Queue", facts(r.Batch, strings.Join(r.Destinations, ", "), r.Waiting))
+		var attempts []string
+		for _, a := range v.d.Attempts {
+			if about(a.Subject, v1.SubjectKind_SUBJECT_KIND_RELEASE, r.Candidate) {
+				attempts = append(attempts, facts(a.Id, a.Origin, a.Host, a.Status.GetPhase()))
+			}
+		}
+		p.list("Attempt", attempts)
+	} else {
+		p.destinations(r.GetDestinations())
 	}
 }

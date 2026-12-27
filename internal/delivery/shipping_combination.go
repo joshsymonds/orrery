@@ -214,6 +214,16 @@ func (c *Controller) combinedAgreement(
 	}
 	a.Intent = "Ship these accepted Candidates as one: " + strings.Join(names, ", ")
 	a.Constraints = "Each source keeps its own acceptance. This verdict covers only the combination."
+	a.DelegateDelivery = len(b.Members) > 0
+	for _, m := range b.Members {
+		d := find(designs, m.Design)
+		grant := obligation.Mandate(d.Design)
+		if grant == nil {
+			a.DelegateDelivery = false
+			break
+		}
+		a.Constraints += "\n" + grant.Id + " " + grant.Text + " " + d.agreement().Constraints
+	}
 	return a, nil
 }
 

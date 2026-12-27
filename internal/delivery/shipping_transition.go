@@ -192,7 +192,8 @@ func (s *state) answerOperations(r *v1.Release) bool {
 	}
 	for _, w := range s.Waits {
 		i := s.invocation(w.Recipient)
-		if w.Satisfied || i.GetRole() != shipper || i.Subject.GetId() != r.Candidate {
+		if !operationWait(w) ||
+			i.GetRole() != shipper || i.Subject.GetId() != r.Candidate {
 			continue
 		}
 		for _, t := range r.Transitions {
@@ -213,6 +214,10 @@ func (s *state) answerOperations(r *v1.Release) bool {
 		}
 	}
 	return answered
+}
+
+func operationWait(w *v1.Dependency) bool {
+	return !w.Satisfied && w.Reason.QuestionId == "" && w.Reason.Change == "" && !captureWait(w)
 }
 
 // guardedState says what holds a guarded resource. A transition that is proposed for it decides, also one that

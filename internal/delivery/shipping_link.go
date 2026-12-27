@@ -15,6 +15,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -59,6 +60,11 @@ func (s *state) shippingInputs() [sha256.Size]byte {
 		Reviews:      s.Reviews,
 		Audience:     s.Audience,
 		Incidents:    s.Incidents,
+	}
+	for _, n := range s.Notices {
+		if n.Forwarded != nil {
+			parts.Notices = append(parts.Notices, n)
+		}
 	}
 	for _, a := range s.Attempts {
 		if a.Origin == hostedOrigin {
@@ -182,6 +188,9 @@ func (c *Controller) finishBatch(
 	r *v1.Release,
 	designs []*state,
 ) error {
+	if err := c.relayQuestions(ctx, b, host, r); err != nil {
+		return err
+	}
 	if err := c.routeHosted(ctx, host, b); err != nil {
 		return err
 	}
@@ -226,6 +235,11 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 		case r.Failure != "" || r.Released || r.Host != "" && len(r.Attempts) > 0:
 			s.shelve(r)
 			s.unpublished(k)
+		case r.Discovery && s.activeShipper(s.invocation(r.Execution)) && obligation.Mandate(s.Design) != nil:
+			r.Discovery, r.Batch, r.Revision, r.Destinations = false, b.Id, k.Revision, b.Destinations
+			s.notify(r.Execution, r.Candidate, "Release admitted")
+			c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, k.Submission.Id))
+			return true
 		case routeless(r) && len(r.Transitions) > 0:
 			// Its guarded operations go on beside the rollout, which gets a Shipper of its own.
 			s.remember(r)
@@ -550,7 +564,7 @@ func (s *state) publishedRevision(id string) string {
 func (s *state) sourcePublished(a *v1.CommandAttempt) bool {
 	r := s.release(a.Subject.GetId())
 	if len(r.GetTransitions()) == 0 {
-		return slices.ContainsFunc(r.GetAttempts(), confirmedWrite)
+		return r.GetSourceEvidence() != nil || slices.ContainsFunc(r.GetAttempts(), confirmedWrite)
 	}
 	source := publishing(r, a.Manifest.GetRevision())
 	if len(source) == 0 {
@@ -823,6 +837,9 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time
 		return err
 	}
 	i.Text, _ = capture.Prose(i.Text)
+	if err := s.validateMandate(i); err != nil {
+		return err
+	}
 	if i.Repository {
 		if i.Change != "" {
 			return invalid("an instruction for the repository cannot name a Change")
@@ -834,9 +851,9 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time
 	}
 	if !decides(i) {
 		return invalid("say what the instruction does: hold, waitSeconds, limit, windows, ignoreWindows, approve, " +
-			"effects, binding, withdraw or dissolve")
+			"mandate, withdraw or dissolve")
 	}
-	if b := l.batch(i.Dissolve); i.Dissolve != "" && (b == nil || !unfinished(b)) {
+	if i.Dissolve != "" && !activeBatch(l.batch(i.Dissolve)) {
 		return invalid("name an unfinished batch to dissolve")
 	}
 	if i.Until != 0 && i.Until <= i.From || i.GetWaitSeconds() < 0 || i.GetLimit() < 0 {
@@ -848,6 +865,8 @@ func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time
 	s.Instructions = append(s.Instructions, i)
 	return nil
 }
+
+func activeBatch(b *v1.ShippingBatch) bool { return b != nil && unfinished(b) }
 
 // withdraws completes and checks the ID of the instruction that another ends.
 func (s *state) withdraws(i *v1.ShippingInstruction, l *lane) error {
@@ -914,13 +933,16 @@ func validEffects(i *v1.ShippingInstruction) error {
 // into the queue.
 func queues(all []*v1.ShippingInstruction) bool {
 	return slices.ContainsFunc(all, func(i *v1.ShippingInstruction) bool {
-		return i.Hold && len(i.Effects) == 0 || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 ||
-			i.IgnoreWindows || len(i.Approve) > 0 || i.Dissolve != ""
+		return i.Mandate || i.Hold && len(i.Effects) == 0 || i.WaitSeconds != nil || i.Limit != nil ||
+			len(i.Windows) > 0 ||
+			i.IgnoreWindows ||
+			len(i.Approve) > 0 ||
+			i.Dissolve != ""
 	})
 }
 
 func decides(i *v1.ShippingInstruction) bool {
-	return i.Hold || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 || i.IgnoreWindows ||
+	return i.Mandate || i.Hold || i.WaitSeconds != nil || i.Limit != nil || len(i.Windows) > 0 || i.IgnoreWindows ||
 		len(i.Approve) > 0 || i.Withdraw != "" || i.Dissolve != "" || len(i.Effects) > 0 || i.Binding != nil
 }
 

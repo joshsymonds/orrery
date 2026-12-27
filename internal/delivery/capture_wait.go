@@ -24,12 +24,12 @@ func resumesOnCompletion(i *v1.Invocation, w *v1.Dependency) bool {
 func (s *state) waitedCapture(w *v1.Dependency) *v1.CommandAttempt {
 	id := strings.TrimPrefix(w.Reason.Event, captureEvent)
 	i := s.invocation(w.Recipient)
-	if i.GetRole() != engineer || s.record.GetConsumers()[id] == "" {
+	if i.GetRole() != engineer && i.GetRole() != shipper || s.record.GetConsumers()[id] == "" {
 		return nil
 	}
 	a := s.visibleAttempt(i, id)
 	author := s.invocation(a.GetActor())
-	if author.GetRole() != engineer || author.Subject.Id != i.Subject.Id {
+	if author.GetRole() != i.Role || author.Subject.Id != i.Subject.Id {
 		return nil
 	}
 	return a
@@ -38,7 +38,7 @@ func (s *state) waitedCapture(w *v1.Dependency) *v1.CommandAttempt {
 func (s *state) waitForCapture(w *v1.Dependency, out *v1.ActResponse) error {
 	a := s.waitedCapture(w)
 	if a == nil {
-		return denied("wait for a capture operation from your Change")
+		return denied("wait for a capture operation from your Change or Release")
 	}
 	if a.Ended != 0 {
 		out.Answer = s.captureSignal(w, a)

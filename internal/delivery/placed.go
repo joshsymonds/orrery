@@ -112,6 +112,19 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 	if exists(dir, "receipt") {
 		return savedReceipt(dir, id)
 	}
+	if deliveryAttempt(j.Attempt) {
+		// The node starts a staged job on the first wait. Recheck after transfer
+		// and on reconnect. Cancellation still collects any existing receipt.
+		s, err := c.snapshot(ctx, j.Design)
+		if err != nil {
+			return nil, err
+		}
+		if err = c.authorizeDelivery(ctx, s, j.Attempt); err != nil {
+			if failure := markOnce(dir, "cancel"); failure != nil {
+				return nil, failure
+			}
+		}
+	}
 	return target.follow(ctx, dir, id, j.Prepare)
 }
 

@@ -95,6 +95,8 @@ message ScopeMember {
 }
 
 message AgreeRequest {
+  // Private owner only. Delegate delivery of this agreement under its intent and constraints.
+  bool delegate_delivery = 102;
   string operation_id = 1;
   string design_id = 2;
   string intent = 3;
@@ -282,6 +284,8 @@ message Correction {
 }
 
 message Capture {
+  // A separate inspection of the actual outcome by the Shipper.
+  bool readback = 81;
   string host = 80;
   bool async = 40;
   bool share = 41;
@@ -343,6 +347,7 @@ message ActRequest {
     ReleaseAssessment assure = 201;
     AudienceDecision audience = 100;
     TransitionProposal transition = 240;
+    Confirmation confirm = 241;
   }
 }
 
@@ -556,7 +561,17 @@ message Review {
   map<string, string> carried = 23;
 }
 
+// A Shipper's judgement of an independently captured result.
+message Confirmation {
+  // Omit for a source publication that starts hosted checks only.
+  string destination = 1;
+  string observation = 2;
+  string explanation = 3;
+  string health = 4;
+}
+
 message Effect {
+  Confirmation confirmation = 10;
   string destination = 1;
   string digest = 2;
   bool confirmed = 3;
@@ -570,6 +585,8 @@ message Effect {
 }
 
 message Release {
+  // A separate observation that source is available to hosted checks.
+  Confirmation source_evidence = 242;
   string candidate = 1;
   repeated string destinations = 2;
   repeated Effect attempts = 3;
@@ -862,6 +879,8 @@ message Dependency {
 }
 
 message Notice {
+  // A question from the Shipper of a shared assembly to its lead source Director.
+  Signal forwarded = 9;
   string id = 1;
   string recipient = 2;
   string source = 3;
@@ -1106,6 +1125,8 @@ message InputManifest {
 }
 
 message CommandAttempt {
+  string release_batch = 20;
+  repeated string delivery_mandates = 21;
   string id = 1;
   string actor = 2;
   int64 agreement = 3;
@@ -1242,6 +1263,10 @@ message ReviewPair {
 // One owner decision about when accepted work ships. It covers the Design it
 // is recorded on unless repository is set.
 message ShippingInstruction {
+  // Delegate the publication owed by this Design. Text is the owner's instruction.
+  bool mandate = 162;
+  // Set by the controller on a mandate. An amendment ends it.
+  int64 generation = 163;
   string id = 1;
   // The owner's words.
   string text = 2;

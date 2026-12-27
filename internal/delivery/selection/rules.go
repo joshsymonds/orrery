@@ -316,7 +316,8 @@ func (r *rules) limit(group []*work, t time.Time) int {
 // they never prevent selection.
 func (r *rules) blockers(w *work, t time.Time) []Blocker {
 	var out []Blocker
-	if r.policy.Publisher == "" {
+	if r.policy.Publisher == "" &&
+		slices.ContainsFunc(w.Covers, func(c Covered) bool { return !slices.Contains(r.in.Delegated, c.Design) }) {
 		why := "no publisher is defined for this target (" + r.policy.Version + ")"
 		out = append(out, Blocker{BlockedPublisher, why})
 	}
@@ -324,7 +325,7 @@ func (r *rules) blockers(w *work, t time.Time) []Blocker {
 		out = append(out, Blocker{BlockedHold, i.ID + " " + holdText(i)})
 	}
 	for n, c := range w.Covers {
-		if why := r.unauthorized(c, w.granted[n], t); why != "" {
+		if why := r.unauthorized(c, w.granted[n] || slices.Contains(r.in.Delegated, c.Design), t); why != "" {
 			out = append(out, Blocker{BlockedAuthority, why})
 		}
 	}

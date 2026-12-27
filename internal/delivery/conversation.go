@@ -157,6 +157,7 @@ func (s *state) proposed(m *v1.DesignSubmission) (*v1.AgreeRequest, error) {
 			return nil, invalid("supply Design content")
 		}
 	}
+	a.DelegateDelivery = false // Only the private owner endpoint delegates command authority.
 	// The scope can be all that the owner decided, with the rest unchanged.
 	a.Publication = cmp.Or(m.Publication, a.Publication, s.Draft.GetPublication())
 	if a.Audience = cmp.Or(m.Audience, a.Audience, s.Draft.GetAudience()); a.Publication == acceptanceOnly {

@@ -576,7 +576,8 @@ func roleCalls(t *testing.T, parts []string) []roleCall {
 		"refreshGuidance": `{"reason":"New trigger","path":"docs/deploy.md","use":"main","reassess":["d"],"resume":["e"]}`,
 		"plan": `{"outcome":"every host runs it","steps":[{"id":"s1","action":"dispatch","resources":["d"],` +
 			`"requires":["ready"]}],"claims":[{"id":"ready","expected":"smoke passes"}],"reason":"The guide says so"}`,
-		"assure": `{"claim":"ready","standing":"met","explanation":"smoke passed","observations":["o"]}`,
+		"assure":  `{"claim":"ready","standing":"met","explanation":"smoke passed","observations":["o"]}`,
+		"confirm": `{"destination":"service:api","observation":"live","explanation":"Exact revision","health":"healthy"}`,
 		"audience": `{"source":"the enrolled hosts","members":[{"target":"laptop","state":"AUDIENCE_STATE_REQUIRED",` +
 			`"offline":true,"destinations":["/srv/laptop/app"]}]}`,
 		"transition": `{"id":"api","reason":"The guide says so","deadlineSeconds":600,"retrySeconds":5,"startSeconds":120,` +

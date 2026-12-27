@@ -334,3 +334,26 @@ func Worse(a, b string) string {
 	order := []string{"", "healthy", pending, "unknown", "failed"}
 	return order[cmp.Or(max(slices.Index(order, a), slices.Index(order, b)), 0)]
 }
+
+// Delegated selects the briefing for this Release. A combination carries a
+// summary only. Dispatch always reads the grants of the individual Designs.
+func Delegated(d *v1.Design) bool {
+	return Mandate(d) != nil || len(d.Sources) > 0 && agreement(d).GetDelegateDelivery()
+}
+
+// Mandate returns only the latest delegation on the current agreement. Withdrawing
+// it does not resurrect an earlier instruction. Dispatch also checks its clock.
+func Mandate(d *v1.Design) *v1.ShippingInstruction {
+	for n, i := range slices.Backward(d.Instructions) {
+		if i.Mandate && i.Generation == d.Generation && i.Design == agreement(d).GetDesignId() {
+			if slices.ContainsFunc(
+				d.Instructions[n+1:],
+				func(later *v1.ShippingInstruction) bool { return later.Withdraw == i.Id },
+			) {
+				return nil
+			}
+			return i
+		}
+	}
+	return nil
+}

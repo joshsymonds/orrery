@@ -3,6 +3,10 @@
 [Delivery specification](../delivery.md) · Behavior of `internal/delivery/rollout.Ledger` and the controller around it,
 26 December 2026.
 
+This page covers the optional guarded route and recovery of existing operations. A
+[delegated Shipper](operator.md#delegate-delivery) can run commands directly without a binding,
+transition or effect grant.
+
 A Release can include work that is no file on a path: a push with its tag, a workflow that also migrates a database, a
 service switch on another machine. Each such step is one **transition**. A project keeps its own commands. Orrery decides
 whether one may run now, runs it once, and establishes by separate reads what it did. The

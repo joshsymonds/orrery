@@ -103,6 +103,9 @@ func (s *state) finding(id string) *v1.Finding {
 
 func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocation {
 	hint := role
+	if role == shipper && obligation.Delegated(s.Design) {
+		hint = "delivery"
+	}
 	if role == "Specialist" {
 		role = reviewer
 	}
@@ -403,6 +406,16 @@ func (c *Controller) Agree(
 		if err := c.applyAgreement(ctx, s, a); err != nil {
 			return err
 		}
+		if a.DelegateDelivery {
+			if err := s.instruct(
+				a.OperationId,
+				&v1.ShippingInstruction{Mandate: true, Text: a.Intent},
+				nil,
+				c.now(),
+			); err != nil {
+				return err
+			}
+		}
 		out.Generation, out.Publication = s.Generation, obligation.Decision(s.Design)
 		return nil
 	})
@@ -623,7 +636,13 @@ func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.Contro
 		if err != nil {
 			return err
 		}
-		return s.instruct(m.OperationId, a.Shipping, l, c.now())
+		if failure := s.instruct(m.OperationId, a.Shipping, l, c.now()); failure != nil {
+			return failure
+		}
+		if a.Shipping.Mandate {
+			s.resumeDelivery(ctx)
+		}
+		return nil
 	case *v1.ControlRequest_Audience:
 		return s.resolveAudience(ctx, m.OperationId, owner, true, a.Audience, c.now())
 	default:

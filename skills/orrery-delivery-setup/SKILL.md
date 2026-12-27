@@ -22,7 +22,7 @@ For example, a push might deploy staging, while a manual dispatch might publish 
 Use read-only evidence for discovery. Rehearse on paper or in an authorized disposable fixture.
 Even a command named “dry run” can contact a live service or spend money. Setup alone authorizes
 no production operation, workflow dispatch, grant, paid call or notification to another person.
-Refer to approved bindings by purpose and location. Keep secret values out of the guide and chat.
+Describe available access and optional helpers. Leave the choice of commands to the Shipper. Keep secret values out of the guide and chat.
 
 In Orrery, `delivery_guide` (for the owner, `orrery delivery guide`) shows without a Design which
 instructions a Release of a revision would get, and why. Give `include` the workflows and scripts

@@ -199,7 +199,7 @@ func (c *Controller) decision(
 		}
 	case *v1.ActRequest_Relate, *v1.ActRequest_Request, *v1.ActRequest_Rollout, *v1.ActRequest_Publish,
 		*v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure, *v1.ActRequest_Audience,
-		*v1.ActRequest_Transition:
+		*v1.ActRequest_Confirm, *v1.ActRequest_Transition:
 		return c.shippingAction(ctx, s, i, m, out)
 	default:
 		return s.judge(ctx, i, m)
@@ -235,7 +235,7 @@ func (c *Controller) shippingAction(
 			return c.steer(ctx, s, i.Id, m.OperationId, rollout)
 		}
 	case *v1.ActRequest_Publish, *v1.ActRequest_RefreshGuidance, *v1.ActRequest_Plan, *v1.ActRequest_Assure,
-		*v1.ActRequest_Transition:
+		*v1.ActRequest_Confirm, *v1.ActRequest_Transition:
 		if i.Role == shipper {
 			return c.deliverRelease(ctx, s, i, m, out)
 		}
@@ -252,6 +252,8 @@ func (c *Controller) deliverRelease(
 	out *v1.ActResponse,
 ) error {
 	switch a := m.Action.(type) {
+	case *v1.ActRequest_Confirm:
+		return c.confirmDelivery(ctx, s, i, m, out)
 	case *v1.ActRequest_RefreshGuidance:
 		return c.refreshGuidance(ctx, s, i, a.RefreshGuidance, out)
 	case *v1.ActRequest_Plan:

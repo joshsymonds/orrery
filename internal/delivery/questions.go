@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -32,6 +33,9 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 func (s *state) ask(i *v1.Invocation, q *v1.Signal) {
 	if s.Waits[len(s.Waits)-1].Satisfied {
 		return
+	}
+	if s.combination() != nil && i.Role == shipper && obligation.Delegated(s.Design) {
+		return // The lane relays this wait to the lead source's Director.
 	}
 	cause := "question " + q.Event
 	before := len(s.Notices)
@@ -101,7 +105,9 @@ func (s *state) handoffQuestion(i, asker *v1.Invocation, q *v1.Signal) {
 			s.notify(owner, i.Id, "Director did not record an answer for "+q.QuestionId)
 			return
 		}
-		if n.Cause == cause && n.Source == asker.Id {
+		// A wake may have transferred the question since this notice was
+		// sent. Its operation ID stays the same across executions.
+		if n.Cause == cause && (n.QuestionId == q.QuestionId || n.QuestionId == "" && n.Source == asker.Id) {
 			addressed = true
 		}
 	}
@@ -142,6 +148,9 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 	}
 	answer.Detail, _ = capture.Prose(answer.Detail)
 	if selected == nil {
+		if s.answerAssembly(actor, answer) {
+			return nil
+		}
 		if actor == nil && answer.QuestionId == "" {
 			return s.broadcast(answer)
 		}

@@ -24,6 +24,7 @@ func deliveryHints() map[string]string {
 		"e2": "Reviewer",
 		"a2": "Specialist",
 		"b1": "Shipper",
+		"b2": "delivery",
 	}
 }
 

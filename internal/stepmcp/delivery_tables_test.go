@@ -54,8 +54,13 @@ func roleTables() map[string]roleTable {
 			reads:   reads,
 			parts:   staffed + " acceptance pressure verification",
 		},
+		"delivery": {
+			actions: common + "capture request refreshGuidance audience confirm",
+			reads:   reads,
+			parts:   staffed + " acceptance assurance",
+		},
 		"Shipper": {
-			actions: common + "capture publish rollout request refreshGuidance plan assure audience transition",
+			actions: common + "capture publish rollout request refreshGuidance plan assure audience transition confirm",
 			reads:   reads,
 			parts:   staffed + " acceptance assurance",
 		},
@@ -98,6 +103,7 @@ func withheld(role string) map[string]string {
 			delete(fields, "delivery_act."+path)
 		}
 		fields["delivery_act.ask"] = "change"
+		fields["delivery_act.capture"] = "readback"
 		// A guarded transition is answered by a Shipper, whose session names its role.
 		fields["delivery_act.rollout"] += " transition verify settled"
 	case "Director":
@@ -105,7 +111,8 @@ func withheld(role string) map[string]string {
 		fields["delivery_act.audience"] = "id actor generation recorded"
 	case "Engineer":
 		fields["delivery_act.capture"] = "release destination"
-	case "Shipper":
+	case "Shipper", "delivery":
+		fields["delivery_act.capture"] += " share"
 		delete(fields, "delivery_act.wait")
 		fields["delivery_act.rollout"] = "candidate"
 		// Only a Director can carry the owner's change to a resolved audience.
@@ -120,6 +127,9 @@ func withheld(role string) map[string]string {
 		delete(fields, "delivery_act.verdict")
 	case "assessment":
 		fields["delivery_act.verdict"] = "sameAs"
+	}
+	if role != "" && role != "Shipper" && role != "delivery" {
+		fields["delivery_act.capture"] += " readback"
 	}
 	return fields
 }
@@ -158,6 +168,7 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"Correction":           "change finding",
 		"Guidance":             "change detail",
 		"Capture":              "argv",
+		"Confirmation":         "observation explanation",
 		"ShippingRelation":     "reason",
 		"RolloutDecision":      "reason",
 		"GuidanceRefresh":      "reason",

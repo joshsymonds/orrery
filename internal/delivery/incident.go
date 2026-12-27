@@ -188,6 +188,9 @@ func ungrantedWaits(recorded *rollout.State, base raise) []*v1.ReleaseIncident {
 // controller continues a rollout by itself only once it began.
 func (s *state) unresolved(r *v1.Release, recorded *rollout.State) bool {
 	k := s.candidate(r.Candidate)
+	if i := s.invocation(r.Execution); obligation.Delegated(s.Design) && i.GetStatus() == blocked && i.Fault == "" {
+		return false // The Director judges the Shipper's question or report.
+	}
 	return s.invocation(r.Execution).GetState() == ended && !r.Released && r.Failure == "" &&
 		(recorded == nil || s.beginning(r, recorded)) && s.publishable(k) && s.publicationOwed(k) &&
 		!slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {

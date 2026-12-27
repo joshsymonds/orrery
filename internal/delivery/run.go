@@ -14,6 +14,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -557,6 +558,10 @@ func (s *state) reviewed(i *v1.Invocation) {
 	s.inform(ch, i.Id, cause)
 }
 
+func (s *state) investigated(r *v1.Release, i *v1.Invocation, planned bool) bool {
+	return r.Discovery || obligation.Delegated(s.Design) && i.Status == blocked && i.Fault == "" && !planned
+}
+
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
 	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0 || len(s.record.Ledgers[r.GetCandidate()]) > 0
@@ -565,7 +570,10 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	}
 	k := s.candidate(r.Candidate)
 	switch {
-	case r.Discovery:
+	case s.deliveredByCommand(r):
+		s.published(r, k, i.Id)
+		return
+	case s.investigated(r, i, planned):
 		// What it found, asked or could not do is the Director's to judge.
 		if !s.waitingForAnswer(i.Id) {
 			s.direct(i.Id, "publication investigated", i.Base)
@@ -574,9 +582,12 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	case r.Released && !planned:
 		s.reassured(r, k, i.Id)
 		return
-	case i.Status == blocked && s.waitingForAnswer(i.Id) && s.confirmed(ctx, r, i.Id):
-		// Publication is a fact. The wait for more evidence keeps its Shipper.
-		s.published(r, k, i.Id)
+	case i.Status == blocked && s.waitingForAnswer(i.Id):
+		// The answer resumes the Shipper even if it crossed this return.
+		// Keep confirmed publication visible during the wait.
+		if s.confirmed(ctx, r, i.Id) {
+			s.published(r, k, i.Id)
+		}
 		return
 	}
 	if planned && r.Released && i.Status != released {

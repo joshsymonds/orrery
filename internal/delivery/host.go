@@ -28,6 +28,7 @@ const refresh = 100 * time.Millisecond
 const expiredBeforeLaunch = "The deadline passed before the command started."
 
 type job struct {
+	Design     string             `json:"design,omitempty"`
 	RequestDir string             `json:"requestDir"`
 	OnNode     bool               `json:"onNode"`
 	Disposable bool               `json:"disposable"`
@@ -227,6 +228,9 @@ func (c *Controller) stage(s *state, a *v1.CommandAttempt, argv ...string) error
 		Argv:    a.Manifest.Argv,
 		Dir:     filepath.Join(c.root, "attempt-"+a.Execution),
 	}
+	if deliveryAttempt(a) {
+		j.Design = s.id
+	}
 	if len(argv) > 0 {
 		j.Argv = argv
 	}
@@ -249,15 +253,31 @@ func (c *Controller) stage(s *state, a *v1.CommandAttempt, argv ...string) error
 	return persist(filepath.Join(dir, "request"), j)
 }
 
-func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt) error {
-	dir := c.spool(a)
+func (c *Controller) beforeDispatch(ctx context.Context, s *state, a *v1.CommandAttempt, dir string) error {
 	if a.Cancel != "" && !exists(dir, "cancel") && exists(dir, "request") {
 		if err := mark(dir, "cancel"); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
 		}
 	}
+
+	if deliveryAttempt(a) && !exists(dir, "accepted") && a.Cancel == "" {
+		if failure := c.authorizeDelivery(ctx, s, a); failure != nil {
+			if err := markOnce(dir, "cancel"); err != nil {
+				return err
+			}
+			return c.record(ctx, s, a, lostReceipt("Dispatch withheld. "+failure.Error()))
+		}
+	}
+	return nil
+}
+
+func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt) error {
+	dir := c.spool(a)
 	if s.Execution == paused && a.Cancel == "" && !exists(dir, "accepted") {
 		return nil
+	}
+	if err := c.beforeDispatch(ctx, s, a, dir); err != nil || a.Ended != 0 {
+		return err
 	}
 	if failure := c.accept(ctx, a); failure != nil {
 		return failure
@@ -432,7 +452,15 @@ func (c *Controller) teardown(ctx context.Context, s *state, a *v1.CommandAttemp
 		return
 	}
 	c.dropTemporary(a)
-	disposable := []string{baseCapture, requiredCapture, hostedOrigin, artifactOrigin, shippingOrigin}
+	disposable := []string{
+		deliveryCommand,
+		deliveryRead,
+		baseCapture,
+		requiredCapture,
+		hostedOrigin,
+		artifactOrigin,
+		shippingOrigin,
+	}
 	if a.Candidate != "" || slices.Contains(disposable, a.Origin) || j.Prepare {
 		eraseFiles(j.Dir, c.spool(a))
 		c.cleanup(ctx, s.agreement().Repository, j.Dir)

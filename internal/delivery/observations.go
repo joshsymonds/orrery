@@ -15,7 +15,7 @@ import (
 )
 
 func (c *Controller) observe(
-	_ context.Context,
+	ctx context.Context,
 	s *state,
 	i *v1.Invocation,
 	m *v1.ActRequest,
@@ -28,6 +28,8 @@ func (c *Controller) observe(
 	origin, sub, revision := workspaceCapture, i.Subject, i.Base
 	version := s.captureEnvironment(i)
 	switch {
+	case s.deliveryCapture(i, a):
+		origin, version, revision = deliveryOrigin(a), s.Environment.GetVersion(), s.candidate(i.Subject.Id).Revision
 	case a.Release != "":
 		if !s.canObserveRelease(i, a.Release, a.Destination, a.Argv[0]) {
 			return denied("observe a confirmed executable at its destination")
@@ -73,6 +75,9 @@ func (c *Controller) observe(
 			Directory:   ".",
 			Argv:        displayArgs(a.Argv),
 		},
+	}
+	if err := c.prepareDelivery(ctx, s, attempt); err != nil {
+		return err
 	}
 	attempt.Previous = s.verificationRetry(attempt, a.Argv)
 	attempt.Status = status(running, "dispatch committed", attempt.Execution, now)
@@ -224,6 +229,9 @@ func (s *state) shared(attempt *v1.CommandAttempt, a *v1.Capture) (*v1.CommandAt
 }
 
 func (c *Controller) waitCapture(ctx context.Context, s *state, a *v1.CommandAttempt, out *v1.ActResponse) error {
+	if err := c.beforeDispatch(ctx, s, a, c.spool(a)); err != nil || a.Ended != 0 {
+		return err
+	}
 	if failure := c.accept(ctx, a); failure != nil {
 		return failure
 	}
@@ -271,6 +279,14 @@ func (s *state) captureEnvironment(i *v1.Invocation) string {
 }
 
 func (s *state) validateCapture(i *v1.Invocation, a *v1.Capture) error {
+	if i.Role == shipper {
+		if a.Release != "" || a.Revision != "" || a.Destination != "" || a.Share {
+			return invalid("the Release fixes the software and command context")
+		}
+	}
+	if a.Readback && i.Role != shipper {
+		return denied("readback belongs to the Shipper")
+	}
 	if staticReviewer(i) {
 		return denied("Review is static")
 	}

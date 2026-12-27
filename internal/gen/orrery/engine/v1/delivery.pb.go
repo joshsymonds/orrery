@@ -843,22 +843,24 @@ func (x *ScopeMember) GetAwaits() []string {
 }
 
 type AgreeRequest struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	OperationId         string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	DesignId            string                 `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
-	Intent              string                 `protobuf:"bytes,3,opt,name=intent,proto3" json:"intent,omitempty"`
-	Repository          string                 `protobuf:"bytes,4,opt,name=repository,proto3" json:"repository,omitempty"`
-	Base                string                 `protobuf:"bytes,5,opt,name=base,proto3" json:"base,omitempty"`
-	Checks              []string               `protobuf:"bytes,6,rep,name=checks,proto3" json:"checks,omitempty"`
-	Blueprints          []*Blueprint           `protobuf:"bytes,7,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
-	AuthorizeWork       bool                   `protobuf:"varint,8,opt,name=authorize_work,json=authorizeWork,proto3" json:"authorize_work,omitempty"`
-	Destinations        []string               `protobuf:"bytes,9,rep,name=destinations,proto3" json:"destinations,omitempty"`
-	Artifact            string                 `protobuf:"bytes,10,opt,name=artifact,proto3" json:"artifact,omitempty"`
-	ExpectedGeneration  int64                  `protobuf:"varint,11,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
-	Constraints         string                 `protobuf:"bytes,12,opt,name=constraints,proto3" json:"constraints,omitempty"`
-	Profiles            map[string]string      `protobuf:"bytes,13,rep,name=profiles,proto3" json:"profiles,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	CheckTimeoutSeconds uint32                 `protobuf:"varint,14,opt,name=check_timeout_seconds,json=checkTimeoutSeconds,proto3" json:"check_timeout_seconds,omitempty"`
-	ReviewLimits        *ReviewLimits          `protobuf:"bytes,15,opt,name=review_limits,json=reviewLimits,proto3" json:"review_limits,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Private owner only. Delegate delivery of this agreement under its intent and constraints.
+	DelegateDelivery    bool              `protobuf:"varint,102,opt,name=delegate_delivery,json=delegateDelivery,proto3" json:"delegate_delivery,omitempty"`
+	OperationId         string            `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	DesignId            string            `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
+	Intent              string            `protobuf:"bytes,3,opt,name=intent,proto3" json:"intent,omitempty"`
+	Repository          string            `protobuf:"bytes,4,opt,name=repository,proto3" json:"repository,omitempty"`
+	Base                string            `protobuf:"bytes,5,opt,name=base,proto3" json:"base,omitempty"`
+	Checks              []string          `protobuf:"bytes,6,rep,name=checks,proto3" json:"checks,omitempty"`
+	Blueprints          []*Blueprint      `protobuf:"bytes,7,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	AuthorizeWork       bool              `protobuf:"varint,8,opt,name=authorize_work,json=authorizeWork,proto3" json:"authorize_work,omitempty"`
+	Destinations        []string          `protobuf:"bytes,9,rep,name=destinations,proto3" json:"destinations,omitempty"`
+	Artifact            string            `protobuf:"bytes,10,opt,name=artifact,proto3" json:"artifact,omitempty"`
+	ExpectedGeneration  int64             `protobuf:"varint,11,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
+	Constraints         string            `protobuf:"bytes,12,opt,name=constraints,proto3" json:"constraints,omitempty"`
+	Profiles            map[string]string `protobuf:"bytes,13,rep,name=profiles,proto3" json:"profiles,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	CheckTimeoutSeconds uint32            `protobuf:"varint,14,opt,name=check_timeout_seconds,json=checkTimeoutSeconds,proto3" json:"check_timeout_seconds,omitempty"`
+	ReviewLimits        *ReviewLimits     `protobuf:"bytes,15,opt,name=review_limits,json=reviewLimits,proto3" json:"review_limits,omitempty"`
 	// Explicit owner selection of the original single-Reviewer contract.
 	SingleReviewer bool        `protobuf:"varint,16,opt,name=single_reviewer,json=singleReviewer,proto3" json:"single_reviewer,omitempty"`
 	Publication    Publication `protobuf:"varint,100,opt,name=publication,proto3,enum=orrery.engine.v1.Publication" json:"publication,omitempty"`
@@ -896,6 +898,13 @@ func (x *AgreeRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AgreeRequest.ProtoReflect.Descriptor instead.
 func (*AgreeRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AgreeRequest) GetDelegateDelivery() bool {
+	if x != nil {
+		return x.DelegateDelivery
+	}
+	return false
 }
 
 func (x *AgreeRequest) GetOperationId() string {
@@ -2476,15 +2485,17 @@ func (x *Correction) GetFinding() string {
 }
 
 type Capture struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Host          string                 `protobuf:"bytes,80,opt,name=host,proto3" json:"host,omitempty"`
-	Async         bool                   `protobuf:"varint,40,opt,name=async,proto3" json:"async,omitempty"`
-	Share         bool                   `protobuf:"varint,41,opt,name=share,proto3" json:"share,omitempty"`
-	Argv          []string               `protobuf:"bytes,1,rep,name=argv,proto3" json:"argv,omitempty"`
-	Blueprints    []string               `protobuf:"bytes,2,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
-	Release       string                 `protobuf:"bytes,3,opt,name=release,proto3" json:"release,omitempty"`
-	Destination   string                 `protobuf:"bytes,4,opt,name=destination,proto3" json:"destination,omitempty"`
-	Revision      string                 `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A separate inspection of the actual outcome by the Shipper.
+	Readback      bool     `protobuf:"varint,81,opt,name=readback,proto3" json:"readback,omitempty"`
+	Host          string   `protobuf:"bytes,80,opt,name=host,proto3" json:"host,omitempty"`
+	Async         bool     `protobuf:"varint,40,opt,name=async,proto3" json:"async,omitempty"`
+	Share         bool     `protobuf:"varint,41,opt,name=share,proto3" json:"share,omitempty"`
+	Argv          []string `protobuf:"bytes,1,rep,name=argv,proto3" json:"argv,omitempty"`
+	Blueprints    []string `protobuf:"bytes,2,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	Release       string   `protobuf:"bytes,3,opt,name=release,proto3" json:"release,omitempty"`
+	Destination   string   `protobuf:"bytes,4,opt,name=destination,proto3" json:"destination,omitempty"`
+	Revision      string   `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2517,6 +2528,13 @@ func (x *Capture) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Capture.ProtoReflect.Descriptor instead.
 func (*Capture) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *Capture) GetReadback() bool {
+	if x != nil {
+		return x.Readback
+	}
+	return false
 }
 
 func (x *Capture) GetHost() string {
@@ -2721,6 +2739,7 @@ type ActRequest struct {
 	//	*ActRequest_Assure
 	//	*ActRequest_Audience
 	//	*ActRequest_Transition
+	//	*ActRequest_Confirm
 	Action        isActRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3099,6 +3118,15 @@ func (x *ActRequest) GetTransition() *TransitionProposal {
 	return nil
 }
 
+func (x *ActRequest) GetConfirm() *Confirmation {
+	if x != nil {
+		if x, ok := x.Action.(*ActRequest_Confirm); ok {
+			return x.Confirm
+		}
+	}
+	return nil
+}
+
 type isActRequest_Action interface {
 	isActRequest_Action()
 }
@@ -3244,6 +3272,10 @@ type ActRequest_Transition struct {
 	Transition *TransitionProposal `protobuf:"bytes,240,opt,name=transition,proto3,oneof"`
 }
 
+type ActRequest_Confirm struct {
+	Confirm *Confirmation `protobuf:"bytes,241,opt,name=confirm,proto3,oneof"`
+}
+
 func (*ActRequest_Commission) isActRequest_Action() {}
 
 func (*ActRequest_Delegate) isActRequest_Action() {}
@@ -3313,6 +3345,8 @@ func (*ActRequest_Assure) isActRequest_Action() {}
 func (*ActRequest_Audience) isActRequest_Action() {}
 
 func (*ActRequest_Transition) isActRequest_Action() {}
+
+func (*ActRequest_Confirm) isActRequest_Action() {}
 
 // One guarded operation that a Shipper plans for its Release. It names approved
 // commands by their ID and gives no authority.
@@ -4897,15 +4931,86 @@ func (x *Review) GetCarried() map[string]string {
 	return nil
 }
 
+// A Shipper's judgement of an independently captured result.
+type Confirmation struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Omit for a source publication that starts hosted checks only.
+	Destination   string `protobuf:"bytes,1,opt,name=destination,proto3" json:"destination,omitempty"`
+	Observation   string `protobuf:"bytes,2,opt,name=observation,proto3" json:"observation,omitempty"`
+	Explanation   string `protobuf:"bytes,3,opt,name=explanation,proto3" json:"explanation,omitempty"`
+	Health        string `protobuf:"bytes,4,opt,name=health,proto3" json:"health,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Confirmation) Reset() {
+	*x = Confirmation{}
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Confirmation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Confirmation) ProtoMessage() {}
+
+func (x *Confirmation) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Confirmation.ProtoReflect.Descriptor instead.
+func (*Confirmation) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *Confirmation) GetDestination() string {
+	if x != nil {
+		return x.Destination
+	}
+	return ""
+}
+
+func (x *Confirmation) GetObservation() string {
+	if x != nil {
+		return x.Observation
+	}
+	return ""
+}
+
+func (x *Confirmation) GetExplanation() string {
+	if x != nil {
+		return x.Explanation
+	}
+	return ""
+}
+
+func (x *Confirmation) GetHealth() string {
+	if x != nil {
+		return x.Health
+	}
+	return ""
+}
+
 type Effect struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Destination string                 `protobuf:"bytes,1,opt,name=destination,proto3" json:"destination,omitempty"`
-	Digest      string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
-	Confirmed   bool                   `protobuf:"varint,3,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
-	Uncertainty string                 `protobuf:"bytes,4,opt,name=uncertainty,proto3" json:"uncertainty,omitempty"`
-	UnixMillis  int64                  `protobuf:"varint,5,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
-	OperationId string                 `protobuf:"bytes,6,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	Changed     bool                   `protobuf:"varint,7,opt,name=changed,proto3" json:"changed,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Confirmation *Confirmation          `protobuf:"bytes,10,opt,name=confirmation,proto3" json:"confirmation,omitempty"`
+	Destination  string                 `protobuf:"bytes,1,opt,name=destination,proto3" json:"destination,omitempty"`
+	Digest       string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
+	Confirmed    bool                   `protobuf:"varint,3,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
+	Uncertainty  string                 `protobuf:"bytes,4,opt,name=uncertainty,proto3" json:"uncertainty,omitempty"`
+	UnixMillis   int64                  `protobuf:"varint,5,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
+	OperationId  string                 `protobuf:"bytes,6,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	Changed      bool                   `protobuf:"varint,7,opt,name=changed,proto3" json:"changed,omitempty"`
 	// The outcome of the latest verification of the running software.
 	Health        string `protobuf:"bytes,8,opt,name=health,proto3" json:"health,omitempty"`
 	Rollback      bool   `protobuf:"varint,9,opt,name=rollback,proto3" json:"rollback,omitempty"`
@@ -4915,7 +5020,7 @@ type Effect struct {
 
 func (x *Effect) Reset() {
 	*x = Effect{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[41]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4927,7 +5032,7 @@ func (x *Effect) String() string {
 func (*Effect) ProtoMessage() {}
 
 func (x *Effect) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[41]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4940,7 +5045,14 @@ func (x *Effect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Effect.ProtoReflect.Descriptor instead.
 func (*Effect) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{41}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *Effect) GetConfirmation() *Confirmation {
+	if x != nil {
+		return x.Confirmation
+	}
+	return nil
 }
 
 func (x *Effect) GetDestination() string {
@@ -5007,12 +5119,14 @@ func (x *Effect) GetRollback() bool {
 }
 
 type Release struct {
-	state        protoimpl.MessageState `protogen:"open.v1"`
-	Candidate    string                 `protobuf:"bytes,1,opt,name=candidate,proto3" json:"candidate,omitempty"`
-	Destinations []string               `protobuf:"bytes,2,rep,name=destinations,proto3" json:"destinations,omitempty"`
-	Attempts     []*Effect              `protobuf:"bytes,3,rep,name=attempts,proto3" json:"attempts,omitempty"`
-	Released     bool                   `protobuf:"varint,4,opt,name=released,proto3" json:"released,omitempty"`
-	Execution    string                 `protobuf:"bytes,5,opt,name=execution,proto3" json:"execution,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A separate observation that source is available to hosted checks.
+	SourceEvidence *Confirmation `protobuf:"bytes,242,opt,name=source_evidence,json=sourceEvidence,proto3" json:"source_evidence,omitempty"`
+	Candidate      string        `protobuf:"bytes,1,opt,name=candidate,proto3" json:"candidate,omitempty"`
+	Destinations   []string      `protobuf:"bytes,2,rep,name=destinations,proto3" json:"destinations,omitempty"`
+	Attempts       []*Effect     `protobuf:"bytes,3,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	Released       bool          `protobuf:"varint,4,opt,name=released,proto3" json:"released,omitempty"`
+	Execution      string        `protobuf:"bytes,5,opt,name=execution,proto3" json:"execution,omitempty"`
 	// The frozen batch this Release publishes.
 	Batch string `protobuf:"bytes,6,opt,name=batch,proto3" json:"batch,omitempty"`
 	// The published revision, when it combines this Candidate with others.
@@ -5050,7 +5164,7 @@ type Release struct {
 
 func (x *Release) Reset() {
 	*x = Release{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[42]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5062,7 +5176,7 @@ func (x *Release) String() string {
 func (*Release) ProtoMessage() {}
 
 func (x *Release) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[42]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5075,7 +5189,14 @@ func (x *Release) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Release.ProtoReflect.Descriptor instead.
 func (*Release) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{42}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *Release) GetSourceEvidence() *Confirmation {
+	if x != nil {
+		return x.SourceEvidence
+	}
+	return nil
 }
 
 func (x *Release) GetCandidate() string {
@@ -5261,7 +5382,7 @@ type ReleaseGuidance struct {
 
 func (x *ReleaseGuidance) Reset() {
 	*x = ReleaseGuidance{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[43]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5273,7 +5394,7 @@ func (x *ReleaseGuidance) String() string {
 func (*ReleaseGuidance) ProtoMessage() {}
 
 func (x *ReleaseGuidance) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[43]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5286,7 +5407,7 @@ func (x *ReleaseGuidance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseGuidance.ProtoReflect.Descriptor instead.
 func (*ReleaseGuidance) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{43}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ReleaseGuidance) GetId() string {
@@ -5405,7 +5526,7 @@ type GuidanceDocument struct {
 
 func (x *GuidanceDocument) Reset() {
 	*x = GuidanceDocument{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[44]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5417,7 +5538,7 @@ func (x *GuidanceDocument) String() string {
 func (*GuidanceDocument) ProtoMessage() {}
 
 func (x *GuidanceDocument) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[44]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5430,7 +5551,7 @@ func (x *GuidanceDocument) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuidanceDocument.ProtoReflect.Descriptor instead.
 func (*GuidanceDocument) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{44}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GuidanceDocument) GetPath() string {
@@ -5494,7 +5615,7 @@ type GuidanceText struct {
 
 func (x *GuidanceText) Reset() {
 	*x = GuidanceText{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[45]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5506,7 +5627,7 @@ func (x *GuidanceText) String() string {
 func (*GuidanceText) ProtoMessage() {}
 
 func (x *GuidanceText) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[45]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5519,7 +5640,7 @@ func (x *GuidanceText) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuidanceText.ProtoReflect.Descriptor instead.
 func (*GuidanceText) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{45}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GuidanceText) GetRevision() string {
@@ -5571,7 +5692,7 @@ type GuidanceRefresh struct {
 
 func (x *GuidanceRefresh) Reset() {
 	*x = GuidanceRefresh{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[46]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5583,7 +5704,7 @@ func (x *GuidanceRefresh) String() string {
 func (*GuidanceRefresh) ProtoMessage() {}
 
 func (x *GuidanceRefresh) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[46]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5596,7 +5717,7 @@ func (x *GuidanceRefresh) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuidanceRefresh.ProtoReflect.Descriptor instead.
 func (*GuidanceRefresh) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{46}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *GuidanceRefresh) GetReason() string {
@@ -5658,7 +5779,7 @@ type GuideRequest struct {
 
 func (x *GuideRequest) Reset() {
 	*x = GuideRequest{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[47]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5670,7 +5791,7 @@ func (x *GuideRequest) String() string {
 func (*GuideRequest) ProtoMessage() {}
 
 func (x *GuideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[47]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5683,7 +5804,7 @@ func (x *GuideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuideRequest.ProtoReflect.Descriptor instead.
 func (*GuideRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{47}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GuideRequest) GetRepository() string {
@@ -5738,7 +5859,7 @@ type GuideResponse struct {
 
 func (x *GuideResponse) Reset() {
 	*x = GuideResponse{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[48]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5750,7 +5871,7 @@ func (x *GuideResponse) String() string {
 func (*GuideResponse) ProtoMessage() {}
 
 func (x *GuideResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[48]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5763,7 +5884,7 @@ func (x *GuideResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuideResponse.ProtoReflect.Descriptor instead.
 func (*GuideResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{48}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *GuideResponse) GetGuidance() *ReleaseGuidance {
@@ -5794,7 +5915,7 @@ type GuideProposal struct {
 
 func (x *GuideProposal) Reset() {
 	*x = GuideProposal{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[49]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5806,7 +5927,7 @@ func (x *GuideProposal) String() string {
 func (*GuideProposal) ProtoMessage() {}
 
 func (x *GuideProposal) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[49]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5819,7 +5940,7 @@ func (x *GuideProposal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuideProposal.ProtoReflect.Descriptor instead.
 func (*GuideProposal) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{49}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *GuideProposal) GetPath() string {
@@ -5870,7 +5991,7 @@ type ReleasePlan struct {
 
 func (x *ReleasePlan) Reset() {
 	*x = ReleasePlan{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[50]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5882,7 +6003,7 @@ func (x *ReleasePlan) String() string {
 func (*ReleasePlan) ProtoMessage() {}
 
 func (x *ReleasePlan) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[50]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5895,7 +6016,7 @@ func (x *ReleasePlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleasePlan.ProtoReflect.Descriptor instead.
 func (*ReleasePlan) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{50}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ReleasePlan) GetOutcome() string {
@@ -5963,7 +6084,7 @@ type PlanStep struct {
 
 func (x *PlanStep) Reset() {
 	*x = PlanStep{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[51]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5975,7 +6096,7 @@ func (x *PlanStep) String() string {
 func (*PlanStep) ProtoMessage() {}
 
 func (x *PlanStep) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[51]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5988,7 +6109,7 @@ func (x *PlanStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanStep.ProtoReflect.Descriptor instead.
 func (*PlanStep) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{51}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *PlanStep) GetId() string {
@@ -6030,7 +6151,7 @@ type ReleaseClaim struct {
 
 func (x *ReleaseClaim) Reset() {
 	*x = ReleaseClaim{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[52]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6042,7 +6163,7 @@ func (x *ReleaseClaim) String() string {
 func (*ReleaseClaim) ProtoMessage() {}
 
 func (x *ReleaseClaim) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[52]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6055,7 +6176,7 @@ func (x *ReleaseClaim) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseClaim.ProtoReflect.Descriptor instead.
 func (*ReleaseClaim) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{52}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ReleaseClaim) GetId() string {
@@ -6090,7 +6211,7 @@ type ReleaseAssessment struct {
 
 func (x *ReleaseAssessment) Reset() {
 	*x = ReleaseAssessment{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[53]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6102,7 +6223,7 @@ func (x *ReleaseAssessment) String() string {
 func (*ReleaseAssessment) ProtoMessage() {}
 
 func (x *ReleaseAssessment) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[53]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6115,7 +6236,7 @@ func (x *ReleaseAssessment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseAssessment.ProtoReflect.Descriptor instead.
 func (*ReleaseAssessment) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{53}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ReleaseAssessment) GetClaim() string {
@@ -6205,7 +6326,7 @@ type ReleaseTransition struct {
 
 func (x *ReleaseTransition) Reset() {
 	*x = ReleaseTransition{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[54]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6217,7 +6338,7 @@ func (x *ReleaseTransition) String() string {
 func (*ReleaseTransition) ProtoMessage() {}
 
 func (x *ReleaseTransition) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[54]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6230,7 +6351,7 @@ func (x *ReleaseTransition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseTransition.ProtoReflect.Descriptor instead.
 func (*ReleaseTransition) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{54}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ReleaseTransition) GetId() string {
@@ -6416,7 +6537,7 @@ type ReleaseChange struct {
 
 func (x *ReleaseChange) Reset() {
 	*x = ReleaseChange{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[55]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6428,7 +6549,7 @@ func (x *ReleaseChange) String() string {
 func (*ReleaseChange) ProtoMessage() {}
 
 func (x *ReleaseChange) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[55]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6441,7 +6562,7 @@ func (x *ReleaseChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseChange.ProtoReflect.Descriptor instead.
 func (*ReleaseChange) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{55}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ReleaseChange) GetKind() string {
@@ -6557,7 +6678,7 @@ type Observation struct {
 
 func (x *Observation) Reset() {
 	*x = Observation{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[56]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6569,7 +6690,7 @@ func (x *Observation) String() string {
 func (*Observation) ProtoMessage() {}
 
 func (x *Observation) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[56]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6582,7 +6703,7 @@ func (x *Observation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Observation.ProtoReflect.Descriptor instead.
 func (*Observation) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{56}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *Observation) GetAttempt() string {
@@ -6703,7 +6824,7 @@ type Finding struct {
 
 func (x *Finding) Reset() {
 	*x = Finding{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[57]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6715,7 +6836,7 @@ func (x *Finding) String() string {
 func (*Finding) ProtoMessage() {}
 
 func (x *Finding) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[57]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6728,7 +6849,7 @@ func (x *Finding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Finding.ProtoReflect.Descriptor instead.
 func (*Finding) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{57}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *Finding) GetId() string {
@@ -6849,7 +6970,7 @@ type Invocation struct {
 
 func (x *Invocation) Reset() {
 	*x = Invocation{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[58]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6861,7 +6982,7 @@ func (x *Invocation) String() string {
 func (*Invocation) ProtoMessage() {}
 
 func (x *Invocation) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[58]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6874,7 +6995,7 @@ func (x *Invocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Invocation.ProtoReflect.Descriptor instead.
 func (*Invocation) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{58}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *Invocation) GetHost() string {
@@ -7068,7 +7189,7 @@ type Dependency struct {
 
 func (x *Dependency) Reset() {
 	*x = Dependency{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[59]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7080,7 +7201,7 @@ func (x *Dependency) String() string {
 func (*Dependency) ProtoMessage() {}
 
 func (x *Dependency) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[59]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7093,7 +7214,7 @@ func (x *Dependency) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Dependency.ProtoReflect.Descriptor instead.
 func (*Dependency) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{59}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *Dependency) GetReason() *Signal {
@@ -7153,22 +7274,24 @@ func (x *Dependency) GetUntil() int64 {
 }
 
 type Notice struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Recipient      string                 `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	Source         string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
-	Cause          string                 `protobuf:"bytes,4,opt,name=cause,proto3" json:"cause,omitempty"`
-	DeliveredTo    string                 `protobuf:"bytes,5,opt,name=delivered_to,json=deliveredTo,proto3" json:"delivered_to,omitempty"`
-	Acknowledged   bool                   `protobuf:"varint,6,opt,name=acknowledged,proto3" json:"acknowledged,omitempty"`
-	QuestionId     string                 `protobuf:"bytes,7,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
-	SignalPosition int64                  `protobuf:"varint,8,opt,name=signal_position,json=signalPosition,proto3" json:"signal_position,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A question from the Shipper of a shared assembly to its lead source Director.
+	Forwarded      *Signal `protobuf:"bytes,9,opt,name=forwarded,proto3" json:"forwarded,omitempty"`
+	Id             string  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Recipient      string  `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	Source         string  `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Cause          string  `protobuf:"bytes,4,opt,name=cause,proto3" json:"cause,omitempty"`
+	DeliveredTo    string  `protobuf:"bytes,5,opt,name=delivered_to,json=deliveredTo,proto3" json:"delivered_to,omitempty"`
+	Acknowledged   bool    `protobuf:"varint,6,opt,name=acknowledged,proto3" json:"acknowledged,omitempty"`
+	QuestionId     string  `protobuf:"bytes,7,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
+	SignalPosition int64   `protobuf:"varint,8,opt,name=signal_position,json=signalPosition,proto3" json:"signal_position,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Notice) Reset() {
 	*x = Notice{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[60]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7180,7 +7303,7 @@ func (x *Notice) String() string {
 func (*Notice) ProtoMessage() {}
 
 func (x *Notice) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[60]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7193,7 +7316,14 @@ func (x *Notice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Notice.ProtoReflect.Descriptor instead.
 func (*Notice) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{60}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *Notice) GetForwarded() *Signal {
+	if x != nil {
+		return x.Forwarded
+	}
+	return nil
 }
 
 func (x *Notice) GetId() string {
@@ -7294,7 +7424,7 @@ type Design struct {
 
 func (x *Design) Reset() {
 	*x = Design{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[61]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7306,7 +7436,7 @@ func (x *Design) String() string {
 func (*Design) ProtoMessage() {}
 
 func (x *Design) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[61]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7319,7 +7449,7 @@ func (x *Design) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Design.ProtoReflect.Descriptor instead.
 func (*Design) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{61}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *Design) GetPlacement() *DesignPlacement {
@@ -7561,7 +7691,7 @@ type DeliveryRecord struct {
 
 func (x *DeliveryRecord) Reset() {
 	*x = DeliveryRecord{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[62]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7573,7 +7703,7 @@ func (x *DeliveryRecord) String() string {
 func (*DeliveryRecord) ProtoMessage() {}
 
 func (x *DeliveryRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[62]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7586,7 +7716,7 @@ func (x *DeliveryRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliveryRecord.ProtoReflect.Descriptor instead.
 func (*DeliveryRecord) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{62}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *DeliveryRecord) GetChecksRetired() bool {
@@ -7722,7 +7852,7 @@ type ResourceClaim struct {
 
 func (x *ResourceClaim) Reset() {
 	*x = ResourceClaim{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[63]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7734,7 +7864,7 @@ func (x *ResourceClaim) String() string {
 func (*ResourceClaim) ProtoMessage() {}
 
 func (x *ResourceClaim) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[63]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7747,7 +7877,7 @@ func (x *ResourceClaim) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceClaim.ProtoReflect.Descriptor instead.
 func (*ResourceClaim) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{63}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ResourceClaim) GetOperation() string {
@@ -7795,7 +7925,7 @@ type OperationReceipt struct {
 
 func (x *OperationReceipt) Reset() {
 	*x = OperationReceipt{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[64]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7807,7 +7937,7 @@ func (x *OperationReceipt) String() string {
 func (*OperationReceipt) ProtoMessage() {}
 
 func (x *OperationReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[64]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7820,7 +7950,7 @@ func (x *OperationReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationReceipt.ProtoReflect.Descriptor instead.
 func (*OperationReceipt) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{64}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *OperationReceipt) GetFingerprint() []byte {
@@ -7859,7 +7989,7 @@ type DesignSubmission struct {
 
 func (x *DesignSubmission) Reset() {
 	*x = DesignSubmission{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[65]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7871,7 +8001,7 @@ func (x *DesignSubmission) String() string {
 func (*DesignSubmission) ProtoMessage() {}
 
 func (x *DesignSubmission) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[65]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7884,7 +8014,7 @@ func (x *DesignSubmission) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignSubmission.ProtoReflect.Descriptor instead.
 func (*DesignSubmission) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{65}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *DesignSubmission) GetOperationId() string {
@@ -7994,7 +8124,7 @@ type SubmitDesignsRequest struct {
 
 func (x *SubmitDesignsRequest) Reset() {
 	*x = SubmitDesignsRequest{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[66]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8006,7 +8136,7 @@ func (x *SubmitDesignsRequest) String() string {
 func (*SubmitDesignsRequest) ProtoMessage() {}
 
 func (x *SubmitDesignsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[66]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8019,7 +8149,7 @@ func (x *SubmitDesignsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitDesignsRequest.ProtoReflect.Descriptor instead.
 func (*SubmitDesignsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{66}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *SubmitDesignsRequest) GetDesigns() []*DesignSubmission {
@@ -8045,7 +8175,7 @@ type DesignReceipt struct {
 
 func (x *DesignReceipt) Reset() {
 	*x = DesignReceipt{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[67]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8057,7 +8187,7 @@ func (x *DesignReceipt) String() string {
 func (*DesignReceipt) ProtoMessage() {}
 
 func (x *DesignReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[67]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8070,7 +8200,7 @@ func (x *DesignReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignReceipt.ProtoReflect.Descriptor instead.
 func (*DesignReceipt) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{67}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *DesignReceipt) GetDesignId() string {
@@ -8131,7 +8261,7 @@ type SubmitDesignsResponse struct {
 
 func (x *SubmitDesignsResponse) Reset() {
 	*x = SubmitDesignsResponse{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[68]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8143,7 +8273,7 @@ func (x *SubmitDesignsResponse) String() string {
 func (*SubmitDesignsResponse) ProtoMessage() {}
 
 func (x *SubmitDesignsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[68]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8156,7 +8286,7 @@ func (x *SubmitDesignsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitDesignsResponse.ProtoReflect.Descriptor instead.
 func (*SubmitDesignsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{68}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *SubmitDesignsResponse) GetResults() []*DesignReceipt {
@@ -8178,7 +8308,7 @@ type ReadDesignRequest struct {
 
 func (x *ReadDesignRequest) Reset() {
 	*x = ReadDesignRequest{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[69]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8190,7 +8320,7 @@ func (x *ReadDesignRequest) String() string {
 func (*ReadDesignRequest) ProtoMessage() {}
 
 func (x *ReadDesignRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[69]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8203,7 +8333,7 @@ func (x *ReadDesignRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadDesignRequest.ProtoReflect.Descriptor instead.
 func (*ReadDesignRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{69}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ReadDesignRequest) GetDesignId() string {
@@ -8248,7 +8378,7 @@ type ReadDesignResponse struct {
 
 func (x *ReadDesignResponse) Reset() {
 	*x = ReadDesignResponse{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[70]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8260,7 +8390,7 @@ func (x *ReadDesignResponse) String() string {
 func (*ReadDesignResponse) ProtoMessage() {}
 
 func (x *ReadDesignResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[70]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8273,7 +8403,7 @@ func (x *ReadDesignResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadDesignResponse.ProtoReflect.Descriptor instead.
 func (*ReadDesignResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{70}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ReadDesignResponse) GetDesign() *Design {
@@ -8339,7 +8469,7 @@ type ProjectRecipe struct {
 
 func (x *ProjectRecipe) Reset() {
 	*x = ProjectRecipe{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[71]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8351,7 +8481,7 @@ func (x *ProjectRecipe) String() string {
 func (*ProjectRecipe) ProtoMessage() {}
 
 func (x *ProjectRecipe) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[71]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8364,7 +8494,7 @@ func (x *ProjectRecipe) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectRecipe.ProtoReflect.Descriptor instead.
 func (*ProjectRecipe) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{71}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *ProjectRecipe) GetBindingHosts() []string {
@@ -8463,7 +8593,7 @@ type ProjectFile struct {
 
 func (x *ProjectFile) Reset() {
 	*x = ProjectFile{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[72]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8475,7 +8605,7 @@ func (x *ProjectFile) String() string {
 func (*ProjectFile) ProtoMessage() {}
 
 func (x *ProjectFile) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[72]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8488,7 +8618,7 @@ func (x *ProjectFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectFile.ProtoReflect.Descriptor instead.
 func (*ProjectFile) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{72}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ProjectFile) GetSource() string {
@@ -8530,7 +8660,7 @@ type ProjectDependency struct {
 
 func (x *ProjectDependency) Reset() {
 	*x = ProjectDependency{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[73]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8542,7 +8672,7 @@ func (x *ProjectDependency) String() string {
 func (*ProjectDependency) ProtoMessage() {}
 
 func (x *ProjectDependency) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[73]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8555,7 +8685,7 @@ func (x *ProjectDependency) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectDependency.ProtoReflect.Descriptor instead.
 func (*ProjectDependency) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{73}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ProjectDependency) GetInputs() []string {
@@ -8591,7 +8721,7 @@ type ExecutionStatus struct {
 
 func (x *ExecutionStatus) Reset() {
 	*x = ExecutionStatus{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[74]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8603,7 +8733,7 @@ func (x *ExecutionStatus) String() string {
 func (*ExecutionStatus) ProtoMessage() {}
 
 func (x *ExecutionStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[74]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8616,7 +8746,7 @@ func (x *ExecutionStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionStatus.ProtoReflect.Descriptor instead.
 func (*ExecutionStatus) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{74}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ExecutionStatus) GetGeneration() int64 {
@@ -8664,7 +8794,7 @@ type ProjectEnvironment struct {
 
 func (x *ProjectEnvironment) Reset() {
 	*x = ProjectEnvironment{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[75]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8676,7 +8806,7 @@ func (x *ProjectEnvironment) String() string {
 func (*ProjectEnvironment) ProtoMessage() {}
 
 func (x *ProjectEnvironment) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[75]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8689,7 +8819,7 @@ func (x *ProjectEnvironment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectEnvironment.ProtoReflect.Descriptor instead.
 func (*ProjectEnvironment) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{75}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ProjectEnvironment) GetHost() string {
@@ -8766,7 +8896,7 @@ type RetryChecks struct {
 
 func (x *RetryChecks) Reset() {
 	*x = RetryChecks{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[76]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8778,7 +8908,7 @@ func (x *RetryChecks) String() string {
 func (*RetryChecks) ProtoMessage() {}
 
 func (x *RetryChecks) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[76]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8791,7 +8921,7 @@ func (x *RetryChecks) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryChecks.ProtoReflect.Descriptor instead.
 func (*RetryChecks) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{76}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *RetryChecks) GetHost() string {
@@ -8835,7 +8965,7 @@ type RetryBatch struct {
 
 func (x *RetryBatch) Reset() {
 	*x = RetryBatch{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[77]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8847,7 +8977,7 @@ func (x *RetryBatch) String() string {
 func (*RetryBatch) ProtoMessage() {}
 
 func (x *RetryBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[77]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8860,7 +8990,7 @@ func (x *RetryBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryBatch.ProtoReflect.Descriptor instead.
 func (*RetryBatch) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{77}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *RetryBatch) GetId() string {
@@ -8967,7 +9097,7 @@ type InputManifest struct {
 
 func (x *InputManifest) Reset() {
 	*x = InputManifest{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[78]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8979,7 +9109,7 @@ func (x *InputManifest) String() string {
 func (*InputManifest) ProtoMessage() {}
 
 func (x *InputManifest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[78]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8992,7 +9122,7 @@ func (x *InputManifest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputManifest.ProtoReflect.Descriptor instead.
 func (*InputManifest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{78}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *InputManifest) GetRevision() string {
@@ -9080,34 +9210,36 @@ func (x *InputManifest) GetRecovery() *HostRecovery {
 }
 
 type CommandAttempt struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Actor         string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
-	Agreement     int64                  `protobuf:"varint,3,opt,name=agreement,proto3" json:"agreement,omitempty"`
-	Candidate     string                 `protobuf:"bytes,4,opt,name=candidate,proto3" json:"candidate,omitempty"`
-	Previous      string                 `protobuf:"bytes,5,opt,name=previous,proto3" json:"previous,omitempty"`
-	Host          string                 `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
-	Submitted     int64                  `protobuf:"varint,7,opt,name=submitted,proto3" json:"submitted,omitempty"`
-	Started       int64                  `protobuf:"varint,8,opt,name=started,proto3" json:"started,omitempty"`
-	Deadline      int64                  `protobuf:"varint,9,opt,name=deadline,proto3" json:"deadline,omitempty"`
-	Ended         int64                  `protobuf:"varint,10,opt,name=ended,proto3" json:"ended,omitempty"`
-	Cancel        string                 `protobuf:"bytes,11,opt,name=cancel,proto3" json:"cancel,omitempty"`
-	Status        *ExecutionStatus       `protobuf:"bytes,12,opt,name=status,proto3" json:"status,omitempty"`
-	Manifest      *InputManifest         `protobuf:"bytes,13,opt,name=manifest,proto3" json:"manifest,omitempty"`
-	Observation   string                 `protobuf:"bytes,14,opt,name=observation,proto3" json:"observation,omitempty"`
-	Share         bool                   `protobuf:"varint,15,opt,name=share,proto3" json:"share,omitempty"`
-	Subject       *Subject               `protobuf:"bytes,16,opt,name=subject,proto3" json:"subject,omitempty"`
-	Origin        string                 `protobuf:"bytes,17,opt,name=origin,proto3" json:"origin,omitempty"`
-	Blueprints    []string               `protobuf:"bytes,18,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
-	Execution     string                 `protobuf:"bytes,19,opt,name=execution,proto3" json:"execution,omitempty"`
-	Guard         *CommandGuard          `protobuf:"bytes,160,opt,name=guard,proto3" json:"guard,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ReleaseBatch     string                 `protobuf:"bytes,20,opt,name=release_batch,json=releaseBatch,proto3" json:"release_batch,omitempty"`
+	DeliveryMandates []string               `protobuf:"bytes,21,rep,name=delivery_mandates,json=deliveryMandates,proto3" json:"delivery_mandates,omitempty"`
+	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Actor            string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
+	Agreement        int64                  `protobuf:"varint,3,opt,name=agreement,proto3" json:"agreement,omitempty"`
+	Candidate        string                 `protobuf:"bytes,4,opt,name=candidate,proto3" json:"candidate,omitempty"`
+	Previous         string                 `protobuf:"bytes,5,opt,name=previous,proto3" json:"previous,omitempty"`
+	Host             string                 `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	Submitted        int64                  `protobuf:"varint,7,opt,name=submitted,proto3" json:"submitted,omitempty"`
+	Started          int64                  `protobuf:"varint,8,opt,name=started,proto3" json:"started,omitempty"`
+	Deadline         int64                  `protobuf:"varint,9,opt,name=deadline,proto3" json:"deadline,omitempty"`
+	Ended            int64                  `protobuf:"varint,10,opt,name=ended,proto3" json:"ended,omitempty"`
+	Cancel           string                 `protobuf:"bytes,11,opt,name=cancel,proto3" json:"cancel,omitempty"`
+	Status           *ExecutionStatus       `protobuf:"bytes,12,opt,name=status,proto3" json:"status,omitempty"`
+	Manifest         *InputManifest         `protobuf:"bytes,13,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	Observation      string                 `protobuf:"bytes,14,opt,name=observation,proto3" json:"observation,omitempty"`
+	Share            bool                   `protobuf:"varint,15,opt,name=share,proto3" json:"share,omitempty"`
+	Subject          *Subject               `protobuf:"bytes,16,opt,name=subject,proto3" json:"subject,omitempty"`
+	Origin           string                 `protobuf:"bytes,17,opt,name=origin,proto3" json:"origin,omitempty"`
+	Blueprints       []string               `protobuf:"bytes,18,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	Execution        string                 `protobuf:"bytes,19,opt,name=execution,proto3" json:"execution,omitempty"`
+	Guard            *CommandGuard          `protobuf:"bytes,160,opt,name=guard,proto3" json:"guard,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CommandAttempt) Reset() {
 	*x = CommandAttempt{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[79]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9119,7 +9251,7 @@ func (x *CommandAttempt) String() string {
 func (*CommandAttempt) ProtoMessage() {}
 
 func (x *CommandAttempt) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[79]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9132,7 +9264,21 @@ func (x *CommandAttempt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandAttempt.ProtoReflect.Descriptor instead.
 func (*CommandAttempt) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{79}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{80}
+}
+
+func (x *CommandAttempt) GetReleaseBatch() string {
+	if x != nil {
+		return x.ReleaseBatch
+	}
+	return ""
+}
+
+func (x *CommandAttempt) GetDeliveryMandates() []string {
+	if x != nil {
+		return x.DeliveryMandates
+	}
+	return nil
 }
 
 func (x *CommandAttempt) GetId() string {
@@ -9296,7 +9442,7 @@ type CommandGuard struct {
 
 func (x *CommandGuard) Reset() {
 	*x = CommandGuard{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[80]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9308,7 +9454,7 @@ func (x *CommandGuard) String() string {
 func (*CommandGuard) ProtoMessage() {}
 
 func (x *CommandGuard) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[80]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9321,7 +9467,7 @@ func (x *CommandGuard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandGuard.ProtoReflect.Descriptor instead.
 func (*CommandGuard) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{80}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *CommandGuard) GetStartBy() int64 {
@@ -9386,7 +9532,7 @@ type HostRecovery struct {
 
 func (x *HostRecovery) Reset() {
 	*x = HostRecovery{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[81]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9398,7 +9544,7 @@ func (x *HostRecovery) String() string {
 func (*HostRecovery) ProtoMessage() {}
 
 func (x *HostRecovery) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[81]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9411,7 +9557,7 @@ func (x *HostRecovery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostRecovery.ProtoReflect.Descriptor instead.
 func (*HostRecovery) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{81}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *HostRecovery) GetOutcome() string {
@@ -9447,7 +9593,7 @@ type ReviewLimits struct {
 
 func (x *ReviewLimits) Reset() {
 	*x = ReviewLimits{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[82]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9459,7 +9605,7 @@ func (x *ReviewLimits) String() string {
 func (*ReviewLimits) ProtoMessage() {}
 
 func (x *ReviewLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[82]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9472,7 +9618,7 @@ func (x *ReviewLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewLimits.ProtoReflect.Descriptor instead.
 func (*ReviewLimits) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{82}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ReviewLimits) GetCapacity() uint32 {
@@ -9514,7 +9660,7 @@ type DiscoveryGrant struct {
 
 func (x *DiscoveryGrant) Reset() {
 	*x = DiscoveryGrant{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[83]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9526,7 +9672,7 @@ func (x *DiscoveryGrant) String() string {
 func (*DiscoveryGrant) ProtoMessage() {}
 
 func (x *DiscoveryGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[83]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9539,7 +9685,7 @@ func (x *DiscoveryGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryGrant.ProtoReflect.Descriptor instead.
 func (*DiscoveryGrant) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{83}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *DiscoveryGrant) GetCandidate() string {
@@ -9575,7 +9721,7 @@ type ReviewRating struct {
 
 func (x *ReviewRating) Reset() {
 	*x = ReviewRating{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[84]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9587,7 +9733,7 @@ func (x *ReviewRating) String() string {
 func (*ReviewRating) ProtoMessage() {}
 
 func (x *ReviewRating) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[84]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9600,7 +9746,7 @@ func (x *ReviewRating) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewRating.ProtoReflect.Descriptor instead.
 func (*ReviewRating) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{84}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ReviewRating) GetImpact() uint32 {
@@ -9644,7 +9790,7 @@ type Claim struct {
 
 func (x *Claim) Reset() {
 	*x = Claim{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[85]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9656,7 +9802,7 @@ func (x *Claim) String() string {
 func (*Claim) ProtoMessage() {}
 
 func (x *Claim) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[85]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9669,7 +9815,7 @@ func (x *Claim) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Claim.ProtoReflect.Descriptor instead.
 func (*Claim) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{85}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *Claim) GetFailure() string {
@@ -9723,7 +9869,7 @@ type Verdict struct {
 
 func (x *Verdict) Reset() {
 	*x = Verdict{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[86]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9735,7 +9881,7 @@ func (x *Verdict) String() string {
 func (*Verdict) ProtoMessage() {}
 
 func (x *Verdict) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[86]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9748,7 +9894,7 @@ func (x *Verdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Verdict.ProtoReflect.Descriptor instead.
 func (*Verdict) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{86}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *Verdict) GetFinding() string {
@@ -9825,7 +9971,7 @@ type ReviewTask struct {
 
 func (x *ReviewTask) Reset() {
 	*x = ReviewTask{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[87]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9837,7 +9983,7 @@ func (x *ReviewTask) String() string {
 func (*ReviewTask) ProtoMessage() {}
 
 func (x *ReviewTask) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[87]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9850,7 +9996,7 @@ func (x *ReviewTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewTask.ProtoReflect.Descriptor instead.
 func (*ReviewTask) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{87}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *ReviewTask) GetStage() string {
@@ -9977,7 +10123,7 @@ type ReviewPlan struct {
 
 func (x *ReviewPlan) Reset() {
 	*x = ReviewPlan{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[88]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9989,7 +10135,7 @@ func (x *ReviewPlan) String() string {
 func (*ReviewPlan) ProtoMessage() {}
 
 func (x *ReviewPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[88]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10002,7 +10148,7 @@ func (x *ReviewPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewPlan.ProtoReflect.Descriptor instead.
 func (*ReviewPlan) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{88}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *ReviewPlan) GetGroups() []*ReviewGroup {
@@ -10045,7 +10191,7 @@ type ReviewGroup struct {
 
 func (x *ReviewGroup) Reset() {
 	*x = ReviewGroup{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[89]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10057,7 +10203,7 @@ func (x *ReviewGroup) String() string {
 func (*ReviewGroup) ProtoMessage() {}
 
 func (x *ReviewGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[89]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10070,7 +10216,7 @@ func (x *ReviewGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewGroup.ProtoReflect.Descriptor instead.
 func (*ReviewGroup) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{89}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *ReviewGroup) GetPrimary() []*SourceRange {
@@ -10114,7 +10260,7 @@ type SourceRange struct {
 
 func (x *SourceRange) Reset() {
 	*x = SourceRange{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[90]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10126,7 +10272,7 @@ func (x *SourceRange) String() string {
 func (*SourceRange) ProtoMessage() {}
 
 func (x *SourceRange) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[90]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10139,7 +10285,7 @@ func (x *SourceRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceRange.ProtoReflect.Descriptor instead.
 func (*SourceRange) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{90}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *SourceRange) GetPath() string {
@@ -10188,7 +10334,7 @@ type ReviewPair struct {
 
 func (x *ReviewPair) Reset() {
 	*x = ReviewPair{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[91]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10200,7 +10346,7 @@ func (x *ReviewPair) String() string {
 func (*ReviewPair) ProtoMessage() {}
 
 func (x *ReviewPair) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[91]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10213,7 +10359,7 @@ func (x *ReviewPair) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewPair.ProtoReflect.Descriptor instead.
 func (*ReviewPair) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{91}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *ReviewPair) GetLeft() uint32 {
@@ -10241,7 +10387,11 @@ func (x *ReviewPair) GetReferences() string {
 // is recorded on unless repository is set.
 type ShippingInstruction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Delegate the publication owed by this Design. Text is the owner's instruction.
+	Mandate bool `protobuf:"varint,162,opt,name=mandate,proto3" json:"mandate,omitempty"`
+	// Set by the controller on a mandate. An amendment ends it.
+	Generation int64  `protobuf:"varint,163,opt,name=generation,proto3" json:"generation,omitempty"`
+	Id         string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The owner's words.
 	Text        string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	Recorded    int64  `protobuf:"varint,3,opt,name=recorded,proto3" json:"recorded,omitempty"`
@@ -10275,7 +10425,7 @@ type ShippingInstruction struct {
 
 func (x *ShippingInstruction) Reset() {
 	*x = ShippingInstruction{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[92]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10287,7 +10437,7 @@ func (x *ShippingInstruction) String() string {
 func (*ShippingInstruction) ProtoMessage() {}
 
 func (x *ShippingInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[92]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10300,7 +10450,21 @@ func (x *ShippingInstruction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingInstruction.ProtoReflect.Descriptor instead.
 func (*ShippingInstruction) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{92}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{93}
+}
+
+func (x *ShippingInstruction) GetMandate() bool {
+	if x != nil {
+		return x.Mandate
+	}
+	return false
+}
+
+func (x *ShippingInstruction) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 func (x *ShippingInstruction) GetId() string {
@@ -10448,7 +10612,7 @@ type EffectGrant struct {
 
 func (x *EffectGrant) Reset() {
 	*x = EffectGrant{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[93]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10460,7 +10624,7 @@ func (x *EffectGrant) String() string {
 func (*EffectGrant) ProtoMessage() {}
 
 func (x *EffectGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[93]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10473,7 +10637,7 @@ func (x *EffectGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EffectGrant.ProtoReflect.Descriptor instead.
 func (*EffectGrant) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{93}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *EffectGrant) GetKind() string {
@@ -10520,7 +10684,7 @@ type CommandBinding struct {
 
 func (x *CommandBinding) Reset() {
 	*x = CommandBinding{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[94]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10532,7 +10696,7 @@ func (x *CommandBinding) String() string {
 func (*CommandBinding) ProtoMessage() {}
 
 func (x *CommandBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[94]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10545,7 +10709,7 @@ func (x *CommandBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandBinding.ProtoReflect.Descriptor instead.
 func (*CommandBinding) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{94}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *CommandBinding) GetId() string {
@@ -10616,7 +10780,7 @@ type EffectExposure struct {
 
 func (x *EffectExposure) Reset() {
 	*x = EffectExposure{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[95]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10628,7 +10792,7 @@ func (x *EffectExposure) String() string {
 func (*EffectExposure) ProtoMessage() {}
 
 func (x *EffectExposure) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[95]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10641,7 +10805,7 @@ func (x *EffectExposure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EffectExposure.ProtoReflect.Descriptor instead.
 func (*EffectExposure) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{95}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *EffectExposure) GetResource() string {
@@ -10673,7 +10837,7 @@ type EffectReach struct {
 
 func (x *EffectReach) Reset() {
 	*x = EffectReach{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[96]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10685,7 +10849,7 @@ func (x *EffectReach) String() string {
 func (*EffectReach) ProtoMessage() {}
 
 func (x *EffectReach) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[96]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10698,7 +10862,7 @@ func (x *EffectReach) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EffectReach.ProtoReflect.Descriptor instead.
 func (*EffectReach) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{96}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *EffectReach) GetKind() string {
@@ -10748,7 +10912,7 @@ type ShippingWindow struct {
 
 func (x *ShippingWindow) Reset() {
 	*x = ShippingWindow{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[97]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10760,7 +10924,7 @@ func (x *ShippingWindow) String() string {
 func (*ShippingWindow) ProtoMessage() {}
 
 func (x *ShippingWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[97]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10773,7 +10937,7 @@ func (x *ShippingWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingWindow.ProtoReflect.Descriptor instead.
 func (*ShippingWindow) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{97}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *ShippingWindow) GetDays() []string {
@@ -10826,7 +10990,7 @@ type ShippingRelation struct {
 
 func (x *ShippingRelation) Reset() {
 	*x = ShippingRelation{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[98]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10838,7 +11002,7 @@ func (x *ShippingRelation) String() string {
 func (*ShippingRelation) ProtoMessage() {}
 
 func (x *ShippingRelation) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[98]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10851,7 +11015,7 @@ func (x *ShippingRelation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingRelation.ProtoReflect.Descriptor instead.
 func (*ShippingRelation) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{98}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *ShippingRelation) GetId() string {
@@ -10928,7 +11092,7 @@ type GrantRecord struct {
 
 func (x *GrantRecord) Reset() {
 	*x = GrantRecord{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[99]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10940,7 +11104,7 @@ func (x *GrantRecord) String() string {
 func (*GrantRecord) ProtoMessage() {}
 
 func (x *GrantRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[99]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10953,7 +11117,7 @@ func (x *GrantRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantRecord.ProtoReflect.Descriptor instead.
 func (*GrantRecord) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{99}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *GrantRecord) GetId() string {
@@ -10999,7 +11163,7 @@ type RolloutDecision struct {
 
 func (x *RolloutDecision) Reset() {
 	*x = RolloutDecision{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[100]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11011,7 +11175,7 @@ func (x *RolloutDecision) String() string {
 func (*RolloutDecision) ProtoMessage() {}
 
 func (x *RolloutDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[100]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11024,7 +11188,7 @@ func (x *RolloutDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RolloutDecision.ProtoReflect.Descriptor instead.
 func (*RolloutDecision) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{100}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *RolloutDecision) GetCandidate() string {
@@ -11123,7 +11287,7 @@ type ReleaseIncident struct {
 
 func (x *ReleaseIncident) Reset() {
 	*x = ReleaseIncident{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[101]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11135,7 +11299,7 @@ func (x *ReleaseIncident) String() string {
 func (*ReleaseIncident) ProtoMessage() {}
 
 func (x *ReleaseIncident) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[101]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11148,7 +11312,7 @@ func (x *ReleaseIncident) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseIncident.ProtoReflect.Descriptor instead.
 func (*ReleaseIncident) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{101}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *ReleaseIncident) GetId() string {
@@ -11346,7 +11510,7 @@ type ReleaseExposure struct {
 
 func (x *ReleaseExposure) Reset() {
 	*x = ReleaseExposure{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[102]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11358,7 +11522,7 @@ func (x *ReleaseExposure) String() string {
 func (*ReleaseExposure) ProtoMessage() {}
 
 func (x *ReleaseExposure) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[102]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11371,7 +11535,7 @@ func (x *ReleaseExposure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseExposure.ProtoReflect.Descriptor instead.
 func (*ReleaseExposure) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{102}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *ReleaseExposure) GetDestination() string {
@@ -11417,7 +11581,7 @@ type IncidentAction struct {
 
 func (x *IncidentAction) Reset() {
 	*x = IncidentAction{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[103]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11429,7 +11593,7 @@ func (x *IncidentAction) String() string {
 func (*IncidentAction) ProtoMessage() {}
 
 func (x *IncidentAction) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[103]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11442,7 +11606,7 @@ func (x *IncidentAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IncidentAction.ProtoReflect.Descriptor instead.
 func (*IncidentAction) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{103}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *IncidentAction) GetName() string {
@@ -11561,7 +11725,7 @@ type IndependentDelivery struct {
 
 func (x *IndependentDelivery) Reset() {
 	*x = IndependentDelivery{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[104]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11573,7 +11737,7 @@ func (x *IndependentDelivery) String() string {
 func (*IndependentDelivery) ProtoMessage() {}
 
 func (x *IndependentDelivery) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[104]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11586,7 +11750,7 @@ func (x *IndependentDelivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndependentDelivery.ProtoReflect.Descriptor instead.
 func (*IndependentDelivery) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{104}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *IndependentDelivery) GetIncident() string {
@@ -11637,7 +11801,7 @@ type ShippingMember struct {
 
 func (x *ShippingMember) Reset() {
 	*x = ShippingMember{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[105]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11649,7 +11813,7 @@ func (x *ShippingMember) String() string {
 func (*ShippingMember) ProtoMessage() {}
 
 func (x *ShippingMember) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[105]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11662,7 +11826,7 @@ func (x *ShippingMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingMember.ProtoReflect.Descriptor instead.
 func (*ShippingMember) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{105}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *ShippingMember) GetDesign() string {
@@ -11734,7 +11898,7 @@ type ShippingBatch struct {
 
 func (x *ShippingBatch) Reset() {
 	*x = ShippingBatch{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[106]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11746,7 +11910,7 @@ func (x *ShippingBatch) String() string {
 func (*ShippingBatch) ProtoMessage() {}
 
 func (x *ShippingBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[106]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11759,7 +11923,7 @@ func (x *ShippingBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingBatch.ProtoReflect.Descriptor instead.
 func (*ShippingBatch) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{106}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *ShippingBatch) GetId() string {
@@ -11894,7 +12058,7 @@ type ShippingLane struct {
 
 func (x *ShippingLane) Reset() {
 	*x = ShippingLane{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[107]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11906,7 +12070,7 @@ func (x *ShippingLane) String() string {
 func (*ShippingLane) ProtoMessage() {}
 
 func (x *ShippingLane) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[107]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11919,7 +12083,7 @@ func (x *ShippingLane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingLane.ProtoReflect.Descriptor instead.
 func (*ShippingLane) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{107}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *ShippingLane) GetRepository() string {
@@ -11985,7 +12149,7 @@ type ArtifactRecord struct {
 
 func (x *ArtifactRecord) Reset() {
 	*x = ArtifactRecord{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[108]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11997,7 +12161,7 @@ func (x *ArtifactRecord) String() string {
 func (*ArtifactRecord) ProtoMessage() {}
 
 func (x *ArtifactRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[108]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12010,7 +12174,7 @@ func (x *ArtifactRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactRecord.ProtoReflect.Descriptor instead.
 func (*ArtifactRecord) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{108}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ArtifactRecord) GetState() []byte {
@@ -12052,7 +12216,7 @@ type ShippingView struct {
 
 func (x *ShippingView) Reset() {
 	*x = ShippingView{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[109]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12064,7 +12228,7 @@ func (x *ShippingView) String() string {
 func (*ShippingView) ProtoMessage() {}
 
 func (x *ShippingView) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[109]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12077,7 +12241,7 @@ func (x *ShippingView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingView.ProtoReflect.Descriptor instead.
 func (*ShippingView) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{109}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ShippingView) GetRepository() string {
@@ -12154,7 +12318,7 @@ type ShippingTarget struct {
 
 func (x *ShippingTarget) Reset() {
 	*x = ShippingTarget{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[110]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12166,7 +12330,7 @@ func (x *ShippingTarget) String() string {
 func (*ShippingTarget) ProtoMessage() {}
 
 func (x *ShippingTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[110]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12179,7 +12343,7 @@ func (x *ShippingTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingTarget.ProtoReflect.Descriptor instead.
 func (*ShippingTarget) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{110}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *ShippingTarget) GetDestination() string {
@@ -12262,7 +12426,7 @@ type ShippingEntry struct {
 
 func (x *ShippingEntry) Reset() {
 	*x = ShippingEntry{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[111]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12274,7 +12438,7 @@ func (x *ShippingEntry) String() string {
 func (*ShippingEntry) ProtoMessage() {}
 
 func (x *ShippingEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[111]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12287,7 +12451,7 @@ func (x *ShippingEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingEntry.ProtoReflect.Descriptor instead.
 func (*ShippingEntry) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{111}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *ShippingEntry) GetCovers() []*ShippingMember {
@@ -12366,7 +12530,7 @@ type ShippingDependency struct {
 
 func (x *ShippingDependency) Reset() {
 	*x = ShippingDependency{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[112]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12378,7 +12542,7 @@ func (x *ShippingDependency) String() string {
 func (*ShippingDependency) ProtoMessage() {}
 
 func (x *ShippingDependency) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[112]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12391,7 +12555,7 @@ func (x *ShippingDependency) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingDependency.ProtoReflect.Descriptor instead.
 func (*ShippingDependency) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{112}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *ShippingDependency) GetDesign() string {
@@ -12439,7 +12603,7 @@ type ShippingBlocker struct {
 
 func (x *ShippingBlocker) Reset() {
 	*x = ShippingBlocker{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[113]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12451,7 +12615,7 @@ func (x *ShippingBlocker) String() string {
 func (*ShippingBlocker) ProtoMessage() {}
 
 func (x *ShippingBlocker) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[113]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12464,7 +12628,7 @@ func (x *ShippingBlocker) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingBlocker.ProtoReflect.Descriptor instead.
 func (*ShippingBlocker) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{113}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *ShippingBlocker) GetKind() string {
@@ -12492,7 +12656,7 @@ type ShippingRule struct {
 
 func (x *ShippingRule) Reset() {
 	*x = ShippingRule{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[114]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12504,7 +12668,7 @@ func (x *ShippingRule) String() string {
 func (*ShippingRule) ProtoMessage() {}
 
 func (x *ShippingRule) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[114]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12517,7 +12681,7 @@ func (x *ShippingRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingRule.ProtoReflect.Descriptor instead.
 func (*ShippingRule) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{114}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *ShippingRule) GetName() string {
@@ -12552,7 +12716,7 @@ type ShippingCompanion struct {
 
 func (x *ShippingCompanion) Reset() {
 	*x = ShippingCompanion{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[115]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12564,7 +12728,7 @@ func (x *ShippingCompanion) String() string {
 func (*ShippingCompanion) ProtoMessage() {}
 
 func (x *ShippingCompanion) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[115]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12577,7 +12741,7 @@ func (x *ShippingCompanion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingCompanion.ProtoReflect.Descriptor instead.
 func (*ShippingCompanion) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{115}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *ShippingCompanion) GetRelation() *ShippingRelation {
@@ -12616,7 +12780,7 @@ type ShippingObligation struct {
 
 func (x *ShippingObligation) Reset() {
 	*x = ShippingObligation{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[116]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12628,7 +12792,7 @@ func (x *ShippingObligation) String() string {
 func (*ShippingObligation) ProtoMessage() {}
 
 func (x *ShippingObligation) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[116]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12641,7 +12805,7 @@ func (x *ShippingObligation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingObligation.ProtoReflect.Descriptor instead.
 func (*ShippingObligation) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{116}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *ShippingObligation) GetDesign() string {
@@ -12705,7 +12869,7 @@ type ShippingBatchView struct {
 
 func (x *ShippingBatchView) Reset() {
 	*x = ShippingBatchView{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[117]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12717,7 +12881,7 @@ func (x *ShippingBatchView) String() string {
 func (*ShippingBatchView) ProtoMessage() {}
 
 func (x *ShippingBatchView) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[117]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12730,7 +12894,7 @@ func (x *ShippingBatchView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingBatchView.ProtoReflect.Descriptor instead.
 func (*ShippingBatchView) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{117}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *ShippingBatchView) GetBatch() *ShippingBatch {
@@ -12818,7 +12982,7 @@ type HostedResult struct {
 
 func (x *HostedResult) Reset() {
 	*x = HostedResult{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[118]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12830,7 +12994,7 @@ func (x *HostedResult) String() string {
 func (*HostedResult) ProtoMessage() {}
 
 func (x *HostedResult) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[118]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12843,7 +13007,7 @@ func (x *HostedResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostedResult.ProtoReflect.Descriptor instead.
 func (*HostedResult) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{118}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *HostedResult) GetDesign() string {
@@ -12907,7 +13071,7 @@ type AcceptanceView struct {
 
 func (x *AcceptanceView) Reset() {
 	*x = AcceptanceView{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[119]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12919,7 +13083,7 @@ func (x *AcceptanceView) String() string {
 func (*AcceptanceView) ProtoMessage() {}
 
 func (x *AcceptanceView) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[119]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12932,7 +13096,7 @@ func (x *AcceptanceView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptanceView.ProtoReflect.Descriptor instead.
 func (*AcceptanceView) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{119}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *AcceptanceView) GetCandidate() string {
@@ -13015,7 +13179,7 @@ type AcceptanceItem struct {
 
 func (x *AcceptanceItem) Reset() {
 	*x = AcceptanceItem{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[120]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13027,7 +13191,7 @@ func (x *AcceptanceItem) String() string {
 func (*AcceptanceItem) ProtoMessage() {}
 
 func (x *AcceptanceItem) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[120]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13040,7 +13204,7 @@ func (x *AcceptanceItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptanceItem.ProtoReflect.Descriptor instead.
 func (*AcceptanceItem) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{120}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *AcceptanceItem) GetKind() string {
@@ -13136,7 +13300,7 @@ type AssuranceView struct {
 
 func (x *AssuranceView) Reset() {
 	*x = AssuranceView{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[121]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13148,7 +13312,7 @@ func (x *AssuranceView) String() string {
 func (*AssuranceView) ProtoMessage() {}
 
 func (x *AssuranceView) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[121]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13161,7 +13325,7 @@ func (x *AssuranceView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssuranceView.ProtoReflect.Descriptor instead.
 func (*AssuranceView) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{121}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *AssuranceView) GetCandidate() string {
@@ -13280,7 +13444,7 @@ type ClaimView struct {
 
 func (x *ClaimView) Reset() {
 	*x = ClaimView{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[122]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13292,7 +13456,7 @@ func (x *ClaimView) String() string {
 func (*ClaimView) ProtoMessage() {}
 
 func (x *ClaimView) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[122]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13305,7 +13469,7 @@ func (x *ClaimView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimView.ProtoReflect.Descriptor instead.
 func (*ClaimView) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{122}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *ClaimView) GetClaim() *ReleaseClaim {
@@ -13361,7 +13525,7 @@ type StepView struct {
 
 func (x *StepView) Reset() {
 	*x = StepView{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[123]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13373,7 +13537,7 @@ func (x *StepView) String() string {
 func (*StepView) ProtoMessage() {}
 
 func (x *StepView) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[123]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13386,7 +13550,7 @@ func (x *StepView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepView.ProtoReflect.Descriptor instead.
 func (*StepView) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{123}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *StepView) GetId() string {
@@ -13415,7 +13579,7 @@ type ResourceView struct {
 
 func (x *ResourceView) Reset() {
 	*x = ResourceView{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[124]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13427,7 +13591,7 @@ func (x *ResourceView) String() string {
 func (*ResourceView) ProtoMessage() {}
 
 func (x *ResourceView) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[124]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13440,7 +13604,7 @@ func (x *ResourceView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceView.ProtoReflect.Descriptor instead.
 func (*ResourceView) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{124}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *ResourceView) GetResource() string {
@@ -13482,7 +13646,7 @@ type PriorReleaseSummary struct {
 
 func (x *PriorReleaseSummary) Reset() {
 	*x = PriorReleaseSummary{}
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[125]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13494,7 +13658,7 @@ func (x *PriorReleaseSummary) String() string {
 func (*PriorReleaseSummary) ProtoMessage() {}
 
 func (x *PriorReleaseSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[125]
+	mi := &file_orrery_engine_v1_delivery_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13507,7 +13671,7 @@ func (x *PriorReleaseSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PriorReleaseSummary.ProtoReflect.Descriptor instead.
 func (*PriorReleaseSummary) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{125}
+	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *PriorReleaseSummary) GetDesign() string {
@@ -13597,8 +13761,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06member\x18\x01 \x01(\v2 .orrery.engine.v1.AudienceMemberR\x06member\x12\x1c\n" +
 	"\tconfirmed\x18\x02 \x01(\bR\tconfirmed\x12\x16\n" +
 	"\x06health\x18\x03 \x01(\tR\x06health\x12\x16\n" +
-	"\x06awaits\x18\x04 \x03(\tR\x06awaits\"\xaf\x06\n" +
-	"\fAgreeRequest\x12!\n" +
+	"\x06awaits\x18\x04 \x03(\tR\x06awaits\"\xdc\x06\n" +
+	"\fAgreeRequest\x12+\n" +
+	"\x11delegate_delivery\x18f \x01(\bR\x10delegateDelivery\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
 	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12\x16\n" +
 	"\x06intent\x18\x03 \x01(\tR\x06intent\x12\x1e\n" +
@@ -13743,8 +13908,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"Correction\x12\x16\n" +
 	"\x06change\x18\x01 \x01(\tR\x06change\x12\x18\n" +
-	"\afinding\x18\x02 \x01(\tR\afinding\"\xd5\x01\n" +
-	"\aCapture\x12\x12\n" +
+	"\afinding\x18\x02 \x01(\tR\afinding\"\xf1\x01\n" +
+	"\aCapture\x12\x1a\n" +
+	"\breadback\x18Q \x01(\bR\breadback\x12\x12\n" +
 	"\x04host\x18P \x01(\tR\x04host\x12\x14\n" +
 	"\x05async\x18( \x01(\bR\x05async\x12\x14\n" +
 	"\x05share\x18) \x01(\bR\x05share\x12\x12\n" +
@@ -13763,7 +13929,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\vexplanation\x18\x02 \x01(\tR\vexplanation\":\n" +
 	"\bGuidance\x12\x16\n" +
 	"\x06change\x18\x01 \x01(\tR\x06change\x12\x16\n" +
-	"\x06detail\x18\x02 \x01(\tR\x06detail\"\x92\x0f\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xcf\x0f\n" +
 	"\n" +
 	"ActRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -13812,7 +13978,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\baudience\x18d \x01(\v2\".orrery.engine.v1.AudienceDecisionH\x00R\baudience\x12G\n" +
 	"\n" +
 	"transition\x18\xf0\x01 \x01(\v2$.orrery.engine.v1.TransitionProposalH\x00R\n" +
-	"transitionB\b\n" +
+	"transition\x12;\n" +
+	"\aconfirm\x18\xf1\x01 \x01(\v2\x1e.orrery.engine.v1.ConfirmationH\x00R\aconfirmB\b\n" +
 	"\x06action\"\x80\x05\n" +
 	"\x12TransitionProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
@@ -14005,8 +14172,15 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\acarried\x18\x17 \x03(\v2%.orrery.engine.v1.Review.CarriedEntryR\acarried\x1a:\n" +
 	"\fCarriedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x94\x02\n" +
-	"\x06Effect\x12 \n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8c\x01\n" +
+	"\fConfirmation\x12 \n" +
+	"\vdestination\x18\x01 \x01(\tR\vdestination\x12 \n" +
+	"\vobservation\x18\x02 \x01(\tR\vobservation\x12 \n" +
+	"\vexplanation\x18\x03 \x01(\tR\vexplanation\x12\x16\n" +
+	"\x06health\x18\x04 \x01(\tR\x06health\"\xd8\x02\n" +
+	"\x06Effect\x12B\n" +
+	"\fconfirmation\x18\n" +
+	" \x01(\v2\x1e.orrery.engine.v1.ConfirmationR\fconfirmation\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n" +
 	"\tconfirmed\x18\x03 \x01(\bR\tconfirmed\x12 \n" +
@@ -14016,8 +14190,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\foperation_id\x18\x06 \x01(\tR\voperationId\x12\x18\n" +
 	"\achanged\x18\a \x01(\bR\achanged\x12\x16\n" +
 	"\x06health\x18\b \x01(\tR\x06health\x12\x1a\n" +
-	"\brollback\x18\t \x01(\bR\brollback\"\x8d\x06\n" +
-	"\aRelease\x12\x1c\n" +
+	"\brollback\x18\t \x01(\bR\brollback\"\xd7\x06\n" +
+	"\aRelease\x12H\n" +
+	"\x0fsource_evidence\x18\xf2\x01 \x01(\v2\x1e.orrery.engine.v1.ConfirmationR\x0esourceEvidence\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\"\n" +
 	"\fdestinations\x18\x02 \x03(\tR\fdestinations\x124\n" +
 	"\battempts\x18\x03 \x03(\v2\x18.orrery.engine.v1.EffectR\battempts\x12\x1a\n" +
@@ -14246,8 +14421,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x0fsignal_position\x18\x05 \x01(\x03R\x0esignalPosition\x12!\n" +
 	"\foperation_id\x18\x06 \x01(\tR\voperationId\x12-\n" +
 	"\x12require_acceptance\x18\a \x01(\bR\x11requireAcceptance\x12\x15\n" +
-	"\x05until\x18\xc8\x01 \x01(\x03R\x05until\"\xf5\x01\n" +
-	"\x06Notice\x12\x0e\n" +
+	"\x05until\x18\xc8\x01 \x01(\x03R\x05until\"\xad\x02\n" +
+	"\x06Notice\x126\n" +
+	"\tforwarded\x18\t \x01(\v2\x18.orrery.engine.v1.SignalR\tforwarded\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
 	"\x06source\x18\x03 \x01(\tR\x06source\x12\x14\n" +
@@ -14489,8 +14665,10 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brecovery\x18\xa0\x01 \x01(\v2\x1e.orrery.engine.v1.HostRecoveryR\brecovery\x1a9\n" +
 	"\vInputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x96\x05\n" +
-	"\x0eCommandAttempt\x12\x0e\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe8\x05\n" +
+	"\x0eCommandAttempt\x12#\n" +
+	"\rrelease_batch\x18\x14 \x01(\tR\freleaseBatch\x12+\n" +
+	"\x11delivery_mandates\x18\x15 \x03(\tR\x10deliveryMandates\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1c\n" +
 	"\tagreement\x18\x03 \x01(\x03R\tagreement\x12\x1c\n" +
@@ -14605,8 +14783,12 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05right\x18\x02 \x01(\rR\x05right\x12\x1e\n" +
 	"\n" +
 	"references\x18\x03 \x01(\tR\n" +
-	"references\"\x8f\x05\n" +
-	"\x13ShippingInstruction\x12\x0e\n" +
+	"references\"\xcb\x05\n" +
+	"\x13ShippingInstruction\x12\x19\n" +
+	"\amandate\x18\xa2\x01 \x01(\bR\amandate\x12\x1f\n" +
+	"\n" +
+	"generation\x18\xa3\x01 \x01(\x03R\n" +
+	"generation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
 	"\brecorded\x18\x03 \x01(\x03R\brecorded\x12\x1e\n" +
@@ -14985,7 +15167,7 @@ func file_orrery_engine_v1_delivery_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_engine_v1_delivery_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 143)
+var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 144)
 var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	(Publication)(0),              // 0: orrery.engine.v1.Publication
 	(AudienceState)(0),            // 1: orrery.engine.v1.AudienceState
@@ -15035,108 +15217,109 @@ var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	(*Assignment)(nil),            // 45: orrery.engine.v1.Assignment
 	(*Candidate)(nil),             // 46: orrery.engine.v1.Candidate
 	(*Review)(nil),                // 47: orrery.engine.v1.Review
-	(*Effect)(nil),                // 48: orrery.engine.v1.Effect
-	(*Release)(nil),               // 49: orrery.engine.v1.Release
-	(*ReleaseGuidance)(nil),       // 50: orrery.engine.v1.ReleaseGuidance
-	(*GuidanceDocument)(nil),      // 51: orrery.engine.v1.GuidanceDocument
-	(*GuidanceText)(nil),          // 52: orrery.engine.v1.GuidanceText
-	(*GuidanceRefresh)(nil),       // 53: orrery.engine.v1.GuidanceRefresh
-	(*GuideRequest)(nil),          // 54: orrery.engine.v1.GuideRequest
-	(*GuideResponse)(nil),         // 55: orrery.engine.v1.GuideResponse
-	(*GuideProposal)(nil),         // 56: orrery.engine.v1.GuideProposal
-	(*ReleasePlan)(nil),           // 57: orrery.engine.v1.ReleasePlan
-	(*PlanStep)(nil),              // 58: orrery.engine.v1.PlanStep
-	(*ReleaseClaim)(nil),          // 59: orrery.engine.v1.ReleaseClaim
-	(*ReleaseAssessment)(nil),     // 60: orrery.engine.v1.ReleaseAssessment
-	(*ReleaseTransition)(nil),     // 61: orrery.engine.v1.ReleaseTransition
-	(*ReleaseChange)(nil),         // 62: orrery.engine.v1.ReleaseChange
-	(*Observation)(nil),           // 63: orrery.engine.v1.Observation
-	(*Finding)(nil),               // 64: orrery.engine.v1.Finding
-	(*Invocation)(nil),            // 65: orrery.engine.v1.Invocation
-	(*Dependency)(nil),            // 66: orrery.engine.v1.Dependency
-	(*Notice)(nil),                // 67: orrery.engine.v1.Notice
-	(*Design)(nil),                // 68: orrery.engine.v1.Design
-	(*DeliveryRecord)(nil),        // 69: orrery.engine.v1.DeliveryRecord
-	(*ResourceClaim)(nil),         // 70: orrery.engine.v1.ResourceClaim
-	(*OperationReceipt)(nil),      // 71: orrery.engine.v1.OperationReceipt
-	(*DesignSubmission)(nil),      // 72: orrery.engine.v1.DesignSubmission
-	(*SubmitDesignsRequest)(nil),  // 73: orrery.engine.v1.SubmitDesignsRequest
-	(*DesignReceipt)(nil),         // 74: orrery.engine.v1.DesignReceipt
-	(*SubmitDesignsResponse)(nil), // 75: orrery.engine.v1.SubmitDesignsResponse
-	(*ReadDesignRequest)(nil),     // 76: orrery.engine.v1.ReadDesignRequest
-	(*ReadDesignResponse)(nil),    // 77: orrery.engine.v1.ReadDesignResponse
-	(*ProjectRecipe)(nil),         // 78: orrery.engine.v1.ProjectRecipe
-	(*ProjectFile)(nil),           // 79: orrery.engine.v1.ProjectFile
-	(*ProjectDependency)(nil),     // 80: orrery.engine.v1.ProjectDependency
-	(*ExecutionStatus)(nil),       // 81: orrery.engine.v1.ExecutionStatus
-	(*ProjectEnvironment)(nil),    // 82: orrery.engine.v1.ProjectEnvironment
-	(*RetryChecks)(nil),           // 83: orrery.engine.v1.RetryChecks
-	(*RetryBatch)(nil),            // 84: orrery.engine.v1.RetryBatch
-	(*InputManifest)(nil),         // 85: orrery.engine.v1.InputManifest
-	(*CommandAttempt)(nil),        // 86: orrery.engine.v1.CommandAttempt
-	(*CommandGuard)(nil),          // 87: orrery.engine.v1.CommandGuard
-	(*HostRecovery)(nil),          // 88: orrery.engine.v1.HostRecovery
-	(*ReviewLimits)(nil),          // 89: orrery.engine.v1.ReviewLimits
-	(*DiscoveryGrant)(nil),        // 90: orrery.engine.v1.DiscoveryGrant
-	(*ReviewRating)(nil),          // 91: orrery.engine.v1.ReviewRating
-	(*Claim)(nil),                 // 92: orrery.engine.v1.Claim
-	(*Verdict)(nil),               // 93: orrery.engine.v1.Verdict
-	(*ReviewTask)(nil),            // 94: orrery.engine.v1.ReviewTask
-	(*ReviewPlan)(nil),            // 95: orrery.engine.v1.ReviewPlan
-	(*ReviewGroup)(nil),           // 96: orrery.engine.v1.ReviewGroup
-	(*SourceRange)(nil),           // 97: orrery.engine.v1.SourceRange
-	(*ReviewPair)(nil),            // 98: orrery.engine.v1.ReviewPair
-	(*ShippingInstruction)(nil),   // 99: orrery.engine.v1.ShippingInstruction
-	(*EffectGrant)(nil),           // 100: orrery.engine.v1.EffectGrant
-	(*CommandBinding)(nil),        // 101: orrery.engine.v1.CommandBinding
-	(*EffectExposure)(nil),        // 102: orrery.engine.v1.EffectExposure
-	(*EffectReach)(nil),           // 103: orrery.engine.v1.EffectReach
-	(*ShippingWindow)(nil),        // 104: orrery.engine.v1.ShippingWindow
-	(*ShippingRelation)(nil),      // 105: orrery.engine.v1.ShippingRelation
-	(*GrantRecord)(nil),           // 106: orrery.engine.v1.GrantRecord
-	(*RolloutDecision)(nil),       // 107: orrery.engine.v1.RolloutDecision
-	(*ReleaseIncident)(nil),       // 108: orrery.engine.v1.ReleaseIncident
-	(*ReleaseExposure)(nil),       // 109: orrery.engine.v1.ReleaseExposure
-	(*IncidentAction)(nil),        // 110: orrery.engine.v1.IncidentAction
-	(*IndependentDelivery)(nil),   // 111: orrery.engine.v1.IndependentDelivery
-	(*ShippingMember)(nil),        // 112: orrery.engine.v1.ShippingMember
-	(*ShippingBatch)(nil),         // 113: orrery.engine.v1.ShippingBatch
-	(*ShippingLane)(nil),          // 114: orrery.engine.v1.ShippingLane
-	(*ArtifactRecord)(nil),        // 115: orrery.engine.v1.ArtifactRecord
-	(*ShippingView)(nil),          // 116: orrery.engine.v1.ShippingView
-	(*ShippingTarget)(nil),        // 117: orrery.engine.v1.ShippingTarget
-	(*ShippingEntry)(nil),         // 118: orrery.engine.v1.ShippingEntry
-	(*ShippingDependency)(nil),    // 119: orrery.engine.v1.ShippingDependency
-	(*ShippingBlocker)(nil),       // 120: orrery.engine.v1.ShippingBlocker
-	(*ShippingRule)(nil),          // 121: orrery.engine.v1.ShippingRule
-	(*ShippingCompanion)(nil),     // 122: orrery.engine.v1.ShippingCompanion
-	(*ShippingObligation)(nil),    // 123: orrery.engine.v1.ShippingObligation
-	(*ShippingBatchView)(nil),     // 124: orrery.engine.v1.ShippingBatchView
-	(*HostedResult)(nil),          // 125: orrery.engine.v1.HostedResult
-	(*AcceptanceView)(nil),        // 126: orrery.engine.v1.AcceptanceView
-	(*AcceptanceItem)(nil),        // 127: orrery.engine.v1.AcceptanceItem
-	(*AssuranceView)(nil),         // 128: orrery.engine.v1.AssuranceView
-	(*ClaimView)(nil),             // 129: orrery.engine.v1.ClaimView
-	(*StepView)(nil),              // 130: orrery.engine.v1.StepView
-	(*ResourceView)(nil),          // 131: orrery.engine.v1.ResourceView
-	(*PriorReleaseSummary)(nil),   // 132: orrery.engine.v1.PriorReleaseSummary
-	nil,                           // 133: orrery.engine.v1.AgreeRequest.ProfilesEntry
-	nil,                           // 134: orrery.engine.v1.Candidate.ConstituentsEntry
-	nil,                           // 135: orrery.engine.v1.Review.CarriedEntry
-	nil,                           // 136: orrery.engine.v1.DeliveryRecord.ConsumersEntry
-	nil,                           // 137: orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
-	nil,                           // 138: orrery.engine.v1.DeliveryRecord.OperationsEntry
-	nil,                           // 139: orrery.engine.v1.DeliveryRecord.OutputsEntry
-	nil,                           // 140: orrery.engine.v1.DeliveryRecord.RolloutsEntry
-	nil,                           // 141: orrery.engine.v1.DeliveryRecord.LedgersEntry
-	nil,                           // 142: orrery.engine.v1.DeliveryRecord.ClaimsEntry
-	nil,                           // 143: orrery.engine.v1.DeliveryRecord.WithdrawnEntry
-	nil,                           // 144: orrery.engine.v1.ProjectRecipe.BindingsEntry
-	nil,                           // 145: orrery.engine.v1.RetryBatch.RevisionsEntry
-	nil,                           // 146: orrery.engine.v1.RetryBatch.CountsEntry
-	nil,                           // 147: orrery.engine.v1.InputManifest.InputsEntry
-	nil,                           // 148: orrery.engine.v1.ShippingBatch.HoldingEntry
-	nil,                           // 149: orrery.engine.v1.ShippingLane.SelectionsEntry
+	(*Confirmation)(nil),          // 48: orrery.engine.v1.Confirmation
+	(*Effect)(nil),                // 49: orrery.engine.v1.Effect
+	(*Release)(nil),               // 50: orrery.engine.v1.Release
+	(*ReleaseGuidance)(nil),       // 51: orrery.engine.v1.ReleaseGuidance
+	(*GuidanceDocument)(nil),      // 52: orrery.engine.v1.GuidanceDocument
+	(*GuidanceText)(nil),          // 53: orrery.engine.v1.GuidanceText
+	(*GuidanceRefresh)(nil),       // 54: orrery.engine.v1.GuidanceRefresh
+	(*GuideRequest)(nil),          // 55: orrery.engine.v1.GuideRequest
+	(*GuideResponse)(nil),         // 56: orrery.engine.v1.GuideResponse
+	(*GuideProposal)(nil),         // 57: orrery.engine.v1.GuideProposal
+	(*ReleasePlan)(nil),           // 58: orrery.engine.v1.ReleasePlan
+	(*PlanStep)(nil),              // 59: orrery.engine.v1.PlanStep
+	(*ReleaseClaim)(nil),          // 60: orrery.engine.v1.ReleaseClaim
+	(*ReleaseAssessment)(nil),     // 61: orrery.engine.v1.ReleaseAssessment
+	(*ReleaseTransition)(nil),     // 62: orrery.engine.v1.ReleaseTransition
+	(*ReleaseChange)(nil),         // 63: orrery.engine.v1.ReleaseChange
+	(*Observation)(nil),           // 64: orrery.engine.v1.Observation
+	(*Finding)(nil),               // 65: orrery.engine.v1.Finding
+	(*Invocation)(nil),            // 66: orrery.engine.v1.Invocation
+	(*Dependency)(nil),            // 67: orrery.engine.v1.Dependency
+	(*Notice)(nil),                // 68: orrery.engine.v1.Notice
+	(*Design)(nil),                // 69: orrery.engine.v1.Design
+	(*DeliveryRecord)(nil),        // 70: orrery.engine.v1.DeliveryRecord
+	(*ResourceClaim)(nil),         // 71: orrery.engine.v1.ResourceClaim
+	(*OperationReceipt)(nil),      // 72: orrery.engine.v1.OperationReceipt
+	(*DesignSubmission)(nil),      // 73: orrery.engine.v1.DesignSubmission
+	(*SubmitDesignsRequest)(nil),  // 74: orrery.engine.v1.SubmitDesignsRequest
+	(*DesignReceipt)(nil),         // 75: orrery.engine.v1.DesignReceipt
+	(*SubmitDesignsResponse)(nil), // 76: orrery.engine.v1.SubmitDesignsResponse
+	(*ReadDesignRequest)(nil),     // 77: orrery.engine.v1.ReadDesignRequest
+	(*ReadDesignResponse)(nil),    // 78: orrery.engine.v1.ReadDesignResponse
+	(*ProjectRecipe)(nil),         // 79: orrery.engine.v1.ProjectRecipe
+	(*ProjectFile)(nil),           // 80: orrery.engine.v1.ProjectFile
+	(*ProjectDependency)(nil),     // 81: orrery.engine.v1.ProjectDependency
+	(*ExecutionStatus)(nil),       // 82: orrery.engine.v1.ExecutionStatus
+	(*ProjectEnvironment)(nil),    // 83: orrery.engine.v1.ProjectEnvironment
+	(*RetryChecks)(nil),           // 84: orrery.engine.v1.RetryChecks
+	(*RetryBatch)(nil),            // 85: orrery.engine.v1.RetryBatch
+	(*InputManifest)(nil),         // 86: orrery.engine.v1.InputManifest
+	(*CommandAttempt)(nil),        // 87: orrery.engine.v1.CommandAttempt
+	(*CommandGuard)(nil),          // 88: orrery.engine.v1.CommandGuard
+	(*HostRecovery)(nil),          // 89: orrery.engine.v1.HostRecovery
+	(*ReviewLimits)(nil),          // 90: orrery.engine.v1.ReviewLimits
+	(*DiscoveryGrant)(nil),        // 91: orrery.engine.v1.DiscoveryGrant
+	(*ReviewRating)(nil),          // 92: orrery.engine.v1.ReviewRating
+	(*Claim)(nil),                 // 93: orrery.engine.v1.Claim
+	(*Verdict)(nil),               // 94: orrery.engine.v1.Verdict
+	(*ReviewTask)(nil),            // 95: orrery.engine.v1.ReviewTask
+	(*ReviewPlan)(nil),            // 96: orrery.engine.v1.ReviewPlan
+	(*ReviewGroup)(nil),           // 97: orrery.engine.v1.ReviewGroup
+	(*SourceRange)(nil),           // 98: orrery.engine.v1.SourceRange
+	(*ReviewPair)(nil),            // 99: orrery.engine.v1.ReviewPair
+	(*ShippingInstruction)(nil),   // 100: orrery.engine.v1.ShippingInstruction
+	(*EffectGrant)(nil),           // 101: orrery.engine.v1.EffectGrant
+	(*CommandBinding)(nil),        // 102: orrery.engine.v1.CommandBinding
+	(*EffectExposure)(nil),        // 103: orrery.engine.v1.EffectExposure
+	(*EffectReach)(nil),           // 104: orrery.engine.v1.EffectReach
+	(*ShippingWindow)(nil),        // 105: orrery.engine.v1.ShippingWindow
+	(*ShippingRelation)(nil),      // 106: orrery.engine.v1.ShippingRelation
+	(*GrantRecord)(nil),           // 107: orrery.engine.v1.GrantRecord
+	(*RolloutDecision)(nil),       // 108: orrery.engine.v1.RolloutDecision
+	(*ReleaseIncident)(nil),       // 109: orrery.engine.v1.ReleaseIncident
+	(*ReleaseExposure)(nil),       // 110: orrery.engine.v1.ReleaseExposure
+	(*IncidentAction)(nil),        // 111: orrery.engine.v1.IncidentAction
+	(*IndependentDelivery)(nil),   // 112: orrery.engine.v1.IndependentDelivery
+	(*ShippingMember)(nil),        // 113: orrery.engine.v1.ShippingMember
+	(*ShippingBatch)(nil),         // 114: orrery.engine.v1.ShippingBatch
+	(*ShippingLane)(nil),          // 115: orrery.engine.v1.ShippingLane
+	(*ArtifactRecord)(nil),        // 116: orrery.engine.v1.ArtifactRecord
+	(*ShippingView)(nil),          // 117: orrery.engine.v1.ShippingView
+	(*ShippingTarget)(nil),        // 118: orrery.engine.v1.ShippingTarget
+	(*ShippingEntry)(nil),         // 119: orrery.engine.v1.ShippingEntry
+	(*ShippingDependency)(nil),    // 120: orrery.engine.v1.ShippingDependency
+	(*ShippingBlocker)(nil),       // 121: orrery.engine.v1.ShippingBlocker
+	(*ShippingRule)(nil),          // 122: orrery.engine.v1.ShippingRule
+	(*ShippingCompanion)(nil),     // 123: orrery.engine.v1.ShippingCompanion
+	(*ShippingObligation)(nil),    // 124: orrery.engine.v1.ShippingObligation
+	(*ShippingBatchView)(nil),     // 125: orrery.engine.v1.ShippingBatchView
+	(*HostedResult)(nil),          // 126: orrery.engine.v1.HostedResult
+	(*AcceptanceView)(nil),        // 127: orrery.engine.v1.AcceptanceView
+	(*AcceptanceItem)(nil),        // 128: orrery.engine.v1.AcceptanceItem
+	(*AssuranceView)(nil),         // 129: orrery.engine.v1.AssuranceView
+	(*ClaimView)(nil),             // 130: orrery.engine.v1.ClaimView
+	(*StepView)(nil),              // 131: orrery.engine.v1.StepView
+	(*ResourceView)(nil),          // 132: orrery.engine.v1.ResourceView
+	(*PriorReleaseSummary)(nil),   // 133: orrery.engine.v1.PriorReleaseSummary
+	nil,                           // 134: orrery.engine.v1.AgreeRequest.ProfilesEntry
+	nil,                           // 135: orrery.engine.v1.Candidate.ConstituentsEntry
+	nil,                           // 136: orrery.engine.v1.Review.CarriedEntry
+	nil,                           // 137: orrery.engine.v1.DeliveryRecord.ConsumersEntry
+	nil,                           // 138: orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
+	nil,                           // 139: orrery.engine.v1.DeliveryRecord.OperationsEntry
+	nil,                           // 140: orrery.engine.v1.DeliveryRecord.OutputsEntry
+	nil,                           // 141: orrery.engine.v1.DeliveryRecord.RolloutsEntry
+	nil,                           // 142: orrery.engine.v1.DeliveryRecord.LedgersEntry
+	nil,                           // 143: orrery.engine.v1.DeliveryRecord.ClaimsEntry
+	nil,                           // 144: orrery.engine.v1.DeliveryRecord.WithdrawnEntry
+	nil,                           // 145: orrery.engine.v1.ProjectRecipe.BindingsEntry
+	nil,                           // 146: orrery.engine.v1.RetryBatch.RevisionsEntry
+	nil,                           // 147: orrery.engine.v1.RetryBatch.CountsEntry
+	nil,                           // 148: orrery.engine.v1.InputManifest.InputsEntry
+	nil,                           // 149: orrery.engine.v1.ShippingBatch.HoldingEntry
+	nil,                           // 150: orrery.engine.v1.ShippingLane.SelectionsEntry
 }
 var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	1,   // 0: orrery.engine.v1.AudienceMember.state:type_name -> orrery.engine.v1.AudienceState
@@ -15145,23 +15328,23 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	11,  // 3: orrery.engine.v1.DesignScope.members:type_name -> orrery.engine.v1.ScopeMember
 	8,   // 4: orrery.engine.v1.ScopeMember.member:type_name -> orrery.engine.v1.AudienceMember
 	7,   // 5: orrery.engine.v1.AgreeRequest.blueprints:type_name -> orrery.engine.v1.Blueprint
-	133, // 6: orrery.engine.v1.AgreeRequest.profiles:type_name -> orrery.engine.v1.AgreeRequest.ProfilesEntry
-	89,  // 7: orrery.engine.v1.AgreeRequest.review_limits:type_name -> orrery.engine.v1.ReviewLimits
+	134, // 6: orrery.engine.v1.AgreeRequest.profiles:type_name -> orrery.engine.v1.AgreeRequest.ProfilesEntry
+	90,  // 7: orrery.engine.v1.AgreeRequest.review_limits:type_name -> orrery.engine.v1.ReviewLimits
 	0,   // 8: orrery.engine.v1.AgreeRequest.publication:type_name -> orrery.engine.v1.Publication
 	0,   // 9: orrery.engine.v1.AgreeResponse.publication:type_name -> orrery.engine.v1.Publication
 	2,   // 10: orrery.engine.v1.ControlRequest.execution:type_name -> orrery.engine.v1.ExecutionIntent
 	14,  // 11: orrery.engine.v1.ControlRequest.signal:type_name -> orrery.engine.v1.Signal
 	16,  // 12: orrery.engine.v1.ControlRequest.grant:type_name -> orrery.engine.v1.PublicationGrant
 	25,  // 13: orrery.engine.v1.ControlRequest.observe:type_name -> orrery.engine.v1.Evidence
-	83,  // 14: orrery.engine.v1.ControlRequest.retry_checks:type_name -> orrery.engine.v1.RetryChecks
-	78,  // 15: orrery.engine.v1.ControlRequest.environment:type_name -> orrery.engine.v1.ProjectRecipe
-	90,  // 16: orrery.engine.v1.ControlRequest.discovery:type_name -> orrery.engine.v1.DiscoveryGrant
-	99,  // 17: orrery.engine.v1.ControlRequest.shipping:type_name -> orrery.engine.v1.ShippingInstruction
-	107, // 18: orrery.engine.v1.ControlRequest.rollout:type_name -> orrery.engine.v1.RolloutDecision
+	84,  // 14: orrery.engine.v1.ControlRequest.retry_checks:type_name -> orrery.engine.v1.RetryChecks
+	79,  // 15: orrery.engine.v1.ControlRequest.environment:type_name -> orrery.engine.v1.ProjectRecipe
+	91,  // 16: orrery.engine.v1.ControlRequest.discovery:type_name -> orrery.engine.v1.DiscoveryGrant
+	100, // 17: orrery.engine.v1.ControlRequest.shipping:type_name -> orrery.engine.v1.ShippingInstruction
+	108, // 18: orrery.engine.v1.ControlRequest.rollout:type_name -> orrery.engine.v1.RolloutDecision
 	9,   // 19: orrery.engine.v1.ControlRequest.audience:type_name -> orrery.engine.v1.AudienceDecision
-	111, // 20: orrery.engine.v1.ControlRequest.delivered_elsewhere:type_name -> orrery.engine.v1.IndependentDelivery
+	112, // 20: orrery.engine.v1.ControlRequest.delivered_elsewhere:type_name -> orrery.engine.v1.IndependentDelivery
 	17,  // 21: orrery.engine.v1.ControlResponse.placement:type_name -> orrery.engine.v1.DesignPlacement
-	84,  // 22: orrery.engine.v1.ControlResponse.batch:type_name -> orrery.engine.v1.RetryBatch
+	85,  // 22: orrery.engine.v1.ControlResponse.batch:type_name -> orrery.engine.v1.RetryBatch
 	23,  // 23: orrery.engine.v1.Submission.package:type_name -> orrery.engine.v1.Package
 	3,   // 24: orrery.engine.v1.Subject.kind:type_name -> orrery.engine.v1.SubjectKind
 	24,  // 25: orrery.engine.v1.Evidence.subject:type_name -> orrery.engine.v1.Subject
@@ -15181,226 +15364,230 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	14,  // 39: orrery.engine.v1.ActRequest.answer:type_name -> orrery.engine.v1.Signal
 	31,  // 40: orrery.engine.v1.ActRequest.assess:type_name -> orrery.engine.v1.Assessment
 	27,  // 41: orrery.engine.v1.ActRequest.retain:type_name -> orrery.engine.v1.Accounting
-	83,  // 42: orrery.engine.v1.ActRequest.retry_checks:type_name -> orrery.engine.v1.RetryChecks
+	84,  // 42: orrery.engine.v1.ActRequest.retry_checks:type_name -> orrery.engine.v1.RetryChecks
 	32,  // 43: orrery.engine.v1.ActRequest.guide:type_name -> orrery.engine.v1.Guidance
-	92,  // 44: orrery.engine.v1.ActRequest.claim:type_name -> orrery.engine.v1.Claim
-	93,  // 45: orrery.engine.v1.ActRequest.verdict:type_name -> orrery.engine.v1.Verdict
-	90,  // 46: orrery.engine.v1.ActRequest.discovery:type_name -> orrery.engine.v1.DiscoveryGrant
-	105, // 47: orrery.engine.v1.ActRequest.relate:type_name -> orrery.engine.v1.ShippingRelation
-	107, // 48: orrery.engine.v1.ActRequest.rollout:type_name -> orrery.engine.v1.RolloutDecision
-	53,  // 49: orrery.engine.v1.ActRequest.refresh_guidance:type_name -> orrery.engine.v1.GuidanceRefresh
-	57,  // 50: orrery.engine.v1.ActRequest.plan:type_name -> orrery.engine.v1.ReleasePlan
-	60,  // 51: orrery.engine.v1.ActRequest.assure:type_name -> orrery.engine.v1.ReleaseAssessment
+	93,  // 44: orrery.engine.v1.ActRequest.claim:type_name -> orrery.engine.v1.Claim
+	94,  // 45: orrery.engine.v1.ActRequest.verdict:type_name -> orrery.engine.v1.Verdict
+	91,  // 46: orrery.engine.v1.ActRequest.discovery:type_name -> orrery.engine.v1.DiscoveryGrant
+	106, // 47: orrery.engine.v1.ActRequest.relate:type_name -> orrery.engine.v1.ShippingRelation
+	108, // 48: orrery.engine.v1.ActRequest.rollout:type_name -> orrery.engine.v1.RolloutDecision
+	54,  // 49: orrery.engine.v1.ActRequest.refresh_guidance:type_name -> orrery.engine.v1.GuidanceRefresh
+	58,  // 50: orrery.engine.v1.ActRequest.plan:type_name -> orrery.engine.v1.ReleasePlan
+	61,  // 51: orrery.engine.v1.ActRequest.assure:type_name -> orrery.engine.v1.ReleaseAssessment
 	9,   // 52: orrery.engine.v1.ActRequest.audience:type_name -> orrery.engine.v1.AudienceDecision
 	34,  // 53: orrery.engine.v1.ActRequest.transition:type_name -> orrery.engine.v1.TransitionProposal
-	36,  // 54: orrery.engine.v1.TransitionProposal.changes:type_name -> orrery.engine.v1.ProposedChange
-	35,  // 55: orrery.engine.v1.TransitionProposal.apply:type_name -> orrery.engine.v1.CommandUse
-	37,  // 56: orrery.engine.v1.TransitionProposal.probes:type_name -> orrery.engine.v1.ProposedProbe
-	38,  // 57: orrery.engine.v1.TransitionProposal.recovery:type_name -> orrery.engine.v1.ProposedRecovery
-	35,  // 58: orrery.engine.v1.TransitionProposal.told:type_name -> orrery.engine.v1.CommandUse
-	35,  // 59: orrery.engine.v1.ProposedChange.read:type_name -> orrery.engine.v1.CommandUse
-	35,  // 60: orrery.engine.v1.ProposedProbe.run:type_name -> orrery.engine.v1.CommandUse
-	37,  // 61: orrery.engine.v1.ProposedRecovery.health:type_name -> orrery.engine.v1.ProposedProbe
-	35,  // 62: orrery.engine.v1.ProposedRecovery.restore:type_name -> orrery.engine.v1.CommandUse
-	37,  // 63: orrery.engine.v1.ProposedRecovery.compatible:type_name -> orrery.engine.v1.ProposedProbe
-	84,  // 64: orrery.engine.v1.ActResponse.batch:type_name -> orrery.engine.v1.RetryBatch
-	86,  // 65: orrery.engine.v1.ActResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
-	63,  // 66: orrery.engine.v1.ActResponse.observation:type_name -> orrery.engine.v1.Observation
-	48,  // 67: orrery.engine.v1.ActResponse.effect:type_name -> orrery.engine.v1.Effect
-	14,  // 68: orrery.engine.v1.ActResponse.answer:type_name -> orrery.engine.v1.Signal
-	50,  // 69: orrery.engine.v1.ActResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	128, // 70: orrery.engine.v1.InspectResponse.assurance:type_name -> orrery.engine.v1.AssuranceView
-	116, // 71: orrery.engine.v1.InspectResponse.shipping:type_name -> orrery.engine.v1.ShippingView
-	126, // 72: orrery.engine.v1.InspectResponse.acceptance:type_name -> orrery.engine.v1.AcceptanceView
-	84,  // 73: orrery.engine.v1.InspectResponse.batch:type_name -> orrery.engine.v1.RetryBatch
-	86,  // 74: orrery.engine.v1.InspectResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
-	63,  // 75: orrery.engine.v1.InspectResponse.observation:type_name -> orrery.engine.v1.Observation
-	82,  // 76: orrery.engine.v1.InspectResponse.environment:type_name -> orrery.engine.v1.ProjectEnvironment
-	68,  // 77: orrery.engine.v1.InspectResponse.design:type_name -> orrery.engine.v1.Design
-	50,  // 78: orrery.engine.v1.InspectResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	24,  // 79: orrery.engine.v1.HistoryEntry.subject:type_name -> orrery.engine.v1.Subject
-	20,  // 80: orrery.engine.v1.HistoryEntry.commission:type_name -> orrery.engine.v1.Commission
-	31,  // 81: orrery.engine.v1.HistoryEntry.assessment:type_name -> orrery.engine.v1.Assessment
-	12,  // 82: orrery.engine.v1.HistoryEntry.proposal:type_name -> orrery.engine.v1.AgreeRequest
-	20,  // 83: orrery.engine.v1.Change.commission:type_name -> orrery.engine.v1.Commission
-	44,  // 84: orrery.engine.v1.Change.conditions:type_name -> orrery.engine.v1.Condition
-	24,  // 85: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
-	21,  // 86: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
-	4,   // 87: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
-	22,  // 88: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
-	134, // 89: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
-	112, // 90: orrery.engine.v1.Candidate.sources:type_name -> orrery.engine.v1.ShippingMember
-	5,   // 91: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
-	95,  // 92: orrery.engine.v1.Review.plan:type_name -> orrery.engine.v1.ReviewPlan
-	95,  // 93: orrery.engine.v1.Review.delta:type_name -> orrery.engine.v1.ReviewPlan
-	135, // 94: orrery.engine.v1.Review.carried:type_name -> orrery.engine.v1.Review.CarriedEntry
-	48,  // 95: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
-	50,  // 96: orrery.engine.v1.Release.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	61,  // 97: orrery.engine.v1.Release.transitions:type_name -> orrery.engine.v1.ReleaseTransition
-	57,  // 98: orrery.engine.v1.Release.plans:type_name -> orrery.engine.v1.ReleasePlan
-	60,  // 99: orrery.engine.v1.Release.assessments:type_name -> orrery.engine.v1.ReleaseAssessment
-	51,  // 100: orrery.engine.v1.ReleaseGuidance.documents:type_name -> orrery.engine.v1.GuidanceDocument
-	52,  // 101: orrery.engine.v1.GuidanceDocument.effective:type_name -> orrery.engine.v1.GuidanceText
-	52,  // 102: orrery.engine.v1.GuidanceDocument.main:type_name -> orrery.engine.v1.GuidanceText
-	52,  // 103: orrery.engine.v1.GuidanceDocument.branch:type_name -> orrery.engine.v1.GuidanceText
-	50,  // 104: orrery.engine.v1.GuideResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	56,  // 105: orrery.engine.v1.GuideResponse.proposal:type_name -> orrery.engine.v1.GuideProposal
-	58,  // 106: orrery.engine.v1.ReleasePlan.steps:type_name -> orrery.engine.v1.PlanStep
-	59,  // 107: orrery.engine.v1.ReleasePlan.claims:type_name -> orrery.engine.v1.ReleaseClaim
-	62,  // 108: orrery.engine.v1.ReleaseTransition.changes:type_name -> orrery.engine.v1.ReleaseChange
-	25,  // 109: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
-	25,  // 110: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
-	26,  // 111: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
-	92,  // 112: orrery.engine.v1.Finding.claim:type_name -> orrery.engine.v1.Claim
-	24,  // 113: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
-	94,  // 114: orrery.engine.v1.Invocation.review_task:type_name -> orrery.engine.v1.ReviewTask
-	14,  // 115: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
-	17,  // 116: orrery.engine.v1.Design.placement:type_name -> orrery.engine.v1.DesignPlacement
-	82,  // 117: orrery.engine.v1.Design.environment:type_name -> orrery.engine.v1.ProjectEnvironment
-	86,  // 118: orrery.engine.v1.Design.attempts:type_name -> orrery.engine.v1.CommandAttempt
-	84,  // 119: orrery.engine.v1.Design.batches:type_name -> orrery.engine.v1.RetryBatch
-	12,  // 120: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
-	2,   // 121: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	43,  // 122: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
-	45,  // 123: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
-	46,  // 124: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
-	47,  // 125: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
-	49,  // 126: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
-	63,  // 127: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
-	64,  // 128: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
-	65,  // 129: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
-	42,  // 130: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
-	66,  // 131: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
-	14,  // 132: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
-	67,  // 133: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
-	28,  // 134: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
-	12,  // 135: orrery.engine.v1.Design.draft:type_name -> orrery.engine.v1.AgreeRequest
-	105, // 136: orrery.engine.v1.Design.relations:type_name -> orrery.engine.v1.ShippingRelation
-	99,  // 137: orrery.engine.v1.Design.instructions:type_name -> orrery.engine.v1.ShippingInstruction
-	106, // 138: orrery.engine.v1.Design.grants:type_name -> orrery.engine.v1.GrantRecord
-	112, // 139: orrery.engine.v1.Design.sources:type_name -> orrery.engine.v1.ShippingMember
-	9,   // 140: orrery.engine.v1.Design.audience:type_name -> orrery.engine.v1.AudienceDecision
-	10,  // 141: orrery.engine.v1.Design.scope:type_name -> orrery.engine.v1.DesignScope
-	108, // 142: orrery.engine.v1.Design.incidents:type_name -> orrery.engine.v1.ReleaseIncident
-	136, // 143: orrery.engine.v1.DeliveryRecord.consumers:type_name -> orrery.engine.v1.DeliveryRecord.ConsumersEntry
-	137, // 144: orrery.engine.v1.DeliveryRecord.prerequisites:type_name -> orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
-	68,  // 145: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
-	138, // 146: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
-	139, // 147: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
-	114, // 148: orrery.engine.v1.DeliveryRecord.lane:type_name -> orrery.engine.v1.ShippingLane
-	140, // 149: orrery.engine.v1.DeliveryRecord.rollouts:type_name -> orrery.engine.v1.DeliveryRecord.RolloutsEntry
-	115, // 150: orrery.engine.v1.DeliveryRecord.artifact:type_name -> orrery.engine.v1.ArtifactRecord
-	113, // 151: orrery.engine.v1.DeliveryRecord.combination:type_name -> orrery.engine.v1.ShippingBatch
-	141, // 152: orrery.engine.v1.DeliveryRecord.ledgers:type_name -> orrery.engine.v1.DeliveryRecord.LedgersEntry
-	142, // 153: orrery.engine.v1.DeliveryRecord.claims:type_name -> orrery.engine.v1.DeliveryRecord.ClaimsEntry
-	143, // 154: orrery.engine.v1.DeliveryRecord.withdrawn:type_name -> orrery.engine.v1.DeliveryRecord.WithdrawnEntry
-	6,   // 155: orrery.engine.v1.DesignSubmission.decision:type_name -> orrery.engine.v1.DesignDecision
-	7,   // 156: orrery.engine.v1.DesignSubmission.blueprints:type_name -> orrery.engine.v1.Blueprint
-	0,   // 157: orrery.engine.v1.DesignSubmission.publication:type_name -> orrery.engine.v1.Publication
-	72,  // 158: orrery.engine.v1.SubmitDesignsRequest.designs:type_name -> orrery.engine.v1.DesignSubmission
-	6,   // 159: orrery.engine.v1.DesignReceipt.decision:type_name -> orrery.engine.v1.DesignDecision
-	2,   // 160: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
-	0,   // 161: orrery.engine.v1.DesignReceipt.publication:type_name -> orrery.engine.v1.Publication
-	74,  // 162: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
-	54,  // 163: orrery.engine.v1.ReadDesignRequest.guidance:type_name -> orrery.engine.v1.GuideRequest
-	68,  // 164: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
-	50,  // 165: orrery.engine.v1.ReadDesignResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
-	55,  // 166: orrery.engine.v1.ReadDesignResponse.reading:type_name -> orrery.engine.v1.GuideResponse
-	79,  // 167: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
-	80,  // 168: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
-	144, // 169: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
-	44,  // 170: orrery.engine.v1.ExecutionStatus.condition:type_name -> orrery.engine.v1.Condition
-	78,  // 171: orrery.engine.v1.ProjectEnvironment.recipe:type_name -> orrery.engine.v1.ProjectRecipe
-	81,  // 172: orrery.engine.v1.ProjectEnvironment.status:type_name -> orrery.engine.v1.ExecutionStatus
-	145, // 173: orrery.engine.v1.RetryBatch.revisions:type_name -> orrery.engine.v1.RetryBatch.RevisionsEntry
-	81,  // 174: orrery.engine.v1.RetryBatch.status:type_name -> orrery.engine.v1.ExecutionStatus
-	146, // 175: orrery.engine.v1.RetryBatch.counts:type_name -> orrery.engine.v1.RetryBatch.CountsEntry
-	147, // 176: orrery.engine.v1.InputManifest.inputs:type_name -> orrery.engine.v1.InputManifest.InputsEntry
-	88,  // 177: orrery.engine.v1.InputManifest.recovery:type_name -> orrery.engine.v1.HostRecovery
-	81,  // 178: orrery.engine.v1.CommandAttempt.status:type_name -> orrery.engine.v1.ExecutionStatus
-	85,  // 179: orrery.engine.v1.CommandAttempt.manifest:type_name -> orrery.engine.v1.InputManifest
-	24,  // 180: orrery.engine.v1.CommandAttempt.subject:type_name -> orrery.engine.v1.Subject
-	87,  // 181: orrery.engine.v1.CommandAttempt.guard:type_name -> orrery.engine.v1.CommandGuard
-	91,  // 182: orrery.engine.v1.Claim.rating:type_name -> orrery.engine.v1.ReviewRating
-	91,  // 183: orrery.engine.v1.Verdict.rating:type_name -> orrery.engine.v1.ReviewRating
-	93,  // 184: orrery.engine.v1.ReviewTask.verdicts:type_name -> orrery.engine.v1.Verdict
-	29,  // 185: orrery.engine.v1.ReviewTask.routes:type_name -> orrery.engine.v1.Correction
-	90,  // 186: orrery.engine.v1.ReviewTask.reopen:type_name -> orrery.engine.v1.DiscoveryGrant
-	96,  // 187: orrery.engine.v1.ReviewPlan.groups:type_name -> orrery.engine.v1.ReviewGroup
-	98,  // 188: orrery.engine.v1.ReviewPlan.pairs:type_name -> orrery.engine.v1.ReviewPair
-	97,  // 189: orrery.engine.v1.ReviewGroup.primary:type_name -> orrery.engine.v1.SourceRange
-	97,  // 190: orrery.engine.v1.ReviewGroup.shared:type_name -> orrery.engine.v1.SourceRange
-	104, // 191: orrery.engine.v1.ShippingInstruction.windows:type_name -> orrery.engine.v1.ShippingWindow
-	100, // 192: orrery.engine.v1.ShippingInstruction.effects:type_name -> orrery.engine.v1.EffectGrant
-	101, // 193: orrery.engine.v1.ShippingInstruction.binding:type_name -> orrery.engine.v1.CommandBinding
-	103, // 194: orrery.engine.v1.CommandBinding.writes:type_name -> orrery.engine.v1.EffectReach
-	102, // 195: orrery.engine.v1.EffectReach.exposes:type_name -> orrery.engine.v1.EffectExposure
-	16,  // 196: orrery.engine.v1.GrantRecord.grant:type_name -> orrery.engine.v1.PublicationGrant
-	109, // 197: orrery.engine.v1.ReleaseIncident.exposures:type_name -> orrery.engine.v1.ReleaseExposure
-	110, // 198: orrery.engine.v1.ReleaseIncident.actions:type_name -> orrery.engine.v1.IncidentAction
-	112, // 199: orrery.engine.v1.ReleaseIncident.designs:type_name -> orrery.engine.v1.ShippingMember
-	111, // 200: orrery.engine.v1.ReleaseIncident.elsewhere:type_name -> orrery.engine.v1.IndependentDelivery
-	107, // 201: orrery.engine.v1.IncidentAction.rollout:type_name -> orrery.engine.v1.RolloutDecision
-	16,  // 202: orrery.engine.v1.IncidentAction.grant:type_name -> orrery.engine.v1.PublicationGrant
-	99,  // 203: orrery.engine.v1.IncidentAction.shipping:type_name -> orrery.engine.v1.ShippingInstruction
-	112, // 204: orrery.engine.v1.ShippingBatch.members:type_name -> orrery.engine.v1.ShippingMember
-	148, // 205: orrery.engine.v1.ShippingBatch.holding:type_name -> orrery.engine.v1.ShippingBatch.HoldingEntry
-	149, // 206: orrery.engine.v1.ShippingLane.selections:type_name -> orrery.engine.v1.ShippingLane.SelectionsEntry
-	99,  // 207: orrery.engine.v1.ShippingLane.instructions:type_name -> orrery.engine.v1.ShippingInstruction
-	113, // 208: orrery.engine.v1.ShippingLane.batches:type_name -> orrery.engine.v1.ShippingBatch
-	117, // 209: orrery.engine.v1.ShippingView.targets:type_name -> orrery.engine.v1.ShippingTarget
-	124, // 210: orrery.engine.v1.ShippingView.batches:type_name -> orrery.engine.v1.ShippingBatchView
-	123, // 211: orrery.engine.v1.ShippingView.obligations:type_name -> orrery.engine.v1.ShippingObligation
-	99,  // 212: orrery.engine.v1.ShippingView.instructions:type_name -> orrery.engine.v1.ShippingInstruction
-	125, // 213: orrery.engine.v1.ShippingView.hosted:type_name -> orrery.engine.v1.HostedResult
-	10,  // 214: orrery.engine.v1.ShippingView.scopes:type_name -> orrery.engine.v1.DesignScope
-	118, // 215: orrery.engine.v1.ShippingTarget.ready:type_name -> orrery.engine.v1.ShippingEntry
-	118, // 216: orrery.engine.v1.ShippingTarget.coming:type_name -> orrery.engine.v1.ShippingEntry
-	121, // 217: orrery.engine.v1.ShippingTarget.rules:type_name -> orrery.engine.v1.ShippingRule
-	122, // 218: orrery.engine.v1.ShippingTarget.companions:type_name -> orrery.engine.v1.ShippingCompanion
-	112, // 219: orrery.engine.v1.ShippingEntry.covers:type_name -> orrery.engine.v1.ShippingMember
-	119, // 220: orrery.engine.v1.ShippingEntry.dependencies:type_name -> orrery.engine.v1.ShippingDependency
-	120, // 221: orrery.engine.v1.ShippingEntry.blockers:type_name -> orrery.engine.v1.ShippingBlocker
-	105, // 222: orrery.engine.v1.ShippingCompanion.relation:type_name -> orrery.engine.v1.ShippingRelation
-	113, // 223: orrery.engine.v1.ShippingBatchView.batch:type_name -> orrery.engine.v1.ShippingBatch
-	48,  // 224: orrery.engine.v1.ShippingBatchView.receipts:type_name -> orrery.engine.v1.Effect
-	67,  // 225: orrery.engine.v1.ShippingBatchView.notices:type_name -> orrery.engine.v1.Notice
-	108, // 226: orrery.engine.v1.ShippingBatchView.incidents:type_name -> orrery.engine.v1.ReleaseIncident
-	112, // 227: orrery.engine.v1.AcceptanceView.sources:type_name -> orrery.engine.v1.ShippingMember
-	127, // 228: orrery.engine.v1.AcceptanceView.items:type_name -> orrery.engine.v1.AcceptanceItem
-	57,  // 229: orrery.engine.v1.AssuranceView.plan:type_name -> orrery.engine.v1.ReleasePlan
-	129, // 230: orrery.engine.v1.AssuranceView.claims:type_name -> orrery.engine.v1.ClaimView
-	130, // 231: orrery.engine.v1.AssuranceView.steps:type_name -> orrery.engine.v1.StepView
-	131, // 232: orrery.engine.v1.AssuranceView.resources:type_name -> orrery.engine.v1.ResourceView
-	66,  // 233: orrery.engine.v1.AssuranceView.waits:type_name -> orrery.engine.v1.Dependency
-	63,  // 234: orrery.engine.v1.AssuranceView.observations:type_name -> orrery.engine.v1.Observation
-	132, // 235: orrery.engine.v1.AssuranceView.prior:type_name -> orrery.engine.v1.PriorReleaseSummary
-	101, // 236: orrery.engine.v1.AssuranceView.bindings:type_name -> orrery.engine.v1.CommandBinding
-	59,  // 237: orrery.engine.v1.ClaimView.claim:type_name -> orrery.engine.v1.ReleaseClaim
-	60,  // 238: orrery.engine.v1.ClaimView.assessment:type_name -> orrery.engine.v1.ReleaseAssessment
-	60,  // 239: orrery.engine.v1.ClaimView.contrary:type_name -> orrery.engine.v1.ReleaseAssessment
-	71,  // 240: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	70,  // 241: orrery.engine.v1.DeliveryRecord.ClaimsEntry.value:type_name -> orrery.engine.v1.ResourceClaim
-	49,  // 242: orrery.engine.v1.DeliveryRecord.WithdrawnEntry.value:type_name -> orrery.engine.v1.Release
-	12,  // 243: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	18,  // 244: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	33,  // 245: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	40,  // 246: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	54,  // 247: orrery.engine.v1.Delivery.Guide:input_type -> orrery.engine.v1.GuideRequest
-	73,  // 248: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
-	76,  // 249: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
-	13,  // 250: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	19,  // 251: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	39,  // 252: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	41,  // 253: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	55,  // 254: orrery.engine.v1.Delivery.Guide:output_type -> orrery.engine.v1.GuideResponse
-	75,  // 255: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
-	77,  // 256: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
-	250, // [250:257] is the sub-list for method output_type
-	243, // [243:250] is the sub-list for method input_type
-	243, // [243:243] is the sub-list for extension type_name
-	243, // [243:243] is the sub-list for extension extendee
-	0,   // [0:243] is the sub-list for field type_name
+	48,  // 54: orrery.engine.v1.ActRequest.confirm:type_name -> orrery.engine.v1.Confirmation
+	36,  // 55: orrery.engine.v1.TransitionProposal.changes:type_name -> orrery.engine.v1.ProposedChange
+	35,  // 56: orrery.engine.v1.TransitionProposal.apply:type_name -> orrery.engine.v1.CommandUse
+	37,  // 57: orrery.engine.v1.TransitionProposal.probes:type_name -> orrery.engine.v1.ProposedProbe
+	38,  // 58: orrery.engine.v1.TransitionProposal.recovery:type_name -> orrery.engine.v1.ProposedRecovery
+	35,  // 59: orrery.engine.v1.TransitionProposal.told:type_name -> orrery.engine.v1.CommandUse
+	35,  // 60: orrery.engine.v1.ProposedChange.read:type_name -> orrery.engine.v1.CommandUse
+	35,  // 61: orrery.engine.v1.ProposedProbe.run:type_name -> orrery.engine.v1.CommandUse
+	37,  // 62: orrery.engine.v1.ProposedRecovery.health:type_name -> orrery.engine.v1.ProposedProbe
+	35,  // 63: orrery.engine.v1.ProposedRecovery.restore:type_name -> orrery.engine.v1.CommandUse
+	37,  // 64: orrery.engine.v1.ProposedRecovery.compatible:type_name -> orrery.engine.v1.ProposedProbe
+	85,  // 65: orrery.engine.v1.ActResponse.batch:type_name -> orrery.engine.v1.RetryBatch
+	87,  // 66: orrery.engine.v1.ActResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
+	64,  // 67: orrery.engine.v1.ActResponse.observation:type_name -> orrery.engine.v1.Observation
+	49,  // 68: orrery.engine.v1.ActResponse.effect:type_name -> orrery.engine.v1.Effect
+	14,  // 69: orrery.engine.v1.ActResponse.answer:type_name -> orrery.engine.v1.Signal
+	51,  // 70: orrery.engine.v1.ActResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	129, // 71: orrery.engine.v1.InspectResponse.assurance:type_name -> orrery.engine.v1.AssuranceView
+	117, // 72: orrery.engine.v1.InspectResponse.shipping:type_name -> orrery.engine.v1.ShippingView
+	127, // 73: orrery.engine.v1.InspectResponse.acceptance:type_name -> orrery.engine.v1.AcceptanceView
+	85,  // 74: orrery.engine.v1.InspectResponse.batch:type_name -> orrery.engine.v1.RetryBatch
+	87,  // 75: orrery.engine.v1.InspectResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
+	64,  // 76: orrery.engine.v1.InspectResponse.observation:type_name -> orrery.engine.v1.Observation
+	83,  // 77: orrery.engine.v1.InspectResponse.environment:type_name -> orrery.engine.v1.ProjectEnvironment
+	69,  // 78: orrery.engine.v1.InspectResponse.design:type_name -> orrery.engine.v1.Design
+	51,  // 79: orrery.engine.v1.InspectResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	24,  // 80: orrery.engine.v1.HistoryEntry.subject:type_name -> orrery.engine.v1.Subject
+	20,  // 81: orrery.engine.v1.HistoryEntry.commission:type_name -> orrery.engine.v1.Commission
+	31,  // 82: orrery.engine.v1.HistoryEntry.assessment:type_name -> orrery.engine.v1.Assessment
+	12,  // 83: orrery.engine.v1.HistoryEntry.proposal:type_name -> orrery.engine.v1.AgreeRequest
+	20,  // 84: orrery.engine.v1.Change.commission:type_name -> orrery.engine.v1.Commission
+	44,  // 85: orrery.engine.v1.Change.conditions:type_name -> orrery.engine.v1.Condition
+	24,  // 86: orrery.engine.v1.Condition.subject:type_name -> orrery.engine.v1.Subject
+	21,  // 87: orrery.engine.v1.Assignment.brief:type_name -> orrery.engine.v1.Delegate
+	4,   // 88: orrery.engine.v1.Assignment.outcome:type_name -> orrery.engine.v1.AssignmentOutcome
+	22,  // 89: orrery.engine.v1.Candidate.submission:type_name -> orrery.engine.v1.Submission
+	135, // 90: orrery.engine.v1.Candidate.constituents:type_name -> orrery.engine.v1.Candidate.ConstituentsEntry
+	113, // 91: orrery.engine.v1.Candidate.sources:type_name -> orrery.engine.v1.ShippingMember
+	5,   // 92: orrery.engine.v1.Review.conclusion:type_name -> orrery.engine.v1.Conclusion
+	96,  // 93: orrery.engine.v1.Review.plan:type_name -> orrery.engine.v1.ReviewPlan
+	96,  // 94: orrery.engine.v1.Review.delta:type_name -> orrery.engine.v1.ReviewPlan
+	136, // 95: orrery.engine.v1.Review.carried:type_name -> orrery.engine.v1.Review.CarriedEntry
+	48,  // 96: orrery.engine.v1.Effect.confirmation:type_name -> orrery.engine.v1.Confirmation
+	48,  // 97: orrery.engine.v1.Release.source_evidence:type_name -> orrery.engine.v1.Confirmation
+	49,  // 98: orrery.engine.v1.Release.attempts:type_name -> orrery.engine.v1.Effect
+	51,  // 99: orrery.engine.v1.Release.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	62,  // 100: orrery.engine.v1.Release.transitions:type_name -> orrery.engine.v1.ReleaseTransition
+	58,  // 101: orrery.engine.v1.Release.plans:type_name -> orrery.engine.v1.ReleasePlan
+	61,  // 102: orrery.engine.v1.Release.assessments:type_name -> orrery.engine.v1.ReleaseAssessment
+	52,  // 103: orrery.engine.v1.ReleaseGuidance.documents:type_name -> orrery.engine.v1.GuidanceDocument
+	53,  // 104: orrery.engine.v1.GuidanceDocument.effective:type_name -> orrery.engine.v1.GuidanceText
+	53,  // 105: orrery.engine.v1.GuidanceDocument.main:type_name -> orrery.engine.v1.GuidanceText
+	53,  // 106: orrery.engine.v1.GuidanceDocument.branch:type_name -> orrery.engine.v1.GuidanceText
+	51,  // 107: orrery.engine.v1.GuideResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	57,  // 108: orrery.engine.v1.GuideResponse.proposal:type_name -> orrery.engine.v1.GuideProposal
+	59,  // 109: orrery.engine.v1.ReleasePlan.steps:type_name -> orrery.engine.v1.PlanStep
+	60,  // 110: orrery.engine.v1.ReleasePlan.claims:type_name -> orrery.engine.v1.ReleaseClaim
+	63,  // 111: orrery.engine.v1.ReleaseTransition.changes:type_name -> orrery.engine.v1.ReleaseChange
+	25,  // 112: orrery.engine.v1.Observation.evidence:type_name -> orrery.engine.v1.Evidence
+	25,  // 113: orrery.engine.v1.Finding.evidence:type_name -> orrery.engine.v1.Evidence
+	26,  // 114: orrery.engine.v1.Finding.dispositions:type_name -> orrery.engine.v1.Disposition
+	93,  // 115: orrery.engine.v1.Finding.claim:type_name -> orrery.engine.v1.Claim
+	24,  // 116: orrery.engine.v1.Invocation.subject:type_name -> orrery.engine.v1.Subject
+	95,  // 117: orrery.engine.v1.Invocation.review_task:type_name -> orrery.engine.v1.ReviewTask
+	14,  // 118: orrery.engine.v1.Dependency.reason:type_name -> orrery.engine.v1.Signal
+	14,  // 119: orrery.engine.v1.Notice.forwarded:type_name -> orrery.engine.v1.Signal
+	17,  // 120: orrery.engine.v1.Design.placement:type_name -> orrery.engine.v1.DesignPlacement
+	83,  // 121: orrery.engine.v1.Design.environment:type_name -> orrery.engine.v1.ProjectEnvironment
+	87,  // 122: orrery.engine.v1.Design.attempts:type_name -> orrery.engine.v1.CommandAttempt
+	85,  // 123: orrery.engine.v1.Design.batches:type_name -> orrery.engine.v1.RetryBatch
+	12,  // 124: orrery.engine.v1.Design.agreements:type_name -> orrery.engine.v1.AgreeRequest
+	2,   // 125: orrery.engine.v1.Design.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	43,  // 126: orrery.engine.v1.Design.changes:type_name -> orrery.engine.v1.Change
+	45,  // 127: orrery.engine.v1.Design.assignments:type_name -> orrery.engine.v1.Assignment
+	46,  // 128: orrery.engine.v1.Design.candidates:type_name -> orrery.engine.v1.Candidate
+	47,  // 129: orrery.engine.v1.Design.reviews:type_name -> orrery.engine.v1.Review
+	50,  // 130: orrery.engine.v1.Design.releases:type_name -> orrery.engine.v1.Release
+	64,  // 131: orrery.engine.v1.Design.observations:type_name -> orrery.engine.v1.Observation
+	65,  // 132: orrery.engine.v1.Design.findings:type_name -> orrery.engine.v1.Finding
+	66,  // 133: orrery.engine.v1.Design.invocations:type_name -> orrery.engine.v1.Invocation
+	42,  // 134: orrery.engine.v1.Design.history:type_name -> orrery.engine.v1.HistoryEntry
+	67,  // 135: orrery.engine.v1.Design.waits:type_name -> orrery.engine.v1.Dependency
+	14,  // 136: orrery.engine.v1.Design.signals:type_name -> orrery.engine.v1.Signal
+	68,  // 137: orrery.engine.v1.Design.notices:type_name -> orrery.engine.v1.Notice
+	28,  // 138: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
+	12,  // 139: orrery.engine.v1.Design.draft:type_name -> orrery.engine.v1.AgreeRequest
+	106, // 140: orrery.engine.v1.Design.relations:type_name -> orrery.engine.v1.ShippingRelation
+	100, // 141: orrery.engine.v1.Design.instructions:type_name -> orrery.engine.v1.ShippingInstruction
+	107, // 142: orrery.engine.v1.Design.grants:type_name -> orrery.engine.v1.GrantRecord
+	113, // 143: orrery.engine.v1.Design.sources:type_name -> orrery.engine.v1.ShippingMember
+	9,   // 144: orrery.engine.v1.Design.audience:type_name -> orrery.engine.v1.AudienceDecision
+	10,  // 145: orrery.engine.v1.Design.scope:type_name -> orrery.engine.v1.DesignScope
+	109, // 146: orrery.engine.v1.Design.incidents:type_name -> orrery.engine.v1.ReleaseIncident
+	137, // 147: orrery.engine.v1.DeliveryRecord.consumers:type_name -> orrery.engine.v1.DeliveryRecord.ConsumersEntry
+	138, // 148: orrery.engine.v1.DeliveryRecord.prerequisites:type_name -> orrery.engine.v1.DeliveryRecord.PrerequisitesEntry
+	69,  // 149: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
+	139, // 150: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
+	140, // 151: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
+	115, // 152: orrery.engine.v1.DeliveryRecord.lane:type_name -> orrery.engine.v1.ShippingLane
+	141, // 153: orrery.engine.v1.DeliveryRecord.rollouts:type_name -> orrery.engine.v1.DeliveryRecord.RolloutsEntry
+	116, // 154: orrery.engine.v1.DeliveryRecord.artifact:type_name -> orrery.engine.v1.ArtifactRecord
+	114, // 155: orrery.engine.v1.DeliveryRecord.combination:type_name -> orrery.engine.v1.ShippingBatch
+	142, // 156: orrery.engine.v1.DeliveryRecord.ledgers:type_name -> orrery.engine.v1.DeliveryRecord.LedgersEntry
+	143, // 157: orrery.engine.v1.DeliveryRecord.claims:type_name -> orrery.engine.v1.DeliveryRecord.ClaimsEntry
+	144, // 158: orrery.engine.v1.DeliveryRecord.withdrawn:type_name -> orrery.engine.v1.DeliveryRecord.WithdrawnEntry
+	6,   // 159: orrery.engine.v1.DesignSubmission.decision:type_name -> orrery.engine.v1.DesignDecision
+	7,   // 160: orrery.engine.v1.DesignSubmission.blueprints:type_name -> orrery.engine.v1.Blueprint
+	0,   // 161: orrery.engine.v1.DesignSubmission.publication:type_name -> orrery.engine.v1.Publication
+	73,  // 162: orrery.engine.v1.SubmitDesignsRequest.designs:type_name -> orrery.engine.v1.DesignSubmission
+	6,   // 163: orrery.engine.v1.DesignReceipt.decision:type_name -> orrery.engine.v1.DesignDecision
+	2,   // 164: orrery.engine.v1.DesignReceipt.execution:type_name -> orrery.engine.v1.ExecutionIntent
+	0,   // 165: orrery.engine.v1.DesignReceipt.publication:type_name -> orrery.engine.v1.Publication
+	75,  // 166: orrery.engine.v1.SubmitDesignsResponse.results:type_name -> orrery.engine.v1.DesignReceipt
+	55,  // 167: orrery.engine.v1.ReadDesignRequest.guidance:type_name -> orrery.engine.v1.GuideRequest
+	69,  // 168: orrery.engine.v1.ReadDesignResponse.design:type_name -> orrery.engine.v1.Design
+	51,  // 169: orrery.engine.v1.ReadDesignResponse.guidance:type_name -> orrery.engine.v1.ReleaseGuidance
+	56,  // 170: orrery.engine.v1.ReadDesignResponse.reading:type_name -> orrery.engine.v1.GuideResponse
+	80,  // 171: orrery.engine.v1.ProjectRecipe.files:type_name -> orrery.engine.v1.ProjectFile
+	81,  // 172: orrery.engine.v1.ProjectRecipe.dependencies:type_name -> orrery.engine.v1.ProjectDependency
+	145, // 173: orrery.engine.v1.ProjectRecipe.bindings:type_name -> orrery.engine.v1.ProjectRecipe.BindingsEntry
+	44,  // 174: orrery.engine.v1.ExecutionStatus.condition:type_name -> orrery.engine.v1.Condition
+	79,  // 175: orrery.engine.v1.ProjectEnvironment.recipe:type_name -> orrery.engine.v1.ProjectRecipe
+	82,  // 176: orrery.engine.v1.ProjectEnvironment.status:type_name -> orrery.engine.v1.ExecutionStatus
+	146, // 177: orrery.engine.v1.RetryBatch.revisions:type_name -> orrery.engine.v1.RetryBatch.RevisionsEntry
+	82,  // 178: orrery.engine.v1.RetryBatch.status:type_name -> orrery.engine.v1.ExecutionStatus
+	147, // 179: orrery.engine.v1.RetryBatch.counts:type_name -> orrery.engine.v1.RetryBatch.CountsEntry
+	148, // 180: orrery.engine.v1.InputManifest.inputs:type_name -> orrery.engine.v1.InputManifest.InputsEntry
+	89,  // 181: orrery.engine.v1.InputManifest.recovery:type_name -> orrery.engine.v1.HostRecovery
+	82,  // 182: orrery.engine.v1.CommandAttempt.status:type_name -> orrery.engine.v1.ExecutionStatus
+	86,  // 183: orrery.engine.v1.CommandAttempt.manifest:type_name -> orrery.engine.v1.InputManifest
+	24,  // 184: orrery.engine.v1.CommandAttempt.subject:type_name -> orrery.engine.v1.Subject
+	88,  // 185: orrery.engine.v1.CommandAttempt.guard:type_name -> orrery.engine.v1.CommandGuard
+	92,  // 186: orrery.engine.v1.Claim.rating:type_name -> orrery.engine.v1.ReviewRating
+	92,  // 187: orrery.engine.v1.Verdict.rating:type_name -> orrery.engine.v1.ReviewRating
+	94,  // 188: orrery.engine.v1.ReviewTask.verdicts:type_name -> orrery.engine.v1.Verdict
+	29,  // 189: orrery.engine.v1.ReviewTask.routes:type_name -> orrery.engine.v1.Correction
+	91,  // 190: orrery.engine.v1.ReviewTask.reopen:type_name -> orrery.engine.v1.DiscoveryGrant
+	97,  // 191: orrery.engine.v1.ReviewPlan.groups:type_name -> orrery.engine.v1.ReviewGroup
+	99,  // 192: orrery.engine.v1.ReviewPlan.pairs:type_name -> orrery.engine.v1.ReviewPair
+	98,  // 193: orrery.engine.v1.ReviewGroup.primary:type_name -> orrery.engine.v1.SourceRange
+	98,  // 194: orrery.engine.v1.ReviewGroup.shared:type_name -> orrery.engine.v1.SourceRange
+	105, // 195: orrery.engine.v1.ShippingInstruction.windows:type_name -> orrery.engine.v1.ShippingWindow
+	101, // 196: orrery.engine.v1.ShippingInstruction.effects:type_name -> orrery.engine.v1.EffectGrant
+	102, // 197: orrery.engine.v1.ShippingInstruction.binding:type_name -> orrery.engine.v1.CommandBinding
+	104, // 198: orrery.engine.v1.CommandBinding.writes:type_name -> orrery.engine.v1.EffectReach
+	103, // 199: orrery.engine.v1.EffectReach.exposes:type_name -> orrery.engine.v1.EffectExposure
+	16,  // 200: orrery.engine.v1.GrantRecord.grant:type_name -> orrery.engine.v1.PublicationGrant
+	110, // 201: orrery.engine.v1.ReleaseIncident.exposures:type_name -> orrery.engine.v1.ReleaseExposure
+	111, // 202: orrery.engine.v1.ReleaseIncident.actions:type_name -> orrery.engine.v1.IncidentAction
+	113, // 203: orrery.engine.v1.ReleaseIncident.designs:type_name -> orrery.engine.v1.ShippingMember
+	112, // 204: orrery.engine.v1.ReleaseIncident.elsewhere:type_name -> orrery.engine.v1.IndependentDelivery
+	108, // 205: orrery.engine.v1.IncidentAction.rollout:type_name -> orrery.engine.v1.RolloutDecision
+	16,  // 206: orrery.engine.v1.IncidentAction.grant:type_name -> orrery.engine.v1.PublicationGrant
+	100, // 207: orrery.engine.v1.IncidentAction.shipping:type_name -> orrery.engine.v1.ShippingInstruction
+	113, // 208: orrery.engine.v1.ShippingBatch.members:type_name -> orrery.engine.v1.ShippingMember
+	149, // 209: orrery.engine.v1.ShippingBatch.holding:type_name -> orrery.engine.v1.ShippingBatch.HoldingEntry
+	150, // 210: orrery.engine.v1.ShippingLane.selections:type_name -> orrery.engine.v1.ShippingLane.SelectionsEntry
+	100, // 211: orrery.engine.v1.ShippingLane.instructions:type_name -> orrery.engine.v1.ShippingInstruction
+	114, // 212: orrery.engine.v1.ShippingLane.batches:type_name -> orrery.engine.v1.ShippingBatch
+	118, // 213: orrery.engine.v1.ShippingView.targets:type_name -> orrery.engine.v1.ShippingTarget
+	125, // 214: orrery.engine.v1.ShippingView.batches:type_name -> orrery.engine.v1.ShippingBatchView
+	124, // 215: orrery.engine.v1.ShippingView.obligations:type_name -> orrery.engine.v1.ShippingObligation
+	100, // 216: orrery.engine.v1.ShippingView.instructions:type_name -> orrery.engine.v1.ShippingInstruction
+	126, // 217: orrery.engine.v1.ShippingView.hosted:type_name -> orrery.engine.v1.HostedResult
+	10,  // 218: orrery.engine.v1.ShippingView.scopes:type_name -> orrery.engine.v1.DesignScope
+	119, // 219: orrery.engine.v1.ShippingTarget.ready:type_name -> orrery.engine.v1.ShippingEntry
+	119, // 220: orrery.engine.v1.ShippingTarget.coming:type_name -> orrery.engine.v1.ShippingEntry
+	122, // 221: orrery.engine.v1.ShippingTarget.rules:type_name -> orrery.engine.v1.ShippingRule
+	123, // 222: orrery.engine.v1.ShippingTarget.companions:type_name -> orrery.engine.v1.ShippingCompanion
+	113, // 223: orrery.engine.v1.ShippingEntry.covers:type_name -> orrery.engine.v1.ShippingMember
+	120, // 224: orrery.engine.v1.ShippingEntry.dependencies:type_name -> orrery.engine.v1.ShippingDependency
+	121, // 225: orrery.engine.v1.ShippingEntry.blockers:type_name -> orrery.engine.v1.ShippingBlocker
+	106, // 226: orrery.engine.v1.ShippingCompanion.relation:type_name -> orrery.engine.v1.ShippingRelation
+	114, // 227: orrery.engine.v1.ShippingBatchView.batch:type_name -> orrery.engine.v1.ShippingBatch
+	49,  // 228: orrery.engine.v1.ShippingBatchView.receipts:type_name -> orrery.engine.v1.Effect
+	68,  // 229: orrery.engine.v1.ShippingBatchView.notices:type_name -> orrery.engine.v1.Notice
+	109, // 230: orrery.engine.v1.ShippingBatchView.incidents:type_name -> orrery.engine.v1.ReleaseIncident
+	113, // 231: orrery.engine.v1.AcceptanceView.sources:type_name -> orrery.engine.v1.ShippingMember
+	128, // 232: orrery.engine.v1.AcceptanceView.items:type_name -> orrery.engine.v1.AcceptanceItem
+	58,  // 233: orrery.engine.v1.AssuranceView.plan:type_name -> orrery.engine.v1.ReleasePlan
+	130, // 234: orrery.engine.v1.AssuranceView.claims:type_name -> orrery.engine.v1.ClaimView
+	131, // 235: orrery.engine.v1.AssuranceView.steps:type_name -> orrery.engine.v1.StepView
+	132, // 236: orrery.engine.v1.AssuranceView.resources:type_name -> orrery.engine.v1.ResourceView
+	67,  // 237: orrery.engine.v1.AssuranceView.waits:type_name -> orrery.engine.v1.Dependency
+	64,  // 238: orrery.engine.v1.AssuranceView.observations:type_name -> orrery.engine.v1.Observation
+	133, // 239: orrery.engine.v1.AssuranceView.prior:type_name -> orrery.engine.v1.PriorReleaseSummary
+	102, // 240: orrery.engine.v1.AssuranceView.bindings:type_name -> orrery.engine.v1.CommandBinding
+	60,  // 241: orrery.engine.v1.ClaimView.claim:type_name -> orrery.engine.v1.ReleaseClaim
+	61,  // 242: orrery.engine.v1.ClaimView.assessment:type_name -> orrery.engine.v1.ReleaseAssessment
+	61,  // 243: orrery.engine.v1.ClaimView.contrary:type_name -> orrery.engine.v1.ReleaseAssessment
+	72,  // 244: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	71,  // 245: orrery.engine.v1.DeliveryRecord.ClaimsEntry.value:type_name -> orrery.engine.v1.ResourceClaim
+	50,  // 246: orrery.engine.v1.DeliveryRecord.WithdrawnEntry.value:type_name -> orrery.engine.v1.Release
+	12,  // 247: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	18,  // 248: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	33,  // 249: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	40,  // 250: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	55,  // 251: orrery.engine.v1.Delivery.Guide:input_type -> orrery.engine.v1.GuideRequest
+	74,  // 252: orrery.engine.v1.Designs.SubmitDesigns:input_type -> orrery.engine.v1.SubmitDesignsRequest
+	77,  // 253: orrery.engine.v1.Designs.ReadDesign:input_type -> orrery.engine.v1.ReadDesignRequest
+	13,  // 254: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	19,  // 255: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	39,  // 256: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	41,  // 257: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	56,  // 258: orrery.engine.v1.Delivery.Guide:output_type -> orrery.engine.v1.GuideResponse
+	76,  // 259: orrery.engine.v1.Designs.SubmitDesigns:output_type -> orrery.engine.v1.SubmitDesignsResponse
+	78,  // 260: orrery.engine.v1.Designs.ReadDesign:output_type -> orrery.engine.v1.ReadDesignResponse
+	254, // [254:261] is the sub-list for method output_type
+	247, // [247:254] is the sub-list for method input_type
+	247, // [247:247] is the sub-list for extension type_name
+	247, // [247:247] is the sub-list for extension extendee
+	0,   // [0:247] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }
@@ -15464,12 +15651,13 @@ func file_orrery_engine_v1_delivery_proto_init() {
 		(*ActRequest_Assure)(nil),
 		(*ActRequest_Audience)(nil),
 		(*ActRequest_Transition)(nil),
+		(*ActRequest_Confirm)(nil),
 	}
 	file_orrery_engine_v1_delivery_proto_msgTypes[37].OneofWrappers = []any{}
-	file_orrery_engine_v1_delivery_proto_msgTypes[56].OneofWrappers = []any{}
-	file_orrery_engine_v1_delivery_proto_msgTypes[82].OneofWrappers = []any{}
-	file_orrery_engine_v1_delivery_proto_msgTypes[92].OneofWrappers = []any{}
-	file_orrery_engine_v1_delivery_proto_msgTypes[103].OneofWrappers = []any{
+	file_orrery_engine_v1_delivery_proto_msgTypes[57].OneofWrappers = []any{}
+	file_orrery_engine_v1_delivery_proto_msgTypes[83].OneofWrappers = []any{}
+	file_orrery_engine_v1_delivery_proto_msgTypes[93].OneofWrappers = []any{}
+	file_orrery_engine_v1_delivery_proto_msgTypes[104].OneofWrappers = []any{
 		(*IncidentAction_Rollout)(nil),
 		(*IncidentAction_Grant)(nil),
 		(*IncidentAction_Shipping)(nil),
@@ -15481,7 +15669,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_delivery_proto_rawDesc), len(file_orrery_engine_v1_delivery_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   143,
+			NumMessages:   144,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

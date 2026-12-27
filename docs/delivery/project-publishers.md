@@ -25,7 +25,7 @@ The owner need not supply a command, executable, list of probes or rollout topol
 | Question | Responsibility |
 |---|---|
 | What outcome is owed, and to whom? | The Director captures the owner's intent, scope, constraints and any explicit standard of evidence. |
-| What may change? | The owner's grants and holds govern the specific environments, resources and kinds of effect. Permission to restore is separate. |
+| What may change? | The owner's mandate, constraints and holds govern delivery and recovery. Host permissions still apply. |
 | What should we do next? | The Shipper inspects the actual target, chooses a method, evaluates risk and adapts as observations arrive. |
 | What happened? | The controller records the exact subject, operation and receipts, then records independently observed state. |
 | Is that good enough? | The Shipper explains the evidence for continuing, stopping or recovering. Each Director assesses its own Design against the result. |
@@ -95,9 +95,9 @@ investigation even when a publisher, artifact or write grant is missing. This ch
 [queue's current wait for a publisher](shipping.md#projects-without-a-policy). Allow the Shipper
 to examine the agreement, accepted diff, earlier Releases, incidents, runbooks, existing results
 and target state through authorized tools. It can propose a route without first obtaining write
-access. Identify concrete resources, indirect effects and approved execution bindings for the
-usual dispatch checks. If a trigger includes an unauthorized effect, find another route or wait
-for the missing decision before firing it.
+access. A [standing mandate](operator.md#delegate-delivery) lets the Shipper choose arbitrary commands
+in the configured project environment. Identify concrete resources and indirect effects.
+If a trigger goes beyond the mandate, find another route or ask for the missing decision.
 
 1. Establish the starting state and resolve the intended audience. Identify what will change,
    what could break and how to recover. If the desired state is already present, verify it and
@@ -212,9 +212,9 @@ a different tool can inspect it and the Shipper can judge the assembled evidence
 current file publisher as an efficient implementation under this same contract.
 
 Pin policy, privileged helpers and approved environment independently of the Candidate. Keep
-signing, push and activation access in approved host bindings. The model can propose a command but
-cannot grant it privileges. Record the effective scope and check it at dispatch. A new helper
-requiring access outside those bindings needs approval before use. Credentials stay out of model
+signing, push and activation access on the appropriate hosts. The Shipper chooses its commands.
+Record the effective scope and check it at dispatch. Installing a privileged helper requires
+actual host access and authority for the change. Credentials stay out of model
 inputs, build environments and receipts. Reuse artifact records where applicable. Keep immutable
 references and provenance available for recovery and authorized restoration.
 
@@ -260,7 +260,7 @@ establish a fact, including an attributable owner report for behavior only the o
 For v0.96.0, the operator published signed merge `e6cd82b9f` and its tag, advanced `nix-config`
 to `d93ee93c`, distributed one package and switched two different systems. The following two-host
 example describes that request. For current releases follow the [delivery guide](../../.orrery/delivery.md).
-Ultraviolet runs the Shipper bindings. The first online workstation in rollout order takes the builder,
+Ultraviolet has the project's signing access. The first online workstation in rollout order takes the builder,
 canary and watch roles that Vermissian fills in this example.
 
 The Shipper proposes a version with a reason from the Changes. An explicit owner version wins.
@@ -268,7 +268,7 @@ One possible standing delegation covers patch releases within the current minor 
 choice, retain the signed objects and never silently increment or overwrite a conflicting tag.
 
 1. **Integrate on Vermissian.** Start with the existing zero wait and single Candidate policy.
-   Check the configured bindings, required destinations and available authority before publishing.
+   Check actual host access, required destinations and available authority before publishing.
    Fetch the remote base and tags into an isolated workspace. Preserve
    contributor worktrees. Fast-forward to an already suitable signed Candidate where possible.
    Otherwise create and retain the exact signed integration commit before final acceptance.

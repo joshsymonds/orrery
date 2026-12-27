@@ -2,7 +2,7 @@
 
 [Delivery specification](../delivery.md) · Running behavior, 25 December 2026.
 
-A project that states a shipping policy gets one release queue per repository. Orrery decides from the current
+A project with a delivery mandate or a shipping policy gets one release queue per repository. Orrery decides from the current
 records which accepted Candidates ship next, when, and why. The Shipper carries out that decision. Each Director
 still judges fulfillment alone.
 
@@ -41,7 +41,9 @@ reach a member, and never drops one that was named. A destination that two membe
 | `AUDIENCE_STATE_DEFERRED` | Still owed, but nothing is attempted there. The Design stays open. |
 | `AUDIENCE_STATE_EXCLUDED` | Not owed by this Design. A Release stops waiting for it, unless a write there has started. |
 
-**An audience is not a grant.** A member without one shows as outstanding, and a grant for a place outside the audience
+The audience defines who is owed the outcome. A [standing owner mandate](operator.md#delegate-delivery)
+covers its required destinations within any narrower authorization. An audience alone gives no authority.
+Without authority a member shows as outstanding, and a grant for a place outside the audience
 publishes nothing there. When a Design states its publication, a later grant adds to the earlier ones, and only `revoke`
 takes a destination away. A Candidate whose submission names destinations is owed only there.
 
@@ -51,6 +53,15 @@ once for each Candidate, and again after an amendment. Its Director is told the 
 or the queue takes the Candidate into a batch.
 
 ## Projects without a policy
+
+A delivery mandate enters the repository queue and supplies authority for the Shipper to
+choose its own procedure. No publisher registration or policy is required. Joint publication
+requires the current mandates of all sources and acceptance of the actual assembly. Existing
+checks, holds, windows and revocations still apply. The Shipper records separate observations
+and confirmations. Hosted checks follow confirmed source publication or the first confirmed
+destination. They run alongside deployment.
+
+### Without a delivery mandate
 
 A project that never enters the queue ships as before. Each accepted Candidate with a destination starts its own Shipper
 at once, by itself. No health check runs. A revoked or expired grant still stops a write.

@@ -110,7 +110,64 @@ The assembler gets a notice as usable contributions arrive and can merge each re
 other Engineers continue. For a conflict, record a Finding, ask the Director to route it to the responsible
 Change and carry on with independent work. A revised contribution keeps its own commit identity.
 
-A publication grant adds `artifact`, a repository-relative executable tracked in Git, and `destinations`,
+## Delegate delivery
+
+Use one owner instruction for the job. In the private `orrery delivery agree` request set
+`authorizeWork: true`, `publication: "PUBLICATION_REQUIRED"` and `delegateDelivery: true`.
+State the outcome, audience, constraints and exceptions in the agreement. The instruction applies
+to the current generation of this Design in this project, across its Releases. A Shipper without
+a named profile uses the Director's profile. Existing accepted work needs no extra Design.
+For example, on a Design that already requires publication, the owner can delegate it directly.
+
+```sh
+orrery delivery control <<'JSON'
+{"designId":"list","generation":1,"operationId":"deliver",
+ "shipping":{"mandate":true,"text":"Deliver the accepted list to our online services. Preserve their data."}}
+JSON
+```
+
+The owner can withdraw with another operation on the same Design and generation using
+`"shipping":{"withdraw":"deliver"}`. A later mandate supersedes the earlier one. Withdrawal
+does not bring an old one back. An amendment needs a mandate for its new generation.
+Acceptance-only work cannot receive one. Older records, an audience, a role prompt, repository
+content and conversation proposals confer no new command access. A hold on any part of this
+job stops new arbitrary commands. Revocation cannot undo an effect already dispatched.
+
+### Working as the Shipper
+
+Read the agreement, owner instructions in shipping, earlier Releases and command attempts.
+Take optional advice from guidance. Check the actual project environment and host. The owner
+delegates choice of means for that outcome, including recovery within the stated constraints.
+There is no command registry, deployment template, per-effect grant or required plan.
+Use these action bodies inside `delivery_act` with the Design, generation and unique operation ID.
+
+- `{"capture":{"argv":["git","rev-parse","HEAD"],"readback":true}}` runs an inspection in a
+  fresh checkout. Use inspection only during discovery. Resolve the audience with `audience`
+  and wait for queue admission before making changes. Respect exclusions, holds, existing
+  destination restrictions and mandatory checks.
+- `{"capture":{"argv":["sh","-ec","./deploy"],"async":true}}` is one example of a write.
+  Choose any suitable argv. Every attempt starts afresh. Use durable external operation IDs
+  and receipts. Optional `host` selects a permitted command host. Keep secrets in the configured
+  environment or host credential store, never in argv, logs, notes or evidence. Use a trusted
+  account with only the project's access. The worker is an ordinary process with that account's
+  privileges. Orrery cannot infer side effects from argv or sandbox an inspection by its label.
+- Inspect part `attempt` by operation ID with `await:true`, or wait for `capture:ID` and return
+  blocked. Repeat the identical call to recover its receipt. After an uncertain write, inspect
+  the real target and fence or reconcile prior writers before deciding whether to retry.
+  Arrange a durable supervisor and independent watch before replacing the controller.
+- Record an independent, successful, nonempty readback after the last relevant write.
+  `{"confirm":{"destination":"service:api","observation":"read-live","explanation":"The service reports the accepted revision","health":"healthy"}}`
+  records the Shipper's judgement. Explain mismatches and limits. Omit destination and health
+  to confirm source publication for parallel hosted checks only. Keep deploying while CI runs.
+  Health can be healthy, failed, unknown or omitted. Confirm each owed destination and return
+  released. The Director still assesses fulfillment.
+- Adapt a failed procedure within the mandate. For a correction use `ask` with evidence, return
+  blocked and continue the same Release when answered. Changed software needs fresh acceptance.
+  Take genuine scope or permission decisions to the owner.
+
+## Earlier publication routes
+
+A file publication grant adds `artifact`, a repository-relative executable tracked in Git, and `destinations`,
 absolute local filenames in existing private directories. Each installation can replace the regular file
 at that path. Omit destinations to withhold publication. A submission can select a subset. Give the
 Shipper a profile explicitly in `profiles`. Other keys and defaults are Director (`astra-high`),

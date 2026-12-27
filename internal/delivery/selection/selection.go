@@ -131,8 +131,10 @@ type Relation struct {
 
 // Input is everything a decision depends on.
 type Input struct {
-	Now    time.Time
-	Target Target
+	// Delegated identifies Designs whose Shipper can choose a method at this target.
+	Delegated []string
+	Now       time.Time
+	Target    Target
 	// Designs are full records, with their history, of every Design that may share the target. A closed Design still
 	// shows what it published.
 	Designs      []*v1.Design

@@ -13,6 +13,7 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
+	rolloutField    = "rollout"
 	askKey          = "ask"
 	answerKey       = "answer"
 	refKey          = "$ref"
@@ -81,6 +82,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Correction":           {"change", findingField},
 		"Guidance":             {"change", detailField},
 		"Capture":              {"argv"},
+		"Confirmation":         {"observation", "explanation"},
 		"RetryChecks":          {"candidates"},
 		"Package":              {"digest", "size"},
 		"ShippingRelation":     {reasonField},
@@ -126,16 +128,18 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "publication":         "State whether publication is owed or the Design ends at acceptance. Omit to keep an earlier decision.",
 		proposal + "audience":            "Who must have the published outcome, in the owner's words, when publication is required.",
 
-		audience + "Decision.source":            "What established the membership, or why it changes",
-		audience + "Decision.observed":          "Unix ms, default now",
+		audience + "Decision.source":            "Membership evidence or reason for change",
 		audience + "Decision.owner_instruction": "Current owner message verbatim, to change a resolved audience",
-		audience + "Member.destinations":        "Omit if the target is the destination",
 	}
 }
 
 // requestSchema returns the input schema of a tool whose arguments are message as protojson, read from its descriptor
 // so that the two cannot differ. Every object is closed.
 func requestSchema(message proto.Message, role string) (json.RawMessage, error) {
+	delegated := role == "delivery"
+	if delegated {
+		role = shipperRole
+	}
 	schema, err := messageSchema(message.ProtoReflect().Descriptor(), role)
 	if err != nil {
 		return nil, err
@@ -144,6 +148,11 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	// copies at one definition. The unrestricted schema has every action, so
 	// one can define another's input. The action that would hold a definition
 	// can be absent for a role, so there the definitions stand apart.
+	if properties, ok := schema["properties"].(map[string]any); delegated && ok {
+		for _, legacy := range []string{"publish", rolloutField, transitionField, planField, assureField} {
+			delete(properties, legacy)
+		}
+	}
 	if _, ok := message.(*v1.ActRequest); ok {
 		defs := map[string]any{"s": listSchema()}
 		if role == "" {
@@ -218,7 +227,7 @@ func actionInputs(schema map[string]any, action, role string) {
 	case "relate":
 		delete(fields, "id")
 		delete(fields, "actor")
-	case "rollout":
+	case rolloutField:
 		delete(fields, "candidate")
 		if role == "" {
 			// Only a Shipper answers a guarded transition, and its session names its role.
@@ -241,6 +250,9 @@ func actionInputs(schema map[string]any, action, role string) {
 		}
 	}
 	if role == "" {
+		if action == captureField {
+			delete(fields, "readback")
+		}
 		return
 	}
 	roleInputs(schema, fields, action, role)
@@ -267,6 +279,11 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 	case verdictField:
 		verdictInputs(schema, fields, role)
 	case captureField:
+		if role == shipperRole {
+			delete(fields, "share")
+		} else {
+			delete(fields, "readback")
+		}
 		if role == experimentRole {
 			delete(fields, "share")
 			delete(fields, "async")
@@ -378,7 +395,7 @@ func offered(role, name string) bool {
 		return role == engineerRole
 	case "consult":
 		return role == reviewerRole
-	case "publish", "rollout", "request", refreshField, audienceField:
+	case "publish", rolloutField, "request", refreshField, audienceField:
 		return releaseField(role, name)
 	case answerKey, "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == directorRole
@@ -397,7 +414,7 @@ func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 	switch field {
 	case "checks", "retryCheck", "retryChecks", guidancePart: // delivery_guide carries the query on its own.
 		return true
-	case planField, assureField, refreshField:
+	case "confirm", planField, assureField, refreshField:
 		return role != shipperRole
 	case audienceField:
 		if message.Name() == actRequestName && role == "" {
