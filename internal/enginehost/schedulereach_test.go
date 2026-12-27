@@ -508,7 +508,7 @@ func TestPageFoldersAdmit(t *testing.T) {
 	if err := os.Symlink("/", rootLink); err != nil {
 		t.Fatal(err)
 	}
-	for _, invalid := range []string{"/", rootLink} {
+	for _, invalid := range []string{"", ".", "/", rootLink} {
 		folders.Home = invalid
 		if _, err := admit(testHostName, root); !errors.Is(err, ErrBadDir) {
 			t.Errorf("a home that holds everything: %v", err)
