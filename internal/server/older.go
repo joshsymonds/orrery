@@ -38,7 +38,8 @@ func (s sessionsServer) Older(
 	}
 	watch := &sessionWatch{reader: s.reader, steps: s.steps, id: req.Msg.GetId()}
 	items, oldest, more, err := watch.older(ctx, req.Msg.GetBefore(), limit)
-	if err != nil && connect.CodeOf(err) == connect.CodeNotFound && s.threads != nil && protocol.ServiceThread(watch.id) {
+	if err != nil && connect.CodeOf(err) == connect.CodeNotFound && s.threads != nil &&
+		protocol.ServiceThread(watch.id) {
 		watch.threads = s.threads
 		err = watch.project(ctx, new(v1.ConversationState), store.KindService)
 	}

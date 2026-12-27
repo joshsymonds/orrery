@@ -381,20 +381,26 @@ func TestCutoverRefusals(t *testing.T) {
 func TestSchedulingCutoverKeepsRolesAndReceipts(t *testing.T) {
 	t.Parallel()
 	root := socketRoot(t)
-	ctx := t.Context()
+
 	baseline, changes := readSchema(t, "baseline.sql"), readSchema(t, "changes.sql")
-	prior := stageSchema(t, root, "previous", without(t, baseline, "-- One row per record the whole fleet shares", ");\n"), changes)
+	prior := stageSchema(
+		t,
+		root,
+		"previous",
+		without(t, baseline, "-- One row per record the whole fleet shares", ");\n"),
+		changes,
+	)
 	var before survivors
 	receipt := DeliveryRecord{ID: "project", Version: 1, Data: []byte("snapshot")}
 	prior.while(t, func() {
 		prior.setDigest(t, schemaDigestOf(baseline, changes))
 		seedSurvivors(t, prior)
 		before = readSurvivors(t, prior)
-		s, err := Open(ctx, prior.locator)
+		s, err := Open(t.Context(), prior.locator)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = s.SaveDeliveryVersion(ctx, receipt, []byte("release receipt"), nil); err != nil {
+		if err = s.SaveDeliveryVersion(t.Context(), receipt, []byte("release receipt"), nil); err != nil {
 			t.Fatal(err)
 		}
 		if err = s.Close(); err != nil {
@@ -413,15 +419,15 @@ func TestSchedulingCutoverKeepsRolesAndReceipts(t *testing.T) {
 		if got := readSurvivors(t, current); !reflect.DeepEqual(before, got) {
 			t.Fatal("lost conversation, queued prompt, active step or receipt at cutover", got)
 		}
-		s, err := Open(ctx, current.locator)
+		s, err := Open(t.Context(), current.locator)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer s.Close()
-		if err = s.WriteFleetParts(ctx, 1, []byte("active"), []byte("settled")); err != nil {
+		if err = s.WriteFleetParts(t.Context(), 1, []byte("active"), []byte("settled")); err != nil {
 			t.Fatal(err)
 		}
-		if err = s.ApplyEngine(ctx, []EngineOp{
+		if err = s.ApplyEngine(t.Context(), []EngineOp{
 			EngineAdd{ID: "role", Kind: KindService, State: "working"},
 			EnginePrompt{ID: "role", OwnerVerified: true, Sender: PromptSenderOwner, PromptID: "turn", Text: "Why?"},
 			ServiceReply{ID: "role", Message: "turn", Text: "Held", References: "project/hold"},
@@ -430,21 +436,21 @@ func TestSchedulingCutoverKeepsRolesAndReceipts(t *testing.T) {
 		}
 	})
 	current.while(t, func() {
-		s, err := Open(ctx, current.locator)
+		s, err := Open(t.Context(), current.locator)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer s.Close()
 		checkDelivery(t, s, receipt)
-		history, err := s.DeliveryHistory(ctx, receipt.ID, 1)
+		history, err := s.DeliveryHistory(t.Context(), receipt.ID, 1)
 		if err != nil || len(history) != 1 || string(history[0]) != "release receipt" {
 			t.Fatal(history, err)
 		}
-		a, b, active, settled, err := s.FleetParts(ctx, 0, 0)
+		a, b, active, settled, err := s.FleetParts(t.Context(), 0, 0)
 		if err != nil || a != 1 || b != 1 || string(active) != "active" || string(settled) != "settled" {
 			t.Fatal(a, b, err)
 		}
-		turns, err := s.ServiceTurns(ctx, "role")
+		turns, err := s.ServiceTurns(t.Context(), "role")
 		if err != nil || len(turns) != 1 || turns[0].Owner != "Why?" || turns[0].References != "project/hold" {
 			t.Fatal(turns, err)
 		}

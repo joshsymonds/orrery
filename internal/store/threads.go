@@ -14,12 +14,16 @@ import (
 // resume or age out. A service session is only created on first message.
 const KindService = "service"
 
+const serviceAssistant = "assistant"
+
 // ServiceSay is stamped on admission after checking both peer and device.
 // A pending ordinary send from before upgrade cannot impersonate a role turn.
 const ServiceSay = "service_say"
 
+// ConversationProject contains only session metadata for controller discovery.
 type ConversationProject = sqlcgen.ConversationProjectsRow
 
+// ConversationProjects includes idle and older projects.
 func (s *Store) ConversationProjects(ctx context.Context) ([]ConversationProject, error) {
 	rows, err := sqlcgen.New(s.read).ConversationProjects(ctx)
 	if err != nil {
@@ -28,6 +32,7 @@ func (s *Store) ConversationProjects(ctx context.Context) ([]ConversationProject
 	return rows, nil
 }
 
+// ServiceSources lists versions of open Designs and shipping lanes.
 func (s *Store) ServiceSources(ctx context.Context) ([]sqlcgen.ServiceSourcesRow, error) {
 	rows, err := sqlcgen.New(s.read).ServiceSources(ctx)
 	if err != nil {
@@ -45,6 +50,7 @@ type ServiceTurn struct {
 	References string `json:"references,omitempty"`
 }
 
+// ServiceTurns reads the exchanges in commit order.
 func (s *Store) ServiceTurns(ctx context.Context, id string) ([]ServiceTurn, error) {
 	events, err := sqlcgen.New(s.read).ServiceHistory(ctx, id)
 	if err != nil {
@@ -54,14 +60,18 @@ func (s *Store) ServiceTurns(ctx context.Context, id string) ([]ServiceTurn, err
 	for _, e := range events {
 		if e.Kind == EventEnginePrompt {
 			var p enginePromptPayload
-			if err = json.Unmarshal([]byte(e.Payload), &p); err != nil || !p.OwnerVerified || p.Sender != PromptSenderOwner || p.PromptID == "" {
+			if err = json.Unmarshal(
+				[]byte(e.Payload),
+				&p,
+			); err != nil || !p.OwnerVerified || p.Sender != PromptSenderOwner ||
+				p.PromptID == "" {
 				return nil, errors.New("invalid service prompt")
 			}
 			turns = append(turns, ServiceTurn{ID: p.PromptID, Owner: p.Text})
 			continue
 		}
 		var b engineBlockPayload
-		if err = json.Unmarshal([]byte(e.Payload), &b); err != nil || len(turns) == 0 || b.Role != "assistant" {
+		if err = json.Unmarshal([]byte(e.Payload), &b); err != nil || len(turns) == 0 || b.Role != serviceAssistant {
 			return nil, errors.New("invalid service reply")
 		}
 		t := &turns[len(turns)-1]
@@ -76,7 +86,10 @@ type ServiceReply struct{ ID, Message, Text, References string }
 
 func (r ServiceReply) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
 	if r.References != "" {
-		n, err := q.InsertDelivery(ctx, sqlcgen.InsertDeliveryParams{ID: "thread/" + r.Message, Data: []byte(r.References), Closed: true})
+		n, err := q.InsertDelivery(
+			ctx,
+			sqlcgen.InsertDeliveryParams{ID: "thread/" + r.Message, Data: []byte(r.References), Closed: true},
+		)
 		if err != nil {
 			return fmt.Errorf("store service references: %w", err)
 		}
@@ -84,5 +97,9 @@ func (r ServiceReply) applyEngine(ctx context.Context, q *sqlcgen.Queries, now t
 			return ErrDeliveryConflict
 		}
 	}
-	return (EngineBlock{ID: r.ID, Kind: "text", Role: "assistant", MessageID: r.Message, Text: r.Text}).applyEngine(ctx, q, now)
+	return (EngineBlock{ID: r.ID, Kind: "text", Role: serviceAssistant, MessageID: r.Message, Text: r.Text}).applyEngine(
+		ctx,
+		q,
+		now,
+	)
 }

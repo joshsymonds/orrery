@@ -21,11 +21,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-var schedulerID = protocol.ServiceID("scheduler")
+func schedulerID() string { return protocol.ServiceID("scheduler") }
 
 func (c *Controller) notifyScheduler() {
 	if c.ThreadChanges != nil {
-		c.ThreadChanges(0, []string{schedulerID})
+		c.ThreadChanges(0, []string{schedulerID()})
 	}
 }
 
@@ -112,34 +112,17 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 }
 
 func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
-	d := &threadDirectory{projects: map[string]*projectView{}, roots: map[projectLocation]projectLocation{}, rows: map[string]store.ConversationProject{}, repositories: map[string]string{}}
+	d := &threadDirectory{
+		projects:     map[string]*projectView{},
+		roots:        map[projectLocation]projectLocation{},
+		rows:         map[string]store.ConversationProject{},
+		repositories: map[string]string{},
+	}
 	sources, err := c.threadSources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range slices.Sorted(maps.Keys(sources)) {
-		r := sources[id]
-		if l := r.record.Lane; l != nil && id == laneID(l.Repository) {
-			d.add(projectLocation{dir: l.Repository}).lane = l
-			continue
-		}
-		design := r.record.Design
-		if len(design.GetAgreements()) == 0 {
-			continue
-		}
-		s := &state{controller: c, id: id, Design: design, record: r.record, version: r.version}
-		repo := projectLocation{dir: s.agreement().Repository}
-		if repo.dir == "" {
-			continue
-		}
-		p := d.add(repo)
-		p.designs = append(p.designs, s)
-		for _, inv := range design.Invocations {
-			if inv.Workspace != "" {
-				d.roots[c.location(inv.Host, inv.Workspace)] = repo
-			}
-		}
-	}
+	d.indexSources(c, sources)
 	rows, err := c.db.ConversationProjects(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read projects: %w", err)
@@ -148,7 +131,7 @@ func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
 		loc := c.location(row.Host, row.Dir)
 		if row.Kind == store.KindService {
 			d.rows[row.ID] = row
-			if row.ID != schedulerID && loc.threadID() == row.ID {
+			if row.ID != schedulerID() && loc.threadID() == row.ID {
 				d.add(loc)
 			}
 			continue
@@ -179,7 +162,7 @@ func (d *threadDirectory) resolve(p projectLocation) projectLocation {
 			return root
 		}
 		if at.host == "" {
-			if _, ok := d.projects[at.threadID()]; ok && d.projects[at.threadID()].lane != nil {
+			if view := d.projects[at.threadID()]; view != nil && (view.lane != nil || len(view.designs) > 0) {
 				return at
 			}
 			if root := workspace.ProjectRoot(at.dir); root != "" {
@@ -209,9 +192,23 @@ func (p *projectView) status(c *Controller) string {
 
 func (c *Controller) roleRow(d *threadDirectory, id string) *public.HeadlessSession {
 	r := d.rows[id]
-	changed, _ := strconv.ParseInt(r.Changed, 10, 64)
-	seen, _ := strconv.ParseInt(r.Seen, 10, 64)
-	row := &public.HeadlessSession{Id: id, Host: c.host, State: r.State, Changed: changed, Seen: seen, Started: r.Started, NewestReply: r.NewestReplyAt, Summary: r.LatestReply}
+	stamp := func(text string) int64 {
+		unix, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return 0
+		}
+		return unix
+	}
+	row := &public.HeadlessSession{
+		Id:          id,
+		Host:        c.host,
+		State:       r.State,
+		Changed:     stamp(r.Changed),
+		Seen:        stamp(r.Seen),
+		Started:     r.Started,
+		NewestReply: r.NewestReplyAt,
+		Summary:     r.LatestReply,
+	}
 	if row.State == "" {
 		row.State = "idle"
 	}
@@ -220,7 +217,10 @@ func (c *Controller) roleRow(d *threadDirectory, id string) *public.HeadlessSess
 
 // Project serves the read-only private projection. A missing conversation has
 // a virtual empty transcript until Inbox.Send admits the first owner turn.
-func (c *Controller) Project(ctx context.Context, req *connect.Request[v1.ProjectRequest]) (*connect.Response[v1.ProjectResponse], error) {
+func (c *Controller) Project(
+	ctx context.Context,
+	req *connect.Request[v1.ProjectRequest],
+) (*connect.Response[v1.ProjectResponse], error) {
 	d, err := c.directory(ctx)
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, "service status unavailable")
@@ -230,8 +230,8 @@ func (c *Controller) Project(ctx context.Context, req *connect.Request[v1.Projec
 	if id != "" {
 		out.Repositories = map[string]string{id: d.repositories[id]}
 	}
-	if id == "" || id == schedulerID {
-		row := c.roleRow(d, schedulerID)
+	if id == "" || id == schedulerID() {
+		row := c.roleRow(d, schedulerID())
 		row.Label, row.Headline, row.ServiceRole = "Scheduler", "Scheduler", "scheduler"
 		summary, hosts, readErr := c.schedulerStatus(ctx)
 		if readErr != nil {
@@ -259,4 +259,30 @@ func (c *Controller) Project(ctx context.Context, req *connect.Request[v1.Projec
 		out.Threads = append(out.Threads, row)
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadRecord) {
+	for _, id := range slices.Sorted(maps.Keys(sources)) {
+		r := sources[id]
+		if l := r.record.Lane; l != nil && id == laneID(l.Repository) {
+			d.add(projectLocation{dir: l.Repository}).lane = l
+			continue
+		}
+		design := r.record.Design
+		if len(design.GetAgreements()) == 0 {
+			continue
+		}
+		s := &state{controller: c, id: id, Design: design, record: r.record, version: r.version}
+		repo := projectLocation{dir: s.agreement().Repository}
+		if repo.dir == "" {
+			continue
+		}
+		p := d.add(repo)
+		p.designs = append(p.designs, s)
+		for _, inv := range design.Invocations {
+			if inv.Workspace != "" {
+				d.roots[c.location(inv.Host, inv.Workspace)] = repo
+			}
+		}
+	}
 }

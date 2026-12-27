@@ -21,20 +21,11 @@ import (
 // durable send again on recovery. No session RPC, model input, login header or
 // assistant prose can manufacture this turn.
 func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, client string) error {
-	saved, err := c.db.ClientMessage(ctx, msg.ID)
-	if err != nil || saved.Kind != store.ServiceSay || saved.Device != msg.Device || saved.Device == "" ||
-		saved.Target != msg.Target || !bytes.Equal(saved.Body, msg.Body) {
-		return denied("use a registered owner device to message a service")
+	say, err := c.trustedSay(ctx, msg)
+	if err != nil {
+		return err
 	}
-	body := new(public.ClientMessage)
-	if err = proto.Unmarshal(saved.Body, body); err != nil {
-		return invalid("unreadable service message")
-	}
-	say := body.GetSay()
-	id := say.GetId()
-	if !protocol.ServiceThread(id) || body.Id != saved.ID || saved.Target != clientsend.SessionTarget(id) || strings.TrimSpace(say.GetText()) == "" {
-		return invalid("select a service conversation and send a message")
-	}
+	id := say.Id
 	gate := c.gate("thread/" + id)
 	gate.Lock()
 	defer gate.Unlock()
@@ -43,7 +34,7 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 		return refuse(connect.CodeUnavailable, "cannot resolve service conversation")
 	}
 	project := d.projects[id]
-	if project == nil && id != schedulerID {
+	if project == nil && id != schedulerID() {
 		return invalid("unknown service conversation; refresh your inbox")
 	}
 	turns, err := c.db.ServiceTurns(ctx, id)
@@ -65,7 +56,7 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 			pending = true
 		}
 	}
-	if saved.State != "sent" {
+	if msg.State != "sent" {
 		return denied("send a new message from the owner device")
 	}
 	if pending {
@@ -74,10 +65,40 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 		if len(turns) > 0 && turns[len(turns)-1].Reply == "" {
 			return stale("an earlier turn still needs recovery")
 		}
-		if err = c.beginService(ctx, d, id, msg.ID, say.Text, client); err != nil {
+		if err := c.beginService(ctx, d, id, msg.ID, say.Text, client); err != nil {
 			return err
 		}
 	}
+	return c.answerService(ctx, project, msg, say, turns)
+}
+
+func (c *Controller) trustedSay(ctx context.Context, msg store.ClientMessage) (*public.SayRequest, error) {
+	saved, err := c.db.ClientMessage(ctx, msg.ID)
+	if err != nil || saved.Kind != store.ServiceSay || saved.Device != msg.Device || saved.Device == "" ||
+		saved.State != msg.State || saved.Target != msg.Target || !bytes.Equal(saved.Body, msg.Body) {
+		return nil, denied("use a registered owner device to message a service")
+	}
+	body := new(public.ClientMessage)
+	if err = proto.Unmarshal(saved.Body, body); err != nil {
+		return nil, invalid("unreadable service message")
+	}
+	say := body.GetSay()
+	id := say.GetId()
+	if !protocol.ServiceThread(id) || body.Id != saved.ID || saved.Target != clientsend.SessionTarget(id) ||
+		strings.TrimSpace(say.GetText()) == "" {
+		return nil, invalid("select a service conversation and send a message")
+	}
+	return say, nil
+}
+
+func (c *Controller) answerService(
+	ctx context.Context,
+	project *projectView,
+	msg store.ClientMessage,
+	say *public.SayRequest,
+	turns []store.ServiceTurn,
+) error {
+	id := say.Id
 	history, err := json.Marshal(turns)
 	if err != nil {
 		return fmt.Errorf("encode service history: %w", err)
@@ -85,8 +106,9 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 	key := digestID(id, msg.Device, msg.ID)
 	var reply, refs string
 	switch {
-	case id == schedulerID:
+	case id == schedulerID():
 		reply, err = c.schedulerTurn(ctx, key, say.Text, string(history))
+		c.notifyScheduler()
 	case project.location.host != "":
 		reply = "This checkout has no verified mapping to a delivery repository. Open the Shipper for the agreed repository to inspect or change its queue."
 	default:
@@ -126,7 +148,17 @@ func (c *Controller) beginService(ctx context.Context, d *threadDirectory, id, m
 	} else {
 		ops = append(ops, store.EngineSet{ID: id, Changes: store.EngineChanges{State: &working}})
 	}
-	ops = append(ops, store.EnginePrompt{ID: id, OwnerVerified: true, Sender: store.PromptSenderOwner, PromptID: message, Text: text, Client: client})
+	ops = append(
+		ops,
+		store.EnginePrompt{
+			ID:            id,
+			OwnerVerified: true,
+			Sender:        store.PromptSenderOwner,
+			PromptID:      message,
+			Text:          text,
+			Client:        client,
+		},
+	)
 	if err := c.db.ApplyEngine(ctx, ops, c.now()); err != nil {
 		return refuse(connect.CodeUnavailable, "could not save service prompt")
 	}

@@ -1,15 +1,17 @@
 package server
 
 import (
-	"github.com/joshsymonds/orrery/internal/delivery"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"log/slog"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+
 	"connectrpc.com/connect"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -20,9 +22,25 @@ func TestDiscoverServiceThreadsWithoutRecentSessions(t *testing.T) {
 	db := openHeadlessStore(t, path)
 	defer db.Close()
 	project := t.TempDir()
-	applyHeadless(t, db, time.Now().Add(-2*store.EventRetention), store.EngineAdd{ID: headlessOldID, Dir: project, Host: "local", State: "done"})
+	applyHeadless(
+		t,
+		db,
+		time.Now().Add(-2*store.EventRetention),
+		store.EngineAdd{ID: headlessOldID, Dir: project, Host: "local", State: "done"},
+	)
 	controller := delivery.New(db, nil, t.TempDir(), "local", slog.New(slog.DiscardHandler), nil)
-	_, h := newSessionsHandler(store.NewReader(path), "", time.Now, nil, controller, newChangeHub(nil, nil), nil, time.Minute, time.Minute, nil)
+	_, h := newSessionsHandler(
+		store.NewReader(path),
+		"",
+		time.Now,
+		nil,
+		controller,
+		newChangeHub(nil, nil),
+		nil,
+		time.Minute,
+		time.Minute,
+		nil,
+	)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	client := orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)

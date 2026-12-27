@@ -284,7 +284,7 @@ func (w *sessionWatch) step(ctx context.Context) (*orreryv1.SessionsWatchConvers
 	if err != nil {
 		return nil, false, err
 	}
-	if err = w.project(ctx, state, history.Kind); err != nil {
+	if err := w.project(ctx, state, history.Kind); err != nil {
 		return nil, false, err
 	}
 	unfinished, err := unfinishedTexts(history)
@@ -636,7 +636,7 @@ func (w *sessionWatch) read(
 	var kept []keptItem
 	for {
 		page, err := w.reader.EngineHistory(ctx, w.id, after, eventPageSize)
-		if errors.Is(err, store.ErrNoEngineSession) && protocol.ServiceThread(w.id) && w.threads != nil {
+		if w.emptyThread(err) {
 			return nil, 0, store.EngineHistory{Kind: store.KindService}, nil
 		}
 		if err != nil {
@@ -1091,4 +1091,8 @@ func (w *sessionWatch) project(ctx context.Context, state *orreryv1.Conversation
 		}
 	}
 	return sessionNotFound()
+}
+
+func (w *sessionWatch) emptyThread(err error) bool {
+	return errors.Is(err, store.ErrNoEngineSession) && protocol.ServiceThread(w.id) && w.threads != nil
 }

@@ -1302,8 +1302,7 @@ func startSessions(
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
-		host.delivery.Scheduler = haiku
-		host.delivery.ShipperChat = haiku
+		host.delivery.Scheduler, host.delivery.ShipperChat = haiku, haiku
 		host.cron.Goals = &enginehost.Goals{
 			DB:       st,
 			Steps:    host.steps,
@@ -1339,10 +1338,8 @@ func startSessions(
 	cfg := host.serveConfig(commands, steps, crons, hostName, opts.metricsHandlers)
 	if st != nil {
 		cfg.Rows = st
-		cfg.Delivery = host.delivery
-		cfg.Designs = host.delivery
+		cfg.Delivery, cfg.Designs = host.delivery, host.delivery
 		cfg.Threads, cfg.ServiceSay = host.delivery, host.delivery.ServiceSay
-		host.delivery.ThreadChanges = host.changes.Publish
 		cfg.Runs = host.delivery
 		cfg.Goals = host.cron.Goals
 		cfg.Schedules = host.schedules
@@ -1664,6 +1661,9 @@ func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
 	st.SetEngineLive(h.manager.RetainedSessions)
 	h.changes = enginehost.NewChangeFeed()
 	st.OnSessionEvents(h.changes.Publish)
+	if h.delivery != nil {
+		h.delivery.ThreadChanges = h.changes.Publish
+	}
 	h.paneSends = st
 	if clients.devices == nil {
 		clients = newClientInbox(st, clientinbox.SystemClock{}, make(clientinbox.Renderers))

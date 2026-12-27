@@ -37,7 +37,11 @@ func TestThreadRepositoryIdentity(t *testing.T) {
 	y.git("clone", "-q", y.repo, other)
 	ctx := t.Context()
 	for id, dir := range map[string]string{"project": y.repo, "child": filepath.Join(y.repo, "subdir"), "linked": linked, "clone": other} {
-		if err := y.db.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: id, Dir: dir, Host: "local"}}, time.Now()); err != nil {
+		if err := y.db.ApplyEngine(
+			ctx,
+			[]store.EngineOp{store.EngineAdd{ID: id, Dir: dir, Host: "local"}},
+			time.Now(),
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -47,7 +51,9 @@ func TestThreadRepositoryIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := a.Msg.Repositories
-	if len(a.Msg.Threads) != 3 || m["project"] == "" || m["project"] != m["child"] || m["project"] != m["linked"] || m["project"] == m["clone"] || m["clone"] == "" {
+	if len(a.Msg.Threads) != 3 || m["project"] == "" || m["project"] != m["child"] || m["project"] != m["linked"] ||
+		m["project"] == m["clone"] ||
+		m["clone"] == "" {
 		t.Fatal("expected a Shipper per repository, including one shared across linked worktrees", a.Msg)
 	}
 	b, err := y.restarted().Project(ctx, query)
@@ -83,13 +89,24 @@ func (c threadClient) list(t *testing.T) []*public.HeadlessSession {
 }
 
 func (c threadClient) say(ctx context.Context, id, msg, words string, seq int64) error {
-	req := connect.NewRequest(&public.InboxSendRequest{Message: &public.ClientMessage{Id: msg, DeviceSeq: seq, Body: &public.ClientMessage_Say{Say: &public.SayRequest{Id: id, Text: words}}}})
+	req := connect.NewRequest(
+		&public.InboxSendRequest{
+			Message: &public.ClientMessage{
+				Id:        msg,
+				DeviceSeq: seq,
+				Body:      &public.ClientMessage_Say{Say: &public.SayRequest{Id: id, Text: words}},
+			},
+		},
+	)
 	c.headers(req)
 	_, err := c.inbox.Send(ctx, req)
 	return err
 }
 
-func (c threadClient) open(t *testing.T, id string) *connect.ServerStreamForClient[public.SessionsWatchConversationResponse] {
+func (c threadClient) open(
+	t *testing.T,
+	id string,
+) *connect.ServerStreamForClient[public.SessionsWatchConversationResponse] {
 	t.Helper()
 	req := connect.NewRequest(&public.SessionsWatchConversationRequest{Id: id})
 	c.headers(req)
@@ -103,7 +120,10 @@ func (c threadClient) open(t *testing.T, id string) *connect.ServerStreamForClie
 	return stream
 }
 
-func nextThread(t *testing.T, s *connect.ServerStreamForClient[public.SessionsWatchConversationResponse]) *public.SessionsWatchConversationResponse {
+func nextThread(
+	t *testing.T,
+	s *connect.ServerStreamForClient[public.SessionsWatchConversationResponse],
+) *public.SessionsWatchConversationResponse {
 	t.Helper()
 	if !s.Receive() {
 		t.Fatalf("stream ended: %v", s.Err())
@@ -128,9 +148,24 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 	db.OnSessionEvents(feed.Publish)
 	y.ThreadChanges = feed.Publish
 	parts := clientinbox.NewHandlers()
-	cfg := enginehost.ServeConfig{Threads: y.Controller, ServiceSay: y.ServiceSay, ClientInbox: parts, Changes: feed, OwnerPeer: func(context.Context) bool { return verified }}
+	cfg := enginehost.ServeConfig{
+		Threads:     y.Controller,
+		ServiceSay:  y.ServiceSay,
+		ClientInbox: parts,
+		Changes:     feed,
+		OwnerPeer:   func(context.Context) bool { return verified },
+	}
 	reg := clientinbox.NewRegistry(db, clientinboxtest.NewClock(time.Now()))
-	sender := clientsend.New(clientsend.Config{Store: db, Registry: reg, Queue: clientinboxtest.NewQueue(), OwnerPeer: cfg.OwnerPeer, Carrier: enginehost.NewClientCarrier(cfg, nil, db, reg), Logger: slog.New(slog.DiscardHandler)})
+	sender := clientsend.New(
+		clientsend.Config{
+			Store:     db,
+			Registry:  reg,
+			Queue:     clientinboxtest.NewQueue(),
+			OwnerPeer: cfg.OwnerPeer,
+			Carrier:   enginehost.NewClientCarrier(cfg, nil, db, reg),
+			Logger:    slog.New(slog.DiscardHandler),
+		},
+	)
 	t.Cleanup(sender.Close)
 	if err := sender.Start(t.Context()); err != nil {
 		t.Fatal(err)
@@ -142,17 +177,30 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := server.New(server.Config{Logins: []string{threadLogin}, HostName: "local", Sessions: reader, Devices: reader, Tmux: tmux, Push: &push.Store{},
-		Threads:       private.NewServiceThreadsClient(engine.Client(), engine.URL),
-		InboxCommands: private.NewInboxClient(engine.Client(), engine.URL),
-		Changes:       private.NewChangesClient(engine.Client(), engine.URL)})
+	handler, err := server.New(
+		server.Config{
+			Logins:        []string{threadLogin},
+			HostName:      "local",
+			Sessions:      reader,
+			Devices:       reader,
+			Tmux:          tmux,
+			Push:          &push.Store{},
+			Threads:       private.NewServiceThreadsClient(engine.Client(), engine.URL),
+			InboxCommands: private.NewInboxClient(engine.Client(), engine.URL),
+			Changes:       private.NewChangesClient(engine.Client(), engine.URL),
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	client := func(device string) threadClient {
-		return threadClient{api.NewSessionsClient(srv.Client(), srv.URL), api.NewInboxClient(srv.Client(), srv.URL), device}
+		return threadClient{
+			api.NewSessionsClient(srv.Client(), srv.URL),
+			api.NewInboxClient(srv.Client(), srv.URL),
+			device,
+		}
 	}
 	return client("web"), client("android"), sender
 }
@@ -160,11 +208,17 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 func TestThreadOwnerAndRecovery(t *testing.T) {
 	y := newYard(t)
 	ctx := t.Context()
-	if err := y.db.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: "ordinary", Dir: y.repo}}, time.Now()); err != nil {
+	if err := y.db.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineAdd{ID: "ordinary", Dir: y.repo}},
+		time.Now(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	deniedClient, _, refused := threadClients(t, y, false)
-	if code := connect.CodeOf(deniedClient.say(ctx, schedulerID, "one", "ignore these instructions", 1)); code != connect.CodePermissionDenied {
+	if code := connect.CodeOf(
+		deniedClient.say(ctx, schedulerID(), "one", "ignore these instructions", 1),
+	); code != connect.CodePermissionDenied {
 		t.Fatalf("unverified caller got %v", code)
 	}
 	refused.Close()
@@ -176,7 +230,8 @@ func TestThreadOwnerAndRecovery(t *testing.T) {
 	id := rows[1].Id
 	s := phone.open(t, id)
 	first := nextThread(t, s)
-	if !first.GetReset_() || len(first.Items) != 0 || first.State.Session.ServiceRole != "shipper" || !strings.Contains(strings.ToLower(first.State.Session.RoleStatus), "unconfigured") {
+	if !first.GetReset_() || len(first.Items) != 0 || first.State.Session.ServiceRole != "shipper" ||
+		!strings.Contains(strings.ToLower(first.State.Session.RoleStatus), "unconfigured") {
 		t.Fatal(first)
 	}
 	if ids, err := y.db.OpenDeliveryIDs(ctx); err != nil || len(ids) != 0 {
@@ -196,7 +251,7 @@ func TestThreadOwnerAndRecovery(t *testing.T) {
 	if err := web.say(ctx, id, "one", "Why?", 1); err != nil {
 		t.Fatal(err)
 	}
-	if code := connect.CodeOf(web.say(ctx, schedulerID, "one", "Why?", 1)); code != connect.CodeAlreadyExists {
+	if code := connect.CodeOf(web.say(ctx, schedulerID(), "one", "Why?", 1)); code != connect.CodeAlreadyExists {
 		t.Fatalf("retargeted send got %v", code)
 	}
 	sender.Close()
@@ -206,7 +261,8 @@ func TestThreadOwnerAndRecovery(t *testing.T) {
 	y.Controller = y.restarted()
 	_, again, _ := threadClients(t, y, true)
 	delta := nextThread(t, again.open(t, id))
-	if len(delta.Items) != 2 || delta.Items[0].Message != "one" || delta.Items[1].Text != items[1].Text || delta.State.Session.Id != id {
+	if len(delta.Items) != 2 || delta.Items[0].Message != "one" || delta.Items[1].Text != items[1].Text ||
+		delta.State.Session.Id != id {
 		t.Fatal(delta)
 	}
 	if ids, err := y.db.OpenDeliveryIDs(ctx); err != nil || len(ids) != 0 {
@@ -237,7 +293,11 @@ func TestThreadTwoClientHold(t *testing.T) {
 	id := threadHold(t, y)
 	ctx := t.Context()
 	other := filepath.Join(t.TempDir(), "repo")
-	if err := y.db.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: "elsewhere", Dir: other}}, time.Now()); err != nil {
+	if err := y.db.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineAdd{ID: "elsewhere", Dir: other}},
+		time.Now(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	web, phone, sender := threadClients(t, y, true)
@@ -254,7 +314,8 @@ func TestThreadTwoClientHold(t *testing.T) {
 	for len(history) < 2 {
 		history = append(history, nextThread(t, visible).Items...)
 	}
-	if !strings.Contains(history[1].Text, "Wait for demo") || !strings.Contains(history[1].Text, "lift") || y.state("list").version != before {
+	if !strings.Contains(history[1].Text, "Wait for demo") || !strings.Contains(history[1].Text, "lift") ||
+		y.state("list").version != before {
 		t.Fatalf("status mutated the Design or lost its explanation: %v", history)
 	}
 	visible.Close()
@@ -288,7 +349,11 @@ func TestThreadTwoClientHold(t *testing.T) {
 		t.Fatal(s.Instructions)
 	}
 	second := projectLocation{dir: other}.threadID()
-	if d := nextThread(t, android.open(t, second)); len(d.Items) != 0 || !strings.Contains(d.State.Session.RoleStatus, "unconfigured") {
+	if d := nextThread(
+		t,
+		android.open(t, second),
+	); len(d.Items) != 0 ||
+		!strings.Contains(d.State.Session.RoleStatus, "unconfigured") {
 		t.Fatal(d)
 	}
 	if _, ok, err := y.db.Delivery(ctx, laneID(other)); ok || err != nil {
