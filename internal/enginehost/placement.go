@@ -60,7 +60,7 @@ func (m *Manager) placeStart(ctx context.Context, req *StartRequest) (placedHost
 		return placedHost{}, err
 	}
 	req.PlacementReason = cmp.Or(req.PlacementReason, reason)
-	if req.PageDefault && req.Host != m.DefaultHost() {
+	if req.PageDefault && cmp.Or(req.Host, m.hostName) != name {
 		return placedHost{}, fmt.Errorf(
 			"%w: default host changed from %s to %s. Refresh hosts or choose a host",
 			errStartPlacement,

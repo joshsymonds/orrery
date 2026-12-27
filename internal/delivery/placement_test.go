@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,6 +188,7 @@ type interruptedCheckout struct {
 	hostexec.Host
 	offlineHost
 	lost    chan struct{}
+	guard   <-chan time.Time
 	drop    bool
 	checked bool
 }
@@ -208,8 +210,12 @@ func (h *interruptedCheckout) Stat(ctx context.Context, path string) (os.FileInf
 	h.checked = true
 	if h.drop {
 		close(h.lost)
-		<-ctx.Done()
-		return nil, ctx.Err()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-h.guard:
+			return nil, errors.New("Stat still blocked after host loss")
+		}
 	}
 	return info, os.Rename(path, path+"-lost")
 }
@@ -240,19 +246,11 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 			})
 			guard, stop := waittest.Guard(t)
 			defer stop()
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			go func() {
-				select {
-				case <-guard:
-					cancel()
-				case <-ctx.Done():
-				}
-			}()
-			err := f.launch(ctx, s, i)
+			h.guard = guard
+			err := f.launch(t.Context(), s, i)
 			saved := f.state(t)
 			got := saved.invocation(i.Id)
-			if !h.checked || err == nil || got.GetState() != queued || got.GetReviewTask().GetSealed() != 0 ||
+			if !h.checked || err == nil || got.GetState() != queued || got.ReviewTask == nil || got.ReviewTask.Sealed != 0 ||
 				!strings.Contains(saved.Placement.GetStatus(), reason) {
 				t.Fatalf("launch %v, placement %v, invocation %v", err, saved.Placement, got)
 			}

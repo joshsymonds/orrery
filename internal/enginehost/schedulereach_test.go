@@ -504,9 +504,15 @@ func TestPageFoldersAdmit(t *testing.T) {
 	if _, err := admit(otherHost, link); !errors.Is(err, ErrHostUnreachable) {
 		t.Errorf("a host that is away: %v", err)
 	}
-	folders.Home = "/"
-	if _, err := admit(testHostName, "/etc"); !errors.Is(err, ErrBadDir) {
-		t.Errorf("a home that holds everything: %v", err)
+	rootLink := filepath.Join(home, "root")
+	if err := os.Symlink("/", rootLink); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"/", rootLink} {
+		folders.Home = invalid
+		if _, err := admit(testHostName, root); !errors.Is(err, ErrBadDir) {
+			t.Errorf("a home that holds everything: %v", err)
+		}
 	}
 }
 
@@ -599,7 +605,10 @@ func TestStartAbandonsStalledFolder(t *testing.T) {
 	defer remote.Flip(false)
 	work := stalledFolder{entered: make(chan struct{})}
 	m.hosts[otherHost] = remote
-	m.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: otherHost, Hosts: map[string]Reacher{otherHost: fakePlacementHost{reachable: true}}})
+	m.placement = NewPlacement(PlacementConfig{
+		Controller: testHostName, Default: otherHost,
+		Hosts: map[string]Reacher{otherHost: fakePlacementHost{reachable: true}},
+	})
 	m.folders = PageFolders{Hosts: m.hosts, Work: work}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

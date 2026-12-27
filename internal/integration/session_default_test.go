@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	engine "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -169,10 +170,17 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		t.Errorf("replay after removing default: %v", err)
 	}
 	const freshID = "3234567890abcdef1234567890abcdef"
-	if err := send(freshID, "", p.repo); err == nil || !strings.Contains(err.Error(), "default host changed") || !strings.Contains(err.Error(), "destination") {
+	err = send(freshID, "", p.repo)
+	if err == nil || !strings.Contains(err.Error(), "default host changed from "+testHost+" to destination") {
 		t.Errorf("default disagreement: %v", err)
 	}
-
+	for _, target := range []struct{ host, path string }{
+		{testHost, dir}, {"destination", filepath.Join(dir, "missing")},
+	} {
+		if err = send(freshID, target.host, target.path); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("new start on %s with invalid folder: %v", target.host, err)
+		}
+	}
 }
 
 // Start a standalone step from a caller pinned to the controller.

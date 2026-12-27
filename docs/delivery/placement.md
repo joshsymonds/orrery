@@ -8,7 +8,9 @@ placement continue on the controller. Command packing remains a separate opt-in.
 
 Inspect `placement.host`, `reason`, `status` and `observedHost` together. If the selected
 node is offline or refuses a workspace before the step starts, restore access to the
-node or checkout. The queued invocation keeps its ID. An owner can also move an idle
+node or checkout. This includes loss of contact or a missing checkout during the Step's directory and Git
+checks after transfer. The queued invocation keeps its ID until a Step is recorded. Once
+recorded, the Step owns the outcome and cannot be launched again by a placement retry. An owner can also move an idle
 Design, including a draft at generation zero, to another configured host. The controller's
 own name selects local execution. Check the destination's roots before moving.
 
