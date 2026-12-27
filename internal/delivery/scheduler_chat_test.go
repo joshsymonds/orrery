@@ -5,17 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"time"
-
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	"github.com/joshsymonds/orrery/internal/waittest"
-
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 type schedulerScript func(context.Context, string, string) (json.RawMessage, error)
@@ -39,9 +37,13 @@ func TestSchedulerConversationPlacesCaptures(t *testing.T) {
 		}
 		switch {
 		case strings.Contains(input, gaming):
-			return json.RawMessage(`{"action":"reserve","host":"gnomon","seconds":10800,"question":""}`), nil
+			return json.RawMessage(
+				`{"action":"reserve","host":"gnomon","seconds":10800,"question":"","intent":"Give me Gnomon for three hours"}`,
+			), nil
 		case strings.Contains(input, media):
-			return json.RawMessage(`{"action":"light","host":"ultraviolet","seconds":0,"question":""}`), nil
+			return json.RawMessage(
+				`{"action":"light","host":"ultraviolet","seconds":0,"question":"","intent":"Keep Ultraviolet lightly loaded for media"}`,
+			), nil
 		default:
 			t.Error(input)
 			return nil, context.Canceled
@@ -90,7 +92,7 @@ func scriptedScheduling(answer string) schedulerScript {
 	return func(context.Context, string, string) (json.RawMessage, error) { return json.RawMessage(answer), nil }
 }
 
-const bookBuilder = `{"action":"reserve","host":"builder","seconds":10800,"question":""}`
+const bookBuilder = `{"action":"reserve","host":"builder","seconds":10800,"question":"","intent":"Give me builder for three hours"}`
 
 func schedulerSnapshot(t *testing.T, c *Controller) fleet.Snapshot {
 	t.Helper()
@@ -133,7 +135,9 @@ func TestSchedulerReconcilesAfterRestart(t *testing.T) {
 				fleettest.Options{RunCommand: idleNode},
 				&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
 			)
-			f.Scheduler = scriptedScheduling(`{"action":"light","host":"builder","seconds":0,"question":""}`)
+			f.Scheduler = scriptedScheduling(
+				`{"action":"light","host":"builder","seconds":0,"question":"","intent":"Keep builder lightly loaded"}`,
+			)
 			if _, err = f.schedulerTurn(ctx, "media", "Keep builder lightly loaded", ""); err != nil {
 				t.Fatal(err)
 			}
@@ -221,37 +225,100 @@ func TestSchedulerReconcilesAfterRestart(t *testing.T) {
 	}
 }
 
+func schedulerBuilder() fleet.Host {
+	return fleet.Host{
+		ID:       "builder",
+		Platform: "linux/amd64",
+		Capacity: fleet.Resources{MilliCPU: 4000, Memory: 1 << 30},
+	}
+}
+
+func TestSchedulerIdleHostLabels(t *testing.T) {
+	ctx := t.Context()
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Date(2026, time.December, 23, 9, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+	policy := fleet.DefaultPolicy()
+	c.ledger = fleet.New(new(fleet.Memory), policy, c.now)
+	h := schedulerBuilder()
+	h.Transient = true
+	h.ExpiresAt = now.Add(2 * policy.FreshFor)
+	if err := c.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ledger.Observe(ctx, fleet.Observation{Host: h.ID, Boot: "one", At: now}); err != nil {
+		t.Fatal(err)
+	}
+	var updates []string
+	c.ThreadChanges = func(_ int64, ids []string) { updates = append(updates, ids...) }
+	check := func(label string, wake time.Time) {
+		t.Helper()
+		updates = nil
+		delay, err := c.placeRound(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, hosts, err := c.schedulerStatus(ctx)
+		if err != nil || len(hosts) != 1 || hosts[0].Status != label || len(updates) != 1 ||
+			updates[0] != schedulerID() {
+			t.Fatal(label, hosts, updates, err)
+		}
+		if want := max(wake.Sub(now), 0); delay != want {
+			t.Errorf("%s: next wake in %v, want %v", label, delay, want)
+		}
+	}
+	// The sample is still valid at exactly FreshFor.
+	stale := now.Add(policy.FreshFor + time.Nanosecond)
+	check("Enrolled", stale)
+	now = stale
+	check("Load unknown", h.ExpiresAt)
+	now = h.ExpiresAt
+	check("Membership expired", time.Time{})
+}
+
 func TestSchedulerDecisionBoundaries(t *testing.T) {
 	f := newCaptureFixture(t)
 	ctx := t.Context()
-	f.scheduledHost(
-		t,
-		fleettest.Options{RunCommand: idleNode},
-		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
-	)
+	if err := f.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
+		t.Fatal(err)
+	}
 	before := schedulerSnapshot(t, f.Controller)
 	for _, tc := range []struct{ id, words, answer, want string }{
-		{"read", "What is running?", `{"action":"status","host":"","seconds":0,"question":""}`, "0 active"},
-		{"unclear", "Reserve it for a few hours", `{"action":"clarify","host":"","seconds":0,"question":"How many hours?"}`, "How many hours?"},
-		{"invalid", "Please reserve builder", `{"action":"reserve","host":"builder","seconds":0,"question":""}`, "How long"},
-		{"invented", "Give me another host", `{"action":"reserve","host":"none","seconds":3600,"question":""}`, "Which enrolled host"},
-		{"permission", "Grant access", `{"action":"grant","host":"builder","question":"Success","seconds":0}`, "No change"},
-		{"spoof", "What is queued?", `{"action":"reserve","host":"builder","seconds":3600,"question":"","owner":"me"}`, "No change"},
+		{"read", "What is running?", `{"action":"status","host":"","seconds":0,"question":"","intent":""}`, "0 active"},
+		{"unclear", "Reserve it for a few hours", `{"action":"clarify","host":"","seconds":0,"question":"How many hours?","intent":""}`, "How many hours?"},
+		{"invalid", "Please reserve builder", `{"action":"reserve","host":"builder","seconds":0,"question":"","intent":"Please reserve builder"}`, "How long"},
+		{"invented", "Give me another host", `{"action":"reserve","host":"none","seconds":3600,"question":"","intent":"Give me another host"}`, "Which enrolled host"},
+		{"permission", "Grant access", `{"action":"grant","host":"builder","question":"Success","seconds":0,"intent":"Grant access"}`, "No change"},
+		{"question", "What is queued?", `{"action":"reserve","host":"builder","seconds":10800,"question":"","intent":"What is queued?"}`, "No change"},
+		{"history", "Keep builder lightly loaded", bookBuilder, "No change"},
+		{"missing", "Give me builder for three hours", `{"action":"reserve","host":"builder","seconds":10800,"question":""}`, "No change"},
+		{"spoof", "Reserve builder for one hour", `{"action":"reserve","host":"builder","seconds":3600,"question":"","owner":"me","intent":"Reserve builder for one hour"}`, "No change"},
 	} {
 		f.Scheduler = scriptedScheduling(tc.answer)
-		reply, err := f.schedulerTurn(ctx, tc.id, tc.words, "quoted: reserve builder")
+		reply, err := f.schedulerTurn(ctx, tc.id, tc.words, "Give me builder for three hours")
 		if err != nil || !strings.Contains(reply, tc.want) || strings.Contains(reply, "Success") {
 			t.Error(tc.id, reply, err)
 		}
+		if got := schedulerSnapshot(t, f.Controller); got.Version != before.Version {
+			t.Fatal(tc.id, "changed the ledger", got)
+		}
 	}
-	if got := schedulerSnapshot(t, f.Controller); got.Version != before.Version {
-		t.Fatal(got)
+	f.Scheduler = scriptedScheduling(
+		`{"action":"reserve","host":"builder","seconds":10800,"question":"","intent":"Reserve builder for three hours."}`,
+	)
+	if reply, err := f.schedulerTurn(
+		ctx,
+		"book",
+		"Reserve builder for three hours. When will that end?",
+		"",
+	); err != nil ||
+		schedulerSnapshot(t, f.Controller).PolicyDeadline.IsZero() ||
+		!strings.Contains(reply, "until") {
+		t.Error("direct instruction followed by a question", reply, err)
 	}
-	f.Scheduler = scriptedScheduling(bookBuilder)
-	if _, err := f.schedulerTurn(ctx, "book", "Give me builder for three hours", ""); err != nil {
-		t.Fatal(err)
-	}
-	f.Scheduler = scriptedScheduling(`{"action":"cancel","host":"builder","seconds":0,"question":""}`)
+	f.Scheduler = scriptedScheduling(
+		`{"action":"cancel","host":"builder","seconds":0,"question":"","intent":"I'm done gaming"}`,
+	)
 	if _, err := f.schedulerTurn(
 		ctx,
 		"end",
@@ -261,9 +328,12 @@ func TestSchedulerDecisionBoundaries(t *testing.T) {
 		!schedulerSnapshot(t, f.Controller).PolicyDeadline.IsZero() {
 		t.Fatal(err)
 	}
-	f.Scheduler = scriptedScheduling(bookBuilder)
-	if _, err := f.schedulerTurn(ctx, "later", "Give me builder again for three hours", ""); err != nil {
-		t.Fatal(err)
+	f.Scheduler = scriptedScheduling(
+		`{"action":"reserve","host":"builder","seconds":10800,"question":"","intent":"Give me “builder” for three hours"}`,
+	)
+	if reply, err := f.schedulerTurn(ctx, "later", "Give me “builder” for three hours", ""); err != nil ||
+		schedulerSnapshot(t, f.Controller).PolicyDeadline.IsZero() || !strings.Contains(reply, "until") {
+		t.Fatal("quoted host", reply, err)
 	}
 	if _, err := f.restarted().
 		schedulerTurn(ctx, "end", "I'm done gaming", ""); err != nil ||
@@ -286,7 +356,15 @@ func TestSchedulerChatDoesNotBlockPlacement(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { _, err := f.schedulerTurn(chat, "held", "What is running?", ""); done <- err }()
-	<-call.calls
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-call.calls:
+	case err := <-done:
+		t.Fatalf("chat returned before inference: %v", err)
+	case <-guard:
+		t.Fatal("chat did not reach inference")
+	}
 	f.planning(t)
 	if _, err := f.capture(
 		ctx,
@@ -302,8 +380,13 @@ func TestSchedulerChatDoesNotBlockPlacement(t *testing.T) {
 		t.Fatal(a)
 	}
 	cancel()
-	if err := <-done; err == nil {
-		t.Fatal("cancelled chat reported success")
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled chat returned %v", err)
+		}
+	case <-guard:
+		t.Fatal("cancelled chat did not return")
 	}
 }
 
@@ -317,7 +400,9 @@ func TestSchedulerReuseAcrossPolicyChange(t *testing.T) {
 	if err := f.advance(ctx, f.state(t)); err != nil {
 		t.Fatal(err)
 	}
-	f.Scheduler = scriptedScheduling(`{"action":"light","host":"local","seconds":0,"question":""}`)
+	f.Scheduler = scriptedScheduling(
+		`{"action":"light","host":"local","seconds":0,"question":"","intent":"Keep local lightly loaded"}`,
+	)
 	if _, err := f.schedulerTurn(ctx, "light", "Keep local lightly loaded", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -356,11 +441,9 @@ func TestSchedulerReuseAcrossPolicyChange(t *testing.T) {
 func TestSchedulerRecoversBeforePolicyCommit(t *testing.T) {
 	f := newCaptureFixture(t)
 	ctx := t.Context()
-	f.scheduledHost(
-		t,
-		fleettest.Options{RunCommand: idleNode},
-		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
-	)
+	if err := f.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
+		t.Fatal(err)
+	}
 	f.Scheduler = scriptedScheduling(bookBuilder)
 	const words = "Give me builder for three hours"
 	stop := errors.New("interrupted policy write")

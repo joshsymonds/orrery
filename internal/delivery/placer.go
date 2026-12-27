@@ -294,7 +294,9 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 		// What an earlier round said about work that has left the queue must not explain its return.
 		c.ask(ctx, nil)
 		c.publishRound(fleet.Round{}, snap)
-		return expiry, nil
+		// Idle hosts aren't sampled. Wake once when time alone can change
+		// their labels, even if there is no owner reservation to reconcile.
+		return sooner(expiry, c.ledger.HostChangeDelay(snap)), nil
 	}
 	if failure := c.syncGrants(ctx, snap); failure != nil {
 		return 0, failure
