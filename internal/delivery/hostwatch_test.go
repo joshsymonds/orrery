@@ -117,3 +117,27 @@ func TestHostWatchResumesFromTheEarlierSample(t *testing.T) {
 		t.Errorf("%d thousandths of a CPU since the run was about to start, want 2000", got)
 	}
 }
+
+func TestHostWatchKeepsMeasuredInterference(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		passed, busy time.Duration
+		rate         int64
+		ended        bool
+	}{
+		{500 * time.Millisecond, 260 * time.Millisecond, 500, false},
+		{2 * time.Second, 1010 * time.Millisecond, 500, false},
+		{2 * time.Second, 400 * time.Millisecond, 1000, true},
+	} {
+		w, start := newHostWatch(), time.Now()
+		w.add("h", hostSample{Placed: using(time.Second)}, start, []int64{1})
+		now := hostSample{Placed: using(time.Second), Busy: tc.busy, Rate: tc.rate}
+		if tc.ended {
+			w.finish("h", 1, time.Second)
+			now.Placed = nil
+		}
+		if got := w.add("h", now, start.Add(tc.passed), []int64{1}); got < tc.rate {
+			t.Errorf("after %s measured %d milliCPU, reported %d", tc.passed, tc.rate, got)
+		}
+	}
+}

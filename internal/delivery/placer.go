@@ -498,6 +498,7 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 		o.Usage[fence] = fleet.Resources{MilliCPU: runs[fence], Memory: use.Memory}
 	}
 	o.Unmanaged.Memory = max(o.Unmanaged.Memory, 0)
+	now.observeStorage(snap, &o)
 	_, err = c.ledger.Observe(ctx, o)
 	if errors.Is(err, fleet.ErrStale) && slices.ContainsFunc(snap.Hosts, func(st fleet.HostStatus) bool {
 		return st.Host.ID == host && st.Boot == now.Boot

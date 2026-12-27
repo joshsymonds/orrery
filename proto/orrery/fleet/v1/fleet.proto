@@ -1518,6 +1518,9 @@ message CommandSample {
   map<int64, CommandUse> placed = 6;
   int64 rate = 7;
   string heaviest = 8;
+  int64 available_storage_bytes = 9;
+  // Storage allocated to work and scratch directories, keyed by command execution.
+  map<string, int64> work_storage_bytes = 10;
 }
 
 message CommandUse {

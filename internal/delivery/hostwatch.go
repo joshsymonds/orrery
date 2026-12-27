@@ -79,7 +79,8 @@ func (w hostWatch) add(host string, now hostSample, at time.Time, live []int64) 
 	}
 	rate := now.Rate
 	if same && passed > 0 {
-		rate = unmanaged(before.Host, now, w.ended[host], passed)
+		// The allowance for probes applies only to the interval estimate.
+		rate = max(rate, unmanaged(before.Host, now, w.ended[host], passed))
 	}
 	w.replace(host, now, at)
 	return rate

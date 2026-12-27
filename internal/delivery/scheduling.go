@@ -218,7 +218,7 @@ func checkOutputs(p *v1.SchedulingPolicy) error {
 			return err
 		}
 	}
-	if p.BudgetMicros < 0 {
+	if p.GetBudgetMicros() < 0 {
 		return errors.New("scheduling budget cannot be negative")
 	}
 	return nil

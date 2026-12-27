@@ -1699,7 +1699,7 @@ message SchedulingPolicy {
   repeated HostGrant hosts = 1;
   repeated ReusableCommand reusable = 2;
   // Most this Design may spend on placed work, in millionths of a dollar. Zero allows only free hosts.
-  int64 budget_micros = 3;
+  optional int64 budget_micros = 3;
 }
 
 message HostGrant {

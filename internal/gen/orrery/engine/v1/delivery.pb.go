@@ -13607,7 +13607,7 @@ type SchedulingPolicy struct {
 	Hosts    []*HostGrant           `protobuf:"bytes,1,rep,name=hosts,proto3" json:"hosts,omitempty"`
 	Reusable []*ReusableCommand     `protobuf:"bytes,2,rep,name=reusable,proto3" json:"reusable,omitempty"`
 	// Most this Design may spend on placed work, in millionths of a dollar. Zero allows only free hosts.
-	BudgetMicros  int64 `protobuf:"varint,3,opt,name=budget_micros,json=budgetMicros,proto3" json:"budget_micros,omitempty"`
+	BudgetMicros  *int64 `protobuf:"varint,3,opt,name=budget_micros,json=budgetMicros,proto3,oneof" json:"budget_micros,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13664,8 +13664,8 @@ func (x *SchedulingPolicy) GetReusable() []*ReusableCommand {
 }
 
 func (x *SchedulingPolicy) GetBudgetMicros() int64 {
-	if x != nil {
-		return x.BudgetMicros
+	if x != nil && x.BudgetMicros != nil {
+		return *x.BudgetMicros
 	}
 	return 0
 }
@@ -16072,12 +16072,13 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12!\n" +
 	"\foperation_id\x18\x04 \x01(\tR\voperationId\x12\"\n" +
 	"\fobservations\x18\x05 \x03(\tR\fobservations\x12\x1d\n" +
-	"\tincidents\x18\xf0\x01 \x03(\tR\tincidents\"\xe5\x01\n" +
+	"\tincidents\x18\xf0\x01 \x03(\tR\tincidents\"\xfc\x01\n" +
 	"\x10SchedulingPolicy\x12:\n" +
 	"\aoutputs\x18\x04 \x03(\v2 .orrery.engine.v1.CommandOutputsR\aoutputs\x121\n" +
 	"\x05hosts\x18\x01 \x03(\v2\x1b.orrery.engine.v1.HostGrantR\x05hosts\x12=\n" +
-	"\breusable\x18\x02 \x03(\v2!.orrery.engine.v1.ReusableCommandR\breusable\x12#\n" +
-	"\rbudget_micros\x18\x03 \x01(\x03R\fbudgetMicros\";\n" +
+	"\breusable\x18\x02 \x03(\v2!.orrery.engine.v1.ReusableCommandR\breusable\x12(\n" +
+	"\rbudget_micros\x18\x03 \x01(\x03H\x00R\fbudgetMicros\x88\x01\x01B\x10\n" +
+	"\x0e_budget_micros\";\n" +
 	"\tHostGrant\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1a\n" +
 	"\bbindings\x18\x02 \x01(\bR\bbindings\"J\n" +
@@ -16762,6 +16763,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 		(*IncidentAction_Shipping)(nil),
 		(*IncidentAction_Retry)(nil),
 	}
+	file_orrery_engine_v1_delivery_proto_msgTypes[126].OneofWrappers = []any{}
 	file_orrery_engine_v1_delivery_proto_msgTypes[133].OneofWrappers = []any{}
 	file_orrery_engine_v1_delivery_proto_msgTypes[134].OneofWrappers = []any{
 		(*FleetRequest_Enroll)(nil),

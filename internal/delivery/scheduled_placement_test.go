@@ -36,7 +36,7 @@ func idleNode(ctx context.Context, stateDir, scope string, q *wire.CommandWork) 
 func (f *captureFixture) scheduledHost(t *testing.T, opts fleettest.Options, hosts ...*v1.FleetHost) {
 	t.Helper()
 	names := make([]string, 0, len(hosts))
-	p := &v1.SchedulingPolicy{BudgetMicros: 1000000000}
+	p := &v1.SchedulingPolicy{BudgetMicros: new(int64(1000000000))}
 	for _, h := range hosts {
 		names = append(names, h.Name)
 		p.Hosts = append(p.Hosts, &v1.HostGrant{Host: h.Name})

@@ -4,11 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 )
 
 // hostSample is what a host has used since it booted. The controller compares two samples, so that use between them
@@ -20,6 +24,9 @@ type hostSample struct {
 	// Busy is the processor time of the whole host, and Memory what is not available now.
 	Busy   time.Duration `json:"busy"`
 	Memory int64         `json:"memory"`
+	// Storage is measured in bytes. Only CPU counters are needed for comparisons across samples.
+	AvailableStorage int64            `json:"-"`
+	WorkStorage      map[string]int64 `json:"-"`
 	// Placed is the use of each live worker and its descendants, by the fence of its attempt.
 	Placed map[int64]placedUse `json:"placed"`
 	// Rate is the unmanaged processor use, in thousandths of a CPU, over a moment just now.
@@ -260,4 +267,120 @@ func readHostProcess(fsys fs.FS, pid int, root string) *hostProcess {
 		}
 	}
 	return p
+}
+
+// measureStorage includes transferred packs before there is a worker, and files left until cleanup.
+func (s *hostSample) measureStorage(root string) error {
+	dir := filepath.Join(root, "commands")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		dir = root
+	} else if err != nil {
+		return fmt.Errorf("list commands: %w", err)
+	}
+	s.WorkStorage = make(map[string]int64)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		size, failure := commandStorage(filepath.Join(dir, entry.Name()))
+		if failure != nil {
+			return failure
+		}
+		if size > 0 {
+			s.WorkStorage[entry.Name()] = size
+		}
+	}
+	var stat syscall.Statfs_t
+	if err = syscall.Statfs(dir, &stat); err != nil {
+		return fmt.Errorf("available space: %w", err)
+	}
+	if stat.Bsize <= 0 || stat.Bavail > math.MaxInt64 || int64(stat.Bavail) > math.MaxInt64/stat.Bsize {
+		return errors.New("invalid filesystem capacity")
+	}
+	s.AvailableStorage = int64(stat.Bavail) * stat.Bsize
+	return nil
+}
+
+// Count allocated blocks once per command, without following links outside its workspace.
+func commandStorage(dir string) (int64, error) {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("open command: %w", err)
+	}
+	size, err := allocatedStorage(root.FS())
+	return size, errors.Join(err, root.Close())
+}
+
+func allocatedStorage(fsys fs.FS) (int64, error) {
+	const workDir = "work"
+	const blockBytes = 512
+	seen := map[[2]uint64]bool{}
+	var size int64
+	count := func(_ string, entry fs.DirEntry, failure error) error {
+		if errors.Is(failure, fs.ErrNotExist) {
+			return nil
+		}
+		if failure != nil {
+			return failure
+		}
+		info, failure := entry.Info()
+		if errors.Is(failure, fs.ErrNotExist) {
+			return nil
+		}
+		if failure != nil {
+			return fmt.Errorf("read allocation: %w", failure)
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return errors.New("unknown storage allocation")
+		}
+		if stat.Nlink > 1 && !info.IsDir() {
+			key := [2]uint64{stat.Dev, stat.Ino}
+			if seen[key] {
+				return nil
+			}
+			seen[key] = true
+		}
+		size += stat.Blocks * blockBytes
+		return nil
+	}
+	for _, name := range []string{workDir, "tmp"} {
+		if err := fs.WalkDir(fsys, name, count); err != nil {
+			return 0, fmt.Errorf("measure %s: %w", name, err)
+		}
+	}
+	return size, nil
+}
+
+// observeStorage bounds the offered capacity by space available on disk. The ledger charges
+// each reservation separately, so add back the bytes those reservations already occupy.
+func (s hostSample) observeStorage(snap fleet.Snapshot, o *fleet.Observation) {
+	var capacity int64
+	for _, st := range snap.Hosts {
+		if st.Host.ID == o.Host {
+			capacity = st.Host.Capacity.Storage
+			break
+		}
+	}
+	if capacity == 0 {
+		return
+	}
+	var total, managed int64
+	for _, size := range s.WorkStorage {
+		total += size
+	}
+	for _, r := range snap.Live {
+		if r.Host != o.Host {
+			continue
+		}
+		use := o.Usage[r.Ticket.Fence]
+		use.Storage = s.WorkStorage[r.Ticket.Request]
+		o.Usage[r.Ticket.Fence] = use
+		managed += use.Storage
+	}
+	o.Unmanaged.Storage = max(total-managed, capacity-s.AvailableStorage-managed)
 }

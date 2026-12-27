@@ -42,12 +42,16 @@ func nodeSample(root string, out *wire.CommandAnswer) error {
 	if err != nil {
 		return err
 	}
+	if err = s.measureStorage(root); err != nil {
+		return fmt.Errorf("measure command storage: %w", err)
+	}
 	s.Boot, s.Root, s.Platform = bootID(), sourceID(root), runtime.GOOS+"/"+runtime.GOARCH
 	if s.Boot == "" || s.Root == "" {
 		return errors.New("unknown host identity")
 	}
 	out.Sample = &wire.CommandSample{
 		Platform: s.Platform, Root: s.Root, Boot: s.Boot, BusyNanos: int64(s.Busy),
+		AvailableStorageBytes: s.AvailableStorage, WorkStorageBytes: s.WorkStorage,
 		Memory: s.Memory, Rate: s.Rate, Heaviest: s.Heaviest, Placed: make(map[int64]*wire.CommandUse),
 	}
 	for fence, use := range s.Placed {
@@ -74,6 +78,7 @@ func (c *Controller) sample(ctx context.Context, name string) (hostSample, error
 	}
 	sample = hostSample{
 		Platform: s.Platform, Root: s.Root, Boot: s.Boot, Busy: time.Duration(s.BusyNanos),
+		AvailableStorage: s.AvailableStorageBytes, WorkStorage: s.WorkStorageBytes,
 		Memory: s.Memory, Rate: s.Rate, Heaviest: s.Heaviest, Placed: make(map[int64]placedUse),
 	}
 	for fence, use := range s.Placed {
