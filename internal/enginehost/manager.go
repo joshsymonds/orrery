@@ -905,14 +905,14 @@ func (m *Manager) dropKeptLocked(id string) {
 // the session's notice. It returns an error wrapping ErrNoSession when no engine row has that id.
 func (m *Manager) Seen(ctx context.Context, id string) error {
 	defer m.calls.enter()()
-	_, err := m.engineRow(ctx, id)
-	if errors.Is(err, ErrNoSession) && protocol.ServiceThread(id) {
+	_, lookupErr := m.engineRow(ctx, id)
+	if errors.Is(lookupErr, ErrNoSession) && protocol.ServiceThread(id) {
 		// An empty service conversation has no session or holder yet.
 		seen := strconv.FormatInt(m.now().Unix(), 10)
 		return m.writer.Commit(ctx, id, store.ServiceSeen{ID: id, Seen: seen})
 	}
-	if err != nil {
-		return fmt.Errorf("mark session %s seen: %w", id, err)
+	if lookupErr != nil {
+		return fmt.Errorf("mark session %s seen: %w", id, lookupErr)
 	}
 	now := m.now()
 	seen := strconv.FormatInt(now.Unix(), 10)
