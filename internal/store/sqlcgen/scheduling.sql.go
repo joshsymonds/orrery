@@ -9,6 +9,41 @@ import (
 	"context"
 )
 
+const getFleetParts = `-- name: GetFleetParts :one
+SELECT a.version,
+       COALESCE(h.version, 0)::bigint AS history_version,
+       CASE WHEN a.version <> $1::bigint THEN a.data END::bytea AS active,
+       CASE WHEN h.version <> $2::bigint THEN h.data END::bytea AS history
+FROM scheduling_records a
+LEFT JOIN scheduling_records h ON h.key = 'fleet.settled'
+WHERE a.key = 'fleet'
+`
+
+type GetFleetPartsParams struct {
+	ActiveVersion  int64
+	HistoryVersion int64
+}
+
+type GetFleetPartsRow struct {
+	Version        int64
+	HistoryVersion int64
+	Active         []byte
+	History        []byte
+}
+
+// Read both revisions from one snapshot. A cache hit needs only the revisions.
+func (q *Queries) GetFleetParts(ctx context.Context, arg GetFleetPartsParams) (GetFleetPartsRow, error) {
+	row := q.db.QueryRowContext(ctx, getFleetParts, arg.ActiveVersion, arg.HistoryVersion)
+	var i GetFleetPartsRow
+	err := row.Scan(
+		&i.Version,
+		&i.HistoryVersion,
+		&i.Active,
+		&i.History,
+	)
+	return i, err
+}
+
 const getSchedulingRecord = `-- name: GetSchedulingRecord :one
 SELECT version, data FROM scheduling_records WHERE key = $1
 `
@@ -64,4 +99,21 @@ func (q *Queries) ReplaceSchedulingRecord(ctx context.Context, arg ReplaceSchedu
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const saveFleetHistory = `-- name: SaveFleetHistory :exec
+INSERT INTO scheduling_records (key, version, data)
+VALUES ('fleet.settled', $1, $2)
+ON CONFLICT (key) DO UPDATE SET version = excluded.version, data = excluded.data
+`
+
+type SaveFleetHistoryParams struct {
+	Version int64
+	Data    []byte
+}
+
+// The active record's CAS in the same transaction fences history updates.
+func (q *Queries) SaveFleetHistory(ctx context.Context, arg SaveFleetHistoryParams) error {
+	_, err := q.db.ExecContext(ctx, saveFleetHistory, arg.Version, arg.Data)
+	return err
 }

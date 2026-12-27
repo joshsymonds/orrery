@@ -28,6 +28,10 @@ func (s *Store) SchedulingRecord(ctx context.Context, key string) (int64, []byte
 // error matching ErrSchedulingConflict and changes nothing. An error matching ErrCommitUnknown leaves open whether the
 // save happened.
 func (s *Store) SaveSchedulingRecord(ctx context.Context, key string, version int64, data []byte) error {
+	return s.saveSchedulingRecord(ctx, key, version, data, nil)
+}
+
+func (s *Store) saveSchedulingRecord(ctx context.Context, key string, version int64, data, history []byte) error {
 	if key == "" {
 		return fmt.Errorf("scheduling record: %w", ErrEmptyRowID)
 	}
@@ -50,9 +54,31 @@ func (s *Store) SaveSchedulingRecord(ctx context.Context, key string, version in
 		if err == nil && saved == 0 {
 			err = ErrSchedulingConflict
 		}
+		if err == nil && history != nil {
+			err = queries.SaveFleetHistory(ctx, sqlcgen.SaveFleetHistoryParams{Version: version, Data: history})
+		}
 		if err != nil {
 			return fmt.Errorf("save scheduling record %s version %d: %w", key, version, err)
 		}
 		return nil
 	})
+}
+
+// FleetParts omits payloads matching the caller's cached versions.
+// History version zero denotes an inline record (or an empty ledger).
+func (s *Store) FleetParts(ctx context.Context, active, history int64) (int64, int64, []byte, []byte, error) {
+	row, err := sqlcgen.New(s.read).
+		GetFleetParts(ctx, sqlcgen.GetFleetPartsParams{ActiveVersion: active, HistoryVersion: history})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil, nil, nil
+	}
+	if err != nil {
+		return 0, 0, nil, nil, fmt.Errorf("read fleet parts: %w", err)
+	}
+	return row.Version, row.HistoryVersion, row.Active, row.History, nil
+}
+
+// WriteFleetParts advances the fleet CAS and atomically replaces history when supplied.
+func (s *Store) WriteFleetParts(ctx context.Context, version int64, active, history []byte) error {
+	return s.saveSchedulingRecord(ctx, "fleet", version, active, history)
 }

@@ -25,8 +25,6 @@ import (
 )
 
 const (
-	// ledgerRecord and rosterRecord name the two records the whole fleet shares.
-	ledgerRecord = "fleet"
 	rosterRecord = "roster"
 	mebibyte     = 1 << 20
 	milliPerCPU  = 1000
@@ -35,19 +33,37 @@ const (
 	contactLimit  = 30 * time.Second
 )
 
-// ledgerStorage keeps the fleet ledger in its own row, separate from every Design.
+// ledgerStorage keeps the shared fleet ledger separate from every Design.
 type ledgerStorage struct{ db *store.Store }
 
 func (l ledgerStorage) Load(ctx context.Context) (int64, []byte, error) {
-	version, data, err := l.db.SchedulingRecord(ctx, ledgerRecord)
+	version, data, err := fleet.LoadCombined(ctx, l)
 	if err != nil {
-		return 0, nil, fmt.Errorf("load fleet ledger: %w", err)
+		return 0, nil, fmt.Errorf("load combined fleet ledger: %w", err)
 	}
 	return version, data, nil
 }
 
 func (l ledgerStorage) Save(ctx context.Context, version int64, data []byte) error {
-	err := l.db.SaveSchedulingRecord(ctx, ledgerRecord, version, data)
+	if err := fleet.SaveCombined(ctx, l, version, data); err != nil {
+		return fmt.Errorf("save combined fleet ledger: %w", err)
+	}
+	return nil
+}
+
+func (l ledgerStorage) LoadFleetParts(
+	ctx context.Context,
+	active, history int64,
+) (int64, int64, []byte, []byte, error) {
+	version, hv, data, settled, err := l.db.FleetParts(ctx, active, history)
+	if err != nil {
+		return 0, 0, nil, nil, fmt.Errorf("load fleet ledger: %w", err)
+	}
+	return version, hv, data, settled, nil
+}
+
+func (l ledgerStorage) SaveFleetParts(ctx context.Context, version int64, active, history []byte) error {
+	err := l.db.WriteFleetParts(ctx, version, active, history)
 	if errors.Is(err, store.ErrSchedulingConflict) {
 		return fmt.Errorf("%w: %w", fleet.ErrConflict, err)
 	}

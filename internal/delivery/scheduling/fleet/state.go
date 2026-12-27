@@ -149,7 +149,11 @@ func update[T any](ctx context.Context, l *Ledger, fn func(s *state, now time.Ti
 		if !s.historyChanged && bytes.Equal(next.active, current.active) {
 			return out, nil
 		}
-		err = l.storage.Save(ctx, next.version, next.data())
+		if parts, ok := l.storage.(Parts); ok {
+			err = next.saveParts(ctx, parts, s.historyChanged)
+		} else {
+			err = l.storage.Save(ctx, next.version, next.data())
+		}
 		if err == nil {
 			l.cached = next
 			return out, nil
