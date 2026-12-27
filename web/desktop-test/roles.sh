@@ -8,8 +8,13 @@ cd "$(dirname "$0")/../.."
 root=$(mktemp -d /tmp/orrery-roles.XXXXXXXX)
 trap 'rm -rf "$root"' EXIT
 if [[ ${1-} == ask || ${1-} == lift ]]; then
-  esbuild web/desktop-test/shipper.ts --bundle --platform=node --outfile="$root/shipper.cjs" --log-level=warning
-  node "$root/shipper.cjs" "$1"
+  # The assembler may supply a path in this journey's private temporary
+  # directory to reuse the ask build in a fresh process for lift.
+  bundle=${ORRERY_TEST_SHIPPER_BUNDLE:-$root/shipper.cjs}
+  if [[ $1 == ask || ! -f $bundle ]]; then
+    esbuild web/desktop-test/shipper.ts --bundle --platform=node --outfile="$bundle" --log-level=warning
+  fi
+  node "$bundle" "$1"
   exit
 fi
 [[ $# == 0 ]] || { echo "usage: $0 [ask|lift]" >&2; exit 2; }

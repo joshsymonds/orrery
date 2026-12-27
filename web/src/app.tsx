@@ -71,7 +71,7 @@ import type { StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
-import { buildTree, type Convo, type Project, projectOf, withProjects } from "./tree";
+import { buildTree, type Convo, type Project, projectCheckout, projectOf, scheduleRoutes, withProjects } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree } from "./treefilter";
 import { UsageDetail, UsageStrip, usageGroups } from "./desktop/usage";
 import { snapshotView, UsageBand } from "./usageband";
@@ -207,6 +207,7 @@ interface AppProps {
   // and onRetry loads the rows again.
   listFailed?: boolean;
   onRetry?: () => void;
+  onRoleChange?: () => void;
   now: number;
   clients: Clients;
   seenClock?: SeenClock;
@@ -236,6 +237,7 @@ function LiveApp({
   answered = true,
   listFailed = false,
   onRetry,
+  onRoleChange,
   now,
   clients,
   seenClock,
@@ -503,19 +505,20 @@ function LiveApp({
   const serving = host?.host ?? "";
   const book = useSchedules(clients.schedules, inventoryRows, activeView);
   const { schedules } = book;
-  const scheduleCounts = useMemo(() => countSchedules(schedules, serving), [schedules, serving]);
+  const routes = useMemo(() => scheduleRoutes(inventoryRows, serving), [inventoryRows, serving]);
+  const scheduleCounts = useMemo(() => countSchedules(schedules, serving, routes), [schedules, serving, routes]);
   // A project with work still to start keeps its place after its last conversation leaves the list, and one whose schedules
   // are over is found under Archived.
   const railTree = useMemo(() => withProjects(
     buildTree({ rows: shownRows, host: serving, view: "inbox" }),
-    schedules.filter(pendingSchedule).map((schedule) => scheduleProject(schedule, serving)),
-  ), [shownRows, serving, schedules]);
+    schedules.filter(pendingSchedule).map((schedule) => scheduleProject(schedule, serving, routes)),
+  ), [shownRows, serving, schedules, routes]);
   const tree = useMemo(
     () => (view === "inbox" ? railTree : withProjects(
       buildTree({ rows: shownRows, host: serving, view }),
-      schedules.filter((schedule) => !pendingSchedule(schedule)).map((schedule) => scheduleProject(schedule, serving)),
+      schedules.filter((schedule) => !pendingSchedule(schedule)).map((schedule) => scheduleProject(schedule, serving, routes)),
     )),
-    [railTree, shownRows, serving, view, schedules],
+    [railTree, shownRows, serving, view, schedules, routes],
   );
   const counts = countsOf(tree);
   // Each project's waiting number over the whole tree, before the chips and the search narrow it: a folded card says it.
@@ -540,9 +543,17 @@ function LiveApp({
   // would subscribe to a conversation and mark it seen before it was opened.
   const inboxHome = desktop?.pane.target.kind === "inbox" && !cursor.key;
   const index = inboxHome || cursor.cleared ? -1 : resolveIndex(flat, cursor);
-  const cursorRow = restoredRow && cursor.key === restoredRow.key
+  const listedCursor = restoredRow && cursor.key === restoredRow.key
     ? rows.find(row => row.key === restoredRow.key) ?? restoredRow
     : index >= 0 ? flat[index] : null;
+  const watched = stream?.key === listedCursor?.key ? stream?.conversation.state?.session : undefined;
+  const cursorRow = useMemo(() => {
+    // A keyed Start can recover a prior attempt elsewhere. Until the list
+    // catches up, only the matching stream can supply its actual placement.
+    if (!listedCursor || listedCursor.host || listedCursor.archiveKind !== "headless" ||
+        watched?.id !== listedCursor.id || !watched.host) return listedCursor;
+    return markOffline([{...listedCursor, host:watched.host, project:watched.dir}], sight, now)[0];
+  }, [listedCursor, watched, sight, now]);
   // cursorRow is the row the cursor rests on, whose conversation the reader column draws. Its stream is kept under its key,
   // so a stream never shows under another row.
   const cursorKey = cursorRow?.key ?? "";
@@ -641,7 +652,7 @@ function LiveApp({
           const status = JSON.stringify([state.session.roleStatus, state.session.schedulerHosts]);
           if (status !== lastStatus) {
             lastStatus = status;
-            onRetry?.();
+            onRoleChange?.();
           }
         }
         const first = latestStream.current?.key !== cursorKey;
@@ -1423,6 +1434,14 @@ function LiveApp({
     if (!holds(tree)) {
       return;
     }
+    if (desktop?.pane.target.kind === "inbox" && desktop.openConversation) {
+      const row = shownRows.find(candidate => candidate.key === key);
+      if (row?.serviceRole) {
+        backToInbox();
+        desktop.openConversation(row);
+        return;
+      }
+    }
     if (!holds(projects)) {
       setNarrowBy("");
       setSearchText(null);
@@ -1775,9 +1794,9 @@ function LiveApp({
   // projectSection draws the page of the project under key, as the tree holds it. A key the tree holds no project of
   // draws the line that says so, with a Back of its own, since the list is hidden under 760px while the page draws.
   const projectSection = (key: string) => {
-    const project = tree.find((candidate) => candidate.key === key) ??
-      schedules.map((schedule) => scheduleProject(schedule, serving)).find((candidate) => candidate.key === key);
-    if (project === undefined) {
+    const group = tree.find((candidate) => candidate.key === key) ??
+      schedules.map((schedule) => scheduleProject(schedule, serving, routes)).find((candidate) => candidate.key === key);
+    if (group === undefined) {
       return (
         <section class="read" aria-label="project">
           <div class="head">
@@ -1787,6 +1806,7 @@ function LiveApp({
         </section>
       );
     }
+    const project = projectCheckout(group, serving, cursorKey);
     return (
       <ProjectPage
         project={project}
@@ -1805,7 +1825,7 @@ function LiveApp({
       >
         <Scheduled
           client={clients.schedules}
-          schedules={schedulesOf(schedules, key, serving)}
+          schedules={schedulesOf(schedules, key, serving, routes)}
           book={book}
           now={now}
           open={openSchedule}
@@ -2386,7 +2406,7 @@ function LiveApp({
             book.take(schedule);
             setScheduling(null);
             setOpenSchedule(schedule.id);
-            openProject(scheduleProject(schedule, serving).key);
+            openProject(scheduleProject(schedule, serving, routes).key);
           }}
           onClose={() => setScheduling(null)}
         />
@@ -2399,9 +2419,9 @@ function LiveApp({
           folder={starter.folder}
           host={starter.host}
           sheet={!wide}
-          onStarted={(session, machine, directory) => {
+          onStarted={(session) => {
             setStarter(null);
-            (onSessionStarted ?? local.add)(startedSession(session, machine, directory, now));
+            (onSessionStarted ?? local.add)(startedSession(session, now));
             if (!desktop) {
               setView("inbox");
               setNarrowBy("");

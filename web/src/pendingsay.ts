@@ -15,6 +15,7 @@ export interface PendingSay extends SayDraft {
   session: string;
   seq: string;
   composed: string;
+  observedPromptId?: string;
   accepted: boolean;
   final?: "failed" | "delivered";
 }
@@ -44,6 +45,7 @@ export function pendingSays(storage: DeviceStorage | null) {
         typeof say.session === "string" &&
         typeof say.pane === "string" &&
         typeof say.text === "string" &&
+        (say.observedPromptId === undefined || typeof say.observedPromptId === "string") &&
         typeof say.accepted === "boolean" &&
         typeof say.seq === "string" &&
         /^[1-9]\d*$/.test(say.seq) &&

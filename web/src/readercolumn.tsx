@@ -342,7 +342,7 @@ export function ReaderColumn({
               facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
               now={now}
               session={entry.kind === "session" ? { id: entry.id, says: clients.outbox.says } : undefined}
-              send={(text, promptId, draft) => actions.send(clients, entry, text, promptId, draft)}
+              send={(text, promptId, draft) => actions.send(clients, entry, text, promptId, draft, entry.key === rowKey ? shown : null)}
               host={entry.host}
               hostEntry={sight.get(entry.host)}
               pull={entry.kind === "pane" ? () => actions.pullQueued(clients, entry) : null}
@@ -426,8 +426,13 @@ function registerHandle(handles: { current: Map<string, DockHandle> }, key: stri
 // dockRows returns the entries that render a dock: the kept entries, and the shown entry before the effect has added
 // it.
 function dockRows<T extends { key: string }>(kept: T[], shown: T | null): T[] {
-  if (shown === null || kept.some((entry) => entry.key === shown.key)) {
-    return kept;
+  if (shown === null) return kept;
+  const index = kept.findIndex(entry => entry.key === shown.key);
+  if (index >= 0) {
+    if (kept[index] === shown) return kept;
+    const updated = kept.slice();
+    updated[index] = shown;
+    return updated;
   }
   return [...kept, shown];
 }

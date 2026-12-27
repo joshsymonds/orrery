@@ -9,7 +9,7 @@ import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
 import { Tabs } from "./gen/orrery/v1/tabs_pb";
-import type { HostStatusResponse, Pane, WatchResponse } from "./gen/orrery/v1/orrery_pb";
+import type { HostStatusResponse, Pane } from "./gen/orrery/v1/orrery_pb";
 import { localHeadStore } from "./headfold";
 import { watchInbox } from "./inboxtake";
 import { listHolds } from "./listholds";
@@ -201,6 +201,7 @@ export function start(
         answered: rowsAnswered,
         listFailed: loaded.error !== "",
         onRetry: reloadRows,
+        onRoleChange: rowsChanged,
         now: Math.floor(ms / 1000),
         clients,
         alerts: book,
@@ -383,12 +384,9 @@ export function start(
   }, isStopped);
   // pollConversations asks for a conversations load that is dropped while one is in flight, as a tick's is.
   const pollConversations = () => runConversations(false);
-  // onEvent reloads the rows when event can change one, after eventReloadMs, joined with the burst it lands in. While the page is
-  // hidden it only marks the page stale.
-  const onEvent = (event: WatchResponse) => {
-    if (!changesRows(event)) {
-      return;
-    }
+  // Conversation status and Events.Watch may announce the same change.
+  // Share the burst timer and poll queue across every retained tab.
+  const rowsChanged = () => {
     if (hidden()) {
       stale = true;
       return;
@@ -405,7 +403,7 @@ export function start(
         stale = true;
         return;
       }
-      reloadRows();
+      runRows(true);
     }, eventReloadMs);
   };
 
@@ -424,7 +422,7 @@ export function start(
               return;
             }
             seq = event.seq;
-            onEvent(event);
+            if (changesRows(event)) rowsChanged();
           }
           return;
         } catch (error) {
@@ -433,6 +431,8 @@ export function start(
           }
         }
         await pause(retryMs, controller.signal);
+        // A live role hint may share the drained cursor and is not replayed.
+        if (!controller.signal.aborted && !hidden()) runRows(true);
       }
     } finally {
       if (stream === controller) {

@@ -168,6 +168,19 @@ export function isReceiptFailure(error: unknown): boolean {
   return error instanceof ConnectError && receiptFailures.has(error);
 }
 
+// A follow-up refers to the last exchange the composer displayed. A newer
+// prompt still awaiting its reply cannot change the meaning of "that one".
+function observedPrompt(row: Row, shown?: Conversation | null): string {
+  if (row.serviceRole !== "shipper" || shown?.state?.session?.id !== row.id) return "";
+  let answered = false;
+  for (let i = shown.items.length - 1; i >= 0; i--) {
+    const item = shown.items[i];
+    if (item.kind === "reply") answered = true;
+    if (answered && item.kind === "prompt") return item.promptId;
+  }
+  return "";
+}
+
 // send sends text to the row's Claude Code through the outbox, under the prompt id as the message's id: a send_text to a
 // pane, and a say to a session that carries the prompt id too. It resolves queued from the receipt Send answers, and the
 // id the message went under. It rejects with the refusal Send answers, or with the failure a receipt Send answers as
@@ -178,11 +191,12 @@ export async function send(
   text: string,
   promptId: string,
   draft?: SayDraft,
+  shown?: Conversation | null,
 ): Promise<SendOutcome> {
   const body: OutboxBody =
     row.kind === "pane"
       ? { case: "sendText", value: create(SendTextRequestSchema, { pane: row.id, host: row.host, text }) }
-      : { case: "say", value: create(SayRequestSchema, { id: row.id, text, promptId }) };
+      : { case: "say", value: create(SayRequestSchema, { id: row.id, text, promptId, observedPromptId: observedPrompt(row, shown) }) };
   const { id, receipt } = await clients.outbox.send(body, promptId, draft);
   if (receipt.state === ReceiptState.FAILED) {
     const failure = new ConnectError(receipt.reason, codeNamed(receipt.code));

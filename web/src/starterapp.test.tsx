@@ -100,6 +100,7 @@ class FakeServer {
     this.calls.push({ path, body: bytes.byteLength === 0 ? {} : JSON.parse(new TextDecoder().decode(bytes)) });
     const reply = this.replies.get(path) ?? {};
     this.replies.delete(path);
+    if (reply instanceof Error) throw reply;
     return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
   };
 
@@ -288,7 +289,12 @@ test("HostsWebStarter app: a finder folder row opens the Starter with that folde
   }));
 
 test("HostsWebStarter app: New session here opens the Starter with the project's folder typed on the project's host", (t) =>
-  withApp(t.signal, async ({ container }) => {
+  withApp(t.signal, async ({ container, show }) => {
+    await show([
+      {...apiRows()[0], repositoryId:"mapped"},
+      row({key:"session:s", kind:"session", repositoryId:"mapped", serviceRole:"shipper",
+        host:"box", project:"/controller/api", label:"Shipper"}),
+    ]);
     await click(headOf(container, "api"));
     await click(buttonIn(container, 'section[aria-label="project"]', "New session here"));
 
@@ -367,7 +373,7 @@ test("HostsWebStarter app: under 760px the Starter is a sheet", (t) =>
 test("Desktop unqualified start displays the default, omits host and waits for actual placement", t =>
   withApp(t.signal, async ({container,server}) => {
     await untilTurn(t.signal, () => !!container.querySelector(".inbox-head"), "Inbox mounted");
-    server.replies.set(startPath, {id:"new"});
+    server.replies.set(startPath, new Error("response lost"));
     server.replies.set("/orrery.v1.Host/Status", {hosts:[{name:"dock",reachable:true,folders:[webDir]}]});
     let placed!: () => void;
     const ready = new Promise<void>(resolve => { placed = resolve; });
@@ -375,7 +381,7 @@ test("Desktop unqualified start displays the default, omits host and waits for a
       assert.equal(req.id, "new");
       await ready;
       yield create(SessionsWatchConversationResponseSchema, {
-        transcript:"new", seq:1n, state:{session:{id:"new", host:"dock", placementReason:"Fleet default"}},
+        transcript:"new", seq:1n, state:{session:{id:"new", host:"brine", dir:"/original", placementReason:"Fleet default"}},
       });
       const signal = options!.signal!;
       if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
@@ -387,10 +393,26 @@ test("Desktop unqualified start displays the default, omits host and waits for a
     await click(one(container, ".starter-list .pick-row"));
     await typeIn(starterField(container, "Prompt"), "test");
     await click(buttonIn(container, '[aria-label="Start a session"]', "Start the session"));
+    await untilTurn(t.signal, () => !!starterOf(container).querySelector('[role="alert"]'), "lost start response");
+    server.replies.set(startPath, {id:"new"});
+    await act(() => {
+      const host = hostChoice(container);
+      host.value = "box";
+      host.dispatchEvent(new Event("change", {bubbles:true}));
+    });
+    await typeIn(starterField(container, "Folder"), "/retry");
+    await click(buttonIn(container, '[aria-label="Start a session"]', "Start the session"));
     await untilTurn(t.signal, () => !!container.querySelector(".dt-head"), "new session");
-    assert.deepEqual(server.callsTo(startPath).map(c => c.body.host), [undefined]);
+    const starts = server.callsTo(startPath);
+    assert.deepEqual(starts.map(c => c.body.host), [undefined,"box"]);
+    assert.ok(starts[0].body.id);
+    assert.equal(starts[0].body.id, starts[1].body.id);
     assert.doesNotMatch(container.querySelector(".dt-head")!.textContent!, /box|dock/);
+    assertNone(container.querySelector(".dt-directory"));
     placed();
     await untilTurn(t.signal, () => !!container.querySelector(".dt-placement"), "confirmed placement");
-    assert.match(container.querySelector(".dt-placement")!.textContent!, /dock · Fleet default/);
+    assert.match(container.querySelector(".dt-placement")!.textContent!, /brine · Fleet default/);
+    assert.match(one(container, ".dt-head .machine-band").textContent!, /brine/);
+    assert.equal(one(container, ".dt-directory").textContent, "/original");
+    assert.ok(container.querySelector(".dt-head .dt-offline"));
   }, undefined, true, "dock"));

@@ -1323,3 +1323,25 @@ test("Reloading an ended conversation opens its ended line", (t) =>
     assert.equal(window.location.hash, "#/inbox/session/s2");
     assert.equal(document.title, "Notes · Orrery");
   }));
+
+test("A quiet Shipper refreshes on an equal-sequence event and recovers a missed hint after reconnect", t =>
+  withPage(t.signal, async (root, start) => {
+    const server = fakeServer("api", true);
+    const ship = {...headlessSession("ship","app"), serviceRole:"shipper", repositoryId:"opaque", roleStatus:"Idle"};
+    server.headless = [ship];
+    const stop = start(root, clientsFor(server), longPollMs, retryMs);
+    const status = () => root.querySelector(".service-status")?.textContent;
+    try {
+      await until(t.signal, () => server.watches.length === 1 && status() === "Idle", "initial Shipper status");
+      const watch = server.watches[0];
+      ship.roleStatus = "Held";
+      enqueue(watch, 0, {seq:String(watch.after), sessionId:ship.id, engineChanged:{}});
+      await until(t.signal, () => status() === "Held", "status without a new stored event");
+      ship.roleStatus = "In review";
+      failStream(watch, "unavailable");
+      await until(t.signal, () => server.watches.length === 2 && status() === "In review", "reconnected status");
+      assert.equal(server.watches[1].after, watch.after);
+    } finally {
+      stop();
+    }
+  }));

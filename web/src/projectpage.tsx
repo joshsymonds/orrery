@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 
 import { Icon, StateGlyph } from "./glyphs";
 import { HostLabel } from "./hostlabel";
-import { ageText, clockText, glyphStateOf, parseTool, quietRow, shortName, stateWaiting, waitingText } from "./inboxrow";
+import { ServiceRow, ageText, clockText, glyphStateOf, parseTool, quietRow, shortName, stateWaiting, waitingText } from "./inboxrow";
 import type { Row } from "./rows";
 import { contextFigure } from "./strip";
 import { TitleRow } from "./titlerow";
@@ -138,6 +138,7 @@ function NewHereButton({ grow, onClick }: { grow: boolean; onClick: () => void }
 // but put off or archived, draws the idle glyph, as the inbox row does, and a failed row or an unbound pane draws the broken
 // glyph.
 function ConvoLine({ convo: { key, row }, now, onOpen }: { convo: Convo; now: number; onOpen: (key: string) => void }): JSX.Element {
+  if (row.serviceRole) return <ServiceRow row={row} onOpen={() => onOpen(key)} />;
   const context = contextWordsOf(row);
   return (
     <div class="pconv">

@@ -120,6 +120,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       kind: "pane",
       label: pane.label,
       project: pane.cwd,
+      ...(pane.repositoryId && { repositoryId: pane.repositoryId }),
       host: pane.host,
       state: pane.state,
       summary: pane.summary,

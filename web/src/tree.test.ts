@@ -1,9 +1,9 @@
 import { create } from "@bufbuild/protobuf";
-import { HeadlessSessionSchema } from "./gen/orrery/v1/orrery_pb";
+import { HeadlessSessionSchema, PaneSchema } from "./gen/orrery/v1/orrery_pb";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildTree, projectOf, type Project, type View } from "./tree";
+import { buildTree, projectCheckout, projectOf, scheduleRoutes, type Project, type View } from "./tree";
 import { rowsFrom, type Row } from "./rows";
 
 const serving = "halyard";
@@ -326,16 +326,34 @@ test("Service conversations group by repository across checkouts, never by label
     [["fleet"], ["held", "talk"], ["idle", "other"]]);
   assert.equal(projects[1].dir, "/root/app");
   assert.equal(projects[1].convos[1].row.host, "remote");
+  const checkout = projectCheckout(projects[1], serving, "session:talk");
+  assert.equal(checkout.host, "remote");
+  assert.equal(checkout.dir, "/checkout/app/src");
   assert.deepEqual(treeOf(rowsFrom([], [], rows.reverse())), projects);
 });
 
-test("Service conversations preserve a unique directory's schedule route and leave unmapped rows separate", () => {
+test("Service conversations keep repository routes as unrelated rows come and go", () => {
   const shipper = makeRow({key:"s", label:"Shipper", repositoryId:"one", serviceRole:"shipper"});
-  const talk = makeRow({key:"t", label:"Talk", repositoryId:"one", project:"/tmp/checkout"});
+  const talk = makeRow({key:"t", label:"Talk", repositoryId:"one"});
   const local = makeRow({key:"p", label:"Local"});
   const [project] = treeOf([talk, shipper]);
-  assert.equal(project.key, projectOf(shipper.project, shipper.host, serving).key);
+  const dirKey = projectOf(shipper.project, shipper.host, serving).key;
+  assert.notEqual(project.key, dirKey);
+  assert.equal(scheduleRoutes([shipper], serving).get(dirKey), project.key);
+  assert.equal(scheduleRoutes([shipper, local], serving).get(dirKey), dirKey);
   const distinct = treeOf([talk, shipper, local]);
   assert.equal(distinct.length, 2);
-  assert.deepEqual(labelsOf(distinct.find(p => p.convos.some(c => c.key === "s"))!), ["Shipper", "Talk"]);
+  assert.deepEqual(labelsOf(distinct.find(p => p.key === project.key)!), ["Shipper", "Talk"]);
+});
+
+test("A mapped terminal shares one card with its Shipper with or without engine work", () => {
+  const pane = create(PaneSchema, {id:"%2", host:"dock", cwd:"/work/app", claudeSession:"active", repositoryId:"opaque"});
+  const shipper = create(HeadlessSessionSchema, {id:"ship", serviceRole:"shipper", dir:"/repo", repositoryId:"opaque"});
+  const work = create(HeadlessSessionSchema, {id:"work", host:"dock", dir:pane.cwd, repositoryId:"opaque"});
+  for (const sessions of [[shipper], [work, shipper]]) {
+    const projects = treeOf(rowsFrom([pane], [], sessions));
+    assert.equal(projects.length, 1);
+    assert.equal(projects[0].convos[0].row.id, shipper.id);
+    assert.equal(projects[0].convos.length, sessions.length + 1);
+  }
 });

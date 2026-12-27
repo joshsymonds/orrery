@@ -4,9 +4,14 @@
 import assert from "node:assert/strict";
 import { send } from "../src/actions";
 import { createClients, createTransport } from "../src/client";
-import { applyDelta, shownItems, type Conversation } from "../src/conversation";
+import { applyDelta, shownConversation, type Conversation } from "../src/conversation";
 import { seqStorageKey } from "../src/outbox";
 import { rowsFrom } from "../src/rows";
+
+function assertHold(reply: string) {
+  assert.match(reply, /Wait for demo/, "missing hold reason");
+  assert.match(reply, /\blift\b/i, "missing next action");
+}
 
 async function run() {
   const phase = process.argv[2];
@@ -15,12 +20,16 @@ async function run() {
   assert.match(baseUrl, /^http:\/\/(127\.0\.0\.1|\[::1\]):[0-9]+\/?$/);
   const repository = process.env.ORRERY_TEST_REPOSITORY_ID;
   assert.ok(repository, "Set ORRERY_TEST_REPOSITORY_ID to the fixture repository ID");
+  // Use the web suite's per-test hang budget across discovery, send and
+  // watch, including a connected stream that never delivers an answer.
+  const deadline = AbortSignal.timeout(120_000);
   const transport = createTransport({
     baseUrl, device:{id:"web", name:"Electron fixture"},
     fetch(input, init) {
       const headers = new Headers(init?.headers);
       headers.set("Tailscale-User-Login", "owner@example.invalid");
-      return fetch(input, {...init, headers, redirect:"error"});
+      const signal = init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
+      return fetch(input, {...init, signal, headers, redirect:"error"});
     },
   });
   // Separate processes model a reconnect between the two sends by this device.
@@ -43,32 +52,54 @@ async function run() {
   const promptId = crypto.randomUUID();
   const controller = new AbortController();
   let history: Conversation | null = null;
+  let baseline = 0;
   try {
-    const stream = clients.sessions.watchConversation({id:row.id}, {signal:controller.signal})[Symbol.asyncIterator]();
-    for (;;) {
-      const next = await stream.next();
-      if (next.done) assert.fail("Conversation stream ended before the reply");
+    const stream = clients.sessions.watchConversation({id:row.id}, {signal:controller.signal});
+    for await (const delta of stream) {
       const first = !history;
-      history = applyDelta(history, next.value);
-      const items = shownItems(history);
+      history = applyDelta(history, delta);
+      const shown = shownConversation(history)!;
+      const turns = shown.items.filter(item => item.kind === "prompt" || item.kind === "reply");
       if (first) {
+        assert.equal(shown.state?.session?.id, row.id);
         if (phase === "lift") {
-          const prior = items.findLastIndex(item => item.kind === "prompt" && item.text === question);
-          assert.ok(prior >= 0 && items.slice(prior+1).some(item => item.kind === "reply"),
-            "Reconnected Shipper has no answer to the hold question");
+          const [prior, answer] = turns.slice(-2);
+          assert.equal(prior?.kind, "prompt");
+          assert.equal(prior.text, question);
+          assert.ok(prior.promptId, "missing original prompt ID on reconnect");
+          assert.equal(answer?.kind, "reply");
+          assertHold(answer.text);
         }
-        await send(clients, row, text, promptId);
+        baseline = turns.length;
+        await send(clients, row, text, promptId, undefined, shown);
         continue;
       }
-      const prompt = items.findIndex(item => item.kind === "prompt" && item.promptId === promptId);
-      if (prompt < 0) continue;
-      const reply = items.slice(prompt+1).find(item => item.kind === "reply");
+      // This isolated journey has one writer. A different or missing ID
+      // is a failure immediately, even if the watch would stay connected.
+      const [prompt, reply] = turns.slice(baseline);
+      if (!prompt) continue;
+      assert.equal(prompt.kind, "prompt");
+      assert.equal(prompt.promptId, promptId, "reply cannot be correlated to this send");
+      assert.equal(prompt.text, text);
       if (!reply) continue;
+      assert.equal(reply.kind, "reply");
       const refreshed = await discover();
       assert.equal(refreshed.id, row.id);
+      assert.ok(refreshed.roleStatus);
+      if (phase === "ask") {
+        assertHold(reply.text);
+        assert.match(refreshed.roleStatus, /Wait for demo/);
+      } else {
+        assert.match(reply.text, /Lifted hold list\/demo/);
+        assert.doesNotMatch(refreshed.roleStatus, /Wait for demo/);
+      }
       console.log(JSON.stringify({threadId:row.id, promptId, reply:reply.text, status:refreshed.roleStatus}));
       return;
     }
+    assert.fail("Conversation stream ended before the reply");
+  } catch (error) {
+    if (deadline.aborted) throw new Error(phase + " timed out waiting for Shipper " + row.id, {cause:error});
+    throw error;
   } finally { controller.abort(); }
 }
 

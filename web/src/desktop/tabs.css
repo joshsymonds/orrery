@@ -182,4 +182,6 @@
   .dt-bar .dt-actions:has([aria-label="Go back"]:disabled):has([aria-label="Go forward"]:disabled):not(:has(.dt-waiting)) {
     flex-basis:0;
   }
+  .dt-bar .dt-actions > button:disabled { display:none; }
+  .dt-bar .dt-flow .dt-tab { max-width:100%; }
 }

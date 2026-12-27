@@ -203,7 +203,7 @@ export function Head({
           {row.serviceRole ? <>{serviceIcon(row.serviceRole)}{row.label}</> : title || desktop.tab.label || "Conversation"}
         </b>
         {directory && <button class="dt-directory" title={directory} onClick={onProject} disabled={!onProject}>{directory}</button>}
-        {row.serviceRole && <span class="dt-role-status">{row.roleStatus || current?.roleStatus}</span>}
+        {row.serviceRole && <span class="dt-role-status">{current?.roleStatus || row.roleStatus}</span>}
         {band}
         {reason && <span class="dt-placement">{machine && `${machine} · `}{reason}</span>}
         {unreachable && <span class="dt-offline">Offline</span>}
