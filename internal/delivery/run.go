@@ -603,6 +603,19 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 
 // shippedBy ends a Shipper's work on what it says about the publication.
 func (s *state) shippedBy(ctx context.Context, r *v1.Release, k *v1.Candidate, i *v1.Invocation) {
+	if i.Status == blocked && s.Execution == active {
+		// A file and a guarded service are judged together. The incident
+		// already asks for permission and approval resumes the operation.
+		if s.expects(r) && slices.ContainsFunc(r.Transitions, func(t *v1.ReleaseTransition) bool {
+			return len(t.Needs) > 0
+		}) {
+			return
+		}
+		// This return hands back the obstacle once. It neither asks a
+		// question nor authorizes a retry.
+		s.direct(i.Id, "Shipper blocked", i.Base)
+		return
+	}
 	if i.Status != released || !s.confirmed(ctx, r, i.Id) {
 		if i.Status == released {
 			i.Fault = "reported released without confirmation at every destination"

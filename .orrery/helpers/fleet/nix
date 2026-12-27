@@ -1,0 +1,17 @@
+#!/run/current-system/sw/bin/bash
+# Project flake evaluation needs the owner's normal Git access. Keep the supervisor's GC roots private.
+set -euo pipefail
+bin=/run/current-system/sw/bin
+nix=("$bin/nix" --extra-experimental-features 'nix-command flakes' --option narinfo-cache-negative-ttl 0)
+as_builder=("$bin/runuser" -u joshsymonds -- "${nix[@]}")
+case "$1" in
+  eval) exec "${as_builder[@]}" "$@" ;;
+  build)
+    [[ $# == 5 && $2 == --out-link && $4 == --print-out-paths ]] || exit 2
+    if [[ $5 == *'#'* ]]; then
+      store=$("${as_builder[@]}" build --no-link --print-out-paths "$5")
+      [[ $store =~ ^/nix/store/[[:alnum:]]{32}-[a-zA-Z0-9+._?=-]+$ ]] || exit 2
+      exec "${nix[@]}" build --out-link "$3" --print-out-paths "$store"
+    fi ;;
+esac
+exec "${nix[@]}" "$@"

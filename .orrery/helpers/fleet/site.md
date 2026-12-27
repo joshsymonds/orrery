@@ -18,6 +18,15 @@ controller watch. The standing site refuses unattended override and automatic re
 On Ultraviolet keep the [signing configuration](../../../docs/delivery/orrery-source.md#bindings)
 and operational access private. The user manager and SSH access must work without a login.
 
+For the household fleet, keep the existing persistent installation under
+`/persist/etc/orrery-shipping` and operation state under `/persist/var/lib/orrery-fleet`.
+Use that installation path for the site and probe commands in the rendered configuration and
+the installed site's `ETC` constant. Install the [Nix wrapper](nix) there as a root-owned executable
+and set `defaults.nix` to `["/persist/etc/orrery-shipping/nix"]`. It evaluates the private
+configuration and builds flake outputs as the project user, keeping the supervisor's roots
+private. Keep the controller's source configuration reachable at its configured path.
+Check the current profile and the observed services before switching.
+
 The Shipper chooses a builder from the online workstations each time. Use the installed
 `orrery-fleet --config /etc/orrery-shipping/fleet.json --host HOST` under the site's existing
 sudo rules for package, prepare, watch-arm, switch, status and observe. After distribution,
