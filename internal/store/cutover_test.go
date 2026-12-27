@@ -460,8 +460,9 @@ func TestSchedulingCutoverKeepsRolesAndReceipts(t *testing.T) {
 			t.Fatal(a, b, err)
 		}
 		turns, err := s.ServiceTurns(t.Context(), "role")
-		if err != nil || len(turns) != 1 || turns[0].Owner != "Why?" || turns[0].References != "project/hold" {
-			t.Fatal(turns, err)
+		want := []ServiceTurn{{ID: "turn", Owner: "Why?", Reply: "Held", References: "project/hold"}}
+		if err != nil || !slices.Equal(turns, want) {
+			t.Fatalf("recovered turns = %+v, err = %v, want %+v", turns, err, want)
 		}
 		if got := readSurvivors(t, current); !reflect.DeepEqual(before, got) {
 			t.Fatal("new service history changed holder recovery", got)
