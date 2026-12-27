@@ -95,23 +95,23 @@ func (c *Controller) shipHolds(l *lane, designs []*state) shipFacts {
 	return facts
 }
 
-func (facts *shipFacts) releaseRows(s *state) {
-	facts.questions(s)
+func (f *shipFacts) releaseRows(s *state) {
+	f.questions(s)
 	for _, incident := range s.Incidents {
 		if incident.Resolved == 0 {
-			facts.rows = append(facts.rows, s.id+" · "+incident.Condition+" · "+incident.Observed)
+			f.rows = append(f.rows, s.id+" · "+incident.Condition+" · "+incident.Observed)
 		}
 	}
 	for _, r := range s.Releases {
 		if s.release(r.Candidate) != r || completed(r) || r.Host != "" {
 			continue
 		}
-		if facts.offerRetry(s, r) {
+		if f.offerRetry(s, r) {
 			continue
 		}
 		why := cmp.Or(r.Failure, r.Waiting)
 		if why != "" {
-			facts.rows = append(facts.rows, r.Candidate+" · "+why)
+			f.rows = append(f.rows, r.Candidate+" · "+why)
 			continue
 		}
 		if r.Batch == "" {
@@ -122,7 +122,7 @@ func (facts *shipFacts) releaseRows(s *state) {
 			case s.delegated():
 				phase = "Release pending under delivery mandate"
 			}
-			facts.pending = append(facts.pending, phase+" · "+r.Candidate)
+			f.pending = append(f.pending, phase+" · "+r.Candidate)
 		}
 	}
 }
@@ -235,12 +235,12 @@ func (c *Controller) shipperTurn(
 	return c.commitShipDecision(ctx, key, repository, messageID, ownerText, target)
 }
 
-func (facts *shipFacts) status(status, target string) (string, string, error) {
-	refs := facts.targets
+func (f *shipFacts) status(status, target string) (string, string, error) {
+	refs := f.targets
 	if target != "" {
 		refs = slices.DeleteFunc(refs, func(t shipTarget) bool { return t.ID != target })
 	}
-	if len(refs) == 1 && len(facts.targets) > 1 {
+	if len(refs) == 1 && len(f.targets) > 1 {
 		status = "Regarding " + refs[0].ID + "\n" + status
 	}
 	data, failure := json.Marshal(refs)
