@@ -8,7 +8,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-func TestShipChatPassive(t *testing.T) {
+func TestShipChatScoped(t *testing.T) {
 	y := newYard(t)
 	l := y.lane()
 	l.Repository = y.repo
@@ -23,10 +23,7 @@ func TestShipChatPassive(t *testing.T) {
 	if !strings.Contains(reply, "unconfigured") || y.lane().version != 0 {
 		t.Fatal(reply)
 	}
-}
 
-func TestShipChatScoped(t *testing.T) {
-	y := newYard(t)
 	y.singleton(shippedList, "app")
 	y.tell("list", "demo", &v1.ShippingInstruction{Text: "Wait", Hold: true})
 	y.tell("list", "other", &v1.ShippingInstruction{Text: "Independent", Hold: true})
@@ -45,12 +42,14 @@ func TestShipChatScoped(t *testing.T) {
 			t.Fatal(words, reply)
 		}
 	}
-	reply, _ := y.chat(
+	reply, _ = y.chat(
 		"send",
 		"lift list/demo",
 		history,
 		`{"action":"lift","target":"list/demo","intent":"lift list/demo"}`,
 	)
+	y.tell("list", "freeze", &v1.ShippingInstruction{Repository: true, Hold: true, Text: "Wait for site"})
+	y.settle()
 	y.edit("list", func(s *state) { s.Delivered = &v1.Fulfillment{Explanation: "done"} })
 	y.design("notes", y.commit(y.base, map[string]string{"notes": "notes2"}), nil)
 	y.tell("notes", "demo", &v1.ShippingInstruction{Hold: true, Text: "Wait"})
@@ -60,19 +59,45 @@ func TestShipChatScoped(t *testing.T) {
 		y.state("list").version != before {
 		t.Fatal(reply, retry)
 	}
+	lifted, _ := y.chat(
+		"repo",
+		"lift list/freeze",
+		"[]",
+		`{"action":"lift","target":"list/freeze","intent":"lift list/freeze"}`,
+	)
+	if ins := y.state(
+		"notes",
+	).Instructions; len(ins) != 2 || ins[1].Withdraw != "list/freeze" ||
+		y.state("list").version != before {
+		t.Error(lifted, ins)
+	}
 }
 
 func TestShipChatStaleDuringDecision(t *testing.T) {
 	y := newYard(t)
 	y.singleton(shippedList, "app")
 	y.tell("list", "demo", &v1.ShippingInstruction{Text: "Wait for demo", Hold: true})
+	y.tell("list", "other", &v1.ShippingInstruction{Hold: true, WaitSeconds: new(int64(60)), Text: "Wait for review"})
+	status, refs := y.chat("status", "Why held?", "[]", `{"action":"status","target":"","intent":""}`)
+	history := `[{"references":` + stringQuoted(refs) + `}]`
+	refused, _ := y.chat(
+		"ambiguous",
+		"lift that one",
+		history,
+		`{"action":"lift","target":"","intent":"lift that one"}`,
+	)
+	if !strings.Contains(status, "list/demo") || !strings.Contains(status, "list/other") ||
+		!strings.Contains(refused, shipClarification) ||
+		len(y.state("list").Instructions) != 2 {
+		t.Fatal(status, refused)
+	}
 	y.ShipperChat = chatScript(func(string) string {
 		y.tell("list", "close", &v1.ShippingInstruction{Text: "cancel", Withdraw: "demo"})
 		y.tell("list", "replace", &v1.ShippingInstruction{Text: "Wait for demo", Hold: true})
 		return `{"action":"lift","target":"list/demo","intent":"lift list/demo"}`
 	})
 	reply, _, err := y.shipperTurn(t.Context(), y.repo, "send", "lift list/demo", "[]")
-	if err != nil || !strings.Contains(reply, "No change") || len(y.state("list").Instructions) != 3 {
+	if err != nil || !strings.Contains(reply, "No change") || len(y.state("list").Instructions) != 4 {
 		t.Fatal(reply, err)
 	}
 }

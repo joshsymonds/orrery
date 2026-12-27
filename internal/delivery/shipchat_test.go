@@ -3,8 +3,10 @@ package delivery
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -59,20 +61,35 @@ func TestShipChatReconnect(t *testing.T) {
 	if len(ins) != 3 || ins[2].Withdraw != "list/demo" || retry != reply || !strings.Contains(reply, "list/demo") {
 		t.Fatal(reply, retry, ins)
 	}
+	before = y.state("list").version
 	stale, _ := y.chat("three", "lift that one", history, lift)
-	if len(y.state("list").Instructions) != 3 || !strings.Contains(stale, "which") {
+	if len(y.state("list").Instructions) != 3 || !strings.Contains(stale, "No change") ||
+		!strings.Contains(stale, shipClarification) ||
+		y.state("list").version != before {
 		t.Fatal(stale)
 	}
 }
 
 func stringQuoted(s string) string { b, _ := json.Marshal(s); return string(b) }
 
-func TestShipChatStandalone(t *testing.T) {
-	y := alone(t, "app")
-	s := y.state("list")
-	before := y.lane().version
-	status := y.shipperStatus(y.lane(), []*state{s})
-	if !strings.Contains(status, releaseID) || !strings.Contains(status, "unconfigured") || y.lane().version != before {
-		t.Fatal(status)
+func BenchmarkShipChatWithdrawn(b *testing.B) {
+	c := &Controller{now: time.Now}
+	for _, n := range []int{500, 1000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			l := &lane{ShippingLane: &v1.ShippingLane{PolicyVersion: "configured"}}
+			for j := range n {
+				id := "list/" + strconv.Itoa(j)
+				l.Instructions = append(
+					l.Instructions,
+					&v1.ShippingInstruction{Id: id, Repository: true, Hold: true},
+					&v1.ShippingInstruction{Id: id + "-end", Withdraw: id},
+				)
+			}
+			for b.Loop() {
+				if got := c.shipperStatus(l, nil); got != "Release queue idle" {
+					b.Fatal(got)
+				}
+			}
+		})
 	}
 }

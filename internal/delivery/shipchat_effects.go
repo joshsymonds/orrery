@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+const shipLift = "lift"
 const shipAnswer = "answer"
 const shipRetry = "retry"
 
@@ -21,19 +23,9 @@ func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarge
 	if !choice.direct(words) {
 		return none, false
 	}
-	text := strings.TrimSpace(words)
-	// An explicit address takes precedence over a conversational reference.
-	// Reject multiple addresses and partial matches, even if the model picked one.
-	var named string
-	for _, word := range strings.Fields(text) {
-		id := strings.Trim(word, "(),.:;!")
-		if !strings.Contains(id, "/") {
-			continue
-		}
-		if named != "" && named != id {
-			return none, false
-		}
-		named = id
+	named, valid := choice.address(words)
+	if !valid {
+		return none, false
 	}
 	if named != "" {
 		for _, t := range f.targets {
@@ -45,6 +37,29 @@ func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarge
 	}
 	t, ok := lastShipTarget(history, choice.Action)
 	return t, ok && (choice.Target == "" || choice.Target == t.ID) && slices.Contains(f.targets, t)
+}
+
+// An explicit address takes precedence over a conversational reference.
+// Reject multiple addresses and partial matches, even if the model picked one.
+func (choice shipChoice) address(words string) (string, bool) {
+	var named string
+	for _, word := range strings.Fields(words) {
+		id := strings.Trim(word, "(),.:;!")
+		if choice.Action == shipAnswer && answerData(id) {
+			continue
+		}
+		if strings.Contains(id, "?") {
+			return "", false
+		}
+		if !strings.Contains(id, "/") {
+			continue
+		}
+		if named != "" && named != id {
+			return "", false
+		}
+		named = id
+	}
+	return named, true
 }
 
 // Losing one of two choices must never disambiguate the owner's words.
@@ -111,7 +126,7 @@ func (c *Controller) applyShipDecision(
 	m := &v1.ControlRequest{DesignId: t.Design, Generation: t.Generation, OperationId: "shipchat-" + messageID}
 	var reply string
 	switch t.Action {
-	case "lift":
+	case shipLift:
 		m.Action = &v1.ControlRequest_Shipping{Shipping: &v1.ShippingInstruction{Text: words, Withdraw: t.ID}}
 		reply = "Lifted hold " + t.ID + ". Other holds and publication requirements still apply."
 	case shipRetry:
@@ -172,6 +187,18 @@ func (c *Controller) checkShipTarget(ctx context.Context, s *state, repository s
 }
 
 func (choice shipChoice) direct(words string) bool {
-	return choice.Intent == words && strings.TrimSpace(words) != "" && !strings.Contains(words, "?") &&
+	return choice.Intent == words && strings.TrimSpace(words) != "" &&
 		!quotedTurn(words)
+}
+
+// A site URL or a query suffix can be part of the answer itself.
+func answerData(word string) bool {
+	if strings.HasSuffix(word, "?") {
+		return false
+	}
+	if strings.HasPrefix(word, "?") {
+		return strings.Contains(word, "=") && !strings.Contains(word[1:], "?")
+	}
+	u, err := url.Parse(word)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }

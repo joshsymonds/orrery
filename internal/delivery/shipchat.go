@@ -13,6 +13,7 @@ import (
 
 // Only controller-rendered facts and receipts are shown as queue state.
 type shipFacts struct {
+	holds   int
 	rows    []string
 	targets []shipTarget
 	pending []string
@@ -59,19 +60,31 @@ func (c *Controller) shipFacts(l *lane, designs []*state) shipFacts {
 
 func (c *Controller) shipHolds(l *lane, designs []*state) shipFacts {
 	var facts shipFacts
-	all := l.Instructions
+	open := make(map[string]*state, len(designs))
+	var fallback *state
+	all := slices.Clip(l.Instructions)
 	for _, s := range designs {
 		if !s.closed() {
-			all = merge(all, s.Instructions)
+			open[s.id] = s
+			fallback = cmp.Or(fallback, s)
+			all = append(all, s.Instructions...)
 		}
 	}
-	standing := inEffect(all)
+	// The lane also retains instructions from closed Designs. Index withdrawals
+	// first, then suppress duplicate holds shared by the lane and open records.
+	skip := make(map[string]bool)
+	for _, i := range all {
+		if i.Withdraw != "" {
+			skip[i.Withdraw] = true
+		}
+	}
 	now := c.now()
 	for _, i := range all {
-		if !i.Hold || !inForce(i, now) || !slices.Contains(standing, i.Id) {
+		if !i.Hold || skip[i.Id] || !inForce(i, now) {
 			continue
 		}
-		id, _, _ := strings.Cut(i.Id, "/")
+		skip[i.Id] = true
+		facts.holds++
 		scope := cmp.Or(i.Design, "repository")
 		if i.Change != "" {
 			scope += " Change " + i.Change
@@ -80,11 +93,17 @@ func (c *Controller) shipHolds(l *lane, designs []*state) shipFacts {
 			scope += " at " + i.Destination
 		}
 		row := "Held · " + i.Text + " (" + scope + ", " + i.Id + ")"
-		s := find(designs, id)
-		if s != nil && !s.closed() && s.combination() == nil && plainHold(i) {
+		// A repository withdrawal can be recorded on any open Design,
+		// including a combination. Prefer the original receipt location.
+		s := open[i.Design]
+		if i.Repository {
+			id, _, _ := strings.Cut(i.Id, "/")
+			s = cmp.Or(open[id], fallback)
+		}
+		if s != nil && plainHold(i) {
 			facts.targets = append(
 				facts.targets,
-				shipTarget{Action: "lift", ID: i.Id, Design: id, Generation: s.Generation},
+				shipTarget{Action: shipLift, ID: i.Id, Design: s.id, Generation: s.Generation},
 			)
 			row += ". Ask me to lift this hold when ready."
 		} else {
@@ -158,6 +177,8 @@ func plainHold(i *v1.ShippingInstruction) bool {
 	return i.Hold && !i.Mandate && i.WaitSeconds == nil && i.Limit == nil && len(i.Windows) == 0 &&
 		!i.IgnoreWindows && len(i.Approve) == 0 && i.Dissolve == "" && i.Binding == nil && i.Withdraw == ""
 }
+
+const shipClarification = "Please clarify which hold, blocked Shipper or owner question you mean."
 
 const shipSchema = `{"type":"object","additionalProperties":false,"required":["action","target","intent"],
 "properties":{"action":{"type":"string","enum":["status","clarify","lift","answer","retry"]},
@@ -233,17 +254,21 @@ func (c *Controller) shipperTurn(
 	}
 	target, ok := facts.resolve(choice, ownerText, history)
 	if !ok {
-		return "No change. Please clarify which hold, blocked Shipper or owner question you mean. I can't grant publication authority.\n" + status, "", nil
+		return "No change. " + shipClarification + " I can't grant publication authority.\n" + status, "", nil
 	}
 	return c.commitShipDecision(ctx, key, repository, messageID, ownerText, target)
 }
 
 func (f *shipFacts) status(status, target string) (string, string, error) {
-	refs := f.targets
+	refs := slices.Clone(f.targets)
 	if target != "" {
 		refs = slices.DeleteFunc(refs, func(t shipTarget) bool { return t.ID != target })
 	}
-	if len(refs) == 1 && len(f.targets) > 1 {
+	// A hold that requires owner controls still counts towards ambiguity.
+	if target == "" && f.holds > 1 {
+		refs = slices.DeleteFunc(refs, func(t shipTarget) bool { return t.Action == shipLift })
+	}
+	if target != "" && len(refs) == 1 && (len(f.targets) > 1 || f.holds > 1) {
 		status = "Regarding " + refs[0].ID + "\n" + status
 	}
 	data, failure := json.Marshal(refs)
