@@ -448,9 +448,19 @@ func TestWatchWaitsForTheControllersAlert(t *testing.T) {
 			w.Notification, w.Read, w.Outcome)
 	}
 	// Once the grace has passed without the controller's alert, the owner is paged.
+	snapshot := *w
 	w.Read = time.Now().Add(-time.Hour).UnixMilli()
 	h.advance(t.Context(), w)
 	if w.Notification == nil || !w.Notification.Delivered || w.Outcome != watchNotified {
 		t.Errorf("the owner was not paged after the grace: %+v, %s", w.Notification, w.Outcome)
+	}
+	// The status reader opened the armed record before delivery, but
+	// checked the lock after the watch had saved its receipt and exited.
+	if err := save(h.record(watches, w.Request.ID), w); err != nil {
+		t.Fatal(err)
+	}
+	now, err := h.watchActivity(&snapshot)
+	if err != nil || now.Notification == nil || !now.Notification.Delivered {
+		t.Fatalf("status would let the controller page a second time: %+v, %v", now, err)
 	}
 }

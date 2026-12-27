@@ -125,11 +125,7 @@ func (h *host) started(ctx context.Context, id string) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	for {
-		w, err := h.watchRecord(id)
-		if err != nil {
-			return nil, err
-		}
-		w.Running, err = claimed(h.lockPath(watches, id))
+		w, err := h.watchStatus(id)
 		if err != nil || w.Running || w.Outcome != watchArmed {
 			return w, err
 		}
@@ -319,13 +315,27 @@ func (h *host) alert(w *watchRecord, outcome, detail string) message {
 	}
 }
 
-func (h *host) watchStatus(id string) (any, error) {
+func (h *host) watchStatus(id string) (*watchRecord, error) {
 	w, err := h.watchRecord(id)
 	if err != nil {
 		return nil, err
 	}
-	w.Running, err = claimed(h.lockPath(watches, id))
-	return w, err
+	return h.watchActivity(w)
+}
+
+// A watcher saves the delivery receipt before releasing its lock. If it
+// finished between our two reads, the armed snapshot is already obsolete.
+func (h *host) watchActivity(w *watchRecord) (*watchRecord, error) {
+	id := w.Request.ID
+	running, err := claimed(h.lockPath(watches, id))
+	if err != nil {
+		return nil, err
+	}
+	if !running && w.Outcome == watchArmed {
+		return h.watchRecord(id)
+	}
+	w.Running = running
+	return w, nil
 }
 
 // watched requires a controller's switch to have a live watch elsewhere, unless its owner attends it.
