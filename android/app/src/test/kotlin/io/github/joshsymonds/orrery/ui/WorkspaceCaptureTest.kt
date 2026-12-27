@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.LlmAccounts
 import io.github.joshsymonds.orrery.api.LlmRoutes
@@ -61,20 +62,22 @@ class WorkspaceCaptureTest {
                     .setLabel(label).setState("idle").setServiceRole(role).setRoleStatus(status)
             val first = "/home/user/Personal/orrery"
             val second = "/home/user/Personal/savecraft"
-            val shipper = row("a", first, "one", "Service", "shipper", "Held").build()
+            val held = "Held · Wait for review (project, list/demo). Ask me to lift this hold when ready."
+            val shipper = row("a", first, "one", "Service", "shipper", held).build()
             val fleet = row("s", "", "", "Service", "scheduler", "Fleet · 3 hosts")
             for ((name, policy) in listOf("Vermissian" to "Available", "Gnomon" to "Available", "Ultraviolet" to "Light work")) {
                 fleet.addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(name).setStatus(policy))
             }
             server.respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
             server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.newBuilder()
-                .addSessions(fleet).addSessions(shipper).addSessions(row("b", second, "two", "Service", "shipper", "Idle"))
+                .addSessions(fleet).addSessions(shipper).addSessions(row("b", second, "two", "Service", "shipper", "Release queue idle"))
                 .addSessions(row("c", first, "one", "Fleet scheduling"))
                 .addSessions(row("d", second, "two", "Research tools")).build())
             val watch = server.live("/orrery.v1.Sessions/WatchConversation")
-            fun delta(seq: Long, status: String) = SessionsWatchConversationResponse.newBuilder()
+            fun delta(seq: Long, status: String, dir: String = first) = SessionsWatchConversationResponse.newBuilder()
                 .setTranscript("a").setSeq(seq).setState(ConversationState.newBuilder()
-                    .setSession(shipper.toBuilder().setRoleStatus(status)))
+                    .setSession(shipper.toBuilder().setDir(dir).setRoleStatus(status)))
+            var shortWindow by mutableStateOf(false)
             var selected by mutableStateOf<Destination?>(null)
             rule.setContent {
                 OrreryTheme {
@@ -82,7 +85,9 @@ class WorkspaceCaptureTest {
                         Workspace(book, client, state, selected, { selected = it }, {}) {
                             val current = selected
                             if (current == null) PaneListScreen(client, { selected = it.destination }, {}, {}, state = state)
-                            else SessionScreen(current.id, client, onBack = { selected = null })
+                            else Box(if (shortWindow) Modifier.height(120.dp) else Modifier.fillMaxSize()) {
+                                SessionScreen(current.id, client, onBack = { selected = null })
+                            }
                         }
                     }
                 }
@@ -93,18 +98,32 @@ class WorkspaceCaptureTest {
             button("convo:session:s")
             button("convo:session:a")
             capture("roles-$width")
+            rule.onNodeWithTag("shipper-held", useUnmergedTree = true).assertIsDisplayed()
             button("convo:session:a").performClick()
-            watch.push(delta(1, "Held").addItems(ConversationItem.newBuilder().setKind("reply")
+            watch.push(delta(1, held).addItems(ConversationItem.newBuilder().setKind("reply")
                 .setText("Publication is held for review.")).build())
-            rule.awaitUntil { rule.onAllNodesWithTag("switch-repo").fetchSemanticsNodes().isNotEmpty() }
+            fun expectStatus(status: String) {
+                val header = hasAnyAncestor(hasTestTag("head")) and hasText(status)
+                rule.awaitUntil { rule.onAllNodes(header).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(header).assertIsDisplayed()
+            }
+            expectStatus(held)
             button("head-back")
             button("switch-repo")
             rule.onNodeWithTag("composer").assertIsDisplayed()
             rule.onNodeWithText("Publication is held for review.", substring = true, useUnmergedTree = true).assertIsDisplayed()
             capture("shipper-$width")
-            watch.push(delta(2, "In review").build())
-            rule.awaitUntil { rule.onAllNodesWithText("In review").fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithText("Held").assertDoesNotExist()
+            val longPath = "/home/user/a/very/long/path/with/several/wrapping/segments/to/project"
+            watch.push(delta(2, "In review", longPath).build())
+            expectStatus("In review")
+            rule.onNodeWithText(held).assertDoesNotExist()
+            if (width == "390") {
+                // The space left to SessionScreen after a landscape keyboard opens.
+                rule.runOnIdle { shortWindow = true }
+                rule.onNodeWithText("Send").assertIsDisplayed().assertHeightIsAtLeast(T.Size.controlTouch)
+                rule.onNodeWithTag("composer").assertIsDisplayed()
+                rule.runOnIdle { shortWindow = false }
+            }
             button("head-back").performClick()
             rule.awaitUntil { rule.onAllNodesWithTag("convo:session:s").fetchSemanticsNodes().isNotEmpty() }
             val policy = server.live("/orrery.v1.Sessions/WatchConversation")
@@ -120,6 +139,7 @@ class WorkspaceCaptureTest {
             rule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasTestTag("convo:session:s")))
                 .performScrollToNode(hasTestTag("convo:session:b"))
             button("convo:session:b")
+            rule.onNodeWithTag("shipper-idle", useUnmergedTree = true).assertIsDisplayed()
         }
     }
 

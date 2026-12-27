@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.Pane
@@ -112,21 +114,27 @@ internal fun ServiceRow(pane: Pane, modifier: Modifier, onOpen: () -> Unit) {
             } else {
                 Text("Shipper", color = tone, style = T.Type.body, fontWeight = FontWeight.Bold)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    // The badge is decoration only. Always show the server's full status.
-                    val badge = if (status.equals("Held", ignoreCase = true)) T.Role.attention else T.Ink.one
-                    Row(Modifier.background(badge.copy(alpha = T.Alpha.tintFill), RoundedCornerShape(T.Radius.two))
+                    // Compact queue labels are decoration. Opening the thread shows the full reason and next action.
+                    val label = when {
+                        status.substringBefore(" · ").equals("Held", ignoreCase = true) -> "Held"
+                        status.equals("Release queue idle", ignoreCase = true) || status.equals("Idle", ignoreCase = true) -> "Idle"
+                        else -> status
+                    }
+                    val badge = if (label == "Held") T.Role.attention else T.Ink.one
+                    Row(Modifier.semantics { if (label != status) stateDescription = status }
+                        .background(badge.copy(alpha = T.Alpha.tintFill), RoundedCornerShape(T.Radius.two))
                         .padding(horizontal = T.Space.eight, vertical = T.Space.two), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
-                        when {
-                            status.equals("Held", ignoreCase = true) -> {
-                                Row(horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
+                        when (label) {
+                            "Held" -> {
+                                Row(Modifier.testTag("shipper-held"), horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
                                     repeat(2) { Box(Modifier.size(T.Space.two, T.Space.eight + T.Space.two).background(badge)) }
                                 }
                             }
-                            status.equals("Idle", ignoreCase = true) ->
-                                Box(Modifier.size(T.Space.eight).border(T.Size.hairline, badge, CircleShape))
+                            "Idle" ->
+                                Box(Modifier.testTag("shipper-idle").size(T.Space.eight).border(T.Size.hairline, badge, CircleShape))
                         }
-                        Text(status, color = badge, style = T.Type.small, fontWeight = FontWeight.Medium)
+                        Text(label, color = badge, style = T.Type.small, fontWeight = FontWeight.Medium)
                     }
                 }
             }

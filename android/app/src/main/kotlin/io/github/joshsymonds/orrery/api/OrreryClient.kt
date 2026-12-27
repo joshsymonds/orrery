@@ -1221,8 +1221,9 @@ class OrreryClient(
         return receipt.queued
     }
 
-    internal fun sayMessage(sessionId: String, text: String, promptId: String): ClientMessageProto {
-        val request = SayRequest.newBuilder().setId(sessionId).setText(text).setPromptId(promptId).build()
+    internal fun sayMessage(sessionId: String, text: String, promptId: String, observedPromptId: String = ""): ClientMessageProto {
+        val request = SayRequest.newBuilder().setId(sessionId).setText(text).setPromptId(promptId)
+            .setObservedPromptId(observedPromptId).build()
         return ClientMessageProto.newBuilder().setSay(request).build()
     }
 
@@ -1500,6 +1501,7 @@ class OrreryClient(
             claudeSession = claudeSession,
             unreachable = unreachable,
             conversationSummary = conversationSummary,
+            repositoryId = repositoryId,
         )
 
     /** A headless session as the pane list shows it: its id is the session's, and it has no tmux pane. */

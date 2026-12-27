@@ -36,6 +36,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.EngineChanged
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionChanged
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
@@ -318,42 +319,34 @@ class LiveStreamsDroidTest {
     }
 
     @Test
-    fun schedulerPolicyChangesOnAnEventWhileTheHostStaysReachable() {
+    fun oneListReadPerEventIncludingQuietPolicyExpiryAndExternalHold() {
         FakeOrreryServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
-            // Events arrive through the socket after the fake server accepts a push.
-            // As in the list-change test, let the Compose clock run until the event lands.
             composeRule.mainClock.autoAdvance = true
-            fun publish(seq: Long, status: String) {
-                val row = HeadlessSession.newBuilder().setId(SESSION_ID).setServiceRole("scheduler")
-                    .setRoleStatus("Fleet").addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(HOST).setStatus(status))
-                server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(row).build())
-                phone.inbox.watch.push(sessionChanged(seq))
-                composeRule.awaitUntil("Scheduler draws $status") { countNodes(hasText(status)) == 1 }
+            val cursor = CURSOR_SEQ + 1
+            fun refresh(event: WatchResponse, policy: String, queue: String) {
+                val scheduler = HeadlessSession.newBuilder().setId(SESSION_ID).setServiceRole("scheduler")
+                    .setRoleStatus("Fleet").addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(HOST).setStatus(policy))
+                val shipper = HeadlessSession.newBuilder().setId("ship").setServiceRole("shipper")
+                    .setDir(ALPHA).setRepositoryId("project").setRoleStatus(queue)
+                server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(scheduler).addSessions(shipper).build())
+                val before = server.calls()
+                phone.inbox.watch.push(event)
+                composeRule.awaitUntil("the Inbox draws $policy and $queue") {
+                    countNodes(hasText(policy)) == 1 && countNodes(hasText(queue)) == 1
+                }
+                settle()
+                assertEquals(ROW_LISTS.associateWith { 1 }, server.rowListCallsSince(before))
             }
-            val before = server.calls()
-            publish(CURSOR_SEQ + 1, "Gaming")
-            publish(CURSOR_SEQ + 2, "Available")
+            fun hint(id: String) = WatchResponse.newBuilder().setSeq(cursor).setSessionId(id)
+                .setEngineChanged(EngineChanged.getDefaultInstance()).build()
+            refresh(sessionChanged(cursor), "Gaming", "Idle")
+            // No new stored event, chat watch, reconnect or reachability change.
+            refresh(hint(SESSION_ID), "Available", "Idle")
             assertEquals(0, countNodes(hasText("Gaming")))
-            assertEquals(ROW_LISTS.associateWith { 2 }, server.rowListCallsSince(before))
-            stop(phone)
-        }
-    }
-
-    @Test
-    fun anEventThatChangesTheListReadsTheRowListsOnce() {
-        FakeOrreryServer().use { server ->
-            val phone = Phone(server)
-            showInbox(phone)
-            val before = server.calls()
-
-            composeRule.mainClock.autoAdvance = true
-            phone.inbox.watch.push(sessionChanged(CURSOR_SEQ + 1))
-            composeRule.awaitUntil("the event reads the row lists") { server.callsSince(before, SESSIONS_LIST) > 0 }
-            settle()
-
-            assertEquals(ROW_LISTS.associateWith { 1 }, server.rowListCallsSince(before))
+            refresh(hint("ship"), "Available", "Held")
+            assertEquals(0, countNodes(hasText("Idle")))
             stop(phone)
         }
     }

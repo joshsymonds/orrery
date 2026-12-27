@@ -234,8 +234,7 @@ fun PickerPanel(
             withContext(Dispatchers.IO) { client.host(includeFolders = true) }
         } catch (_: IOException) { null }
         observed = now()
-        if (read != null) status = read
-        else if (retry > 0) failure = "Machine list unavailable. Retry to refresh."
+        status = read
         loading = false
     }
 
@@ -318,11 +317,14 @@ fun PickerPanel(
                 }
             }
             HorizontalDivider(color = T.Line.soft)
-            if (!loading && !available) {
-                Text("$selected is unavailable. Retry or choose another machine.", color = T.Role.bad)
+            if (!loading && (status == null || !available)) {
+                if (status == null) {
+                    Text("Machine list unavailable. Enter a full path.", style = T.Type.small)
+                } else {
+                    Text("$selected is unavailable. Retry or choose another machine.", color = T.Role.bad)
+                }
                 TextButton(onClick = { failure = null; loading = true; retry++ }) { Text("Retry") }
             }
-            if (!loading && status == null) Text("Machine list unavailable. Enter a full path.", style = T.Type.small)
             DirectoryField(folder, folders, !starting, prompt) { folder = it }
             Column {
                 FieldLabel("First prompt")

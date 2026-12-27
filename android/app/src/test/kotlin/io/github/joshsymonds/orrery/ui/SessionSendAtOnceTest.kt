@@ -30,6 +30,7 @@ import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitNone
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
@@ -37,6 +38,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRespo
 import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
@@ -155,6 +158,51 @@ class SessionSendAtOnceTest {
     }
 
     @Test
+    fun lateSuccessClearsTheOriginalShipperDraftInTheSameWorkspace() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            val context = composeRule.activity
+            val client = OrreryClient(server.baseUrl, device = DeviceIdentity(context))
+            val book = WorkspaceBook(context, client.controllerKey)
+            val a = Destination(SESSION_ID)
+            val b = Destination("fedcba9876543210fedcba9876543210")
+            val selected = mutableStateOf(a)
+            val release = CountDownLatch(1)
+            inbox.answerSends {
+                check(release.await(10, TimeUnit.SECONDS))
+                receipt(it, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+            }
+            composeRule.setContent {
+                val target = selected.value
+                key(target) {
+                    val draft = book.draft(target)
+                    val sender = remember { SessionSender(client, target.id, draft) }
+                    MaterialTheme {
+                        DockBox(draft, client, target.id, "", send = { sender.send(it) })
+                    }
+                }
+            }
+            setDraft(SYNTHETIC_DRAFT)
+            try {
+                composeRule.onNodeWithText("Send").performClick()
+                composeRule.awaitUntil("A reached the inbox") { inbox.sent.size == 1 }
+                composeRule.runOnIdle { selected.value = b }
+                composeRule.waitForIdle()
+                setDraft("B stays here")
+            } finally {
+                release.countDown()
+            }
+            composeRule.awaitUntil("A settled") { book.draft(a).pendingSay == null }
+            assertEquals("B stays here", editField().text.toString())
+            composeRule.runOnIdle { selected.value = a }
+            composeRule.waitForIdle()
+            assertEquals("", editField().text.toString())
+            assertEquals("", WorkspaceBook(context, client.controllerKey).draft(a).text)
+            assertEquals(a.id, inbox.sent.single().say.id)
+        }
+    }
+
+    @Test
     fun droppedShipperReplyThenSameWordsElsewhereAndRetryAfterRestart() {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
@@ -162,23 +210,24 @@ class SessionSendAtOnceTest {
             val a = Destination(SESSION_ID)
             val b = Destination("fedcba9876543210fedcba9876543210")
             val first = WorkspaceBook(context, server.baseUrl)
-            fun sender(book: WorkspaceBook, target: Destination): SessionSender {
+            fun sender(book: WorkspaceBook, target: Destination, observed: String): SessionSender {
                 val client = OrreryClient(server.baseUrl, device = DeviceIdentity(context))
-                return SessionSender(client, target.id, book.draft(target))
+                return SessionSender(client, target.id, book.draft(target), observed)
             }
             val text = "lift that one"
             inbox.replySends { if (inbox.sent.size == 1) Reply.Drop else sentReply(it) }
             org.junit.Assert.assertThrows(io.github.joshsymonds.orrery.api.NoAnswerException::class.java) {
-                sender(first, a).send(text)
+                sender(first, a, "answer-a").send(text)
             }
             assertEquals("", first.draft(b).text)
-            sender(first, b).send(text)
+            sender(first, b, "answer-b").send(text)
             val restored = WorkspaceBook(context, server.baseUrl)
             assertEquals(text, restored.draft(a).text)
             assertEquals("", restored.draft(b).text)
-            sender(restored, a).send(text)
+            sender(restored, a, "newer-answer-a").send(text)
             val messages = inbox.sent
             assertEquals(listOf(a.id, b.id, a.id), messages.map { it.say.id })
+            assertEquals(listOf("answer-a", "answer-b", "answer-a"), messages.map { it.say.observedPromptId })
             assertNotEquals(messages[0].id, messages[1].id)
             messages.forEach { assertEquals(it.id, it.say.promptId) }
             assertEquals(messages[0], messages[2])
@@ -237,20 +286,30 @@ class SessionSendAtOnceTest {
             val inbox = FakeInbox(server)
             // The first send is read and dropped, with no answer; each later one is answered as sent.
             inbox.replySends { message -> if (inbox.sent.size == 1) Reply.Drop else sentReply(message) }
-            serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
+            val watch = server.live(WATCH_PATH)
+            fun prompt(id: String) = ConversationItem.newBuilder().setKind("prompt").setPromptId(id).setText("Why $id?")
+            fun reply(id: String) = ConversationItem.newBuilder().setKind("reply").setText("Held for $id")
+            val base = stateOf("idle")
+            val role = base.toBuilder().setSession(base.session.toBuilder().setServiceRole("shipper")).build()
             setScreen(clientOn(server))
-            composeRule.awaitExactlyOne(hasTestTag("head"))
+            watch.push(delta(1, role).toBuilder().addItems(prompt("before")).addItems(reply("before"))
+                .addItems(prompt("later")).build())
+            composeRule.awaitExactlyOne(hasText("Shipper"))
 
             setDraft(SYNTHETIC_DRAFT)
             composeRule.onNodeWithText("Send").performClick()
             composeRule.awaitExactlyOne(hasText(DockLines.sendUnknown))
             composeRule.awaitNone(hasText("SENDING"))
             assertEquals(SYNTHETIC_DRAFT, editField().text.toString())
+            watch.push(delta(2).toBuilder().addItems(reply("later")).build())
+            composeRule.awaitExactlyOne(hasText("Held for later", substring = true))
 
             composeRule.onNodeWithText("Send").performClick()
             composeRule.awaitUntil("the repeat reached the server") { inbox.sent.size == 2 }
 
             val (dropped, repeated) = inbox.sent
+            assertEquals("before", dropped.say.observedPromptId)
+            assertEquals(dropped, repeated)
             assertEquals(dropped.id, repeated.id)
             assertEquals(dropped.id, repeated.say.promptId)
             assertEquals(dropped.deviceSeq, repeated.deviceSeq)

@@ -190,13 +190,16 @@ class InboxTreeScreenTest {
     fun roleRowsUseServerIdentityAcrossCheckoutsAndReopenWithCurrentState() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
-            server.respond(PANES_LIST, panesOf())
+            fun terminal(id: String, repo: String) = pane(id, "/remote/$repo", "idle", NOW, NOW, NOW)
+                .toBuilder().setRepositoryId(repo).build()
+            server.respond(PANES_LIST, panesOf(terminal("%1", "left"), terminal("%2", "right")))
             fun list(status: String) {
                 fun row(id: String, dir: String, repo: String, role: String, detail: String) =
                     headless(id, dir, "idle", NOW, NOW).toBuilder()
                         .setHost(HOST).setRepositoryId(repo).setServiceRole(role).setRoleStatus(detail)
                 server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder()
-                    .addSessions(row(IDLE_SESSION, "/other/alpha", "right", "shipper", "Unconfigured"))
+                    .addSessions(row(IDLE_SESSION, "/home/other/alpha", "right", "shipper", "Release queue idle"))
+                    .addSessions(row("worktree", "$ALPHA.worktrees/demo", "third", "shipper", "Unconfigured"))
                     .addSessions(row(BETA_SESSION, "/clone/alpha", "left", "", "").setStarted(NOW))
                     .addSessions(row(ALPHA_SESSION, ALPHA, "left", "shipper", status))
                     .addSessions(row(ENDED_SESSION, "", "", "scheduler", "Fleet ready")
@@ -210,18 +213,31 @@ class InboxTreeScreenTest {
             check(top(ENDED_SESSION) < top(ALPHA_SESSION))
             check(top(ALPHA_SESSION) < top(BETA_SESSION))
             assertEquals(1, countNodes(hasText("Gaming")))
-            assertEquals(2, countNodes(hasText("Shipper")))
+            assertEquals(3, countNodes(hasText("Shipper")))
             assertEquals(1, countNodes(hasText("Scheduler")))
             assertEquals(1, countNodes(hasText("Held")))
             assertEquals(1, countNodes(hasText("Unconfigured")))
-            assertEquals(1, countNodes(hasTestTag(sessionTag(BETA_SESSION)) and hasAnyAncestor(hasTestTag("project:repo:left"))))
+            fun inProject(repo: String, node: SemanticsMatcher) {
+                assertEquals(1, countNodes(node and hasAnyAncestor(hasTestTag("project:repo:$repo"))))
+            }
+            inProject("left", hasTestTag(sessionTag(BETA_SESSION)))
+            inProject("left", hasTestTag(sessionTag(ALPHA_SESSION)))
+            inProject("right", hasTestTag(sessionTag(IDLE_SESSION)))
+            inProject("third", hasTestTag(sessionTag("worktree")))
+            // Mixed checkout on the left, terminal only on the right.
+            inProject("left", hasTestTag(convoTag("%1")))
+            inProject("right", hasTestTag(convoTag("%2")))
+            inProject("left", hasText("$ALPHA · $HOST"))
+            inProject("right", hasText("/home/other/alpha · $HOST"))
+            inProject("third", hasText("$ALPHA.worktrees/demo · $HOST"))
             composeRule.onNodeWithTag(sessionTag(ALPHA_SESSION)).performClick()
             assertEquals(ALPHA_SESSION, openedPane?.id)
             composeRule.runOnIdle { screenShown = false }
             list("Idle")
             composeRule.runOnIdle { screenShown = true }
-            awaitText("Idle")
-            assertEquals(1, countNodes(hasText("Available")))
+            awaitText("Available")
+            inProject("left", hasText("Idle"))
+            inProject("right", hasText("Idle"))
             assertEquals(0, countNodes(hasText("Held")))
             composeRule.onNodeWithTag(sessionTag(IDLE_SESSION)).performClick()
             assertEquals(IDLE_SESSION, openedPane?.id)
