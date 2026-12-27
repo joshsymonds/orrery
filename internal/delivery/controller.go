@@ -73,6 +73,7 @@ type Controller struct {
 	root, host string
 	log        *slog.Logger
 	mu         sync.Mutex
+	sourceMu   sync.Mutex // Serialize source publication and recovery, including discovery.
 	profileMu  sync.Mutex // Serialize owner changes to the source default across Designs.
 	locks      map[string]*lock
 	snapshots  map[string]chan struct{} // under mu, only during snapshot admission or cleanup
@@ -237,7 +238,28 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		Data:    data,
 		Closed:  c.finished(s),
 	}
-	if err = c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
+	return c.commitSnapshot(ctx, s, row, history, outputs, record)
+}
+
+func (c *Controller) commitSnapshot(
+	ctx context.Context,
+	s *state,
+	row store.DeliveryRecord,
+	history []byte,
+	outputs map[string][]byte,
+	record *v1.DeliveryRecord,
+) error {
+	if s.publishProfile != nil {
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if err := c.stageSource(ctx, s, row, history); err != nil {
+			return fmt.Errorf("stage approved source: %w", err)
+		}
+	}
+	if err := c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
+		if s.publishProfile != nil {
+			err = errors.Join(err, c.recoverSource(context.WithoutCancel(ctx), s.publishProfile.Source))
+		}
 		return fmt.Errorf("commit Design: %w", err)
 	}
 	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil
@@ -251,8 +273,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		c.wakeDesign(s.id)
 		c.wakeLane(s)
 	}
-	c.publishSource(ctx, s)
-	return nil
+	return c.publishSource(ctx, s)
 }
 
 func (s *state) afterClosure(m mutation) bool {
@@ -360,6 +381,11 @@ func (c *Controller) write(
 	// Every completed response carries at least a version or identity.
 	// A publication intent with no response can be inspected under current authority.
 	if len(receipt.GetResponse()) > 0 {
+		if control, ok := m.(*v1.ControlRequest); ok && control.GetEnvironment() != nil {
+			if failure := c.resumeSource(ctx, sourceKey(c.source(ctx, s))); failure != nil {
+				return failure
+			}
+		}
 		return c.replay(ctx, s, receipt, m, out)
 	}
 	if act, ok := m.(*v1.ActRequest); receipt != nil && ok && act.GetCapture() != nil {
@@ -513,6 +539,9 @@ func New(
 		},
 	}
 	c.Integrator = agreedIntegrator{c}
+	if db != nil {
+		c.recoverSources(context.Background())
+	}
 	return c
 }
 
@@ -657,16 +686,19 @@ func (c *Controller) inspect(
 	}
 }
 
-func (c *Controller) publishSource(ctx context.Context, s *state) {
-	if p := s.publishProfile; p != nil {
-		s.publishProfile = nil
-		if failure := persist(profilePath(c.root, p.Source), p.Public); failure != nil {
-			c.log.ErrorContext(ctx, "save approved source profile", "design", s.id, "error", failure)
-			return
-		}
-		c.wakeDesign("")
-		c.wakeFleet()
+func (c *Controller) publishSource(ctx context.Context, s *state) error {
+	p := s.publishProfile
+	if p == nil {
+		return nil
 	}
+	defer c.wakeFleet()
+	if err := c.finishSource(p.Source, p.Public); err != nil {
+		c.log.ErrorContext(ctx, "save approved source profile", "design", s.id, "error", err)
+		return err
+	}
+	s.publishProfile = nil
+	c.wakeDesign("")
+	return nil
 }
 
 func (c *Controller) indexInvocations(ctx context.Context, s *state) {

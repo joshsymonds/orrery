@@ -22,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func fileID(info os.FileInfo) string {
@@ -74,6 +75,12 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 	env := c.source(ctx, s)
 	repo := s.agreement().Repository
 	s.Environment = env
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	if err := c.recoverSource(ctx, sourceKey(env)); err != nil {
+		c.prerequisite(s, "restore source publication: "+err.Error())
+		return
+	}
 	var saved v1.ProjectEnvironment
 	if readPrivate(profilePath(c.root, sourceKey(env)), &saved) == nil {
 		s.Environment = &saved
@@ -528,4 +535,134 @@ func (c *Controller) retainTrust(s *state, p *profile) {
 		!slices.ContainsFunc(p.Approved, func(v map[string]string) bool { return maps.Equal(v, trusted) }) {
 		p.Approved = append(p.Approved, trusted)
 	}
+}
+
+// The public source file is itself the grant, including for readers outside
+// the controller. Journal both outcomes and durably remove it before commit.
+// Keep the journal outside the source- namespace scanned by syncGrants.
+type sourcePublication struct {
+	Design         string
+	Version        int64
+	Snapshot       [sha256.Size]byte
+	ReceiptBatch   []byte
+	Previous, Next *v1.ProjectEnvironment
+}
+
+const publicationPrefix = ".pending-"
+
+func (c *Controller) stageSource(ctx context.Context, s *state, row store.DeliveryRecord, history []byte) error {
+	p := s.publishProfile
+	if err := c.recoverSource(ctx, p.Source); err != nil {
+		return err
+	}
+	path := profilePath(c.root, p.Source)
+	intent := sourcePublication{
+		Design: s.id, Version: row.Version, Snapshot: sha256.Sum256(row.Data), Next: p.Public,
+	}
+	if s.operation != "" {
+		digest := sha256.Sum256(history)
+		intent.ReceiptBatch = digest[:]
+	}
+	if err := readPrivate(path, &intent.Previous); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := persist(profilePath(c.root, publicationPrefix+p.Source), intent); err != nil {
+		return err
+	}
+	if intent.Previous != nil {
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("withdraw source: %w", err)
+		}
+		return syncDirectory(filepath.Dir(path))
+	}
+	return nil
+}
+
+func (c *Controller) finishSource(key string, env *v1.ProjectEnvironment) error {
+	path := profilePath(c.root, key)
+	if env != nil {
+		if err := persist(path, env); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(profilePath(c.root, publicationPrefix+key)); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("clear source publication: %w", err)
+	}
+	return syncDirectory(filepath.Dir(path))
+}
+
+func (c *Controller) resumeSource(ctx context.Context, key string) error {
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	return c.recoverSource(ctx, key)
+}
+
+func (c *Controller) recoverSources(ctx context.Context) {
+	files, err := os.ReadDir(filepath.Join(c.root, "profiles"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.log.ErrorContext(ctx, "list pending sources", "error", err)
+	}
+	for _, file := range files {
+		if key, ok := strings.CutPrefix(file.Name(), publicationPrefix); ok && strings.HasPrefix(key, "source-") {
+			if failure := c.recoverSource(ctx, key); failure != nil {
+				c.log.ErrorContext(ctx, "recover source publication", "error", failure)
+			}
+		}
+	}
+}
+
+func (c *Controller) recoverSource(ctx context.Context, key string) error {
+	var pending sourcePublication
+	if err := readPrivate(profilePath(c.root, publicationPrefix+key), &pending); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	committed, err := pending.committed(ctx, c)
+	if err != nil {
+		return err
+	}
+	env := pending.Previous
+	if committed {
+		env = pending.Next
+	}
+	if failure := c.finishSource(key, env); failure != nil {
+		return failure
+	}
+	c.wakeFleet()
+	c.wakeDesign("")
+	return nil
+}
+
+// Compare the actual snapshot, since a failed transaction leaves its
+// version available to another write. Later versions retain owner receipts.
+// Automatic discovery has no operation and creates a unique input version.
+func (p *sourcePublication) committed(ctx context.Context, c *Controller) (bool, error) {
+	row, _, err := c.db.Delivery(ctx, p.Design)
+	if err != nil {
+		return false, fmt.Errorf("read source decision: %w", err)
+	}
+	if row.Version <= p.Version {
+		return row.Version == p.Version && sha256.Sum256(row.Data) == p.Snapshot, nil
+	}
+	if p.ReceiptBatch != nil {
+		batches, failure := c.db.DeliveryHistory(ctx, p.Design, p.Version)
+		if failure != nil {
+			return false, fmt.Errorf("read source receipt: %w", failure)
+		}
+		if len(batches) == 0 {
+			return false, errors.New("missing source decision history")
+		}
+		digest := sha256.Sum256(batches[len(batches)-1])
+		return bytes.Equal(digest[:], p.ReceiptBatch), nil
+	}
+	s, err := c.snapshot(ctx, p.Design)
+	if err != nil {
+		return false, err
+	}
+	return s.Environment.GetVersion() == p.Next.Version && proto.Equal(s.Environment.GetRecipe(), p.Next.Recipe), nil
 }
