@@ -35,12 +35,16 @@ func TestObservedStorage(t *testing.T) {
 		} else if err := os.RemoveAll(work); err != nil {
 			return nil, err
 		}
-		a, err := NodeCommand(ctx, root, scope, q)
-		if err == nil && a.Sample != nil {
-			// External CPU and memory load must not decide admission.
-			a.Sample.BusyNanos, a.Sample.Rate, a.Sample.Memory = 0, 0, 0
+		a, err := idleNode(ctx, root, scope, q)
+		if err != nil || a.Sample == nil {
+			return a, err
 		}
-		return a, err
+		var sample hostSample
+		if err = sample.measureStorage(a.Root); err != nil {
+			return nil, err
+		}
+		a.Sample.AvailableStorageBytes, a.Sample.WorkStorageBytes = sample.AvailableStorage, sample.WorkStorage
+		return a, nil
 	}
 	f.scheduledHost(
 		t,

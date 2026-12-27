@@ -1018,10 +1018,17 @@ func (c *Controller) runPrivately(ctx context.Context, s *state, a *v1.CommandAt
 		// What the shared run cost is known once it is gone.
 		return nil
 	}
+	next := o.after(a, f)
+	if f != nil && f.bears(a) {
+		next.Round++
+		if next.Round >= mostRuns {
+			return c.record(ctx, s, a, lostReceipt("The shared result is unavailable and the request has exhausted its attempts. Inspect before retrying."))
+		}
+	}
 	if _, err = c.leaveShared(ctx, s, a); err != nil {
 		return err
 	}
-	if failure := c.copyOrder(ctx, s, a, o.after(a, f)); failure != nil {
+	if failure := c.copyOrder(ctx, s, a, next); failure != nil {
 		return failure
 	}
 	if failure := mark(c.spool(a), privateFileMark); failure != nil {

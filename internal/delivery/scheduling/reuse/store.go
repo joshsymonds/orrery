@@ -389,3 +389,19 @@ func (s *Store) Subscribers(attempt string) []string {
 	}
 	return nil
 }
+
+// WaitingConsumers identifies consumers to wake after the physical receipt lands.
+// Completion can precede that receipt, so include settled results.
+func (s *Store) WaitingConsumers(attempt string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var waiting []string
+	if r := s.attempts[attempt]; r != nil {
+		for _, sub := range r.Subscribers {
+			if !sub.Detached && !sub.Collected {
+				waiting = append(waiting, sub.Consumer)
+			}
+		}
+	}
+	return waiting
+}

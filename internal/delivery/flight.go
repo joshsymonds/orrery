@@ -307,10 +307,15 @@ func (c *Controller) track(dir string, f *flight, r fleet.Reservation) error {
 		return err
 	}
 	c.wakeConsumers(r.Request)
-	c.wakeSharers([]string{f.Bearer})
+	if f.Bearer != "" {
+		c.wakeSharers([]string{f.Bearer})
+	}
 	if exists(dir, sharedFile) && exists(dir, receiptFile) {
-		// The store no longer lists who waited for a run that has ended.
-		c.wakeDesign("")
+		if store := c.results(); store != nil {
+			c.wakeSharers(store.WaitingConsumers(r.Request.ID))
+		} else {
+			c.wakeSharers(c.claimants(r.Request.ID))
+		}
 	}
 	return nil
 }
