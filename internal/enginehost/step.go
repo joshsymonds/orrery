@@ -272,8 +272,14 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		return "", err
 	}
 	remote := start.DeliveryID != "" && hostName != s.host
-	workspace, cancel := s.workspaceContext(ctx, hostName, remote)
-	defer cancel()
+	// Keep the Design controllable on disconnect during workspace reads.
+	// The durable write and published Step still use the launch context.
+	workspace := ctx
+	if remote {
+		var cancel context.CancelFunc
+		workspace, cancel = s.DeliveryContext(ctx, hostName)
+		defer cancel()
+	}
 	commit, err := s.startPlace(workspace, host, start)
 	if err != nil {
 		return "", workspaceError(workspace, remote, err)
@@ -335,15 +341,6 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		return s.refuseStart(ctx, id, cfg.cleanup, e)
 	}
 	if err = s.sessions.StartStep(ctx, step); err != nil {
-		// A shutdown can detach while the initial prompt is waiting for
-		// acknowledgment. Reconcile the durable execution on restart.
-		if start.DeliveryID != "" && ctx.Err() != nil {
-			select {
-			case <-s.startsEnded:
-				return id, fmt.Errorf("delivery startup interrupted: %w", err)
-			default:
-			}
-		}
 		return s.startFailed(ctx, id, run, err)
 	}
 	s.askStepPurpose(ctx, id, start, haiku)
@@ -427,15 +424,6 @@ func (s *Steps) addReadOnlyStep(
 	return nil
 }
 
-// Only remote Delivery holds a Design lock during launch. Stop workspace
-// reads on disconnect without canceling the durable write or published Step.
-func (s *Steps) workspaceContext(ctx context.Context, name string, remote bool) (context.Context, context.CancelFunc) {
-	if remote {
-		return s.DeliveryContext(ctx, name)
-	}
-	return ctx, func() {}
-}
-
 // A remote Delivery checkout has already been prepared at the requested
 // revision. Losing it during Git validation is a workspace refusal too.
 func workspaceError(ctx context.Context, remote bool, err error) error {
@@ -495,6 +483,15 @@ func (s *Steps) hostNamed(name string) (hostexec.Host, error) {
 // its session never started, and returns its id with the error. The caller's ctx may have ended the start, so the
 // removal and the failed end run without it. The step has no loop for Close to end, so EndStarts ends its host work.
 func (s *Steps) startFailed(ctx context.Context, id string, run *stepRun, err error) (string, error) {
+	// A shutdown can detach while the initial prompt is waiting for
+	// acknowledgment. Reconcile the durable execution on restart.
+	if run.delivery && ctx.Err() != nil {
+		select {
+		case <-s.startsEnded:
+			return id, fmt.Errorf("delivery startup interrupted: %w", err)
+		default:
+		}
+	}
 	var refused stepRefusedError
 	if errors.As(err, &refused) {
 		return s.refuseStart(ctx, id, run.cleanup, refused.err)
