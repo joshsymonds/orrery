@@ -149,14 +149,8 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 		defs := map[string]any{"s": listSchema()}
 		if role == "" {
 			shareCopies(schema, false)
-		} else {
-			repeated := map[string]any{"s": listSchema()}
-			for name, m := range map[string]proto.Message{"use": &v1.CommandUse{}, "probe": &v1.ProposedProbe{}} {
-				if repeated[name], err = messageSchema(m.ProtoReflect().Descriptor(), ""); err != nil {
-					return nil, err
-				}
-			}
-			shareDefinitions(schema, defs, repeated)
+		} else if shareErr := shareRoleDefinitions(schema, defs, role); shareErr != nil {
+			return nil, shareErr
 		}
 		schema["$defs"] = defs
 	}
@@ -271,9 +265,6 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 		if role == "" {
 			delete(fields, "schedule")
 			return
-		}
-		if role == shipperRole {
-			compactSchedule(fields)
 		}
 		if role == experimentRole {
 			delete(fields, "share")
@@ -451,34 +442,67 @@ func listSchema() map[string]any {
 	return map[string]any{typeKey: arrayType, itemsKey: map[string]any{typeKey: stringType}}
 }
 
+func shareRoleDefinitions(schema, defs map[string]any, role string) error {
+	var err error
+	repeated := map[string]any{"s": listSchema()}
+	for name, m := range map[string]proto.Message{"use": &v1.CommandUse{}, "probe": &v1.ProposedProbe{}} {
+		if repeated[name], err = messageSchema(m.ProtoReflect().Descriptor(), ""); err != nil {
+			return err
+		}
+	}
+	// The Shipper carries both publication and scheduling inputs. Named
+	// anchors make references shorter than even a scalar schema.
+	if role == shipperRole {
+		repeated["i"] = map[string]any{typeKey: "integer"}
+		repeated["b"] = map[string]any{typeKey: "boolean"}
+		repeated["a"] = map[string]any{typeKey: stringType}
+	}
+	shareDefinitions(schema, defs, repeated, role == shipperRole)
+	return nil
+}
+
+func sharedForm(key string, nested, repeated map[string]any) string {
+	name := ""
+	for form, one := range repeated {
+		if reflect.DeepEqual(nested, one) {
+			name = form
+		}
+	}
+	switch {
+	case name != "":
+	case key == subjectField:
+		name = key
+	case key == "observe" || key == findingField && nested["properties"] != nil:
+		name = evidenceField
+	}
+	return name
+}
+
 // shareDefinitions moves the inputs that a role's actions have in common to defs. repeated holds those that are known by
 // their form, wherever they stand.
-func shareDefinitions(schema, defs, repeated map[string]any) {
+func shareDefinitions(schema, defs, repeated map[string]any, anchors bool) {
 	for key, property := range schema {
 		nested, ok := property.(map[string]any)
 		if !ok {
 			continue
 		}
-		name := ""
-		for form, one := range repeated {
-			if reflect.DeepEqual(nested, one) {
-				name = form
-			}
+		// Omit the Shipper's destination hint to share the string list.
+		if anchors && key == "destinations" {
+			delete(nested, "description")
 		}
-		switch {
-		case name != "":
-		case key == subjectField:
-			name = key
-		case key == "observe" || key == findingField && nested["properties"] != nil:
-			name = evidenceField
-		}
+		name := sharedForm(key, nested, repeated)
 		if name != "s" {
-			shareDefinitions(nested, defs, repeated)
+			shareDefinitions(nested, defs, repeated, anchors)
 		}
 		if name != "" {
 			name = definitionKey(name)
+			ref := "#/$defs/" + name
+			if anchors {
+				nested["$anchor"] = name
+				ref = "#" + name
+			}
 			defs[name] = nested
-			schema[key] = map[string]any{refKey: "#/$defs/" + name}
+			schema[key] = map[string]any{refKey: ref}
 		}
 	}
 }
@@ -543,24 +567,4 @@ func definitionKey(name string) string {
 		return "u"
 	}
 	return name
-}
-
-// A Shipper also carries the publication tools. Advertise the common
-// controls here. The CLI takes the entire typed Schedule.
-func compactSchedule(fields map[string]any) {
-	schedule, ok := fields["schedule"].(map[string]any)
-	if !ok {
-		return
-	}
-	options, ok := schedule["properties"].(map[string]any)
-	if !ok {
-		return
-	}
-	for k := range options {
-		switch k {
-		case "cpus", "memoryMib", "reuse", "quiet":
-		default:
-			delete(options, k)
-		}
-	}
 }
