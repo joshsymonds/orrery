@@ -86,8 +86,9 @@ type state struct {
 	// Unanswered holds budget, never capacity, until the lost host can account for a dispatch.
 	Unanswered map[string]*holding `json:"unanswered,omitempty"`
 	// Settled holds the encoded accounts. Only recovered start evidence can change a lost account.
-	Settled map[string]json.RawMessage `json:"settled"`
-	Budgets map[string]*budget         `json:"budgets"`
+	Settled        map[string]json.RawMessage `json:"settled,omitempty"`
+	historyChanged bool
+	Budgets        map[string]*budget `json:"budgets"`
 	// Spent is by host. It outlives membership, so enrolling a host again cannot reset its budget.
 	Spent   map[string]int64    `json:"spent"`
 	Samples map[string][]sample `json:"samples"`
@@ -129,11 +130,11 @@ func update[T any](ctx context.Context, l *Ledger, fn func(s *state, now time.Ti
 	defer l.mu.Unlock()
 	var none T
 	for {
-		version, data, err := l.storage.Load(ctx)
+		current, err := l.load(ctx)
 		if err != nil {
-			return none, fmt.Errorf("load fleet record: %w", err)
+			return none, err
 		}
-		s, err := decode(data)
+		s, err := current.state()
 		if err != nil {
 			return none, err
 		}
@@ -141,15 +142,16 @@ func update[T any](ctx context.Context, l *Ledger, fn func(s *state, now time.Ti
 		if err != nil {
 			return none, err
 		}
-		next, err := json.Marshal(s)
+		next, err := s.encode(current.version+1, current)
 		if err != nil {
-			return none, fmt.Errorf("encode fleet record: %w", err)
+			return none, err
 		}
-		if bytes.Equal(next, data) {
+		if !s.historyChanged && bytes.Equal(next.active, current.active) {
 			return out, nil
 		}
-		err = l.storage.Save(ctx, version+1, next)
+		err = l.storage.Save(ctx, next.version, next.data())
 		if err == nil {
+			l.cached = next
 			return out, nil
 		}
 		if !errors.Is(err, ErrConflict) {
@@ -277,7 +279,7 @@ func (s *state) settle(r *holding, phase Phase, at time.Time) (Reservation, erro
 		return Reservation{}, fmt.Errorf("encode settled %s: %w", r.Request.ID, err)
 	}
 	delete(s.Live, r.Request.ID)
-	s.Settled[r.Request.ID] = data
+	s.editHistory()[r.Request.ID] = data
 	s.Epoch++
 	return r.Reservation, nil
 }
@@ -297,8 +299,15 @@ func (s *state) history(id string) (Reservation, bool, error) {
 
 // histories decodes every settled Reservation in admission order.
 func (s *state) histories() ([]Reservation, error) {
-	all := make([]Reservation, 0, len(s.Settled))
+	return s.pending(nil)
+}
+
+func (s *state) pending(closed map[string]bool) ([]Reservation, error) {
+	all := make([]Reservation, 0, max(0, len(s.Settled)-len(closed)))
 	for id := range s.Settled {
+		if closed[id] {
+			continue
+		}
 		r, _, err := s.history(id)
 		if err != nil {
 			return nil, err

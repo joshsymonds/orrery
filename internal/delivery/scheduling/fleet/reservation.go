@@ -265,7 +265,7 @@ func (l *Ledger) Prune(ctx context.Context, before time.Time) (int, error) {
 		n := 0
 		for _, r := range all {
 			if s.Unanswered[r.Request.ID] == nil && r.ReleasedAt.Before(before) {
-				delete(s.Settled, r.Request.ID)
+				delete(s.editHistory(), r.Request.ID)
 				n++
 			}
 		}
@@ -275,17 +275,34 @@ func (l *Ledger) Prune(ctx context.Context, before time.Time) (int, error) {
 
 // Snapshot reads the ledger without changing it. Reservations are in admission order and the queue in arrival order.
 func (l *Ledger) Snapshot(ctx context.Context) (Snapshot, error) {
-	version, data, err := l.storage.Load(ctx)
+	return l.snapshot(ctx, true, nil)
+}
+
+// Active reads a Snapshot without settled accounts.
+func (l *Ledger) Active(ctx context.Context) (Snapshot, error) {
+	return l.snapshot(ctx, false, nil)
+}
+
+// Pending includes only settled accounts still needing closure. It removes
+// pruned IDs from the caller's closed set.
+func (l *Ledger) Pending(ctx context.Context, closed map[string]bool) (Snapshot, error) {
+	return l.snapshot(ctx, true, closed)
+}
+
+func (l *Ledger) snapshot(ctx context.Context, history bool, closed map[string]bool) (Snapshot, error) {
+	l.mu.Lock()
+	rec, err := l.load(ctx)
+	l.mu.Unlock()
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("load fleet record: %w", err)
+		return Snapshot{}, err
 	}
-	s, err := decode(data)
+	s, err := rec.state()
 	if err != nil {
 		return Snapshot{}, err
 	}
 	now := l.now()
 	out := Snapshot{
-		Version: version, Epoch: s.Epoch, At: now, PlacementOff: s.PlacementOff, Offer: s.Offer, Totals: s.Totals,
+		Version: rec.version, Epoch: s.Epoch, At: now, PlacementOff: s.PlacementOff, Offer: s.Offer, Totals: s.Totals,
 	}
 	for _, id := range s.hostIDs() {
 		out.Hosts = append(out.Hosts, s.status(l.policy, s.Hosts[id], now))
@@ -293,8 +310,15 @@ func (l *Ledger) Snapshot(ctx context.Context) (Snapshot, error) {
 	for _, r := range s.Live {
 		out.Live = append(out.Live, r.Reservation)
 	}
-	if out.Settled, err = s.histories(); err != nil {
-		return Snapshot{}, err
+	if history {
+		if out.Settled, err = s.pending(closed); err != nil {
+			return Snapshot{}, err
+		}
+		for id := range closed {
+			if _, ok := s.Settled[id]; !ok {
+				delete(closed, id)
+			}
+		}
 	}
 	slices.SortFunc(out.Live, byFence)
 	waiting := make([]*entry, 0, len(s.Queue))
@@ -387,7 +411,7 @@ func (s *state) resolveDispatch(t Ticket, at time.Time) (Reservation, error) {
 		if failure != nil {
 			return Reservation{}, fmt.Errorf("encode recovered launch: %w", failure)
 		}
-		s.Settled[t.Request] = data
+		s.editHistory()[t.Request] = data
 	}
 	delete(s.Unanswered, t.Request)
 	s.Epoch++

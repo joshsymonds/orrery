@@ -118,6 +118,7 @@ type Ledger struct {
 	policy  Policy
 	now     func() time.Time
 	mu      sync.Mutex
+	cached  *record
 }
 
 // New returns a Ledger. now supplies the time for every decision.

@@ -310,16 +310,12 @@ func (c *Controller) adopt(ctx context.Context, s *state, a *v1.CommandAttempt, 
 
 // startedRun returns a run that the ledger has allowed to start, whether or not it has ended.
 func (c *Controller) startedRun(ctx context.Context, execution string) (*fleet.Reservation, error) {
-	snap, err := c.ledger.Snapshot(ctx)
+	r, ok, err := c.ledger.Lookup(ctx, execution)
 	if err != nil {
 		return nil, fmt.Errorf("read fleet: %w", err)
 	}
-	for _, runs := range [][]fleet.Reservation{snap.Live, snap.Settled} {
-		for i, r := range runs {
-			if r.Request.ID == execution && r.Phase != fleet.Reserved {
-				return &runs[i], nil
-			}
-		}
+	if ok && r.Phase != fleet.Reserved {
+		return &r, nil
 	}
 	return nil, nil //nolint:nilnil // it has not started
 }

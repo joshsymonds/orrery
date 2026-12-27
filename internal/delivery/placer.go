@@ -111,7 +111,7 @@ func (c *Controller) startFleet(ctx context.Context) {
 
 // resumeWatch goes on judging quiet runs from the samples that were taken before they started.
 func (c *Controller) resumeWatch(ctx context.Context) {
-	snap, err := c.ledger.Snapshot(ctx)
+	snap, err := c.ledger.Active(ctx)
 	if err != nil {
 		return // The first round reports it.
 	}
@@ -270,7 +270,7 @@ func (c *Controller) abandoned(ctx context.Context, dir string, designs map[stri
 
 // placeRound plans the whole queue once and starts what it admitted. It returns when time alone calls for another.
 func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
-	snap, err := c.ledger.Snapshot(ctx)
+	snap, err := c.ledger.Pending(ctx, c.placing.closed)
 	if err != nil {
 		return 0, fmt.Errorf("read fleet: %w", err)
 	}
@@ -284,7 +284,7 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 	if failure := c.syncGrants(ctx, snap); failure != nil {
 		return 0, failure
 	}
-	snap, err = c.ledger.Snapshot(ctx)
+	snap, err = c.ledger.Active(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("read grants: %w", err)
 	}
@@ -299,7 +299,7 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 	if err != nil {
 		return 0, fmt.Errorf("plan: %w", err)
 	}
-	if snap, err = c.ledger.Snapshot(ctx); err != nil {
+	if snap, err = c.ledger.Active(ctx); err != nil {
 		return 0, fmt.Errorf("read fleet: %w", err)
 	}
 	c.publishRound(round, snap)
@@ -316,22 +316,19 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 // closeSettled completes the record of each run that the ledger has settled. The ledger can be ahead: its host was lost
 // at any point, or the controller ended between two writes.
 func (c *Controller) closeSettled(ctx context.Context, snap fleet.Snapshot) {
-	closed := make(map[string]bool, len(snap.Settled))
+	if c.placing.closed == nil {
+		c.placing.closed = make(map[string]bool, len(snap.Settled))
+	}
 	for _, r := range snap.Settled {
 		id := r.Request.ID
-		if c.placing.closed[id] {
-			closed[id] = true
-			continue
-		}
 		done, err := c.closeRun(ctx, r)
 		if err != nil {
 			c.log.WarnContext(ctx, "close a settled run", "execution", id, "error", err)
 		}
 		if done {
-			closed[id] = true
+			c.placing.closed[id] = true
 		}
 	}
-	c.placing.closed = closed
 }
 
 // closeRun reports whether everything about a settled run is on record.
@@ -476,7 +473,7 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 	if now.Root != member.Target.Root {
 		return fmt.Errorf("%s was rebuilt; enroll it again", host)
 	}
-	snap, err := c.ledger.Snapshot(ctx)
+	snap, err := c.ledger.Active(ctx)
 	if err != nil {
 		return fmt.Errorf("read fleet: %w", err)
 	}
