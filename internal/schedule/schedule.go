@@ -26,11 +26,13 @@ type Selection struct {
 
 // State is what a schedule stores beside its project, due time and run count.
 type State struct {
-	Title        string    `json:"title"`
-	Prompt       string    `json:"prompt"`
-	Timing       Timing    `json:"timing"`
-	Status       string    `json:"status"`
-	Creator      string    `json:"creator,omitempty"`
+	Title   string `json:"title"`
+	Prompt  string `json:"prompt"`
+	Timing  Timing `json:"timing"`
+	Status  string `json:"status"`
+	Creator string `json:"creator,omitempty"`
+	// DefaultHost records why the inherited host was chosen, even when it equals the project host.
+	DefaultHost  bool      `json:"defaultHost,omitempty"`
 	Inherited    Selection `json:"inherited"`
 	Overrides    Selection `json:"overrides"`
 	Problem      string    `json:"problem,omitempty"`

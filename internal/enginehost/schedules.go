@@ -300,7 +300,7 @@ func (s *Schedules) startAt(
 	case a.placeErr != nil:
 		return false, false, s.holdUp(ctx, row, state, a.placeErr)
 	}
-	launch, err := s.launch(ctx, state, row.ProjectHost, a)
+	launch, err := s.launch(ctx, state, a)
 	switch {
 	case err != nil && (manual || stopping(err)):
 		return false, false, err
@@ -338,7 +338,7 @@ func (s *Schedules) startable(
 
 // launch starts the conversation of the run a works out, with its selection, and returns the run. The caller holds s.mu.
 func (s *Schedules) launch(
-	ctx context.Context, state schedule.State, projectHost string, a scheduleAttempt,
+	ctx context.Context, state schedule.State, a scheduleAttempt,
 ) (store.ScheduleLaunch, error) {
 	launch := a.launch
 	if a.launchErr != nil {
@@ -350,7 +350,7 @@ func (s *Schedules) launch(
 		reason = "Schedule override"
 	case state.Creator != "":
 		reason = "Schedule creator"
-	case state.Inherited.Host != projectHost:
+	case state.DefaultHost:
 		reason = "Schedule default"
 	}
 	selection := a.selection

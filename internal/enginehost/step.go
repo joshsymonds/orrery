@@ -675,22 +675,9 @@ func (s *Steps) DeliveryHost(name string) (hostexec.Host, error) {
 // Design holds its decision lock during transfer and must remain controllable
 // while the fleet is offline. The next reconciliation reuses the same paths.
 func (s *Steps) DeliveryContext(parent context.Context, name string) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(parent)
 	p, ok := s.placement.(*Placement)
 	if !ok || p == nil || p.cfg.Hosts[name] == nil {
-		return ctx, cancel
+		return context.WithCancel(parent)
 	}
-	online, changed := p.cfg.Hosts[name].Reach()
-	if !online {
-		cancel()
-		return ctx, cancel
-	}
-	go func() {
-		select {
-		case <-ctx.Done():
-		case <-changed:
-			cancel()
-		}
-	}()
-	return ctx, cancel
+	return whileReachable(parent, p.cfg.Hosts[name])
 }

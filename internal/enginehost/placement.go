@@ -169,3 +169,24 @@ func (p *Placement) Default() string {
 func (p *Placement) isController(name string) bool {
 	return name == p.cfg.Controller || slices.Contains(p.cfg.Aliases, name)
 }
+
+// A synchronous check cannot wait on a disconnected node. The caller
+// can retry after contact returns, even when it has no RPC deadline.
+func whileReachable(parent context.Context, host interface {
+	Reach() (bool, <-chan struct{})
+}) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	online, changed := host.Reach()
+	if !online {
+		cancel()
+		return ctx, cancel
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-changed:
+			cancel()
+		}
+	}()
+	return ctx, cancel
+}
