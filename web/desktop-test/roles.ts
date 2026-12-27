@@ -72,12 +72,22 @@ async function run() {
       const scheduler = view.locator(".service-row[data-service=scheduler]");
       await scheduler.waitFor();
       assert.equal(await view.locator(".inbox-rows > :first-child").getAttribute("data-key"),"session:fleet");
-      assert.deepEqual(await view.locator(".dir-kids > :first-child").allTextContents(),
-        ["ShipperScheduling · Held", "ShipperIdle · No release queued", "ShipperUnconfigured"]);
+      const first = view.locator('.dir-kids > :first-child[data-service="shipper"]');
+      assert.deepEqual(await first.locator(".service-status").allTextContents(),
+        ["Scheduling · Held", "Idle · No release queued", "Unconfigured"]);
       await shot(page,"inbox",1170);
       await shot(page,"narrow",360);
+      await view.locator("button.proj").first().click();
+      const project = view.locator("section.read.project");
+      await project.locator(".service-status").filter({hasText:"Held"}).waitFor();
+      await shot(page,"project",360);
+      await project.locator(".service-row").click();
+      await view.locator(".dt-head svg[data-service=shipper]").waitFor();
+      await inbox.click();
+      await scheduler.waitFor();
       await shot(page,"compact",320);
       await page.setViewportSize({width:1170,height:785});
+      const previous = new Map<string,string>();
       for (const turn of demo) {
         const key = await page.evaluate(id => CSS.escape("session:" + id), turn.id);
         const row = view.locator(`.service-row[data-key=${key}][data-service=${turn.role}]`);
@@ -92,8 +102,15 @@ async function run() {
         assert.ok(response.ok());
         const {message} = response.request().postDataJSON();
         assert.ok(message.id);
-        assert.deepEqual(message.say, {id:turn.id, text:turn.text, promptId:message.id});
-        await local.api.stream(turn.id,turn.reply);
+        const observed = previous.get(turn.id);
+        assert.deepEqual(message.say, {id:turn.id, text:turn.text, promptId:message.id,
+          ...(observed && {observedPromptId:observed})});
+        previous.set(turn.id,message.id);
+        const time = Math.floor(Date.now()/1000);
+        await local.api.items(turn.id, [
+          {kind:"prompt", time, text:turn.text, prompt_id:message.id},
+          {kind:"reply", time, text:turn.reply},
+        ]);
         await local.api.seed(rows("Reserved",turn.role === "shipper" ? turn.status : "Held"));
         await view.locator(".reader").getByText(turn.reply, {exact:false}).first().waitFor();
         await inbox.click();

@@ -746,9 +746,11 @@ test("Service conversations retain Inbox, project status and ordered fleet polic
   await draw("Available");
   assert.deepEqual([...inbox().querySelectorAll("[data-row]")].map(el => el.getAttribute("data-key")),
     ["session:fleet", "session:ship", "session:work"]);
-  assert.match(inbox().firstElementChild!.textContent!, /halyardAvailable.*dockAvailable/);
+  const policies = () => [...inbox().querySelectorAll(".service-host")].map(el =>
+    [el.querySelector("strong")?.textContent, el.querySelector("span")?.textContent]);
+  assert.deepEqual(policies(), [["halyard","Available"], ["dock","Available"]]);
   await draw("Reserved until 9");
-  assert.match(inbox().firstElementChild!.textContent!, /halyardAvailable.*dockReserved until 9/);
+  assert.deepEqual(policies(), [["halyard","Available"], ["dock","Reserved until 9"]]);
   assert.equal(inbox().querySelector("[data-key='session:work'] .host-label")?.textContent, "other");
   const ship = inbox().querySelector<HTMLElement>(".dir-kids > [data-key='session:ship']")!;
   assert.match(ship.textContent!, /Held for review/);
@@ -757,4 +759,37 @@ test("Service conversations retain Inbox, project status and ordered fleet polic
     [{kind:"inbox"}, {kind:"session", session:"ship"}]);
   assert.ok(root.querySelector("[role=tab][aria-selected=true] [data-service=shipper]"));
   assert.equal(root.querySelector("[role=tab][aria-selected=true]")?.getAttribute("aria-label"), "Shipper — /src/api · dock");
+});
+
+test("Opening the Shipper from a project leaves the Inbox on its list", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null,root); removeTestDom(dom); });
+  const {app, state, bridge} = fixture();
+  const tab = newTab({kind:"inbox"}, []);
+  Object.assign(state.windows[0], {tabs:[tab], selected:tab.id});
+  const draw = (roleStatus:string) => act(async () => {
+    const rows = rowsFrom([], [], [
+      create(HeadlessSessionSchema, {id:"work", label:"Shipper", repositoryId:"one", dir:"/src/api"}),
+      create(HeadlessSessionSchema, {id:"ship", serviceRole:"shipper", repositoryId:"one", dir:"/src/api", roleStatus}),
+    ]);
+    render(renderWorkspace({...app, rows, answered:true}, {bridge}), root);
+    await flushBridge();
+  });
+  const click = (selector: string) => act(async () => {
+    root.querySelector<HTMLElement>(selector)!.click();
+    await flushBridge();
+  });
+  await draw("Idle");
+  await click("button.proj");
+  const role = () => root.querySelector('.pconvs [data-key="session:ship"]')!;
+  assert.match(role().textContent!, /Idle/);
+  assert.ok(role().querySelector("svg[data-service=shipper]"));
+  await draw("Held");
+  assert.match(role().textContent!, /Held/);
+  await click('.pconvs [data-key="session:ship"]');
+  assert.ok(root.querySelector(".dt-view:not([hidden]) .dt-head [data-service=shipper]"));
+  await click("[data-home] [role=tab]");
+  assert.equal(root.querySelector(".dt-view:not([hidden]) .panes")?.getAttribute("data-inbox"), "list");
 });

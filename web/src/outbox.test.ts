@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 
 import { createClients } from "./client";
-import type { DeviceStorage } from "./device";
+import { send } from "./actions";
+import { deviceStorageKey, type DeviceStorage } from "./device";
+import { rowsFrom } from "./rows";
+import { applyDelta } from "./conversation";
+import { HeadlessSessionSchema, SayRequestSchema, SendTextRequestSchema, SessionsWatchConversationResponseSchema } from "./gen/orrery/v1/orrery_pb";
 import { type FakeHandlers, FakeInbox } from "./fakeinbox";
 import {
   InboxTakeResponseSchema,
@@ -13,7 +17,6 @@ import {
   type MessageReceipt,
   ReceiptState,
 } from "./gen/orrery/v1/inbox_pb";
-import { SayRequestSchema, SendTextRequestSchema } from "./gen/orrery/v1/orrery_pb";
 import { type Outbox, type OutboxBody, type SendResult, seqStorageKey } from "./outbox";
 import { turn } from "./testwait";
 
@@ -249,4 +252,34 @@ test("listen: calls each listener with each receipt taken, and a stopped listene
 
   assert.deepEqual(heard, ["message-4"]);
   assert.deepEqual(heardAgain, ["message-4", "message-5"]);
+});
+
+test("Shipper freezes the last completed prompt through a lost send, new answers and a fresh outbox", async () => {
+  const storage = memoryStorage();
+  storage.setItem(deviceStorageKey, "web");
+  const fake = new FakeInbox(answering);
+  const connect = () => createClients(transportOf(fake), {storage, clock});
+  const clients = connect();
+  const [ship] = rowsFrom([], [], [create(HeadlessSessionSchema, {id:"ship", serviceRole:"shipper"})]);
+  const first = applyDelta(null, create(SessionsWatchConversationResponseSchema, {
+    state:{session:{id:ship.id}}, items:[
+      {kind:"prompt", promptId:"observed"}, {kind:"reply", text:"Held for demo"},
+      {kind:"prompt", promptId:"later"},
+    ],
+  }));
+  const next = applyDelta(first, create(SessionsWatchConversationResponseSchema, {
+    items:[{kind:"reply",text:"Another hold"}],
+  }));
+  const text = "lift that one";
+  const draft = {pane:"mine", text};
+  for (const history of [first, next]) {
+    fake.refuseNext(new ConnectError("unavailable", Code.Unavailable));
+    await assert.rejects(send(clients, ship, text, "lift", draft, history), /unavailable/);
+  }
+  const reopened = connect();
+  fake.attach(reopened.outbox);
+  await assert.rejects(send(reopened, {...ship, id:"other"}, text, "lift", draft, next), /changed/);
+  await send(reopened, ship, text, "lift", draft, next);
+  assert.deepEqual(fake.messages.map(({body}) => body.case === "say" && toJson(SayRequestSchema, body.value)),
+    Array(3).fill({id:"ship", promptId:"lift", text, observedPromptId:"observed"}));
 });

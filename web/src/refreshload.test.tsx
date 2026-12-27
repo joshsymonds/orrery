@@ -6,11 +6,14 @@ import { createRouterTransport } from "@connectrpc/connect";
 import { act } from "preact/test-utils";
 
 import { createClients } from "./client";
+import { fixture } from "./desktop/fixture";
+import { newTab } from "./desktop/tabs";
 import { Inbox } from "./gen/orrery/v1/inbox_pb";
 import {
   Control,
   Events,
   Host,
+  ListHeadlessResponseSchema,
   Panes,
   Presence,
   Sessions,
@@ -513,5 +516,68 @@ test("RefreshLoad: a page whose build is serve's, or that serve names no build f
         await teardown();
       }
     });
+  }
+});
+
+test("Desktop role watches refresh policy without polling, share reads and update a stale header", async t => {
+  mockTimers(t, ["setTimeout", "setInterval", "Date"]);
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const serve = fakeServe();
+  const {state,bridge} = fixture();
+  const fleet = {id:"fleet", serviceRole:"scheduler", roleStatus:"Fleet", schedulerHosts:[{name:"dock", status:"Reserved"}]};
+  const sessions = [fleet,
+    ...["a","b","c"].map(id => ({id, serviceRole:"shipper", repositoryId:id, dir:"/"+id, roleStatus:"Held"})),
+  ];
+  const tabs = sessions.map(({id}) => newTab({kind:"session",session:id}, []));
+  Object.assign(state.windows[0], {tabs,selected:tabs[1].id});
+  const updates = new Map<string, () => void>();
+  serve.clients.sessions.watchConversation = async function* ({id}, options) {
+    const session = sessions.find(s => s.id === id)!;
+    const update = new Promise<void>(resolve => updates.set(session.id, resolve));
+    yield create(SessionsWatchConversationResponseSchema, {seq:1n, reset:true, state:{session}});
+    await update;
+    yield create(SessionsWatchConversationResponseSchema, {seq:2n, state:{session}});
+    await held(options!.signal!);
+  };
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  serve.clients.sessions.listHeadless = async () => {
+    const answer = create(ListHeadlessResponseSchema, {sessions});
+    if (++reads >= 2) await pending;
+    return answer;
+  };
+  const stop = start(root, serve.clients, pollMs, 600_000, fakeVisibility().win, undefined, {bridge});
+  try {
+    await calm(t,serve);
+    assert.equal(updates.size, sessions.length);
+    assert.equal(reads, 1);
+    fleet.schedulerHosts[0].status = "Available";
+    updates.get("fleet")!();
+    await calm(t,serve);
+    t.mock.timers.tick(100);
+    await calm(t,serve);
+    assert.equal(reads, 2, "policy change alone refreshes the list before a tick");
+    for (const session of sessions.slice(1)) {
+      session.roleStatus = "In review";
+      updates.get(session.id)!();
+    }
+    await calm(t,serve);
+    serve.feed.push({seq:7n, sessionId:"a", event:{case:"engineChanged", value:{}}});
+    await calm(t,serve);
+    t.mock.timers.tick(100);
+    await calm(t,serve);
+    assert.equal(root.querySelector(".dt-view:not([hidden]) .dt-role-status")?.textContent, "In review");
+    assert.equal(reads, 2, "no overlapping inventory reads");
+    release();
+    await calm(t,serve);
+    assert.equal(reads, 3, "one trailing read covers all retained tabs");
+  } finally {
+    release();
+    for (const send of updates.values()) send();
+    stop();
+    await removeTestDom(dom);
   }
 });

@@ -73,6 +73,11 @@ function repoOf(name: string): string | null {
   return null;
 }
 
+function groupKey(row: Row, place: string): string {
+  if (row.repositoryId) return "repository:" + row.repositoryId;
+  return row.serviceRole === "shipper" ? row.key : place;
+}
+
 // buildTree groups the rows the view draws into projects by directory, and orders them. The inbox draws each row that is not
 // archived, one that serve reports ended behind its project's ended line; the Archived view draws each archived row in the
 // tree. Nothing moves for a state change: only starting, ending, archiving and unarchiving place a row.
@@ -82,8 +87,6 @@ export function buildTree(input: TreeInput): Project[] {
   // Only the service can join different checkouts. Keep the Shipper's display
   // context stable regardless of listing order or the most recent message.
   const shippers = new Map<string, Row>();
-  const directories = new Set<string>();
-  const shared = new Set<string>();
   for (const row of input.rows) {
     if (row.serviceRole === "shipper" && row.repositoryId) shippers.set(row.repositoryId, row);
   }
@@ -94,26 +97,43 @@ export function buildTree(input: TreeInput): Project[] {
     const context = shippers.get(row.repositoryId ?? "") ?? row;
     const place = row.serviceRole === "scheduler" ? { ...noDirectoryPlace, key: fleetKey, name: "Fleet" }
       : context.project === "" ? noDirectoryPlace : projectOf(context.project, context.host, input.host);
-    const group = row.repositoryId ? "repository:" + row.repositoryId
-      : row.serviceRole === "shipper" ? row.key : place.key;
+    const group = groupKey(row, place.key);
     let project = projects.get(group);
     if (!project) {
-      project = { ...place, convos: [], ended: [] };
+      project = { ...place, key: group, convos: [], ended: [] };
       projects.set(group, project);
-      if (directories.has(place.key)) shared.add(place.key);
-      directories.add(place.key);
     }
     (inbox && row.ended === true ? project.ended : project.convos).push({ key: row.key, row });
   }
-  for (const [group, project] of projects) {
-    // Keep directory routes, folds and scheduled work when unambiguous.
-    // Never use a shared directory to merge independently mapped groups.
-    if (shared.has(project.key)) project.key = group;
+  for (const project of projects.values()) {
     project.convos.sort((a, b) =>
       Number(b.row.serviceRole === "shipper") - Number(a.row.serviceRole === "shipper") || byStarted(a, b));
     project.ended.sort(byEndedAt);
   }
   return [...projects.values()].sort(byProjectName);
+}
+
+// Schedules are still addressed by host and directory. Map a schedule to
+// the repository card only if that checkout names a single group. Never
+// change a conversation route or merge two groups on a path match.
+export function scheduleRoutes(rows: readonly Row[], serving: string): ReadonlyMap<string, string> {
+  const routes = new Map<string, string>();
+  for (const row of rows) {
+    if (!row.project || row.serviceRole === "scheduler") continue;
+    const place = projectOf(row.project, row.host, serving).key;
+    const group = groupKey(row, place);
+    routes.set(place, routes.has(place) && routes.get(place) !== group ? place : group);
+  }
+  return routes;
+}
+
+// For project actions prefer the open checkout, then the most recent
+// working checkout. The card keeps its stable repository route.
+export function projectCheckout(project: Project, serving: string, cursor: string): Project {
+  const work = [...project.convos, ...project.ended].filter(({row}) => !row.serviceRole && row.project);
+  const checkout = (work.find(item => item.key === cursor) ?? work[0])?.row;
+  if (!checkout?.repositoryId) return project;
+  return {...project, ...projectOf(checkout.project, checkout.host, serving), key:project.key};
 }
 
 // withProjects adds each project the tree does not hold yet, in the tree's order.

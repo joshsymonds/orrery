@@ -59,6 +59,7 @@ interface Sent {
   deviceSeq: bigint;
   // The body the id was first sent with, as bodyKey names it.
   body: string;
+  observedPromptId?: string;
   // Whether the id's Send call failed with no receipt, and no answer has come since.
   unanswered: boolean;
 }
@@ -170,6 +171,13 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   }
 
   async function transmit(body: OutboxBody, id?: string, draft?: SayDraft): Promise<SendResult> {
+    // Retrying a message must retain the original reference, even if a
+    // different reply is on screen now. Older pending sends saw no reference.
+    const saved = id && draft && body.case === "say" ? says.read(id) : undefined;
+    if (id && body.case === "say") {
+      const observedPromptId = saved ? saved.observedPromptId ?? "" : sent.get(id)?.observedPromptId;
+      if (observedPromptId !== undefined) body = { case:"say", value:{ ...body.value, observedPromptId } };
+    }
     const key = bodyKey(body);
     let messageId: string | undefined = id;
     if (messageId === undefined) {
@@ -177,7 +185,6 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
       messageId = repeat?.[0] ?? crypto.randomUUID();
     }
     const say = draft && body.case === "say" ? body.value : undefined;
-    const saved = say && says.read(messageId);
     if (
       saved &&
       (saved.session !== say?.id ||
@@ -187,9 +194,13 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
       throw new ConnectError("The message changed since it was first sent", Code.InvalidArgument);
     }
     let record = sent.get(messageId);
+    if (record && body.case === "say" && record.body !== key) {
+      throw new ConnectError("The message changed since it was first sent", Code.InvalidArgument);
+    }
     if (record === undefined) {
       const deviceSeq = saved ? BigInt(saved.seq) : locks ? await locks.request(seqStorageKey, takeSeq) : takeSeq();
       record = { deviceSeq, body: key, unanswered: false };
+      if (body.case === "say") record.observedPromptId = body.value.observedPromptId;
       sent.set(messageId, record);
     }
     let carried = record.deviceSeq;
@@ -200,6 +211,7 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
           ...draft,
           id: messageId,
           session: say.id,
+          observedPromptId: say.observedPromptId,
           seq: String(carried),
           composed: String(composed),
           accepted: false,

@@ -40,7 +40,7 @@ func TestPruneServiceReadMarkers(t *testing.T) {
 	if !reflect.DeepEqual(turns, want) {
 		t.Errorf("service turns = %+v, want %+v", turns, want)
 	}
-	projects, err := s.ConversationProjects(ctx)
+	projects, err := s.ConversationProjects(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}

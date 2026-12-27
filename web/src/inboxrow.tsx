@@ -27,6 +27,37 @@ export interface RowMore {
   close: () => void;
 }
 
+export function ServiceRow({row, onOpen, open, cursor}: {
+  row: Row;
+  onOpen: () => void;
+  open?: boolean;
+  cursor?: boolean;
+}) {
+  const openTab = useContext(tabActions);
+  if (!row.serviceRole) return null;
+  const fleet = row.serviceRole === "scheduler";
+  return <button type="button" class="service-row" data-service={row.serviceRole}
+    data-row="" data-key={row.key} data-unseen={row.unseen ? "" : undefined}
+    aria-current={open ? "page" : cursor ? "true" : undefined}
+    onClick={event => event.ctrlKey && openTab ? openTab(row, "background") : onOpen()}
+    onAuxClick={event => {
+      if (openTab && event.button === 1) {
+        event.preventDefault();
+        openTab(row, "background");
+      }
+    }}>
+    <span class="service-symbol">{serviceIcon(row.serviceRole)}</span>
+    <span class="service-title"><b>{row.label}</b>{fleet && <span>{row.roleStatus || "Fleet"}</span>}</span>
+    {fleet ? !!row.schedulerHosts?.length && <span class="service-hosts">
+      {row.schedulerHosts.map(host => <span class="service-host" key={host.name}>
+        <strong>{host.name}</strong><span>{host.status}</span>
+      </span>)}
+    </span> : <span class="service-status">{row.roleStatus || "Status unavailable"}</span>}
+    <Icon name="chevronRight" />
+    {waitsOnYou(row) && <span class="service-question">{waitingText(row)}</span>}
+  </button>;
+}
+
 // InboxRow draws one row of the inbox list as round 6 draws it: its dot and state glyph, its title and age, its second
 // line, and its More. A row with no directory is the no-directory place, which no card names a host for, so the row draws
 // its host inline after its second line; a row under a card draws no host of its own. A row marked offline by its
@@ -65,29 +96,7 @@ export function InboxRow({
   onSeen: () => void;
 }) {
   const openTab = useContext(tabActions);
-  if (row.serviceRole) {
-    const fleet = row.serviceRole === "scheduler";
-    return <button type="button" class="service-row" data-service={row.serviceRole}
-      data-row="" data-key={row.key} data-unseen={row.unseen ? "" : undefined}
-      aria-current={open ? "page" : cursor ? "true" : undefined}
-      onClick={event => event.ctrlKey && openTab ? openTab(row, "background") : onOpen()}
-      onAuxClick={event => {
-        if (openTab && event.button === 1) {
-          event.preventDefault();
-          openTab(row, "background");
-        }
-      }}>
-      <span class="service-symbol">{serviceIcon(row.serviceRole)}</span>
-      <span class="service-title"><b>{row.label}</b>{fleet && <span>{row.roleStatus || "Fleet"}</span>}</span>
-      {fleet ? !!row.schedulerHosts?.length && <span class="service-hosts">
-        {row.schedulerHosts.map(host => <span class="service-host" key={host.name}>
-          <strong>{host.name}</strong><span>{host.status}</span>
-        </span>)}
-      </span> : <span class="service-status">{row.roleStatus || "Status unavailable"}</span>}
-      <Icon name="chevronRight" />
-      {waitsOnYou(row) && <span class="service-question">{waitingText(row)}</span>}
-    </button>;
-  }
+  if (row.serviceRole) return <ServiceRow row={row} onOpen={onOpen} open={open} cursor={cursor} />;
   const down = row.unreachable === true;
   return (
     <div

@@ -39,6 +39,7 @@ func TestRoleClients(t *testing.T) {
 	env := []string{
 		"ORRERY_TEST_URL=" + web.origin,
 		"ORRERY_TEST_REPOSITORY_ID=" + target.key(),
+		"ORRERY_TEST_SHIPPER_BUNDLE=" + filepath.Join(t.TempDir(), "shipper.cjs"),
 	}
 	run := func(program string, args ...string) string {
 		t.Helper()
@@ -92,11 +93,9 @@ func TestRoleClients(t *testing.T) {
 		}
 		t.Logf("Android %s PASSED\n%s", method, snapshot)
 	}
-	bundle := filepath.Join(t.TempDir(), "shipper.cjs")
-	run("web/desktop-test/roles.sh", "bundle", bundle)
 	electron := func(phase, text string) {
 		t.Helper()
-		out := run("node", bundle, phase)
+		out := run("web/desktop-test/roles.sh", phase)
 		var seen struct{ ThreadID, PromptID, Reply string }
 		if err := json.Unmarshal(
 			[]byte(out),

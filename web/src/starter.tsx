@@ -15,7 +15,7 @@ export function Starter({
   folder?: string;
   host?: string;
   sheet: boolean;
-  onStarted: (session: string, host: string, folder: string) => void;
+  onStarted: (session: string) => void;
   onClose: () => void;
 }): JSX.Element {
   const [prompt, setPrompt] = useState("");
@@ -67,7 +67,7 @@ export function Starter({
     setStarting(true);
     setStartError("");
     void startSession(clients, directory, prompt, startId, machine, { harness, model: model.trim() }).then(
-      session => onStarted(session, machine, directory),
+      onStarted,
       error => {
         submitting.current = false;
         setStarting(false);

@@ -7,7 +7,7 @@ svg[data-service] { width:21px; height:21px; color:var(--service-color); flex:no
 .dt-role-status, .dt-placement { color:var(--o-ink-2); overflow-wrap:anywhere; min-width:0; }
 .dt-placement { font:var(--o-type-small); }
 
-.inbox-rows { container: inbox-list / inline-size; }
+.inbox-rows, .pconvs { container: inbox-list / inline-size; }
 .service-row {
   display:grid; width:100%; align-items:center; cursor:pointer; text-align:left;
   grid-template-columns:auto auto minmax(0,1fr) auto; gap:12px;

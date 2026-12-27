@@ -3,10 +3,10 @@ import type { Row } from "./rows";
 
 // Start has committed the session and its first prompt. Give the reader its durable identity
 // immediately, even when the list request in flight predates that commit. Never cache prompt text.
-export function startedSession(id: string, host: string, project: string, now: number): Row {
+export function startedSession(id: string, now: number): Row {
   return {
     key: "session:" + id, id, archiveId: id, archiveKind: "headless", kind: "session",
-    label: "New session", host, project, state: "working", changed: now, seen: now,
+    label: "New session", host: "", project: "", state: "working", changed: now, seen: now,
     summary: "", question: "", questionHash: "", tool: "", unseen: false, archived: false, putOff: false,
   };
 }
