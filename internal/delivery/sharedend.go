@@ -30,6 +30,15 @@ type landed struct {
 	Artifacts []reuse.Artifact `json:"artifacts"`
 }
 
+// discardOutputs invalidates the pending upload before removing its source.
+// After a crash, tellEnd can then settle a recorded end as uncertain.
+func discardOutputs(dir string) error {
+	if err := drop(dir, landedFile); err != nil {
+		return err
+	}
+	return errors.Join(os.RemoveAll(filepath.Join(dir, outputsDir)))
+}
+
 // results returns the result store, or nil if this controller has to do without it. A store that is only closing, with
 // the controller, is not away: its calls fail and the next controller repeats them.
 func (c *Controller) results() *reuse.Store {
@@ -79,8 +88,13 @@ func (c *Controller) tellResult(ctx context.Context, r reuse.Result) error {
 			Attempt: r.Attempt, Launch: r.Launch, Outcome: reuse.Uncertain, Evidence: e,
 		})
 	}
+	if errors.Is(err, reuse.ErrStale) {
+		// Recovery disagreed with a committed result. Existing subscribers
+		// check the physical receipt, but new requests need another run.
+		_, err = c.shared.Drain(ctx, r.Attempt)
+	}
 	// A store that knows nothing of the attempt has nobody waiting for it.
-	if err != nil && !errors.Is(err, reuse.ErrStale) && !errors.Is(err, reuse.ErrUnknown) {
+	if err != nil && !errors.Is(err, reuse.ErrUnknown) {
 		return fmt.Errorf("keep shared result: %w", err)
 	}
 	return nil
@@ -176,11 +190,10 @@ func (c *Controller) claimants(run string) []string {
 	var waiting []*order
 	for _, entry := range entries {
 		dir := filepath.Join(root, entry.Name())
-		if entry.Name() != run {
-			d, readErr := readRecord[reuse.Decision](dir, claimFile)
-			if readErr != nil || d.Attempt != run {
-				continue
-			}
+		// Only the producer can be waiting before its claim has been saved.
+		d, claimErr := readRecord[reuse.Decision](dir, claimFile)
+		if claimErr == nil && d.Attempt != run || claimErr != nil && entry.Name() != run {
+			continue
 		}
 		if o, readErr := readRecord[order](dir, orderFile); readErr == nil && !exists(dir, leftMark) {
 			waiting = append(waiting, o)

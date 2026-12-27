@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -74,10 +73,10 @@ func (c *Controller) receiveOutputs(ctx context.Context, dir string, o *order, f
 	if err != nil {
 		return err
 	}
-	if !slices.Equal(o.Outputs, outputsOf(policy, o.Argv)) || len(r.Artifacts) != len(o.Outputs) {
+	if !sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) || len(r.Artifacts) != len(o.Outputs) {
 		r.Limit = "Declared outputs incomplete or no longer approved."
 		r.Result.ExitCode = capture.NoExit
-		return nil
+		return discardOutputs(dir)
 	}
 	target, err := c.target(f.Target.Host)
 	if err != nil {
@@ -106,10 +105,13 @@ func copyArtifacts(ctx context.Context, tmp, dir, root string, o *order, target 
 			return errors.New("unexpected artifact")
 		}
 		data, readErr := target.ReadRooted(ctx, root, a.Digest)
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) && !errors.Is(readErr, hostexec.ErrNotRegular) {
+			return fmt.Errorf("retrieve declared output: %w", readErr)
+		}
 		if readErr != nil || int64(len(data)) != a.Size || digestBytes(data) != a.Digest {
 			r.Result.ExitCode = capture.NoExit
 			r.Limit = "Declared output missing or corrupt."
-			return nil //nolint:nilerr // Terminal evidence of failure, not a transient transfer error.
+			return discardOutputs(dir)
 		}
 		path := filepath.Join(tmp, a.Path)
 		mode := os.FileMode(privateMode)

@@ -155,7 +155,7 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 		}
 	}
 	if !p.c.stillGranted(o, a.Attempt) || reusable(policy, o.Argv) == nil ||
-		!slices.Equal(o.Outputs, outputsOf(policy, o.Argv)) {
+		!sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
 		return fmt.Errorf("%w: the project no longer approves sharing this command", reuse.ErrDenied)
 	}
 	return nil
@@ -164,8 +164,10 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 func (c *Controller) stillGranted(o *order, id string) bool {
 	f, err := readRecord[flight](c.flightDir(id), flightFile)
 	if errors.Is(err, os.ErrNotExist) {
-		return true
-	} // A queued run has no host yet.
+		// Queued runs have no host yet. A settled run must still identify its host.
+		dir := c.flightDir(id)
+		return !exists(dir, receiptFile) && !exists(dir, landedFile)
+	}
 	if err != nil {
 		return false
 	}
@@ -188,6 +190,10 @@ func reusable(policy *v1.SchedulingPolicy, argv []string) *v1.ReusableCommand {
 		}
 	}
 	return nil
+}
+
+func sameOutputs(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 func outputsOf(policy *v1.SchedulingPolicy, argv []string) []string {
@@ -237,15 +243,17 @@ func closureKey(e transport.Environment, platform string) string {
 }
 
 // isolationOf names what a run is guaranteed. A shared one is evidence only for requests that ask for the same.
-func isolationOf(r fleet.Request, storageMib int64) string {
-	text := freshWorkspace + ", host requirements " + digestOf([]any{r.Isolation, r.Capabilities})
+func isolationOf(r fleet.Request) string {
+	capabilities := slices.Clone(r.Capabilities)
+	slices.Sort(capabilities)
+	text := freshWorkspace + ", host requirements " + digestOf([]any{r.Isolation, capabilities})
 	if r.Quiet {
 		text += ", quiet host"
 	}
 	for _, kind := range slices.Sorted(maps.Keys(r.Need.Devices)) {
 		text += fmt.Sprintf(", %d of device %q", r.Need.Devices[kind], kind)
 	}
-	return text + fmt.Sprintf(", %d bytes of storage", storageMib*mebibyte)
+	return text + fmt.Sprintf(", %d bytes of storage", r.Need.Storage)
 }
 
 // inputsOf lists everything that may change a shared result. What cannot be pinned is named, which keeps the work
@@ -255,7 +263,7 @@ func inputsOf(o *order, closure string) reuse.Inputs {
 		Repository: o.Request.Project, Revision: o.Source.Revision, Tree: o.Source.Tree, Edits: editsOf(o.Source.Edits),
 		Directory: ".", Command: o.Argv, Closure: pinned(closure), Platform: o.Request.Platform,
 		Bindings: map[string]string{}, External: map[string]string{"environment": pinned(digestOf(o.Activation))},
-		Isolation: isolationOf(o.Request, o.Schedule.GetStorageMib()), Outputs: []reuse.Output{},
+		Isolation: isolationOf(o.Request), Outputs: []reuse.Output{},
 		Limits: reuse.Limits{
 			Timeout: o.Request.Limit, MilliCPU: o.Request.Need.MilliCPU, MemoryBytes: o.Request.Need.Memory,
 			OutputBytes: outputLimit,
@@ -349,7 +357,7 @@ func (c *Controller) shareResult(
 		return err
 	}
 	out := reuse.Result{
-		Attempt: o.Request.ID, Launch: 1, Outcome: shareOutcome(f, r), Realized: asked.Inputs,
+		Attempt: o.Request.ID, Launch: 1, Outcome: shareOutcome(f, r),
 		Evidence: reuse.Evidence{
 			Observation: o.Design + "/" + o.Attempt, Execution: o.Request.ID, Host: f.Target.Host,
 			Ended: time.UnixMilli(r.Ended), ExitCode: int(r.Result.ExitCode), Truncated: r.Result.Truncated,
@@ -360,6 +368,7 @@ func (c *Controller) shareResult(
 		out.Evidence.Started = time.UnixMilli(r.Acknowledged)
 	}
 	if m := r.Manifest; m != nil {
+		out.Realized = asked.Inputs
 		out.Realized.Revision, out.Realized.Tree = m.Revision, m.Tree
 		out.Realized.Closure, out.Realized.Platform = pinned(r.Closure), m.Platform
 	}

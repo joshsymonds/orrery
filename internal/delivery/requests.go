@@ -583,7 +583,7 @@ func (c *Controller) showFlight(a *v1.CommandAttempt) {
 		return
 	}
 	c.showUse(a, f)
-	if a.Ended == 0 {
+	if a.Ended == 0 && p.Outcome != reusedRun {
 		c.showRunning(a, f)
 	}
 }
@@ -688,7 +688,8 @@ func (c *Controller) deliverPlaced(ctx context.Context, s *state, a *v1.CommandA
 	if o.replaceable(r) {
 		return c.replaceRun(ctx, s, a, o, r)
 	}
-	if exists(c.spool(a), outputsDir) {
+	a.Placement.Outputs = ""
+	if r.Result.ExitCode == 0 && len(o.Outputs) > 0 && exists(c.spool(a), outputsDir) {
 		a.Placement.Outputs = filepath.Join(c.spool(a), outputsDir)
 	}
 	if failure := c.record(ctx, s, a, r); failure != nil {
@@ -717,7 +718,7 @@ func (c *Controller) resultFor(ctx context.Context, s *state, a *v1.CommandAttem
 	if c.runOf(a) == a.Execution {
 		r, err := readRecord[receipt](c.spool(a), receiptFile)
 		if err == nil && r.Execution == a.Execution {
-			return r, nil
+			return r, c.checkOriginalOutputs(c.spool(a), o, r)
 		}
 		return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
 	}
@@ -731,6 +732,9 @@ func (c *Controller) resultFor(ctx context.Context, s *state, a *v1.CommandAttem
 		return nil, fmt.Errorf("replace outputs: %w", err)
 	}
 	got, err := store.Receipt(ctx, reader)
+	if err == nil && got.Outcome == reuse.Passed {
+		err = c.confirmSuccess(got)
+	}
 	if err == nil && len(got.Artifacts) > 0 {
 		got, err = store.Materialize(ctx, reader, outputs)
 	}
@@ -745,6 +749,48 @@ func (c *Controller) resultFor(ctx context.Context, s *state, a *v1.CommandAttem
 		return nil, err
 	}
 	return sharedReceipt(a, o, got, replace, c.now()), nil
+}
+
+// Policy can change between collecting the files and saving the consumer's Design.
+func (c *Controller) checkOriginalOutputs(dir string, o *order, r *receipt) error {
+	if !exists(dir, outputsDir) {
+		// A prior delivery may have removed a rejected copy before saving the Design.
+		if r.Result.ExitCode == 0 && len(o.Outputs) > 0 {
+			r.Result.ExitCode = capture.NoExit
+			r.Limit = "Declared outputs unavailable."
+		}
+		return nil
+	}
+	if r.Result.ExitCode == 0 {
+		policy, err := c.policyOf(o.Request.Project)
+		if err != nil {
+			return err
+		}
+		if len(o.Outputs) > 0 && sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
+			return nil
+		}
+		r.Result.ExitCode = capture.NoExit
+		r.Limit = "Declared outputs no longer approved."
+	}
+	return discardOutputs(dir)
+}
+
+// Complete can precede the physical receipt. Recovery may reject the outputs even
+// after the store committed success, so check before copying any shared files.
+func (c *Controller) confirmSuccess(got reuse.Receipt) error {
+	dir := c.flightDir(got.Attempt)
+	f, err := readRecord[flight](dir, flightFile)
+	if err != nil || f.Target.Host != got.Evidence.Host {
+		return reuse.ErrDenied
+	}
+	r, err := readRecord[receipt](dir, receiptFile)
+	if errors.Is(err, os.ErrNotExist) && !f.Closed {
+		return reuse.ErrPending
+	}
+	if err != nil || r.Execution != got.Attempt || r.Result.ExitCode != 0 || r.Manifest == nil {
+		return reuse.ErrDamaged
+	}
+	return nil
 }
 
 // replacing says whether a shared run may be started again. Only its own receipt tells whether the command began, and
@@ -779,6 +825,7 @@ func sharedReceipt(a *v1.CommandAttempt, o *order, got reuse.Receipt, replace st
 	out.Manifest.Tree, out.Manifest.Platform, out.Manifest.Identity = o.Source.Tree, o.Request.Platform, got.Key
 	how := "Shared the live run"
 	if got.Kind == reuse.Hit {
+		a.Started, a.Deadline = 0, 0
 		how = "Reused the verified result of"
 	}
 	whose := "Nothing ran for this request."
