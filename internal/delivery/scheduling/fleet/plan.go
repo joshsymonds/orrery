@@ -115,8 +115,9 @@ func sameTier(a, b *job) bool {
 
 // start is one placement of a plan.
 type start struct {
-	job  *job
-	seat seat
+	job   *job
+	seat  seat
+	until time.Time // protected start this backfill must end by
 }
 
 // score ranks plans that start the same requests. Earlier fields decide first and lower is better.
@@ -152,7 +153,7 @@ type planner struct {
 	order     []*job
 	best      *plan
 	cur       plan
-	waiters   int
+	protected bool
 	steps     int
 	truncated bool
 }
@@ -309,7 +310,7 @@ func (pl *planner) contested() (first, rest []*job) {
 // that start the same requests, score decides.
 func (pl *planner) solve(order []*job, free bool) *plan {
 	pl.order, pl.free = order, free
-	pl.best, pl.cur, pl.waiters, pl.steps = nil, plan{}, 0, 0
+	pl.best, pl.cur, pl.protected, pl.steps = nil, plan{}, false, 0
 	pl.search(0)
 	return pl.best
 }
@@ -348,11 +349,10 @@ func (pl *planner) search(i int) {
 	if !placed {
 		ln := pl.hold(j)
 		pl.cur.started = append(pl.cur.started, false)
-		pl.waiters++
 		pl.search(i + 1)
-		pl.waiters--
 		pl.cur.started = pl.cur.started[:len(pl.cur.started)-1]
 		if ln != nil {
+			pl.protected = false
 			ln.pop()
 		}
 		pl.cur.score = before
@@ -362,20 +362,23 @@ func (pl *planner) search(i int) {
 // compareStarted prefers the plan that starts the first request on which they differ.
 func compareStarted(a, b []bool) int { return slices.CompareFunc(a, b, compareBool) }
 
+// A ceiling remains committed until settlement. Predicted execution ends cannot release it.
+func (pl *planner) affords(j *job, st seat) bool {
+	ln := pl.lanes[st.lane]
+	return st.ceiling == 0 || (!pl.free && st.ceiling <= pl.budget[j.e.Request.Budget] &&
+		(ln.m.Host.BudgetMicros == 0 || st.ceiling <= ln.left))
+}
+
 // open reports whether a job can start on a seat now without delaying protected work.
 func (pl *planner) open(j *job, st seat) bool {
 	ln := pl.lanes[st.lane]
-	if st.ceiling > 0 && (pl.free || st.ceiling > pl.budget[j.e.Request.Budget] ||
-		ln.m.Host.BudgetMicros > 0 && st.ceiling > ln.left) {
-		return false
-	}
-	return ln.fits(j.use, j.e.Request.Quiet, pl.now, pl.now.Add(j.occupies))
+	return pl.affords(j, st) && ln.fits(j.use, j.e.Request.Quiet, pl.now, pl.now.Add(j.occupies))
 }
 
 func (pl *planner) take(j *job, st seat) {
 	pl.occupy(j, st)
 	pl.cur.started = append(pl.cur.started, true)
-	pl.cur.starts = append(pl.cur.starts, start{job: j, seat: st})
+	pl.cur.starts = append(pl.cur.starts, start{job: j, seat: st, until: pl.backfillUntil(j, st)})
 	late := int64(0)
 	if st.late {
 		late = 1
@@ -403,7 +406,7 @@ func (pl *planner) occupy(j *job, st seat) {
 // hold protects the earliest start of the first waiting request from everything ranked after it. Aged work ranks by age,
 // so each aged request in turn becomes the first one waiting. It returns the lane it changed.
 func (pl *planner) hold(j *job) *lane {
-	if pl.waiters > 0 {
+	if pl.protected {
 		return nil
 	}
 	at, st, ok := pl.earliest(j)
@@ -412,6 +415,7 @@ func (pl *planner) hold(j *job) *lane {
 	}
 	ln := pl.lanes[st.lane]
 	ln.push(span{start: at, end: at.Add(j.occupies), use: j.use, quiet: j.e.Request.Quiet, held: j.id()})
+	pl.protected = true
 	const headStart = 3
 	pl.cur.score[headStart] += int64(at.Sub(pl.now) / time.Second)
 	return ln
@@ -423,7 +427,7 @@ func (pl *planner) earliest(j *job) (time.Time, seat, bool) {
 	var where seat
 	found := false
 	for _, st := range j.seats {
-		if pl.free && st.ceiling > 0 {
+		if !pl.affords(j, st) {
 			continue
 		}
 		ln := pl.lanes[st.lane]
@@ -451,7 +455,7 @@ func (pl *planner) earliest(j *job) (time.Time, seat, bool) {
 
 // replay puts a plan on the lanes for good, including the starts it protects.
 func (pl *planner) replay(order []*job, chosen *plan, free bool) {
-	pl.free, pl.waiters = free, 0
+	pl.free, pl.protected = free, false
 	next := 0
 	for i, j := range order {
 		if chosen.started[i] {
@@ -460,49 +464,85 @@ func (pl *planner) replay(order []*job, chosen *plan, free bool) {
 			continue
 		}
 		pl.hold(j)
-		pl.waiters++
 	}
 }
 
-// fill places the rest of the queue one request at a time beside what is already on the lanes.
-func (pl *planner) fill(rest []*job) []start {
+// backfillUntil records the boundary that makes a short backfill safe. Dispatch can
+// occur later than planning, so launch must check the full execution and cleanup again.
+func (pl *planner) backfillUntil(j *job, st seat) time.Time {
+	for _, sp := range pl.lanes[st.lane].spans {
+		if sp.held != "" && !pl.now.Add(j.occupies).After(sp.start) {
+			return sp.start
+		}
+	}
+	return time.Time{}
+}
+
+func (s *state) delaysHead(_ Policy, r *holding, now time.Time) bool {
+	return !r.BackfillUntil.IsZero() && now.Add(r.Request.Limit+r.Request.Cleanup).After(r.BackfillUntil)
+}
+
+// fill admits a later start only if it fits on the same host in every open option.
+// Each option spends its own remaining budget and protects its own first feasible waiter.
+func (pl *planner) fill(rest []*job, others []*planner) []start {
+	plans := append([]*planner{pl}, others...)
 	var out []start
 	for _, j := range rest {
-		i := slices.IndexFunc(j.seats, func(st seat) bool { return pl.open(j, st) })
+		i := slices.IndexFunc(j.seats, func(st seat) bool {
+			return !slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, st) })
+		})
 		if i < 0 {
-			pl.hold(j)
-			pl.waiters++
+			for _, p := range plans {
+				p.hold(j)
+			}
 			continue
 		}
-		pl.occupy(j, j.seats[i])
-		out = append(out, start{job: j, seat: j.seats[i]})
+		st := start{job: j, seat: j.seats[i]}
+		for _, p := range plans {
+			st.protect(p.backfillUntil(j, st.seat))
+			p.occupy(j, st.seat)
+		}
+		out = append(out, st)
 	}
 	return out
 }
 
+func (st *start) protect(at time.Time) {
+	if !at.IsZero() && (st.until.IsZero() || at.Before(st.until)) {
+		st.until = at
+	}
+}
+
+// fork isolates the mutable timeline and remaining balances of one alternative.
+func (pl *planner) fork() *planner {
+	p := *pl
+	p.budget = maps.Clone(pl.budget)
+	p.lanes = make([]*lane, len(pl.lanes))
+	for i, ln := range pl.lanes {
+		copyLane := *ln
+		copyLane.spans = slices.Clone(ln.spans)
+		p.lanes[i] = &copyLane
+	}
+	return &p
+}
+
 // forecast estimates the start of waiting jobs, assuming each takes its expected time. It uses copies of the lanes.
 func (pl *planner) forecast(waiting []*job) map[string]forecast {
-	kept := make([][]span, len(pl.lanes))
-	for i, ln := range pl.lanes {
-		kept[i] = ln.spans
-		ln.spans = slices.Clone(ln.spans)
+	pl = pl.fork()
+	// Remove the tentative hold before forecasting the queue. The protected job
+	// itself is forecast once and must still fit the remaining budget.
+	for _, ln := range pl.lanes {
+		ln.spans = slices.DeleteFunc(ln.spans, func(sp span) bool { return sp.held != "" })
 	}
 	out := map[string]forecast{}
 	for _, j := range waiting[:min(len(waiting), estimated)] {
-		// A protected start is already on a lane. It stands for the job itself.
-		if at, host, ok := pl.unhold(j); ok {
-			out[j.id()] = forecast{at: at, host: host}
-			continue
-		}
 		if at, st, ok := pl.earliest(j); ok {
-			pl.lanes[st.lane].push(span{
-				start: at, end: at.Add(st.est.expected), use: j.use, quiet: j.e.Request.Quiet,
-			})
-			out[j.id()] = forecast{at: at, host: st.host}
+			ln := pl.lanes[st.lane]
+			ln.push(span{start: at, end: at.Add(st.est.expected), use: j.use, quiet: j.e.Request.Quiet})
+			ln.left -= st.ceiling
+			pl.budget[j.e.Request.Budget] -= st.ceiling
+			out[j.id()] = forecast{at: at, host: st.host, high: st.est.high}
 		}
-	}
-	for i, ln := range pl.lanes {
-		ln.spans = kept[i]
 	}
 	return out
 }
@@ -510,19 +550,7 @@ func (pl *planner) forecast(waiting []*job) map[string]forecast {
 type forecast struct {
 	at   time.Time
 	host string
-}
-
-// unhold shortens a protected start to its expected time, so later estimates are not made from the worst case.
-func (pl *planner) unhold(j *job) (time.Time, string, bool) {
-	for _, ln := range pl.lanes {
-		for i := range ln.spans {
-			if sp := &ln.spans[i]; sp.held == j.id() {
-				sp.end = sp.start.Add(pl.s.predict(j.e.Request, ln.m).expected)
-				return sp.start, ln.m.Host.ID, true
-			}
-		}
-	}
-	return time.Time{}, "", false
+	high time.Duration
 }
 
 // heldFrom names the protected work that keeps a job off a host it would otherwise overlap.

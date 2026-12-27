@@ -53,11 +53,15 @@ func (pl *planner) decide() ([]start, string) {
 		chosen, why = options[0], "starts more waiting work than strict arrival order"
 	}
 	starts := chosen.plan.starts
+	var others []*planner
 	if len(options) > 1 {
 		if common, open := pl.offer(options); open {
 			starts = common
 			for _, v := range options[1:] {
-				pl.reserve(v)
+				other := pl.fork()
+				other.replay(v.order, v.plan, v.free)
+				other.free = false
+				others = append(others, other)
 			}
 		} else {
 			why = "default plan: choices are disabled or none was made in time"
@@ -65,38 +69,14 @@ func (pl *planner) decide() ([]start, string) {
 	}
 	pl.replay(chosen.order, chosen.plan, chosen.free)
 	pl.free = false
-	return append(slices.Clone(starts), pl.fill(rest)...), why
-}
-
-// reserve keeps the capacity an alternative needs away from the rest of the queue while the choice is open.
-func (pl *planner) reserve(v *variant) {
-	for _, st := range v.plan.starts {
-		ln := pl.lanes[st.seat.lane]
-		ln.push(
-			span{start: pl.now, end: pl.now.Add(st.seat.est.expected), use: st.job.use, quiet: st.job.e.Request.Quiet},
-		)
-	}
+	return append(slices.Clone(starts), pl.fill(rest, others)...), why
 }
 
 func (pl *planner) variant(order []*job, free bool) *variant {
 	v := &variant{order: order, free: free, plan: pl.solve(order, free)}
-	kept := make([][]span, len(pl.lanes))
-	for i, ln := range pl.lanes {
-		kept[i] = slices.Clone(ln.spans)
-	}
-	left, budget := make([]int64, len(pl.lanes)), map[string]int64{}
-	for i, ln := range pl.lanes {
-		left[i] = ln.left
-	}
-	for k, n := range pl.budget {
-		budget[k] = n
-	}
-	pl.replay(order, v.plan, free)
-	v.metrics = pl.metrics(v)
-	for i, ln := range pl.lanes {
-		ln.spans, ln.left = kept[i], left[i]
-	}
-	pl.budget, pl.free = budget, false
+	trial := pl.fork()
+	trial.replay(order, v.plan, free)
+	v.metrics = trial.metrics(v)
 	return v
 }
 
@@ -116,12 +96,12 @@ func (pl *planner) metrics(v *variant) Metrics {
 	}
 	expected := pl.forecast(waiting)
 	for _, j := range waiting {
-		wait := j.occupies
+		wait, high := j.occupies, j.seats[0].est.high
 		if f, ok := expected[j.id()]; ok {
-			wait = f.at.Sub(pl.now)
+			wait, high = f.at.Sub(pl.now), f.high
 		}
 		out.TotalWait += wait
-		if by := j.e.Request.Deadline; !by.IsZero() && pl.now.Add(wait+j.seats[0].est.high).After(by) {
+		if by := j.e.Request.Deadline; !by.IsZero() && pl.now.Add(wait+high).After(by) {
 			out.Late++
 		}
 	}
@@ -221,9 +201,7 @@ func (pl *planner) offer(options []*variant) ([]start, bool) {
 	if !pl.now.Before(o.DecideBy) {
 		return nil, false
 	}
-	for i, v := range options {
-		o.Options = append(o.Options, pl.option(fmt.Sprintf("plan-%d", i+1), v, differs))
-	}
+	pl.describeOptions(o, options, common, differs)
 	o.Default = o.Options[0].ID
 	o.ID = identify(o.Options, pl.s.Seq, pl.s.Fence, pl.s.Epoch)
 	for _, c := range o.Contenders {
@@ -233,6 +211,39 @@ func (pl *planner) offer(options []*variant) ([]start, bool) {
 	}
 	pl.s.Offer = o
 	return common, true
+}
+
+func (pl *planner) describeOptions(o *Offer, options []*variant, common []start, differs func(*job) bool) {
+	for _, c := range o.Contenders {
+		pl.s.Queue[c.Request].BackfillByHost = nil
+	}
+	for i, v := range options {
+		for _, st := range v.plan.starts {
+			st.rememberBoundary(common)
+		}
+		o.Options = append(o.Options, pl.option(fmt.Sprintf("plan-%d", i+1), v, differs))
+	}
+}
+
+// Common starts must meet the tightest boundary in any plan. Contested
+// starts keep their per-host boundary until Choose consumes the offer.
+func (st *start) rememberBoundary(common []start) {
+	if st.until.IsZero() {
+		return
+	}
+	for k := range common {
+		if common[k].job == st.job {
+			common[k].protect(st.until)
+			return
+		}
+	}
+	e := st.job.e
+	if e.BackfillByHost == nil {
+		e.BackfillByHost = map[string]time.Time{}
+	}
+	if old := e.BackfillByHost[st.seat.host]; old.IsZero() || st.until.Before(old) {
+		e.BackfillByHost[st.seat.host] = st.until
+	}
 }
 
 func (pl *planner) contender(j *job) Contender {
@@ -307,15 +318,10 @@ func (l *Ledger) Choose(ctx context.Context, c Choice) ([]Reservation, error) {
 		var admitted []Reservation
 		done := settledChoice{Choice: c}
 		for _, p := range option.Start {
-			e, m := s.Queue[p.Request], s.Hosts[p.Host]
-			if e == nil || m == nil {
-				return nil, fmt.Errorf("%w: %s on %s", ErrStale, p.Request, p.Host)
+			r, err := s.chooseStart(l.policy, p, now, why)
+			if err != nil {
+				return nil, err
 			}
-			if reasons := s.refusals(l.policy, m, e.Request, s.demand(e.Request), now); len(reasons) > 0 {
-				return nil, fmt.Errorf("%w: %s can no longer start on %s: %s %s",
-					ErrStale, p.Request, p.Host, reasons[0].Code, reasons[0].Detail)
-			}
-			r := s.admit(l.policy, e, m, now, why).Reservation
 			admitted = append(admitted, r)
 			done.Tickets = append(done.Tickets, r.Ticket)
 		}
@@ -324,6 +330,25 @@ func (l *Ledger) Choose(ctx context.Context, c Choice) ([]Reservation, error) {
 		s.Epoch++
 		return admitted, nil
 	})
+}
+
+func (s *state) chooseStart(policy Policy, p Placement, now time.Time, why string) (Reservation, error) {
+	e, m := s.Queue[p.Request], s.Hosts[p.Host]
+	if e == nil || m == nil {
+		return Reservation{}, fmt.Errorf("%w: %s on %s", ErrStale, p.Request, p.Host)
+	}
+	if reasons := s.refusals(policy, m, e.Request, s.demand(e.Request), now); len(reasons) > 0 {
+		return Reservation{}, fmt.Errorf("%w: %s can no longer start on %s: %s %s",
+			ErrStale, p.Request, p.Host, reasons[0].Code, reasons[0].Detail)
+	}
+	until := e.BackfillByHost[p.Host]
+	if !until.IsZero() && now.Add(e.Request.Limit+e.Request.Cleanup).After(until) {
+		return Reservation{}, fmt.Errorf("%w: %s would delay protected work", ErrStale, p.Request)
+	}
+	e.BackfillByHost = nil
+	h := s.admit(policy, e, m, now, why)
+	h.BackfillUntil = until
+	return h.Reservation, nil
 }
 
 func (s *state) recall(tickets []Ticket) ([]Reservation, error) {
@@ -353,10 +378,16 @@ func (s *state) decline(o *Offer, chosen Option, p Policy, now time.Time, why st
 		if e == nil {
 			continue
 		}
-		e.Declined, e.DeclinedUntil, e.DeclinedWhy = nil, until, why
+		e.BackfillByHost = nil
+		e.Declined, e.DeclinedUntil, e.DeclinedWhy = nil, time.Time{}, ""
+		need := s.demand(e.Request)
 		for _, other := range o.Options {
 			for _, st := range other.Start {
-				if st.Request == id && !slices.Contains(e.Declined, st.Host) {
+				// Where the chosen starts already occupy the host, the choice
+				// was an ordering. Let release make the host available immediately.
+				if st.Request == id && !slices.Contains(e.Declined, st.Host) &&
+					len(s.crowded(s.Hosts[st.Host], e.Request, need)) == 0 {
+					e.DeclinedUntil, e.DeclinedWhy = until, why
 					e.Declined = append(e.Declined, st.Host)
 				}
 			}

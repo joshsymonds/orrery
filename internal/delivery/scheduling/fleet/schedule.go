@@ -32,7 +32,10 @@ func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
 		for _, st := range starts {
 			// The planner uses the same rules. This check is what makes an overbooked admission impossible.
 			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.job.need, now)) == 0 {
-				round.Admitted = append(round.Admitted, s.admit(l.policy, st.job.e, m, now, why).Reservation)
+				st.job.e.BackfillByHost = nil
+				h := s.admit(l.policy, st.job.e, m, now, why)
+				h.BackfillUntil = st.until
+				round.Admitted = append(round.Admitted, h.Reservation)
 			}
 		}
 		if s.Offer != nil {
@@ -64,7 +67,6 @@ func (pl *planner) settleBeside(o *Offer) {
 	for _, j := range first {
 		if !slices.ContainsFunc(o.Contenders, func(c Contender) bool { return c.Request == j.id() }) {
 			pl.hold(j)
-			pl.waiters++
 		}
 	}
 }
@@ -103,13 +105,12 @@ func (pl *planner) explain(round *Round) {
 			d.Action = ActionOffered
 		}
 		d.Reasons = pl.reasons(j)
-		at := pl.now
-		if f, ok := expected[j.id()]; ok {
-			at = f.at
-			d.Earliest, d.EarliestHost = f.at, f.host
+		if len(j.seats) > 0 {
+			d.Late = j.seats[0].late
 		}
-		if len(j.seats) > 0 && !q.Deadline.IsZero() {
-			d.Late = at.Add(j.seats[0].est.high).After(q.Deadline)
+		if f, ok := expected[j.id()]; ok {
+			d.Earliest, d.EarliestHost = f.at, f.host
+			d.Late = !q.Deadline.IsZero() && f.at.Add(f.high).After(q.Deadline)
 		}
 		round.Decisions = append(round.Decisions, d)
 	}
