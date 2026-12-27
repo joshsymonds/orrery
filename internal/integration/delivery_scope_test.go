@@ -98,8 +98,11 @@ func TestScopePublicationObligation(t *testing.T) {
 	if s := view.Scopes[0]; !owed || s.Released || !s.Stated || !s.Resolved || s.Audience != "production" {
 		t.Fatalf("inspection lost what is owed: %v", view)
 	}
-	director.finish(t, "done", "Waiting for a route")
-	p.next(t, "Director", "publication investigated").finish(t, "done", "Asked the owner for a grant")
+	// The Director is still running. Read the investigation on this turn
+	// before finishing so the notice cannot race a replacement Director.
+	director.notice(t, "publication investigated", shipper.Session, "It needs a grant.")
+	director.finish(t, "done", "Asked the owner for a grant")
+	p.returned(t, director.Session)
 	if _, err := os.Stat(p.target); !os.IsNotExist(err) {
 		t.Fatal("an investigation wrote something")
 	}
