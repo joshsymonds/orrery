@@ -93,7 +93,11 @@ func (s *Sender) send(
 	if err != nil {
 		return nil, refusal(connect.CodeInvalidArgument, err)
 	}
-	if kind == KindSay && protocol.ServiceThread(msg.GetSay().GetId()) {
+	service, err := s.serviceTarget(ctx, msg.GetSay().GetId())
+	if err != nil {
+		return nil, s.internal(ctx, err)
+	}
+	if kind == KindSay && service {
 		if s.cfg.OwnerPeer == nil || !s.cfg.OwnerPeer(ctx) {
 			return nil, refusal(connect.CodePermissionDenied, errors.New("send service messages from an owner client"))
 		}
@@ -138,6 +142,28 @@ func (s *Sender) send(
 		return nil, s.internal(ctx, err)
 	}
 	return &orreryv1.InboxSendResponse{Receipt: receipt}, nil
+}
+
+// serviceTarget preserves engine and step sessions created before the prefix was
+// reserved. Stores without engine rows still require owner admission for the prefix.
+func (s *Sender) serviceTarget(ctx context.Context, id string) (bool, error) {
+	if !protocol.ServiceThread(id) {
+		return false, nil
+	}
+	reader, ok := s.cfg.Store.(interface {
+		EngineSession(context.Context, string) (store.EngineRow, error)
+	})
+	if !ok {
+		return true, nil
+	}
+	_, err := reader.EngineSession(ctx, id)
+	if errors.Is(err, store.ErrNoEngineSession) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read send target %s: %w", id, err)
+	}
+	return false, nil
 }
 
 // checkDevice refuses a caller whose device no registry knows, which is failed_precondition, or whose device belongs to

@@ -629,9 +629,6 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (string, error) {
 		}
 		return m.start(ctx, id, req)
 	}
-	if protocol.ServiceThread(req.ID) {
-		return "", ErrBadID
-	}
 	if err := checkID(req.ID); err != nil {
 		return "", err
 	}
@@ -643,6 +640,9 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (string, error) {
 				return req.ID, nil
 			case !errors.Is(err, ErrNoSession):
 				return "", err
+			case protocol.ServiceThread(req.ID):
+				// Reserve new IDs only. Older sessions can already have this prefix.
+				return "", ErrBadID
 			}
 			return m.start(ctx, req.ID, req)
 		},
@@ -892,12 +892,13 @@ func (m *Manager) dropKeptLocked(id string) {
 // the session's notice. It returns an error wrapping ErrNoSession when no engine row has that id.
 func (m *Manager) Seen(ctx context.Context, id string) error {
 	defer m.calls.enter()()
-	if protocol.ServiceThread(id) {
+	_, err := m.engineRow(ctx, id)
+	if errors.Is(err, ErrNoSession) && protocol.ServiceThread(id) {
 		// An empty service conversation has no session or holder yet.
 		seen := strconv.FormatInt(m.now().Unix(), 10)
 		return m.writer.Commit(ctx, id, store.ServiceSeen{ID: id, Seen: seen})
 	}
-	if _, err := m.engineRow(ctx, id); err != nil {
+	if err != nil {
 		return fmt.Errorf("mark session %s seen: %w", id, err)
 	}
 	now := m.now()
@@ -3273,13 +3274,17 @@ func (m *Manager) checkOpen() error {
 	return nil
 }
 
-// newSessionID returns 128 random bits in hex.
+// newSessionID returns a random hex ID outside the reserved service range.
 func newSessionID() (string, error) {
 	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", fmt.Errorf("session id: %w", err)
+	for {
+		if _, err := rand.Read(raw[:]); err != nil {
+			return "", fmt.Errorf("session id: %w", err)
+		}
+		if id := hex.EncodeToString(raw[:]); !protocol.ServiceThread(id) {
+			return id, nil
+		}
 	}
-	return hex.EncodeToString(raw[:]), nil
 }
 
 // newWriteID returns the write id of a prompt about to be sent: a random version-4 UUID, which the prompt is also sent
