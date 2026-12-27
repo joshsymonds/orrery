@@ -97,7 +97,7 @@ request set `selected:true` to send HEAD with just the listed edits. Omit edits 
 mode for the committed tree. Inspect `placement.excluded` for the number of excluded
 changes. Ignored local files do not travel as source. `includeBase:true` includes the
 agreed base for a comparison, without exporting intermediate history. For a base or
-frozen Candidate use the Engineer's usual `capture.revision` and omit edits. Remote
+frozen Candidate use the usual `revision` field on the Engineer's capture and omit edits. Remote
 workspace snapshots are taken on the role host. Committed local source can be packed
 after a miss. The destination verifies the pack, commit and tree, uses its configured
 builders and substituters for activation, and records store path and closure evidence.
@@ -167,12 +167,12 @@ store definitions changed.
 
 | Command | Observed result |
 |---|---|
-| `go test ./internal/delivery/scheduling/fleet -run "TestTransferIsNotALaunch&#124;TestReplayConsumers"` | Initially counted one launch and 5,000 micros without a worker. The replay admitted a cross-closure join, measured one wait and missed the late subscriber. Both corrected cases passed. |
+| `go test ./internal/delivery/scheduling/fleet -run "TestTransferIsNotALaunch\|TestReplayConsumers"` | Initially counted one launch and 5,000 micros without a worker. The replay admitted a cross-closure join, measured one wait and missed the late subscriber. Both corrected cases passed. |
 | `go test ./internal/delivery/scheduling/fleet -run TestInterruptBeforeAcknowledgment` | Initially dropped a 100,000-micro commitment and refused the recovered start. Passed with one launch and 5,000 micros after replaying the acknowledgment twice. |
 | `go test ./internal/integration -run TestSchedulingRecoversByOperation -count=1` | Initially rejected the fleet verb. Passed after integration, with two recorded starts across controller death, recovered output, exit status and changed-content refusal. |
 | `go test -timeout=100s -v ./internal/integration -run TestSchedulingSharesOneLaunch -count=1` | Caught a read requiring an operation ID, then a retry losing its attempt on replay. Passed with CLI and MCP submissions and reads, a named shell, fresh output without sharing approval, concurrent subscribers, observed detach, hit, independent retries and a shell change. |
-| `go test -v -count=1 -timeout=100s ./internal/delivery -run "TestCancelEndsASilentTransfer&#124;TestScheduledTerminalBeforeReply&#124;TestScheduledPacking"` | Passed with disposable command agents. Both packing orders held until the full queue existed. A lost terminal reply recovered selected edits and one execution. A silent transfer cancelled with zero launches, charges and reserved CPUs. |
-| `go test -v -count=1 ./internal/delivery -run "TestStoreLearnsWhatItMissed&#124;TestSharedRunSurvivesTheLossOfAnyWrite&#124;TestInterruptedPreparationLeavesNoEdits"` | Passed. Faults cover the fleet and Design writes, subscription reply loss, store absence and retained versus abandoned inputs. They do not enumerate every disk write. |
+| `go test -v -count=1 -timeout=100s ./internal/delivery -run "TestCancelEndsASilentTransfer\|TestScheduledTerminalBeforeReply\|TestScheduledPacking"` | Passed with disposable command agents. Both packing orders held until the full queue existed. A lost terminal reply recovered selected edits and one execution. A silent transfer cancelled with zero launches, charges and reserved CPUs. |
+| `go test -v -count=1 ./internal/delivery -run "TestStoreLearnsWhatItMissed\|TestSharedRunSurvivesTheLossOfAnyWrite\|TestInterruptedPreparationLeavesNoEdits"` | Passed. Faults cover the fleet and Design writes, subscription reply loss, store absence and retained versus abandoned inputs. They do not enumerate every disk write. |
 | `go test -timeout=100s -v ./internal/integration -run TestSchedulingReportsAContaminatedQuietRun -count=1` | Passed with a clean control, short and sampled simulated interference, deferred competing work and separate wait and run durations. |
 
 The same public fixtures exercised a synthetic private profile, transient enrollment during
