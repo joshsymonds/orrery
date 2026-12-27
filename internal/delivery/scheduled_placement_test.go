@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"os"
@@ -30,10 +29,8 @@ func idleNode(ctx context.Context, stateDir, scope string, q *wire.CommandWork) 
 	if err := holder.PrepareDir(root); err != nil {
 		return nil, errors.Join(err)
 	}
-	sample, err := json.Marshal(
-		hostSample{Boot: bootID(), Root: sourceID(root), Platform: runtime.GOOS + "/" + runtime.GOARCH},
-	)
-	return &wire.CommandAnswer{Root: root, Sample: sample}, errors.Join(err)
+	sample := &wire.CommandSample{Boot: bootID(), Root: sourceID(root), Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	return &wire.CommandAnswer{Root: root, Sample: sample}, nil
 }
 
 func (f *captureFixture) scheduledHost(t *testing.T, opts fleettest.Options, hosts ...*v1.FleetHost) {

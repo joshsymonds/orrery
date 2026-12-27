@@ -3,13 +3,13 @@ package delivery
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -46,8 +46,14 @@ func nodeSample(root string, out *wire.CommandAnswer) error {
 	if s.Boot == "" || s.Root == "" {
 		return errors.New("unknown host identity")
 	}
-	out.Sample, err = json.Marshal(s)
-	return errors.Join(err)
+	out.Sample = &wire.CommandSample{
+		Platform: s.Platform, Root: s.Root, Boot: s.Boot, BusyNanos: int64(s.Busy),
+		Memory: s.Memory, Rate: s.Rate, Heaviest: s.Heaviest, Placed: make(map[int64]*wire.CommandUse),
+	}
+	for fence, use := range s.Placed {
+		out.Sample.Placed[fence] = &wire.CommandUse{CpuNanos: int64(use.CPU), Memory: use.Memory}
+	}
+	return nil
 }
 
 func (c *Controller) sample(ctx context.Context, name string) (hostSample, error) {
@@ -62,8 +68,16 @@ func (c *Controller) sample(ctx context.Context, name string) (hostSample, error
 	if err != nil {
 		return sample, fmt.Errorf("read capacity: %w", err)
 	}
-	if json.Unmarshal(answer.Sample, &sample) != nil || sample.Boot == "" || sample.Platform == "" {
+	s := answer.Sample
+	if s.GetBoot() == "" || s.Platform == "" || s.Root == "" {
 		return sample, transport.ErrTarget
+	}
+	sample = hostSample{
+		Platform: s.Platform, Root: s.Root, Boot: s.Boot, Busy: time.Duration(s.BusyNanos),
+		Memory: s.Memory, Rate: s.Rate, Heaviest: s.Heaviest, Placed: make(map[int64]placedUse),
+	}
+	for fence, use := range s.Placed {
+		sample.Placed[fence] = placedUse{CPU: time.Duration(use.CpuNanos), Memory: use.Memory}
 	}
 	return sample, nil
 }
@@ -76,8 +90,8 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 	if err != nil {
 		return err
 	}
-	out.Source, err = json.Marshal(src)
-	return errors.Join(err)
+	out.Source = encodeSource(src)
+	return nil
 }
 
 func localSnapshot(
@@ -132,8 +146,9 @@ func (c *Controller) snapshotWorkspace(
 	if failure := target.RemoveAll(ctx, dir); failure != nil {
 		return src, fmt.Errorf("remove remote snapshot: %w", failure)
 	}
-	if err != nil || json.Unmarshal(answer.Source, &src) != nil || digestBytes(data) != src.Pack {
+	snapshot := decodeSource(answer.Source)
+	if err != nil || snapshot == nil || digestBytes(data) != snapshot.Pack {
 		return src, transport.ErrInvalid
 	}
-	return src, errors.Join(os.WriteFile(pack, data, 0o600))
+	return *snapshot, errors.Join(os.WriteFile(pack, data, 0o600))
 }

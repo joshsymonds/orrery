@@ -1430,7 +1430,7 @@ message CommandWork {
 }
 
 message CommandJob {
-  bytes source = 6;
+  CommandSource source = 6;
   string closure = 7;
   repeated string outputs = 8;
   string root_id = 9;
@@ -1442,8 +1442,8 @@ message CommandJob {
 }
 
 message CommandAnswer {
-  bytes sample = 4;
-  bytes source = 5;
+  CommandSample sample = 4;
+  CommandSource source = 5;
   int64 acknowledged = 6;
   int64 fence = 7;
   bool staged = 3;
@@ -1488,4 +1488,39 @@ message CommandArtifact {
   string digest = 2;
   int64 size = 3;
   bool executable = 4;
+}
+
+message CommandSource {
+  string revision = 1;
+  string base = 2;
+  string tree = 3;
+  repeated CommandEdit edits = 4;
+  string format = 5;
+  bool root = 6;
+  string pack = 7;
+  int64 size = 8;
+  string comparison = 9;
+  int64 excluded = 10;
+}
+
+message CommandEdit {
+  string path = 1;
+  string blob = 2;
+  string mode = 3;
+}
+
+message CommandSample {
+  string platform = 1;
+  string root = 2;
+  string boot = 3;
+  int64 busy_nanos = 4;
+  int64 memory = 5;
+  map<int64, CommandUse> placed = 6;
+  int64 rate = 7;
+  string heaviest = 8;
+}
+
+message CommandUse {
+  int64 cpu_nanos = 1;
+  int64 memory = 2;
 }

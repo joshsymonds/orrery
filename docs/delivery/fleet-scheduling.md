@@ -148,7 +148,7 @@ The shared store targets 24-hour retention, 10 GiB and 10,000 attempts. Receipt 
 and private outputs have a 30-day retention window with periodic cleanup. Active claims
 and unresolved accounts can extend retention. Design history survives eviction.
 The PostgreSQL baseline adds `scheduling_records`. Follow the [schema cutover](../../internal/store/postgres/README.md)
-before running on an existing cluster. Upgrade command nodes together with the controller.
+before running on an existing cluster. Upgrade command nodes together with the controller for fleet protocol version 8.
 
 ## Port evidence
 
@@ -174,6 +174,7 @@ store definitions changed.
 | `go test -v -count=1 -timeout=100s ./internal/delivery -run "TestCancelEndsASilentTransfer\|TestScheduledTerminalBeforeReply\|TestScheduledPacking"` | Passed with disposable command agents. Both packing orders held until the full queue existed. A lost terminal reply recovered selected edits and one execution. A silent transfer cancelled with zero launches, charges and reserved CPUs. |
 | `go test -v -count=1 ./internal/delivery -run "TestStoreLearnsWhatItMissed\|TestSharedRunSurvivesTheLossOfAnyWrite\|TestInterruptedPreparationLeavesNoEdits"` | Passed. Faults cover the fleet and Design writes, subscription reply loss, store absence and retained versus abandoned inputs. They do not enumerate every disk write. |
 | `go test -timeout=100s -v ./internal/integration -run TestSchedulingReportsAContaminatedQuietRun -count=1` | Passed with a clean control, short and sampled simulated interference, deferred competing work and separate wait and run durations. |
+| `go test ./internal/fleetctl ./internal/delivery -run "TestFleetIsProtobuf\|TestFleetProtocolCoversWire\|TestScheduledTerminalBeforeReply"` | The first combined gate rejected encoded source and sample fields and the stale fleet version. Typed protobuf messages and a new fingerprint passed the protocol and lost-reply tests. |
 
 The same public fixtures exercised a synthetic private profile, transient enrollment during
 a backlog, budget and non-repeatable refusal, drain and interruption, and a fresh frozen

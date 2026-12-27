@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"encoding/json"
 	"errors"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
@@ -20,13 +19,35 @@ const (
 	cleanCommand   = fleet.CommandOperation_COMMAND_OPERATION_CLEAN
 )
 
+func encodeSource(s transport.Source) *fleet.CommandSource {
+	out := &fleet.CommandSource{
+		Revision: s.Revision, Base: s.Base, Tree: s.Tree, Format: s.Format,
+		Root: s.Root, Pack: s.Pack, Size: s.Size, Comparison: s.Comparison, Excluded: s.Excluded,
+	}
+	for _, edit := range s.Edits {
+		out.Edits = append(out.Edits, &fleet.CommandEdit{Path: edit.Path, Blob: edit.Blob, Mode: edit.Mode})
+	}
+	return out
+}
+
+func decodeSource(s *fleet.CommandSource) *transport.Source {
+	if s == nil {
+		return nil
+	}
+	out := &transport.Source{
+		Revision: s.Revision, Base: s.Base, Tree: s.Tree, Format: s.Format,
+		Root: s.Root, Pack: s.Pack, Size: s.Size, Comparison: s.Comparison, Excluded: s.Excluded,
+	}
+	for _, edit := range s.Edits {
+		out.Edits = append(out.Edits, transport.Edit{Path: edit.Path, Blob: edit.Blob, Mode: edit.Mode})
+	}
+	return out
+}
+
 func encodeJob(j *job) *fleet.CommandJob {
 	out := &fleet.CommandJob{Attempt: j.Attempt, Argv: j.Argv, Prepare: j.Prepare, Disposable: j.Disposable}
 	if j.Source != nil {
-		data, err := json.Marshal(j.Source)
-		if err == nil {
-			out.Source = data
-		}
+		out.Source = encodeSource(*j.Source)
 		out.Closure, out.Outputs, out.RootId = j.Closure, j.Outputs, j.RootID
 	}
 	if p := j.Profile; p != nil {
@@ -59,8 +80,8 @@ func decodeJob(q *fleet.CommandWork) (*job, error) {
 		OnNode:     true,
 	}
 	if a.Schedule != nil {
-		j.Source = new(transport.Source)
-		if json.Unmarshal(data.Source, j.Source) != nil || a.Placement.GetFence() <= 0 ||
+		j.Source = decodeSource(data.Source)
+		if j.Source == nil || a.Placement.GetFence() <= 0 ||
 			j.Source.Revision != a.Manifest.Revision ||
 			j.Source.Tree != a.Manifest.Tree {
 			return nil, errors.New("invalid scheduled manifest")
