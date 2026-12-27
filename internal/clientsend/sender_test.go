@@ -18,6 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -803,5 +804,40 @@ func TestSendStartSettlesWithLiveCodes(t *testing.T) {
 				t.Fatalf("Start carried %d messages, want 0: a stored Result settles without a carry", got)
 			}
 		})
+	}
+}
+
+func TestSendServiceReconnect(t *testing.T) {
+	e := newEnv()
+	s := clientsend.New(clientsend.Config{
+		Store:     tellingStore{Store: e.store, told: e.told},
+		Registry:  e.registry,
+		Queue:     e.queue,
+		Carrier:   e.carrier,
+		Now:       fixedNow,
+		OwnerPeer: func(context.Context) bool { return true },
+	})
+	t.Cleanup(s.Close)
+	m := say("book", 1)
+	m.GetSay().Id = protocol.ServiceID("scheduler")
+	e.carrier.SetOutcome(m.Id, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
+	send(t, s, aliceOn(devA), m)
+	<-e.carrier.Entered(m.Id)
+	e.carrier.Release(m.Id)
+	<-e.told
+	m.Composed++
+	m.DeviceSeq++
+	if retry := send(
+		t,
+		s,
+		aliceOn(devA),
+		m,
+	); retry.State != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED ||
+		carriesOf(e.carrier, m.Id) != 1 {
+		t.Fatal(retry)
+	}
+	m.GetSay().Text = "different"
+	if connect.CodeOf(sendErr(t, s, aliceOn(devA), m)) != connect.CodeAlreadyExists {
+		t.Fatal("message body changed")
 	}
 }

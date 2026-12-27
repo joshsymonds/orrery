@@ -514,3 +514,28 @@ func TestThreadFailedReply(t *testing.T) {
 		t.Fatal(turns, err)
 	}
 }
+
+func TestThreadSchedulingRounds(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	var notifications []string
+	c.ThreadChanges = func(_ int64, ids []string) { notifications = append(notifications, ids...) }
+	snap := fleet.Snapshot{Hosts: []fleet.HostStatus{{Host: fleet.Host{ID: "builder"}}}}
+	c.publishRound(fleet.Round{}, snap)
+	notifications = nil
+	snap.Queue = []fleet.Queued{{}}
+	c.publishRound(fleet.Round{}, snap)
+	snap.Queue = nil
+	snap.Live = []fleet.Reservation{{}}
+	c.publishRound(fleet.Round{}, snap)
+	snap.Hosts[0].Fresh = true
+	c.publishRound(fleet.Round{}, snap)
+	c.publishRound(fleet.Round{}, snap)
+	if len(notifications) != 3 {
+		t.Fatalf("expected changes for waiting, active and sample, got %v", notifications)
+	}
+	for _, id := range notifications {
+		if id != schedulerID() {
+			t.Fatal(id)
+		}
+	}
+}
