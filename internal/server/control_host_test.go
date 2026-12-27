@@ -157,8 +157,8 @@ func TestPublicHostsStartWithoutHost(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	assertOnlyStart(t, fake, resp, "", "")
-	start := fake.recorded()[0].(*enginev1.StartRequest)
-	if !start.PageDefault || start.PageDir != dir {
+	start, ok := fake.recorded()[0].(*enginev1.StartRequest)
+	if !ok || !start.PageDefault || start.PageDir != dir {
 		t.Fatal(start)
 	}
 }

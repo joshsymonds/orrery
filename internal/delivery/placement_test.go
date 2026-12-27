@@ -221,6 +221,7 @@ func (h *interruptedCheckout) Stat(ctx context.Context, path string) (os.FileInf
 }
 
 func TestPlacementDiscoveryInterruption(t *testing.T) {
+	t.Parallel()
 	for _, drop := range []bool{false, true} {
 		name, reason := "lost checkout", "workspace"
 		if drop {
@@ -233,7 +234,10 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 			s.Draft.OperationId = "proposal"
 			s.Generation, s.Agreements, s.Invocations = 0, nil, nil
 			s.Placement = &v1.DesignPlacement{Host: "build"}
-			d := &v1.Deliberation{Proposal: s.Draft.OperationId, Request: &v1.DesignReviewRequest{ReviewerProfile: "reviewer"}}
+			d := &v1.Deliberation{
+				Proposal: s.Draft.OperationId,
+				Request:  &v1.DesignReviewRequest{ReviewerProfile: "reviewer"},
+			}
 			s.Deliberations = []*v1.Deliberation{d}
 			i := s.draftTask(s.Draft, d, discovery, journeysScope)
 			d.Assignments = []string{i.Id}
@@ -250,7 +254,8 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 			err := f.launch(t.Context(), s, i)
 			saved := f.state(t)
 			got := saved.invocation(i.Id)
-			if !h.checked || err == nil || got.GetState() != queued || got.ReviewTask == nil || got.ReviewTask.Sealed != 0 ||
+			if !h.checked || err == nil || got.GetState() != queued || got.ReviewTask == nil ||
+				got.ReviewTask.Sealed != 0 ||
 				!strings.Contains(saved.Placement.GetStatus(), reason) {
 				t.Fatalf("launch %v, placement %v, invocation %v", err, saved.Placement, got)
 			}

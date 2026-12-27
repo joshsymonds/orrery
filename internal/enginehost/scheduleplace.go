@@ -13,6 +13,7 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/schedule"
@@ -117,7 +118,7 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 		)
 	}
 	if host == f.Controller {
-		home, err := filepath.EvalSymlinks(f.Home)
+		home, err := hostexec.NewLocal().EvalSymlinks(ctx, f.Home)
 		if err != nil || !filepath.IsAbs(home) || home == string(filepath.Separator) {
 			return "", outside("the controller has no home directory")
 		}

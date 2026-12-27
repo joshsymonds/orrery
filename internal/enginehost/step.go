@@ -271,16 +271,9 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The controller holds the Design lock until this launch returns.
-	// Cancel remote workspace reads on disconnect, without canceling the
-	// durable Step write or an already published session.
-	workspace := ctx
 	remote := start.DeliveryID != "" && hostName != s.host
-	if remote {
-		var cancel context.CancelFunc
-		workspace, cancel = s.DeliveryContext(ctx, hostName)
-		defer cancel()
-	}
+	workspace, cancel := s.workspaceContext(ctx, hostName, remote)
+	defer cancel()
 	commit, err := s.startPlace(workspace, host, start)
 	if err != nil {
 		return "", workspaceError(workspace, remote, err)
@@ -432,6 +425,15 @@ func (s *Steps) addReadOnlyStep(
 	cfg.checkout = checkout
 	add.CheckoutHead, add.CheckoutHash = checkout.head, checkout.hash
 	return nil
+}
+
+// Only remote Delivery holds a Design lock during launch. Stop workspace
+// reads on disconnect without canceling the durable write or published Step.
+func (s *Steps) workspaceContext(ctx context.Context, name string, remote bool) (context.Context, context.CancelFunc) {
+	if remote {
+		return s.DeliveryContext(ctx, name)
+	}
+	return ctx, func() {}
 }
 
 // A remote Delivery checkout has already been prepared at the requested

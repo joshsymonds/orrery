@@ -750,6 +750,10 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if req.ID != "" {
 		ctx = context.WithoutCancel(ctx)
 	}
+	return m.recordStart(ctx, id, req, place)
+}
+
+func (m *Manager) recordStart(ctx context.Context, id string, req StartRequest, place placedHost) (string, error) {
 	if failure := m.checkOpen(); failure != nil {
 		return "", failure
 	}
