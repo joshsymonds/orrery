@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+import "orrery/v1/orrery.proto";
+
+// Passive projection from controller records. Chat writes use the authenticated Inbox.
+service ServiceThreads {
+  rpc Project(ProjectRequest) returns (ProjectResponse);
+}
+
+message ProjectRequest {
+  // Limit a conversation refresh to this session, or empty for discovery.
+  string id = 1;
+}
+
+message ProjectResponse {
+  repeated orrery.v1.HeadlessSession threads = 1;
+  // Ordinary session ID to opaque repository key.
+  map<string, string> repositories = 2;
+}

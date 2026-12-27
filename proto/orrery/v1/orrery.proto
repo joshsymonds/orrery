@@ -245,6 +245,27 @@ message HeadlessSession {
   string goal_summary = 30;
   repeated string goal_actions = 31;
   repeated string goal_history = 32;
+
+  // Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+  string service_role = 33;
+
+  // Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+  string repository_id = 34;
+
+  // Current operational summary, independent of the conversation's last reply.
+  string role_status = 35;
+
+  // Why this host was selected.
+  string placement_reason = 36;
+
+  // Scheduler only. Ordered policy labels, independent of network reachability.
+  repeated SchedulerHostStatus scheduler_hosts = 37;
+}
+
+// SchedulerHostStatus describes one host for eligible scheduled work.
+message SchedulerHostStatus {
+  string name = 1;
+  string status = 2;
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -1635,6 +1656,9 @@ message HostStatusResponse {
 
   // The status of each host: the controller first, then each hosts.toml host in file order.
   repeated HostEntry hosts = 4;
+
+  // Configured default even when offline. Empty uses the controller.
+  string default_host = 5;
 }
 
 // HostStat is one stat of the host.

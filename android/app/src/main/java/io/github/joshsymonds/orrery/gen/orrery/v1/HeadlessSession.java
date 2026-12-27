@@ -36,6 +36,11 @@ public  final class HeadlessSession extends
     goalSummary_ = "";
     goalActions_ = emptyProtobufList();
     goalHistory_ = emptyProtobufList();
+    serviceRole_ = "";
+    repositoryId_ = "";
+    roleStatus_ = "";
+    placementReason_ = "";
+    schedulerHosts_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1473,6 +1478,412 @@ public  final class HeadlessSession extends
     checkByteStringIsUtf8(value);
     ensureGoalHistoryIsMutable();
     goalHistory_.add(value.toStringUtf8());
+  }
+
+  public static final int SERVICE_ROLE_FIELD_NUMBER = 33;
+  private java.lang.String serviceRole_;
+  /**
+   * <pre>
+   * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+   * </pre>
+   *
+   * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+   * @return The serviceRole.
+   */
+  @java.lang.Override
+  public java.lang.String getServiceRole() {
+    return serviceRole_;
+  }
+  /**
+   * <pre>
+   * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+   * </pre>
+   *
+   * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+   * @return The bytes for serviceRole.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getServiceRoleBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(serviceRole_);
+  }
+  /**
+   * <pre>
+   * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+   * </pre>
+   *
+   * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+   * @param value The serviceRole to set.
+   */
+  private void setServiceRole(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    serviceRole_ = value;
+  }
+  /**
+   * <pre>
+   * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+   * </pre>
+   *
+   * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+   */
+  private void clearServiceRole() {
+
+    serviceRole_ = getDefaultInstance().getServiceRole();
+  }
+  /**
+   * <pre>
+   * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+   * </pre>
+   *
+   * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+   * @param value The bytes for serviceRole to set.
+   */
+  private void setServiceRoleBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    serviceRole_ = value.toStringUtf8();
+
+  }
+
+  public static final int REPOSITORY_ID_FIELD_NUMBER = 34;
+  private java.lang.String repositoryId_;
+  /**
+   * <pre>
+   * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+   * </pre>
+   *
+   * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+   * @return The repositoryId.
+   */
+  @java.lang.Override
+  public java.lang.String getRepositoryId() {
+    return repositoryId_;
+  }
+  /**
+   * <pre>
+   * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+   * </pre>
+   *
+   * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+   * @return The bytes for repositoryId.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRepositoryIdBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(repositoryId_);
+  }
+  /**
+   * <pre>
+   * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+   * </pre>
+   *
+   * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+   * @param value The repositoryId to set.
+   */
+  private void setRepositoryId(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    repositoryId_ = value;
+  }
+  /**
+   * <pre>
+   * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+   * </pre>
+   *
+   * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+   */
+  private void clearRepositoryId() {
+
+    repositoryId_ = getDefaultInstance().getRepositoryId();
+  }
+  /**
+   * <pre>
+   * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+   * </pre>
+   *
+   * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+   * @param value The bytes for repositoryId to set.
+   */
+  private void setRepositoryIdBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    repositoryId_ = value.toStringUtf8();
+
+  }
+
+  public static final int ROLE_STATUS_FIELD_NUMBER = 35;
+  private java.lang.String roleStatus_;
+  /**
+   * <pre>
+   * Current operational summary, independent of the conversation's last reply.
+   * </pre>
+   *
+   * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+   * @return The roleStatus.
+   */
+  @java.lang.Override
+  public java.lang.String getRoleStatus() {
+    return roleStatus_;
+  }
+  /**
+   * <pre>
+   * Current operational summary, independent of the conversation's last reply.
+   * </pre>
+   *
+   * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+   * @return The bytes for roleStatus.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRoleStatusBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(roleStatus_);
+  }
+  /**
+   * <pre>
+   * Current operational summary, independent of the conversation's last reply.
+   * </pre>
+   *
+   * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+   * @param value The roleStatus to set.
+   */
+  private void setRoleStatus(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    roleStatus_ = value;
+  }
+  /**
+   * <pre>
+   * Current operational summary, independent of the conversation's last reply.
+   * </pre>
+   *
+   * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+   */
+  private void clearRoleStatus() {
+
+    roleStatus_ = getDefaultInstance().getRoleStatus();
+  }
+  /**
+   * <pre>
+   * Current operational summary, independent of the conversation's last reply.
+   * </pre>
+   *
+   * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+   * @param value The bytes for roleStatus to set.
+   */
+  private void setRoleStatusBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    roleStatus_ = value.toStringUtf8();
+
+  }
+
+  public static final int PLACEMENT_REASON_FIELD_NUMBER = 36;
+  private java.lang.String placementReason_;
+  /**
+   * <pre>
+   * Why this host was selected.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @return The placementReason.
+   */
+  @java.lang.Override
+  public java.lang.String getPlacementReason() {
+    return placementReason_;
+  }
+  /**
+   * <pre>
+   * Why this host was selected.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @return The bytes for placementReason.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPlacementReasonBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(placementReason_);
+  }
+  /**
+   * <pre>
+   * Why this host was selected.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @param value The placementReason to set.
+   */
+  private void setPlacementReason(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    placementReason_ = value;
+  }
+  /**
+   * <pre>
+   * Why this host was selected.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   */
+  private void clearPlacementReason() {
+
+    placementReason_ = getDefaultInstance().getPlacementReason();
+  }
+  /**
+   * <pre>
+   * Why this host was selected.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @param value The bytes for placementReason to set.
+   */
+  private void setPlacementReasonBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    placementReason_ = value.toStringUtf8();
+
+  }
+
+  public static final int SCHEDULER_HOSTS_FIELD_NUMBER = 37;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus> schedulerHosts_;
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus> getSchedulerHostsList() {
+    return schedulerHosts_;
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatusOrBuilder> 
+      getSchedulerHostsOrBuilderList() {
+    return schedulerHosts_;
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  @java.lang.Override
+  public int getSchedulerHostsCount() {
+    return schedulerHosts_.size();
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus getSchedulerHosts(int index) {
+    return schedulerHosts_.get(index);
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatusOrBuilder getSchedulerHostsOrBuilder(
+      int index) {
+    return schedulerHosts_.get(index);
+  }
+  private void ensureSchedulerHostsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus> tmp = schedulerHosts_;
+    if (!tmp.isModifiable()) {
+      schedulerHosts_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  private void setSchedulerHosts(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus value) {
+    java.util.Objects.requireNonNull(value);
+    ensureSchedulerHostsIsMutable();
+    schedulerHosts_.set(index, value);
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  private void addSchedulerHosts(io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus value) {
+    java.util.Objects.requireNonNull(value);
+    ensureSchedulerHostsIsMutable();
+    schedulerHosts_.add(value);
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  private void addSchedulerHosts(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus value) {
+    java.util.Objects.requireNonNull(value);
+    ensureSchedulerHostsIsMutable();
+    schedulerHosts_.add(index, value);
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  private void addAllSchedulerHosts(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus> values) {
+    ensureSchedulerHostsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, schedulerHosts_);
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  private void clearSchedulerHosts() {
+    schedulerHosts_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  private void removeSchedulerHosts(int index) {
+    ensureSchedulerHostsIsMutable();
+    schedulerHosts_.remove(index);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession parseFrom(
@@ -3059,6 +3470,432 @@ public  final class HeadlessSession extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+     * </pre>
+     *
+     * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+     * @return The serviceRole.
+     */
+    @java.lang.Override
+    public java.lang.String getServiceRole() {
+      return instance.getServiceRole();
+    }
+    /**
+     * <pre>
+     * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+     * </pre>
+     *
+     * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+     * @return The bytes for serviceRole.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getServiceRoleBytes() {
+      return instance.getServiceRoleBytes();
+    }
+    /**
+     * <pre>
+     * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+     * </pre>
+     *
+     * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+     * @param value The serviceRole to set.
+     * @return This builder for chaining.
+     */
+    public Builder setServiceRole(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setServiceRole(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+     * </pre>
+     *
+     * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearServiceRole() {
+      copyOnWrite();
+      instance.clearServiceRole();
+      return this;
+    }
+    /**
+     * <pre>
+     * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+     * </pre>
+     *
+     * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+     * @param value The bytes for serviceRole to set.
+     * @return This builder for chaining.
+     */
+    public Builder setServiceRoleBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setServiceRoleBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+     * </pre>
+     *
+     * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+     * @return The repositoryId.
+     */
+    @java.lang.Override
+    public java.lang.String getRepositoryId() {
+      return instance.getRepositoryId();
+    }
+    /**
+     * <pre>
+     * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+     * </pre>
+     *
+     * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+     * @return The bytes for repositoryId.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRepositoryIdBytes() {
+      return instance.getRepositoryIdBytes();
+    }
+    /**
+     * <pre>
+     * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+     * </pre>
+     *
+     * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+     * @param value The repositoryId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRepositoryId(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setRepositoryId(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+     * </pre>
+     *
+     * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRepositoryId() {
+      copyOnWrite();
+      instance.clearRepositoryId();
+      return this;
+    }
+    /**
+     * <pre>
+     * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+     * </pre>
+     *
+     * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+     * @param value The bytes for repositoryId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRepositoryIdBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setRepositoryIdBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Current operational summary, independent of the conversation's last reply.
+     * </pre>
+     *
+     * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+     * @return The roleStatus.
+     */
+    @java.lang.Override
+    public java.lang.String getRoleStatus() {
+      return instance.getRoleStatus();
+    }
+    /**
+     * <pre>
+     * Current operational summary, independent of the conversation's last reply.
+     * </pre>
+     *
+     * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+     * @return The bytes for roleStatus.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRoleStatusBytes() {
+      return instance.getRoleStatusBytes();
+    }
+    /**
+     * <pre>
+     * Current operational summary, independent of the conversation's last reply.
+     * </pre>
+     *
+     * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+     * @param value The roleStatus to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRoleStatus(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setRoleStatus(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Current operational summary, independent of the conversation's last reply.
+     * </pre>
+     *
+     * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRoleStatus() {
+      copyOnWrite();
+      instance.clearRoleStatus();
+      return this;
+    }
+    /**
+     * <pre>
+     * Current operational summary, independent of the conversation's last reply.
+     * </pre>
+     *
+     * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+     * @param value The bytes for roleStatus to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRoleStatusBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setRoleStatusBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Why this host was selected.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @return The placementReason.
+     */
+    @java.lang.Override
+    public java.lang.String getPlacementReason() {
+      return instance.getPlacementReason();
+    }
+    /**
+     * <pre>
+     * Why this host was selected.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @return The bytes for placementReason.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPlacementReasonBytes() {
+      return instance.getPlacementReasonBytes();
+    }
+    /**
+     * <pre>
+     * Why this host was selected.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @param value The placementReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlacementReason(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setPlacementReason(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Why this host was selected.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlacementReason() {
+      copyOnWrite();
+      instance.clearPlacementReason();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why this host was selected.
+     * </pre>
+     *
+     * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+     * @param value The bytes for placementReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlacementReasonBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPlacementReasonBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus> getSchedulerHostsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getSchedulerHostsList());
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    @java.lang.Override
+    public int getSchedulerHostsCount() {
+      return instance.getSchedulerHostsCount();
+    }/**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus getSchedulerHosts(int index) {
+      return instance.getSchedulerHosts(index);
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder setSchedulerHosts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus value) {
+      copyOnWrite();
+      instance.setSchedulerHosts(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder setSchedulerHosts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus.Builder builderForValue) {
+      copyOnWrite();
+      instance.setSchedulerHosts(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder addSchedulerHosts(io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus value) {
+      copyOnWrite();
+      instance.addSchedulerHosts(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder addSchedulerHosts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus value) {
+      copyOnWrite();
+      instance.addSchedulerHosts(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder addSchedulerHosts(
+        io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus.Builder builderForValue) {
+      copyOnWrite();
+      instance.addSchedulerHosts(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder addSchedulerHosts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus.Builder builderForValue) {
+      copyOnWrite();
+      instance.addSchedulerHosts(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder addAllSchedulerHosts(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus> values) {
+      copyOnWrite();
+      instance.addAllSchedulerHosts(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder clearSchedulerHosts() {
+      copyOnWrite();
+      instance.clearSchedulerHosts();
+      return this;
+    }
+    /**
+     * <pre>
+     * Scheduler only. Ordered policy labels, independent of network reachability.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+     */
+    public Builder removeSchedulerHosts(int index) {
+      copyOnWrite();
+      instance.removeSchedulerHosts(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HeadlessSession)
   }
   @java.lang.Override
@@ -3100,12 +3937,19 @@ public  final class HeadlessSession extends
             "goalSummary_",
             "goalActions_",
             "goalHistory_",
+            "serviceRole_",
+            "repositoryId_",
+            "roleStatus_",
+            "placementReason_",
+            "schedulerHosts_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus.class,
           };
           java.lang.String info =
-              "\u0000\u0018\u0000\u0001\u0001 \u0018\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003" +
+              "\u0000\u001d\u0000\u0001\u0001%\u001d\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003" +
               "\u0208\u0004\u0208\u0005\u0002\u0006\u0002\u0007\u0208\b\u0208\t\u0002\n\u0007\u000b" +
               "\u0208\f\u0007\r\u0007\u000e\u0002\u000f\u0208\u0011\u0002\u0012\u0208\u0013\u1009" +
-              "\u0000\u001b\u0208\u001c\u0208\u001d\u0208\u001e\u0208\u001f\u021a \u021a";
+              "\u0000\u001b\u0208\u001c\u0208\u001d\u0208\u001e\u0208\u001f\u021a \u021a!\u0208" +
+              "\"\u0208#\u0208$\u0208%\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

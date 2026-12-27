@@ -103,4 +103,24 @@ public interface HostStatusResponseOrBuilder extends
    * <code>repeated .orrery.v1.HostEntry hosts = 4 [json_name = "hosts"];</code>
    */
   int getHostsCount();
+
+  /**
+   * <pre>
+   * Configured default even when offline. Empty uses the controller.
+   * </pre>
+   *
+   * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+   * @return The defaultHost.
+   */
+  java.lang.String getDefaultHost();
+  /**
+   * <pre>
+   * Configured default even when offline. Empty uses the controller.
+   * </pre>
+   *
+   * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+   * @return The bytes for defaultHost.
+   */
+  com.google.protobuf.ByteString
+      getDefaultHostBytes();
 }
