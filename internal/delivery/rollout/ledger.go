@@ -29,6 +29,10 @@ type Progress struct {
 	Transition Transition `json:"transition"`
 	// Operation identifies it to the external system and in every receipt.
 	Operation string `json:"operation"`
+	// ClaimGeneration advances only after the previous claim is released.
+	// Releasing is saved with the result that allows that claim to end.
+	ClaimGeneration uint64 `json:"claimGeneration,omitempty"`
+	Releasing       bool   `json:"releasing,omitempty"`
 	// Attempts are the recorded intents to run the command.
 	Attempts []Dispatch `json:"attempts,omitempty"`
 	// Observed is the latest reading of each resource.
@@ -332,9 +336,19 @@ func (l *Ledger) HealthWithout(ignored func(*Progress) bool) Outcome {
 	return out
 }
 
+// claim identifies one period of exclusion. The first uses the original
+// operation ID so that dispatches already in flight keep their claims.
+func (p *Progress) claim() string {
+	if p.ClaimGeneration == 0 {
+		return p.Operation
+	}
+	return p.Operation + "/" + strconv.FormatUint(p.ClaimGeneration, 10)
+}
+
 // Active reports whether Advance has anything left to do without a Decision.
 func (l *Ledger) Active() bool {
-	return len(l.Unreported) > 0 || slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.Pending() })
+	return len(l.Unreported) > 0 ||
+		slices.ContainsFunc(l.Transitions, func(p Progress) bool { return p.Releasing || p.Pending() })
 }
 
 // Pending reports whether one transition can still go on without a Decision.
@@ -348,10 +362,10 @@ func (p *Progress) Follows() bool {
 }
 
 // Uncertain reports whether Advance or ReadBack can still learn the unknown effect of a command, or has to judge one that
-// its host watches over.
+// its host watches over, or must finish releasing a claim.
 func (l *Ledger) Uncertain() bool {
 	return slices.ContainsFunc(l.Transitions, func(p Progress) bool {
-		return p.Stop == nil && (p.outstanding() != nil || p.watched())
+		return p.Releasing || p.Stop == nil && (p.outstanding() != nil || p.watched())
 	})
 }
 

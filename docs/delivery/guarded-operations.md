@@ -160,8 +160,12 @@ grants and receipts. `next` names what a decision can do now:
 | `replace` | | A new transition with `replaces` |
 
 Settlement needs the original resource claim. An ended synchronous command has already settled even if its
-effects are uncertain. A new settlement is refused before any reading. Replaying the original decision can finish
-releasing its claim. After a claim ends, a retry must acquire the resources again before reading them. An installation
+effects are uncertain. A new settlement is refused before any reading.
+
+The controller records which claim to release with the result that ends it. After a restart it finishes that release
+even if work is paused or the transition is complete. This needs no new permission or repeated decision. A retry
+uses a distinct claim so that replaying the cleanup cannot free it. The external operation ID stays the same.
+After a claim ends, a retry must acquire the resources again before reading them. An installation
 found then can satisfy the target, but the earlier command gets no credit for changing it. Existing receipts stand.
 
 `verify` works for a file rollout too, without `transition`.

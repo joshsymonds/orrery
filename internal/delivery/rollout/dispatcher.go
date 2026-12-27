@@ -26,13 +26,13 @@ type Commands interface {
 	// recorded and again when only the dispatch is left. The Permit names each Change.Authority it covers. A
 	// *RefusalError is shown as a Wait. Any other error also prevents the dispatch.
 	Authorize(ctx context.Context, request Authority) (Permit, error)
-	// Claim takes every resource for one operation, across all Releases, or none of them. It returns a *RefusalError
+	// Claim takes every resource under one claim ID, across all Releases, or none of them. It returns a *RefusalError
 	// that names the operation in the way.
-	Claim(ctx context.Context, operation string, resources []Resource) error
+	Claim(ctx context.Context, claim string, resources []Resource) error
 	// Commit makes the claims outlast their holder, and fails if another operation has taken one over.
-	Commit(ctx context.Context, operation string, resources []Resource) error
-	// Free ends the claims of an operation. It is harmless without any.
-	Free(ctx context.Context, operation string) error
+	Commit(ctx context.Context, claim string, resources []Resource) error
+	// Free retires only this claim ID. A later retry has a different ID.
+	Free(ctx context.Context, claim string) error
 	// Prepare makes everything ready for the command under this durable identity, and starts nothing.
 	Prepare(ctx context.Context, p Progress, execution string) error
 	// Dispatch hands the prepared command over. It must not start after the given time.
@@ -133,13 +133,11 @@ func (d Dispatcher) Propose(ctx context.Context, l Ledger, t Transition) (Ledger
 		}
 		p.ReplacedBy, p.Wait = append(p.ReplacedBy, t.ID), nil
 		// Its write has ended, so nothing keeps the resources from what replaces it.
-		if failure := r.free(ctx, p); failure != nil {
-			return l, failure
-		}
+		p.Releasing = true
 	}
 	r.ledger.Transitions = append(r.ledger.Transitions,
 		Progress{Transition: t, Operation: l.operationID(t.ID)})
-	return r.end(ctx, nil)
+	return r.end(ctx)
 }
 
 // relinquish ends the watch of a host over a command that has not been judged yet. The host could otherwise put an
@@ -340,7 +338,7 @@ func (d Dispatcher) each(
 	if err != nil {
 		return l, err
 	}
-	if failure := r.report(ctx); failure != nil {
+	if failure := r.finish(ctx); failure != nil {
 		return r.saved, failure
 	}
 	for n := range r.ledger.Transitions {
@@ -351,7 +349,7 @@ func (d Dispatcher) each(
 			return r.saved, failure
 		}
 	}
-	return r.end(ctx, nil)
+	return r.end(ctx)
 }
 
 // Decide answers a stopped transition. By itself a Decision has the failed or uncertain part examined again, and
@@ -373,7 +371,10 @@ func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision De
 	for _, old := range p.Decisions {
 		if old.ID == decision.ID {
 			if old.Reason == decision.Reason && old.Verify == decision.Verify && old.Settled == decision.Settled {
-				return l, r.repeatDecision(ctx, p, old)
+				if p.Releasing {
+					return r.end(ctx)
+				}
+				return l, nil
 			}
 			return l, fmt.Errorf("rollout: decision %s was already used for something else", decision.ID)
 		}
@@ -384,16 +385,7 @@ func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision De
 	if decision.Settled != "" {
 		return r.settleCommand(ctx, p)
 	}
-	return r.end(ctx, nil)
-}
-
-// Retry the release of a claim after a crash between saving and freeing.
-func (r *pass) repeatDecision(ctx context.Context, p *Progress, d Decision) error {
-	if d.Settled != "" && p.Decisions[len(p.Decisions)-1].ID == d.ID && p.latest() != nil &&
-		p.latest().Settled == d.Settled {
-		return r.free(ctx, p)
-	}
-	return nil
+	return r.end(ctx)
 }
 
 // Take one final reading while this command still owns the resource. A
@@ -402,7 +394,7 @@ func (r *pass) settleCommand(ctx context.Context, p *Progress) (Ledger, error) {
 	a := p.latest()
 	// Settlement is the last read of the original dispatch. Never take a
 	// new claim to support it, even if the resource is free now.
-	if err := r.Commands.Commit(ctx, p.Operation, p.Transition.Resources()); err != nil {
+	if err := r.Commands.Commit(ctx, p.claim(), p.Transition.Resources()); err != nil {
 		return r.saved, fmt.Errorf("rollout: cannot establish ownership for settlement: %w", err)
 	}
 	if err := r.read(ctx, p); err != nil {
@@ -414,10 +406,8 @@ func (r *pass) settleCommand(ctx context.Context, p *Progress) (Ledger, error) {
 		p.Stop = nil
 		p.checkReceipts(r.now())
 	}
-	if err := r.record(ctx); err != nil {
-		return r.saved, err
-	}
-	return r.saved, r.free(ctx, p)
+	p.Releasing = true
+	return r.end(ctx)
 }
 
 // answerable says why a decision cannot be carried out.
@@ -500,6 +490,30 @@ func (r *pass) save(ctx context.Context) error {
 	return err
 }
 
+// finish runs after saving the result and on restart, even for a stopped
+// or completed transition. A lost Free reply or a failed acknowledgement
+// leaves the same claim ID to retire. No new attempt starts until saved.
+func (r *pass) finish(ctx context.Context) error {
+	reportErr := r.report(ctx)
+	released := false
+	for n := range r.ledger.Transitions {
+		p := &r.ledger.Transitions[n]
+		if !p.Releasing {
+			continue
+		}
+		if err := r.free(ctx, p); err != nil {
+			return errors.Join(reportErr, err)
+		}
+		p.Releasing = false
+		p.ClaimGeneration++
+		released = true
+	}
+	if reportErr != nil || !released {
+		return reportErr
+	}
+	return r.save(ctx)
+}
+
 func (r *pass) report(ctx context.Context) error {
 	for len(r.ledger.Unreported) > 0 {
 		if err := r.Commands.Report(ctx, r.ledger.Unreported[0]); err != nil {
@@ -515,13 +529,11 @@ func (r *pass) record(ctx context.Context) error {
 	if failure := r.save(ctx); failure != nil {
 		return failure
 	}
-	return r.report(ctx)
+	return r.finish(ctx)
 }
 
-func (r *pass) end(ctx context.Context, err error) (Ledger, error) {
-	if err == nil {
-		err = r.record(ctx)
-	}
+func (r *pass) end(ctx context.Context) (Ledger, error) {
+	err := r.record(ctx)
 	return r.saved, err
 }
 

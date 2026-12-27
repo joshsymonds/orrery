@@ -78,21 +78,23 @@ func (r *pass) attempt(ctx context.Context, p *Progress) error {
 	if _, err := r.authorize(ctx, p); err != nil {
 		return r.refused(ctx, p, err)
 	}
-	if err := r.Commands.Claim(ctx, p.Operation, p.Transition.Resources()); err != nil {
+	if err := r.Commands.Claim(ctx, p.claim(), p.Transition.Resources()); err != nil {
 		return r.refused(ctx, p, err)
 	}
-	ready, err := r.ready(ctx, p)
-	if err == nil && ready {
-		err = r.dispatch(ctx, p)
-	}
-	if a := p.outstanding(); err == nil && a != nil {
-		return r.follow(ctx, p, a)
-	}
-	if p.outstanding() != nil {
-		// The dispatch may have happened. The next call recovers it.
+	// A wait, stop or confirmation before dispatch ends this provisional
+	// claim. Only an intent can carry it forward to a write.
+	p.Releasing = true
+	if ready, err := r.ready(ctx, p); err != nil || !ready {
 		return err
 	}
-	return errors.Join(err, r.free(ctx, p))
+	p.Releasing = false
+	if err := r.dispatch(ctx, p); err != nil {
+		return err
+	}
+	if a := p.outstanding(); a != nil {
+		return r.follow(ctx, p, a)
+	}
+	return nil
 }
 
 // expire ends an operation whose command may not start any more.
@@ -114,7 +116,7 @@ func (r *pass) expire(ctx context.Context, p *Progress) error {
 }
 
 func (r *pass) free(ctx context.Context, p *Progress) error {
-	if err := r.Commands.Free(context.WithoutCancel(ctx), p.Operation); err != nil {
+	if err := r.Commands.Free(context.WithoutCancel(ctx), p.claim()); err != nil {
 		return &hookError{fmt.Errorf("rollout: free resources: %w", err)}
 	}
 	return nil
@@ -253,7 +255,11 @@ func (r *pass) ready(ctx context.Context, p *Progress) (bool, error) {
 	}
 	if len(p.at(desired)) == len(p.Transition.Changes) {
 		// A different writer can take a provisional claim during the read.
-		if err = r.Commands.Commit(ctx, p.Operation, p.Transition.Resources()); err != nil {
+		// Save the cleanup first. No dispatch intent covers this Commit.
+		if failure := r.save(ctx); failure != nil {
+			return false, failure
+		}
+		if err = r.Commands.Commit(ctx, p.claim(), p.Transition.Resources()); err != nil {
 			return false, r.refused(ctx, p, err)
 		}
 		return false, r.confirm(ctx, p, false)
@@ -362,15 +368,17 @@ func (r *pass) dispatch(ctx context.Context, p *Progress) error {
 	}
 	permit, err := r.authorize(ctx, p)
 	if err == nil {
-		err = r.Commands.Commit(ctx, p.Operation, p.Transition.Resources())
+		err = r.Commands.Commit(ctx, p.claim(), p.Transition.Resources())
 	}
 	if err != nil {
+		p.Releasing = true
 		a.close(NotApplied, err.Error(), r.now())
 		return r.refused(ctx, p, err)
 	}
 	a.Grants, a.Approvals = permit.Grants, permit.Approvals
 	start := Start{By: p.Transition.StartBy(r.now(), permit.Expires)}
 	if !r.now().Before(start.By) {
+		p.Releasing = true
 		a.close(NotApplied, "the operation expired after its intent was saved", r.now())
 		return r.expire(ctx, p)
 	}
@@ -424,9 +432,7 @@ func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
 	}
 	if ended.NotStarted {
 		a.close(NotApplied, "the command was not started", r.now())
-		if failure := r.free(ctx, p); failure != nil {
-			return failure
-		}
+		p.Releasing = true
 		if ended.Detail == "" {
 			return r.record(ctx)
 		}
@@ -455,13 +461,13 @@ func (r *pass) follow(ctx context.Context, p *Progress, a *Dispatch) error {
 	return r.reconcile(ctx, p, a)
 }
 
-// ownReading also covers ReadBack and a restart between releasing a claim
-// and saving the stop. Only a committed claim excludes other writers during
+// ownReading also covers ReadBack and resuming a settled command.
+// Only a committed claim excludes other writers during
 // the reads outside the controller gate.
 func (r *pass) ownReading(ctx context.Context, p *Progress, a *Dispatch) error {
 	resources := p.Transition.Resources()
 	if !a.Detached {
-		err := r.Commands.Commit(ctx, p.Operation, resources)
+		err := r.Commands.Commit(ctx, p.claim(), resources)
 		var refused *RefusalError
 		if err == nil {
 			return nil
@@ -474,10 +480,10 @@ func (r *pass) ownReading(ctx context.Context, p *Progress, a *Dispatch) error {
 			return failure
 		}
 	}
-	if err := r.Commands.Claim(ctx, p.Operation, resources); err != nil {
+	if err := r.Commands.Claim(ctx, p.claim(), resources); err != nil {
 		return r.refused(ctx, p, err)
 	}
-	if err := r.Commands.Commit(ctx, p.Operation, resources); err != nil {
+	if err := r.Commands.Commit(ctx, p.claim(), resources); err != nil {
 		return r.refused(ctx, p, err)
 	}
 	return nil
@@ -555,10 +561,8 @@ func (r *pass) missing(ctx context.Context, p *Progress, a *Dispatch, left strin
 // A new dispatch must get its own permits and claim, even if it cannot start today.
 func (r *pass) retryReady(ctx context.Context, p *Progress, a *Dispatch, detail string) error {
 	a.close(NotApplied, detail, r.now())
-	if err := r.record(ctx); err != nil {
-		return err
-	}
-	return r.free(ctx, p)
+	p.Releasing = true
+	return r.record(ctx)
 }
 
 // repeats reports whether somebody answered the Stop of this command, which is over and which a second run cannot harm.
@@ -602,9 +606,7 @@ func (r *pass) unfinished(ctx context.Context, p *Progress, a *Dispatch) error {
 		if p.unread() == "" {
 			outcome = Failed
 		}
-		if failure := r.free(ctx, p); failure != nil {
-			return failure
-		}
+		p.Releasing = true
 	}
 	return r.stop(ctx, p, outcome, a.Detail, false)
 }
@@ -693,9 +695,7 @@ func (r *pass) recovered(ctx context.Context, p *Progress, a *Dispatch) error {
 		a.close(Unknown, detail, r.now())
 	}
 	if p.settled() {
-		if failure := r.free(ctx, p); failure != nil {
-			return failure
-		}
+		p.Releasing = true
 	}
 	return r.stop(ctx, p, outcome, a.Detail, false)
 }
@@ -729,9 +729,7 @@ func (r *pass) confirm(ctx context.Context, p *Progress, reconciled bool) error 
 		a.close(Confirmed, a.Detail, r.now())
 	}
 	if p.Transition.Recovery == nil {
-		if failure := r.free(ctx, p); failure != nil {
-			return failure
-		}
+		p.Releasing = true
 	}
 	return r.record(ctx)
 }

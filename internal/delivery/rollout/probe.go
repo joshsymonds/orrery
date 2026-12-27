@@ -119,9 +119,7 @@ func (r *pass) conclude(ctx context.Context, p *Progress, outcome Outcome, detai
 		if away && len(p.at(desired)) != len(p.Transition.Changes) {
 			outcome, detail = Failed, "while the controller was away: "+a.Recovered.Detail+"; "+p.found()
 		}
-		if failure := r.free(ctx, p); failure != nil {
-			return failure
-		}
+		p.Releasing = true
 	}
 	result.Outcome, result.Detail, result.Verdict, result.EndedAt = outcome, detail, "", r.now()
 	r.judged = append(r.judged, p.Transition.ID)

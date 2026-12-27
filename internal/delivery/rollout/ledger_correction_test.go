@@ -591,7 +591,16 @@ func TestLedgerFinalReadAfterSupervisor(t *testing.T) {
 			if len(w.claims) != 2 {
 				t.Fatal("freed a still active writer")
 			}
-			d := rollout.Decision{ID: "ended", Settled: "supervisor-ended"}
+			d := rollout.Decision{ID: "ended", Settled: "supervisor-ended", Actor: "owner", Reason: "looked at it"}
+			// Lose the release of the original claim after recording the decision.
+			dispatcher := w.dispatcher()
+			dispatcher.Commands = &interruptedClaims{w, "before free"}
+			if _, err := dispatcher.Decide(t.Context(), w.ledger(), "switch", d); !errors.Is(err, errCrashed) {
+				t.Fatalf("missed interruption: %v", err)
+			}
+			if len(w.claims) != 2 {
+				t.Fatal("lost original claims before replay")
+			}
 			w.mustDecide("switch", d)
 			l := w.ledger()
 			p := l.Find("switch")
@@ -606,12 +615,6 @@ func TestLedgerFinalReadAfterSupervisor(t *testing.T) {
 			}
 			if !p.Confirmed() || p.Stop != nil || p.Done() != (name == "complete") {
 				t.Fatalf("confirmed=%v stop=%v done=%v", p.Confirmed(), p.Stop, p.Done())
-			}
-			// Replay the durable decision after losing the release of the claim.
-			w.claims["service:api"] = p.Operation
-			w.mustDecide("switch", d)
-			if len(w.claims) != 0 {
-				t.Fatal("replay leaked a claim")
 			}
 			if name == "failed probe" {
 				w.healthy["sessions"] = "broken"
@@ -766,8 +769,12 @@ func TestLedgerSettlementReplayAfterRetry(t *testing.T) {
 	w.unread[key] = true
 	w.advance()
 	w.waits("A", "no route")
+	retry := w.claims[key]
+	if retry == "" || retry == p.Operation {
+		t.Fatal("retry needs a distinct claim")
+	}
 	w.mustDecide("A", d)
-	if w.claims[key] != p.Operation {
+	if w.claims[key] != retry {
 		t.Fatal("replay freed the later retry")
 	}
 	w.unread[key] = false
