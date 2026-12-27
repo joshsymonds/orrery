@@ -92,12 +92,6 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.waitForBlock(t, ui, "fake reply 1")
-	if err := send(ui, testHost, dir); err != nil {
-		t.Errorf("replay on explicit controller outside home: %v", err)
-	}
-	if err := send(ui, "destination", filepath.Join(dir, "missing")); err != nil {
-		t.Errorf("replay on explicit remote after folder loss: %v", err)
-	}
 	cli := p.start(t, dir, "hello")
 	p.waitForBlock(t, cli, "fake reply 1")
 	local := p.orrery(t, "session", "start", "--host", testHost, p.repo, "here")
@@ -154,6 +148,12 @@ func TestSessionDefaultPlacement(t *testing.T) {
 			t.Fatalf("watch %s: %v %v", id, stream.Msg(), stream.Err())
 		}
 		stream.Close()
+	}
+	if err := send(ui, testHost, dir); err != nil {
+		t.Errorf("replay on explicit controller outside home: %v", err)
+	}
+	if err := send(ui, "destination", filepath.Join(dir, "missing")); err != nil {
+		t.Errorf("replay on explicit remote after folder loss: %v", err)
 	}
 	// Only serve reloads hosts.toml. The daemon still has a remote default.
 	p.destination(t)

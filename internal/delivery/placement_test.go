@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"context"
-	"github.com/joshsymonds/orrery/internal/waittest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 func placementSteps(hosts hostexec.Map) *enginehost.Steps {

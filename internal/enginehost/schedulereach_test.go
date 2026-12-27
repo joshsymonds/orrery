@@ -599,7 +599,7 @@ func TestStartAbandonsStalledFolder(t *testing.T) {
 	defer remote.Flip(false)
 	work := stalledFolder{entered: make(chan struct{})}
 	m.hosts[otherHost] = remote
-	m.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: otherHost, Hosts: map[string]Reacher{otherHost: remote}})
+	m.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: otherHost, Hosts: map[string]Reacher{otherHost: fakePlacementHost{reachable: true}}})
 	m.folders = PageFolders{Hosts: m.hosts, Work: work}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
