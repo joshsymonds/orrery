@@ -89,7 +89,10 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	})
 	// Only the remote node can admit this directory, outside serve's home.
 	dir := filepath.Join(p.root, "destination")
-	if err := send(ui, "", filepath.Join(dir, "missing")); err == nil || !strings.Contains(err.Error(), "destination") {
+	if err := send(ui, "", filepath.Join(dir, "missing")); err == nil ||
+		!strings.Contains(err.Error(), "on host destination ") ||
+		!strings.Contains(err.Error(), "no such file or directory") ||
+		!strings.Contains(err.Error(), "choose another host") {
 		t.Fatalf("missing folder: %v", err)
 	}
 	if err := send(ui, "", dir); err != nil {
