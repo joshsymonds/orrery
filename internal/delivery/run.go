@@ -232,13 +232,6 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	if err != nil && shared && start.PreparedWorktree != "" {
 		c.releaseSnapshot(ctx, repo, start.Host, start.PreparedWorktree, i.Base)
 	}
-	// A node can reject a workspace that the controller can read. Only
-	// retry a refusal before publication. A published step owns its outcome.
-	if errors.Is(err, enginehost.ErrBadDir) && s.Placement != nil {
-		if _, lookup := c.db.Step(ctx, i.Id); errors.Is(lookup, store.ErrNoStep) {
-			return c.placementFailure(ctx, s, err)
-		}
-	}
 	return c.recordLaunch(ctx, s, i, start, err)
 }
 
@@ -263,6 +256,13 @@ func (c *Controller) recordLaunch(
 	start enginehost.StepStart,
 	err error,
 ) error {
+	// A node can reject a workspace that the controller can read. Only
+	// retry a refusal before publication. A published step owns its outcome.
+	if errors.Is(err, enginehost.ErrBadDir) && s.Placement != nil {
+		if _, lookup := c.db.Step(ctx, i.Id); errors.Is(lookup, store.ErrNoStep) {
+			return c.placementFailure(ctx, s, err)
+		}
+	}
 	if err != nil {
 		c.cleanRole(ctx, s, i)
 		i.State = ended

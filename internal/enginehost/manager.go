@@ -738,8 +738,8 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err != nil {
 		return "", err
 	}
-	if err = m.checkOpen(); err != nil {
-		return "", err
+	if failure := m.checkOpen(); failure != nil {
+		return "", failure
 	}
 	from := m.now()
 	sp, err := m.sessionSpawn(req.Harness, req.Model)

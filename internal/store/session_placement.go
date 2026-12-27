@@ -105,15 +105,14 @@ func (op SavePlacement) applyEngine(ctx context.Context, q *sqlcgen.Queries, now
 		return errors.New("stale placement cursor")
 	}
 	if op.Switch {
-		if err = p.switchHost(ctx, q, now); err != nil {
-			return err
+		if failure := p.switchHost(ctx, q, now); failure != nil {
+			return failure
 		}
 	}
 	return appendEnginePayload(ctx, q, p.ID, "session_placement", p, now)
 }
 
 func (p *SessionPlacement) switchHost(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
-
 	d := p.Desired
 	n, e := q.SwitchSession(
 		ctx,

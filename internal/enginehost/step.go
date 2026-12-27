@@ -235,6 +235,13 @@ func stepSessionHost(hostName, own string) string {
 	return hostName
 }
 
+func (s *Steps) validateStart(ctx context.Context, start StepStart) error {
+	if err := checkStepStart(start); err != nil {
+		return err
+	}
+	return s.checkCaller(ctx, start.Caller)
+}
+
 // Start checks start, its schema and its caller, takes a fresh step id or start's DeliveryID (see startID), and
 // resolves its host (see startTarget). It then resolves its revision on that host, starts the step under that id and
 // runs its loop. A refusal returns its error with an empty id and stores nothing; a read-only step's worktree is
@@ -248,10 +255,7 @@ func stepSessionHost(hostName, own string) string {
 // session is started with, and its largest sections (see promptSectionsOf).
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
-	if err := checkStepStart(start); err != nil {
-		return "", err
-	}
-	if err := s.checkCaller(ctx, start.Caller); err != nil {
+	if err := s.validateStart(ctx, start); err != nil {
 		return "", err
 	}
 	id, release, err := s.startID(ctx, start.DeliveryID)

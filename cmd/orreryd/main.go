@@ -1343,16 +1343,16 @@ func startSessions(
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 
-func (host *sessionHost) wireGoals(st *store.Store, stateDir string, logger *slog.Logger) {
-	host.cron.Goals = &enginehost.Goals{
+func (h *sessionHost) wireGoals(st *store.Store, stateDir string, logger *slog.Logger) {
+	h.cron.Goals = &enginehost.Goals{
 		DB:       st,
-		Steps:    host.steps,
-		Manager:  host.manager,
+		Steps:    h.steps,
+		Manager:  h.manager,
 		StateDir: stateDir,
-		Wake:     host.cron.Changed,
+		Wake:     h.cron.Changed,
 		Logger:   logger,
 	}
-	host.steps.Goals = host.cron.Goals
+	h.steps.Goals = h.cron.Goals
 }
 
 // newDelivery returns the delivery controller over st, whose alerts reach the owner's inbox and devices.
