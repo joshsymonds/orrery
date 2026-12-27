@@ -31,6 +31,7 @@ type PlacementInput struct {
 
 // SessionPlacement retains the checkpoint independently of the latest requested move.
 type SessionPlacement struct {
+	PlacementReason      string           `json:"-"`
 	Seq                  int64            `json:"-"`
 	State                string           `json:"-"`
 	StateReason          string           `json:"-"`

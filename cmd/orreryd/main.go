@@ -1284,6 +1284,8 @@ func startSessions(
 			Environ:     childEnviron,
 			HolderScope: opts.holderScope,
 			HostName:    opts.orrery,
+			Placement:   placement,
+			Folders:     pageFolders(opts, hostName, getenv("HOME"), remotes),
 			StateDir:    stateDir,
 			Writer:      host.writer,
 			NativeUsage: host.nativeUsage,

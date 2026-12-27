@@ -85,8 +85,7 @@ message StartRequest {
   // The client that sent the request, such as orrery-android. Empty means none.
   string client = 5;
 
-  // The orrery name of the host the session runs on, a host hosts.toml names or the controller's own. Empty means the
-  // controller's.
+  // The orrery name of the host the session runs on. Empty takes the configured default or the controller.
   string host = 6;
 
   // The new conversation's title. Empty means none.
@@ -95,6 +94,10 @@ message StartRequest {
   // The requested harness (claude or codex). Empty selects the default harness.
   string harness = 14;
   GoalSpec goal = 15;
+
+  // Control requests admission on the configured default after resolving a retry by id.
+  // Host pins the value serve showed to the client.
+  bool page_default = 16;
 }
 
 // StartResponse names the started session.

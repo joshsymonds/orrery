@@ -208,7 +208,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		ReadOnly:   len(owned) == 0,
 		Owned:      owned,
 		Purpose:    i.Role + " " + i.Subject.Id,
-		Host:       c.placementHost(s),
+		Host:       c.placementHost(s), PlacementReason: "Design placement",
 	}
 	if i.Role == director {
 		start.Conversation = true

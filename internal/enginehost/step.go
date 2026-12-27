@@ -57,6 +57,7 @@ const stepDefaultDone = "done"
 // Caller, and a Schema of status and summary unless it is a read-only Conversation. Every valid return ends it
 // (see stepRun.settleDelivery).
 type StepStart struct {
+	PlacementReason  string
 	Goal             *v1.GoalSpec
 	DeliveryID       string
 	PreparedWorktree string // a controller-prepared, independent Delivery checkout
@@ -314,7 +315,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 
 	run := newStepRun(cfg)
 	step := StepSession{
-		ID: id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
+		PlacementReason: s.startReason(start),
+		ID:              id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
 		Schema: start.Schema, Host: stepSessionHost(hostName, s.host), Files: host,
 		ReadOnly: start.ReadOnly, Observer: run, Ops: []store.EngineOp{add},
 	}
@@ -450,6 +452,21 @@ func (s *Steps) startHost(start StepStart) (string, hostexec.Host, error) {
 		return "", nil, err
 	}
 	return name, host, nil
+}
+
+func (s *Steps) startReason(start StepStart) string {
+	switch {
+	case start.PlacementReason != "":
+		return start.PlacementReason
+	case start.Host != "":
+		return "Explicit host"
+	case s.DeliveryDefault() != "":
+		return "hosts.toml default"
+	case start.Arrived != "":
+		return "Caller host"
+	default:
+		return "Controller (no default configured)"
+	}
 }
 
 // startHostName returns the orrery name of the host start runs on, in this order: start.Host, placed by Placement; the

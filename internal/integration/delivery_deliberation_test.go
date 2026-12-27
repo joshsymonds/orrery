@@ -36,10 +36,6 @@ func deliberate(t *testing.T, fleet bool) {
 		startDaemon, addr = portableController(t, p, secret)
 	}
 	daemon := startDaemon()
-	if fleet {
-		node := portableNode(t, p, addr, secret)
-		defer func() { wantExit(t, node.stop(t), 0) }()
-	}
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const request = "I want to go to bed and wake up to a deployed list command."
 	const fact = "Installation is per host."
@@ -48,8 +44,14 @@ func deliberate(t *testing.T, fleet bool) {
 	const positive = "Sleep through two successful releases"
 	const negative = "Every release needs manual operator preparation"
 	const reuse = "check covers empty and populated output. After two unattended releases, check the installed ./list 3 in that same launch."
-	d := p.conversation(t, request)
-	if fleet {
+	var d *deliveryPeer
+	if !fleet {
+		d = p.conversation(t, request)
+	} else {
+		// Keep the requesting conversation on A so B can be offline during Discovery.
+		out := p.orrery(t, "session", "start", "--host", testHost, p.repo, request)
+		wantExit(t, out, 0)
+		d = p.startedConversation(t, strings.TrimSpace(out.stdout))
 		// The controller can read this checkout, but its node admits only p.root.
 		checkout := t.TempDir()
 		p.git(t, "clone", "--quiet", "--no-local", p.repo, checkout)
@@ -90,6 +92,19 @@ func deliberate(t *testing.T, fleet bool) {
 		t.Fatal(receipt)
 	}
 	if fleet {
+		waiting := p.until(t, func(s *v1.Design) bool {
+			return strings.Contains(s.Placement.GetStatus(), "waiting") || s.Placement.GetObservedHost() != ""
+		})
+		if waiting.Placement.Host != "destination" || !strings.Contains(waiting.Placement.Status, "Reconnect") || len(waiting.Invocations) != 6 {
+			t.Fatal(waiting)
+		}
+		for _, i := range waiting.Invocations {
+			if i.State != "queued" {
+				t.Fatal(i)
+			}
+		}
+		node := portableNode(t, p, addr, secret)
+		defer func() { wantExit(t, node.stop(t), 0) }()
 		s := p.until(t, func(s *v1.Design) bool {
 			for _, i := range s.Invocations {
 				if i.State == "queued" {
@@ -271,7 +286,7 @@ func deliberate(t *testing.T, fleet bool) {
 		}
 		s := p.inspect(t, 0).Design
 		for _, i := range s.Invocations {
-			if i.Host != "destination" || !strings.Contains(string(data), i.Id) || i.Workspace == "" || i.Workspace == p.repo {
+			if i.Host != "destination" || strings.Count(string(data), i.Id) != 1 || i.Workspace == "" || i.Workspace == p.repo {
 				t.Errorf("missing destination witness for %v", i)
 			}
 		}

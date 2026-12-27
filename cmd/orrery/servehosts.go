@@ -39,7 +39,7 @@ func setServeHosts(cfg *server.Config, getenv func(string) string, fleetSecretFi
 	for _, host := range file.Hosts {
 		names = append(names, host.Name)
 	}
-	cfg.HostName, cfg.Hosts = name, names
+	cfg.HostName, cfg.Hosts, cfg.DefaultHost = name, names, file.Default
 	return nil
 }
 

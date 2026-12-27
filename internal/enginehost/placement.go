@@ -1,12 +1,47 @@
 package enginehost
 
 import (
+	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/fleethost"
 )
+
+var errStartPlacement = errors.New("cannot start session")
+
+// Only new conversations resolve a default. Resumes, moves, and steps
+// have already selected their host and use resolveHost directly.
+func (m *Manager) placeStart(ctx context.Context, req *StartRequest) (placedHost, error) {
+	name := req.Host
+	if name != "" && !req.PageDefault {
+		req.PlacementReason = cmp.Or(req.PlacementReason, "Explicit host")
+		return m.resolveHost(name)
+	}
+	name = m.ScheduleDefault()
+	req.PlacementReason = "Controller (no default configured)"
+	if name != "" {
+		req.PlacementReason = "hosts.toml default"
+	}
+	place, err := m.resolveHost(name)
+	if err != nil {
+		return placedHost{}, err
+	}
+	if req.PageDefault && req.Host != place.name {
+		return placedHost{}, fmt.Errorf("%w: default host changed from %s to %s. Refresh hosts or choose a host", errStartPlacement, req.Host, place.name)
+	}
+	if req.PageDefault || name != "" && name != m.hostName && m.folders.Work != nil {
+		dir, failure := m.folders.Admit(ctx, place.name, req.Dir)
+		if failure != nil {
+			return placedHost{}, fmt.Errorf("%w on %s (%s): %v. Restore the host and directory or choose another host", errStartPlacement, place.name, req.PlacementReason, failure)
+		}
+		req.Dir = dir
+	}
+	return place, nil
+}
 
 // Reacher is a remote host that work is placed on. Reach reports whether the host reads reachable now, and returns a
 // channel that closes at the next change of that. Heard returns when the host was last heard from, or the zero time when

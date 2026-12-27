@@ -337,7 +337,7 @@ func listingMessage(row store.StepListing, held bool) (*v1.Step, error) {
 		Stage:     row.LoopStage,
 		Caller:    row.Caller,
 		Summary:   row.Summary,
-		Host:      row.Host,
+		Host:      row.Host, PlacementReason: row.PlacementReason,
 	}
 	if !row.Ended.IsZero() {
 		step.Ended = row.Ended.Unix()

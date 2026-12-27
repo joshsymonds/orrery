@@ -28,11 +28,12 @@ const pageBuildFile = "build.txt"
 // host: the controller, named name, then each of hosts in order. Every host's status, the controller's included, is the
 // newest health it sent, read from reader at now.
 type hostServer struct {
-	pageBuild string
-	name      string
-	hosts     []string
-	reader    *store.Reader
-	now       func() time.Time
+	defaultHost string
+	pageBuild   string
+	name        string
+	hosts       []string
+	reader      *store.Reader
+	now         func() time.Time
 }
 
 // storedHost is the last report of one hosts.toml host as the store holds it: when the controller heard the host, and
@@ -59,13 +60,13 @@ type storedHealth struct {
 // name, then each of hosts. Each host's status is read from the health and inbox reader holds, judged at now.
 func newHostHandler(
 	web fs.FS,
-	name string,
+	name, defaultHost string,
 	reader *store.Reader,
 	now func() time.Time,
 	hosts []string,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
-	answers := hostServer{pageBuild: pageBuildOf(web), name: name, hosts: hosts, reader: reader, now: now}
+	answers := hostServer{defaultHost: defaultHost, pageBuild: pageBuildOf(web), name: name, hosts: hosts, reader: reader, now: now}
 	return orreryv1connect.NewHostHandler(answers, opts...)
 }
 
@@ -108,7 +109,7 @@ func (s hostServer) Status(
 		}
 	}
 	return connect.NewResponse(&v1.HostStatusResponse{
-		Host:      s.name,
+		Host: s.name, DefaultHost: s.defaultHost,
 		Stats:     controller.GetStats(),
 		PageBuild: s.pageBuild,
 		Hosts:     entries,

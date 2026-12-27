@@ -11,7 +11,11 @@ import (
 
 func (p *deliveryProject) conversation(t *testing.T, prompt string) *deliveryPeer {
 	t.Helper()
-	id := p.start(t, p.repo, prompt)
+	return p.startedConversation(t, p.start(t, p.repo, prompt))
+}
+
+func (p *deliveryProject) startedConversation(t *testing.T, id string) *deliveryPeer {
+	t.Helper()
 	guard, stop := waittest.Guard(t)
 	defer stop()
 	select {
