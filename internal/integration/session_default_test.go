@@ -16,22 +16,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-func (p *deliveryProject) defaultDestination(t *testing.T) string {
-	t.Helper()
-	secret := p.destination(t)
-	writeFile(
-		t,
-		filepath.Join(p.root, "config", "orrery", "hosts.toml"),
-		"default = \"destination\"\nname = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n",
-		0o600,
-	)
-	return secret
-}
-
 func TestSessionDefaultPlacement(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.fakeClaude = os.Getenv(fakeClaudeEnv)
-	secret := p.defaultDestination(t)
+	secret := p.destinationWithDefault(t, "destination")
 	stepReadoptWrite(
 		t,
 		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),

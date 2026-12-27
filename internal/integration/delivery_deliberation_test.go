@@ -11,15 +11,20 @@ import (
 
 // Scripted peers exercise handoffs and authority. Their judgments are fixture data.
 func TestConversationDeliberation(t *testing.T) {
-	deliberate(t, false)
+	deliberate(t, "")
 }
 
 func TestDraftDefaultPlacement(t *testing.T) {
-	deliberate(t, true)
+	deliberate(t, "destination")
 }
 
-func deliberate(t *testing.T, fleet bool) {
+func TestDraftWorkspaceRecovery(t *testing.T) {
+	deliberate(t, testHost)
+}
+
+func deliberate(t *testing.T, selected string) {
 	t.Helper()
+	fleet := selected != ""
 	p := newDeliveryProject(t)
 	stepReadoptWrite(
 		t,
@@ -33,7 +38,11 @@ func deliberate(t *testing.T, fleet bool) {
 	startDaemon := func() *orreryProcess { return p.startOrreryd(t, true) }
 	var addr, secret string
 	if fleet {
-		secret = p.defaultDestination(t)
+		if selected == "destination" {
+			secret = p.destinationWithDefault(t, selected)
+		} else {
+			secret = p.destination(t)
+		}
 		startDaemon, addr = portableController(t, p, secret)
 	}
 	daemon := startDaemon()
@@ -58,7 +67,7 @@ func deliberate(t *testing.T, fleet bool) {
 		p.git(t, "clone", "--quiet", "--no-local", p.repo, checkout)
 		p.repo = checkout
 		p.git(t, "config", "--local", "orrery.environment", "host")
-		t.Logf("controller %s node root %s, checkout %s, default destination", testHost, p.root, p.repo)
+		t.Logf("controller %s node root %s, checkout %s, initial host %s", testHost, p.root, p.repo, selected)
 	}
 	draft := p.proposal("list", "DRAFT", request)
 	draft["intent"] = "Director proposal: " + extra
@@ -93,7 +102,7 @@ func deliberate(t *testing.T, fleet bool) {
 		t.Fatal(receipt)
 	}
 	if fleet {
-		p.recoverDiscovery(t, addr, secret)
+		p.recoverDiscovery(t, addr, secret, selected)
 	}
 	// All six must be dispatched before a single handoff.
 	peers := map[string]*deliveryPeer{}
@@ -274,14 +283,24 @@ func deliberate(t *testing.T, fleet bool) {
 	}
 }
 
-func (p *deliveryProject) recoverDiscovery(t *testing.T, addr, secret string) {
+func (p *deliveryProject) recoverDiscovery(t *testing.T, addr, secret, selected string) {
 	t.Helper()
 	waiting := p.until(t, func(s *v1.Design) bool {
-		return strings.Contains(s.Placement.GetStatus(), "waiting") || s.Placement.GetObservedHost() != ""
+		return strings.Contains(s.Placement.GetStatus(), "waiting") || s.Placement.GetObservedHost() != "" ||
+			len(s.Invocations) > 0 && s.Invocations[0].State == "ended"
 	})
-	if waiting.Placement.Host != "destination" || !strings.Contains(waiting.Placement.Status, "Reconnect") ||
-		len(waiting.Invocations) != 6 {
-		t.Fatal(waiting)
+	if waiting.Placement.Host != selected || len(waiting.Invocations) != 6 {
+		t.Fatal(waiting.Placement)
+	}
+	reason := "hosts.toml default"
+	if selected == testHost {
+		if !strings.Contains(waiting.Placement.Status, p.repo) || !strings.Contains(waiting.Placement.Status, "roots") {
+			t.Fatal(waiting.Placement, waiting.Invocations[0].Fault)
+		}
+		wantExit(t, p.orrery(t, "delivery", "move", "list", "--host", "destination"), 0)
+		reason = "Owner move"
+	} else if !strings.Contains(waiting.Placement.Status, "Reconnect") {
+		t.Fatal(waiting.Placement)
 	}
 	for _, i := range waiting.Invocations {
 		if i.State != "queued" {
@@ -298,7 +317,7 @@ func (p *deliveryProject) recoverDiscovery(t *testing.T, addr, secret string) {
 		}
 		return len(s.Invocations) == 6
 	})
-	if s.Placement.GetReason() != "hosts.toml default" || s.Placement.GetObservedHost() != "destination" {
+	if s.Placement.GetReason() != reason || s.Placement.GetObservedHost() != "destination" {
 		t.Errorf("placement %v", s.Placement)
 	}
 	for _, i := range s.Invocations {

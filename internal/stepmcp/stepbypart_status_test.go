@@ -18,7 +18,8 @@ import (
 func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 	t.Parallel()
 	row := store.StepRow{
-		ID:        "s1",
+		ID:   "s1",
+		Host: "build", PlacementReason: "hosts.toml default",
 		Agent:     "reviewer",
 		Workspace: "/invented/workspace",
 		Revision:  "invented-revision",
@@ -42,7 +43,8 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 		t.Fatalf("step_status reported an error: %s", outcome.text)
 	}
 	want := map[string]any{
-		"id":          "s1",
+		"id":   "s1",
+		"host": "build", "placementReason": "hosts.toml default",
 		"agent":       "reviewer",
 		"end":         "checks_failed",
 		"status":      "fail",
