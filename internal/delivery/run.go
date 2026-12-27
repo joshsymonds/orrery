@@ -565,6 +565,16 @@ func (s *state) investigated(r *v1.Release, i *v1.Invocation, planned bool) bool
 	return r.Discovery || s.delegated() && i.Status == blocked && i.Fault == "" && !planned
 }
 
+// A paused Design can receive an outcome without commissioning another Director.
+func (s *state) publicationReport(i *v1.Invocation) {
+	const cause = "publication investigated"
+	if s.Execution != active {
+		s.notify(owner, i.Id, cause)
+		return
+	}
+	s.direct(i.Id, cause, i.Base)
+}
+
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	r := s.release(i.Subject.Id)
 	planned := len(s.record.Rollouts[r.GetCandidate()]) > 0 || len(s.record.Ledgers[r.GetCandidate()]) > 0
@@ -579,7 +589,7 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 	case s.investigated(r, i, planned):
 		// What it found, asked or could not do is the Director's to judge.
 		if !s.waitingForAnswer(i.Id) {
-			s.direct(i.Id, "publication investigated", i.Base)
+			s.publicationReport(i)
 		}
 		return
 	case r.Released && !planned:
@@ -603,19 +613,6 @@ func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
 
 // shippedBy ends a Shipper's work on what it says about the publication.
 func (s *state) shippedBy(ctx context.Context, r *v1.Release, k *v1.Candidate, i *v1.Invocation) {
-	if i.Status == blocked && s.Execution == active {
-		// A file and a guarded service are judged together. The incident
-		// already asks for permission and approval resumes the operation.
-		if s.expects(r) && slices.ContainsFunc(r.Transitions, func(t *v1.ReleaseTransition) bool {
-			return len(t.Needs) > 0
-		}) {
-			return
-		}
-		// This return hands back the obstacle once. It neither asks a
-		// question nor authorizes a retry.
-		s.direct(i.Id, "Shipper blocked", i.Base)
-		return
-	}
 	if i.Status != released || !s.confirmed(ctx, r, i.Id) {
 		if i.Status == released {
 			i.Fault = "reported released without confirmation at every destination"

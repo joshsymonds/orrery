@@ -97,10 +97,33 @@ func (y *yard) actAs(s *state, i *v1.Invocation, m *v1.ActRequest) error {
 	return y.Controller.act(y.t.Context(), s, i, m, &v1.ActResponse{Id: m.OperationId})
 }
 
+func (y *yard) delegatedService() {
+	y.t.Helper()
+	y.policy = nil
+	y.agree()
+	y.design("list", y.commit(y.base, map[string]string{"notes": "accepted"}), intended(publicationRequired))
+	if err := y.allowDelivery("list"); err != nil {
+		y.t.Fatal(err)
+	}
+	y.settle()
+	y.admitService("list")
+	// Finish the Director that handed the accepted work to the Shipper.
+	y.edit("list", func(s *state) {
+		for _, i := range s.Invocations {
+			if i.Role == director && i.State == queued {
+				i.Status = done
+				y.end(y.t.Context(), s, i, store.StepRow{End: "returned"})
+				return
+			}
+		}
+	})
+}
+
 func TestShipperBlockReachesDirector(t *testing.T) {
 	y := newYard(t)
 	in := y.alerted()
-	y.singleton(shippedList, "app")
+	y.delegatedService()
+	before := y.directors("list")
 	const detail = "Probe obs-4 shows the adapter omits the release manifest."
 	id := y.shipper().Id
 	y.edit("list", func(s *state) {
@@ -112,15 +135,15 @@ func TestShipperBlockReachesDirector(t *testing.T) {
 	y.settle()
 	s := y.state("list")
 	d := s.Invocations[len(s.Invocations)-1]
-	if d.Role != director || d.State != queued || y.directors("list") != 1 {
+	if d.Role != director || d.State != queued || y.directors("list") != before+1 {
 		t.Fatal("blocked publication did not reach one Director", d, s.Notices)
 	}
 	text := brief.Prompt(s.Design, d)
 	if !strings.Contains(text, detail) || !strings.Contains(text, releaseID) || !strings.Contains(text, id) {
 		t.Fatal("Director lacks the Release, work reference or blocker", text)
 	}
-	if i := y.incident("list"); i.Condition != incidentUnresolved || action(t, i, "retry").GetRetry() != id {
-		t.Fatal("handoff hid the unresolved incident", i)
+	if len(s.Incidents) != 0 {
+		t.Fatal("delegated blocker paged the owner as well as its Director", s.Incidents)
 	}
 	y.edit("list", func(s *state) {
 		i := s.invocation(d.Id)
@@ -128,10 +151,10 @@ func TestShipperBlockReachesDirector(t *testing.T) {
 		y.end(t.Context(), s, i, store.StepRow{End: "returned"})
 	})
 	y.settle()
-	if y.directors("list") != 1 || y.count(shipper) != 1 || y.released("list").Released {
+	if y.directors("list") != before+1 || y.count(shipper) != 1 || y.released("list").Released {
 		t.Fatal("an unchanged blocker repeated work or established publication")
 	}
-	in.wantPages(1)
+	in.wantPages(0)
 }
 
 func TestShipperWaitForGuardedOperation(t *testing.T) {
@@ -215,7 +238,8 @@ func TestShipperQuestionSurvivesAnotherWake(t *testing.T) {
 }
 
 func TestShipperBlockRouting(t *testing.T) {
-	y := alone(t, "app")
+	y := newYard(t)
+	y.delegatedService()
 	for _, route := range []string{"active Director", "paused", "combination"} {
 		t.Run(route, func(t *testing.T) {
 			s := y.state("list")
@@ -230,11 +254,11 @@ func TestShipperBlockRouting(t *testing.T) {
 			case "combination":
 				s.record.Combination = &v1.ShippingBatch{State: batchActive}
 			}
-			before := len(s.Invocations)
+			before, notices := len(s.Invocations), len(s.Notices)
 			i.Status, i.Summary = blocked, "Observation 17 shows a missing adapter."
 			y.end(t.Context(), s, i, store.StepRow{End: "returned"})
-			if len(s.Invocations) != before || len(s.Notices) != 1 || s.Notices[0].Recipient != recipient ||
-				!strings.Contains(brief.Notice(s.Design, s.Notices[0]), i.Summary) {
+			if len(s.Invocations) != before || len(s.Notices) != notices+1 || s.Notices[notices].Recipient != recipient ||
+				!strings.Contains(brief.Notice(s.Design, s.Notices[notices]), i.Summary) {
 				t.Fatal("wrong recipient or missing context", s.Invocations, s.Notices)
 			}
 		})
