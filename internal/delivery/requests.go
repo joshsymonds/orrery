@@ -165,8 +165,8 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 		return err
 	}
 	if len(o.Request.Inputs) == 0 {
-		if err = preparePack(ctx, dir, o); err != nil {
-			return err
+		if packErr := preparePack(ctx, dir, o); packErr != nil {
+			return packErr
 		}
 		// The ledger refuses a request that changes, so what is known now stays.
 		if o.Request.Inputs, err = c.transferInputs(ctx, o); err != nil {

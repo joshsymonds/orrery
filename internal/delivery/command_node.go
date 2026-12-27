@@ -30,10 +30,8 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	}
 	root := filepath.Join(stateDir, "delivery")
 	dir := filepath.Join(root, "commands", id)
-	if q.Operation != stageCommand && q.Request != nil {
-		if err := checkNodeControl(root, dir, q); err != nil {
-			return nil, err
-		}
+	if err := checkNodeControl(root, dir, q); err != nil {
+		return nil, err
 	}
 	c := &Controller{root: root, WorkerScope: scope}
 	answer := &fleet.CommandAnswer{Root: root}
@@ -66,6 +64,9 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 // A controller can reconnect between checking the target and sending a
 // control. Match the staged identity before acting, including on cancellation.
 func checkNodeControl(root, dir string, q *fleet.CommandWork) error {
+	if q.Operation == stageCommand || q.Request == nil {
+		return nil
+	}
 	a := q.Request.Attempt
 	p := a.GetPlacement()
 	if q.Request.RootId == "" || q.Request.RootId != sourceID(root) ||
