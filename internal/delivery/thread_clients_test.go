@@ -32,7 +32,7 @@ func TestRoleClients(t *testing.T) {
 		"ORRERY_TEST_URL=" + web.origin,
 		"ORRERY_TEST_REPOSITORY_ID=" + projectLocation{dir: y.repo}.key(),
 	}
-	run := func(program string, args ...string) {
+	run := func(program string, args ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), program, args...)
 		cmd.Dir = "../.."
@@ -41,20 +41,43 @@ func TestRoleClients(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s %v: %v\n%s", program, args, err, out)
 		}
-		t.Logf("%s %v\n%s", program, args, out)
+		return string(out)
 	}
-	run("web/desktop-test/roles.sh", "ask")
+	android := func(method, file, want string) {
+		t.Helper()
+		out := run(
+			"nix",
+			"develop",
+			".#android",
+			"-c",
+			"gradle",
+			"-p",
+			"android",
+			"testDebugUnitTest",
+			"--tests",
+			"*RoleJourneyTest."+method,
+		)
+		snapshot, readErr := os.ReadFile("../../android/app/build/outputs/role-journey/" + file + ".json")
+		if readErr != nil || !strings.Contains(out, method+" PASSED") || !strings.Contains(string(snapshot), id) ||
+			!strings.Contains(string(snapshot), want) {
+			t.Fatalf("Android %s: %v\n%s\n%s", method, readErr, out, snapshot)
+		}
+		t.Logf("Android %s PASSED\n%s", method, snapshot)
+	}
+	android("beforeElectron", "held", "Wait for demo")
+	t.Log(run("web/desktop-test/roles.sh", "ask"))
 	turns, err := y.db.ServiceTurns(t.Context(), id)
 	if err != nil || len(turns) != 1 || !strings.Contains(turns[0].Reply, "Wait for demo") ||
 		y.state("list").version != before {
 		t.Fatal("inquiry changed queue or lost reason", turns, err)
 	}
-	run("web/desktop-test/roles.sh", "lift")
+	t.Log(run("web/desktop-test/roles.sh", "lift"))
 	turns, err = y.db.ServiceTurns(t.Context(), id)
 	if err != nil || len(turns) != 2 || !strings.Contains(turns[1].Reply, "Lifted hold list/demo") {
 		t.Fatal("missing withdrawal", turns, err)
 	}
 	retryThreadSend(t, y, web, turns[1].ID)
+	android("afterElectron", "lifted", "Lifted hold list/demo")
 	after := y.state("list")
 	if len(after.Instructions) != 2 || after.Instructions[1].Withdraw != "list/demo" || after.version != before+1 ||
 		y.state("second").version != untouched {
