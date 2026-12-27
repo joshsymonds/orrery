@@ -440,8 +440,9 @@ wrong package revision. This tests planning and host authority only. It never di
 
 **Blocked on standing capabilities.** The checked-in inventory and supervisor expose no joint activation with an
 exclusive writer fence. The existing watch can observe and notify. It cannot execute a pre-write handback of the
-database and services. The installed policy described by `orrery-site check` rejects restoration. No installation
-was inspected or changed for this work. Keep ordinary promotion, predecessor, permit, hold and watch checks in force.
+database and services. The policy described by `orrery-site check` rejects restoration. Before publication,
+Shipper must verify the installed capabilities on each selected system with the Director.
+Keep ordinary promotion, predecessor, permit, hold and watch checks in force.
 A v8 worker failing the old controller's command cannot count as a healthy canary.
 
 [coordinate](../../scripts/delivery/probes/coordinated.py) is a library for a standing executor. No command enables
