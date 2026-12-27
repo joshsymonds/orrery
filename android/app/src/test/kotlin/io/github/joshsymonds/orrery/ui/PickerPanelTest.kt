@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performTextReplacement
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.Reply
@@ -184,6 +186,36 @@ class PickerPanelTest {
 
             composeRule.onNodeWithTag("start-dir").performTextReplacement(OTHER_FOLDER)
             composeRule.onNodeWithTag("start-submit").assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun failedStatusRetryLetsTheServerAdmitTheExplicitHostAndFullPath() {
+        FakeOrreryServer().use { server ->
+            val statusPath = "/orrery.v1.Host/Status"
+            server.respond(statusPath, HostStatusResponse.newBuilder().setHost("A")
+                .addHosts(HostEntry.newBuilder().setName("B").setReachable(false)).build())
+            composeRule.setContent {
+                PickerPanel(OrreryClient(server.baseUrl), { started.set(it) }, {}, startIn = "/work", startHost = "B")
+            }
+            composeRule.onNodeWithTag("picker-text").performTextInput(PROMPT)
+            composeRule.awaitUntil { composeRule.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithTag("start-submit").assertIsNotEnabled()
+
+            server.fail(statusPath, Code.UNAVAILABLE, "status unavailable")
+            server.respond(START_PATH, StartResponse.newBuilder().setId(ANSWERED_ID).build())
+            composeRule.onNodeWithText("Retry").performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.awaitUntil {
+                composeRule.onAllNodesWithText("Machine list unavailable", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("start-submit").assertIsEnabled()
+            tap("start-submit")
+            composeRule.awaitUntil { started.get() == ANSWERED_ID }
+
+            val request = StartRequest.parseFrom(postsTo(server, START_PATH).single().body)
+            assertEquals("B", request.host)
+            assertEquals("/work", request.dir)
+            assertEquals(PROMPT, request.prompt)
         }
     }
 
