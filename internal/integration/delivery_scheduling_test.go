@@ -274,6 +274,18 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 		if err != nil || strings.TrimSpace(string(b)) != tool {
 			t.Fatalf("%s report %q %v %v", id, b, err, a)
 		}
+		// Await returns the result. A reservation can settle its charge later.
+		if a.Placement.Outcome == "ran" && !a.Placement.Cleaned {
+			p.until(t, func(s *v1.Design) bool {
+				for _, settled := range s.Attempts {
+					if settled.Id == id && settled.Placement.GetCleaned() {
+						a = settled
+						return true
+					}
+				}
+				return false
+			})
+		}
 		return a
 	}
 	e.schedule(t, "warm", argv, fresh)
@@ -292,7 +304,7 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 		}
 		calls = append(calls, call)
 	}
-	e.run(t, fields{"parallel": calls}, true)
+	e.run(t, fields{"parallel": calls, "sessions": p.sessions}, true)
 	conn := takeHeld(t, held)
 	joined := func(want int) {
 		p.until(t, func(s *v1.Design) bool {
@@ -318,7 +330,7 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 		true,
 		true,
 	).Attempt; a.Status.Phase != "stopped" ||
-		a.Placement.Launches != 0 {
+		a.Placement.Launches != 0 || a.Placement.CostMicros != 0 {
 		t.Fatal(a)
 	}
 	conn.Close()
@@ -328,6 +340,18 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 		if a.Manifest.Environment != warm.Manifest.Environment || a.Id != id {
 			t.Error("identity", a, warm)
 		}
+		switch a.Placement.Outcome {
+		case "ran":
+			if a.Placement.Launches != 1 || a.Placement.CostMicros <= 0 {
+				t.Error(a)
+			}
+		case "joined":
+			if a.Placement.Launches != 0 || a.Placement.CostMicros != 0 {
+				t.Error(a)
+			}
+		default:
+			t.Error(a)
+		}
 		paid += a.Placement.CostMicros
 		started += a.Placement.Launches
 	}
@@ -335,12 +359,24 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 		t.Fatalf("cost %d, receipts %d, launches %d", paid, started, p.launchesOf(t, "baseline"))
 	}
 	e.schedule(t, "later", argv, share)
+	// A miss would wait at the gate forever if we immediately awaited its result.
+	p.until(t, func(s *v1.Design) bool {
+		for _, a := range s.Attempts {
+			if a.Id == "later" {
+				if a.Placement.GetLaunches() != 0 {
+					t.Fatal("expected hit launched a command", a)
+				}
+				return a.Ended != 0
+			}
+		}
+		return false
+	})
 	if a := read(
 		"later",
 		"ci",
 		false,
 	); a.Placement.Outcome != "hit" || a.Placement.Original == "" ||
-		a.Placement.Launches != 0 {
+		a.Placement.Launches != 0 || a.Placement.CostMicros != 0 {
 		t.Error(a)
 	}
 	e.schedule(t, "fresh", argv, fresh)
@@ -358,29 +394,34 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 	configure("different", "other")
 	e.schedule(t, "different-shell", argv, share)
 	takeHeld(t, held).Close()
-	if a := read("different-shell", "other", true); a.Placement.Outcome != "ran" {
-		t.Error(a)
+	different := read("different-shell", "other", true)
+	if different.Placement.Outcome != "ran" {
+		t.Error(different)
 	}
-	if got := p.readFleet(t); got.Launches != 5 || got.CostMicros <= paid || p.launchesOf(t, "baseline") != 5 {
-		t.Error(got)
+	total := warm.Placement.CostMicros + paid + a.Placement.CostMicros + b.Placement.CostMicros + different.Placement.CostMicros
+	got := p.readFleet(t)
+	if got.Launches != 5 || got.CostMicros <= paid || got.CostMicros != total ||
+		p.launchesOf(t, "baseline") != 5 {
+		t.Errorf("want five launches costing %d, got %v", total, got)
 	}
 }
 
 func (p *deliveryProject) placementReason(t *testing.T, id, why string) {
 	t.Helper()
-	var out *v1.CommandAttempt
 	p.until(t, func(s *v1.Design) bool {
 		for _, a := range s.Attempts {
-			if a.Id == id && strings.Contains(a.Placement.GetReason(), why) {
-				out = a
+			if a.Id != id {
+				continue
+			}
+			if a.Started != 0 || a.Ended != 0 {
+				t.Fatalf("expected request waiting for %q, got %v", why, a)
+			}
+			if strings.Contains(a.Placement.GetReason(), why) {
 				return true
 			}
 		}
 		return false
 	})
-	if out.Started != 0 {
-		t.Fatal(out)
-	}
 }
 
 // Enroll only once the request is durable. The host is an already running
@@ -461,6 +502,29 @@ func TestSchedulingUsesATransientWorker(t *testing.T) {
 	}
 }
 
+// Take the baseline through the CLI and reuse the owner's session client
+// for repeated reads while the worker is held.
+func (p *deliveryProject) waitForFleetSample(t *testing.T) {
+	t.Helper()
+	seen := p.readFleet(t).Hosts[0].Seen
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	waitUntil(t, func() bool {
+		select {
+		case <-guard:
+			t.Fatalf("no fleet sample more than one second after %d", seen)
+		default:
+		}
+		code, body := p.request(t, "Fleet", fields{})
+		var fleet v1.FleetResponse
+		err := protojson.Unmarshal([]byte(body), &fleet)
+		if code != 200 || err != nil || len(fleet.Hosts) != 1 {
+			t.Fatalf("fleet %d: %s (%v)", code, body, err)
+		}
+		return fleet.Hosts[0].Seen > seen+time.Second.Milliseconds()
+	})
+}
+
 func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.capacity(t, 0)
@@ -493,8 +557,7 @@ func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
 		}
 		p.capacity(t, (n+1)*100000)
 		if n == 1 {
-			seen := p.readFleet(t).Hosts[0].Seen
-			waitUntil(t, func() bool { return p.readFleet(t).Hosts[0].Seen > seen+time.Second.Milliseconds() })
+			p.waitForFleetSample(t)
 		}
 		conn.Close()
 		r := e.scheduledRead(t, id, true, true)

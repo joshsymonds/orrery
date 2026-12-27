@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,39 +34,65 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.capacity(t, 0)
 	stepReadoptWrite(t, filepath.Join(p.repo, ".gitignore"), ".env.local\n.env.data\ndeps/\n")
-	stepReadoptWrite(t, filepath.Join(p.repo, ".env.local"), "KEY=example-private-file\n")
 	stepReadoptWrite(t, filepath.Join(p.repo, ".env.data"), "NAMED=fixture-value\nUNUSED=other\n")
 	p.git(t, "add", ".gitignore")
 	p.git(t, "commit", "-qm", "Ignore private inputs")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	secret := p.destination(t)
+	start, addr := portableController(t, p, secret)
+	daemon := start()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	node := portableNode(t, p, addr, secret)
+	defer func() { wantExit(t, node.stop(t), 0) }()
 	p.agree(t)
-	raw := `{"designId":"list","operationId":"profile","generation":1,"environment":{"activate":"host","scheduling":{"hosts":[{"host":"` + testHost + `","bindings":true}]},"export":["SELECTED"],"files":[{"source":".env.local"},{"source":".env.data","names":["NAMED"]}],"dependencies":[{"prepare":["sh","-ec","mkdir deps && git rev-parse HEAD > deps/head"],"outputs":["deps/head"]}]}}`
-	got := runCommand(
-		t,
-		"orrery",
-		raw,
-		append(p.env, "SELECTED=example-secret-value", "EXTRA=unrelated"),
-		"delivery",
-		"control",
-	)
-	wantExit(t, got, 0)
-	if err := os.Remove(filepath.Join(p.repo, ".env.local")); err != nil {
-		t.Fatal(err)
+	approve := func(id, host string, project, grant bool) {
+		t.Helper()
+		recipe := fields{
+			"activate":   "host",
+			"scheduling": fields{"hosts": []fields{{"host": host, "bindings": grant}}},
+			"export":     []string{"SELECTED"},
+			"files":      []fields{{"source": ".env.local"}, {"source": ".env.data", "names": []string{"NAMED"}}},
+			"dependencies": []fields{
+				{
+					"prepare": []string{"sh", "-ec", "mkdir deps && git rev-parse HEAD > deps/head"},
+					"outputs": []string{"deps/head"},
+				},
+			},
+		}
+		if project {
+			recipe["bindingHosts"] = []string{"destination"}
+		}
+		raw, err := json.Marshal(fields{"designId": "list", "operationId": id, "generation": 1, "environment": recipe})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stepReadoptWrite(t, filepath.Join(p.repo, ".env.local"), "KEY=example-private-file\n")
+		got := runCommand(
+			t,
+			"orrery",
+			string(raw),
+			append(p.env, "SELECTED=example-secret-value", "EXTRA=unrelated"),
+			"delivery",
+			"control",
+		)
+		wantExit(t, got, 0)
+		if err := os.Remove(filepath.Join(p.repo, ".env.local")); err != nil {
+			t.Fatal(err)
+		}
 	}
+	approve("profile", testHost, false, true)
 	d := p.next(t, "Director", "agreement")
 	change := orderedChange("render", "list")
 	change["owned"] = []string{"list", "example"}
 	d.act(t, "commission", "commission", change)
 	d.send(t, fields{"prose": "Commissioned"})
 	p.returned(t, d.Session)
+	const cmd = `test -z "$EXTRA$UNUSED"; test -n "$NAMED"; test -n "$SELECTED"; test "$(stat -c %a .env.local)" = 600; test "$(cat deps/head)" = "$(git rev-parse HEAD)"; cat .env.local; echo "$SELECTED $NAMED"`
 	check := func(peer *deliveryPeer, id, rev string) {
 		t.Helper()
 		if x := peer.run(t, fields{"argv": []string{"sh", "-c", "echo ${SELECTED-unset}"}}, true); x != "unset" {
 			t.Fatal("provider inherited export")
 		}
-		cmd := `test -z "$EXTRA$UNUSED"; test -n "$NAMED"; test -n "$SELECTED"; test "$(stat -c %a .env.local)" = 600; test "$(cat deps/head)" = "$(git rev-parse HEAD)"; cat .env.local; echo "$SELECTED $NAMED"`
 		o := peer.act(t, id, "capture", fields{"argv": []string{"sh", "-ec", cmd}, "revision": rev}).Observation
 		if o == nil || o.GetExitCode() != 0 || !o.Redacted {
 			t.Fatal(o)
@@ -78,21 +105,52 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 		t,
 		fields{"operationId": "private-worker", "enroll": fields{"name": testHost, "cpus": 4, "memoryMib": 8192}},
 	)
-	e.schedule(
-		t,
-		"private",
-		[]string{"sh", "-ec", `test -n "$NAMED"; test -s deps/head; cat .env.local; echo "$SELECTED"`},
-		fields{"cpus": 1, "memoryMib": 1024},
-	)
-	if read := e.scheduledRead(
-		t,
-		"private",
-		true,
-		true,
-	); read.Observation == nil || !read.Observation.Redacted ||
-		read.Observation.GetExitCode() != 0 {
-		t.Fatal(read)
+	need := fields{"cpus": 1, "memoryMib": 1024}
+	verify := func(id, host, script string) {
+		t.Helper()
+		e.schedule(t, id, p.launching(id, script), need)
+		read := e.scheduledRead(t, id, true, true)
+		a := read.Attempt
+		if a.Schedule == nil || a.Placement.GetHost() != host || a.Placement.Launches != 1 ||
+			a.Placement.Outcome != "ran" ||
+			read.Observation == nil ||
+			!read.Observation.Redacted ||
+			read.Observation.GetExitCode() != 0 ||
+			p.launchesOf(t, id) != 1 {
+			t.Fatal(read)
+		}
 	}
+	verify("private", testHost, cmd)
+	p.fleet(
+		t,
+		fields{"operationId": "remote-worker", "enroll": fields{"name": "destination", "cpus": 4, "memoryMib": 8192}},
+	)
+	// The destination creates its command spool before any binding transfer.
+	spool := filepath.Join(p.root, "destination", "orrery", "delivery", "commands")
+	for _, id := range []string{"without-project", "without-grant"} {
+		approve("profile-"+id, "destination", id != "without-project", id != "without-grant")
+		e.schedule(t, id, p.launching(id, cmd), need)
+		p.placementReason(t, id, "not trusted")
+		e.act(t, "stop-"+id, "stopAttempt", id)
+		if a := e.scheduledRead(
+			t,
+			id,
+			false,
+			true,
+		).Attempt; a.Status.Phase != "stopped" || a.Placement.Launches != 0 ||
+			p.launchesOf(t, id) != 0 {
+			t.Fatal(a)
+		}
+		if entries, err := os.ReadDir(spool); (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
+			t.Fatalf("%s: unexpected remote staging %v (%v)", id, entries, err)
+		}
+	}
+	approve("both", "destination", true, true)
+	verify(
+		"remote-private",
+		"destination",
+		fmt.Sprintf(`case "$PWD" in %q/*) ;; *) exit 77;; esac; `, spool)+cmd,
+	)
 	e.act(
 		t,
 		"task",
@@ -722,7 +780,7 @@ func TestDeliveryReviewDuringVerification(t *testing.T) {
 		true,
 		true,
 	); got.Attempt.Manifest.Revision != revision || got.Attempt.Placement.GetLaunches() != 1 || got.Observation == nil ||
-		got.Observation.GetExitCode() != 0 {
+		got.Observation.GetExitCode() != 0 || strings.TrimSpace(got.Observation.GetEvidence().GetText()) != "[]" {
 		t.Fatal(got)
 	}
 	e.act(t, "slow", "capture", fields{"revision": "fixed", "async": true, "argv": []string{"./check"}})
