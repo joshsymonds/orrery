@@ -43,23 +43,23 @@ func roleTables() map[string]roleTable {
 			parts: record + " source search files patch attempt batch environment acceptance assurance pressure verification",
 		},
 		"Director": {
-			actions: common + "capture commission resolve fulfill correct answer retain retryReview stopBatch guide " +
+			actions: common + "capture retryAttempt commission resolve fulfill correct answer retain retryReview stopBatch guide " +
 				"discovery relate audience",
 			reads:  reads,
 			parts:  staffed + " assurance",
 			extras: "delivery_guide delivery_submit goal_control goal_get goal_list step_start",
 		},
 		"Engineer": {
-			actions: common + "capture delegate submit resolve answer assess retryReview stopBatch relate request",
+			actions: common + "capture retryAttempt delegate submit resolve answer assess retryReview stopBatch relate request",
 			reads:   reads,
 			parts:   staffed + " acceptance pressure verification",
 		},
 		"Shipper": {
-			actions: common + "capture publish rollout request refreshGuidance plan assure audience transition",
+			actions: common + "capture retryAttempt publish rollout request refreshGuidance plan assure audience transition",
 			reads:   reads,
 			parts:   staffed + " acceptance assurance",
 		},
-		"Implementer": {actions: common + "capture", reads: reads, parts: staffed},
+		"Implementer": {actions: common + "capture retryAttempt", reads: reads, parts: staffed},
 		"Reviewer": {
 			actions: common + "resolve correct consult",
 			reads:   reads,
@@ -98,6 +98,7 @@ func withheld(role string) map[string]string {
 			delete(fields, "delivery_act."+path)
 		}
 		fields["delivery_act.ask"] = "change"
+		fields["delivery_act.capture"] = "schedule"
 		// A guarded transition is answered by a Shipper, whose session names its role.
 		fields["delivery_act.rollout"] += " transition verify settled"
 	case "Director":
@@ -107,13 +108,14 @@ func withheld(role string) map[string]string {
 		fields["delivery_act.capture"] = "release destination"
 	case "Shipper":
 		delete(fields, "delivery_act.wait")
+		fields["delivery_act.capture.schedule"] = "storageMib devices repeatable seconds priority deadline edits selected includeBase platform external capabilities isolation maxMicros"
 		fields["delivery_act.rollout"] = "candidate"
 		// Only a Director can carry the owner's change to a resolved audience.
 		fields["delivery_act.audience"] = "id actor generation recorded ownerInstruction"
 		// The controller identifies what a Shipper records.
 		fields["delivery_act.plan"], fields["delivery_act.assure"] = "id actor recorded", "id actor recorded"
 	case "experiment":
-		fields["delivery_act.capture"] += " async share"
+		fields["delivery_act.capture"] += " async share schedule"
 	case "closure":
 		delete(fields, "delivery_act.discovery")
 	case "materiality":
@@ -157,6 +159,7 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"Assessment":           "assignment explanation",
 		"Correction":           "change finding",
 		"Guidance":             "change detail",
+		"Schedule":             "cpus memoryMib",
 		"Capture":              "argv",
 		"ShippingRelation":     "reason",
 		"RolloutDecision":      "reason",

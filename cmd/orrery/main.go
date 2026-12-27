@@ -139,7 +139,7 @@ subcommands:
   delivery move DESIGN --host HOST              place future Design work on a configured host
   delivery recover EXECUTION [--restore]        print what this host knows of a guarded command while no controller
                                                 answers; --restore puts the earlier state back now
-  delivery agree|control|guide|inspect          run one of the owner's delivery operations with its JSON request on stdin,
+  delivery agree|control|guide|inspect|fleet          run one of the owner's delivery operations with its JSON request on stdin,
                                                 and print the JSON response; refused inside an orrery session
   roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,
                                                 model, effort, prompt, tools, and the arguments its step runs with

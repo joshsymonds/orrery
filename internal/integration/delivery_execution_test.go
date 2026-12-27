@@ -31,6 +31,7 @@ func TestDeliveryMissingEnvironment(t *testing.T) {
 
 func TestDeliveryPrivateProfile(t *testing.T) {
 	p := newDeliveryProject(t)
+	p.capacity(t, 0)
 	stepReadoptWrite(t, filepath.Join(p.repo, ".gitignore"), ".env.local\n.env.data\ndeps/\n")
 	stepReadoptWrite(t, filepath.Join(p.repo, ".env.local"), "KEY=example-private-file\n")
 	stepReadoptWrite(t, filepath.Join(p.repo, ".env.data"), "NAMED=fixture-value\nUNUSED=other\n")
@@ -40,7 +41,7 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
-	raw := `{"designId":"list","operationId":"profile","generation":1,"environment":{"activate":"host","export":["SELECTED"],"files":[{"source":".env.local"},{"source":".env.data","names":["NAMED"]}],"dependencies":[{"prepare":["sh","-ec","mkdir deps && git rev-parse HEAD > deps/head"],"outputs":["deps/head"]}]}}`
+	raw := `{"designId":"list","operationId":"profile","generation":1,"environment":{"activate":"host","scheduling":{"hosts":[{"host":"` + testHost + `","bindings":true}]},"export":["SELECTED"],"files":[{"source":".env.local"},{"source":".env.data","names":["NAMED"]}],"dependencies":[{"prepare":["sh","-ec","mkdir deps && git rev-parse HEAD > deps/head"],"outputs":["deps/head"]}]}}`
 	got := runCommand(
 		t,
 		"orrery",
@@ -73,6 +74,25 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 	e := p.next(t, "Engineer", "commission")
 	check(e, "workspace", "")
 	check(e, "comparison", p.base)
+	p.fleet(
+		t,
+		fields{"operationId": "private-worker", "enroll": fields{"name": testHost, "cpus": 4, "memoryMib": 8192}},
+	)
+	e.schedule(
+		t,
+		"private",
+		[]string{"sh", "-ec", `test -n "$NAMED"; test -s deps/head; cat .env.local; echo "$SELECTED"`},
+		fields{"cpus": 1, "memoryMib": 1024},
+	)
+	if read := e.scheduledRead(
+		t,
+		"private",
+		true,
+		true,
+	); read.Observation == nil || !read.Observation.Redacted ||
+		read.Observation.GetExitCode() != 0 {
+		t.Fatal(read)
+	}
 	e.act(
 		t,
 		"task",
@@ -661,6 +681,7 @@ func TestDeliveryReleaseInputs(t *testing.T) {
 
 func TestDeliveryReviewDuringVerification(t *testing.T) {
 	p := boundedProject(t)
+	p.capacity(t, 0)
 	held := p.holdFirstCheck(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -688,6 +709,22 @@ func TestDeliveryReviewDuringVerification(t *testing.T) {
 		t.Fatalf("retry on %q, want %q", got, revision)
 	}
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
+	p.fleet(t, fields{"operationId": "local", "enroll": fields{"name": testHost, "cpus": 4, "memoryMib": 8192}})
+	p.grantHosts(t, testHost)
+	need := fields{"cpus": 1, "memoryMib": 512, "reuse": true}
+	check := fields{"revision": "fixed", "argv": []string{"./list"}, "schedule": need}
+	e.run(t, e.action("cached", "capture", check), false)
+	delete(need, "reuse")
+	e.act(t, "frozen", "capture", check)
+	if got := e.scheduledRead(
+		t,
+		"frozen",
+		true,
+		true,
+	); got.Attempt.Manifest.Revision != revision || got.Attempt.Placement.GetLaunches() != 1 || got.Observation == nil ||
+		got.Observation.GetExitCode() != 0 {
+		t.Fatal(got)
+	}
 	e.act(t, "slow", "capture", fields{"revision": "fixed", "async": true, "argv": []string{"./check"}})
 	guard, stop := waittest.Guard(t)
 	defer stop()

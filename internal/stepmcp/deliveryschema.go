@@ -69,6 +69,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"InspectRequest":       {designID, partField},
 		"Commission":           {"id"},
 		"Delegate":             {"id", "title", "brief"},
+		"Schedule":             {"cpus", "memoryMib"},
 		"Submission":           {"id"},
 		"Subject":              {"kind", "id"},
 		"Evidence":             {"text"},
@@ -126,10 +127,10 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "publication":         "State whether publication is owed or the Design ends at acceptance. Omit to keep an earlier decision.",
 		proposal + "audience":            "Who must have the published outcome, in the owner's words, when publication is required.",
 
-		audience + "Decision.source":            "What established the membership, or why it changes",
+		audience + "Decision.source":            "Membership basis or change",
 		audience + "Decision.observed":          "Unix ms, default now",
 		audience + "Decision.owner_instruction": "Current owner message verbatim, to change a resolved audience",
-		audience + "Member.destinations":        "Omit if the target is the destination",
+		audience + "Member.destinations":        "Omit for target itself",
 	}
 }
 
@@ -240,7 +241,7 @@ func actionInputs(schema map[string]any, action, role string) {
 			delete(fields, name)
 		}
 	}
-	if role == "" {
+	if role == "" && action != captureField {
 		return
 	}
 	roleInputs(schema, fields, action, role)
@@ -267,9 +268,17 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 	case verdictField:
 		verdictInputs(schema, fields, role)
 	case captureField:
+		if role == "" {
+			delete(fields, "schedule")
+			return
+		}
+		if role == shipperRole {
+			compactSchedule(fields)
+		}
 		if role == experimentRole {
 			delete(fields, "share")
 			delete(fields, "async")
+			delete(fields, "schedule")
 		}
 		if role != directorRole {
 			delete(fields, "destination")
@@ -368,7 +377,7 @@ func offered(role, name string) bool {
 		return reviewField(role, name)
 	}
 	switch name {
-	case captureField:
+	case captureField, "retryAttempt":
 		return !legacyReviewer(role)
 	case claimField, verdictField:
 		return false
@@ -395,6 +404,8 @@ func offered(role, name string) bool {
 // session without a role hint leaves out what only some roles decide, so that it stays small.
 func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 	switch field {
+	case "retryAttempt":
+		return role == "" || !offered(role, field)
 	case "checks", "retryCheck", "retryChecks", guidancePart: // delivery_guide carries the query on its own.
 		return true
 	case planField, assureField, refreshField:
@@ -465,6 +476,7 @@ func shareDefinitions(schema, defs, repeated map[string]any) {
 			shareDefinitions(nested, defs, repeated)
 		}
 		if name != "" {
+			name = definitionKey(name)
 			defs[name] = nested
 			schema[key] = map[string]any{refKey: "#/$defs/" + name}
 		}
@@ -515,5 +527,40 @@ func verdictInputs(schema, fields map[string]any, role string) {
 	}
 	if role != materialityRole {
 		delete(fields, "sameAs")
+	}
+}
+
+// Short, distinct names keep the references in the tool prompt small.
+func definitionKey(name string) string {
+	switch name {
+	case subjectField:
+		return "t"
+	case evidenceField:
+		return "e"
+	case "probe":
+		return "p"
+	case "use":
+		return "u"
+	}
+	return name
+}
+
+// A Shipper also carries the publication tools. Advertise the common
+// controls here. The CLI takes the entire typed Schedule.
+func compactSchedule(fields map[string]any) {
+	schedule, ok := fields["schedule"].(map[string]any)
+	if !ok {
+		return
+	}
+	options, ok := schedule["properties"].(map[string]any)
+	if !ok {
+		return
+	}
+	for k := range options {
+		switch k {
+		case "cpus", "memoryMib", "reuse", "quiet":
+		default:
+			delete(options, k)
+		}
 	}
 }

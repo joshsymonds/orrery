@@ -93,6 +93,22 @@ for line in sys.stdin:
                 break
             if "die" in call:
                 sys.exit(3)
+            if "parallel" in call:
+                import concurrent.futures
+                import threading
+                barrier = threading.Barrier(len(call["parallel"]))
+                def submit(item):
+                    barrier.wait()
+                    if "mcp" in item:
+                        return mcp(config, item)
+                    run = subprocess.run([config["command"], "tool", item["tool"]],
+                                         input=json.dumps(item["input"]), text=True,
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+                    return dict(code=run.returncode, output=run.stdout)
+                with concurrent.futures.ThreadPoolExecutor(max_workers=barrier.parties) as pool:
+                    results = list(pool.map(submit, call["parallel"]))
+                reply(dict(code=int(any(r["code"] for r in results)), output=json.dumps(results)))
+                continue
             if "mcp" in call:
                 reply(mcp(config, call))
                 continue

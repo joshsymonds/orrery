@@ -1,0 +1,511 @@
+package integration_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/waittest"
+)
+
+// These journeys use only what an owner or a role can use: the owner's CLI, the
+// role's delivery tools and the effects of the commands themselves. Each
+// grantHosts approves the project's source for the named hosts. Enrollment
+// alone must grant nothing.
+func (p *deliveryProject) grantHosts(t *testing.T, names ...string) {
+	t.Helper()
+	hosts := make([]fields, 0, len(names))
+	for _, name := range names {
+		hosts = append(hosts, fields{"host": name})
+	}
+	p.control(t, "grant-hosts", "environment", fields{"activate": "host", "scheduling": fields{"hosts": hosts}})
+}
+
+// launches counts the physical starts a command recorded for itself.
+func (p *deliveryProject) launchesOf(t *testing.T, name string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(p.root, "launch-"+name))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return len(strings.Fields(string(data)))
+}
+
+// launching returns a command that records its start and host, then runs script.
+func (p *deliveryProject) launching(name, script string) []string {
+	return []string{"sh", "-ec", p.recording(name) + "; " + script}
+}
+
+func (p *deliveryProject) recording(name string) string {
+	return fmt.Sprintf("echo started >>%q", filepath.Join(p.root, "launch-"+name))
+}
+
+// gateway holds every command that connects to it until the test releases it.
+func (p *deliveryProject) gateway(t *testing.T) (string, <-chan net.Conn) {
+	t.Helper()
+	socket := filepath.Join(p.root, "gate")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	held := make(chan net.Conn, 8)
+	go func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			held <- conn
+		}
+	}()
+	return fmt.Sprintf(
+		`python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.recv(1)' %q`,
+		socket,
+	), held
+}
+
+func takeHeld(t *testing.T, held <-chan net.Conn) net.Conn {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case conn := <-held:
+		t.Cleanup(func() { conn.Close() })
+		return conn
+	case <-guard:
+		t.Fatal("command never started")
+	}
+	return nil
+}
+
+// Journey 1. A Director and an Engineer each schedule a process, disconnect
+// and lose the controller. Each outcome is recovered by operation ID.
+func TestSchedulingRecoversByOperation(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.capacity(t, 0)
+	hold, held := p.gateway(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.fleet(t, fields{"operationId": "local", "enroll": fields{"name": testHost, "cpus": 8, "memoryMib": 16384}})
+	p.agree(t)
+	p.grantHosts(t, testHost)
+	need := fields{"cpus": 2, "memoryMib": 1024}
+
+	d := p.next(t, "Director", "agreement")
+	d.act(t, "commission", "commission", orderedChange("render", "list"))
+	d.act(t, "by-director", "capture",
+		fields{"argv": p.launching("director", hold+"; ./list 3"), "async": true, "schedule": need})
+	d.send(t, fields{"prose": "Commissioned"})
+	p.returned(t, d.Session)
+	e := p.next(t, "Engineer", "commission")
+	work := fields{"argv": p.launching("engineer", hold+"; ./list 4; exit 3"), "async": true, "schedule": need}
+	call := e.action("by-engineer", "capture", work)
+	call["mcp"] = call["tool"]
+	delete(call, "tool")
+	firstResponse := e.run(t, call, true)
+	if actResponse(t, firstResponse).Attempt.Execution != e.act(t, "by-engineer", "capture", work).Attempt.Execution {
+		t.Fatal("different replay")
+	}
+	e.run(t, e.action("by-engineer", "capture", fields{"argv": []string{"false"}, "schedule": need}), false)
+	first, second := takeHeld(t, held), takeHeld(t, held)
+	e.finish(t, "blocked", "Waiting for scheduled evidence")
+	p.returned(t, e.Session)
+
+	killOrreryd(t, daemon)
+	first.Close()
+	second.Close()
+	daemon = p.startOrreryd(t, true)
+	reader := p.next(t, "Director", "")
+	for id, want := range map[string]struct {
+		exit int32
+		text string
+	}{"by-director": {0, "[3]"}, "by-engineer": {3, "[4]"}} {
+		r := reader.scheduledRead(t, id, id == "by-director", true)
+		if r.Observation == nil || r.Observation.GetExitCode() != want.exit ||
+			strings.TrimSpace(r.Observation.Evidence.Text) != want.text {
+			t.Errorf("%s recovered %v", id, r)
+		}
+	}
+	if a, b := p.launchesOf(t, "director"), p.launchesOf(t, "engineer"); a != 1 || b != 1 {
+		t.Errorf("physical launches: director %d, engineer %d, want one each", a, b)
+	}
+	reader.send(t, fields{"prose": "read"})
+}
+
+func (d *deliveryPeer) scheduledRead(t *testing.T, id string, mcp, await bool) *v1.InspectResponse {
+	t.Helper()
+	k := "tool"
+	if mcp {
+		k = "mcp"
+	}
+	raw := d.run(
+		t,
+		fields{k: "delivery_inspect", "input": fields{"designId": "list", "part": "attempt", "id": id, "await": await}},
+		true,
+	)
+	r := new(v1.InspectResponse)
+	if err := protojson.Unmarshal([]byte(raw), r); err != nil || r.Attempt == nil {
+		t.Fatalf("attempt %s: %s %v", id, raw, err)
+	}
+	return r
+}
+
+// fleet runs one owner fleet operation through the CLI.
+func (p *deliveryProject) fleet(t *testing.T, input fields) {
+	t.Helper()
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := runCommand(t, "orrery", string(raw), p.env, "delivery", "fleet")
+	wantExit(t, got, 0)
+}
+func (p *deliveryProject) capacity(t *testing.T, busy int) {
+	t.Helper()
+	dir := filepath.Join(p.root, "proc")
+	stepReadoptWrite(t, filepath.Join(dir, "meminfo"), "MemTotal: 33554432 kB\nMemAvailable: 33554432 kB\n")
+	stepReadoptWrite(t, filepath.Join(dir, "stat"), fmt.Sprintf("cpu  %d 0 0 1000 0 0 0 0 0 0\n", 100*busy))
+	p.env = append(p.env, "ORRERY_PROC="+p.root)
+}
+func (p *deliveryProject) readFleet(t *testing.T) *v1.FleetResponse {
+	t.Helper()
+	got := runCommand(t, "orrery", "{}", p.env, "delivery", "fleet")
+	wantExit(t, got, 0)
+	r := new(v1.FleetResponse)
+	if err := protojson.Unmarshal([]byte(got.stdout), r); err != nil {
+		t.Fatal(err, got.stdout)
+	}
+	return r
+}
+
+func (d *deliveryPeer) schedule(t *testing.T, id string, argv []string, need fields) {
+	t.Helper()
+	d.act(t, id, "capture", fields{"argv": argv, "async": true, "schedule": need})
+}
+
+// commitFlake adds the lock to the base before anything is agreed.
+func (p *deliveryProject) commitFlake(t *testing.T) {
+	t.Helper()
+	for file, text := range map[string]string{"flake.nix": "{ outputs = _: { }; }\n", "flake.lock": "{}\n"} {
+		if err := os.WriteFile(filepath.Join(p.repo, file), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.git(t, "add", ".")
+	p.git(t, "commit", "-qm", "Lock tools")
+	p.base = p.git(t, "rev-parse", "HEAD")
+}
+
+func (p *deliveryProject) namedShell(t *testing.T) {
+	t.Helper()
+	p.commitFlake(t)
+	for name, script := range map[string]string{
+		"nix": `test "$1 $2 $4" = "develop --no-update-lock-file --command"
+case "$3" in
+ .#ci) export TOOL=ci;;
+ .#other) export TOOL=other;;
+ *) exit 64;;
+esac
+shift 4
+export PATH=/nix/store/00000000000000000000000000000000-tools/bin:$PATH
+exec "$@"`,
+		"nix-store": `case "$*" in
+ *--add-root*) ;;
+ *--requisites*) echo /nix/store/00000000000000000000000000000000-tools;;
+ *--hash*) echo synthetic;;
+ *) exit 64;;
+esac`,
+	} {
+		if err := os.WriteFile(
+			filepath.Join(p.root, name),
+			[]byte("#!"+p.shell+"\nset -e\n"+script+"\n"),
+			0o700,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.env = append(p.env, "PATH="+p.root+":"+os.Getenv("PATH"))
+}
+
+func TestSchedulingSharesOneLaunch(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.capacity(t, 0)
+	p.namedShell(t)
+	hold, held := p.gateway(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.fleet(
+		t,
+		fields{
+			"operationId": "priced",
+			"enroll":      fields{"name": testHost, "cpus": 8, "memoryMib": 16384, "hourlyMicros": 3600000},
+		},
+	)
+	e := p.direct(t, "")
+	argv := p.launching("baseline", hold+`; echo "$TOOL" | tee report`)
+	policy := fields{
+		"hosts":        []fields{{"host": testHost}},
+		"budgetMicros": 1000000000,
+		"outputs":      []fields{{"argv": argv, "paths": []string{"report"}}},
+	}
+	configure := func(id, shell string) {
+		p.control(t, id, "environment", fields{"activate": "flake", "shell": shell, "scheduling": policy})
+	}
+	configure("reports", "ci")
+	fresh, share := fields{"cpus": 1, "memoryMib": 512}, fields{"cpus": 1, "memoryMib": 512, "reuse": true}
+	read := func(id, tool string, mcp bool) *v1.CommandAttempt {
+		t.Helper()
+		r := e.scheduledRead(t, id, mcp, true)
+		a := r.Attempt
+		if r.Observation == nil || r.Observation.GetExitCode() != 0 ||
+			strings.TrimSpace(r.Observation.Evidence.Text) != tool {
+			t.Fatalf("%s: %v", id, r)
+		}
+		b, err := os.ReadFile(filepath.Join(a.Placement.Outputs, "report"))
+		if err != nil || strings.TrimSpace(string(b)) != tool {
+			t.Fatalf("%s report %q %v %v", id, b, err, a)
+		}
+		return a
+	}
+	e.schedule(t, "warm", argv, fresh)
+	takeHeld(t, held).Close()
+	warm := read("warm", "ci", true)
+	policy["reusable"] = []fields{{"argv": argv, "freshSeconds": 3600}}
+	configure("deterministic", "ci")
+	p.fleet(t, fields{"operationId": "share-on", "enable": fields{"reuse": true}})
+	ids := []string{"one", "two", "three"}
+	calls := make([]fields, 0, len(ids))
+	for n, id := range ids {
+		call := e.action(id, "capture", fields{"argv": argv, "schedule": share})
+		if n == 1 {
+			call["mcp"] = call["tool"]
+			delete(call, "tool")
+		}
+		calls = append(calls, call)
+	}
+	e.run(t, fields{"parallel": calls}, true)
+	conn := takeHeld(t, held)
+	joined := func(want int) {
+		p.until(t, func(s *v1.Design) bool {
+			count := 0
+			for _, a := range s.Attempts {
+				if a.Placement.GetOutcome() == "joined" && a.Ended == 0 {
+					count++
+				}
+			}
+			return count == want
+		})
+	}
+	joined(2)
+	e.schedule(t, "detached", argv, share)
+	joined(3)
+	if a := e.scheduledRead(t, "detached", false, false).Attempt; a.Placement.Outcome != "joined" || a.Ended != 0 {
+		t.Fatal(a)
+	}
+	e.act(t, "detach", "stopAttempt", "detached")
+	if a := e.scheduledRead(
+		t,
+		"detached",
+		true,
+		true,
+	).Attempt; a.Status.Phase != "stopped" ||
+		a.Placement.Launches != 0 {
+		t.Fatal(a)
+	}
+	conn.Close()
+	var paid, started int64
+	for n, id := range ids {
+		a := read(id, "ci", n != 1)
+		if a.Manifest.Environment != warm.Manifest.Environment || a.Id != id {
+			t.Error("identity", a, warm)
+		}
+		paid += a.Placement.CostMicros
+		started += a.Placement.Launches
+	}
+	if paid <= 0 || started != 1 || p.launchesOf(t, "baseline") != 2 {
+		t.Fatalf("cost %d, receipts %d, launches %d", paid, started, p.launchesOf(t, "baseline"))
+	}
+	e.schedule(t, "later", argv, share)
+	if a := read(
+		"later",
+		"ci",
+		false,
+	); a.Placement.Outcome != "hit" || a.Placement.Original == "" ||
+		a.Placement.Launches != 0 {
+		t.Error(a)
+	}
+	e.schedule(t, "fresh", argv, fresh)
+	retry := e.act(t, "again", "retryAttempt", "later")
+	if retry.Attempt == nil ||
+		e.act(t, "again", "retryAttempt", "later").Attempt.GetExecution() != retry.Attempt.Execution {
+		t.Fatal("retry lost identity", retry)
+	}
+	takeHeld(t, held).Close()
+	takeHeld(t, held).Close()
+	a, b := read("fresh", "ci", true), read("again", "ci", false)
+	if a.Execution == b.Execution || b.Schedule.Reuse {
+		t.Error(a, b)
+	}
+	configure("different", "other")
+	e.schedule(t, "different-shell", argv, share)
+	takeHeld(t, held).Close()
+	if a := read("different-shell", "other", true); a.Placement.Outcome != "ran" {
+		t.Error(a)
+	}
+	if got := p.readFleet(t); got.Launches != 5 || got.CostMicros <= paid || p.launchesOf(t, "baseline") != 5 {
+		t.Error(got)
+	}
+}
+
+func (p *deliveryProject) placementReason(t *testing.T, id, why string) {
+	t.Helper()
+	var out *v1.CommandAttempt
+	p.until(t, func(s *v1.Design) bool {
+		for _, a := range s.Attempts {
+			if a.Id == id && strings.Contains(a.Placement.GetReason(), why) {
+				out = a
+				return true
+			}
+		}
+		return false
+	})
+	if out.Started != 0 {
+		t.Fatal(out)
+	}
+}
+
+// Enroll only once the request is durable. The host is an already running
+// disposable node with synthetic prices. No provisioner participates.
+func TestSchedulingUsesATransientWorker(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.capacity(t, 0)
+	hold, held := p.gateway(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	argv := p.launching("burst", hold+"; ./list 3")
+	need := fields{"cpus": 2, "memoryMib": 1024, "seconds": 600, "repeatable": true}
+	e.schedule(t, "burst", argv, need)
+	p.placementReason(t, "burst", "approve a host")
+	p.fleet(
+		t,
+		fields{
+			"operationId": "transient",
+			"enroll": fields{
+				"name":         testHost,
+				"cpus":         4,
+				"memoryMib":    8192,
+				"transient":    true,
+				"expires":      time.Now().Add(6 * time.Hour).UnixMilli(),
+				"hourlyMicros": 1000000,
+				"budgetMicros": 5000000,
+			},
+		},
+	)
+	policy := fields{"hosts": []fields{{"host": testHost}}}
+	configure := func(id string) { p.control(t, id, "environment", fields{"activate": "host", "scheduling": policy}) }
+	configure("unfunded")
+	p.placementReason(t, "burst", "budget")
+	e.schedule(t, "effect", argv, fields{"cpus": 2, "memoryMib": 512})
+	p.placementReason(t, "effect", "interruptible")
+	e.act(t, "withdraw", "stopAttempt", "effect")
+	if a := e.scheduledRead(
+		t,
+		"effect",
+		true,
+		true,
+	).Attempt; a.Status.Phase != "stopped" || a.Placement.Launches != 0 ||
+		p.launchesOf(t, "burst") != 0 {
+		t.Fatal(a)
+	}
+	policy["budgetMicros"] = 2000000
+	configure("funded")
+	first := takeHeld(t, held)
+	p.until(t, func(s *v1.Design) bool {
+		for _, a := range s.Attempts {
+			if a.Id == "burst" && a.Placement.GetLaunches() == 1 {
+				return true
+			}
+		}
+		return false
+	})
+	p.fleet(t, fields{"operationId": "drain", "drain": testHost})
+	p.fleet(t, fields{"operationId": "gone", "interrupt": testHost})
+	first.Close()
+	p.until(t, func(s *v1.Design) bool {
+		for _, a := range s.Attempts {
+			if a.Id == "burst" && a.Status.Generation > 1 && a.Started == 0 {
+				return true
+			}
+		}
+		return false
+	})
+	e.act(t, "cancel-replacement", "stopAttempt", "burst")
+	if a := e.scheduledRead(
+		t,
+		"burst",
+		false,
+		true,
+	).Attempt; a.Status.Phase != "stopped" || a.Placement.Launches != 1 ||
+		p.launchesOf(t, "burst") != 1 {
+		t.Fatal(a)
+	}
+}
+
+func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.capacity(t, 0)
+	hold, held := p.gateway(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	p.fleet(t, fields{"operationId": "steady", "enroll": fields{"name": testHost, "cpus": 8, "memoryMib": 16384}})
+	e := p.direct(t, "")
+	p.grantHosts(t, testHost)
+	need := fields{"cpus": 2, "memoryMib": 1024, "quiet": true}
+	e.schedule(t, "clean", p.launching("clean", "./list 3"), need)
+	if r := e.scheduledRead(
+		t,
+		"clean",
+		false,
+		true,
+	); len(r.Attempt.Placement.Interference) != 0 || r.Observation == nil ||
+		r.Observation.GetExitCode() != 0 {
+		t.Fatal(r)
+	}
+	for n, id := range []string{"short", "sampled"} {
+		e.schedule(t, id, p.launching(id, hold), need)
+		conn := takeHeld(t, held)
+		if n == 1 {
+			e.schedule(t, "beside", p.launching("beside", "./list 3"), fields{"cpus": 1, "memoryMib": 512})
+			p.placementReason(t, "beside", "quiet")
+			if p.launchesOf(t, "beside") != 0 {
+				t.Fatal("overlap")
+			}
+		}
+		p.capacity(t, (n+1)*100000)
+		if n == 1 {
+			seen := p.readFleet(t).Hosts[0].Seen
+			waitUntil(t, func() bool { return p.readFleet(t).Hosts[0].Seen > seen+time.Second.Milliseconds() })
+		}
+		conn.Close()
+		r := e.scheduledRead(t, id, true, true)
+		if len(r.Attempt.Placement.Interference) == 0 ||
+			!strings.Contains(r.Observation.GetEvidence().GetLimitations(), "Other work used") ||
+			r.Observation.GetExitCode() != 0 {
+			t.Fatal(r)
+		}
+	}
+	r := e.scheduledRead(t, "beside", false, true)
+	if r.Attempt.Placement.QueueMillis <= 0 || r.Attempt.Placement.RunMillis <= 0 || p.launchesOf(t, "beside") != 1 {
+		t.Fatal(r)
+	}
+}
