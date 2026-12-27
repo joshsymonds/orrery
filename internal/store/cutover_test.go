@@ -383,11 +383,20 @@ func TestSchedulingCutoverKeepsRolesAndReceipts(t *testing.T) {
 	root := socketRoot(t)
 
 	baseline, changes := readSchema(t, "baseline.sql"), readSchema(t, "changes.sql")
+	// Use a read-only projection for the fixture's current reader. The
+	// source has neither the placement reasons table nor the fleet ledger.
+	previous := without(t, baseline, "-- The actual placement outlives", "CREATE VIEW placed_sessions AS\n")
+	previous = strings.Replace(
+		previous,
+		"SELECT sessions.*, CAST(COALESCE(r.reason, '') AS TEXT) AS placement_reason\nFROM sessions LEFT JOIN session_placement_reasons r ON r.session_id = sessions.id",
+		"CREATE VIEW placed_sessions AS SELECT sessions.*, ''::text AS placement_reason FROM sessions",
+		1,
+	)
 	prior := stageSchema(
 		t,
 		root,
 		"previous",
-		without(t, baseline, "-- One row per record the whole fleet shares", ");\n"),
+		without(t, previous, "-- One row per record the whole fleet shares", ");\n"),
 		changes,
 	)
 	var before survivors

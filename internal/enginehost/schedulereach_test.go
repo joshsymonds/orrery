@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect"
@@ -541,4 +542,39 @@ func TestSelectionResolverReadsRoutingOnce(t *testing.T) {
 	if got, resolveErr := m.ResolveSelection(selection); resolveErr != nil || got.Model != "gpt-5.2" {
 		t.Fatalf("a new resolution = %+v, %v", got, resolveErr)
 	}
+}
+
+type disconnectedFolder struct {
+	PaneWork
+	remote *scheduleAwayHost
+}
+
+func (w disconnectedFolder) Call(ctx context.Context, _ string, _ *fleetv1.Work) (*fleetv1.Result, error) {
+	w.remote.Flip(false)
+	synctest.Wait()
+	return nil, ctx.Err()
+}
+
+// A keyed start outlives its RPC. Losing the node before folder admission
+// must release the key so the owner can retry on a different host.
+func TestPageFoldersDisconnect(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		remote := newScheduleAwayHost()
+		remote.Flip(true)
+		folders := PageFolders{
+			Hosts: map[string]holderhost.Host{otherHost: remote},
+			Work:  disconnectedFolder{remote: remote},
+		}
+		if _, err := folders.Admit(
+			context.WithoutCancel(t.Context()),
+			otherHost,
+			"/workspace",
+		); !errors.Is(
+			err,
+			ErrHostUnreachable,
+		) {
+			t.Fatal(err)
+		}
+	})
 }

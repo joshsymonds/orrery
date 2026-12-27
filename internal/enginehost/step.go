@@ -39,7 +39,7 @@ const stepDefaultDone = "done"
 // pane that started the step, which the step is stored with (see store.StepAdd). A non-zero Caller that names no
 // sessions row is refused with ErrNoCaller, and a zero Caller is an in-process start. Host is the orrery name of the
 // host the start names, which the Steps service sets from the call's host field. Arrived is the orrery name of the host
-// the call arrived as, which the service sets from its host header. A start runs on the host startHost picks from Host,
+// the call arrived as, which the service sets from its host header. A start runs on the host startTarget picks from Host,
 // the default host, Arrived and the Steps' own host, in that order.
 //
 // Agents, when set, is a JSON object of inline definitions. Agent selects an inline definition or, if none, a role read
@@ -57,6 +57,7 @@ const stepDefaultDone = "done"
 // Caller, and a Schema of status and summary unless it is a read-only Conversation. Every valid return ends it
 // (see stepRun.settleDelivery).
 type StepStart struct {
+	PlacementReason  string
 	Goal             *v1.GoalSpec
 	DeliveryID       string
 	PreparedWorktree string // a controller-prepared, independent Delivery checkout
@@ -234,8 +235,15 @@ func stepSessionHost(hostName, own string) string {
 	return hostName
 }
 
+func (s *Steps) validateStart(ctx context.Context, start StepStart) error {
+	if err := checkStepStart(start); err != nil {
+		return err
+	}
+	return s.checkCaller(ctx, start.Caller)
+}
+
 // Start checks start, its schema and its caller, takes a fresh step id or start's DeliveryID (see startID), and
-// resolves its host (see startHost). It then resolves its revision on that host, starts the step under that id and
+// resolves its host (see startTarget). It then resolves its revision on that host, starts the step under that id and
 // runs its loop. A refusal returns its error with an empty id and stores nothing; a read-only step's worktree is
 // removed then too. A writing step runs in start.Workspace on its host. A read-only step gets a detached worktree at
 // its start commit under the worktrees directory, which is removed when the step ends. Its checkout is fingerprinted
@@ -247,10 +255,7 @@ func stepSessionHost(hostName, own string) string {
 // session is started with, and its largest sections (see promptSectionsOf).
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
-	if err := checkStepStart(start); err != nil {
-		return "", err
-	}
-	if err := s.checkCaller(ctx, start.Caller); err != nil {
+	if err := s.validateStart(ctx, start); err != nil {
 		return "", err
 	}
 	id, release, err := s.startID(ctx, start.DeliveryID)
@@ -258,7 +263,11 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		return "", err
 	}
 	defer release()
-	hostName, host, err := s.startHost(start)
+	hostName, reason, err := startTarget(s.placement, s.host, start.Host, start.Arrived)
+	if err != nil {
+		return "", err
+	}
+	host, err := s.hostNamed(hostName)
 	if err != nil {
 		return "", err
 	}
@@ -314,7 +323,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 
 	run := newStepRun(cfg)
 	step := StepSession{
-		ID: id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
+		PlacementReason: cmp.Or(start.PlacementReason, reason),
+		ID:              id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
 		Schema: start.Schema, Host: stepSessionHost(hostName, s.host), Files: host,
 		ReadOnly: start.ReadOnly, Observer: run, Ops: []store.EngineOp{add},
 	}
@@ -436,49 +446,6 @@ func (s *Steps) startPlace(ctx context.Context, host hostexec.Host, start StepSt
 		return "", fmt.Errorf("resolve revision %q: %w", revision, err)
 	}
 	return commit, nil
-}
-
-// startHost returns the name of the host start runs on, and the Host of that name (see startHostName). A name that
-// resolves to no Host is returned wrapped with the name.
-func (s *Steps) startHost(start StepStart) (string, hostexec.Host, error) {
-	name, err := s.startHostName(start)
-	if err != nil {
-		return "", nil, err
-	}
-	host, err := s.hostNamed(name)
-	if err != nil {
-		return "", nil, err
-	}
-	return name, host, nil
-}
-
-// startHostName returns the orrery name of the host start runs on, in this order: start.Host, placed by Placement; the
-// default host, when Placement names one; start.Arrived when it is set; else the Steps' own host. A nil Placement
-// places nothing, so start.Host is taken as it is named and has no default.
-func (s *Steps) startHostName(start StepStart) (string, error) {
-	if start.Host != "" {
-		if s.placement == nil {
-			return start.Host, nil
-		}
-		return s.place(start.Host)
-	}
-	if s.placement != nil && s.placement.Default() != "" {
-		return s.place("")
-	}
-	if start.Arrived != "" {
-		return start.Arrived, nil
-	}
-	return s.host, nil
-}
-
-// place returns the name Placement places named on, wrapping its error with the placement. A named host that is unknown
-// or unreachable keeps its name at the end of the error.
-func (s *Steps) place(named string) (string, error) {
-	name, err := s.placement.Place(named)
-	if err != nil {
-		return "", fmt.Errorf("place host: %w", err)
-	}
-	return name, nil
 }
 
 // hostNamed returns the Host named name on the Steps' Hosts. A Steps with no Hosts, which a Steps built without
@@ -680,6 +647,15 @@ func (s *Steps) wakeGoal(start StepStart) {
 	}
 }
 
+// DeliveryDefault names the configured host before a Design prepares its first workspace.
+// Empty leaves selection to the controller, including in single-host installations.
+func (s *Steps) DeliveryDefault() string {
+	if s == nil || s.placement == nil {
+		return ""
+	}
+	return s.placement.Default()
+}
+
 // DeliveryHost resolves an exact fleet name using the same placement and
 // filesystem as a step start. The implicit local resolver cannot place work
 // away from the controller.
@@ -688,7 +664,7 @@ func (s *Steps) DeliveryHost(name string) (hostexec.Host, error) {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownHost, name)
 	}
 	if s.placement != nil {
-		placed, err := s.place(name)
+		placed, _, err := startTarget(s.placement, s.host, name, "")
 		if err != nil {
 			return nil, err
 		}
@@ -703,22 +679,9 @@ func (s *Steps) DeliveryHost(name string) (hostexec.Host, error) {
 // Design holds its decision lock during transfer and must remain controllable
 // while the fleet is offline. The next reconciliation reuses the same paths.
 func (s *Steps) DeliveryContext(parent context.Context, name string) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(parent)
 	p, ok := s.placement.(*Placement)
 	if !ok || p == nil || p.cfg.Hosts[name] == nil {
-		return ctx, cancel
+		return context.WithCancel(parent)
 	}
-	online, changed := p.cfg.Hosts[name].Reach()
-	if !online {
-		cancel()
-		return ctx, cancel
-	}
-	go func() {
-		select {
-		case <-ctx.Done():
-		case <-changed:
-			cancel()
-		}
-	}()
-	return ctx, cancel
+	return whileReachable(parent, p.cfg.Hosts[name])
 }

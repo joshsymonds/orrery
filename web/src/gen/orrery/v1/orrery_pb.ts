@@ -1224,7 +1224,7 @@ export const SessionRemovedSchema: GenMessage<SessionRemoved> = /*@__PURE__*/
  */
 export type StartRequest = Message<"orrery.v1.StartRequest"> & {
   /**
-   * The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
+   * Existing absolute directory admitted on the selected host after symlinks resolve.
    *
    * @generated from field: string dir = 1;
    */
@@ -1252,8 +1252,7 @@ export type StartRequest = Message<"orrery.v1.StartRequest"> & {
   id: string;
 
   /**
-   * The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
-   * controller's.
+   * Empty selects the configured default, or the controller when unset. A named host is explicit.
    *
    * @generated from field: string host = 5;
    */

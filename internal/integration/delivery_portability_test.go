@@ -300,10 +300,19 @@ func unusedAddress(t *testing.T) string {
 
 func (p *deliveryProject) destination(t *testing.T) string {
 	t.Helper()
+	return p.destinationWithDefault(t, "")
+}
+
+func (p *deliveryProject) destinationWithDefault(t *testing.T, name string) string {
+	t.Helper()
+	prefix := ""
+	if name != "" {
+		prefix = "default = \"" + name + "\"\n"
+	}
 	writeFile(
 		t,
 		filepath.Join(p.root, "config", "orrery", "hosts.toml"),
-		"name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n",
+		prefix+"name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n",
 		0o600,
 	)
 	secret := filepath.Join(p.root, "fleet")

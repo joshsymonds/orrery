@@ -163,6 +163,7 @@ message DesignPlacement {
   string host = 1;
   string observed_host = 2;
   string status = 3;
+  string reason = 4;
 }
 
 message ControlRequest {

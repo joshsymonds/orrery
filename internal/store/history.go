@@ -26,23 +26,24 @@ type EngineEvent struct {
 // row holds, empty when it has none. Host is the orrery name of the host the session runs on, or "" when none is
 // named. Unfinished is empty when the session has no unfinished block.
 type EngineHistory struct {
-	GoalData      []byte
-	Harness       string
-	Model         string
-	Effort        string
-	Kind          string
-	Dir           string
-	Host          string
-	Title         string
-	FirstPrompt   string
-	State         string
-	Changed       string
-	Seen          string
-	Question      string
-	Reason        string
-	ClaudeSession string
-	Events        []EngineEvent
-	Unfinished    []UnfinishedText
+	GoalData        []byte
+	Harness         string
+	Model           string
+	Effort          string
+	Kind            string
+	Dir             string
+	Host            string
+	PlacementReason string
+	Title           string
+	FirstPrompt     string
+	State           string
+	Changed         string
+	Seen            string
+	Question        string
+	Reason          string
+	ClaudeSession   string
+	Events          []EngineEvent
+	Unfinished      []UnfinishedText
 }
 
 // EngineEventPage is the events of a headless engine session before a seq, newest first, and the session's kind.
@@ -154,13 +155,13 @@ func readEngineDBTx(ctx context.Context, db interface {
 
 // engineSession returns the row of the engine or step session id, or an error that matches ErrNoEngineSession when
 // no such session exists.
-func engineSession(ctx context.Context, queries *sqlcgen.Queries, id string) (sqlcgen.Session, error) {
-	session, err := queries.GetConversationSession(ctx, id)
+func engineSession(ctx context.Context, queries *sqlcgen.Queries, id string) (sqlcgen.PlacedSession, error) {
+	session, err := queries.GetPlacedSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sqlcgen.Session{}, fmt.Errorf("%w: %s", ErrNoEngineSession, id)
+		return sqlcgen.PlacedSession{}, fmt.Errorf("%w: %s", ErrNoEngineSession, id)
 	}
 	if err != nil {
-		return sqlcgen.Session{}, fmt.Errorf("read engine session %s: %w", id, err)
+		return sqlcgen.PlacedSession{}, fmt.Errorf("read engine session %s: %w", id, err)
 	}
 	return session, nil
 }
@@ -202,7 +203,8 @@ func readEngineHistory(
 		GoalData: data,
 		Harness:  session.Harness, Model: session.Model, Effort: session.Effort,
 		Kind: session.Kind, Dir: session.Dir, Host: session.Host, Title: session.Title,
-		FirstPrompt: session.FirstPromptText, State: session.State, Changed: session.Changed,
+		PlacementReason: session.PlacementReason,
+		FirstPrompt:     session.FirstPromptText, State: session.State, Changed: session.Changed,
 		Seen: session.Seen, Question: session.Question, Reason: session.Reason,
 		ClaudeSession: session.ClaudeSession, Events: engineEvents(rows), Unfinished: unfinished,
 	}, nil

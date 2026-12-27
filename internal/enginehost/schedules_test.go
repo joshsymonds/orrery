@@ -44,9 +44,10 @@ func (c *scheduleClock) Now() time.Time { return time.Unix(c.at.Load(), 0) }
 // scheduleStarter stands in for the Manager: it stores the conversation of each start with the ops that go with it, in
 // one write as the Manager's Commit does, and starts no process.
 type scheduleStarter struct {
-	t      *testing.T
-	st     *store.Store
-	starts []StartRequest
+	placement HostPlacer
+	t         *testing.T
+	st        *store.Store
+	starts    []StartRequest
 	// away and gone are the hosts that do not answer and the directories that do not exist. dropped are the hosts that the
 	// configuration no longer names.
 	away, gone, dropped map[string]bool
@@ -56,6 +57,10 @@ type scheduleStarter struct {
 	blocked map[string]chan struct{}
 	// failing is returned by Start, which then stores nothing.
 	failing error
+}
+
+func (f *scheduleStarter) DefaultHost() string {
+	return (&Manager{placement: f.placement}).DefaultHost()
 }
 
 func (f *scheduleStarter) ResolveSelection(selection schedule.Selection) (schedule.Selection, error) {

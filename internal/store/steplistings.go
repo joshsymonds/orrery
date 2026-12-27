@@ -38,6 +38,7 @@ type StepListing struct {
 	Caller          string
 	Summary         string
 	Host            string
+	PlacementReason string
 }
 
 // Listing returns the listing of row, as step_session_listings reads it from the stored row. The result is read as a JSON
@@ -68,6 +69,7 @@ func (row StepRow) Listing() StepListing {
 		Caller:          row.Caller,
 		Summary:         resultString(stepResultFields(row.Result), "summary"),
 		Host:            row.Host,
+		PlacementReason: row.PlacementReason,
 	}
 }
 
@@ -99,26 +101,27 @@ func stepListingOf(row sqlcgen.StepSessionListing) (StepListing, error) {
 		return StepListing{}, fmt.Errorf("decode checks of step %s: %w", row.ID, err)
 	}
 	listing := StepListing{
-		Harness:       row.Harness,
-		Model:         row.Model,
-		ID:            row.ID,
-		Agent:         row.Agent,
-		Workspace:     row.Workspace,
-		Revision:      row.Revision,
-		Worktree:      row.Worktree,
-		ReadOnly:      row.ReadOnly,
-		Started:       time.Unix(row.Started, 0),
-		Checks:        checks,
-		Status:        row.Status,
-		End:           row.EndValue,
-		Reason:        row.Reason,
-		Purpose:       row.Purpose,
-		LoopLimited:   row.LoopLimited,
-		LoopLimitKind: row.LoopLimitKind,
-		LoopStage:     row.LoopStage,
-		Caller:        row.Caller,
-		Summary:       row.Summary,
-		Host:          row.Host,
+		Harness:         row.Harness,
+		Model:           row.Model,
+		ID:              row.ID,
+		Agent:           row.Agent,
+		Workspace:       row.Workspace,
+		Revision:        row.Revision,
+		Worktree:        row.Worktree,
+		ReadOnly:        row.ReadOnly,
+		Started:         time.Unix(row.Started, 0),
+		Checks:          checks,
+		Status:          row.Status,
+		End:             row.EndValue,
+		Reason:          row.Reason,
+		Purpose:         row.Purpose,
+		LoopLimited:     row.LoopLimited,
+		LoopLimitKind:   row.LoopLimitKind,
+		LoopStage:       row.LoopStage,
+		Caller:          row.Caller,
+		Summary:         row.Summary,
+		Host:            row.Host,
+		PlacementReason: row.PlacementReason,
 	}
 	if row.EndValue != "" {
 		listing.Ended = time.Unix(row.Ended, 0)

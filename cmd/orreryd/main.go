@@ -1278,12 +1278,15 @@ func startSessions(
 		opts.paneAgents = paneWaiters(remotes)
 		host.newCallerEvents(st, opts, logger)
 		haiku := newSessionHaiku(opts, logger)
+		folders := pageFolders(opts, hostName, getenv("HOME"), remotes)
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
 			Environ:     childEnviron,
 			HolderScope: opts.holderScope,
 			HostName:    opts.orrery,
+			Placement:   placement,
+			Folders:     folders,
 			StateDir:    stateDir,
 			Writer:      host.writer,
 			NativeUsage: host.nativeUsage,
@@ -1303,15 +1306,7 @@ func startSessions(
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
 		host.delivery.Scheduler, host.delivery.ShipperChat = haiku, haiku
-		host.cron.Goals = &enginehost.Goals{
-			DB:       st,
-			Steps:    host.steps,
-			Manager:  host.manager,
-			StateDir: stateDir,
-			Wake:     host.cron.Changed,
-			Logger:   logger,
-		}
-		host.steps.Goals = host.cron.Goals
+		host.wireGoals(st, stateDir, logger)
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
@@ -1324,7 +1319,7 @@ func startSessions(
 		host.startCron(ctx)
 		host.startSchedules(ctx, stateDir, enginehost.SchedulesConfig{
 			Store: st, Host: hostName, Clock: opts.intervals, Route: router, Logger: logger,
-			Admit: pageFolders(opts, hostName, getenv("HOME"), remotes).Admit,
+			Admit: folders.Admit,
 		})
 		sweepOnReady(ctx, opts, host.steps, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
@@ -1346,6 +1341,18 @@ func startSessions(
 		cfg.OwnerPeer = host.delivery.OwnerPeer
 	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
+}
+
+func (h *sessionHost) wireGoals(st *store.Store, stateDir string, logger *slog.Logger) {
+	h.cron.Goals = &enginehost.Goals{
+		DB:       st,
+		Steps:    h.steps,
+		Manager:  h.manager,
+		StateDir: stateDir,
+		Wake:     h.cron.Changed,
+		Logger:   logger,
+	}
+	h.steps.Goals = h.cron.Goals
 }
 
 // newDelivery returns the delivery controller over st, whose alerts reach the owner's inbox and devices.

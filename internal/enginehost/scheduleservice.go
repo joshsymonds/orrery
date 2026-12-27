@@ -159,7 +159,8 @@ func (s *Schedules) Create(
 	if !errors.Is(err, store.ErrNoSchedule) {
 		return nil, err
 	}
-	where, inherited, creator, err := s.origin(ctx, caller, msg)
+	defaultHost := s.runDefault(caller, msg)
+	where, inherited, creator, err := s.origin(ctx, caller, msg, defaultHost)
 	if err != nil {
 		return nil, err
 	}
@@ -170,11 +171,12 @@ func (s *Schedules) Create(
 	}
 	now := s.cfg.Clock.Now()
 	state := schedule.State{
-		Prompt:    msg.GetPrompt(),
-		Status:    schedule.Scheduled,
-		Creator:   creator,
-		Inherited: inherited,
-		Updated:   now.Unix(),
+		Prompt:      msg.GetPrompt(),
+		Status:      schedule.Scheduled,
+		Creator:     creator,
+		Inherited:   inherited,
+		DefaultHost: defaultHost != "",
+		Updated:     now.Unix(),
 	}
 	if state.Title, err = store.CleanTitle(msg.GetTitle()); err != nil {
 		return nil, refuse(connect.CodeInvalidArgument, "title: "+err.Error())
@@ -281,10 +283,20 @@ func (s *Schedules) create(
 	return s.saved(ctx, caller, row.ID, &orreryv1.ScheduleProject{Host: row.ProjectHost, Dir: row.ProjectDir})
 }
 
+// Only owner runs without a creator or explicit host take the fleet default.
+// The project still determines which callers reach the schedule.
+func (s *Schedules) runDefault(caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest) string {
+	if caller.owner && caller.session == "" && msg.GetCreator() == "" &&
+		msg.GetProject().GetHost() == "" && msg.GetOverrides().GetHost() == "" {
+		return s.cfg.Starter.DefaultHost()
+	}
+	return ""
+}
+
 // origin returns the project of a new schedule, the selection it inherits, and the conversation it takes that from. The
 // selection's Dir is the folder that conversation runs in.
 func (s *Schedules) origin(
-	ctx context.Context, caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest,
+	ctx context.Context, caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest, defaultHost string,
 ) (where project, inherited schedule.Selection, creator string, err error) {
 	where, found, err := s.named(caller, msg.GetProject())
 	if err != nil {
@@ -299,7 +311,8 @@ func (s *Schedules) origin(
 			return where, inherited, "", refuse(connect.CodeInvalidArgument, "name a project or a creator conversation")
 		}
 		// The default is settled now, so that the schedule keeps what it showed when it was made.
-		inherited, err = s.cfg.Starter.ResolveSelection(schedule.Selection{Host: where.host, Dir: where.dir})
+		host := cmp.Or(defaultHost, where.host)
+		inherited, err = s.cfg.Starter.ResolveSelection(schedule.Selection{Host: host, Dir: where.dir})
 		if err != nil {
 			return where, inherited, "", scheduleError(err)
 		}

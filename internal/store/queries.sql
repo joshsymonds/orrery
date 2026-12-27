@@ -168,19 +168,25 @@ WHERE events.session_id = sqlc.arg(id)
 ORDER BY events.seq DESC
 LIMIT sqlc.arg(items)::bigint;
 
+-- name: GetPlacedSession :one
+SELECT * FROM placed_sessions WHERE id = $1;
+
 -- name: ListEngineSessions :many
-SELECT * FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id;
+SELECT * FROM placed_sessions WHERE kind IN ('engine','step') ORDER BY id;
+
+-- name: GetPlacedEngineSession :one
+SELECT * FROM placed_sessions WHERE id = $1 AND kind IN ('engine','step');
 
 -- name: ListHeadlessSessions :many
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
-    sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
+    sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started, sessions.placement_reason,
     sessions.claude_session, sessions.harness, sessions.model, sessions.effort,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
     sessions.latest_request_id AS request_id, goals.data AS goal_data
-FROM sessions LEFT JOIN goals ON goals.session_id = sessions.id
+FROM placed_sessions sessions LEFT JOIN goals ON goals.session_id = sessions.id
 WHERE sessions.kind = 'engine'
   AND EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
 ORDER BY sessions.id;

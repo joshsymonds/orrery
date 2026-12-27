@@ -2090,7 +2090,7 @@ func (*SessionRemoved) Descriptor() ([]byte, []int) {
 // StartRequest asks for a new headless session.
 type StartRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
+	// Existing absolute directory admitted on the selected host after symlinks resolve.
 	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
 	// The first prompt.
 	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
@@ -2098,8 +2098,7 @@ type StartRequest struct {
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// A client-chosen session id, 32 lowercase hex digits. A start that names an existing session's id returns it and starts nothing.
 	Id string `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`
-	// The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
-	// controller's.
+	// Empty selects the configured default, or the controller when unset. A named host is explicit.
 	Host string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	// The new conversation's title. Empty means none.
 	Title string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`

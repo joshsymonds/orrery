@@ -32,15 +32,16 @@ type StepObserver interface {
 // receives nothing. Host is the host the step runs on, and Files is that host's file system, which the step's directory
 // is checked through.
 type StepSession struct {
-	ReadOnly bool
-	ID       string
-	Dir      string
-	Prompt   string
-	Agent    string
-	Agents   string
-	Schema   string
-	Ops      []store.EngineOp
-	Observer StepObserver
+	PlacementReason string
+	ReadOnly        bool
+	ID              string
+	Dir             string
+	Prompt          string
+	Agent           string
+	Agents          string
+	Schema          string
+	Ops             []store.EngineOp
+	Observer        StepObserver
 	// Host is the orrery name of the host the step runs on, where empty means the controller.
 	Host string
 	// Files is the file system of the step's host, which the step's directory is checked through. Nil checks the directory
@@ -91,8 +92,15 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 		return stepRefusedError{err}
 	}
 	add := store.EngineAdd{
-		ID: step.ID, Dir: step.Dir, State: string(protocol.StateWorking), Kind: store.KindStep, Host: place.name,
-		Harness: sp.harness, Model: sp.model, Effort: sp.effort,
+		PlacementReason: step.PlacementReason,
+		ID:              step.ID,
+		Dir:             step.Dir,
+		State:           string(protocol.StateWorking),
+		Kind:            store.KindStep,
+		Host:            place.name,
+		Harness:         sp.harness,
+		Model:           sp.model,
+		Effort:          sp.effort,
 	}
 	// The step's lock is held from the row to the registered process, as start holds it (see start), so a
 	// reconcile pass of the host never reads the step's new holder before its process is live.

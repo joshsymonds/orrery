@@ -127,7 +127,13 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 		return folder, nil
 	}
 	away := fmt.Errorf("host %s is not answering: %w", host, ErrHostUnreachable)
-	if place, known := f.Hosts[host]; !known || f.Work == nil || !hostReachable(place) {
+	place, known := f.Hosts[host]
+	if !known || f.Work == nil {
+		return "", away
+	}
+	ctx, cancel := whileReachable(ctx, place)
+	defer cancel()
+	if ctx.Err() != nil {
 		return "", away
 	}
 	result, err := f.Work.Call(ctx, host, &fleetv1.Work{

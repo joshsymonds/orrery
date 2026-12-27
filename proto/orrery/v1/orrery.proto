@@ -543,7 +543,7 @@ message StartRequest {
   reserved 6, 8, 9, 10, 11, 12;
   reserved "about", "description", "code", "colour", "place_column", "place_row";
 
-  // The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
+  // Existing absolute directory admitted on the selected host after symlinks resolve.
   string dir = 1;
 
   // The first prompt.
@@ -555,8 +555,7 @@ message StartRequest {
   // A client-chosen session id, 32 lowercase hex digits. A start that names an existing session's id returns it and starts nothing.
   string id = 4;
 
-  // The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
-  // controller's.
+  // Empty selects the configured default, or the controller when unset. A named host is explicit.
   string host = 5;
 
   // The new conversation's title. Empty means none.

@@ -142,6 +142,8 @@ type Config struct {
 	// HostName is the controller's orrery name. Each pane call that names it is served by this controller's own panes,
 	// and each pane it lists names it as its host. Empty takes os.Hostname.
 	HostName string
+	// DefaultHost names the configured session default, even while offline.
+	DefaultHost string
 	// Hosts holds the orrery name of each hosts.toml host, in file order. A pane call that names one of them goes to that
 	// host through Fleet. While Hosts is empty, a pane call that names no host is served by this controller's own panes.
 	Hosts []string
@@ -246,7 +248,7 @@ func New(cfg Config) (http.Handler, error) {
 	eventsPath, events := newEventsHandler(cfg.Sessions, changes, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...)
 	mux.Handle(eventsPath, events)
 	controlPath, control := newControlHandler(
-		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, cfg.Hosts,
+		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, cfg.Hosts, cfg.DefaultHost,
 		cfg.HandlerOptions...,
 	)
 	mux.Handle(controlPath, control)
@@ -261,7 +263,14 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(panesPath, panesService)
-	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)
+	hostPath, hostService := newHostHandler(
+		cfg.Web,
+		hostName,
+		cfg.DefaultHost,
+		cfg.Sessions,
+		now,
+		cfg.Hosts,
+		cfg.HandlerOptions...)
 	mux.Handle(hostPath, hostService)
 	presencePath := registerPresence(mux, cfg, now)
 	devicesPath, inboxPath := registerClientInbox(mux, cfg)
