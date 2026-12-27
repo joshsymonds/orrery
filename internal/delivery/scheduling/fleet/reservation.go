@@ -266,15 +266,30 @@ func (l *Ledger) Release(ctx context.Context, t Ticket) (Reservation, error) {
 // Prune forgets executions settled before a time and returns how many. Totals and budgets keep them. A forgotten ID can
 // be enqueued again, so prune only what the caller will never submit again.
 func (l *Ledger) Prune(ctx context.Context, before time.Time) (int, error) {
+	return l.prune(ctx, before, nil)
+}
+
+// PruneClosed limits Prune to accounts the caller has finished recording.
+func (l *Ledger) PruneClosed(ctx context.Context, before time.Time, closed map[string]bool) (int, error) {
+	if len(closed) == 0 {
+		return 0, nil
+	}
+	return l.prune(ctx, before, closed)
+}
+
+func (l *Ledger) prune(ctx context.Context, before time.Time, closed map[string]bool) (int, error) {
 	return update(ctx, l, func(s *state, _ time.Time) (int, error) {
-		all, err := s.histories()
-		if err != nil {
-			return 0, err
-		}
 		n := 0
-		for _, r := range all {
-			if s.Unanswered[r.Request.ID] == nil && r.ReleasedAt.Before(before) {
-				delete(s.editHistory(), r.Request.ID)
+		for id := range s.Settled {
+			if s.Unanswered[id] != nil || closed != nil && !closed[id] {
+				continue
+			}
+			r, _, err := s.history(id)
+			if err != nil {
+				return 0, err
+			}
+			if r.ReleasedAt.Before(before) {
+				delete(s.editHistory(), id)
 				n++
 			}
 		}

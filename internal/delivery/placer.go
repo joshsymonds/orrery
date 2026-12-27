@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -134,13 +135,17 @@ func (c *Controller) tidy(ctx context.Context) {
 	c.placing.tidied = c.now()
 	c.settledOrders.Clear()
 	before := c.now().Add(-ledgerHistory)
-	snap, snapErr := c.ledger.Snapshot(ctx)
+	snap, snapErr := c.ledger.Active(ctx)
 	err := snapErr
-	// The ledger is what repairs an incomplete record, so its account stays until that is done.
-	if err == nil && !slices.ContainsFunc(snap.Settled, func(r fleet.Reservation) bool {
-		return r.ReleasedAt.Before(before) && !c.placing.closed[r.Request.ID]
-	}) {
-		_, err = c.ledger.Prune(ctx, before)
+	if err == nil {
+		// A cleanup may have committed a late start without yet copying it to the flight.
+		closed := maps.Clone(c.placing.closed)
+		c.placing.Lock()
+		for id := range c.placing.debts {
+			delete(closed, id)
+		}
+		c.placing.Unlock()
+		_, err = c.ledger.PruneClosed(ctx, before, closed)
 	}
 	if store := c.results(); store != nil {
 		_, sweepErr := store.Sweep(ctx)
@@ -363,7 +368,8 @@ func (c *Controller) closeRun(ctx context.Context, r fleet.Reservation) (bool, e
 		return false, err
 	}
 	if f.Closed {
-		return true, nil
+		err = c.recoverStart(dir, f, r)
+		return err == nil, err
 	}
 	if f.Launch == "" && !r.StartedAt.IsZero() {
 		f.Launch = "seen by the ledger"
@@ -371,6 +377,18 @@ func (c *Controller) closeRun(ctx context.Context, r fleet.Reservation) (bool, e
 	// No process remains of a boot that is gone, but its files can.
 	err = c.closeFlight(dir, o, f, r)
 	return err == nil, err
+}
+
+// recoverStart repairs the gap between committing a late acknowledgment and recording it on a closed flight.
+func (c *Controller) recoverStart(dir string, f *flight, r fleet.Reservation) error {
+	if r.StartedAt.IsZero() || (f.Launch != "" && f.Reservation.StartedAt.Equal(r.StartedAt) &&
+		f.Reservation.CostMicros == r.CostMicros) {
+		return nil
+	}
+	if f.Launch == "" {
+		f.Launch = routingID(f)
+	}
+	return c.track(dir, f, r)
 }
 
 // closeReceipt gives a settled run a terminal receipt if its host was lost before it could give one.
