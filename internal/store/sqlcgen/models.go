@@ -384,6 +384,12 @@ type RouteSeat struct {
 	StripBetas             string
 }
 
+type SchedulingRecord struct {
+	Key     string
+	Version int64
+	Data    []byte
+}
+
 type Session struct {
 	ID                  string
 	Server              string
