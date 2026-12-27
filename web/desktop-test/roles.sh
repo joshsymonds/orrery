@@ -5,14 +5,22 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
+bundle_shipper() {
+  esbuild web/desktop-test/shipper.ts --bundle --platform=node --outfile="$1" --log-level=warning
+}
+# The Go journey owns its temporary directory across both Node processes.
+if [[ $# == 2 && $1 == bundle ]]; then
+  bundle_shipper "$2"
+  exit
+fi
 root=$(mktemp -d /tmp/orrery-roles.XXXXXXXX)
 trap 'rm -rf "$root"' EXIT
 if [[ ${1-} == ask || ${1-} == lift ]]; then
-  esbuild web/desktop-test/shipper.ts --bundle --platform=node --outfile="$root/shipper.cjs" --log-level=warning
+  bundle_shipper "$root/shipper.cjs"
   node "$root/shipper.cjs" "$1"
   exit
 fi
-[[ $# == 0 ]] || { echo "usage: $0 [ask|lift]" >&2; exit 2; }
+[[ $# == 0 ]] || { echo "usage: $0 [ask|lift|bundle FILE]" >&2; exit 2; }
 export ARTIFACTS=${ARTIFACTS:-$(mktemp -d /tmp/orrery-role-shots.XXXXXXXX)}
 echo "Synthetic Electron captures in $ARTIFACTS"
 scripts/build-web.sh "$root/page"

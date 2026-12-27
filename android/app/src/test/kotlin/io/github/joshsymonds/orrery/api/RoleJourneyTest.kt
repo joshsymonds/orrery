@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
@@ -101,6 +102,7 @@ class RoleJourneyTest {
         assertEquals(target, after.getString("target"))
         val initial = before.getJSONObject("threads")
         val current = after.getJSONObject("threads")
+        assertTrue("Missing independent Shipper", initial.length() >= 2)
         assertEquals(initial.keys().asSequence().toSet(), current.keys().asSequence().toSet())
         for (key in initial.keys().asSequence().toSet() - target) {
             assertEquals("Unrelated Shipper changed: $key", fields(initial.getJSONObject(key)), fields(current.getJSONObject(key)))
@@ -113,8 +115,11 @@ class RoleJourneyTest {
         val history = b.getJSONArray("history")
         for (i in 0 until prior.length()) assertEquals(fields(prior.getJSONObject(i)), fields(history.getJSONObject(i)))
         val added = (prior.length() until history.length()).map(history::getJSONObject)
-        assertTrue(added.any { it.getString("kind") == "prompt" })
-        assertTrue(added.any { it.getString("kind") == "reply" })
+        assertEquals(listOf("prompt", "reply", "prompt", "reply"), added.map { it.getString("kind") })
+        assertEquals("Why is publication held?", added[0].getString("text"))
+        assertTrue(added[1].getString("text").contains("Wait for demo"))
+        assertEquals("lift that one", added[2].getString("text"))
+        assertTrue(added[3].getString("text").contains("Lifted hold list/demo"))
     }
 
     @Test fun loopbackControl() {
@@ -132,8 +137,10 @@ class RoleJourneyTest {
                     val response = SessionsWatchConversationResponse.newBuilder().setReset(true)
                         .setState(State.newBuilder().setSession(session))
                     if (id == "a" && lifted) {
+                        response.addItems(Item.newBuilder().setKind("prompt").setText("Why is publication held?"))
+                        response.addItems(Item.newBuilder().setKind("reply").setText("Wait for demo"))
                         response.addItems(Item.newBuilder().setKind("prompt").setText("lift that one"))
-                        response.addItems(Item.newBuilder().setKind("reply").setText("Lifted"))
+                        response.addItems(Item.newBuilder().setKind("reply").setText("Lifted hold list/demo"))
                     }
                     Reply.Stream(listOf(response.build()), StreamEnd.Open)
                 }
@@ -144,6 +151,14 @@ class RoleJourneyTest {
             val after = fixture.read()
             verify(before, after)
             assertEquals(fields(after), fields(fixture.read()))
+            // A consistent reread alone cannot detect either omission.
+            val truncated = JSONObject(after.toString())
+            val history = truncated.getJSONObject("threads").getJSONObject("left").getJSONArray("history")
+            repeat(2) { history.remove(0) }
+            assertThrows(AssertionError::class.java) { verify(before, truncated) }
+
+            for (snapshot in listOf(before, after)) snapshot.getJSONObject("threads").remove("right")
+            assertThrows(AssertionError::class.java) { verify(before, after) }
             for (request in server.requests) {
                 assertEquals("android", request.headers["x-orrery-device"])
                 assertEquals("orrery-android", request.headers["x-orrery-client"])
