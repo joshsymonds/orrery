@@ -91,6 +91,9 @@ func (s sessionsServer) ListHeadless(
 			for _, session := range sessions {
 				session.RepositoryId = projection.Msg.Repositories[session.Id]
 			}
+			for _, thread := range projection.Msg.Threads {
+				thread.Summary = cutRunes(thread.Summary, summaryRunes)
+			}
 			sessions = append(projection.Msg.Threads, sessions...)
 		}
 	}
