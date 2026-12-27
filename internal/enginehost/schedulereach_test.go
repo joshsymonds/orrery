@@ -599,7 +599,7 @@ func (w stalledFolder) Call(ctx context.Context, _ string, _ *fleetv1.Work) (*fl
 
 func TestStartAbandonsStalledFolder(t *testing.T) {
 	t.Parallel()
-	m, _ := newTestManager(t, fakeClaudePath(t))
+	m, path := newTestManager(t, fakeClaudePath(t))
 	remote := newScheduleAwayHost()
 	remote.Flip(true)
 	defer remote.Flip(false)
@@ -636,5 +636,13 @@ func TestStartAbandonsStalledFolder(t *testing.T) {
 	req.Host = testHostName
 	if id, err := m.Start(t.Context(), req); err != nil || id != chosenID {
 		t.Fatalf("retry on controller: %s %v", id, err)
+	}
+	// A keyed start returns before the holder is running. Wait for the
+	// actual retry before tearing down the session and its directory.
+	waitHistory(t, engineOf(m), path, chosenID, "the retry on the controller", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 1") && h.State == "done"
+	})
+	if err := m.Stop(t.Context(), chosenID); err != nil {
+		t.Fatal(err)
 	}
 }

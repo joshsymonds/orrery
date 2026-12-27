@@ -486,8 +486,9 @@ func TestThreadFailedReply(t *testing.T) {
 	y := newYard(t)
 	id := threadHold(t, y)
 	ctx := t.Context()
-	_, _, sender := threadClients(t, y, true)
-	sender.Close()
+	if _, err := y.db.RegisterDevice(ctx, "web", threadLogin, "web", "web", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	save := func(name, words, state string, seq int64) store.ClientMessage {
 		t.Helper()
 		body, err := proto.Marshal(

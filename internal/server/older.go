@@ -72,17 +72,12 @@ func (w *sessionWatch) older(
 		if admitErr := w.admit(ctx, page.Kind); admitErr != nil {
 			return nil, 0, false, admitErr
 		}
-		for _, event := range page.Events {
-			shown, shownErr := w.newestShown(event)
-			if shownErr != nil {
-				return nil, 0, false, listError(connect.CodeInternal, "read sessions")
-			}
-			for _, item := range shown {
-				if len(newest) == limit {
-					return olderAnswer(ctx, w, newest, true)
-				}
-				newest = append(newest, keptItem{seq: event.Seq, item: item})
-			}
+		newest, err = w.appendOlder(newest, page.Events, limit)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		if len(newest) > limit {
+			return olderAnswer(ctx, w, newest[:limit], true)
 		}
 		if len(page.Events) < eventPageSize {
 			break
@@ -185,4 +180,21 @@ func (s panesServer) older(
 	resp := &v1.OlderResponse{Items: conversationItems(page.Items), More: page.More}
 	resp.Oldest = page.Oldest
 	return connect.NewResponse(resp), nil
+}
+
+// Keep one item beyond the page to decide whether more history exists.
+func (w *sessionWatch) appendOlder(newest []keptItem, events []store.EngineEvent, limit int) ([]keptItem, error) {
+	for _, event := range events {
+		shown, err := w.newestShown(event)
+		if err != nil {
+			return nil, listError(connect.CodeInternal, "read sessions")
+		}
+		for _, item := range shown {
+			newest = append(newest, keptItem{seq: event.Seq, item: item})
+			if len(newest) > limit {
+				return newest, nil
+			}
+		}
+	}
+	return newest, nil
 }

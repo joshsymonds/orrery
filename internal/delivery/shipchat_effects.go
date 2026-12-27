@@ -26,7 +26,6 @@ func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarge
 	named, valid := choice.address(unquoteTarget(choice.Intent, choice.Target))
 	if !valid {
 		return none, false
-
 	}
 	if named != "" {
 		for _, t := range f.targets {
