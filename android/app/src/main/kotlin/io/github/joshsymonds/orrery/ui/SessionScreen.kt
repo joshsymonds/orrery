@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -189,8 +190,9 @@ internal fun SessionScreen(
     val presence = presenceOf(hosts, screenHost, nowSeconds, flagged = pane?.unreachable == true)
     val unsent = held?.let { unsentTexts(sentTexts, it.conversation.items, it.queued) }.orEmpty()
     val watching = held?.watchingCalls() == true
-    val folded = remember(conversation?.items, held?.queued, held?.unsent, watching) {
-        held?.let { foldConversation(it.shownItems(), now = nowSeconds, watching = watching) }.orEmpty()
+    val shownItems = remember(conversation?.items, held?.queued, held?.unsent) { held?.shownItems().orEmpty() }
+    val folded = remember(shownItems, watching) {
+        foldConversation(shownItems, now = nowSeconds, watching = watching)
     }
     val entries = remember(folded, held?.unfinished, unsent) {
         if (held == null || (held.unfinished.isEmpty() && unsent.isEmpty())) folded
@@ -218,7 +220,16 @@ internal fun SessionScreen(
         )
     }
     val draft = rememberDockDraft(sessionId)
-    val sender = remember(client, sessionId, draft) { SessionSender(client, sessionId, draft) }
+    // Capture the last answered prompt in this render. A newer unanswered prompt
+    // has no reply to refer to, and a retry keeps its original serialized Say.
+    val observedPromptId = remember(shownItems, pane?.serviceRole) {
+        if (pane?.serviceRole != "shipper") return@remember ""
+        val reply = shownItems.indexOfLast { it.kind == "reply" }
+        if (reply < 0) "" else shownItems.subList(0, reply).lastOrNull { it.kind == "prompt" }?.promptId.orEmpty()
+    }
+    val sender = remember(client, sessionId, draft, observedPromptId) {
+        SessionSender(client, sessionId, draft, observedPromptId)
+    }
     JoinKeptReplies(draft = draft, host = pane?.host.orEmpty().ifEmpty { servingHost }, kind = "session", id = sessionId)
 
     val headHidden = rememberHeadHidden()
@@ -256,8 +267,17 @@ internal fun SessionScreen(
         }
         pane?.let { shown ->
             if (shown.roleTitle != null) {
-                ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch) {
-                    finding = FindSession(query = "")
+                BoxWithConstraints {
+                    // After IME padding, leave room for the dock's state, field and padding.
+                    // Collapse the two-row header when it would crowd out Send.
+                    val touch = OrreryTokens.Size.controlTouch
+                    val title = with(density) { OrreryTokens.Type.body.lineHeight.toDp() }
+                    val header = OrreryTokens.Space.thirtyTwo * 2 + title + touch
+                    if (maxHeight >= header + touch * 3) {
+                        ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch) {
+                            finding = FindSession(query = "")
+                        }
+                    }
                 }
             } else AnimatedVisibility(
                 visible = !keyboardUp,

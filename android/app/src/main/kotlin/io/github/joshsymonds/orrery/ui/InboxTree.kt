@@ -12,7 +12,7 @@ internal data class Convo(val key: String, val pane: Pane, val presence: HostPre
 
 /**
  * A card of the tree: [convos] in the tree's order, and [ended] behind its ended line, newest ended first. [dir] is the
- * absolute directory, empty for the No directory card; [path] is the directory with home as ~.
+ * absolute directory, empty for the No directory card; [path] abbreviates home only for unmapped rows.
  * [presence] is the presence of [host] at the clock the tree was placed at, which the card's head draws.
  */
 internal data class Project(
@@ -81,7 +81,12 @@ internal fun inboxTree(
     val repositories = rows.filter { it.repositoryId.isNotEmpty() }.groupBy { it.repositoryId }
         .mapValues { (id, members) ->
             val display = members.firstOrNull { it.serviceRole == "shipper" } ?: members.first()
-            placeOfConversation(display, host).copy(key = "repo:$id")
+            // The server already chose this repository. Folding a worktree-like
+            // name or replacing different users' homes with ~ can hide its identity.
+            val dir = display.cwd
+            val path = dir.ifEmpty { id }
+            val name = dir.trimEnd('/').substringAfterLast('/').ifEmpty { path }
+            CardPlace("repo:$id", dir, name, path, display.host.ifEmpty { host })
         }
     val cards = rows.groupBy { pane ->
         when (pane.serviceRole) {
