@@ -239,10 +239,14 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
       const row = result.availability === "ready" ? result.row : undefined;
       const stack = history.current.get(pane.id) ?? {entries:[{address:addressOf(row),target:pane.target}],index:0};
       if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
+      // Keep the source Inbox available when visiting a service, including
+      // the temporary Inbox drawn before an empty window has a saved tab.
+      const select = (target: Target) => void controls.open(target, "select",
+        resolveRow(target, app.rows)?.serviceRole ? {home} : {inbox:tab.id});
       const navigate = (target: Target) => {
         report(message => message === unavailable ? "" : message);
         if (pane.target.kind === "inbox" && target.kind !== "inbox") {
-          void controls.open(target, "select", {inbox:tab.id});
+          select(target);
           return;
         }
         update(p => {
@@ -301,7 +305,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
           if (!next.delete(pane.id)) next.add(pane.id);
           return next;
         }),
-        openConversation: row => void controls.open(rowTarget(row), "select", {inbox:tab.id}),
+        openConversation: row => select(rowTarget(row)),
         onArchived: row => {
           app.onRetry?.();
           const matches = (t: Tab) => t.id === tab.id && t.panes.some(p =>

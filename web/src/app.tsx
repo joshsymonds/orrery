@@ -622,6 +622,7 @@ function LiveApp({
       return undefined;
     }
     setTroubles((previous) => withoutKey(previous, cursorKey));
+    let lastStatus = JSON.stringify([cursorRow.roleStatus, cursorRow.schedulerHosts]);
     const followed = follow(
       clients,
       { kind: cursorRow.kind, id: cursorRow.id, host: cursorRow.host },
@@ -633,6 +634,15 @@ function LiveApp({
              (state.session && state.session.id !== restoredRow.archiveId))) {
           onTargetChanged();
           return;
+        }
+        // A queue or policy update can arrive without a transcript item.
+        // Refresh the shared list once per change, including in a retained tab.
+        if (cursorRow.serviceRole && state?.session?.id === cursorRow.id) {
+          const status = JSON.stringify([state.session.roleStatus, state.session.schedulerHosts]);
+          if (status !== lastStatus) {
+            lastStatus = status;
+            onRetry?.();
+          }
         }
         const first = latestStream.current?.key !== cursorKey;
         latestStream.current = { key: cursorKey, conversation };
@@ -1643,7 +1653,7 @@ function LiveApp({
   // project's page. More's Open in a new window opens the row's address in a new window, in the view the page shows, as the
   // row's own More does.
   const headOf = (row: Row, conversation: Conversation | null, middle = false): ColumnHead => {
-    const strip = stripHost(row, host);
+    const strip = row.serviceRole || (!row.host && row.kind === "session" && row.archiveKind === "headless") ? null : stripHost(row, host);
     return {
       host: strip,
       entry: strip === null ? undefined : sight.get(strip.host),
@@ -1661,7 +1671,7 @@ function LiveApp({
           window.open(formatAddress({ view, entry: shownEntry(row) }), "_blank");
         },
         markSeen: () => void writeSeen(row),
-        schedule: row.project !== "" ? () => scheduleFrom(row) : undefined,
+        schedule: !row.serviceRole && row.project !== "" ? () => scheduleFrom(row) : undefined,
         rename: desktop && renameable(row) ? () => setRenaming({ row, note: "", saving: false }) : undefined,
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
         pin: !desktop && middle && wide && pinned === null ? () => {
@@ -1824,7 +1834,7 @@ function LiveApp({
   // renderConvo draws a conversation of the tree: its row, and in the Archived view what runs for it. The thing held now marks
   // its conversation and carries the move; the thing being let go still marks its conversation, as leave, until its tab and
   // necks have faded.
-  const renderConvo = (convo: Convo) => {
+  const renderConvo = (convo: Convo, project: Project) => {
     const fading = drawn.tree !== null && drawn.tree.convo === convo.key;
     const existing = desktop && openConversationTab(desktop.window, rowTarget(convo.row));
     return (
@@ -1836,6 +1846,7 @@ function LiveApp({
             row={row}
             now={now}
             cursor={row.key === cursorKey}
+            showHost={row.host !== project.host}
             tabAccent={existing?.tab.accent}
             moving={markedRows.has(row.key)}
             more={rowMore(row)}
@@ -2384,6 +2395,7 @@ function LiveApp({
         <Starter
           clients={clients}
           hosts={liveHosts(host, now)}
+          defaultHost={host?.defaultHost || host?.host || ""}
           folder={starter.folder}
           host={starter.host}
           sheet={!wide}
@@ -2601,6 +2613,7 @@ function keepEntries<T extends { key: string }>(previous: T[], latest: T[], adde
 // row on a host that is live, or not listed, is given as it is.
 export function markOffline(rows: Row[], sight: HostSight, now: number): Row[] {
   return rows.map((row) => {
+    if (row.serviceRole) return row;
     const entry = sight.get(row.host);
     return hostOffline(entry, now) ? { ...row, unreachable: true, heard: heardWords(entry, now) } : row;
   });

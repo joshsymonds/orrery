@@ -5,7 +5,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact
 
 import type { Conversation } from "./conversation";
 import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
-import { Icon } from "./glyphs";
+import { Icon, serviceIcon } from "./glyphs";
 import { engineLabel } from "./harness";
 import type { Fold } from "./headfold";
 import type { HeldMove } from "./held";
@@ -193,11 +193,19 @@ export function Head({
   </>;
   if (desktop) {
     const directory = row.project;
+    const session = conversation?.state?.session;
+    const current = session?.id === row.id ? session : undefined;
+    const reason = current?.placementReason || row.placementReason;
+    const machine = current?.host || row.host;
     return <div class="convo-head dt-head">
       <header ref={header} class="title-row">
-        <b class="dt-name">{title || desktop.tab.label || "Conversation"}</b>
+        <b class="dt-name" data-service={row.serviceRole}>
+          {row.serviceRole ? <>{serviceIcon(row.serviceRole)}{row.label}</> : title || desktop.tab.label || "Conversation"}
+        </b>
         {directory && <button class="dt-directory" title={directory} onClick={onProject} disabled={!onProject}>{directory}</button>}
+        {row.serviceRole && <span class="dt-role-status">{row.roleStatus || current?.roleStatus}</span>}
         {band}
+        {reason && <span class="dt-placement">{machine && `${machine} · `}{reason}</span>}
         {unreachable && <span class="dt-offline">Offline</span>}
         {context && figure && <ContextMeter context={context} figure={figure} />}
         {usage}

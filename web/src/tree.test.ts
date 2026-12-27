@@ -1,8 +1,10 @@
+import { create } from "@bufbuild/protobuf";
+import { HeadlessSessionSchema } from "./gen/orrery/v1/orrery_pb";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { buildTree, projectOf, type Project, type View } from "./tree";
-import { type Row } from "./rows";
+import { rowsFrom, type Row } from "./rows";
 
 const serving = "halyard";
 
@@ -309,4 +311,31 @@ test("WaitsOnYou: an archived waiting conversation keeps its started place in th
     makeRow({ key: "rest", label: "rest", archiveId: "sess-r", state: "done", archived: true, started: 40, changed: 40, seen: 40 }),
   ];
   assert.deepEqual(labelsOf(treeOf(rows, "archived")[0]), ["rest", "waiting", "working"]);
+});
+
+test("Service conversations group by repository across checkouts, never by label or directory", () => {
+  const rows = [
+    { id: "talk", repositoryId: "one", dir: "/checkout/app/src", host: "remote", label: "Scheduler", started: 30n },
+    { id: "other", repositoryId: "two", dir: "/root/app", label: "Shipper", started: 20n },
+    { id: "idle", repositoryId: "two", dir: "/root/app", serviceRole: "shipper", roleStatus: "Idle" },
+    { id: "held", repositoryId: "one", dir: "/root/app", serviceRole: "shipper", roleStatus: "Held" },
+    { id: "fleet", serviceRole: "scheduler", roleStatus: "dock available" },
+  ].map(fields => create(HeadlessSessionSchema, fields));
+  const projects = treeOf(rowsFrom([], [], rows));
+  assert.deepEqual(projects.map(project => project.convos.map(c => c.row.id)),
+    [["fleet"], ["held", "talk"], ["idle", "other"]]);
+  assert.equal(projects[1].dir, "/root/app");
+  assert.equal(projects[1].convos[1].row.host, "remote");
+  assert.deepEqual(treeOf(rowsFrom([], [], rows.reverse())), projects);
+});
+
+test("Service conversations preserve a unique directory's schedule route and leave unmapped rows separate", () => {
+  const shipper = makeRow({key:"s", label:"Shipper", repositoryId:"one", serviceRole:"shipper"});
+  const talk = makeRow({key:"t", label:"Talk", repositoryId:"one", project:"/tmp/checkout"});
+  const local = makeRow({key:"p", label:"Local"});
+  const [project] = treeOf([talk, shipper]);
+  assert.equal(project.key, projectOf(shipper.project, shipper.host, serving).key);
+  const distinct = treeOf([talk, shipper, local]);
+  assert.equal(distinct.length, 2);
+  assert.deepEqual(labelsOf(distinct.find(p => p.convos.some(c => c.key === "s"))!), ["Shipper", "Talk"]);
 });

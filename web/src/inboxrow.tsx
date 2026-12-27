@@ -3,7 +3,7 @@ import type { JSX } from "preact";
 import { tabActions } from "./desktop/tabs";
 import { useContext, useLayoutEffect, useRef } from "preact/hooks";
 
-import { Icon, StateGlyph } from "./glyphs";
+import { Icon, StateGlyph, serviceIcon } from "./glyphs";
 import { HostLabel } from "./hostlabel";
 import { Menu, type MenuEntry } from "./menu";
 import { parseQuestion } from "./question";
@@ -39,6 +39,7 @@ export function InboxRow({
   row,
   now,
   cursor,
+  showHost,
   tabAccent,
   open = false,
   hover = false,
@@ -52,6 +53,7 @@ export function InboxRow({
   row: Row;
   now: number;
   cursor: boolean;
+  showHost?: boolean;
   tabAccent?: string | null;
   open?: boolean;
   hover?: boolean;
@@ -63,6 +65,29 @@ export function InboxRow({
   onSeen: () => void;
 }) {
   const openTab = useContext(tabActions);
+  if (row.serviceRole) {
+    const fleet = row.serviceRole === "scheduler";
+    return <button type="button" class="service-row" data-service={row.serviceRole}
+      data-row="" data-key={row.key} data-unseen={row.unseen ? "" : undefined}
+      aria-current={open ? "page" : cursor ? "true" : undefined}
+      onClick={event => event.ctrlKey && openTab ? openTab(row, "background") : onOpen()}
+      onAuxClick={event => {
+        if (openTab && event.button === 1) {
+          event.preventDefault();
+          openTab(row, "background");
+        }
+      }}>
+      <span class="service-symbol">{serviceIcon(row.serviceRole)}</span>
+      <span class="service-title"><b>{row.label}</b>{fleet && <span>{row.roleStatus || "Fleet"}</span>}</span>
+      {fleet ? !!row.schedulerHosts?.length && <span class="service-hosts">
+        {row.schedulerHosts.map(host => <span class="service-host" key={host.name}>
+          <strong>{host.name}</strong><span>{host.status}</span>
+        </span>)}
+      </span> : <span class="service-status">{row.roleStatus || "Status unavailable"}</span>}
+      <Icon name="chevronRight" />
+      {waitsOnYou(row) && <span class="service-question">{waitingText(row)}</span>}
+    </button>;
+  }
   const down = row.unreachable === true;
   return (
     <div
@@ -111,7 +136,7 @@ export function InboxRow({
         ) : (
           <SecondLine row={row} now={now} />
         )}
-        {row.project === "" && <HostLabel name={row.host} />}
+        {(showHost || row.project === "") && <HostLabel name={row.host} />}
       </div>
     </div>
   );

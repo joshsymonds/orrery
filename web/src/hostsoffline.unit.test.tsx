@@ -174,6 +174,7 @@ async function startStarter(
         <Starter
           clients={clients}
           hosts={liveHosts(status, now)}
+          defaultHost={status.defaultHost || status.host}
           sheet={false}
           onStarted={() => {}}
           onClose={() => {}}
@@ -230,7 +231,7 @@ async function search(container: HTMLElement, text: string): Promise<void> {
 
 test("HostsOffline sight: the starter offers a folder on a host heard 20 s before, and none on a host heard 90 s before", (t) =>
   startStarter(t.signal, { kelp: ["/work/old"], dock: ["/work/web"] }, async (container) => {
-    assert.deepEqual(hostChoices(container), ["box", "dock"], "the host choice lists only the live hosts");
+    assert.deepEqual(hostChoices(container), ["", "box", "dock"], "the host choice offers default and live hosts");
     await pickHost(container, "dock");
     await search(container, "work");
     await until(t.signal, () => offered(container).length > 0, "the folders are listed", { step: () => act(turn) });

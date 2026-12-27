@@ -7,7 +7,7 @@ export interface Convo {
 }
 
 export interface Project {
-  key: string;        // `${host}|${dir}`, or "nodir"
+  key: string;        // A mapped repository, fleet, host and directory, or nodir
   dir: string;        // the absolute project directory ("" for the nodir card)
   name: string;       // last path element ("~" for the home itself); "No directory"
   path: string;       // the shown path: the whole directory with home as ~ (e.g. "~/code/lighthouse"); "" for nodir
@@ -25,6 +25,7 @@ export interface TreeInput {
 
 const homeParents = ["home", "Users"];
 const worktreeSuffixes = [".worktrees", "-worktrees"];
+const fleetKey = "fleet";
 const noDirectoryKey = "nodir";
 const noDirectoryName = "No directory";
 
@@ -78,20 +79,38 @@ function repoOf(name: string): string | null {
 export function buildTree(input: TreeInput): Project[] {
   const inbox = input.view === "inbox";
   const projects = new Map<string, Project>();
+  // Only the service can join different checkouts. Keep the Shipper's display
+  // context stable regardless of listing order or the most recent message.
+  const shippers = new Map<string, Row>();
+  const directories = new Set<string>();
+  const shared = new Set<string>();
+  for (const row of input.rows) {
+    if (row.serviceRole === "shipper" && row.repositoryId) shippers.set(row.repositoryId, row);
+  }
   for (const row of input.rows) {
     if (row.archived === inbox) {
       continue;
     }
-    const place = row.project === "" ? noDirectoryPlace : projectOf(row.project, row.host, input.host);
-    let project = projects.get(place.key);
-    if (project === undefined) {
+    const context = shippers.get(row.repositoryId ?? "") ?? row;
+    const place = row.serviceRole === "scheduler" ? { ...noDirectoryPlace, key: fleetKey, name: "Fleet" }
+      : context.project === "" ? noDirectoryPlace : projectOf(context.project, context.host, input.host);
+    const group = row.repositoryId ? "repository:" + row.repositoryId
+      : row.serviceRole === "shipper" ? row.key : place.key;
+    let project = projects.get(group);
+    if (!project) {
       project = { ...place, convos: [], ended: [] };
-      projects.set(place.key, project);
+      projects.set(group, project);
+      if (directories.has(place.key)) shared.add(place.key);
+      directories.add(place.key);
     }
     (inbox && row.ended === true ? project.ended : project.convos).push({ key: row.key, row });
   }
-  for (const project of projects.values()) {
-    project.convos.sort(byStarted);
+  for (const [group, project] of projects) {
+    // Keep directory routes, folds and scheduled work when unambiguous.
+    // Never use a shared directory to merge independently mapped groups.
+    if (shared.has(project.key)) project.key = group;
+    project.convos.sort((a, b) =>
+      Number(b.row.serviceRole === "shipper") - Number(a.row.serviceRole === "shipper") || byStarted(a, b));
     project.ended.sort(byEndedAt);
   }
   return [...projects.values()].sort(byProjectName);
@@ -123,6 +142,7 @@ function byEndedAt(left: Convo, right: Convo): number {
 // byProjectName orders projects by name, lowercased, then path, host and key, with No directory last.
 function byProjectName(left: Project, right: Project): number {
   return (
+    Number(right.key === fleetKey) - Number(left.key === fleetKey) ||
     Number(left.key === noDirectoryKey) - Number(right.key === noDirectoryKey) ||
     compareText(left.name.toLowerCase(), right.name.toLowerCase()) ||
     compareText(left.path, right.path) ||
