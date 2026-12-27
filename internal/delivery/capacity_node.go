@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -30,20 +31,29 @@ func bootID() string {
 	}
 	return strings.TrimSpace(string(data))
 }
-func nodeSample(root string, out *wire.CommandAnswer) error {
+
+// A SAMPLE with this selector checks only the connected node's identity.
+// Older nodes ignore Directory and return their full sample.
+const identityOnly = "identity"
+
+func nodeSample(root string, out *wire.CommandAnswer, request *wire.CommandWork) error {
 	if err := holder.PrepareDir(root); err != nil {
 		return fmt.Errorf("prepare host: %w", err)
 	}
-	proc := "/"
-	if simulated := os.Getenv("ORRERY_PROC"); simulated != "" {
-		proc = simulated
-	}
-	s, err := measure(os.DirFS(proc), root)
-	if err != nil {
-		return err
-	}
-	if err = s.measureStorage(root); err != nil {
-		return fmt.Errorf("measure command storage: %w", err)
+	var s hostSample
+	if request.GetDirectory() != identityOnly {
+		proc := "/"
+		if simulated := os.Getenv("ORRERY_PROC"); simulated != "" {
+			proc = simulated
+		}
+		var err error
+		s, err = measure(os.DirFS(proc), root)
+		if err != nil {
+			return err
+		}
+		if err = s.measureStorage(root); err != nil {
+			return fmt.Errorf("measure command storage: %w", err)
+		}
 	}
 	s.Boot, s.Root, s.Platform = bootID(), sourceID(root), runtime.GOOS+"/"+runtime.GOARCH
 	if s.Boot == "" || s.Root == "" {
@@ -171,13 +181,43 @@ func (c *Controller) snapshotWorkspace(
 		return src, errors.Join(fmt.Errorf("remote source: %w", err), removeSnapshot(ctx, target, q.Execution, ""))
 	}
 	dir := filepath.Join(answer.Root, "commands", q.Execution)
-	data, err := target.ReadRooted(ctx, dir, packFile)
-	if failure := removeSnapshot(ctx, target, q.Execution, answer.Root); failure != nil {
-		return src, failure
-	}
 	snapshot := decodeSource(answer.Source)
-	if err != nil || snapshot == nil || digestBytes(data) != snapshot.Pack {
-		return src, transport.ErrInvalid
+	err = receiveSnapshot(ctx, target, dir, pack, snapshot)
+	if failure := removeSnapshot(ctx, target, q.Execution, answer.Root); failure != nil {
+		if err == nil {
+			return src, errors.Join(failure, os.Remove(pack))
+		}
+		return src, errors.Join(err, failure)
 	}
-	return *snapshot, errors.Join(os.WriteFile(pack, data, 0o600))
+	if err != nil {
+		return src, err
+	}
+	return *snapshot, nil
+}
+
+// Remote snapshots precede admission and can arrive from many Designs at
+// once. Keep one whole reply live, releasing it before waiting for cleanup.
+var packTransfer = make(chan struct{}, 1) //nolint:gochecknoglobals // process-wide inbound limit
+
+func receiveSnapshot(ctx context.Context, target commandTarget, dir, pack string, src *transport.Source) error {
+	reader, ok := target.Host.(interface {
+		ReadRootedBounded(context.Context, string, string, uint32) ([]byte, error)
+	})
+	if !ok || src == nil || src.Size <= 0 || src.Size > math.MaxUint32 {
+		return transport.ErrInvalid
+	}
+	select {
+	case packTransfer <- struct{}{}:
+		defer func() { <-packTransfer }()
+	case <-ctx.Done():
+		return errors.Join(ctx.Err())
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err)
+	}
+	data, err := reader.ReadRootedBounded(ctx, dir, packFile, uint32(src.Size))
+	if err != nil || int64(len(data)) != src.Size || digestBytes(data) != src.Pack {
+		return transport.ErrInvalid
+	}
+	return errors.Join(os.WriteFile(pack, data, privateMode))
 }

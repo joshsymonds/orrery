@@ -72,13 +72,13 @@ func (l *Ledger) Enqueue(ctx context.Context, q Request) error {
 
 func (s *state) known(id string) (Request, bool, error) {
 	if e, ok := s.Queue[id]; ok {
-		return e.Request, true, nil
+		return e.originalRequest(), true, nil
 	}
 	if r, ok := s.Live[id]; ok {
-		return r.Request, true, nil
+		return r.originalRequest(), true, nil
 	}
 	r, ok, err := s.history(id)
-	return r.Request, ok, err
+	return r.originalRequest(), ok, err
 }
 
 // Withdraw removes a Request that has not launched. If it has, Withdraw returns the live reservation: stop the process,
@@ -104,52 +104,7 @@ func (l *Ledger) Withdraw(ctx context.Context, id string) (*Reservation, error) 
 // only after it returns, and give the worker the Ticket and boot so it can reject a stale start. When the host is no
 // longer eligible the error is an *IneligibleError and the Request is back in the queue.
 func (l *Ledger) Launch(ctx context.Context, t Ticket, boot string) (Grant, error) {
-	type result struct {
-		grant   Grant
-		refused *IneligibleError
-	}
-	out, err := update(ctx, l, func(s *state, now time.Time) (result, error) {
-		r, err := s.find(t)
-		if err != nil {
-			return result{}, err
-		}
-		if r.Phase != Reserved {
-			if r.Boot != boot {
-				return result{}, fmt.Errorf("%w: launched on another boot", ErrFenced)
-			}
-			return result{grant: Grant{Reservation: r.Reservation}}, nil
-		}
-		m := s.Hosts[r.Host]
-		reasons := s.refusals(l.policy, m, r.Request, r.Held, now)
-		if r.delaysHead(now) {
-			reasons = append(
-				reasons,
-				Reason{Code: ReasonHeld, Host: r.Host, Detail: "late dispatch would delay protected work"},
-			)
-		}
-		if boot != r.Boot {
-			reasons = append(reasons, Reason{Code: ReasonRebooted, Host: r.Host, Detail: "worker is on another boot"})
-		}
-		if !now.Before(r.LaunchBy) {
-			reasons = append(
-				reasons,
-				Reason{Code: ReasonLaunchBy, Host: r.Host, Detail: "admission was not used in time"},
-			)
-		}
-		if len(reasons) > 0 {
-			s.void(r, reasons...)
-			return result{refused: &IneligibleError{Ticket: t, Reasons: reasons}}, nil
-		}
-		r.Phase, r.LaunchedAt = Launched, now
-		return result{grant: Grant{Reservation: r.Reservation, First: true}}, nil
-	})
-	if err != nil {
-		return Grant{}, err
-	}
-	if out.refused != nil {
-		return Grant{}, out.refused
-	}
-	return out.grant, nil
+	return l.LaunchFor(ctx, t, boot, "")
 }
 
 // Started records that setup is complete and execution has begun.
@@ -423,7 +378,7 @@ func (s *state) resolveDispatch(t Ticket, at time.Time) (Reservation, error) {
 	}
 	if !at.IsZero() {
 		r.StartedAt = later(r.LaunchedAt, at)
-		r.CostMicros = price(held.Rate, max(0, r.ReleasedAt.Sub(r.StartedAt)))
+		r.CostMicros = held.cost(r.StartedAt, r.ReleasedAt)
 		s.Totals.Launches++
 		s.Totals.QueueTime += r.StartedAt.Sub(r.Request.Submitted)
 		s.Totals.CostMicros = addCost(s.Totals.CostMicros, r.CostMicros)

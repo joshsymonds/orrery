@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
@@ -183,24 +184,45 @@ func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
 	return nil
 }
 
-// Host.WriteFile owns a complete byte slice until it returns. Bound that
-// allocation across concurrent flights, including backpressure from the node.
-var packTransfer = make(chan struct{}, 1) //nolint:gochecknoglobals // process-wide pack limit
+// WriteFile holds the entire pack until the destination replies. Serialize
+// writes to each worker without spending another worker's launch allowance.
+var packWrites sync.Map //nolint:gochecknoglobals // active host name -> completion channel
+
+func beginPackWrite(ctx context.Context, host string) (func(), error) {
+	done := make(chan struct{})
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, errors.Join(err)
+		}
+		active, busy := packWrites.LoadOrStore(host, done)
+		if !busy {
+			return func() {
+				packWrites.Delete(host)
+				close(done)
+			}, nil
+		}
+		wait, ok := active.(chan struct{})
+		if !ok {
+			return nil, errors.New("invalid pack writer")
+		}
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err())
+		}
+	}
+}
 
 func (c *Controller) transferSnapshot(ctx context.Context, j *job, target commandTarget, work string) error {
 	j.Dir = filepath.Join(work, "checkout")
 	j.Repo = j.Dir
-	select {
-	case packTransfer <- struct{}{}:
-		defer func() { <-packTransfer }()
-	case <-ctx.Done():
-		return errors.Join(ctx.Err())
+	finish, err := beginPackWrite(ctx, j.Attempt.Host)
+	if err != nil {
+		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return errors.Join(err)
-	}
+	defer finish()
 	data, err := os.ReadFile(filepath.Join(c.spool(j.Attempt), packFile))
-	if err != nil || digestBytes(data) != j.Source.Pack {
+	if err != nil || int64(len(data)) != j.Source.Size || digestBytes(data) != j.Source.Pack {
 		return errors.New("invalid source pack")
 	}
 	root := filepath.Join(work, "../../..")
@@ -211,10 +233,10 @@ func (c *Controller) transferSnapshot(ctx context.Context, j *job, target comman
 		return failure
 	}
 	start := time.Now()
-	if err = target.MkdirAll(ctx, work, dirMode); err == nil {
-		err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode)
+	if err = target.MkdirAll(ctx, work, dirMode); err != nil {
+		return fmt.Errorf("prepare source transfer: %w", err)
 	}
-	if err != nil {
+	if err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode); err != nil {
 		return fmt.Errorf("transfer source pack: %w", err)
 	}
 	c.rate(ctx, j.Attempt.Host, j.Source.Size, time.Since(start))
@@ -537,7 +559,10 @@ func (c *Controller) verifyTarget(
 	}
 	contact, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
-	answer, err := target.send(contact, &wire.CommandWork{Operation: sampleCommand, Execution: rand.Text()})
+	answer, err := target.send(
+		contact,
+		&wire.CommandWork{Operation: sampleCommand, Execution: rand.Text(), Directory: identityOnly},
+	)
 	if err != nil {
 		return fmt.Errorf("verify scheduled target: %w", err)
 	}

@@ -76,8 +76,15 @@ func (e *Exec) ReadFile(ctx context.Context, path string) ([]byte, error) {
 // ReadRooted reads the regular file name inside root on the host. A file that is not regular fails with an error matching
 // hostexec.ErrNotRegular.
 func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error) {
+	return e.ReadRootedBounded(ctx, root, name, 0)
+}
+
+// ReadRootedBounded asks the node to enforce the byte limit before sending
+// the file. A zero limit preserves ReadRooted's unlimited read.
+func (e *Exec) ReadRootedBounded(ctx context.Context, root, name string, limit uint32) ([]byte, error) {
 	spec := &fleetv1.FileSpec{
 		Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
+		MaxBytes:  limit,
 		Root:      root,
 		Name:      name,
 	}

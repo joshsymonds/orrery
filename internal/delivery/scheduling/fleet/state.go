@@ -37,6 +37,8 @@ type member struct {
 
 // entry is a queued Request with its arrival order.
 type entry struct {
+	// OriginalBudget preserves enqueue identity across a change of bearer and readmission.
+	OriginalBudget string               `json:"originalBudget,omitempty"`
 	BackfillByHost map[string]time.Time `json:"backfillByHost,omitempty"`
 	Queued
 
@@ -244,7 +246,7 @@ func (s *state) settle(r *holding, phase Phase, at time.Time) (Reservation, erro
 		if end.IsZero() {
 			end = r.ReleasedAt
 		}
-		r.CostMicros = price(r.Rate, max(0, end.Sub(r.StartedAt)))
+		r.CostMicros = r.cost(r.StartedAt, end)
 	}
 	s.Spent[r.Host] = addCost(s.Spent[r.Host], r.CostMicros)
 	if b := s.Budgets[r.Request.Budget]; b != nil && r.Rate > 0 {
@@ -329,6 +331,12 @@ func later(a, b time.Time) time.Time {
 		return b
 	}
 	return a
+}
+
+// cost bounds elapsed charges by what admission committed, even if the last
+// observation or receipt came long after the worker's deadline.
+func (r *holding) cost(start, end time.Time) int64 {
+	return min(r.CeilingMicros, price(r.Rate, max(0, end.Sub(start))))
 }
 
 // price rounds up to whole seconds and micros.
