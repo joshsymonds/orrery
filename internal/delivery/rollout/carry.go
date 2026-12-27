@@ -115,13 +115,6 @@ func (r *pass) expire(ctx context.Context, p *Progress) error {
 	return r.save(ctx)
 }
 
-func (r *pass) free(ctx context.Context, p *Progress) error {
-	if err := r.Commands.Free(context.WithoutCancel(ctx), p.claim()); err != nil {
-		return &hookError{fmt.Errorf("rollout: free resources: %w", err)}
-	}
-	return nil
-}
-
 // early says why a transition may not begin yet, from the record alone.
 func (r *pass) early(p *Progress) string {
 	for _, id := range p.Transition.After {

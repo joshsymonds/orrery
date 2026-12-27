@@ -271,13 +271,21 @@ func (s *state) withdraw(r *v1.Release) {
 // would read it back or free its resource.
 func (s *state) shelveLedger(r *v1.Release) {
 	data := s.record.Ledgers[r.Candidate]
-	if data == nil || r.Host != "" || s.unknown(r.Candidate) {
+	if data == nil || r.Host != "" {
+		return
+	}
+	l, err := s.guarded(r.Candidate)
+	if err != nil || l.Unresolved() {
 		return
 	}
 	first := r.Candidate + "@" + cmp.Or(r.Batch, "withdrawn")
 	key := first
 	for n := 2; s.record.Ledgers[key] != nil; n++ {
 		key = fmt.Sprintf("%s#%d", first, n)
+	}
+	// Only claim cleanup can remain once all writes are resolved.
+	if l.Uncertain() {
+		s.retiring = append(s.retiring, key)
 	}
 	s.record.Ledgers[key] = data
 	delete(s.record.Ledgers, r.Candidate)
@@ -287,9 +295,7 @@ func (s *state) shelveLedger(r *v1.Release) {
 // is watched by its host.
 func (s *state) unknown(candidate string) bool {
 	l, err := s.guarded(candidate)
-	return err != nil || l.Uncertain() || slices.ContainsFunc(l.Transitions, func(p rollout.Progress) bool {
-		return p.Uncertain() && p.Unsettled()
-	})
+	return err != nil || l.Unresolved()
 }
 
 // outdated reports the plan of a batch that was set aside before it wrote

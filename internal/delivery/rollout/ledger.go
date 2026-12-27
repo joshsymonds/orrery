@@ -365,7 +365,19 @@ func (p *Progress) Follows() bool {
 // its host watches over, or must finish releasing a claim.
 func (l *Ledger) Uncertain() bool {
 	return slices.ContainsFunc(l.Transitions, func(p Progress) bool {
-		return p.Releasing || p.Stop == nil && (p.outstanding() != nil || p.watched())
+		return p.Releasing || p.needsReading()
+	})
+}
+
+func (p *Progress) needsReading() bool {
+	return p.Stop == nil && (p.outstanding() != nil || p.watched())
+}
+
+// Unresolved reports whether a command can still write or needs readback.
+// Retiring a claim for an already recorded result needs neither.
+func (l *Ledger) Unresolved() bool {
+	return slices.ContainsFunc(l.Transitions, func(p Progress) bool {
+		return p.needsReading() || p.Uncertain() && p.Unsettled()
 	})
 }
 
@@ -384,7 +396,9 @@ func (p *Progress) Unsettled() bool { return !p.settled() }
 // desired state. Its result is known then, although no receipt shows it.
 func (p *Progress) Missed(c Change) bool {
 	held := p.identity(c.Resource)
-	return p.settled() && held != "" && held != c.Desired
+	// Until the stop is recorded, Observed may still be the reading
+	// before dispatch, even after a synchronous command returned.
+	return p.Stop != nil && p.settled() && held != "" && held != c.Desired
 }
 
 // Choices lists what a Decision can do about a Stop now. Restoring is always a transition of its own.

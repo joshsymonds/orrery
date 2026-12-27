@@ -495,23 +495,33 @@ func (r *pass) save(ctx context.Context) error {
 // leaves the same claim ID to retire. No new attempt starts until saved.
 func (r *pass) finish(ctx context.Context) error {
 	reportErr := r.report(ctx)
-	released := false
-	for n := range r.ledger.Transitions {
-		p := &r.ledger.Transitions[n]
-		if !p.Releasing {
-			continue
-		}
-		if err := r.free(ctx, p); err != nil {
-			return errors.Join(reportErr, err)
-		}
-		p.Releasing = false
-		p.ClaimGeneration++
-		released = true
+	released, err := r.ledger.ReleaseClaims(context.WithoutCancel(ctx), r.Commands.Free)
+	if err != nil {
+		return errors.Join(reportErr, &hookError{err})
 	}
 	if reportErr != nil || !released {
 		return reportErr
 	}
 	return r.save(ctx)
+}
+
+// ReleaseClaims retires only the generations marked by durable results.
+// Save the updated ledger on success. On failure replay from the saved one.
+func (l *Ledger) ReleaseClaims(ctx context.Context, free func(context.Context, string) error) (bool, error) {
+	released := false
+	for n := range l.Transitions {
+		p := &l.Transitions[n]
+		if !p.Releasing {
+			continue
+		}
+		if err := free(ctx, p.claim()); err != nil {
+			return false, fmt.Errorf("rollout: free resources: %w", err)
+		}
+		p.Releasing = false
+		p.ClaimGeneration++
+		released = true
+	}
+	return released, nil
 }
 
 func (r *pass) report(ctx context.Context) error {

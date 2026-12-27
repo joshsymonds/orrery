@@ -105,6 +105,7 @@ type state struct {
 	id             string
 	gate           *lock
 	savedEntries   int
+	retiring       []string // shelved ledgers whose claims must end before this save
 	operation      string
 	publishProfile bool
 	rowClosed      bool // PostgreSQL has closed this row
@@ -198,6 +199,9 @@ func (s *state) newHistory() ([]byte, error) {
 }
 
 func (c *Controller) save(ctx context.Context, s *state) error {
+	if err := c.retireClaims(ctx, s); err != nil {
+		return err
+	}
 	for _, i := range s.Invocations {
 		if i.State == queued && i.GetReviewTask().GetStarted() == 0 &&
 			(s.closed() || i.Generation != s.Generation || !s.responsible(i)) {

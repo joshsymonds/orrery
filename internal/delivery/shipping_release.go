@@ -145,7 +145,8 @@ func (s *state) uncertain() bool {
 		if err == nil && recorded != nil && recorded.Uncertain() && s.course(r, recorded) == readsBack {
 			return true
 		}
-		return s.unknown(r.Candidate)
+		l, err := s.guarded(r.Candidate)
+		return err != nil || l.Uncertain() || l.Unresolved()
 	})
 }
 
@@ -740,6 +741,12 @@ func (c *Controller) timing(
 		return &rollout.RefusalError{Reason: b.Id + " was dissolved: " + b.Detail}
 	case batchAside:
 		return &rollout.RefusalError{Reason: b.Id + " is set aside while other work ships: " + b.Detail}
+	}
+	// A Design may recover before its lane. Honor a recorded dissolution
+	// before permitting another dispatch, even while the batch is active.
+	l.adopt(designs)
+	if l.dismissed(b) {
+		return &rollout.RefusalError{Reason: "the owner requested dissolution of " + b.Id}
 	}
 	base, err := l.targetBase(ctx, policy, b)
 	if err != nil {

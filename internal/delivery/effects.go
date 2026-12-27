@@ -593,7 +593,11 @@ func (h *operations) Commit(ctx context.Context, operation string, resources []r
 
 // Free ends the claims of an operation.
 func (h *operations) Free(ctx context.Context, operation string) error {
-	return h.c.claims(ctx, func(held map[string]*v1.ResourceClaim) error {
+	return h.c.freeClaim(ctx, operation)
+}
+
+func (c *Controller) freeClaim(ctx context.Context, operation string) error {
+	return c.claims(ctx, func(held map[string]*v1.ResourceClaim) error {
 		for key, by := range held {
 			if by.Operation == operation {
 				delete(held, key)
@@ -601,6 +605,32 @@ func (h *operations) Free(ctx context.Context, operation string) error {
 		}
 		return nil
 	})
+}
+
+// retireClaims runs under the Design gate. If either save fails, the
+// original ledger still names the exact claim to free on the next pass.
+// No Release or grant is needed after the withdrawal commits.
+func (c *Controller) retireClaims(ctx context.Context, s *state) error {
+	for _, key := range s.retiring {
+		l, err := s.guarded(key)
+		if err != nil {
+			return err
+		}
+		changed, err := l.ReleaseClaims(ctx, c.freeClaim)
+		if err != nil {
+			return fmt.Errorf("retire claims of %s: %w", key, err)
+		}
+		if changed {
+			l.Version++
+			data, failure := json.Marshal(l)
+			if failure != nil {
+				return fmt.Errorf("encode retired ledger: %w", failure)
+			}
+			s.record.Ledgers[key] = data
+		}
+	}
+	s.retiring = nil
+	return nil
 }
 
 // operating reports whether a transition of a Release is carried out now.
