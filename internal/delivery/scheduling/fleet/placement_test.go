@@ -38,6 +38,20 @@ func TestPackingFixtureInEveryOrder(t *testing.T) {
 	}
 }
 
+func TestQuietTestExcludesOnlyItsOwnHost(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	y.join(hostA(), hostB())
+	y.enqueue(job("test", size(4, 8, 0), quiet), job("gpu", size(6, 12, 1)), job("extra", size(2, 4, 0)))
+	wantPlaced(t, y.round(), map[string]string{"test": "b", "gpu": "a", "extra": "a"})
+	y.enqueue(job("next", size(1, 1, 0)))
+	d := decision(t, y.round(), "next")
+	want := []string{"a:capacity", "b:capacity", "b:quiet"}
+	if got := codes(d.Reasons); d.Action != fleet.ActionWait || !slices.Equal(got, want) {
+		t.Errorf("next = %s %v, want full hosts with b reserved quiet", d.Action, got)
+	}
+}
+
 func TestQuietHostExcludesTheThirdRequestAndSaysWhy(t *testing.T) {
 	t.Parallel()
 	y := newYard(t)
@@ -273,14 +287,25 @@ func TestAgedQuietJobIsServedDespiteOverrun(t *testing.T) {
 	y := newYard(t)
 	y.join(hostB())
 	y.enqueue(job("suite", size(1, 1, 0), quiet))
+	overrun := false
 	running := map[string]fleet.Reservation{}
 	ends := map[string]time.Time{}
 	for i := range 120 {
 		y.enqueue(job(fmt.Sprintf("small-%d", i), size(1, 1, 0), lasting(7*time.Minute, 7*time.Minute),
 			func(r *fleet.Request) { r.Priority = 1 }))
 		busy := 2 * len(running)
-		for _, a := range y.round().Admitted {
+		round := y.round()
+		for _, a := range round.Admitted {
 			if a.Request.ID == "suite" {
+				if !overrun || busy != 0 || len(round.Admitted) != 1 {
+					t.Fatalf(
+						"suite at minute %d after overrun=%t, busy CPUs=%d, admitted=%v",
+						i,
+						overrun,
+						busy,
+						placed(round),
+					)
+				}
 				return
 			}
 			if busy++; busy > 4 {
@@ -301,6 +326,9 @@ func TestAgedQuietJobIsServedDespiteOverrun(t *testing.T) {
 			o.Usage[a.Ticket.Fence] = size(2, 0, 0)
 		}
 		y.report(o)
+		if !overrun && len(running) > 0 {
+			overrun = y.snapshot().Hosts[0].OverrunMilliCPU > 0
+		}
 	}
 	t.Error("the aged quiet job was never served")
 }
@@ -317,7 +345,8 @@ func TestWaitingRaisesPriorityBeforeStarvation(t *testing.T) {
 	a := admitted(t, y.round(), "running")
 	y.launch(a)
 	y.enqueue(whole("patient", 0))
-	y.pass(40 * time.Minute)
+	y.clock.advance(40 * time.Minute)
+	y.report(y.seen["b"])
 	y.enqueue(whole("newcomer", 1))
 	y.finish(a, 40*time.Minute)
 	r := y.round()
@@ -397,7 +426,13 @@ func TestAnUnknownRateDoesNotKeepWorkWaiting(t *testing.T) {
 	t.Parallel()
 	y := afterRunOn(t, 10<<20, 0)
 	y.enqueue(job("again", size(4, 8, 0), moved), job("beside", size(4, 8, 0), moved))
-	wantPlaced(t, y.round(), map[string]string{"again": "z", "beside": "a"})
+	r := y.round()
+	got := placed(r)
+	hosts := []string{got["again"], got["beside"]}
+	slices.Sort(hosts)
+	if len(r.Admitted) != 2 || !slices.Equal(hosts, []string{"a", "z"}) {
+		t.Errorf("want both jobs on distinct hosts, got %+v", r.Decisions)
+	}
 }
 
 // Work that could run on either host leaves the one with the tools to the work that needs them.

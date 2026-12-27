@@ -162,12 +162,14 @@ func (y *yard) receipt(r fleet.Reservation, runtime time.Duration) fleet.Receipt
 		Runtime: runtime}
 }
 
-func (y *yard) finish(r fleet.Reservation, runtime time.Duration) {
+func (y *yard) finish(r fleet.Reservation, runtime time.Duration) fleet.Receipt {
 	y.t.Helper()
-	_, err := y.Finish(y.t.Context(), y.receipt(r, runtime))
+	done := y.receipt(r, runtime)
+	_, err := y.Finish(y.t.Context(), done)
 	y.must(err)
 	_, err = y.Release(y.t.Context(), r.Ticket)
 	y.must(err)
+	return done
 }
 
 // placed maps each admitted request to its host.

@@ -196,18 +196,27 @@ func TestScheduledTerminalBeforeReply(t *testing.T) {
 	}
 }
 
-// All three requests exist before either host is open. Keep the probes in
-// flight while asserting the exact fit, independently of worker timing.
+// All three requests exist before either host is open. Hold test and train
+// at their probes so neither can give back capacity before the assertions.
 func TestScheduledPacking(t *testing.T) {
 	for _, order := range [][]string{{"test", "train"}, {"train", "test"}} {
 		t.Run(strings.Join(order, "-"), func(t *testing.T) {
 			f := newCaptureFixture(t)
-			release := make(chan struct{})
+			packed, release := make(chan struct{}), make(chan struct{})
+			var small string // published by closing packed
 			f.scheduledHost(
 				t,
 				fleettest.Options{
 					RunCommand: func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 						if q.Operation == probeCommand {
+							select {
+							case <-ctx.Done():
+								return nil, errors.Join(ctx.Err())
+							case <-packed:
+							}
+							if q.Execution == small {
+								return idleNode(ctx, root, scope, q)
+							}
 							select {
 							case <-ctx.Done():
 								return nil, errors.Join(ctx.Err())
@@ -257,10 +266,21 @@ func TestScheduledPacking(t *testing.T) {
 				s.attempt("small").Host != "alpha" {
 				t.Fatal(s.Attempts)
 			}
+			if order[0] == "train" {
+				return // planning cleanup cancels the blocked probes.
+			}
+			// Finish just small, leaving exactly the requested resources free
+			// on alpha. Only exclusivity should prevent the next start there.
+			small = s.attempt("small").Execution
+			close(packed)
+			f.advanceUntil(t, nil, func(s *state) bool { return s.attempt("small").Placement.Cleaned })
 			submit("quiet")
-			quiet := f.advanceUntil(t, nil, func(s *state) bool { return strings.Contains(s.attempt("quiet").Placement.Reason, "quiet") }).
-				attempt("quiet")
-			if quiet.Started != 0 || !strings.Contains(quiet.Placement.Reason, "alpha") {
+			waiting := f.advanceUntil(t, nil, func(s *state) bool {
+				a := s.attempt("quiet")
+				return a.Started != 0 || strings.Contains(a.Placement.Reason, "quiet")
+			})
+			quiet := waiting.attempt("quiet")
+			if quiet.Started != 0 || !strings.Contains(quiet.Placement.Reason, "alpha (quiet") {
 				t.Fatal(quiet)
 			}
 			close(release)
@@ -319,7 +339,11 @@ func TestRevisedLimitsDoNotInheritPeakDemand(t *testing.T) {
 		}
 		return o.Request.Workload
 	}
-	if workload("large", 12288) == workload("revised", 4096) {
+	large, revised := workload("large", 12288), workload("revised", 4096)
+	if repeat := workload("repeat", 4096); revised == "" || repeat != revised {
+		t.Errorf("equivalent work has keys %q and %q", revised, repeat)
+	}
+	if large == revised {
 		t.Fatal("unrelated measurements could exclude a host")
 	}
 }

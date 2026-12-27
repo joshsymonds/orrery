@@ -68,25 +68,16 @@ func TestLedgerSurvivesControllerRestarts(t *testing.T) {
 		t.Errorf("recovered launch = %+v, %v; want the earlier grant", g, err)
 	}
 	y.pass(time.Minute)
-	y.finish(pending[0], time.Minute)
+	original := y.finish(pending[0], time.Minute)
 	restart()
-	y.replayFinish(pending[0])
-	if s := y.snapshot(); s.Totals.Launches != 1 || s.Totals.Succeeded != 1 || len(s.Live) != 1 {
-		t.Errorf("after the restarts: %+v", s.Totals)
-	}
-}
-
-// replayFinish replays a receipt and release whose replies were lost.
-func (y *yard) replayFinish(r fleet.Reservation) {
-	y.t.Helper()
-	settled := y.snapshot().Settled
-	if len(settled) != 1 || settled[0].Receipt == nil {
-		y.t.Fatalf("settled = %+v", settled)
-	}
-	_, err := y.Finish(y.t.Context(), *settled[0].Receipt)
+	_, err := y.Finish(t.Context(), original)
 	y.must(err)
-	_, err = y.Release(y.t.Context(), r.Ticket)
+	_, err = y.Release(t.Context(), original.Ticket)
 	y.must(err)
+	if s := y.snapshot(); s.Totals.Launches != 1 || s.Totals.Succeeded != 1 || len(s.Live) != 1 ||
+		len(s.Settled) != 1 || s.Settled[0].Receipt == nil {
+		t.Errorf("after the restarts: %+v", s)
+	}
 }
 
 func TestConcurrentControllersShareOneDatabase(t *testing.T) {
@@ -181,9 +172,8 @@ func TestInterleavedEventsKeepEveryLimit(t *testing.T) {
 		y := newYard(t, func(p *fleet.Policy) { p.DecideWithin = time.Duration(seed%2) * 30 * time.Second })
 		y.join(hostA(), hostB())
 		launches, boots := map[fleet.Ticket]bool{}, 1
+		s := y.snapshot()
 		for i := range 150 {
-			y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
-			s := y.snapshot()
 			switch pick := rng.IntN(10); {
 			case pick < 4:
 				y.enqueue(
@@ -214,7 +204,9 @@ func TestInterleavedEventsKeepEveryLimit(t *testing.T) {
 				y.pass(time.Duration(rng.IntN(180)) * time.Second)
 			}
 			y.round()
-			y.audit(seed)
+			y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
+			s = y.snapshot()
+			y.audit(seed, s)
 		}
 		started := 0
 		for _, first := range launches {
@@ -222,16 +214,15 @@ func TestInterleavedEventsKeepEveryLimit(t *testing.T) {
 				started++
 			}
 		}
-		if got := y.snapshot().Totals; got.Launches != started {
+		if got := s.Totals; got.Launches != started {
 			t.Errorf("seed %d: accounted for %d launches, %d happened", seed, got.Launches, started)
 		}
 	}
 }
 
 // audit adds up live reservations without the ledger's own arithmetic.
-func (y *yard) audit(seed uint64) {
+func (y *yard) audit(seed uint64, s fleet.Snapshot) {
 	y.t.Helper()
-	s := y.snapshot()
 	for _, h := range s.Hosts {
 		var cpu, memory, gpus int64
 		count, quietCount := 0, 0
