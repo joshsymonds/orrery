@@ -58,9 +58,8 @@ type controlServer struct {
 	hosts       map[string]struct{}
 }
 
-// Start forwards a start to the engine and answers with the started session's id. The host the start names decides
-// where its directory is checked: startDir checks it under home for the controller's own host, and as a check_folder
-// Work of the host otherwise. The directory forwarded is the one that check resolves, with its symlinks resolved.
+// Start checks explicit destinations and the no-default controller here.
+// For the configured default, the engine admits the directory after keyed replay.
 func (c controlServer) Start(
 	ctx context.Context,
 	req *connect.Request[orreryv1.StartRequest],

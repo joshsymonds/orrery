@@ -82,6 +82,8 @@ func (c *Controller) authorizeRole(ctx context.Context, h http.Header, actor str
 func (c *Controller) placementFailure(ctx context.Context, s *state, err error) error {
 	reason := "waiting for workspace transfer. Restore host access or checkout. " + capture.Summary(err.Error())
 	switch {
+	case errors.Is(err, enginehost.ErrBadDir):
+		reason = "waiting for workspace. Restore the checkout or move the idle Design. " + capture.Summary(err.Error())
 	case errors.Is(err, errImport):
 		reason = "waiting to retain committed work. Restore the original host and checkout. " + capture.Summary(
 			err.Error(),

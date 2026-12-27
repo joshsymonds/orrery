@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -199,16 +200,17 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	owned := s.checkoutPaths(i)
 	repo := s.roleRepository(i)
 	start := enginehost.StepStart{
-		DeliveryID: i.Id,
-		Agent:      i.Profile,
-		Schema:     brief.Schema(returnRole(i)),
-		DoneValue:  brief.DoneValue(returnRole(i)),
-		Workspace:  repo,
-		Revision:   i.Base,
-		ReadOnly:   len(owned) == 0,
-		Owned:      owned,
-		Purpose:    i.Role + " " + i.Subject.Id,
-		Host:       c.placementHost(s), PlacementReason: "Design placement",
+		DeliveryID:      i.Id,
+		Agent:           i.Profile,
+		Schema:          brief.Schema(returnRole(i)),
+		DoneValue:       brief.DoneValue(returnRole(i)),
+		Workspace:       repo,
+		Revision:        i.Base,
+		ReadOnly:        len(owned) == 0,
+		Owned:           owned,
+		Purpose:         i.Role + " " + i.Subject.Id,
+		Host:            c.placementHost(s),
+		PlacementReason: cmp.Or(s.Placement.GetReason(), "Design placement"),
 	}
 	if i.Role == director {
 		start.Conversation = true
@@ -229,6 +231,13 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	}
 	if err != nil && shared && start.PreparedWorktree != "" {
 		c.releaseSnapshot(ctx, repo, start.Host, start.PreparedWorktree, i.Base)
+	}
+	// A node can reject a workspace that the controller can read. Only
+	// retry a refusal before publication. A published step owns its outcome.
+	if errors.Is(err, enginehost.ErrBadDir) && s.Placement != nil {
+		if _, lookup := c.db.Step(ctx, i.Id); errors.Is(lookup, store.ErrNoStep) {
+			return c.placementFailure(ctx, s, err)
+		}
 	}
 	return c.recordLaunch(ctx, s, i, start, err)
 }

@@ -39,7 +39,7 @@ const stepDefaultDone = "done"
 // pane that started the step, which the step is stored with (see store.StepAdd). A non-zero Caller that names no
 // sessions row is refused with ErrNoCaller, and a zero Caller is an in-process start. Host is the orrery name of the
 // host the start names, which the Steps service sets from the call's host field. Arrived is the orrery name of the host
-// the call arrived as, which the service sets from its host header. A start runs on the host startHost picks from Host,
+// the call arrived as, which the service sets from its host header. A start runs on the host startTarget picks from Host,
 // the default host, Arrived and the Steps' own host, in that order.
 //
 // Agents, when set, is a JSON object of inline definitions. Agent selects an inline definition or, if none, a role read
@@ -236,7 +236,7 @@ func stepSessionHost(hostName, own string) string {
 }
 
 // Start checks start, its schema and its caller, takes a fresh step id or start's DeliveryID (see startID), and
-// resolves its host (see startHost). It then resolves its revision on that host, starts the step under that id and
+// resolves its host (see startTarget). It then resolves its revision on that host, starts the step under that id and
 // runs its loop. A refusal returns its error with an empty id and stores nothing; a read-only step's worktree is
 // removed then too. A writing step runs in start.Workspace on its host. A read-only step gets a detached worktree at
 // its start commit under the worktrees directory, which is removed when the step ends. Its checkout is fingerprinted
