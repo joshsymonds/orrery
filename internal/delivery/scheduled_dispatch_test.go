@@ -224,3 +224,17 @@ func TestDispatchStaleControl(t *testing.T) {
 		t.Fatal("worker acted on an older placement", err)
 	}
 }
+
+func TestDispatchReceiptOutsideSpool(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "receipt")
+	if err := persist(outside, &receipt{Execution: "run"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, receiptFile)); err != nil {
+		t.Fatal(err)
+	}
+	if loadWorkerReceipt(dir, "run", new(receipt)) {
+		t.Fatal("accepted a receipt from outside the command spool")
+	}
+}

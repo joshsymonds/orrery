@@ -120,8 +120,13 @@ func syncDirectory(dir string) error {
 }
 
 func readPrivate(path string, value any) error {
-	// The private spool path is built from validated command IDs.
-	b, err := os.ReadFile(filepath.Clean(path))
+	// Resolve the record within its spool, including any symbolic links.
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("open private record directory: %w", err)
+	}
+	defer root.Close()
+	b, err := root.ReadFile(filepath.Base(path))
 	if err == nil {
 		err = json.Unmarshal(b, value)
 	}
