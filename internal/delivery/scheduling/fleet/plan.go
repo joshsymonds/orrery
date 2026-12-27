@@ -79,16 +79,17 @@ func (ln *lane) fitsAt(use []int64, quiet bool, at time.Time) bool {
 
 // seat is one request on one lane it may use.
 type seat struct {
-	lane     int
-	host     string
-	est      estimate
-	ceiling  int64
-	late     bool
-	risk     int64
-	scarce   int64
-	slower   int64 // whole seconds behind the job's fastest seat, so a smaller difference does not decide
-	moving   int64
-	headroom int64
+	lane      int
+	host      string
+	est       estimate
+	ceiling   int64
+	late      bool
+	risk      int64
+	scarce    int64
+	slower    int64 // whole seconds behind the job's fastest seat, so a smaller difference does not decide
+	moving    int64
+	headroom  int64
+	lightLoad int64 // CPU placed on a host the owner prefers to keep lightly loaded
 }
 
 // job is a queued request prepared for planning.
@@ -121,7 +122,7 @@ type start struct {
 }
 
 // score ranks plans that start the same requests. Earlier fields decide first and lower is better.
-type score [7]int64
+type score [8]int64
 
 // plan is one feasible outcome for an ordered set of requests. started has one element per request.
 type plan struct {
@@ -230,7 +231,7 @@ func (pl *planner) prepare(e *entry) *job {
 	}
 	slices.SortStableFunc(j.seats, func(a, b seat) int {
 		return cmp.Or(compareBool(b.late, a.late), cmp.Compare(a.ceiling, b.ceiling), cmp.Compare(a.risk, b.risk),
-			cmp.Compare(a.scarce, b.scarce), cmp.Compare(a.slower, b.slower),
+			cmp.Compare(a.lightLoad, b.lightLoad), cmp.Compare(a.scarce, b.scarce), cmp.Compare(a.slower, b.slower),
 			cmp.Compare(a.moving, b.moving), cmp.Compare(a.headroom, b.headroom))
 	})
 	// Pressing work misses its deadline unless it starts soon.
@@ -250,6 +251,9 @@ func (pl *planner) seat(j *job, i int) seat {
 	st := seat{
 		lane: i, host: h.ID, est: pl.s.predict(q, pl.lanes[i].m), ceiling: ceiling(h, q, j.need),
 		moving: pl.lanes[i].m.missing(q), headroom: h.Capacity.MilliCPU - j.need.MilliCPU,
+	}
+	if pl.lanes[i].m.Owner.Light {
+		st.lightLoad = j.need.MilliCPU
 	}
 	st.risk = ceilDiv(h.InterruptPPM*int64(st.est.expected/time.Second), secondsPerHour)
 	st.late = !q.Deadline.IsZero() && pl.now.Add(st.est.high).After(q.Deadline)
@@ -383,7 +387,7 @@ func (pl *planner) take(j *job, st seat) {
 	if st.late {
 		late = 1
 	}
-	for i, n := range []int64{late, st.ceiling, st.risk, 0, st.scarce, st.slower, st.moving} {
+	for i, n := range []int64{late, st.ceiling, st.risk, 0, st.lightLoad, st.scarce, st.slower, st.moving} {
 		pl.cur.score[i] += n
 	}
 }

@@ -181,6 +181,8 @@ func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error 
 			return nil
 		}
 	}
+	// The ledger can commit even if the subsequent roster receipt fails.
+	defer c.notifyScheduler()
 	record := func(*roster) {}
 	switch action := m.Action.(type) {
 	case *v1.FleetRequest_Enroll:
@@ -482,6 +484,8 @@ func (c *Controller) fleetView(ctx context.Context) (*v1.FleetResponse, error) {
 
 func hostState(st fleet.HostStatus) string {
 	switch {
+	case !st.Owner.ReservedUntil.IsZero():
+		return "reserved"
 	case st.Drained:
 		return "drained"
 	case st.Draining:

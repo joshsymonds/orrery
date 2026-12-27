@@ -23,9 +23,10 @@ const (
 
 // member is an enrolled host and what it last reported.
 type member struct {
-	Host    Host     `json:"host"`
-	Boot    string   `json:"boot,omitempty"`
-	Retired []string `json:"retired,omitempty"`
+	Owner   OwnerPolicy `json:"owner,omitzero"`
+	Host    Host        `json:"host"`
+	Boot    string      `json:"boot,omitempty"`
+	Retired []string    `json:"retired,omitempty"`
 
 	SeenAt    time.Time `json:"seenAt,omitzero"`
 	Unmanaged Resources `json:"unmanaged"`

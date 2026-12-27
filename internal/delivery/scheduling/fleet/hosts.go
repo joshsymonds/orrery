@@ -41,7 +41,7 @@ func (l *Ledger) SetHost(ctx context.Context, h Host) error {
 	return l.apply(ctx, func(s *state, _ time.Time) error {
 		m := s.Hosts[h.ID]
 		if m == nil {
-			m = &member{}
+			m = &member{Owner: OwnerPolicy{Revision: s.Epoch + 1}}
 			s.Hosts[h.ID] = m
 		}
 		if !reflect.DeepEqual(m.Host, h) {

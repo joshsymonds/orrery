@@ -208,6 +208,7 @@ const (
 	ReasonUnobserved   ReasonCode = "unobserved"
 	ReasonStale        ReasonCode = "stale"
 	ReasonRebooted     ReasonCode = "rebooted"
+	ReasonReserved     ReasonCode = "reserved"
 	ReasonDraining     ReasonCode = "draining"
 	ReasonCommitted    ReasonCode = "budget_committed"
 	ReasonCapacity     ReasonCode = "capacity"
@@ -259,10 +260,11 @@ type Decision struct {
 
 // Round is the committed result of Schedule.
 type Round struct {
-	Epoch     int64         `json:"epoch"`
-	At        time.Time     `json:"at"`
-	Decisions []Decision    `json:"decisions"`
-	Admitted  []Reservation `json:"admitted,omitempty"`
+	PolicyExpired bool          `json:"policyExpired,omitempty"`
+	Epoch         int64         `json:"epoch"`
+	At            time.Time     `json:"at"`
+	Decisions     []Decision    `json:"decisions"`
+	Admitted      []Reservation `json:"admitted,omitempty"`
 	// Offer is a genuine tradeoff left open. Everything the options agree on is already admitted.
 	Offer *Offer `json:"offer,omitempty"`
 	// NextWake is when time alone can change the result. Zero means only an event can.
@@ -311,6 +313,7 @@ type Contender struct {
 
 // HostBrief is the bounded view of a host within an Offer.
 type HostBrief struct {
+	Light         bool      `json:"light,omitempty"`
 	Host          string    `json:"host"`
 	Free          Resources `json:"free"`
 	MicrosPerHour int64     `json:"microsPerHour,omitempty"`
@@ -352,12 +355,13 @@ type Queued struct {
 
 // HostStatus is a host with its current accounts.
 type HostStatus struct {
-	Host     Host      `json:"host"`
-	Boot     string    `json:"boot,omitempty"`
-	SeenAt   time.Time `json:"seenAt,omitzero"`
-	Fresh    bool      `json:"fresh"`
-	Draining bool      `json:"draining,omitempty"`
-	DrainBy  time.Time `json:"drainBy,omitzero"`
+	Owner    OwnerPolicy `json:"owner,omitzero"`
+	Host     Host        `json:"host"`
+	Boot     string      `json:"boot,omitempty"`
+	SeenAt   time.Time   `json:"seenAt,omitzero"`
+	Fresh    bool        `json:"fresh"`
+	Draining bool        `json:"draining,omitempty"`
+	DrainBy  time.Time   `json:"drainBy,omitzero"`
 	// Drained reports a draining host that holds no reservations.
 	Drained   bool      `json:"drained,omitempty"`
 	Unmanaged Resources `json:"unmanaged"`
@@ -398,15 +402,17 @@ type Totals struct {
 
 // Snapshot is a consistent read of the ledger.
 type Snapshot struct {
-	Version      int64          `json:"version"`
-	Epoch        int64          `json:"epoch"`
-	At           time.Time      `json:"at"`
-	PlacementOff bool           `json:"placementOff,omitempty"`
-	Hosts        []HostStatus   `json:"hosts"`
-	Queue        []Queued       `json:"queue"`
-	Live         []Reservation  `json:"live"`
-	Settled      []Reservation  `json:"settled"`
-	Budgets      []BudgetStatus `json:"budgets"`
-	Offer        *Offer         `json:"offer,omitempty"`
-	Totals       Totals         `json:"totals"`
+	// PolicyDeadline includes elapsed reservations until reconciliation, even when idle.
+	PolicyDeadline time.Time      `json:"policyDeadline,omitzero"`
+	Version        int64          `json:"version"`
+	Epoch          int64          `json:"epoch"`
+	At             time.Time      `json:"at"`
+	PlacementOff   bool           `json:"placementOff,omitempty"`
+	Hosts          []HostStatus   `json:"hosts"`
+	Queue          []Queued       `json:"queue"`
+	Live           []Reservation  `json:"live"`
+	Settled        []Reservation  `json:"settled"`
+	Budgets        []BudgetStatus `json:"budgets"`
+	Offer          *Offer         `json:"offer,omitempty"`
+	Totals         Totals         `json:"totals"`
 }

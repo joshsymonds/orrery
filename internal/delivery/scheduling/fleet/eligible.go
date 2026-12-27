@@ -112,6 +112,9 @@ func (s *state) unready(p Policy, m *member, q Request, need Resources, now time
 	case !m.fresh(p, now):
 		add(ReasonStale, "last observed "+m.SeenAt.Format(time.RFC3339))
 	}
+	if now.Before(m.Owner.ReservedUntil) {
+		out = append(out, m.reservedReason())
+	}
 	if m.Draining {
 		add(ReasonDraining, "accepts no new work")
 	}
@@ -204,6 +207,9 @@ func (s *state) refusals(p Policy, m *member, q Request, need Resources, now tim
 // admit moves a queued request into a new reservation. The caller has checked refusals.
 func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) *holding {
 	need := s.demand(e.Request)
+	if m.Owner.Light {
+		why += ". Using a host preferred for light work because it fits this plan"
+	}
 	s.Fence++
 	s.Epoch++
 	r := &holding{
@@ -228,7 +234,7 @@ func (s Snapshot) Relevant(h HostStatus) bool {
 		st.Budgets[b.ID] = &budget{Limit: b.LimitMicros, Spent: b.SpentMicros}
 	}
 	m := &member{Host: h.Host}
-	return !h.Draining && slices.ContainsFunc(s.Queue, func(q Queued) bool {
+	return !s.At.Before(h.Owner.ReservedUntil) && !h.Draining && slices.ContainsFunc(s.Queue, func(q Queued) bool {
 		return len(st.unfit(m, q.Request, q.Request.Need, s.At)) == 0
 	})
 }

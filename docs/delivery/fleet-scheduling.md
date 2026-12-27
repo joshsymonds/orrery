@@ -5,6 +5,32 @@ This choice applies to that process alone. Omitting `schedule` keeps [ordinary e
 and [manual placement](placement.md). No session is moved. An installed Release observation, guarded
 effect, manual host selection or direct `share` request cannot also request Scheduling.
 
+## Talk to the Scheduler
+
+Open the fleet Scheduler conversation to read enrolled hosts and the number of active and
+waiting captures. A host label describes scheduling policy. A fresh sample alone does
+not establish that a particular request has permission or fits. Opening the conversation
+does not sample machines or start a model.
+
+Ask for a standing preference such as “Keep the media server lightly loaded.” The planner
+prefers to place less CPU there when comparable alternatives fit. It can still put work
+there, including when other hosts are busy. This preference imposes no CPU quota. Sampled
+load and protected capacity still constrain what fits.
+
+“Give me the desktop for three hours” reserves an enrolled host until the time shown in
+the reply. New scheduled work cannot start there, even when the Scheduler makes no
+placement choice. Unlaunched admissions return to the queue. Existing runs can finish.
+Ask to end the reservation early or remove a standing preference separately. Expiry is
+automatic across controller restarts, including when no conversation is open. Neither
+cancellation nor expiry lifts an operator drain.
+
+Only captures that request Scheduling participate. The conversation cannot commission a
+capture, authorize access, move a session or change sharing, budgets or a manual host.
+A trusted message records one decision and absolute expiry before applying it to the
+observed host policy. Retrying the message cannot extend it or cancel a replacement.
+Status replies use the ledger and the latest placement explanations. A controller that
+has not yet planned the queue can report a request as queued without an explanation.
+
 ## Owner controls
 
 Use the private session socket. Each line below is a separate JSON input to `orrery delivery fleet`.

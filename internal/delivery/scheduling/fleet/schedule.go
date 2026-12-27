@@ -16,9 +16,10 @@ const reasonsKept = 16
 // the Reserved phase, which also cover those of a controller that stopped before dispatching.
 func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
 	return update(ctx, l, func(s *state, now time.Time) (Round, error) {
+		expired := s.expirePolicies(now)
 		s.expire(now)
 		pl := newPlanner(s, l.policy, now)
-		round := Round{At: now}
+		round := Round{At: now, PolicyExpired: expired}
 		var starts []start
 		var why string
 		if s.Offer != nil && (s.Offer.Epoch != s.Epoch || !now.Before(s.Offer.DecideBy)) {
@@ -146,6 +147,9 @@ func (pl *planner) nextWake(round *Round) time.Time {
 		if at.After(pl.now) && (next.IsZero() || at.Before(next)) {
 			next = at
 		}
+	}
+	for _, m := range pl.s.Hosts {
+		consider(m.Owner.ReservedUntil)
 	}
 	for _, r := range pl.s.Live {
 		if r.Phase == Reserved {
