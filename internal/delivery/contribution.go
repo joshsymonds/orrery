@@ -70,3 +70,12 @@ func (s *state) alreadyOffered(a, ch *v1.Change) bool {
 	}
 	return false
 }
+
+// Retention can bring the contributor forward before its assembler. Keep
+// that commit available. A standalone Change needs an Engineer to continue
+// from a late commit when nobody was waiting for the contribution.
+func (s *state) hadAssembler(ch *v1.Change, generation int64) bool {
+	return slices.ContainsFunc(s.Changes, func(a *v1.Change) bool {
+		return a != ch && a.Generation == generation && slices.Contains(a.Commission.Integrates, ch.Commission.Id)
+	})
+}

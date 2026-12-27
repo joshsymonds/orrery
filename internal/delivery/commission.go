@@ -803,6 +803,7 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	// A return between amendment and retention belongs to the earlier
 	// generation. The Director has now chosen to continue that work.
 	contribution := ch.Candidate == "" && priorEngineer.Revision != "" && !priorEngineer.OutsideScope
+	available := ch.Revision == priorEngineer.Revision
 	if contribution && priorEngineer.Generation == prior {
 		ch.Revision = priorEngineer.Revision
 	}
@@ -810,9 +811,9 @@ func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	if awaits(priorEngineer) && s.continuing(ch, priorEngineer) {
 		return
 	}
-	if contribution && committedReady(priorEngineer) && ch.Revision == priorEngineer.Revision {
+	if contribution && committedReady(priorEngineer) && ch.Revision == priorEngineer.Revision &&
+		(s.shareContribution(ch) || available || s.hadAssembler(ch, prior)) {
 		ch.Phase = availablePhase
-		s.shareContribution(ch)
 		return
 	}
 	s.assign(ch, "retained")
