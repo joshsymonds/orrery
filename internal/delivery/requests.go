@@ -68,6 +68,7 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 	o.Repeatable = n.Repeatable
 	o.Schedule = n
 	o.Origin = a.Origin
+	o.StartBy = a.GetGuard().GetStartBy()
 	if i := s.invocation(a.Actor); i != nil && i.Host != "" && i.Host != c.host && a.Origin == workspaceCapture {
 		o.Remote = true
 	}
@@ -423,8 +424,18 @@ func (c *Controller) liveDemand(ctx context.Context, skip string, consumers []st
 		if s.Execution == active && a != nil && a.Schedule != nil && a.Cancel == "" && a.Ended == 0 &&
 			a.Agreement == s.Generation && consumerOf(id, a) == consumer && !s.obsolete(a) {
 			// Placement can outlive a Release hold, replacement or withdrawal.
-			if deliveryAttempt(a) && c.authorizeDelivery(ctx, s, a) != nil {
-				continue
+			if deliveryAttempt(a) {
+				// Release authority includes the project lane and controller-ordered receipts.
+				current, err := c.load(ctx, id)
+				if err != nil {
+					return false, err
+				}
+				cmd := current.attempt(name)
+				if current.Execution != active || cmd == nil || cmd.Execution != a.Execution ||
+					cmd.Ended != 0 || cmd.Cancel != "" || current.obsolete(cmd) ||
+					c.authorizeDelivery(ctx, current, cmd) != nil {
+					continue
+				}
 			}
 			return true, nil
 		}
@@ -934,7 +945,10 @@ func sharedReceipt(a *v1.CommandAttempt, o *order, got reuse.Receipt, replace st
 
 // replaceable decides whether another run is safe and within bounds.
 func (o *order) replaceable(r *receipt) bool {
-	return o.Round+1 < mostRuns && (r.Replace == replaceNever || r.Replace == replaceLost && o.Repeatable)
+	// A lost write may already have taken effect. The Shipper must inspect
+	// the target and decide whether to issue a new command.
+	retryLost := r.Replace == replaceLost && o.Repeatable && o.Origin != deliveryCommand
+	return o.Round+1 < mostRuns && (r.Replace == replaceNever || retryLost)
 }
 
 func (c *Controller) replaceRun(ctx context.Context, s *state, a *v1.CommandAttempt, o *order, r *receipt) error {

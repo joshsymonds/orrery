@@ -85,22 +85,7 @@ func (c *Controller) watchScheduled(
 	if result, failure := prepareDispatch(dir, o, f); result != nil || failure != nil {
 		return result, failure
 	}
-	a := &v1.CommandAttempt{
-		Execution: o.Request.ID,
-		Host:      r.Host,
-		Origin:    o.Origin,
-		Schedule:  o.Schedule,
-		Placement: &v1.ProcessPlacement{Boot: r.Boot, Fence: r.Ticket.Fence, Host: r.Host},
-		Deadline:  r.LaunchedAt.Add(o.Request.Limit).UnixMilli(),
-		Manifest: &v1.InputManifest{
-			Revision:       o.Source.Revision,
-			Tree:           o.Source.Tree,
-			Environment:    o.Environment,
-			Platform:       o.Request.Platform,
-			Directory:      ".",
-			TimeoutSeconds: int64(o.Request.Limit / time.Second),
-		},
-	}
+	a := o.workerAttempt(f)
 	j := &job{
 		Root:       c.root,
 		Repo:       o.Repository,
@@ -134,6 +119,30 @@ func (c *Controller) watchScheduled(
 		}
 	}
 	return result, nil
+}
+
+func (o *order) workerAttempt(f *flight) *v1.CommandAttempt {
+	r := f.Reservation
+	a := &v1.CommandAttempt{
+		Execution: o.Request.ID,
+		Host:      r.Host,
+		Origin:    o.Origin,
+		Schedule:  o.Schedule,
+		Placement: &v1.ProcessPlacement{Boot: r.Boot, Fence: r.Ticket.Fence, Host: r.Host},
+		Deadline:  r.LaunchedAt.Add(o.Request.Limit).UnixMilli(),
+		Manifest: &v1.InputManifest{
+			Revision:       o.Source.Revision,
+			Tree:           o.Source.Tree,
+			Environment:    o.Environment,
+			Platform:       o.Request.Platform,
+			Directory:      ".",
+			TimeoutSeconds: int64(o.Request.Limit / time.Second),
+		},
+	}
+	if o.StartBy != 0 {
+		a.Guard = &v1.CommandGuard{StartBy: o.StartBy}
+	}
+	return a
 }
 
 func (f *flight) matchesOrder(o *order) bool {

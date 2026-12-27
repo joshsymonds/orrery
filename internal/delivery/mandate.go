@@ -132,19 +132,21 @@ func (c *Controller) deliverySubject(ctx context.Context, s *state, cmd *v1.Comm
 		!s.publishable(k) || k.Revision != cmd.Manifest.Revision || s.Generation != cmd.Agreement {
 		return denied("delivery needs the current accepted Release and its active Shipper")
 	}
+	p, profileErr := c.currentProfile(ctx, s)
 	if cmd.Manifest.Environment == "" || cmd.Manifest.Environment != s.Environment.GetVersion() ||
-		!c.deliveryEnvironment(ctx, s) {
+		profileErr != nil {
 		return denied("restore the approved project environment before delivery")
+	}
+	if cmd.Schedule != nil && cmd.Host != "" {
+		if !p.allows(cmd.Host) || c.checkScheduledGrant(&job{Attempt: cmd}, p) != nil {
+			return denied("restore the scheduling grant for the selected delivery host")
+		}
+		return nil
 	}
 	if _, err := c.commandHost(s, i, cmd.Host); err != nil {
 		return err
 	}
 	return nil
-}
-
-func (c *Controller) deliveryEnvironment(ctx context.Context, s *state) bool {
-	_, err := c.currentProfile(ctx, s)
-	return err == nil
 }
 
 func (c *Controller) prepareDelivery(ctx context.Context, s *state, a *v1.CommandAttempt) error {
@@ -287,16 +289,16 @@ func (s *state) checkDestinations(a *approvals, m *v1.ShippingMember, r *v1.Rele
 // An unknown worker outcome can mean the write happened. Only a later
 // successful inspection permits the Shipper to choose another method.
 func (s *state) needsReadback(r *v1.Release, except string) bool {
-	var inspected int64
+	var inspected *v1.CommandAttempt
 	for _, a := range slices.Backward(s.Attempts) {
 		if !deliveryAttempt(a) || a.Subject.Id != r.Candidate || a.Id == except {
 			continue
 		}
 		if a.Origin == deliveryCommand {
-			return a.Ended == 0 || a.Status.Phase != passed && inspected < a.Ended
+			return a.Ended == 0 || a.Status.Phase != passed && !s.readAfter(inspected, a)
 		}
-		if a.Status.Phase == passed && inspected == 0 {
-			inspected = a.Submitted
+		if a.Status.Phase == passed && inspected == nil {
+			inspected = a
 		}
 	}
 	return false
@@ -359,6 +361,24 @@ func (c *Controller) recordDeliveryProof(
 	return nil
 }
 
+// Submission and completion are serialized by the Design. Worker clocks
+// cannot establish whether a read observed a completed write.
+func (s *state) readAfter(read, write *v1.CommandAttempt) bool {
+	if read == nil || write.Ended == 0 {
+		return false
+	}
+	completed := false
+	for _, entry := range s.History {
+		if entry.OperationId == read.Id {
+			return completed
+		}
+		if entry.OperationId == write.Id && entry.Cause == "capture completed" {
+			completed = true
+		}
+	}
+	return false
+}
+
 func (s *state) freshResult(a *v1.CommandAttempt) bool {
 	later := false
 	for _, other := range s.Attempts {
@@ -366,7 +386,7 @@ func (s *state) freshResult(a *v1.CommandAttempt) bool {
 			later = true
 		}
 		if other.Origin == deliveryCommand && other.Subject.Id == a.Subject.Id &&
-			(later || other.Ended == 0 || other.Ended > a.Submitted) {
+			(later || !s.readAfter(a, other)) {
 			return false
 		}
 	}

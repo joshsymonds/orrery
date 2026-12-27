@@ -40,6 +40,7 @@ const (
 // order is one physical run, independent of the Design that asked for it. Others can wait for it after that request
 // is cancelled.
 type order struct {
+	StartBy     int64                 `json:"startBy,omitempty"`
 	Schedule    *v1.Schedule          `json:"schedule"`
 	Origin      string                `json:"origin"`
 	Remote      bool                  `json:"remote"`

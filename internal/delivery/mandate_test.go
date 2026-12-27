@@ -576,3 +576,92 @@ func TestShipperSchedulingAndReadback(t *testing.T) {
 		t.Fatal("withdrawn readback still eligible", wanted, err)
 	}
 }
+
+func TestScheduledShipperHost(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	y.design("list", y.commit(y.base, map[string]string{"notes": "candidate"}), intended(publicationRequired))
+	ctx := t.Context()
+	y.edit("list", func(s *state) {
+		recipe := &v1.ProjectRecipe{Activate: hostTools, Scheduling: &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "worker"}}}}
+		if err := y.configure(ctx, s, recipe, ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+	until := y.Controller.now().Add(time.Hour).UnixMilli()
+	y.allowProject("list", "deliver", until)
+	y.settle()
+	y.admitService("list")
+	const read = `{"capture":{"argv":["cat","notes"],"readback":true,"schedule":{"cpus":1,"memoryMib":128}}}`
+	a := y.deliveryStep("list", "fresh", read).Attempt
+	o, err := readRecord[order](y.spool(a), orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if by := o.workerAttempt(&flight{}).GetGuard().GetStartBy(); by != until {
+		t.Errorf("worker permit ends at %d, want %d", by, until)
+	}
+	y.edit("list", func(s *state) { s.attempt(a.Id).Host = "worker" })
+	if ok, failure := y.Controller.wanted(ctx, o); failure != nil || !ok {
+		t.Error("scheduled host lost demand after adoption", failure)
+	}
+	s := y.state("list")
+	adopted := s.attempt(a.Id)
+	adopted.Host = "other"
+	if y.authorizeDelivery(ctx, s, adopted) == nil {
+		t.Error("unapproved host accepted")
+	}
+	adopted.Host = "worker"
+	r := &receipt{Execution: a.Execution, Ended: y.Controller.now().UnixMilli()}
+	r.Result.Text = "candidate"
+	if err = y.Controller.record(ctx, s, adopted, r); err != nil {
+		t.Fatal(err)
+	}
+	y.deliveryStep("list", "proof", `{"confirm":{"observation":"fresh","explanation":"confirmed source"}}`)
+}
+
+func TestDeliveryReadbackOrder(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	y.design("list", y.commit(y.base, map[string]string{"notes": "candidate"}), intended(publicationRequired))
+	y.allowProject("list", "deliver", 0)
+	y.settle()
+	y.admitService("list")
+	const write = `{"capture":{"argv":["true"],"schedule":{"cpus":1,"memoryMib":128,"repeatable":true}}}`
+	const read = `{"capture":{"argv":["cat","notes"],"readback":true}}`
+	a := y.deliveryStep("list", "publish", write).Attempt
+	o, err := readRecord[order](y.spool(a), orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.replaceable(&receipt{Replace: replaceLost}) || !o.replaceable(&receipt{Replace: replaceNever}) {
+		t.Error("write may be repeated without positive evidence of non-launch")
+	}
+	y.deliveryStep("list", "early", read)
+	s := y.state("list")
+	r := &receipt{Execution: a.Execution, Ended: a.Submitted - 1000}
+	r.Result.ExitCode = -1
+	if err = y.Controller.record(t.Context(), s, s.attempt(a.Id), r); err != nil {
+		t.Fatal(err)
+	}
+	check := func(id string, want bool) {
+		t.Helper()
+		s := y.state("list")
+		if s.freshResult(s.attempt(id)) != want || s.needsReadback(s.release(a.Subject.Id), "") == want {
+			t.Errorf("readback %s should qualify = %t", id, want)
+		}
+	}
+	check("early", false)
+	y.deliveryStep("list", "after", read)
+	check("after", true)
+}
+
+func TestScheduledFileProbe(t *testing.T) {
+	err := validateScheduledCapture(&v1.Invocation{Role: shipper}, &v1.CommandAttempt{Origin: workspaceCapture},
+		&v1.Capture{Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 1}})
+	if err == nil {
+		t.Fatal("file probe accepted a scheduled project environment")
+	}
+}

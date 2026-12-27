@@ -53,6 +53,8 @@ func validateScheduledCapture(i *v1.Invocation, a *v1.CommandAttempt, q *v1.Capt
 		return denied("only synchronous experimental captures are available during Review")
 	case q.Release != "" || q.Share || q.Host != "":
 		return invalid("schedule separately from installed captures, share and manual host selection")
+	case i.Role == shipper && !deliveryAttempt(a):
+		return denied("use an unscheduled workspace probe for file rollout")
 	case deliveryAttempt(a) && n.Reuse:
 		return invalid("live delivery requires fresh execution")
 	case a.Origin == requiredCapture && n.Reuse:
@@ -140,6 +142,9 @@ func (c *Controller) retryAttempt(
 	if prior == nil || prior.Schedule == nil || i.ReviewTask != nil || prior.Agreement != s.Generation ||
 		!s.scheduledAuthority(i, prior) {
 		return denied("choose a scheduled capture within your commission")
+	}
+	if prior.Origin == workspaceCapture && s.invocation(prior.Actor).GetRole() == shipper {
+		return denied("use an unscheduled workspace probe for file rollout")
 	}
 	if prior.Origin == requiredCapture {
 		if _, err := s.captureCandidate(i, prior.Subject.Id); err != nil {
