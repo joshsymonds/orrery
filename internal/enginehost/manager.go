@@ -595,6 +595,7 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 type StartRequest struct {
 	PlacementReason string
 	PageDefault     bool
+	PageFolder      bool
 	Goal            *v1.GoalSpec
 	OwnerVerified   bool
 	Harness         string
@@ -613,7 +614,7 @@ type StartRequest struct {
 // lowercase hex digits, or Start returns an error matching ErrBadID before it stores anything. A req.Host that names no
 // host this controller runs sessions on returns an error matching ErrUnknownHost before it stores anything. A non-empty
 // req.ID runs as one attempt: while an attempt for it runs, a Start with that id waits for the attempt and returns its
-// result, and starts nothing. Once begun, the attempt finishes even if ctx ends, and a Start whose ctx ends returns ctx's
+// result, and starts nothing. After folder admission, recording finishes even if ctx ends. A Start whose ctx ends returns ctx's
 // error. With no attempt running, a req.ID that already has an engine row returns that id and does nothing else. An
 // attempt that fails after it stores the row keeps its error, and a later Start with that id returns the error and does
 // nothing else.
@@ -633,8 +634,8 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (string, error) {
 		return "", err
 	}
 	return m.keyed(ctx, attemptKey{session: req.ID},
-		func(ctx context.Context) (string, error) {
-			_, err := m.engineRow(ctx, req.ID)
+		func(attemptCtx context.Context) (string, error) {
+			_, err := m.engineRow(attemptCtx, req.ID)
 			switch {
 			case err == nil:
 				return req.ID, nil
@@ -737,10 +738,22 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err := checkStart(req); err != nil {
 		return "", err
 	}
+	// A stalled folder check must leave with the initiating RPC. Once
+	// admitted, a keyed write and launch survive a lost reply.
 	place, err := m.placeStart(ctx, &req)
+	if failure := ctx.Err(); failure != nil {
+		return "", fmt.Errorf("admit session: %w", failure)
+	}
 	if err != nil {
 		return "", err
 	}
+	if req.ID != "" {
+		ctx = context.WithoutCancel(ctx)
+	}
+	return m.recordStart(ctx, id, req, place)
+}
+
+func (m *Manager) recordStart(ctx context.Context, id string, req StartRequest, place placedHost) (string, error) {
 	if failure := m.checkOpen(); failure != nil {
 		return "", failure
 	}

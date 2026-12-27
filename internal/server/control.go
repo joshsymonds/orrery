@@ -42,9 +42,8 @@ const controlStartRefused = "session directory must be an existing directory und
 // controlStartRefusedOnHost is the fixed message for a start on a host whose folder check refuses its directory.
 const controlStartRefusedOnHost = "session directory must be an existing directory under the host's root"
 
-// controlServer answers orrery.v1.Control by forwarding each call to engine. A nil engine answers unavailable. Start
-// forwards only a directory under home that resolveSessionDir admits on the controller's own host, and only a directory
-// that a check_folder Work of a hosts.toml host admits on that host. controller is the controller's orrery name, fleet
+// controlServer answers orrery.v1.Control by forwarding each call to engine. A nil engine answers unavailable.
+// controller is the controller's orrery name, fleet
 // is orreryd's Hosts client, which a start on a hosts.toml host goes through, or nil, and hosts holds the name of each
 // hosts.toml host. steps is the client that tells whether a session command names a step (see refuseStep), or nil.
 type controlServer struct {
@@ -58,8 +57,8 @@ type controlServer struct {
 	hosts       map[string]struct{}
 }
 
-// Start checks explicit destinations and the no-default controller here.
-// For the configured default, the engine admits the directory after keyed replay.
+// Start leaves keyed admission to the engine so replay needs no working
+// directory or reachable host. Even an unset default must agree with the daemon.
 func (c controlServer) Start(
 	ctx context.Context,
 	req *connect.Request[orreryv1.StartRequest],
@@ -67,11 +66,13 @@ func (c controlServer) Start(
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	host, dir := req.Msg.GetHost(), req.Msg.GetDir()
-	// A retry can already have a session on a different host. Defer admission
-	// of the default folder to the daemon, after its keyed start lookup.
-	pageDefault := host == "" && c.defaultHost != ""
+	pageDefault := host == ""
 	if pageDefault {
 		host = c.defaultHost
+	}
+	var pageDir string
+	if pageDefault || req.Msg.GetId() != "" {
+		pageDir, dir = dir, ""
 	} else {
 		var err error
 		dir, err = c.startDir(ctx, host, dir)
@@ -82,13 +83,15 @@ func (c controlServer) Start(
 	var id string
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		resp, err := engine.Start(ctx, connect.NewRequest(&enginev1.StartRequest{
-			Dir:     dir,
-			Prompt:  req.Msg.GetPrompt(),
-			Harness: req.Msg.GetHarness(),
-			Model:   req.Msg.GetModel(),
-			Id:      req.Msg.GetId(),
-			Client:  req.Header().Get(HeaderClient),
-			Host:    host, PageDefault: pageDefault,
+			Dir:         dir,
+			Prompt:      req.Msg.GetPrompt(),
+			Harness:     req.Msg.GetHarness(),
+			Model:       req.Msg.GetModel(),
+			Id:          req.Msg.GetId(),
+			Client:      req.Header().Get(HeaderClient),
+			Host:        host,
+			PageDefault: pageDefault,
+			PageDir:     pageDir,
 		}))
 		if err != nil {
 			return wrapEngine("start", err)
@@ -531,9 +534,7 @@ func translateError(err error) error {
 }
 
 // newControlHandler returns the path and handler that serve Control over engine, reading at most maxControlBody
-// bytes of each request. A zero timeout is defaultControlTimeout. Start forwards only directories under home that
-// resolveSessionDir admits on the controller, controller being its orrery name, and only directories that a
-// check_folder Work of one of hosts admits on that host, which fleet carries to the host.
+// bytes of each request. A zero timeout is defaultControlTimeout.
 func newControlHandler(
 	engine enginev1connect.EngineClient,
 	timeout time.Duration,

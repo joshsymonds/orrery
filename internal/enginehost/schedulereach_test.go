@@ -28,6 +28,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/schedule"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // A conversation that a schedule started elsewhere belongs to the schedule's project. It manages that project's schedules
@@ -503,9 +504,15 @@ func TestPageFoldersAdmit(t *testing.T) {
 	if _, err := admit(otherHost, link); !errors.Is(err, ErrHostUnreachable) {
 		t.Errorf("a host that is away: %v", err)
 	}
-	folders.Home = "/"
-	if _, err := admit(testHostName, "/etc"); !errors.Is(err, ErrBadDir) {
-		t.Errorf("a home that holds everything: %v", err)
+	rootLink := filepath.Join(home, "root")
+	if err := os.Symlink("/", rootLink); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"", ".", "/", rootLink} {
+		folders.Home = invalid
+		if _, err := admit(testHostName, root); !errors.Is(err, ErrBadDir) {
+			t.Errorf("a home that holds everything: %v", err)
+		}
 	}
 }
 
@@ -577,4 +584,57 @@ func TestPageFoldersDisconnect(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+type stalledFolder struct {
+	PaneWork
+	entered chan struct{}
+}
+
+func (w stalledFolder) Call(ctx context.Context, _ string, _ *fleetv1.Work) (*fleetv1.Result, error) {
+	close(w.entered)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestStartAbandonsStalledFolder(t *testing.T) {
+	t.Parallel()
+	m, _ := newTestManager(t, fakeClaudePath(t))
+	remote := newScheduleAwayHost()
+	remote.Flip(true)
+	defer remote.Flip(false)
+	work := stalledFolder{entered: make(chan struct{})}
+	m.hosts[otherHost] = remote
+	m.placement = NewPlacement(PlacementConfig{
+		Controller: testHostName, Default: otherHost,
+		Hosts: map[string]Reacher{otherHost: fakePlacementHost{reachable: true}},
+	})
+	m.folders = PageFolders{Hosts: m.hosts, Work: work}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := StartRequest{ID: chosenID, Dir: t.TempDir(), Prompt: "hi"}
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Start(ctx, req)
+		done <- err
+	}()
+	receive(t, work.entered)
+	m.attemptMu.Lock()
+	finished := m.attempts[attemptKey{session: chosenID}].done
+	m.attemptMu.Unlock()
+	cancel()
+	if err := receive(t, done); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-finished:
+	case <-guard:
+		t.Fatal("stalled folder still holds the start key after cancellation")
+	}
+	req.Host = testHostName
+	if id, err := m.Start(t.Context(), req); err != nil || id != chosenID {
+		t.Fatalf("retry on controller: %s %v", id, err)
+	}
 }

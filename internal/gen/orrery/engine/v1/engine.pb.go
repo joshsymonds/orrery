@@ -44,7 +44,10 @@ type StartRequest struct {
 	Goal    *GoalSpec `protobuf:"bytes,15,opt,name=goal,proto3" json:"goal,omitempty"`
 	// Control requests admission on the configured default after resolving a retry by id.
 	// Host pins the value serve showed to the client.
-	PageDefault   bool `protobuf:"varint,16,opt,name=page_default,json=pageDefault,proto3" json:"page_default,omitempty"`
+	PageDefault bool `protobuf:"varint,16,opt,name=page_default,json=pageDefault,proto3" json:"page_default,omitempty"`
+	// Folder awaiting admission by the daemon after replay lookup. Control
+	// leaves dir empty so a daemon without admission support cannot launch it.
+	PageDir       string `protobuf:"bytes,17,opt,name=page_dir,json=pageDir,proto3" json:"page_dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -147,6 +150,13 @@ func (x *StartRequest) GetPageDefault() bool {
 		return x.PageDefault
 	}
 	return false
+}
+
+func (x *StartRequest) GetPageDir() string {
+	if x != nil {
+		return x.PageDir
+	}
+	return ""
 }
 
 // StartResponse names the started session.
@@ -2235,7 +2245,7 @@ var File_orrery_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\x1a\x1correry/engine/v1/goals.proto\"\xec\x02\n" +
+	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\x1a\x1correry/engine/v1/goals.proto\"\x87\x03\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -2246,7 +2256,8 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x05title\x18\b \x01(\tR\x05title\x12\x18\n" +
 	"\aharness\x18\x0e \x01(\tR\aharness\x12.\n" +
 	"\x04goal\x18\x0f \x01(\v2\x1a.orrery.engine.v1.GoalSpecR\x04goal\x12!\n" +
-	"\fpage_default\x18\x10 \x01(\bR\vpageDefaultJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
+	"\fpage_default\x18\x10 \x01(\bR\vpageDefault\x12\x19\n" +
+	"\bpage_dir\x18\x11 \x01(\tR\apageDirJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
 	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eR\x05aboutR\vdescriptionR\x04codeR\x06colourR\fplace_columnR\tplace_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +

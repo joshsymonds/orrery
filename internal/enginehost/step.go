@@ -271,9 +271,18 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	commit, err := s.startPlace(ctx, host, start)
+	remote := start.DeliveryID != "" && hostName != s.host
+	// Keep the Design controllable on disconnect during workspace reads.
+	// The durable write and published Step still use the launch context.
+	workspace := ctx
+	if remote {
+		var cancel context.CancelFunc
+		workspace, cancel = s.DeliveryContext(ctx, hostName)
+		defer cancel()
+	}
+	commit, err := s.startPlace(workspace, host, start)
 	if err != nil {
-		return "", err
+		return "", workspaceError(workspace, remote, err)
 	}
 
 	doneValue := cmp.Or(start.DoneValue, stepDefaultDone)
@@ -310,14 +319,14 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		deliveryAllowed: s.deliveryAllowed,
 	}
 	if start.ReadOnly {
-		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
-			return s.refuseStart(ctx, id, cfg.cleanup, err)
+		if err = s.addReadOnlyStep(workspace, host, start, id, commit, &add, &cfg); err != nil {
+			return s.refuseStart(ctx, id, cfg.cleanup, workspaceError(workspace, remote, err))
 		}
 	}
 	var haiku haikuCaller
 	if s.haiku != nil {
-		if haiku, err = s.bindHaiku(ctx, host, cfg.dir); err != nil {
-			return s.refuseStart(ctx, id, cfg.cleanup, err)
+		if haiku, err = s.bindHaiku(workspace, host, cfg.dir); err != nil {
+			return s.refuseStart(ctx, id, cfg.cleanup, workspaceError(workspace, remote, err))
 		}
 	}
 
@@ -332,15 +341,6 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		return s.refuseStart(ctx, id, cfg.cleanup, e)
 	}
 	if err = s.sessions.StartStep(ctx, step); err != nil {
-		// A shutdown can detach while the initial prompt is waiting for
-		// acknowledgment. Reconcile the durable execution on restart.
-		if start.DeliveryID != "" && ctx.Err() != nil {
-			select {
-			case <-s.startsEnded:
-				return id, fmt.Errorf("delivery startup interrupted: %w", err)
-			default:
-			}
-		}
 		return s.startFailed(ctx, id, run, err)
 	}
 	s.askStepPurpose(ctx, id, start, haiku)
@@ -424,6 +424,21 @@ func (s *Steps) addReadOnlyStep(
 	return nil
 }
 
+// A remote Delivery checkout has already been prepared at the requested
+// revision. Losing it during Git validation is a workspace refusal too.
+func workspaceError(ctx context.Context, remote bool, err error) error {
+	if !remote {
+		return err
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ErrHostUnreachable, err)
+	}
+	if errors.Is(err, ErrBadDir) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrBadDir, err)
+}
+
 // startPlace returns the commit start's revision resolves to on host, the Host start runs on. start's workspace must be
 // a directory there. A writing start's workspace must be a linked worktree on that host, which checkWritingWorkspace
 // checks.
@@ -468,6 +483,15 @@ func (s *Steps) hostNamed(name string) (hostexec.Host, error) {
 // its session never started, and returns its id with the error. The caller's ctx may have ended the start, so the
 // removal and the failed end run without it. The step has no loop for Close to end, so EndStarts ends its host work.
 func (s *Steps) startFailed(ctx context.Context, id string, run *stepRun, err error) (string, error) {
+	// A shutdown can detach while the initial prompt is waiting for
+	// acknowledgment. Reconcile the durable execution on restart.
+	if run.delivery && ctx.Err() != nil {
+		select {
+		case <-s.startsEnded:
+			return id, fmt.Errorf("delivery startup interrupted: %w", err)
+		default:
+		}
+	}
 	var refused stepRefusedError
 	if errors.As(err, &refused) {
 		return s.refuseStart(ctx, id, run.cleanup, refused.err)

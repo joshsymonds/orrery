@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -391,7 +392,8 @@ func (s *service) Start(
 	id, err := s.commands.Start(ctx, StartRequest{
 		Goal:          req.Msg.Goal,
 		OwnerVerified: s.ownerPeer != nil && s.ownerPeer(ctx),
-		Dir:           req.Msg.GetDir(),
+		Dir:           cmp.Or(req.Msg.GetPageDir(), req.Msg.GetDir()),
+		PageFolder:    req.Msg.GetPageDir() != "",
 		Prompt:        req.Msg.GetPrompt(),
 		Harness:       req.Msg.GetHarness(),
 		Model:         req.Msg.GetModel(),

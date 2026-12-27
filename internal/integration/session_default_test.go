@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	engine "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -28,8 +29,11 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	start, addr := portableController(t, p, secret)
 	daemon := start()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	serve := startBinary(t, "orrery", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
-		"--allow-login", exampleLogin, "--fleet-secret", secret)
+	startServe := func() *orreryProcess {
+		return startBinary(t, "orrery", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
+			"--allow-login", exampleLogin, "--fleet-secret", secret)
+	}
+	serve := startServe()
 	defer func() { wantExit(t, serve.stop(t), 0) }()
 	base := "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
@@ -47,10 +51,13 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	}
 	control := orreryv1connect.NewControlClient(&http.Client{}, base)
 	send := func(id, name, dir string) error {
-		_, err := control.Start(
+		resp, err := control.Start(
 			t.Context(),
 			guardedRequest(&v1.StartRequest{Host: name, Dir: dir, Prompt: "hello", Id: id}),
 		)
+		if err == nil && resp.Msg.GetId() != id {
+			t.Fatalf("start returned %q, want %q", resp.Msg.GetId(), id)
+		}
 		return err
 	}
 	const ui = "1234567890abcdef1234567890abcdef"
@@ -82,16 +89,16 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	})
 	// Only the remote node can admit this directory, outside serve's home.
 	dir := filepath.Join(p.root, "destination")
-	if err := send(ui, "", filepath.Join(dir, "missing")); err == nil || !strings.Contains(err.Error(), "destination") {
+	if err := send(ui, "", filepath.Join(dir, "missing")); err == nil ||
+		!strings.Contains(err.Error(), "on host destination ") ||
+		!strings.Contains(err.Error(), "no such file or directory") ||
+		!strings.Contains(err.Error(), "choose another host") {
 		t.Fatalf("missing folder: %v", err)
 	}
 	if err := send(ui, "", dir); err != nil {
 		t.Fatal(err)
 	}
 	p.waitForBlock(t, ui, "fake reply 1")
-	if err := send(ui, testHost, p.repo); err != nil {
-		t.Fatal(err)
-	}
 	cli := p.start(t, dir, "hello")
 	p.waitForBlock(t, cli, "fake reply 1")
 	local := p.orrery(t, "session", "start", "--host", testHost, p.repo, "here")
@@ -148,6 +155,34 @@ func TestSessionDefaultPlacement(t *testing.T) {
 			t.Fatalf("watch %s: %v %v", id, stream.Msg(), stream.Err())
 		}
 		stream.Close()
+	}
+	// Only serve reloads hosts.toml. The daemon still has a remote default.
+	wantExit(t, serve.stop(t), 0)
+	p.destination(t)
+	serve = startServe()
+	base = "http://" + serve.serveAddr(t)
+	registerServeDevices(t, base, exampleLogin)
+	control = orreryv1connect.NewControlClient(&http.Client{}, base)
+	if err := send(ui, testHost, dir); err != nil {
+		t.Errorf("replay on explicit controller outside home: %v", err)
+	}
+	if err := send(ui, "destination", filepath.Join(dir, "missing")); err != nil {
+		t.Errorf("replay on explicit remote after folder loss: %v", err)
+	}
+	if err := send(ui, "", dir); err != nil {
+		t.Errorf("replay after removing default: %v", err)
+	}
+	const freshID = "3234567890abcdef1234567890abcdef"
+	err = send(freshID, "", p.repo)
+	if err == nil || !strings.Contains(err.Error(), "default host changed from "+testHost+" to destination") {
+		t.Errorf("default disagreement: %v", err)
+	}
+	for _, target := range []struct{ host, path string }{
+		{testHost, dir}, {"destination", filepath.Join(dir, "missing")},
+	} {
+		if err = send(freshID, target.host, target.path); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("new start on %s with invalid folder: %v", target.host, err)
+		}
 	}
 }
 
