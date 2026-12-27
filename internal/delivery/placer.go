@@ -132,6 +132,7 @@ func (c *Controller) tidy(ctx context.Context) {
 		return
 	}
 	c.placing.tidied = c.now()
+	c.settledOrders.Clear()
 	before := c.now().Add(-ledgerHistory)
 	snap, snapErr := c.ledger.Snapshot(ctx)
 	err := snapErr

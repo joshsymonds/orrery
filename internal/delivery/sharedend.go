@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
@@ -78,8 +79,13 @@ func (c *Controller) endShared(ctx context.Context, r reuse.Result) error {
 
 func (c *Controller) tellResult(ctx context.Context, r reuse.Result) error {
 	_, err := c.shared.Complete(ctx, r)
-	if errors.Is(err, reuse.ErrInvalid) || errors.Is(err, reuse.ErrCapacity) {
-		// Repeating it cannot succeed, and until the run ends for everybody it holds a host.
+	if errors.Is(err, reuse.ErrUncertain) {
+		return fmt.Errorf("keep shared result: %w", err)
+	}
+	if errors.Is(err, reuse.ErrInvalid) || errors.Is(err, reuse.ErrCapacity) ||
+		errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		// Staging may need a second copy of all outputs. Settle without
+		// content so sharing does not hold the host or lose the original.
 		c.log.WarnContext(ctx, "a result cannot be shared", "execution", r.Attempt, "error", err)
 		e := r.Evidence
 		e.ExitCode, e.Text, e.Truncated, e.Redacted = capture.NoExit, "", false, false
@@ -102,36 +108,84 @@ func (c *Controller) tellResult(ctx context.Context, r reuse.Result) error {
 
 // tellStore brings a store that was away up to date with the runs that it still takes for live.
 func (c *Controller) tellStore(ctx context.Context) error {
+	pending, err := c.replayStore(ctx, nil)
+	if err != nil && c.shared.Available() == nil {
+		// Settled reservations no longer have a driver. Retry only the startup
+		// failures, using current subscriptions, without delaying fleet startup.
+		c.wg.Go(func() {
+			delay := retryAfter
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-c.intervals.After(delay):
+				}
+				if c.shared.Available() != nil {
+					return
+				}
+				var failure error
+				pending, failure = c.replayStore(ctx, pending)
+				if failure == nil {
+					return
+				}
+				c.log.WarnContext(ctx, "retry missed shared results", "error", failure)
+				delay = min(delay+delay, retryAtMost)
+			}
+		})
+	}
+	return err
+}
+
+func (c *Controller) replayStore(ctx context.Context, pending map[string]bool) (map[string]bool, error) {
 	live, err := c.shared.Live()
 	if err != nil {
-		return fmt.Errorf("read shared runs: %w", err)
+		return pending, fmt.Errorf("read shared runs: %w", err)
 	}
+	failed := map[string]bool{}
+	var failures []error
 	for _, l := range live {
-		for _, consumer := range l.Consumers {
-			if !exists(c.flightDir(executionOf(consumer)), leftMark) {
-				continue
-			}
-			if l, err = c.shared.Detach(ctx, consumer); err != nil {
-				return fmt.Errorf("leave shared run: %w", err)
-			}
+		if pending != nil && !pending[l.Attempt] {
+			continue
 		}
-		if failure := c.tellEnd(ctx, l); failure != nil {
-			return failure
+		if ctx.Err() != nil {
+			return pending, fmt.Errorf("replay shared runs: %w", context.Cause(ctx))
+		}
+		if failure := c.replayRun(ctx, l); failure != nil {
+			failed[l.Attempt] = true
+			failures = append(failures, fmt.Errorf("replay %s: %w", l.Attempt, failure))
+		} else if pending != nil {
+			c.wakeSharers(l.Consumers)
 		}
 	}
-	return c.recoverCollections(ctx)
+	failures = append(failures, c.recoverCollections(ctx))
+	return failed, errors.Join(failures...)
+}
+
+func (c *Controller) replayRun(ctx context.Context, l reuse.Live) error {
+	for _, consumer := range l.Consumers {
+		if !exists(c.flightDir(executionOf(consumer)), leftMark) {
+			continue
+		}
+		next, err := c.shared.Detach(ctx, consumer)
+		if err != nil {
+			return fmt.Errorf("leave shared run: %w", err)
+		}
+		l = next
+	}
+	return c.tellEnd(ctx, l)
 }
 
 // A crash can separate the Design save from Acknowledge. Check only outstanding
 // subscriptions, grouped by Design, after replaying any offline completions.
 func (c *Controller) recoverCollections(ctx context.Context) error {
+	var failures []error
 	var current string
 	var ended map[string]bool
 	for _, consumer := range c.shared.Uncollected() {
 		dir := c.flightDir(executionOf(consumer))
 		if exists(dir, leftMark) {
 			if _, err := c.shared.Detach(ctx, consumer); err != nil {
-				return fmt.Errorf("leave completed run: %w", err)
+				failures = append(failures, fmt.Errorf("leave completed run: %w", err))
 			}
 			continue
 		}
@@ -140,7 +194,7 @@ func (c *Controller) recoverCollections(ctx context.Context) error {
 			var err error
 			ended, err = c.endedConsumers(ctx, design)
 			if err != nil {
-				return err
+				failures = append(failures, err)
 			}
 			current = design
 		}
@@ -148,16 +202,17 @@ func (c *Controller) recoverCollections(ctx context.Context) error {
 			continue
 		}
 		if err := c.shared.Acknowledge(ctx, consumer); err != nil {
-			return fmt.Errorf("recover shared receipt: %w", err)
+			failures = append(failures, fmt.Errorf("recover shared receipt: %w", err))
+			continue
 		}
 		if !exists(dir, claimFile) || exists(dir, collectedMark) {
 			continue
 		}
-		if err := mark(dir, collectedMark); err != nil {
-			return err
+		if err := mark(dir, collectedMark); err != nil && !errors.Is(err, os.ErrExist) {
+			failures = append(failures, err)
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func (c *Controller) endedConsumers(ctx context.Context, design string) (map[string]bool, error) {

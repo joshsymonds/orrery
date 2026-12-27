@@ -101,10 +101,39 @@ func unsettled(a *v1.CommandAttempt) bool {
 	return a.GetSchedule() != nil && p.GetHost() != "" && p.GetOutcome() == ranHere && !p.GetCleaned()
 }
 
+// An execution gets a new ID whenever its order inherits charges. Remember
+// only orders with no earlier flight to check. Eviction just rereads the order.
+type fixedCharges struct{ starts, cost int64 }
+
+func (c *Controller) settledOrder(a *v1.CommandAttempt) bool {
+	if a.Execution == "" {
+		return true
+	}
+	cached, _ := c.settledOrders.Load(a.Execution)
+	prior, known := cached.(fixedCharges)
+	if !known {
+		o, err := readRecord[order](c.spool(a), orderFile)
+		if err != nil || len(o.Unconfirmed) != 0 {
+			return false
+		}
+		prior = fixedCharges{starts: o.Prior, cost: o.PriorCost}
+		c.settledOrders.Store(a.Execution, prior)
+	}
+	// A non-bearer still needs to reconcile the fixed charges it inherited.
+	p := a.Placement
+	return p.Cleaned || p.Launches == prior.starts && p.CostMicros == prior.cost
+}
+
 // openAccount reports a run whose final cost the Design does not have yet. A host that was lost may never confirm its
 // cleanup, and the Design does not wait for that.
 func (c *Controller) openAccount(a *v1.CommandAttempt) bool {
 	if a.Schedule == nil || a.Placement == nil {
+		return false
+	}
+	p := a.Placement
+	// A Join that has already seen its host knows it was not the bearer.
+	// A detached subscriber without a host can still learn that it was.
+	if (p.Cleaned || p.Outcome == reusedRun || p.Outcome == joinedRun && p.Host != "") && c.settledOrder(a) {
 		return false
 	}
 	if unsettled(a) {

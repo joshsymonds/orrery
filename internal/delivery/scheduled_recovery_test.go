@@ -63,9 +63,6 @@ func claimedPair(t *testing.T) *captureFixture {
 func (f *captureFixture) recoverClaims(t *testing.T) {
 	t.Helper()
 	ctx := t.Context()
-	f.closeSharing(ctx)
-	f.Controller = f.restarted()
-	f.openSharing(ctx)
 	if err := f.advance(ctx, f.state(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +103,9 @@ func TestSharedRunSurvivesTheLossOfAnyWrite(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, claimFile)); err != nil {
 		t.Fatal(err)
 	}
+	f.closeSharing(ctx)
+	f.Controller = f.restarted()
+	f.openSharing(ctx)
 	f.recoverClaims(t)
 	reply, err := readRecord[reuse.Decision](dir, claimFile)
 	if err != nil || !reply.Replayed || reply.Kind != reuse.Join || reply.Attempt != s.attempt("first").Execution {
