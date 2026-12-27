@@ -1,0 +1,184 @@
+package fleet
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+)
+
+// reasonsKept bounds the refusals listed for one request.
+const reasonsKept = 16
+
+// Schedule plans the whole queue against current capacity and admits what should start now, in one atomic step. Run it
+// after every operation or observation that could matter, and at NextWake. It is cheap to repeat: with nothing changed
+// it admits nothing and stores nothing. The admissions still to be dispatched are the Snapshot's Live reservations in
+// the Reserved phase, which also cover those of a controller that stopped before dispatching.
+func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
+	return update(ctx, l, func(s *state, now time.Time) (Round, error) {
+		s.expire(now)
+		pl := newPlanner(s, l.policy, now)
+		round := Round{At: now}
+		var starts []start
+		var why string
+		if s.Offer != nil && (s.Offer.Epoch != s.Epoch || !now.Before(s.Offer.DecideBy)) {
+			s.Offer = nil
+		}
+		if s.Offer == nil {
+			starts, why = pl.decide()
+		} else {
+			pl.settleBeside(s.Offer)
+		}
+		for _, st := range starts {
+			// The planner uses the same rules. This check is what makes an overbooked admission impossible.
+			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.job.need, now)) == 0 {
+				round.Admitted = append(round.Admitted, s.admit(l.policy, st.job.e, m, now, why).Reservation)
+			}
+		}
+		if s.Offer != nil {
+			s.Offer.Epoch = s.Epoch
+			round.Offer = s.Offer
+		}
+		pl.explain(&round)
+		round.Epoch, round.Truncated = s.Epoch, pl.truncated
+		round.NextWake = pl.nextWake(&round)
+		return round, nil
+	})
+}
+
+// expire returns admissions that no controller launched in time to the queue.
+func (s *state) expire(now time.Time) {
+	for _, id := range s.hostIDs() {
+		for _, r := range s.liveOn(id) {
+			if r.Phase == Reserved && !now.Before(r.LaunchBy) {
+				s.void(r, Reason{Code: ReasonLaunchBy, Host: id, Detail: "admission was not used in time"})
+			}
+		}
+	}
+}
+
+// settleBeside restores the timeline of a round whose offer is still open: nothing has changed since, so nothing more
+// can start.
+func (pl *planner) settleBeside(o *Offer) {
+	first, _ := pl.contested()
+	for _, j := range first {
+		if !slices.ContainsFunc(o.Contenders, func(c Contender) bool { return c.Request == j.id() }) {
+			pl.hold(j)
+			pl.waiters++
+		}
+	}
+}
+
+// explain describes every request in rank order, after admission.
+func (pl *planner) explain(round *Round) {
+	admitted := map[string]Reservation{}
+	for _, r := range round.Admitted {
+		admitted[r.Request.ID] = r
+	}
+	offered := func(id string) bool {
+		return round.Offer != nil &&
+			slices.ContainsFunc(round.Offer.Contenders, func(c Contender) bool { return c.Request == id })
+	}
+	var waiting []*job
+	for _, j := range pl.jobs {
+		if _, ok := admitted[j.id()]; !ok && len(j.seats) > 0 {
+			waiting = append(waiting, j)
+		}
+	}
+	expected := pl.forecast(waiting)
+	for _, j := range pl.jobs {
+		d := Decision{Request: j.id(), Waited: j.waited, Aged: j.aged}
+		q := j.e.Request
+		if r, ok := admitted[j.id()]; ok {
+			d.Action, d.Host, d.Fence = ActionStart, r.Host, r.Ticket.Fence
+			i := slices.IndexFunc(j.seats, func(st seat) bool { return st.host == r.Host })
+			d.Late = i >= 0 && j.seats[i].late
+			round.Decisions = append(round.Decisions, d)
+			continue
+		}
+		d.Action = ActionWait
+		if j.blocked {
+			d.Action = ActionBlocked
+		} else if offered(j.id()) {
+			d.Action = ActionOffered
+		}
+		d.Reasons = pl.reasons(j)
+		at := pl.now
+		if f, ok := expected[j.id()]; ok {
+			at = f.at
+			d.Earliest, d.EarliestHost = f.at, f.host
+		}
+		if len(j.seats) > 0 && !q.Deadline.IsZero() {
+			d.Late = at.Add(j.seats[0].est.high).After(q.Deadline)
+		}
+		round.Decisions = append(round.Decisions, d)
+	}
+}
+
+// reasons says why a request is not on each host.
+func (pl *planner) reasons(j *job) []Reason {
+	if pl.s.PlacementOff {
+		return []Reason{{Code: ReasonPlacementOff, Detail: "new placement is disabled"}}
+	}
+	if len(pl.lanes) == 0 {
+		return []Reason{{Code: ReasonUnobserved, Detail: "no hosts are enrolled"}}
+	}
+	var out []Reason
+	for _, ln := range pl.lanes {
+		h := ln.m.Host.ID
+		out = append(out, pl.s.refusals(pl.p, ln.m, j.e.Request, j.need, pl.now)...)
+		if j.e.declines(h, pl.now) {
+			out = append(out, Reason{Code: ReasonDeclined, Host: h, Detail: j.e.DeclinedWhy})
+		}
+		if by, at := pl.heldFrom(j, ln); by != "" {
+			out = append(out, Reason{Code: ReasonHeld, Host: h,
+				Detail: fmt.Sprintf("would delay %s, expected to start %s", by, at.Format(time.RFC3339))})
+		}
+	}
+	return out[:min(len(out), reasonsKept)]
+}
+
+// nextWake is the first future time at which the result can change without an event.
+func (pl *planner) nextWake(round *Round) time.Time {
+	var next time.Time
+	consider := func(at time.Time) {
+		if at.After(pl.now) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	for _, r := range pl.s.Live {
+		if r.Phase == Reserved {
+			consider(r.LaunchBy)
+		}
+	}
+	if round.Offer != nil {
+		consider(round.Offer.DecideBy)
+	}
+	for _, j := range pl.jobs {
+		if pl.s.Queue[j.id()] != nil {
+			for _, at := range pl.turnsAt(j) {
+				consider(at)
+			}
+		}
+	}
+	return next
+}
+
+// turnsAt lists when waiting alone changes how a request is ranked or where it may go.
+func (pl *planner) turnsAt(j *job) []time.Time {
+	times := []time.Time{j.e.DeclinedUntil}
+	if len(j.seats) == 0 {
+		return times
+	}
+	q := j.e.Request
+	if !j.aged {
+		times = append(times, q.Submitted.Add(pl.p.StarveAfter))
+		if step := pl.p.AgeStep; step > 0 {
+			times = append(times, pl.now.Add(step-j.waited%step))
+		}
+	}
+	if !q.Deadline.IsZero() {
+		times = append(times, q.Deadline.Add(-j.seats[0].est.high-pl.p.AgeStep))
+	}
+	return times
+}

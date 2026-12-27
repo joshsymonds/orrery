@@ -1,0 +1,328 @@
+package fleet
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+)
+
+func byFence(a, b Reservation) int { return cmp.Compare(a.Ticket.Fence, b.Ticket.Fence) }
+
+func checkRequest(q Request) error {
+	switch {
+	case q.ID == "" || q.Project == "" || q.Platform == "":
+		return fmt.Errorf("%w: a request needs an id, a project and a platform", ErrInvalid)
+	case !q.Need.valid() || q.Need.MilliCPU == 0 || q.Need.Memory == 0:
+		return fmt.Errorf("%w: request %s must declare CPU and memory", ErrInvalid, q.ID)
+	case q.Limit <= 0 || q.Expected < 0 || q.Cleanup < 0 || q.MaxMicros < 0:
+		return fmt.Errorf("%w: request %s needs a time limit", ErrInvalid, q.ID)
+	}
+	for _, in := range q.Inputs {
+		if in.Bytes < 0 {
+			return fmt.Errorf("%w: input %s has negative size", ErrInvalid, in.Digest)
+		}
+	}
+	return nil
+}
+
+// same reports whether two values have the same stored form.
+func same(a, b any) bool {
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	return errX == nil && errY == nil && string(x) == string(y)
+}
+
+// Enqueue adds a Request to the fleet's queue. A Request the ledger already holds, in any phase, is left alone. The
+// same ID with different content is refused with ErrConflict. A zero Submitted becomes the current time.
+func (l *Ledger) Enqueue(ctx context.Context, q Request) error {
+	if err := checkRequest(q); err != nil {
+		return err
+	}
+	return l.apply(ctx, func(s *state, now time.Time) error {
+		known, ok, err := s.known(q.ID)
+		if err != nil {
+			return err
+		}
+		if ok {
+			again := q
+			if again.Submitted.IsZero() {
+				again.Submitted = known.Submitted
+			}
+			if !same(known, again) {
+				return fmt.Errorf("%w: request %s was enqueued with other content", ErrConflict, q.ID)
+			}
+			return nil
+		}
+		if q.Submitted.After(now.Add(clockSkew)) {
+			return fmt.Errorf("%w: request %s was submitted in the future", ErrInvalid, q.ID)
+		}
+		added := q
+		if added.Submitted.IsZero() {
+			added.Submitted = now
+		}
+		s.Seq++
+		s.Epoch++
+		s.Queue[q.ID] = &entry{Queued: Queued{Request: added}, Seq: s.Seq}
+		return nil
+	})
+}
+
+func (s *state) known(id string) (Request, bool, error) {
+	if e, ok := s.Queue[id]; ok {
+		return e.Request, true, nil
+	}
+	if r, ok := s.Live[id]; ok {
+		return r.Request, true, nil
+	}
+	r, ok, err := s.history(id)
+	return r.Request, ok, err
+}
+
+// Withdraw removes a Request that has not launched. If it has, Withdraw returns the live reservation: stop the process,
+// then Finish and Release it. It returns nil when nothing is left to stop.
+func (l *Ledger) Withdraw(ctx context.Context, id string) (*Reservation, error) {
+	return update(ctx, l, func(s *state, _ time.Time) (*Reservation, error) {
+		var live *Reservation
+		if r := s.Live[id]; r != nil && r.Phase == Reserved {
+			delete(s.Live, id)
+			s.Epoch++
+		} else if r != nil {
+			live = &r.Reservation
+		}
+		if s.Queue[id] != nil {
+			delete(s.Queue, id)
+			s.Epoch++
+		}
+		return live, nil
+	})
+}
+
+// Launch rechecks every constraint and permits one start. boot is the boot the worker on that host reports. Dispatch
+// only after it returns, and give the worker the Ticket and boot so it can reject a stale start. When the host is no
+// longer eligible the error is an *IneligibleError and the Request is back in the queue.
+func (l *Ledger) Launch(ctx context.Context, t Ticket, boot string) (Grant, error) {
+	type result struct {
+		grant   Grant
+		refused *IneligibleError
+	}
+	out, err := update(ctx, l, func(s *state, now time.Time) (result, error) {
+		r, err := s.find(t)
+		if err != nil {
+			return result{}, err
+		}
+		if r.Phase != Reserved {
+			if r.Boot != boot {
+				return result{}, fmt.Errorf("%w: launched on another boot", ErrFenced)
+			}
+			return result{grant: Grant{Reservation: r.Reservation}}, nil
+		}
+		m := s.Hosts[r.Host]
+		reasons := s.refusals(l.policy, m, r.Request, r.Held, now)
+		if boot != r.Boot {
+			reasons = append(reasons, Reason{Code: ReasonRebooted, Host: r.Host, Detail: "worker is on another boot"})
+		}
+		if !now.Before(r.LaunchBy) {
+			reasons = append(
+				reasons,
+				Reason{Code: ReasonLaunchBy, Host: r.Host, Detail: "admission was not used in time"},
+			)
+		}
+		if len(reasons) > 0 {
+			s.void(r, reasons...)
+			return result{refused: &IneligibleError{Ticket: t, Reasons: reasons}}, nil
+		}
+		r.Phase, r.LaunchedAt = Launched, now
+		return result{grant: Grant{Reservation: r.Reservation, First: true}}, nil
+	})
+	if err != nil {
+		return Grant{}, err
+	}
+	if out.refused != nil {
+		return Grant{}, out.refused
+	}
+	return out.grant, nil
+}
+
+// Started records that setup is complete and execution has begun.
+func (l *Ledger) Started(ctx context.Context, t Ticket) (Reservation, error) {
+	return l.Acknowledge(ctx, t, time.Time{})
+}
+
+// Acknowledge counts a worker start once, including an acknowledgment recovered from a receipt.
+func (l *Ledger) Acknowledge(ctx context.Context, t Ticket, at time.Time) (Reservation, error) {
+	return update(ctx, l, func(s *state, now time.Time) (Reservation, error) {
+		r, err := s.find(t)
+		if err != nil {
+			return Reservation{}, err
+		}
+		switch r.Phase {
+		case Reserved:
+			return Reservation{}, fmt.Errorf("%w: %s has not launched", ErrInvalid, t.Request)
+		case Launched:
+			if !at.IsZero() && at.Before(now) {
+				now = later(at, r.LaunchedAt)
+			}
+			r.Phase, r.StartedAt = Running, now
+			s.Totals.Launches++
+			s.Totals.QueueTime += now.Sub(r.Request.Submitted)
+		case Running, Cleaning, Released, Interrupted:
+		}
+		return r.Reservation, nil
+	})
+}
+
+func checkReceipt(c Receipt) error {
+	switch c.Outcome {
+	case OutcomeSucceeded, OutcomeFailed, OutcomeStopped, OutcomeUnknown:
+	default:
+		return fmt.Errorf("%w: outcome %q", ErrInvalid, c.Outcome)
+	}
+	if c.At.IsZero() || c.Setup < 0 || c.Runtime < 0 || c.CPUTime < 0 || c.TransferBytes < 0 || !c.Peak.valid() {
+		return fmt.Errorf("%w: receipt of %s needs a time and real measurements", ErrInvalid, c.Ticket.Request)
+	}
+	return nil
+}
+
+// Finish records the terminal receipt of a launched execution. The capacity stays held until Release. Repeating a
+// receipt changes nothing, a different receipt for the same launch is refused with ErrConflict, and a receipt for work
+// that was already declared lost is refused with ErrFenced. Use OutcomeUnknown when no worker can say what happened.
+func (l *Ledger) Finish(ctx context.Context, c Receipt) (Reservation, error) {
+	if err := checkReceipt(c); err != nil {
+		return Reservation{}, err
+	}
+	return update(ctx, l, func(s *state, now time.Time) (Reservation, error) {
+		done, ended, err := s.settled(c.Ticket)
+		if err != nil {
+			return Reservation{}, err
+		}
+		if ended && done.Receipt != nil {
+			return done, repeated(done, c)
+		}
+		r, err := s.find(c.Ticket)
+		if err != nil {
+			return Reservation{}, err
+		}
+		switch {
+		case r.Phase == Reserved:
+			return Reservation{}, fmt.Errorf("%w: %s has not launched", ErrInvalid, c.Ticket.Request)
+		case r.Phase == Cleaning:
+			return r.Reservation, repeated(r.Reservation, c)
+		case r.Boot != c.Boot:
+			return Reservation{}, fmt.Errorf("%w: receipt from another boot", ErrFenced)
+		}
+		r.Phase, r.Outcome, r.Receipt = Cleaning, c.Outcome, &c
+		r.FinishedAt = later(c.At, r.LaunchedAt)
+		if r.FinishedAt.After(now) {
+			r.FinishedAt = now
+		}
+		r.Peak = r.Peak.most(c.Peak)
+		if r.Request.Quiet {
+			r.watch(l.policy, later(s.Hosts[r.Host].SeenAt, r.LaunchedAt), r.FinishedAt)
+		}
+		return r.Reservation, nil
+	})
+}
+
+func repeated(r Reservation, c Receipt) error {
+	if !same(r.Receipt, c) {
+		return fmt.Errorf("%w: %s already has another receipt", ErrConflict, c.Ticket.Request)
+	}
+	return nil
+}
+
+// Release returns the capacity of a finished execution. Call it only when its processes and workspace are verified
+// gone. Repeating it changes nothing.
+func (l *Ledger) Release(ctx context.Context, t Ticket) (Reservation, error) {
+	return update(ctx, l, func(s *state, now time.Time) (Reservation, error) {
+		if done, ended, err := s.settled(t); ended || err != nil {
+			return done, err
+		}
+		r, err := s.find(t)
+		if err != nil {
+			return Reservation{}, err
+		}
+		if r.Phase != Cleaning {
+			return Reservation{}, fmt.Errorf("%w: %s has no terminal receipt", ErrInvalid, t.Request)
+		}
+		return s.settle(r, Released, now)
+	})
+}
+
+// Prune forgets executions settled before a time and returns how many. Totals and budgets keep them. A forgotten ID can
+// be enqueued again, so prune only what the caller will never submit again.
+func (l *Ledger) Prune(ctx context.Context, before time.Time) (int, error) {
+	return update(ctx, l, func(s *state, _ time.Time) (int, error) {
+		all, err := s.histories()
+		if err != nil {
+			return 0, err
+		}
+		n := 0
+		for _, r := range all {
+			if r.ReleasedAt.Before(before) {
+				delete(s.Settled, r.Request.ID)
+				n++
+			}
+		}
+		return n, nil
+	})
+}
+
+// Snapshot reads the ledger without changing it. Reservations are in admission order and the queue in arrival order.
+func (l *Ledger) Snapshot(ctx context.Context) (Snapshot, error) {
+	version, data, err := l.storage.Load(ctx)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("load fleet record: %w", err)
+	}
+	s, err := decode(data)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	now := l.now()
+	out := Snapshot{
+		Version: version, Epoch: s.Epoch, At: now, PlacementOff: s.PlacementOff, Offer: s.Offer, Totals: s.Totals,
+	}
+	for _, id := range s.hostIDs() {
+		out.Hosts = append(out.Hosts, s.status(l.policy, s.Hosts[id], now))
+	}
+	for _, r := range s.Live {
+		out.Live = append(out.Live, r.Reservation)
+	}
+	if out.Settled, err = s.histories(); err != nil {
+		return Snapshot{}, err
+	}
+	slices.SortFunc(out.Live, byFence)
+	waiting := make([]*entry, 0, len(s.Queue))
+	for _, e := range s.Queue {
+		waiting = append(waiting, e)
+	}
+	slices.SortFunc(waiting, func(a, b *entry) int { return cmp.Compare(a.Seq, b.Seq) })
+	for _, e := range waiting {
+		out.Queue = append(out.Queue, e.Queued)
+	}
+	for id, b := range s.Budgets {
+		committed, _ := s.committed(Request{Budget: id})
+		out.Budgets = append(out.Budgets,
+			BudgetStatus{ID: id, LimitMicros: b.Limit, CommittedMicros: committed, SpentMicros: b.Spent})
+	}
+	slices.SortFunc(out.Budgets, func(a, b BudgetStatus) int { return cmp.Compare(a.ID, b.ID) })
+	return out, nil
+}
+
+func (s *state) status(p Policy, m *member, now time.Time) HostStatus {
+	st := HostStatus{
+		Host: m.Host, Boot: m.Boot, SeenAt: m.SeenAt, Fresh: m.fresh(p, now), Draining: m.Draining, DrainBy: m.DrainBy,
+		Unmanaged: m.Unmanaged, SpentMicros: s.Spent[m.Host.ID],
+	}
+	live := s.liveOn(m.Host.ID)
+	for _, r := range live {
+		st.Held = st.Held.plus(r.charge())
+		st.OverrunMilliCPU += r.Overrun
+		st.CommittedMicros += r.CeilingMicros
+	}
+	st.Free = s.free(m)
+	st.Drained = m.Draining && len(live) == 0
+	return st
+}

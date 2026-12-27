@@ -1,0 +1,194 @@
+package fleet
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Eligibility is decided here and nowhere else. The planner, admission, choices and launch all use these rules.
+
+// unfit lists what no passage of time can fix: enrollment, budget and the request itself.
+func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Reason {
+	h := m.Host
+	var out []Reason
+	add := func(code ReasonCode, format string, args ...any) {
+		out = append(out, Reason{Code: code, Host: h.ID, Detail: fmt.Sprintf(format, args...)})
+	}
+	if q.Platform != h.Platform {
+		add(ReasonPlatform, "needs %s, host is %s", q.Platform, h.Platform)
+	}
+	if !slices.Contains(h.Projects, q.Project) {
+		add(ReasonProject, "not granted project %s", q.Project)
+	}
+	if len(q.Hosts) > 0 && !slices.Contains(q.Hosts, h.ID) {
+		add(ReasonPinned, "restricted to %v", q.Hosts)
+	}
+	if lacks := missingFrom(h.Trust, q.Trust); len(lacks) > 0 {
+		add(ReasonTrust, "not trusted for %v", lacks)
+	}
+	if lacks := missingFrom(h.Capabilities, q.Capabilities); len(lacks) > 0 {
+		add(ReasonCapability, "lacks %v", lacks)
+	}
+	if q.Isolation != "" && !slices.Contains(h.Isolation, q.Isolation) {
+		add(ReasonIsolation, "does not offer %s", q.Isolation)
+	}
+	if short := need.shortfall(h.Capacity.minus(h.Protected)); short != "" {
+		add(ReasonTooLarge, "%s at most", short)
+	}
+	if q.NonRepeatable && h.InterruptPPM > 0 {
+		add(ReasonInterruptible, "work that cannot repeat needs a host that is not interrupted")
+	}
+	if occupied := q.Limit + q.Cleanup; !h.ExpiresAt.IsZero() && now.Add(occupied).After(h.ExpiresAt) {
+		add(ReasonLifetime, "may need %v, membership ends %s", occupied, h.ExpiresAt.Format(time.RFC3339))
+	}
+	return append(out, s.unaffordable(m, q, need)...)
+}
+
+func missingFrom(have, want []string) []string {
+	var lacks []string
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			lacks = append(lacks, w)
+		}
+	}
+	return lacks
+}
+
+// ceiling is the most a request can cost on a host.
+func ceiling(h Host, q Request, need Resources) int64 {
+	return price(rate(h, need, q.Quiet), q.Limit+q.Cleanup)
+}
+
+// unaffordable reports limits that settled spending alone already exceeds.
+func (s *state) unaffordable(m *member, q Request, need Resources) []Reason {
+	h := m.Host
+	if h.MicrosPerHour == 0 {
+		return nil
+	}
+	cost := ceiling(h, q, need)
+	refuse := func(format string, args ...any) []Reason {
+		return []Reason{{Code: ReasonBudget, Host: h.ID, Detail: fmt.Sprintf(format, args...)}}
+	}
+	b := s.Budgets[q.Budget]
+	switch {
+	case b == nil:
+		return refuse("priced host, and budget %q does not exist", q.Budget)
+	case q.MaxMicros > 0 && cost > q.MaxMicros:
+		return refuse("may cost %d micros, request allows %d", cost, q.MaxMicros)
+	case cost > b.Limit-b.Spent:
+		return refuse("may cost %d micros, budget %s has %d", cost, q.Budget, b.Limit-b.Spent)
+	case h.BudgetMicros > 0 && cost > h.BudgetMicros-s.Spent[h.ID]:
+		short := refuse("may cost %d micros, host budget has %d", cost, h.BudgetMicros-s.Spent[h.ID])
+		short[0].Code = ReasonHostBudget
+		return short
+	}
+	return nil
+}
+
+// unready lists what the next observation, decision or settlement can fix. It leaves out the request's own reservation.
+func (s *state) unready(p Policy, m *member, q Request, need Resources, now time.Time) []Reason {
+	h := m.Host
+	var out []Reason
+	add := func(code ReasonCode, detail string) {
+		out = append(out, Reason{Code: code, Host: h.ID, Detail: detail})
+	}
+	switch {
+	case m.Boot == "":
+		add(ReasonUnobserved, "no current observation")
+	case !m.fresh(p, now):
+		add(ReasonStale, "last observed "+m.SeenAt.Format(time.RFC3339))
+	}
+	if m.Draining {
+		add(ReasonDraining, "accepts no new work")
+	}
+	if q.Quiet && m.noisy(p) {
+		add(ReasonNoise, fmt.Sprintf("unmanaged work uses %s CPU", cpus(m.Unmanaged.MilliCPU)))
+	}
+	if h.MicrosPerHour > 0 && len(s.unaffordable(m, q, need)) == 0 {
+		cost := ceiling(h, q, need)
+		inBudget, onHost := s.committed(q)
+		b := s.Budgets[q.Budget]
+		if cost > b.Limit-b.Spent-inBudget || h.BudgetMicros > 0 && cost > h.BudgetMicros-s.Spent[h.ID]-onHost[h.ID] {
+			add(ReasonCommitted, fmt.Sprintf("may cost %d micros, and running work has committed the rest", cost))
+		}
+	}
+	return out
+}
+
+// committed sums the ceilings of live reservations, other than q's own, against q's budget and each host.
+func (s *state) committed(q Request) (inBudget int64, onHost map[string]int64) {
+	onHost = map[string]int64{}
+	for id, r := range s.Live {
+		if id == q.ID {
+			continue
+		}
+		onHost[r.Host] += r.CeilingMicros
+		if r.Request.Budget == q.Budget {
+			inBudget += r.CeilingMicros
+		}
+	}
+	return inBudget, onHost
+}
+
+// crowded lists conflicts with other reservations on the host.
+func (s *state) crowded(m *member, q Request, need Resources) []Reason {
+	var out []Reason
+	add := func(code ReasonCode, detail string) {
+		out = append(out, Reason{Code: code, Host: m.Host.ID, Detail: detail})
+	}
+	free, others := m.open(), 0
+	quietBy := ""
+	for _, r := range s.liveOn(m.Host.ID) {
+		if r.Request.ID == q.ID {
+			continue
+		}
+		others++
+		free = free.minus(r.takes())
+		if r.Request.Quiet {
+			quietBy = r.Request.ID
+		}
+	}
+	switch {
+	case quietBy != "":
+		add(ReasonQuiet, "host is reserved quiet for "+quietBy)
+	case q.Quiet && others > 0:
+		add(ReasonQuiet, fmt.Sprintf("needs the whole host, which holds %d reservations", others))
+	}
+	if m.Host.Slots > 0 && others >= m.Host.Slots {
+		add(ReasonSlots, fmt.Sprintf("all %d slots are in use", m.Host.Slots))
+	}
+	if short := need.shortfall(free); short != "" {
+		add(ReasonCapacity, short)
+	}
+	return out
+}
+
+// refusals is the complete check for starting q on a host now. Empty means it may start.
+func (s *state) refusals(p Policy, m *member, q Request, need Resources, now time.Time) []Reason {
+	if s.PlacementOff {
+		return []Reason{{Code: ReasonPlacementOff, Detail: "new placement is disabled"}}
+	}
+	out := append(s.unfit(m, q, need, now), s.unready(p, m, q, need, now)...)
+	return append(out, s.crowded(m, q, need)...)
+}
+
+// admit moves a queued request into a new reservation. The caller has checked refusals.
+func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) *holding {
+	need := s.demand(e.Request)
+	s.Fence++
+	s.Epoch++
+	r := &holding{
+		Reservation: Reservation{
+			Ticket: Ticket{Request: e.Request.ID, Fence: s.Fence}, Request: e.Request, Host: m.Host.ID, Boot: m.Boot,
+			Phase: Reserved, Held: need, ReservedAt: now, LaunchBy: now.Add(p.LaunchWithin),
+			CeilingMicros: ceiling(m.Host, e.Request, need), Outcome: OutcomeUnknown, Why: why,
+		},
+		Rate: rate(m.Host, need, e.Request.Quiet), Entry: *e,
+	}
+	r.Entry.Request = Request{}
+	r.Entry.Declined, r.Entry.DeclinedUntil, r.Entry.DeclinedWhy = nil, time.Time{}, ""
+	s.Live[e.Request.ID] = r
+	delete(s.Queue, e.Request.ID)
+	return r
+}

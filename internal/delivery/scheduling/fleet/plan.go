@@ -1,0 +1,541 @@
+package fleet
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"time"
+)
+
+const (
+	// window is how many of the first-ranked requests are placed by joint search. The rest are placed one at a time.
+	window = 10
+	// searchLimit bounds the joint search in steps, so a plan depends only on its inputs.
+	searchLimit = 4000
+	// estimated is how many waiting requests get an estimated start.
+	estimated = 64
+)
+
+// span is capacity in use on a lane for a time. A held span reserves the future start of waiting work.
+type span struct {
+	start, end time.Time
+	use        []int64
+	quiet      bool
+	held       string
+}
+
+// lane is one host's timeline during planning. Amounts are vectors over planner.kinds.
+type lane struct {
+	m     *member
+	base  []int64
+	spans []span
+	// left is what the host's own budget still allows, when it has one.
+	left int64
+}
+
+func (ln *lane) push(sp span) { ln.spans = append(ln.spans, sp) }
+func (ln *lane) pop()         { ln.spans = ln.spans[:len(ln.spans)-1] }
+
+// fits reports whether a use can hold from start until end beside every span, including those that begin meanwhile.
+func (ln *lane) fits(use []int64, quiet bool, start, end time.Time) bool {
+	if !ln.fitsAt(use, quiet, start) {
+		return false
+	}
+	for _, sp := range ln.spans {
+		if sp.start.After(start) && sp.start.Before(end) && !ln.fitsAt(use, quiet, sp.start) {
+			return false
+		}
+	}
+	return true
+}
+
+func (ln *lane) fitsAt(use []int64, quiet bool, at time.Time) bool {
+	others := 0
+	const inline = 8
+	var buffer [inline]int64
+	total := append(buffer[:0], use...)
+	for _, sp := range ln.spans {
+		if sp.start.After(at) || !sp.end.After(at) {
+			continue
+		}
+		if quiet || sp.quiet {
+			return false
+		}
+		others++
+		for i, n := range sp.use {
+			total[i] += n
+		}
+	}
+	if slots := ln.m.Host.Slots; slots > 0 && others >= slots {
+		return false
+	}
+	for i, n := range total {
+		if n > ln.base[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// seat is one request on one lane it may use.
+type seat struct {
+	lane     int
+	host     string
+	est      estimate
+	ceiling  int64
+	late     bool
+	risk     int64
+	scarce   int64
+	slower   int64 // whole seconds behind the job's fastest seat, so a smaller difference does not decide
+	moving   int64
+	headroom int64
+}
+
+// job is a queued request prepared for planning.
+type job struct {
+	e        *entry
+	need     Resources
+	use      []int64
+	occupies time.Duration
+	waited   time.Duration
+	aged     bool
+	pressing bool
+	priority int
+	turn     int
+	seats    []seat // best first
+	blocked  bool   // no enrolled host could run it as things stand
+}
+
+func (j *job) id() string { return j.e.Request.ID }
+
+// sameTier reports whether a and b differ only in ways policy does not rank strictly.
+func sameTier(a, b *job) bool {
+	return !a.aged && !b.aged && a.priority == b.priority && a.pressing == b.pressing
+}
+
+// start is one placement of a plan.
+type start struct {
+	job  *job
+	seat seat
+}
+
+// score ranks plans that start the same requests. Earlier fields decide first and lower is better.
+type score [7]int64
+
+// plan is one feasible outcome for an ordered set of requests. started has one element per request.
+type plan struct {
+	started []bool
+	starts  []start
+	score   score
+}
+
+func (p *plan) hostOf(id string) string {
+	for _, s := range p.starts {
+		if s.job.id() == id {
+			return s.seat.host
+		}
+	}
+	return ""
+}
+
+// planner searches for placements against a copy of the ledger's capacity. It never changes the ledger.
+type planner struct {
+	s      *state
+	p      Policy
+	now    time.Time
+	kinds  []string
+	lanes  []*lane
+	jobs   []*job // ranked
+	budget map[string]int64
+	free   bool // refuse priced hosts
+
+	order     []*job
+	best      *plan
+	cur       plan
+	waiters   int
+	steps     int
+	truncated bool
+}
+
+func newPlanner(s *state, p Policy, now time.Time) *planner {
+	pl := &planner{s: s, p: p, now: now, budget: map[string]int64{}}
+	all := make([]Resources, 0, len(s.Hosts)+len(s.Live)+len(s.Queue))
+	for _, m := range s.Hosts {
+		all = append(all, m.Host.Capacity)
+	}
+	for _, r := range s.Live {
+		all = append(all, r.takes())
+	}
+	for _, e := range s.Queue {
+		all = append(all, e.Request.Need)
+	}
+	pl.kinds = deviceKinds(all...)
+	_, committed := s.committed(Request{})
+	for id, b := range s.Budgets {
+		inBudget, _ := s.committed(Request{Budget: id})
+		pl.budget[id] = b.Limit - b.Spent - inBudget
+	}
+	for _, id := range s.hostIDs() {
+		m := s.Hosts[id]
+		ln := &lane{m: m, base: pl.vector(m.open()), left: m.Host.BudgetMicros - s.Spent[id] - committed[id]}
+		for _, r := range s.liveOn(id) {
+			ln.push(span{start: now, end: s.ends(r, now), use: pl.vector(r.takes()), quiet: r.Request.Quiet})
+		}
+		pl.lanes = append(pl.lanes, ln)
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.Queue)) {
+		pl.jobs = append(pl.jobs, pl.prepare(s.Queue[id]))
+	}
+	pl.rank()
+	return pl
+}
+
+func (pl *planner) vector(r Resources) []int64 {
+	v := append(make([]int64, 0, 3+len(pl.kinds)), r.MilliCPU, r.Memory, r.Storage)
+	for _, kind := range pl.kinds {
+		v = append(v, r.Devices[kind])
+	}
+	return v
+}
+
+func (pl *planner) prepare(e *entry) *job {
+	q := e.Request
+	j := &job{
+		e: e, need: pl.s.demand(q), occupies: q.Limit + q.Cleanup, blocked: true,
+		waited: max(0, pl.now.Sub(q.Submitted)), priority: q.Priority,
+	}
+	j.use = pl.vector(j.need)
+	j.aged = pl.p.StarveAfter > 0 && j.waited >= pl.p.StarveAfter
+	if pl.p.AgeStep > 0 {
+		j.priority += int(j.waited / pl.p.AgeStep)
+	}
+	for i, ln := range pl.lanes {
+		if len(pl.s.unfit(ln.m, q, j.need, pl.now)) > 0 {
+			continue
+		}
+		j.blocked = false
+		if pl.s.PlacementOff || len(pl.s.unready(pl.p, ln.m, q, j.need, pl.now)) > 0 ||
+			e.declines(ln.m.Host.ID, pl.now) {
+			continue
+		}
+		j.seats = append(j.seats, pl.seat(j, i))
+	}
+	fastest := q.Limit // no estimate exceeds it
+	for _, st := range j.seats {
+		fastest = min(fastest, st.est.expected)
+	}
+	for i := range j.seats {
+		j.seats[i].slower = int64((j.seats[i].est.expected - fastest) / time.Second)
+	}
+	slices.SortStableFunc(j.seats, func(a, b seat) int {
+		return cmp.Or(compareBool(b.late, a.late), cmp.Compare(a.ceiling, b.ceiling), cmp.Compare(a.risk, b.risk),
+			cmp.Compare(a.scarce, b.scarce), cmp.Compare(a.slower, b.slower),
+			cmp.Compare(a.moving, b.moving), cmp.Compare(a.headroom, b.headroom))
+	})
+	// Pressing work misses its deadline unless it starts soon.
+	if len(j.seats) > 0 && !q.Deadline.IsZero() {
+		latest := q.Deadline.Add(-j.seats[0].est.high)
+		j.pressing = !latest.After(pl.now.Add(pl.p.AgeStep)) && !q.Deadline.Before(pl.now.Add(j.seats[0].est.expected))
+	}
+	return j
+}
+
+func (e *entry) declines(host string, now time.Time) bool {
+	return now.Before(e.DeclinedUntil) && slices.Contains(e.Declined, host)
+}
+
+func (pl *planner) seat(j *job, i int) seat {
+	h, q := pl.lanes[i].m.Host, j.e.Request
+	st := seat{
+		lane: i, host: h.ID, est: pl.s.predict(q, pl.lanes[i].m), ceiling: ceiling(h, q, j.need),
+		moving: pl.lanes[i].m.missing(q), headroom: h.Capacity.MilliCPU - j.need.MilliCPU,
+	}
+	st.risk = ceilDiv(h.InterruptPPM*int64(st.est.expected/time.Second), secondsPerHour)
+	st.late = !q.Deadline.IsZero() && pl.now.Add(st.est.high).After(q.Deadline)
+	for kind, n := range h.Capacity.Devices {
+		if n > 0 && j.need.Devices[kind] == 0 {
+			st.scarce++
+		}
+	}
+	return st
+}
+
+// rank orders the queue: aged work by age, then priority raised by waiting, then work about to miss its deadline, then
+// Designs in turn, then arrival.
+func (pl *planner) rank() {
+	base := func(a, b *job) int {
+		if c := compareBool(a.aged, b.aged); c != 0 {
+			return c
+		}
+		arrival := cmp.Or(a.e.Request.Submitted.Compare(b.e.Request.Submitted), cmp.Compare(a.e.Seq, b.e.Seq))
+		if a.aged {
+			return arrival
+		}
+		return cmp.Or(cmp.Compare(b.priority, a.priority), compareBool(a.pressing, b.pressing),
+			cmp.Compare(a.turn, b.turn), arrival)
+	}
+	running := map[string]int{}
+	for _, r := range pl.s.Live {
+		running[r.Request.Design]++
+	}
+	slices.SortFunc(pl.jobs, base)
+	turns := map[string]int{}
+	for i, j := range pl.jobs {
+		if i > 0 && !sameTier(pl.jobs[i-1], j) {
+			clear(turns)
+		}
+		design := j.e.Request.Design
+		j.turn = running[design] + turns[design]
+		turns[design]++
+	}
+	slices.SortFunc(pl.jobs, base)
+}
+
+// contested returns the first-ranked requests that have somewhere to run, for joint search, and the others.
+func (pl *planner) contested() (first, rest []*job) {
+	for _, j := range pl.jobs {
+		switch {
+		case len(j.seats) == 0:
+		case len(first) < window:
+			first = append(first, j)
+		default:
+			rest = append(rest, j)
+		}
+	}
+	return first, rest
+}
+
+// solve finds the best plan for jobs in the given order. An earlier request that can start always does. Among plans
+// that start the same requests, score decides.
+func (pl *planner) solve(order []*job, free bool) *plan {
+	pl.order, pl.free = order, free
+	pl.best, pl.cur, pl.waiters, pl.steps = nil, plan{}, 0, 0
+	pl.search(0)
+	return pl.best
+}
+
+func (pl *planner) search(i int) {
+	if pl.steps++; pl.steps > searchLimit && pl.best != nil {
+		pl.truncated = true
+		return
+	}
+	if pl.best != nil && compareStarted(pl.cur.started, pl.best.started[:i]) > 0 {
+		return
+	}
+	if i == len(pl.order) {
+		if pl.best == nil || cmp.Or(compareStarted(pl.cur.started, pl.best.started),
+			slices.Compare(pl.cur.score[:], pl.best.score[:])) < 0 {
+			pl.best = &plan{
+				started: slices.Clone(pl.cur.started),
+				starts:  slices.Clone(pl.cur.starts),
+				score:   pl.cur.score,
+			}
+		}
+		return
+	}
+	j, before := pl.order[i], pl.cur.score
+	placed := false
+	for _, st := range j.seats {
+		if !pl.open(j, st) {
+			continue
+		}
+		placed = true
+		pl.take(j, st)
+		pl.search(i + 1)
+		pl.undo(j, st)
+		pl.cur.score = before
+	}
+	if !placed {
+		ln := pl.hold(j)
+		pl.cur.started = append(pl.cur.started, false)
+		pl.waiters++
+		pl.search(i + 1)
+		pl.waiters--
+		pl.cur.started = pl.cur.started[:len(pl.cur.started)-1]
+		if ln != nil {
+			ln.pop()
+		}
+		pl.cur.score = before
+	}
+}
+
+// compareStarted prefers the plan that starts the first request on which they differ.
+func compareStarted(a, b []bool) int { return slices.CompareFunc(a, b, compareBool) }
+
+// open reports whether a job can start on a seat now without delaying protected work.
+func (pl *planner) open(j *job, st seat) bool {
+	ln := pl.lanes[st.lane]
+	if st.ceiling > 0 && (pl.free || st.ceiling > pl.budget[j.e.Request.Budget] ||
+		ln.m.Host.BudgetMicros > 0 && st.ceiling > ln.left) {
+		return false
+	}
+	return ln.fits(j.use, j.e.Request.Quiet, pl.now, pl.now.Add(j.occupies))
+}
+
+func (pl *planner) take(j *job, st seat) {
+	pl.occupy(j, st)
+	pl.cur.started = append(pl.cur.started, true)
+	pl.cur.starts = append(pl.cur.starts, start{job: j, seat: st})
+	late := int64(0)
+	if st.late {
+		late = 1
+	}
+	for i, n := range []int64{late, st.ceiling, st.risk, 0, st.scarce, st.slower, st.moving} {
+		pl.cur.score[i] += n
+	}
+}
+
+func (pl *planner) undo(j *job, st seat) {
+	pl.cur.started = pl.cur.started[:len(pl.cur.started)-1]
+	pl.cur.starts = pl.cur.starts[:len(pl.cur.starts)-1]
+	pl.lanes[st.lane].pop()
+	pl.lanes[st.lane].left += st.ceiling
+	pl.budget[j.e.Request.Budget] += st.ceiling
+}
+
+func (pl *planner) occupy(j *job, st seat) {
+	ln := pl.lanes[st.lane]
+	ln.push(span{start: pl.now, end: pl.now.Add(st.est.expected), use: j.use, quiet: j.e.Request.Quiet})
+	ln.left -= st.ceiling
+	pl.budget[j.e.Request.Budget] -= st.ceiling
+}
+
+// hold protects the earliest start of the first waiting request from everything ranked after it. Aged work ranks by age,
+// so each aged request in turn becomes the first one waiting. It returns the lane it changed.
+func (pl *planner) hold(j *job) *lane {
+	if pl.waiters > 0 {
+		return nil
+	}
+	at, st, ok := pl.earliest(j)
+	if !ok {
+		return nil
+	}
+	ln := pl.lanes[st.lane]
+	ln.push(span{start: at, end: at.Add(j.occupies), use: j.use, quiet: j.e.Request.Quiet, held: j.id()})
+	const headStart = 3
+	pl.cur.score[headStart] += int64(at.Sub(pl.now) / time.Second)
+	return ln
+}
+
+// earliest estimates when and where waiting work can start, from the predicted ends of everything placed so far.
+func (pl *planner) earliest(j *job) (time.Time, seat, bool) {
+	var when time.Time
+	var where seat
+	found := false
+	for _, st := range j.seats {
+		if pl.free && st.ceiling > 0 {
+			continue
+		}
+		ln := pl.lanes[st.lane]
+		times := append(make([]time.Time, 0, 1+len(ln.spans)), pl.now)
+		for _, sp := range ln.spans {
+			times = append(times, sp.end)
+		}
+		slices.SortFunc(times, time.Time.Compare)
+		for _, at := range times {
+			if found && !at.Before(when) {
+				break
+			}
+			end := at.Add(j.occupies)
+			if expires := ln.m.Host.ExpiresAt; !expires.IsZero() && end.After(expires) {
+				break
+			}
+			if ln.fits(j.use, j.e.Request.Quiet, at, end) {
+				when, where, found = at, st, true
+				break
+			}
+		}
+	}
+	return when, where, found
+}
+
+// replay puts a plan on the lanes for good, including the starts it protects.
+func (pl *planner) replay(order []*job, chosen *plan, free bool) {
+	pl.free, pl.waiters = free, 0
+	next := 0
+	for i, j := range order {
+		if chosen.started[i] {
+			pl.occupy(j, chosen.starts[next].seat)
+			next++
+			continue
+		}
+		pl.hold(j)
+		pl.waiters++
+	}
+}
+
+// fill places the rest of the queue one request at a time beside what is already on the lanes.
+func (pl *planner) fill(rest []*job) []start {
+	var out []start
+	for _, j := range rest {
+		i := slices.IndexFunc(j.seats, func(st seat) bool { return pl.open(j, st) })
+		if i < 0 {
+			pl.hold(j)
+			pl.waiters++
+			continue
+		}
+		pl.occupy(j, j.seats[i])
+		out = append(out, start{job: j, seat: j.seats[i]})
+	}
+	return out
+}
+
+// forecast estimates the start of waiting jobs, assuming each takes its expected time. It uses copies of the lanes.
+func (pl *planner) forecast(waiting []*job) map[string]forecast {
+	kept := make([][]span, len(pl.lanes))
+	for i, ln := range pl.lanes {
+		kept[i] = ln.spans
+		ln.spans = slices.Clone(ln.spans)
+	}
+	out := map[string]forecast{}
+	for _, j := range waiting[:min(len(waiting), estimated)] {
+		// A protected start is already on a lane. It stands for the job itself.
+		if at, host, ok := pl.unhold(j); ok {
+			out[j.id()] = forecast{at: at, host: host}
+			continue
+		}
+		if at, st, ok := pl.earliest(j); ok {
+			pl.lanes[st.lane].push(span{
+				start: at, end: at.Add(st.est.expected), use: j.use, quiet: j.e.Request.Quiet,
+			})
+			out[j.id()] = forecast{at: at, host: st.host}
+		}
+	}
+	for i, ln := range pl.lanes {
+		ln.spans = kept[i]
+	}
+	return out
+}
+
+type forecast struct {
+	at   time.Time
+	host string
+}
+
+// unhold shortens a protected start to its expected time, so later estimates are not made from the worst case.
+func (pl *planner) unhold(j *job) (time.Time, string, bool) {
+	for _, ln := range pl.lanes {
+		for i := range ln.spans {
+			if sp := &ln.spans[i]; sp.held == j.id() {
+				sp.end = sp.start.Add(pl.s.predict(j.e.Request, ln.m).expected)
+				return sp.start, ln.m.Host.ID, true
+			}
+		}
+	}
+	return time.Time{}, "", false
+}
+
+// heldFrom names the protected work that keeps a job off a host it would otherwise overlap.
+func (pl *planner) heldFrom(j *job, ln *lane) (string, time.Time) {
+	end := pl.now.Add(j.occupies)
+	for _, sp := range ln.spans {
+		if sp.held == "" || sp.held == j.id() || !sp.start.Before(end) {
+			continue
+		}
+		alone := lane{m: ln.m, base: ln.base, spans: []span{sp}}
+		if !alone.fitsAt(j.use, j.e.Request.Quiet, sp.start) {
+			return sp.held, sp.start
+		}
+	}
+	return "", time.Time{}
+}
