@@ -13,7 +13,7 @@ import (
 // Exercise only the site's plan and authority commands. The inventory contains absolute
 // command paths, so block process launches and network access even outside PATH.
 const runFleetSite = `
-import json, runpy, sys
+import json, os, runpy, subprocess, sys
 
 def guard(event, args):
     if event.startswith(("subprocess.", "socket.", "os.exec", "os.spawn", "os.posix_spawn", "os.system", "os.fork")):
@@ -21,7 +21,20 @@ def guard(event, args):
 
 sys.addaudithook(guard)
 sys.argv = sys.argv[1:]
+if sys.argv[1] == "supervise":
+    calls = []
+    def scripted(argv, **kwargs):
+        assert os.environ["PATH"] == "/run/current-system/sw/bin"
+        assert os.environ["XDG_RUNTIME_DIR"] == "/run/user/" + str(os.getuid())
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout='{"outcome":"passed"}')
+    subprocess.run = scripted
 runpy.run_path(sys.argv[0], run_name="__main__")
+if sys.argv[1] == "supervise":
+    assert calls[0][1] == "supervise" and len(calls) == 2
+    assert calls[1][0].endswith("/systemd-run") and "--user" in calls[1] and "follow" in calls[1]
+    assert calls[1][-4:] == ["--operation", "controller-switch", "--rollout", "rollout-gnomon"]
+    assert calls[0][3] == calls[1][calls[1].index("--plan")+1]
 if sys.argv[1] == "plan":
     with open("plan.json") as f:
         plan = json.load(f)
@@ -118,4 +131,51 @@ func TestDeliveryFleetOnlineSite(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestStandingFleetSite(t *testing.T) {
+	t.Parallel()
+	site := &fleetSite{dir: t.TempDir()}
+	site.mkdir(t, "home")
+	site.runSite(t, nil, "", "standing", ".")
+	// Same host installation, different rollout and watch. No root-owned release file.
+	for _, watch := range []string{"vermissian", "gnomon"} {
+		op := fields{"host": "ultraviolet", "rollout": "rollout-" + watch, "after": []fields{{"host": watch}}}
+		site.runSite(t, op, "independent watch", "check", ".", "ultraviolet")
+		op["watch"] = fields{"host": watch}
+		site.runSite(t, op, "", "check", ".", "ultraviolet")
+		site.runSite(
+			t,
+			nil,
+			"",
+			"snapshot",
+			".",
+			"rollout-"+watch,
+			fleetRevision("a"),
+			"/store/pkg",
+			"sha256-value",
+			watch,
+			"ultraviolet",
+		)
+		site.runSite(
+			t,
+			nil,
+			"already",
+			"snapshot",
+			".",
+			"rollout-"+watch,
+			fleetRevision("b"),
+			"/store/other",
+			"sha256-other",
+			watch,
+			"ultraviolet",
+		)
+	}
+	site.runSite(
+		t,
+		fields{"host": "ultraviolet", "phase": "health", "operation": "controller-switch", "rollout": "rollout-gnomon"},
+		"",
+		"supervise",
+		".",
+	)
 }

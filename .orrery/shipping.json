@@ -6,33 +6,6 @@
     "command": [".orrery/helpers/source/orrery-release", "--bindings", "/etc/orrery-shipping/source.json"],
     "timeoutSeconds": 120
   },
-  "stages": [
-    {"name": "canary", "destinations": [{"path": "service:vermissian", "publisher": "guarded-transition"}]},
-    {"name": "workstation", "destinations": [{"path": "service:gnomon", "publisher": "guarded-transition"}]},
-    {"name": "controller", "destinations": [{"path": "service:ultraviolet", "publisher": "guarded-transition"}]}
-  ],
-  "bindings": [
-    {"id": "source", "command": [".orrery/helpers/source/orrery-release", "--bindings", "/etc/orrery-shipping/source.json", "source"],
-     "enforces": true, "synchronous": true, "repeatable": true,
-     "writes": [{"kind": "git-ref", "id": "main", "action": "publish"}, {"kind": "git-ref", "id": "v*", "action": "publish"}]},
-    {"id": "pin", "command": [".orrery/helpers/source/orrery-release", "--bindings", "/etc/orrery-shipping/source.json", "pin"],
-     "enforces": true, "synchronous": true, "repeatable": true,
-     "writes": [{"kind": "pin", "id": "orrery", "action": "publish", "exposes": [
-       {"resource": "service:vermissian", "how": "an ordinary NixOS switch"},
-       {"resource": "service:gnomon", "how": "an ordinary NixOS switch"},
-       {"resource": "service:ultraviolet", "how": "an ordinary NixOS switch"}
-     ]}]},
-    {"id": "published", "command": [".orrery/helpers/source/orrery-release", "--bindings", "/etc/orrery-shipping/source.json", "read"]},
-    {"id": "distribute", "command": [".orrery/helpers/fleet/orrery-rollout", "--bindings", "/etc/orrery-shipping/rollout.json", "distribute"],
-     "enforces": true, "synchronous": true, "repeatable": true,
-     "writes": [{"kind": "cache", "id": "orrery", "action": "publish"}]},
-    {"id": "switch", "command": [".orrery/helpers/fleet/orrery-rollout", "--bindings", "/etc/orrery-shipping/rollout.json", "switch"],
-     "enforces": true, "synchronous": true, "repeatable": true,
-     "writes": [{"kind": "service", "id": "*", "action": "switch"}]},
-    {"id": "read", "command": [".orrery/helpers/fleet/orrery-rollout", "--bindings", "/etc/orrery-shipping/rollout.json", "read"]},
-    {"id": "healthy", "command": [".orrery/helpers/fleet/orrery-rollout", "--bindings", "/etc/orrery-shipping/rollout.json", "healthy"]},
-    {"id": "told", "command": [".orrery/helpers/fleet/orrery-rollout", "--bindings", "/etc/orrery-shipping/rollout.json", "told"]}
-  ],
   "hosted": [
     {"id": "ci", "command": "scripts/hosted-ci.sh"}
   ]

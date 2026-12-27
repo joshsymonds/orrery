@@ -63,6 +63,8 @@ type settings struct {
 	System  string `json:"system"`
 	// Expect names the packages and units, as shell patterns, that a release is expected to change.
 	Expect []string `json:"expect"`
+	// EquivalentUnits names exact services eligible for a store reference comparison during prepare.
+	EquivalentUnits []string `json:"equivalentUnits"`
 	// Controller marks the host whose switch silences Orrery's own alerts.
 	Controller bool `json:"controller"`
 	PollMillis int  `json:"pollMillis"`
@@ -91,6 +93,7 @@ type host struct {
 	settings
 
 	name, config, exe string
+	storeDir          string // Only disposable tests use a store outside /nix/store.
 	all               map[string]settings
 	// look overrides how long one look at a watched host may take. Only tests set it.
 	lookTime time.Duration
@@ -113,7 +116,7 @@ func loadHost(config, name string) (*host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read fleet.json: %w", err)
 	}
-	h := &host{name: name, config: config, all: map[string]settings{}}
+	h := &host{name: name, config: config, storeDir: "/nix/store", all: map[string]settings{}}
 	for id, raw := range file.Hosts {
 		var s settings
 		for _, layer := range []json.RawMessage{file.Defaults, raw} {

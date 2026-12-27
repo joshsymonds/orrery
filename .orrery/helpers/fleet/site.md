@@ -1,10 +1,42 @@
 # Fleet operator setup
 
-The [policy](../../shipping.json) uses the agreed copies of the adapters. Install the privileged
-helper from a separately approved revision. The initial binary comes from v0.99.0. Follow the
-[fleet installation](../../../docs/delivery/orrery-fleet.md#installing-it) on every target.
-Keep the same store path and garbage collector root. Use an absolute store interpreter for the
-installed Python scripts so the transient system services need no shell profile.
+## Standing installation
+
+Use this option only where the host owner delegates fleet activation. Existing installations
+keep their configured restrictions. Build the [privileged helper](../../../docs/delivery/orrery-fleet.md#installing-it)
+from a trusted revision and retain its store path and garbage collector root. Use an absolute store
+interpreter for installed Python scripts. From the trusted tree render once into a private directory.
+
+```sh
+.orrery/helpers/fleet/orrery-site standing "$STAGING"
+```
+
+Install the resulting fleet.json, orrery-site and scripts/delivery/probes/orrery-probe under
+`/etc/orrery-shipping` as root on each host. Keep credentials out of these files. The helper
+retains host holds, expected package and preparation checks, live predecessors and the armed
+controller watch. The standing site refuses unattended override and automatic restoration.
+On Ultraviolet keep the [signing configuration](../../../docs/delivery/orrery-source.md#bindings)
+and operational access private. The user manager and SSH access must work without a login.
+
+The Shipper chooses a builder from the online workstations each time. Use the installed
+`orrery-fleet --config /etc/orrery-shipping/fleet.json --host HOST` under the site's existing
+sudo rules for package, prepare, watch-arm, switch, status and observe. After distribution,
+record the expected package identity for the unprivileged continuity probes on Ultraviolet.
+For example, with Vermissian offline, the Shipper runs the following as the operating user.
+
+```sh
+STATE="$HOME/.local/state/orrery-shipping"
+mkdir -p -m 700 "$STATE/records"
+/etc/orrery-shipping/orrery-site snapshot "$STATE" "$ROLLOUT" "$REVISION" "$PACKAGE" "$NAR_HASH" gnomon ultraviolet
+```
+
+These inputs are keyed by rollout and immutable on repeat. No privileged file changes between
+Releases. The launcher sets PATH and XDG_RUNTIME_DIR for the transient process. A passing
+controller health check starts an independent user unit keyed by operation to follow the original
+results. Inspect the result record and any loss alert. A healthy service alone cannot prove
+that work survived.
+
+## Legacy installation with a staged plan
 
 Run the following from the approved tree into a private staging directory. BUILDER is the first
 online workstation in rollout order. FLEET is the store path built using default.nix.
@@ -31,6 +63,8 @@ Stage that plan.json as a root-owned file in the same /etc directory on each sel
 Only the matching package, order and rollout can pass the host check. Keep it stable through
 recovery and remove it when settled. A plan alone grants no effect. If no workstation can watch,
 use the existing operator-supervised process with the owner's approval.
+
+## Recovery for either installation
 
 On the watch host, `sudo -n "$FLEET/libexec/orrery-fleet" --config /etc/orrery-shipping/fleet.json --host "$BUILDER" watch-status "$WATCH"`
 reads the incident even when Ultraviolet is unavailable. WATCH is the incident ID with slashes

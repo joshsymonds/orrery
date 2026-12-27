@@ -4,6 +4,7 @@
     orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX]
     orrery-probe PHASE --plan PLAN --record RECORD --check [--operation ID --rollout ID [--window N]]
     orrery-probe supervise --plan PLAN --record RECORD <REQUEST
+    orrery-probe follow --plan PLAN --record RECORD --rollout ROLLOUT --operation ID
 
 PHASE is baseline, canary, snapshot, controller or results, or canary-restored or controller-restored after a
 restoration. docs/delivery/orrery-probes.md describes the plan, what each phase establishes and what it does not.
@@ -20,6 +21,8 @@ shipping policy that expects "verdict pass": unknown exits 0 and prints nothing.
 verdict of that supervised window counts.
 
 supervise answers one JSON request of the fleet's supervisor with one look. Every verdict then exits 0, as JSON.
+follow waits independently for the original results of a supervised controller switch. Complete, loss and stale evidence
+all exit 0. Loss also leaves a .alert file beside the record. An error can be retried by the supervisor.
 """
 import argparse
 import email.utils
@@ -513,7 +516,10 @@ echo untracked >untracked
 
     def holders(self):
         found = {}
-        for host in self.plan["hosts"]:
+        hosts = self.plan["hosts"]
+        if self.phase == "follow":
+            hosts = sorted({s["holder"]["host"] for s in self.snapshot("sessions")["sessions"]})
+        for host in hosts:
             for line in self.on(host, HOLDERS).splitlines():
                 session, pid, start, state = line.split("\t")
                 found[session] = dict(host=host, pid=int(pid), start=int(start), state=state)
@@ -563,7 +569,7 @@ echo untracked >untracked
             return claim(name, FAIL, "; ".join(lost), lost=lost, **evidence)
         if unread:
             return claim(name, UNKNOWN, f"the controller has not taken what {', '.join(unread)} left", **evidence)
-        if waiting and self.phase == "results":
+        if waiting and self.phase in ("results", "follow"):
             return claim(name, UNKNOWN, f"{', '.join(waiting)} still run", **evidence)
         return claim(name, PASS, **evidence)
 
@@ -626,12 +632,17 @@ echo untracked >untracked
             add("controller", lambda: self.processes(self.controller))
         if self.phase in ("canary", "controller") or self.phase in SWITCHED:
             add("exchange", lambda: self.exchange(replaced=True))
-        if self.phase not in ("baseline", "results"):
+        if self.phase not in ("baseline", "results", "follow"):
             add("receipts", self.receipts)
+        if self.phase == "follow":
+            # Missing rows in a different store would look like lost work.
+            add("store", lambda: [self.store()])
+            if out[0]["outcome"] != PASS:
+                return out
         if self.phase in ("snapshot", "controller") or controller:
             add("store", lambda: [self.store()])
             add("releases", lambda: [self.releases()])
-        if self.phase in ("snapshot", "controller", "results") or controller:
+        if self.phase in ("snapshot", "controller", "results", "follow") or controller:
             add("commands", lambda: [self.executions()])
             add("sessions", lambda: [self.sessions()])
         if self.phase in SWITCHED:
@@ -763,13 +774,13 @@ class Record:
     """The durable state of one rollout's probes. A probe that is started again continues from it. Host names the canary
     whose switch the record holds, and the plan is seen as that record's view of it."""
 
-    def __init__(self, path, whole, host=None):
+    def __init__(self, path, whole, host=None, *, wait=False):
         self.source, self.whole = path, whole
         plan = view(whole, host or whole["canary"])
         self.path = os.path.abspath(locate(path, plan))
         self.lock = open(self.path + ".lock", "w", encoding="utf-8")
         try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(self.lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as err:
             raise Refused(f"another probe is using {path}") from err
         try:
@@ -782,13 +793,17 @@ class Record:
             raise Refused(f"{path} belongs to another plan: start a new record for a changed plan")
 
     def save(self):
-        temporary = self.path + ".new"
+        self.write(self.path, self.data)
+
+    @staticmethod
+    def write(path, data):
+        temporary = path + ".new"
         with open(temporary, "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as file:
-            json.dump(self.data, file, indent=1)
+            json.dump(data, file, indent=1)
             file.flush()
             os.fsync(file.fileno())
-        os.replace(temporary, self.path)
-        directory = os.open(os.path.dirname(self.path), os.O_RDONLY)
+        os.replace(temporary, path)
+        directory = os.open(os.path.dirname(path), os.O_RDONLY)
         try:
             os.fsync(directory)
         finally:
@@ -818,6 +833,21 @@ class Record:
         return attempt
 
 
+def observe(look):
+    """One observation, without writing the record."""
+    attempt = look.attempt
+    began = time.time()
+    claims = look.claims()
+    outcomes = {c["outcome"] for c in claims}
+    # Every fact of the look is at least as recent as its beginning.
+    attempt["claims"], attempt["looks"], attempt["observed"] = claims, attempt["looks"] + 1, began
+    attempt["verdict"] = UNKNOWN
+    if FAIL in outcomes:
+        attempt["verdict"] = FAIL
+    elif outcomes == {PASS} and time.time() <= attempt["deadline"]:
+        attempt["verdict"] = PASS
+
+
 def decide(record, phase, attempt, once=False):
     """Look until a claim is contradicted, every claim holds or the deadline passes. A failure stays a failure."""
     look = Look(record, phase, attempt, once)
@@ -825,15 +855,7 @@ def decide(record, phase, attempt, once=False):
         return
     attempt["verdict"] = UNKNOWN
     while time.time() < attempt["deadline"]:
-        began = time.time()
-        claims = look.claims()
-        outcomes = {c["outcome"] for c in claims}
-        # Every fact of the look is at least as recent as its beginning.
-        attempt["claims"], attempt["looks"], attempt["observed"] = claims, attempt["looks"] + 1, began
-        if FAIL in outcomes:
-            attempt["verdict"] = FAIL
-        elif outcomes == {PASS} and time.time() <= attempt["deadline"]:
-            attempt["verdict"] = PASS
+        observe(look)
         record.save()
         if attempt["verdict"] != UNKNOWN or once:
             return
@@ -982,6 +1004,72 @@ def restoration(attempt, host):
     return "; ".join([f"restored identity {words[identity]}", *(again or ["no failure was recorded after the switch"])])
 
 
+def follow_source(record, request):
+    """A health pass can age out of promotion while its original work is still running. Never change snapshots."""
+    phases = record.data["phases"]
+    health, snapshots = phases.get("controller"), phases.get("snapshot")
+    if not health or not snapshots or health[-1]["rests"].get("snapshot") != len(snapshots) - 1:
+        return None
+    if any(a["verdict"] != PASS or not belongs(a, request) for a in (health[-1], snapshots[-1])):
+        return None
+    if any(belongs(a, request) for a in phases.get("controller-restored", [])):
+        return None
+    return record.data["id"], len(snapshots) - 1
+
+
+def follow(path, plan, request):
+    """Take one results look at a time. Only lock to read and commit, never during host calls or sleeps."""
+    label = f"follow {request['rollout']}/{request['operation']}"
+    pause = max(0.5, plan.get("retrySeconds", 30))
+    source = None
+    while True:
+        record = Record(path, plan, wait=True)
+        record.lock.close()
+        current = follow_source(record, request)
+        if current is None or source and source != current:
+            print(f"{label} stale controller evidence")
+            return 0
+        source = current
+        phases = record.data["phases"]
+        prior = phases.get("follow", [])
+        last = prior[-1] if prior and prior[-1]["rests"]["snapshot"] == source[1] else None
+        attempt = None
+        if not last or last["verdict"] == UNKNOWN:
+            rests = {**phases["controller"][-1]["rests"], "controller": len(phases["controller"]) - 1}
+            started = time.time()
+            attempt = dict(name=str(len(prior) + 1), started=started, deadline=started + plan["deadlineSeconds"],
+                           rests=rests, looks=0)
+            observe(Look(record, "follow", attempt, once=True))
+
+        record = Record(path, plan, wait=True)
+        with record.lock:
+            if follow_source(record, request) != source:
+                print(f"{label} stale controller evidence")
+                return 0
+            attempts = record.data["phases"].setdefault("follow", [])
+            if len(attempts) != len(prior):
+                continue  # Another follower recorded its look first.
+            if attempt:
+                attempts.append(attempt)
+                record.save()
+            last = attempts[-1]
+            if any(c["name"] == "store" and c["outcome"] == FAIL for c in last["claims"]):
+                print(f"{label} stale: {explain(last)}")
+                return 0
+            if last["verdict"] == FAIL:
+                alert = f"{record.path}.{source[0]}.{source[1]}.alert"
+                if not os.path.exists(alert):
+                    record.write(alert, dict(request, record=record.path, attempt=last))
+                print(f"{label} loss: {explain(last)} ({alert})")
+                return 0
+            if last["verdict"] == PASS:
+                print(f"{label} complete")
+                return 0
+        print(f"{label} pending: {explain(last)}", flush=True)
+        time.sleep(pause)
+        pause = min(300, pause * 2)
+
+
 def latest(path, whole, host, phase, window):
     """The latest attempt of a phase in the record of one host's switch, if it is the window asked for and still counts."""
     expect = view(whole, host)
@@ -1027,19 +1115,23 @@ def report(record, phase, attempt):
 
 def main():
     parser = argparse.ArgumentParser(prog="orrery-probe", description=__doc__.split("\n", maxsplit=1)[0])
-    parser.add_argument("phase", choices=[*RESTS_ON, "supervise"])
+    parser.add_argument("phase", choices=[*RESTS_ON, "supervise", "follow"])
     parser.add_argument("--plan", required=True)
     parser.add_argument("--record", required=True, help="a file, or a directory that keeps one record for each plan")
     parser.add_argument("--attempt", help="begin another attempt under this name; earlier ones stay on record")
     parser.add_argument("--deadline", type=float, help="Unix time at which a new attempt expires")
     parser.add_argument("--check", action="store_true", help="only read the recorded verdict, for a shipping health check")
-    parser.add_argument("--operation", help="with --check: the supervised operation whose verdict counts")
-    parser.add_argument("--rollout", help="with --check: the rollout of that operation")
+    parser.add_argument("--operation", help="with --check or follow: the supervised operation")
+    parser.add_argument("--rollout", help="with --check or follow: the rollout of that operation")
     parser.add_argument("--window", type=int, help="with --check: the window of that operation, 0 unless given")
     parser.add_argument("--host", help="the canary whose record is read or written, by default the plan's own canary")
     args = parser.parse_args()
     window = None
-    if (args.operation, args.rollout, args.window) != (None, None, None):
+    if args.phase == "follow":
+        if not args.operation or not args.rollout or args.check or any(
+                a is not None for a in (args.attempt, args.deadline, args.window, args.host)):
+            parser.error("follow needs --operation and --rollout and takes only --plan and --record with them")
+    elif (args.operation, args.rollout, args.window) != (None, None, None):
         if not args.check or not args.operation or not args.rollout:
             parser.error("--operation and --rollout go together, with --check, and --window needs both")
         window = dict(operation=args.operation, rollout=args.rollout, window=args.window or 0)
@@ -1054,6 +1146,8 @@ def main():
             raise Refused(f"{host} is not a canary of the plan")
         if args.phase in PRIMARY_ONLY and host != plan["canary"]:
             raise Refused(f"{args.phase} belongs to the plan's canary {plan['canary']}, not to {host}")
+        if args.phase == "follow":
+            return follow(args.record, plan, dict(operation=args.operation, rollout=args.rollout))
         if args.check:
             return check(args.record, plan, args.phase, window, args.host)
         if args.phase == "supervise":

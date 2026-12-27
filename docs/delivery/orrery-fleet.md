@@ -347,14 +347,10 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   other WHO stops the switch, and so does a `--supervised` when the list is empty.
 - A diff with other changes than expected stops. `--accept DIGEST` goes on after somebody has read it.
 
-The [shipping policy](../../.orrery/shipping.json) binds `distribute` and `switch` as guarded writes and
-`read`, `healthy` and `told` for evidence. It has no `restore` binding. A grant must cover each write.
-The Shipper runs these bindings on Ultraviolet using `/etc/orrery-shipping/rollout.json`.
-
-Follow the [operator setup](../../.orrery/helpers/fleet/site.md) to render and install the approved files.
-Use the first online workstation as builder, canary and independent watch. Re-render when the builder changes.
-After distribution the owner uses the package receipt and the frozen audience in rollout order to stage
-`plan.json` on each selected host. A plan grants no effects.
+For a [standing installation](../../.orrery/helpers/fleet/site.md), the Shipper can call the supervisor
+directly. Select the builder, canary and watch from online workstations and retain the package receipt
+for the unprivileged probes. Earlier guarded installations use the adapter on Ultraviolet with
+`/etc/orrery-shipping/rollout.json` and a staged plan. The following flags concern that adapter.
 
 When all three are online, Gnomon follows Vermissian and Ultraviolet follows both. If Vermissian was offline
 at selection, Gnomon goes first. Name each predecessor with `--after HOST`. For controller replacement,

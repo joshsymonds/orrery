@@ -93,7 +93,7 @@ func newFleetSite(t *testing.T) *fleetSite {
 	return newFleetSiteOf(t, fleetCanary, fleetController)
 }
 
-func newFleetSiteOf(t *testing.T, canary, controller string) *fleetSite {
+func newFleetSiteOf(t *testing.T, canary, controller string, other ...string) *fleetSite {
 	t.Helper()
 	tool, err := fleetTool()
 	if err != nil {
@@ -123,7 +123,7 @@ func newFleetSiteOf(t *testing.T, canary, controller string) *fleetSite {
 		}
 	}
 	s.settings = map[string]fields{}
-	for _, host := range []string{canary, controller} {
+	for _, host := range append([]string{canary, controller}, other...) {
 		s.mkdir(t, host, "valid")
 		s.mkdir(t, host, "state", "holds")
 		s.write(t, "0", host, "pid")

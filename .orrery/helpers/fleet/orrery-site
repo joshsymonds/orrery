@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -38,22 +39,29 @@ def inventory():
     return json.loads((HERE / "fleet.json").read_text())
 
 
+def standing(directory):
+    # A separate installation choice. No builder or per-release file on the privileged host.
+    render(directory, None, None)
+
+
 def render(directory, helper, builder):
     # Run the build and cache commands on the builder, with the controller retaining the operation records.
     fleet = inventory()
     phases = {}
-    if builder not in fleet["hosts"] or builder == CONTROL:
+    if builder is not None and (builder not in fleet["hosts"] or builder == CONTROL):
         raise SystemExit("choose an online builder outside the controller")
     for name, host in fleet["hosts"].items():
-        probe = [PROBE, "supervise", *RECORDS]
+        probe = [ETC + "/orrery-site", "supervise", STATE] if builder is None else [PROBE, "supervise", *RECORDS]
         if name != CONTROL:
             probe = SSH + [CONTROL, *probe]
         host["probes"] = [dict(name="continuity", argv=RUN + probe, seconds=120, baseline=True)]
-        host["authority"] = [ETC + "/orrery-site", "authority", ETC, name]
+        host["authority"] = [ETC + "/orrery-site", "check" if builder is None else "authority", ETC, name]
         host["receiver"] = RUN + [ETC + "/orrery-site", "receive", STATE]
         phase = "controller" if name == CONTROL else "canary"
         phases[name] = [phase, phase + "-restored"]
     write(directory / "fleet.json", fleet)
+    if builder is None:
+        return
     write(directory / "rollout.json", dict(
         state=STATE + "/rollouts", seconds=600,
         fleet=SSH + [builder, "sudo", "-n", helper, "--config", ETC + "/fleet.json", "--host", builder],
@@ -61,7 +69,10 @@ def render(directory, helper, builder):
 
 
 def plan(directory, rollout, revision, package, nar_hash, *members):
-    # The owner stages this one release after distribution. Include only the observed audience.
+    write(directory / "plan.json", expectations(rollout, revision, package, nar_hash, *members))
+
+
+def expectations(rollout, revision, package, nar_hash, *members):
     inventory_hosts = inventory()["hosts"]
     if not members or members[-1] != CONTROL or len(members) < 2 or len(set(members)) != len(members):
         raise SystemExit("the controller needs a distinct online canary and watch")
@@ -71,11 +82,71 @@ def plan(directory, rollout, revision, package, nar_hash, *members):
         hosts[host] = dict(package=package, revision=revision, narHash=nar_hash, services=services)
         if host != CONTROL:
             hosts[host]["shell"] = [*SSH, host]
-    write(directory / "plan.json", dict(
+    return dict(
         operation=rollout, orrery="/etc/profiles/per-user/" + USER + "/bin/orrery",
         socket="/run/user/1000/orrery/orreryd.sock", store=HOME + "/.local/state/orrery/orrery.db",
         deadlineSeconds=600, controller=CONTROL, canary=members[0], hosts=hosts,
-        canaries={h: dict(after=[members[0]]) for h in members[1:-1]}))
+        canaries={h: dict(after=[members[0]]) for h in members[1:-1]})
+
+
+def check(directory, host):
+    # Installed host policy. The supervisor verifies the preparation, holds,
+    # service diff, live peers and the actual armed watch at switch time.
+    op = json.load(sys.stdin)
+    peers = set(json.loads((directory / "fleet.json").read_text())["hosts"]) - {CONTROL}
+    after = {item["host"] for item in op.get("after", [])}
+    if (op["host"] != host or op.get("restore") or op.get("supervised")
+            or not after <= peers or host in after):
+        raise SystemExit("outside the installed fleet permissions")
+    if host == CONTROL and op.get("watch", {}).get("host") not in after:
+        raise SystemExit("the controller needs its independent watch")
+
+
+def snapshot_path(directory, rollout):
+    return directory / ("probe-" + hashlib.sha256(rollout.encode()).hexdigest() + ".json")
+
+
+def snapshot(directory, rollout, revision, package, nar_hash, *members):
+    # Unprivileged probe inputs. Reconnecting must not change the expectations.
+    path = snapshot_path(directory, rollout)
+    data = expectations(rollout, revision, package, nar_hash, *members)
+    with tempfile.TemporaryDirectory(dir=directory) as work:
+        source = Path(work) / "snapshot"
+        write(source, data)
+        try:
+            os.link(source, path)
+        except FileExistsError:
+            if json.loads(path.read_text()) != data:
+                raise SystemExit("this rollout already has different probe inputs")
+    print(path)
+
+
+def supervise(directory):
+    request = json.load(sys.stdin)
+    path = snapshot_path(directory, request["rollout"])
+    # A transient supervisor has neither a login PATH nor the user bus in its environment.
+    os.environ.update(PATH=BIN.rstrip("/"), XDG_RUNTIME_DIR="/run/user/" + str(os.getuid()))
+    args = ["--plan", str(path), "--record", str(directory / "records")]
+    result = subprocess.run([PROBE, "supervise", *args], input=json.dumps(request),
+                            text=True, stdout=subprocess.PIPE, check=True)
+    answer = json.loads(result.stdout)
+    if request["host"] == CONTROL and request["phase"] == "health" and answer["outcome"] == "passed":
+        follow(request, args)
+    print(result.stdout, end="")
+
+
+def follow(request, args):
+    # Outside the Shipper's lifetime. A repeated health check must find the same follower.
+    key = hashlib.sha256(request["operation"].encode()).hexdigest()
+    unit = "orrery-results-" + key + ".service"
+    started = subprocess.run([BIN + "systemd-run", "--user", "--quiet", "--unit=" + unit,
+                              "--property=Restart=on-failure", "--property=RemainAfterExit=yes",
+                              "--setenv=PATH=" + os.environ["PATH"], "--setenv=XDG_RUNTIME_DIR=" + os.environ["XDG_RUNTIME_DIR"],
+                              PROBE, "follow", *args, "--operation", request["operation"],
+                              "--rollout", request["rollout"]], check=False)
+    if started.returncode:
+        subprocess.run([BIN + "systemctl", "--user", "is-active", "--quiet", unit], check=True)
+
 
 
 def authority(directory, host):
@@ -111,4 +182,5 @@ def receive(directory):
 
 if __name__ == "__main__":
     action, folder, *arguments = sys.argv[1:]
-    {"render": render, "plan": plan, "authority": authority, "receive": receive}[action](Path(folder), *arguments)
+    {"render": render, "plan": plan, "authority": authority, "receive": receive,
+     "standing": standing, "check": check, "snapshot": snapshot, "supervise": supervise}[action](Path(folder), *arguments)

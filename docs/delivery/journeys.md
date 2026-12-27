@@ -334,3 +334,59 @@ What the first Review of the assembly led to. Each test was written or run again
 
 TestAssuranceSurfacesAgree reads evidence, incidents, guidance, receipts and the queue through the daemon, both CLIs and MCP,
 before and after the controller is killed.
+
+## Standing delivery mandate · 27 December 2026
+
+Run the focused journeys from the repository root with disposable infrastructure.
+
+```sh
+go test ./internal/delivery ./internal/integration ./scripts/delivery/fleet -count=1 \
+  -run 'TestProseDelivery|TestDeliveryAuthority|TestInterruptedDelivery|TestDeliveryMandate|TestDeliveryHostedBesideRelease|TestShipperQuestionResumesRelease|TestStandingFleetSite|TestProbeFollow|TestEquivalent'
+```
+
+### What failed first
+
+The initial runs rejected the owner mandate as an unknown field, routed a blocked
+Shipper's question to the owner, lost a question during a Director wake and let a
+similarly named operation answer one. The probe had no results follower. The daemon
+journey subsequently exposed a missing lane on agreement and repeated admission on
+reconnect. The assembly question reached the owner directly. Source publication could
+only be confirmed as a final destination, delaying hosted checks. The site rejected
+the standing installation. The CLI round-trip suite also detected a missing action case.
+
+### What the journeys establish
+
+- The yard scripts role decisions against real Git checkouts, the delivery database,
+  queue and command workers. Two jobs in one prose-only project deploy different
+  contents by different procedures and read the target independently. A replay across
+  restart appends nothing twice. A separate test removes a receipt after a real append.
+  The replacement refuses a blind retry and accepts the independent readback.
+- The tests refuse acceptance-only work, a repository's attempt to grant authority,
+  an unauthorized host and dispatch after a hold, withdrawal or destination revocation.
+  A disposable environment value reaches a command and stays out of the Design.
+  For an assembly the source checks and the combined check run, Review accepts the
+  actual combination and either source can withhold dispatch. An ordinary question
+  reaches the Director. An assembly question reaches the Director of the source
+  supplying the environment. The answer resumes that Release after restart.
+- The hosted check writes a local marker. It starts after a source observation
+  while the service is still owed. No remote CI provider participates.
+- The fleet journey runs scripted sessions through a real disposable daemon, role
+  tools, command workers and fleet supervisors. The store inputs exist before the
+  first job. Only membership changes between jobs. One workstation goes offline.
+  Each controller switch is followed by a daemon kill, independent supervision,
+  restart, receipt recovery and observation of the running service. The Director
+  records fulfillment for each job. The site test separately checks both watch
+  choices against one installation and intercepts the user service launcher.
+  The probe journey exercises result follow-up for completion, loss and stale evidence.
+
+### Limits
+
+No model judged these runs. The scripts choose procedures, interpret evidence and
+answer correction requests. The fleet simulates Nix, SSH, systemd, the cache and the
+services. It stamps the accepted Git revision into a disposable build. Neither live
+activation nor real signing, credentials, pushes, payments or hosted CI were exercised.
+The optional Nix comparison covers only two known reference chains and preserves
+differences outside them. The engine checks the source of the mandate and the order
+and provenance of observations. It cannot establish an arbitrary program's effects
+from its name, enforce prose inside a process or judge the meaning of its output.
+Use actual host permissions, independent readbacks and external operation identities.

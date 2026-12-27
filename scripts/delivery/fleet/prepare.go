@@ -17,7 +17,7 @@ var (
 	pinned       = regexp.MustCompile(`[0-9a-f]{40}`)
 	commit       = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	colors       = regexp.MustCompile("\x1b\\[[0-9;]*m")
-	changedUnits = regexp.MustCompile(`(?m)^would .*units: (.*)$`)
+	changedUnits = regexp.MustCompile(`(?m)^(would .*units): (.*)$`)
 	closureDiff  = regexp.MustCompile(`(?m)^([^\s:]+): `)
 )
 
@@ -172,12 +172,13 @@ type prepareRequest struct {
 
 // changes is what a switch would alter on one host.
 type changes struct {
-	Digest     string   `json:"digest"`
-	Packages   []string `json:"packages"`
-	Units      []string `json:"units"`
-	Unexpected []string `json:"unexpected"`
-	Closures   string   `json:"closures"`
-	Activation string   `json:"activation"`
+	Digest          string   `json:"digest"`
+	Packages        []string `json:"packages"`
+	Units           []string `json:"units"`
+	EquivalentUnits []string `json:"equivalentUnits,omitempty"`
+	Unexpected      []string `json:"unexpected"`
+	Closures        string   `json:"closures"`
+	Activation      string   `json:"activation"`
 }
 
 // preparation is the record that a switch refers to by its diff.
@@ -246,6 +247,11 @@ func (h *host) prepare(ctx context.Context, r prepareRequest) (any, error) {
 
 // holds reports whether what an earlier preparation confirmed is still here.
 func (h *host) holds(ctx context.Context, p preparation) bool {
+	for _, name := range p.Diff.EquivalentUnits {
+		if !slices.Contains(h.EquivalentUnits, name) || !h.equivalentUnit(p.Previous, p.Desired, name) {
+			return false
+		}
+	}
 	pkg, err := h.hash(ctx, "", p.Package.Path)
 	if err != nil || pkg != p.Package.NarHash {
 		return false
@@ -336,9 +342,12 @@ func (h *host) compare(ctx context.Context, previous, desired string, expect []s
 	for _, match := range closureDiff.FindAllStringSubmatch(c.Closures, -1) {
 		c.Packages = append(c.Packages, match[1])
 	}
+	actions := map[string][]string{}
 	for _, match := range changedUnits.FindAllStringSubmatch(c.Activation, -1) {
-		for unit := range strings.SplitSeq(match[1], ",") {
-			c.Units = append(c.Units, strings.TrimSpace(unit))
+		for unit := range strings.SplitSeq(match[2], ",") {
+			name := strings.TrimSpace(unit)
+			c.Units = append(c.Units, name)
+			actions[name] = append(actions[name], match[1])
 		}
 	}
 	if c.Digest, err = digest([]any{previous, desired, c.Packages, c.Units}); err != nil {
@@ -354,6 +363,16 @@ func (h *host) compare(ctx context.Context, previous, desired string, expect []s
 			c.Unexpected = append(c.Unexpected, name)
 		}
 	}
+	// Keep the raw units and digest intact. A package of the same name still needs its own acceptance.
+	stopStart := []string{"would stop the following units", "would start the following units"}
+	c.Unexpected = slices.DeleteFunc(c.Unexpected, func(name string) bool {
+		if slices.Contains(h.EquivalentUnits, name) && !slices.Contains(c.Packages, name) &&
+			slices.Equal(actions[name], stopStart) && h.equivalentUnit(previous, desired, name) {
+			c.EquivalentUnits = append(c.EquivalentUnits, name)
+			return true
+		}
+		return false
+	})
 	return c, nil
 }
 

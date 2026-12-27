@@ -1,8 +1,10 @@
 # Delivering Orrery
 
 Tag the accepted revision and release to the fleet members **online at rollout selection**.
-This is the owner's default for Orrery. Explicit scope or holds in the current agreement take
-precedence. The [policy](shipping.json) defines available commands. It grants no effects.
+Use this procedure when the owner's instruction calls for that outcome. Read the agreement,
+current delivery mandate, exclusions and holds first. This guide grants nothing. Choose commands
+for the actual site and adapt them to the evidence. The [policy](shipping.json) coordinates
+assembly and hosted checks. No command registration is needed.
 
 ## Select the targets and version
 
@@ -14,36 +16,39 @@ Build workers alone are outside this audience. A normal NixOS switch can pick up
 on a machine excluded from this rollout.
 
 Use the existing version decision or choose the next appropriate unused version when delegated.
-Inspect remote main, tag and pin with `published` and the running services with `read host HOST`.
-Ultraviolet runs the Shipper bindings. Its dedicated checkout is
+Inspect remote main, tag and pin and the running services on each target. Run durable
+`capture` commands with operational access on the permitted host. Each starts with a fresh
+accepted checkout. Keep operation state outside it. Ultraviolet's dedicated checkout is
 `~/.local/state/orrery-shipping/project`. Seed and refresh the queue base there before agreement
 with `.orrery/helpers/source/orrery-release --bindings /etc/orrery-shipping/source.json read main`.
 Check for newer Releases, concurrent work and holds on resumption.
 
 ## Publish and roll out
 
-Use [guarded transitions](../docs/delivery/guarded-operations.md). Check each effect against
-the Design's grants. Keep contributor worktrees intact. Preserve [local checks](../CONTRIBUTING.md)
+Keep contributor worktrees intact. Preserve [local checks](../CONTRIBUTING.md)
 and existing evidence where applicable. A changed assembly or signed integration commit needs
 acceptance of that exact revision. Identify [schema cutovers](../internal/store/postgres/README.md#cut-over-to-a-new-schema)
 before publishing. They require separate handling.
 
-1. [Source](../docs/delivery/orrery-source.md) uses `source TITLE REASON` for the atomic signed
-   main and tag publication. Expect the current main and an absent tag. Both must read back as
-   the accepted revision. Check the tag signature and peeled commit. Hosted CI follows the push
-   in parallel. **Do not wait for hosted CI to deploy.** Investigate failures.
-2. Use `pin` for the signed update of only the Orrery input and lock in nix-config. Check
-   `published pin` and the exact remote configuration commit. Use that full commit in the
-   configuration flake reference CONFIG on every host. Keep the exposure warning if stopped.
-3. [Fleet](../docs/delivery/orrery-fleet.md) uses `distribute CONFIG` for one package through the
-   household Attic cache. Verify its embedded revision and NAR hash. Use the package receipt for
-   the [owner's plan](helpers/fleet/site.md). Each machine realizes its system, checks its diff
-   and dry-activates. Do not repeat the test suite on each host.
-4. Use `switch ROLLOUT CONFIG` in online order, Vermissian, Gnomon, Ultraviolet. Each later
-   host names each earlier one with `--after HOST`. Use the first online workstation as canary,
-   builder and independent `--watch HOST` for the controller. Attach `told HOST` on the controller
-   operation. Check `read host HOST` and `healthy ROLLOUT HOST --adopt CONFIG` with the same
-   predecessors. A missing independent route requires operator attention before self-replacement.
+1. Inspect the [source helper](../docs/delivery/orrery-source.md) or use the site's signing
+   tools directly. Publish the accepted signed commit and tag atomically with the expected
+   current main and absent tag. Independently verify main, tag signature and peeled revision.
+   Confirm that observation without a destination to start hosted checks. **Do not wait for
+   hosted CI to deploy.** Investigate failures.
+2. Sign and push the change to only the Orrery input and lock in nix-config. Read back the exact
+   remote configuration commit. Use its full ID in the flake reference across hosts. Preserve
+   the exposure warning if stopped.
+3. Choose the first online workstation as builder, canary and independent watch. Use the
+   [fleet supervisor](../docs/delivery/orrery-fleet.md) with the installed site configuration.
+   Build and distribute one package through the household Attic cache. Verify its embedded
+   revision and NAR hash. Save the [probe inputs](helpers/fleet/site.md) with the observed
+   membership. Each machine realizes its system, reviews the diff and dry-activates.
+4. Prepare and switch in online order, Vermissian, Gnomon, Ultraviolet. Inspect each
+   predecessor before continuing. Use stable operation IDs, the mandate ID and a short expiry
+   for the supervisor's permit. Arm and verify the independent watch before the controller
+   switch. Stop if there is no independent route. The site supervisor survives controller
+   replacement. On reconnect read its status, watch, probe records and actual services with
+   separate readbacks. Confirm each destination with its supporting Observation.
 
 ## Assurance and recovery
 
@@ -56,5 +61,4 @@ Publication, healthy rollout and Director fulfillment have distinct evidence.
 After an interrupted write, inspect refs, the profile, service executables and the supervisor's
 operation ID first. Recover the existing operation. Never reissue a tag or blindly repeat a switch.
 Read the [watch record and independent inbox](helpers/fleet/site.md) even during a controller
-outage. Stop promotion on failed evidence. Preserve receipts and previous closures. Restoration,
-reversing a pin or a storage change needs its own authority.
+outage. Stop promotion on failed evidence. Preserve receipts and previous closures. Restore or reverse a pin only within the owner's mandate and the actual host permissions.

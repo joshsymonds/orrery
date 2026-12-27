@@ -40,6 +40,7 @@
         "/run/current-system/sw/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "ultraviolet", "sudo", "-n"
       ],
       "controller": true,
+      "equivalentUnits": ["orrery-cheatsheet-serve.service", "prometheus.service"],
       "package": "nixosConfigurations.ultraviolet.config.home-manager.users.joshsymonds.programs.orrery.package",
       "system": "nixosConfigurations.ultraviolet.config.system.build.toplevel",
       "storage": [

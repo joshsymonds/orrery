@@ -6,8 +6,9 @@ Behavior of [`orrery-source`](../../.orrery/helpers/source/orrery-source), 25 De
 `orrery-source` is a project helper. It turns an accepted Candidate into a signed release, moves the pin in `nix-config`
 to it, and can take that pin back. The engine knows nothing about it. It builds, tests and activates nothing, and grants
 nothing. [`orrery-release`](../../.orrery/helpers/source/orrery-release) lets Orrery's controller call it.
-The [shipping policy](../../.orrery/shipping.json) uses `orrery-release` as integrator and binds `source` for
-atomic main and tag publication, `pin` for the configuration update and `published` for reads.
+The [shipping policy](../../.orrery/shipping.json) uses `orrery-release` as integrator. A delegated
+Shipper can invoke `orrery-source` directly with the site's signing configuration. Earlier guarded
+Releases use the operation adapter described below.
 
 ## Calling it
 
