@@ -2,11 +2,12 @@ package fleet_test
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -18,7 +19,8 @@ import (
 // machines.
 
 const (
-	replaySeeds = 20
+	replayBudget = 600_000
+	replaySeeds  = 20
 	// firstSeed starts a range the policy was not tuned on. Seeds 1 to 20 were used to choose Policy.AgeStep.
 	firstSeed     = 101
 	replayJobs    = 70
@@ -38,6 +40,7 @@ type task struct {
 type world struct {
 	hosts       []fleet.Host
 	tasks       []task
+	freshFor    time.Duration
 	joins, dies time.Duration // of the transient host
 }
 
@@ -46,10 +49,10 @@ func backlog(seed uint64) world {
 	local, small := hostA(), hostB()
 	local.Trust, small.Trust = []string{"bindings"}, []string{"bindings"}
 	local.BytesPerSecond, small.BytesPerSecond = 50<<20, 50<<20
-	w := world{joins: 40 * time.Minute, dies: 75 * time.Minute}
+	w := world{freshFor: 10 * time.Minute, joins: 40 * time.Minute, dies: 75 * time.Minute}
 	w.hosts = []fleet.Host{local, small, {
 		ID: "elastic", Platform: "linux/amd64", Capacity: size(8, 16, 0), Projects: []string{"orrery"},
-		BytesPerSecond: 50 << 20, MicrosPerHour: 340_000, BudgetMicros: 600_000, Transient: true,
+		BytesPerSecond: 50 << 20, MicrosPerHour: 340_000, BudgetMicros: replayBudget, Transient: true,
 		ExpiresAt: epoch().Add(160 * time.Minute), InterruptPPM: 50_000,
 	}}
 	kinds := []struct {
@@ -104,13 +107,15 @@ func backlog(seed uint64) world {
 
 // run is one physical execution in progress.
 type run struct {
-	task   *task
-	id     string
-	host   int
-	ends   time.Time
-	setup  time.Duration
-	began  time.Time
-	ticket fleet.Reservation
+	task          *task
+	id            string
+	host          int
+	ends, release time.Time
+	transferred   int64
+	cleaning      bool
+	setup         time.Duration
+	began         time.Time
+	ticket        fleet.Reservation
 }
 
 type waitingTask struct {
@@ -120,32 +125,36 @@ type waitingTask struct {
 
 // results are measured from the simulation.
 type results struct {
-	makespan           time.Duration
-	waits              []time.Duration
-	late, starved      int
-	idle               float64 // CPU-hours free on a host that could have run waiting work
-	peakCPU, peakGiB   int64
-	transferGiB        int64
-	hits, joined       int
-	launches, lost     int
-	micros             float64
-	avoided            time.Duration // estimate: expected runtime of executions that sharing made unnecessary
-	violations         []string
-	unfinishedRequests int
+	makespan                  time.Duration
+	waits                     []time.Duration
+	late, starved             int
+	idle                      float64 // CPU-hours free on a host that could have run waiting work
+	peakCPU, peakGiB          int64
+	transferBytes             int64
+	timeouts, failedConsumers int
+	hits, joined              int
+	launches, lost            int
+	micros                    int64
+	avoided                   time.Duration // estimate: expected runtime of executions that sharing made unnecessary
+	violations                []string
+	unfinishedRequests        int
 }
 
 // site is the simulated fleet. Its own bookkeeping, not the ledger's, decides whether a start broke a constraint.
 type site struct {
-	w         world
-	now       time.Time
-	up        []bool
-	cached    []map[string]bool
-	active    []run
-	waiting   []waitingTask
-	consumers map[string][]*task
-	first     map[*task]time.Time
-	done      map[string]bool // finished share keys
-	res       results
+	w              world
+	now            time.Time
+	up             []bool
+	cached         []map[string]bool
+	active         []run
+	waiting        []waitingTask
+	consumers      map[string][]*task
+	first          map[*task]time.Time
+	reported       []time.Time
+	reportedInputs []int
+	spent          []int64
+	done           map[string]time.Time // finished share keys
+	res            results
 }
 
 // policy places waiting work and is told what becomes of it.
@@ -153,6 +162,7 @@ type policy interface {
 	arrive(id string, r fleet.Request)
 	place(s *site)
 	finished(r run)
+	released(r run)
 	lost(host int)
 }
 
@@ -172,16 +182,38 @@ func (s *site) used(host int) (total fleet.Resources, count int, quiet bool) {
 	return total, count, quiet
 }
 
-// attributed is the part of the host's price one request carries.
-func attributed(h fleet.Host, r fleet.Request) float64 {
-	share := max(
-		float64(r.Need.MilliCPU)/float64(h.Capacity.MilliCPU),
-		float64(r.Need.Memory)/float64(h.Capacity.Memory),
-	)
-	if r.Quiet {
+// replayPrice independently rounds the dominant resource rate, billed seconds and micros.
+// The synthetic hosts have CPU, memory and at most one GPU.
+func replayPrice(h fleet.Host, r fleet.Request, d time.Duration) int64 {
+	share := max(float64(r.Need.MilliCPU)/float64(h.Capacity.MilliCPU),
+		float64(r.Need.Memory)/float64(h.Capacity.Memory))
+	if r.Quiet || r.Need.Devices["gpu"] > 0 {
 		share = 1
 	}
-	return share * float64(h.MicrosPerHour)
+	rate := int64(math.Ceil(share * float64(h.MicrosPerHour)))
+	seconds := int64(math.Ceil(d.Seconds()))
+	return (rate*seconds + 3599) / 3600
+}
+
+func (s *site) overBudget(r fleet.Request, host int) bool {
+	h := s.w.hosts[host]
+	if h.MicrosPerHour == 0 {
+		return false
+	}
+	cost := replayPrice(h, r, r.Limit+r.Cleanup)
+	if r.Budget != "design" || r.MaxMicros > 0 && cost > r.MaxMicros {
+		return true
+	}
+	total, local := s.res.micros+cost, s.spent[host]+cost
+	for _, a := range s.active {
+		q := a.task.request
+		held := replayPrice(s.w.hosts[a.host], q, q.Limit+q.Cleanup)
+		total += held
+		if a.host == host {
+			local += held
+		}
+	}
+	return total > replayBudget || h.BudgetMicros > 0 && local > h.BudgetMicros
 }
 
 // refuses returns the hard constraint that a start now would break, or "".
@@ -189,18 +221,12 @@ func (s *site) refuses(r fleet.Request, host int) string {
 	h := s.w.hosts[host]
 	used, count, quietHeld := s.used(host)
 	limit := r.Limit + r.Cleanup
-	committed := attributed(h, r) * limit.Hours()
-	for _, a := range s.active {
-		if a.host == host {
-			committed += attributed(h, a.task.request) * (a.task.request.Limit + a.task.request.Cleanup).Hours()
-		}
-	}
 	switch {
 	case !s.up[host]:
 		return "host is not a member"
 	case !slices.Contains(h.Projects, r.Project), r.Platform != h.Platform:
 		return "not granted"
-	case len(r.Trust) > 0 && !slices.Contains(h.Trust, r.Trust[0]):
+	case slices.ContainsFunc(r.Trust, func(binding string) bool { return !slices.Contains(h.Trust, binding) }):
 		return "not trusted"
 	case used.MilliCPU+r.Need.MilliCPU > h.Capacity.MilliCPU, used.Memory+r.Need.Memory > h.Capacity.Memory,
 		used.Devices["gpu"]+r.Need.Devices["gpu"] > h.Capacity.Devices["gpu"]:
@@ -211,7 +237,7 @@ func (s *site) refuses(r fleet.Request, host int) string {
 		return "work that cannot repeat on an interruptible host"
 	case !h.ExpiresAt.IsZero() && s.now.Add(limit).After(h.ExpiresAt):
 		return "outlives the membership"
-	case h.BudgetMicros > 0 && s.res.micros+committed > float64(h.BudgetMicros)+1:
+	case s.overBudget(r, host):
 		return "over budget"
 	}
 	return ""
@@ -222,15 +248,18 @@ func (s *site) start(w waitingTask, host int, held fleet.Reservation) {
 	if why := s.refuses(r, host); why != "" {
 		s.res.violations = append(s.res.violations, fmt.Sprintf("%s on %s: %s", w.id, s.w.hosts[host].ID, why))
 	}
-	in := r.Inputs[0]
-	setup := time.Duration(0)
-	if !s.cached[host][in.Digest] {
-		setup = time.Duration(in.Bytes/s.w.hosts[host].BytesPerSecond) * time.Second
-		s.res.transferGiB += in.Bytes / gib
-		s.cached[host][in.Digest] = true
+	// Concurrent cold starts each transfer their own copy at the synthetic per-job rate.
+	var missing int64
+	for _, in := range r.Inputs {
+		if !s.cached[host][in.Digest] {
+			missing += in.Bytes
+		}
 	}
+	rate := s.w.hosts[host].BytesPerSecond
+	setup := time.Duration(float64(missing) / float64(rate) * float64(time.Second))
+	end := s.now.Add(min(setup+w.task.truth, r.Limit))
 	s.active = append(s.active, run{task: w.task, id: w.id, host: host, began: s.now, setup: setup, ticket: held,
-		ends: s.now.Add(min(setup+w.task.truth, r.Limit) + replayCleanup)})
+		transferred: missing, ends: end, release: end.Add(r.Cleanup)})
 	s.waiting = slices.DeleteFunc(s.waiting, func(x waitingTask) bool { return x.id == w.id })
 	s.res.launches++
 	if _, ok := s.first[w.task]; !ok {
@@ -258,25 +287,32 @@ func (s *site) elapse(to time.Time, p policy) {
 	s.now = to
 }
 
-// arrive applies the same sharing rule under every policy: use a finished result, join active work, or launch.
+// The synthetic variant fixes source, command and outputs. Exclude only consumer metadata
+// from the execution contract. Private effects and quiet samples never share.
+func (tk task) key() string {
+	r := tk.request
+	if tk.share == "" || r.NonRepeatable || r.Quiet {
+		return ""
+	}
+	r.ID, r.Design, r.Title = "", "", ""
+	r.Submitted, r.Deadline = time.Time{}, time.Time{}
+	r.Priority = 0
+	key, err := json.Marshal([]any{tk.share, r})
+	if err != nil {
+		panic(err)
+	}
+	return string(key)
+}
+
 func (s *site) arrive(p policy, tk *task) {
 	if tk.share != "" {
-		// The workload and source variant fix the command, output contract and limits.
-		tk.share = fmt.Sprintf(
-			"%s/%s/%s/%v/%v/%v",
-			tk.request.Project,
-			tk.share,
-			tk.request.Platform,
-			tk.request.Inputs,
-			tk.request.Need,
-			tk.request.Limit,
-		)
+		finished, ok := s.done[tk.share]
 		same := func(o *task) bool { return o.share == tk.share }
 		switch {
-		case s.done[tk.share]:
+		case ok && s.w.freshFor > 0 && s.now.Sub(finished) <= s.w.freshFor:
 			s.res.hits++
 			s.outcome(tk, s.now)
-		case slices.ContainsFunc(s.active, func(r run) bool { return same(r.task) }),
+		case slices.ContainsFunc(s.active, func(r run) bool { return !r.cleaning && same(r.task) }),
 			slices.ContainsFunc(s.waiting, func(w waitingTask) bool { return same(w.task) }):
 			s.res.joined++
 			s.consumers[tk.share] = append(s.consumers[tk.share], tk)
@@ -295,18 +331,38 @@ func (s *site) queue(p policy, tk *task, id string) {
 	p.arrive(id, tk.request)
 }
 
-func (s *site) finish(p policy, r run) {
-	s.res.micros += attributed(s.w.hosts[r.host], r.task.request) * s.now.Sub(r.began).Hours()
-	p.finished(r)
-	s.res.makespan = s.now.Sub(epoch())
-	s.outcome(r.task, s.first[r.task])
-	if key := r.task.share; key != "" {
-		for _, tk := range s.consumers[key] {
-			s.outcome(tk, s.first[r.task])
-		}
-		delete(s.consumers, key)
-		s.done[key] = r.setup+r.task.truth <= r.task.request.Limit
+func (r run) bytesAt(h fleet.Host, at time.Time) int64 {
+	elapsed := earlier(at, r.ends).Sub(r.began)
+	if elapsed >= r.setup {
+		return r.transferred
 	}
+	return int64(elapsed) * h.BytesPerSecond / int64(time.Second)
+}
+
+func (r run) timedOut() bool { return r.setup+r.task.truth > r.task.request.Limit }
+
+func (s *site) finish(p policy, r run) {
+	p.finished(r)
+	key := r.task.share
+	if r.timedOut() {
+		s.res.timeouts++
+		s.res.failedConsumers += 1 + len(s.consumers[key])
+	} else if key != "" {
+		s.done[key] = s.now
+	}
+	s.outcome(r.task, s.first[r.task])
+	for _, tk := range s.consumers[key] {
+		s.outcome(tk, s.first[r.task])
+	}
+	delete(s.consumers, key)
+}
+
+func (s *site) settle(r run, until time.Time) {
+	s.res.transferBytes += r.bytesAt(s.w.hosts[r.host], s.now)
+	cost := replayPrice(s.w.hosts[r.host], r.task.request, max(0, until.Sub(r.began)))
+	s.spent[r.host] += cost
+	s.res.micros += cost
+	s.res.makespan = s.now.Sub(epoch())
 }
 
 // Wait ends at the first physical start or immediately on a hit or an already running join.
@@ -335,20 +391,31 @@ func (s *site) interrupt(p policy) {
 		return r.host == host
 	})
 	for _, r := range lost {
+		if r.cleaning {
+			s.settle(r, r.ends)
+			continue
+		}
 		s.res.lost++
-		s.res.micros += attributed(s.w.hosts[host], r.task.request) * s.now.Sub(r.began).Hours()
+		s.settle(r, s.reported[host])
 		s.queue(p, r.task, r.id+"/retry")
 	}
 }
 
 func replay(w world, build func(*site) policy) results {
+	w.tasks = slices.Clone(w.tasks)
+	for i, tk := range w.tasks {
+		w.tasks[i].share = tk.key()
+	}
 	s := &site{
-		w:         w,
-		now:       epoch(),
-		up:        []bool{true, true, false},
-		consumers: map[string][]*task{},
-		first:     map[*task]time.Time{},
-		done:      map[string]bool{},
+		w:              w,
+		now:            epoch(),
+		up:             []bool{true, true, false},
+		consumers:      map[string][]*task{},
+		first:          map[*task]time.Time{},
+		done:           map[string]time.Time{},
+		reported:       make([]time.Time, len(w.hosts)),
+		reportedInputs: make([]int, len(w.hosts)),
+		spent:          make([]int64, len(w.hosts)),
 	}
 	for range w.hosts {
 		s.cached = append(s.cached, map[string]bool{})
@@ -357,17 +424,7 @@ func replay(w world, build func(*site) policy) results {
 	next, joined, died := 0, false, false
 	const horizon = 2000
 	for range horizon {
-		for next < len(w.tasks) && !epoch().Add(w.tasks[next].arrives).After(s.now) {
-			s.arrive(p, &w.tasks[next])
-			next++
-		}
-		s.active = slices.DeleteFunc(s.active, func(r run) bool {
-			if r.ends.After(s.now) {
-				return false
-			}
-			s.finish(p, r)
-			return true
-		})
+		s.progress(p)
 		if at := epoch().Add(w.joins); !joined && !at.After(s.now) {
 			joined, s.up[len(w.hosts)-1] = true, true
 		}
@@ -375,21 +432,84 @@ func replay(w world, build func(*site) policy) results {
 			died = true
 			s.interrupt(p)
 		}
+		for next < len(w.tasks) && !epoch().Add(w.tasks[next].arrives).After(s.now) {
+			s.arrive(p, &w.tasks[next])
+			next++
+		}
+		s.report(p)
 		p.place(s)
 		if next == len(w.tasks) && len(s.active) == 0 && len(s.waiting) == 0 {
 			break
 		}
 		soonest := s.now.Add(replayReport)
+		if !joined {
+			soonest = earlier(soonest, epoch().Add(w.joins))
+		}
+		if !died {
+			soonest = earlier(soonest, epoch().Add(w.dies))
+		}
+		if c, ok := p.(*scheduler); ok && c.wake.After(s.now) {
+			soonest = earlier(soonest, c.wake)
+		}
+		for h, at := range s.reported {
+			if s.up[h] {
+				soonest = earlier(soonest, at.Add(replayReport))
+			}
+		}
 		if next < len(w.tasks) {
 			soonest = earlier(soonest, epoch().Add(w.tasks[next].arrives))
 		}
 		for _, r := range s.active {
-			soonest = earlier(soonest, r.ends)
+			soonest = earlier(soonest, r.release)
+			if !r.cleaning {
+				soonest = earlier(soonest, r.ends)
+			}
+			if ready := r.began.Add(r.setup); ready.After(s.now) && ready.Before(r.ends) {
+				soonest = earlier(soonest, ready)
+			}
 		}
 		s.elapse(soonest, p)
 	}
 	s.res.unfinishedRequests = len(w.tasks) - next + len(s.active) + len(s.waiting)
+	for _, joinedTasks := range s.consumers {
+		s.res.unfinishedRequests += len(joinedTasks)
+	}
+	if c, ok := p.(*scheduler); ok {
+		totals := c.snapshot().Totals
+		if totals.Launches != s.res.launches || totals.CostMicros != s.res.micros || totals.Failed != s.res.timeouts ||
+			totals.Interrupted != s.res.lost ||
+			totals.Succeeded != s.res.launches-s.res.timeouts-s.res.lost {
+			c.t.Errorf("ledger %+v disagrees with replay %+v", totals, s.res)
+		}
+	}
 	return s.res
+}
+
+// Advance setup, execution and cleanup separately. A terminal receipt survives host loss.
+func (s *site) progress(p policy) {
+	for i := range s.active {
+		r := &s.active[i]
+		if r.cleaning {
+			continue
+		}
+		if s.now.Equal(r.began.Add(r.setup)) {
+			for _, in := range r.task.request.Inputs {
+				s.cached[r.host][in.Digest] = true
+			}
+		}
+		if !r.ends.After(s.now) {
+			r.cleaning = true
+			s.finish(p, *r)
+		}
+	}
+	s.active = slices.DeleteFunc(s.active, func(r run) bool {
+		if r.release.After(s.now) {
+			return false
+		}
+		p.released(r)
+		s.settle(r, r.ends)
+		return true
+	})
 }
 
 func earlier(a, b time.Time) time.Time {
@@ -403,6 +523,7 @@ func earlier(a, b time.Time) time.Time {
 type firstFit struct{ hosts int }
 
 func (firstFit) arrive(string, fleet.Request) {}
+func (firstFit) released(run)                 {}
 func (firstFit) finished(run)                 {}
 func (firstFit) lost(int)                     {}
 
@@ -430,7 +551,7 @@ func newScheduler(t *testing.T) func(*site) policy {
 	t.Helper()
 	return func(s *site) policy {
 		y := newYard(t, func(p *fleet.Policy) { p.FreshFor = 2 * replayReport })
-		y.must(y.SetBudget(t.Context(), "design", 600_000))
+		y.must(y.SetBudget(t.Context(), "design", replayBudget))
 		for _, h := range s.w.hosts {
 			y.must(y.SetHost(t.Context(), h))
 		}
@@ -447,25 +568,32 @@ func (c *scheduler) arrive(id string, r fleet.Request) {
 	c.due = true
 }
 
-func (c *scheduler) place(s *site) {
-	c.sync()
+func (s *site) report(p policy) {
 	for h, host := range s.w.hosts {
 		if !s.up[h] {
 			continue
 		}
-		o := fleet.Observation{Host: host.ID, Boot: c.boot[h]}
-		for digest := range s.cached[h] {
-			o.Cached = append(o.Cached, digest)
+		// Cache contents only grow during a boot.
+		if s.now.Sub(s.reported[h]) < replayReport && s.reportedInputs[h] == len(s.cached[h]) {
+			continue
 		}
-		o.At = s.now
-		if last := c.seen[host.ID]; len(last.Cached) == len(o.Cached) && s.now.Sub(last.At) < replayReport {
-			continue // nothing new to report yet
+		s.reported[h], s.reportedInputs[h] = s.now, len(s.cached[h])
+		if c, ok := p.(*scheduler); ok {
+			c.sync()
+			o := fleet.Observation{Host: host.ID, Boot: c.boot[h], At: s.now}
+			for digest := range s.cached[h] {
+				o.Cached = append(o.Cached, digest)
+			}
+			c.seen[host.ID] = o
+			changed, err := c.Observe(c.t.Context(), o)
+			c.must(err)
+			c.due = c.due || changed
 		}
-		c.seen[host.ID] = o
-		changed, err := c.Observe(c.t.Context(), o)
-		c.must(err)
-		c.due = c.due || changed
 	}
+}
+
+func (c *scheduler) place(s *site) {
+	c.sync()
 	if !c.due && (c.wake.IsZero() || s.now.Before(c.wake)) {
 		return
 	}
@@ -481,11 +609,20 @@ func (c *scheduler) place(s *site) {
 
 func (c *scheduler) finished(r run) {
 	c.sync()
-	receipt := c.receipt(r.ticket, min(r.task.truth, r.task.request.Limit-r.setup))
-	receipt.Setup, receipt.At = r.setup, c.s.now.Add(-replayCleanup)
+	setup := min(r.setup, r.task.request.Limit)
+	receipt := c.receipt(r.ticket, r.ends.Sub(r.began)-setup)
+	receipt.Setup, receipt.TransferBytes = setup, r.bytesAt(c.s.w.hosts[r.host], r.ends)
+	if r.timedOut() {
+		receipt.Outcome = fleet.OutcomeFailed
+	}
 	_, err := c.Finish(c.t.Context(), receipt)
 	c.must(err)
-	_, err = c.Release(c.t.Context(), r.ticket.Ticket)
+	c.due = true
+}
+
+func (c *scheduler) released(r run) {
+	c.sync()
+	_, err := c.Release(c.t.Context(), r.ticket.Ticket)
 	c.must(err)
 	_, err = c.Prune(c.t.Context(), c.s.now.Add(-replayReport))
 	c.must(err)
@@ -508,32 +645,17 @@ type contest struct{ local, first, planned results }
 
 func compete(t *testing.T, seed uint64) contest {
 	t.Helper()
+	w := backlog(seed)
 	c := contest{
-		local:   replay(backlog(seed), func(*site) policy { return firstFit{hosts: 1} }),
-		first:   replay(backlog(seed), func(*site) policy { return firstFit{hosts: 3} }),
-		planned: replay(backlog(seed), newScheduler(t)),
+		local:   replay(w, func(*site) policy { return firstFit{hosts: 1} }),
+		first:   replay(w, func(*site) policy { return firstFit{hosts: 3} }),
+		planned: replay(w, newScheduler(t)),
 	}
 	for name, r := range map[string]results{"local-only": c.local, "first-fit": c.first, "scheduler": c.planned} {
-		if len(r.waits) != replayJobs || r.launches-r.lost+r.hits+r.joined != replayJobs {
-			t.Errorf(
-				"seed %d %s: %d waits, %d starts, %d losses, %d hits, %d joins",
-				seed,
-				name,
-				len(r.waits),
-				r.launches,
-				r.lost,
-				r.hits,
-				r.joined,
-			)
-		}
-		if len(r.violations) > 0 || r.unfinishedRequests > 0 {
-			t.Errorf(
-				"seed %d, %s: %d unfinished, broken constraints %v",
-				seed,
-				name,
-				r.unfinishedRequests,
-				r.violations,
-			)
+		if len(r.waits) != replayJobs || r.launches-r.lost+r.hits+r.joined != replayJobs ||
+			len(r.violations) > 0 || r.unfinishedRequests != 0 {
+			t.Errorf("seed %d %s: %d waits, %d starts, %d losses, %d hits, %d joins, %d unfinished, violations %v",
+				seed, name, len(r.waits), r.launches, r.lost, r.hits, r.joined, r.unfinishedRequests, r.violations)
 		}
 	}
 	return c
@@ -559,6 +681,16 @@ func metrics() []metric {
 			func(r results) float64 { return percentile(r.waits, 95).Minutes() }},
 		{"Longest wait", func(r results) string { return minutes(slices.Max(r.waits)) },
 			func(r results) float64 { return slices.Max(r.waits).Minutes() }},
+		{
+			"Timed out launches",
+			count(func(r results) int { return r.timeouts }),
+			func(r results) float64 { return float64(r.timeouts) },
+		},
+		{
+			"Failed consumers",
+			count(func(r results) int { return r.failedConsumers }),
+			func(r results) float64 { return float64(r.failedConsumers) },
+		},
 		{"Deadline misses", count(func(r results) int { return r.late }),
 			func(r results) float64 { return float64(r.late) }},
 		{"Waited over an hour", count(func(r results) int { return r.starved }),
@@ -566,13 +698,13 @@ func metrics() []metric {
 		{"Idle CPU-hours with eligible work", func(r results) string { return fmt.Sprintf("%.2f", r.idle) },
 			func(r results) float64 { return r.idle }},
 		{"Peak CPU / memory", func(r results) string { return fmt.Sprintf("%d / %d GiB", r.peakCPU, r.peakGiB) }, nil},
-		{"Transfers", func(r results) string { return fmt.Sprintf("%d GiB", r.transferGiB) },
-			func(r results) float64 { return float64(r.transferGiB) }},
+		{"Transfers", func(r results) string { return fmt.Sprintf("%.2f GiB", float64(r.transferBytes)/float64(gib)) },
+			func(r results) float64 { return float64(r.transferBytes) / float64(gib) }},
 		{"Reuse hits / joins", func(r results) string { return fmt.Sprintf("%d / %d", r.hits, r.joined) }, nil},
 		{"Launches (interrupted)", func(r results) string { return fmt.Sprintf("%d (%d)", r.launches, r.lost) },
 			func(r results) float64 { return float64(r.launches) }},
-		{"Spend", func(r results) string { return fmt.Sprintf("$%.3f", r.micros/1e6) },
-			func(r results) float64 { return r.micros }},
+		{"Spend", func(r results) string { return fmt.Sprintf("$%.3f", float64(r.micros)/1e6) },
+			func(r results) float64 { return float64(r.micros) }},
 	}
 }
 
@@ -645,12 +777,19 @@ func report(all []contest) string {
 func TestReplayConstraints(t *testing.T) {
 	t.Parallel()
 	all := make([]contest, replaySeeds)
-	var wg sync.WaitGroup
 	for i := range all {
-		wg.Go(func() { all[i] = compete(t, uint64(firstSeed+i)) })
+		seed := uint64(firstSeed + i)
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			all[i] = compete(t, seed)
+		})
 	}
-	wg.Wait()
-	t.Log("\n" + report(all))
+	t.Cleanup(func() {
+		// A failing seed or a -run filter may leave the comparison incomplete.
+		if !t.Failed() && !slices.ContainsFunc(all, func(c contest) bool { return len(c.planned.waits) == 0 }) {
+			t.Log("\n" + report(all))
+		}
+	})
 }
 
 func TestReplayConsumers(t *testing.T) {
