@@ -245,8 +245,11 @@ func (s *site) start(w waitingTask, host int, held fleet.Reservation) {
 }
 
 // elapse integrates idle capacity up to a time.
-func (s *site) elapse(to time.Time) {
+func (s *site) elapse(to time.Time, p policy) {
 	for h, host := range s.w.hosts {
+		if f, ok := p.(firstFit); ok && h >= f.hosts {
+			continue
+		}
 		if slices.ContainsFunc(s.waiting, func(w waitingTask) bool { return s.refuses(w.task.request, h) == "" }) {
 			used, _, _ := s.used(h)
 			s.res.idle += float64(host.Capacity.MilliCPU-used.MilliCPU) / 1000 * to.Sub(s.now).Hours()
@@ -383,7 +386,7 @@ func replay(w world, build func(*site) policy) results {
 		for _, r := range s.active {
 			soonest = earlier(soonest, r.ends)
 		}
-		s.elapse(soonest)
+		s.elapse(soonest, p)
 	}
 	s.res.unfinishedRequests = len(w.tasks) - next + len(s.active) + len(s.waiting)
 	return s.res

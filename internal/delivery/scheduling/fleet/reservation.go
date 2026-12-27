@@ -155,6 +155,9 @@ func (l *Ledger) Started(ctx context.Context, t Ticket) (Reservation, error) {
 func (l *Ledger) Acknowledge(ctx context.Context, t Ticket, at time.Time) (Reservation, error) {
 	return update(ctx, l, func(s *state, now time.Time) (Reservation, error) {
 		r, err := s.find(t)
+		if err != nil && !at.IsZero() {
+			return s.resolveDispatch(t, at)
+		}
 		if err != nil {
 			return Reservation{}, err
 		}
@@ -261,7 +264,7 @@ func (l *Ledger) Prune(ctx context.Context, before time.Time) (int, error) {
 		}
 		n := 0
 		for _, r := range all {
-			if r.ReleasedAt.Before(before) {
+			if s.Unanswered[r.Request.ID] == nil && r.ReleasedAt.Before(before) {
 				delete(s.Settled, r.Request.ID)
 				n++
 			}
@@ -322,7 +325,71 @@ func (s *state) status(p Policy, m *member, now time.Time) HostStatus {
 		st.OverrunMilliCPU += r.Overrun
 		st.CommittedMicros += r.CeilingMicros
 	}
+	for _, r := range s.Unanswered {
+		if r.Host == m.Host.ID {
+			st.CommittedMicros += r.CeilingMicros
+		}
+	}
 	st.Free = s.free(m)
 	st.Drained = m.Draining && len(live) == 0
 	return st
+}
+
+// CheckStart revalidates a dispatch after transfer, before the first worker probe.
+func (l *Ledger) CheckStart(ctx context.Context, t Ticket) error {
+	return l.apply(ctx, func(s *state, now time.Time) error {
+		r, err := s.find(t)
+		if err != nil {
+			return err
+		}
+		if r.Phase != Launched || s.Hosts[r.Host].Boot != r.Boot {
+			return ErrFenced
+		}
+		if reasons := s.refusals(l.policy, s.Hosts[r.Host], r.Request, r.Held, now); len(reasons) > 0 {
+			return &IneligibleError{Ticket: t, Reasons: reasons}
+		}
+		return nil
+	})
+}
+
+// ConfirmUnstarted releases an interrupted dispatch's hold after its node
+// has fenced the command and verified it did not accept a launch.
+func (l *Ledger) ConfirmUnstarted(ctx context.Context, t Ticket) error {
+	return l.apply(ctx, func(s *state, _ time.Time) error {
+		_, err := s.resolveDispatch(t, time.Time{})
+		return err
+	})
+}
+
+func (s *state) resolveDispatch(t Ticket, at time.Time) (Reservation, error) {
+	r, ok, err := s.settled(t)
+	if err != nil {
+		return Reservation{}, err
+	}
+	if !ok || r.Phase != Interrupted {
+		return Reservation{}, ErrFenced
+	}
+	held := s.Unanswered[t.Request]
+	if held == nil {
+		return r, nil
+	}
+	if !at.IsZero() {
+		r.StartedAt = later(r.LaunchedAt, at)
+		r.CostMicros = price(held.Rate, max(0, r.ReleasedAt.Sub(r.StartedAt)))
+		s.Totals.Launches++
+		s.Totals.QueueTime += r.StartedAt.Sub(r.Request.Submitted)
+		s.Totals.CostMicros += r.CostMicros
+		s.Spent[r.Host] += r.CostMicros
+		if b := s.Budgets[r.Request.Budget]; b != nil {
+			b.Spent += r.CostMicros
+		}
+		data, failure := json.Marshal(r)
+		if failure != nil {
+			return Reservation{}, fmt.Errorf("encode recovered launch: %w", failure)
+		}
+		s.Settled[t.Request] = data
+	}
+	delete(s.Unanswered, t.Request)
+	s.Epoch++
+	return r, nil
 }

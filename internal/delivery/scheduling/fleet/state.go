@@ -81,7 +81,9 @@ type state struct {
 	Hosts        map[string]*member  `json:"hosts"`
 	Queue        map[string]*entry   `json:"queue"`
 	Live         map[string]*holding `json:"live"`
-	// Settled holds encoded Reservations. They never change, so most operations need not decode them.
+	// Unanswered holds budget, never capacity, until the lost host can account for a dispatch.
+	Unanswered map[string]*holding `json:"unanswered,omitempty"`
+	// Settled holds the encoded accounts. Only recovered start evidence can change a lost account.
 	Settled map[string]json.RawMessage `json:"settled"`
 	Budgets map[string]*budget         `json:"budgets"`
 	// Spent is by host. It outlives membership, so enrolling a host again cannot reset its budget.
@@ -230,6 +232,7 @@ func (s *state) void(r *holding, reasons ...Reason) {
 // settle ends a reservation, returns its capacity and accounts for the physical execution. Removing it from Live makes
 // this happen once.
 func (s *state) settle(r *holding, phase Phase, at time.Time) (Reservation, error) {
+	s.holdUnanswered(r, phase)
 	r.Phase = phase
 	r.ReleasedAt = later(at, r.LaunchedAt)
 	if !r.StartedAt.IsZero() {
@@ -329,4 +332,13 @@ func rate(h Host, need Resources, quiet bool) int64 {
 		share = need.share(h.Capacity)
 	}
 	return ceilDiv(h.MicrosPerHour*share, ppm)
+}
+
+func (s *state) holdUnanswered(r *holding, phase Phase) {
+	if phase == Interrupted && r.StartedAt.IsZero() {
+		if s.Unanswered == nil {
+			s.Unanswered = make(map[string]*holding)
+		}
+		s.Unanswered[r.Request.ID] = r
+	}
 }

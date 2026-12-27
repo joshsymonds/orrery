@@ -128,6 +128,12 @@ func (s *state) committed(q Request) (inBudget int64, onHost map[string]int64) {
 			inBudget += r.CeilingMicros
 		}
 	}
+	for _, r := range s.Unanswered {
+		onHost[r.Host] += r.CeilingMicros
+		if r.Request.Budget == q.Budget {
+			inBudget += r.CeilingMicros
+		}
+	}
 	return inBudget, onHost
 }
 
@@ -191,4 +197,16 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 	s.Live[e.Request.ID] = r
 	delete(s.Queue, e.Request.ID)
 	return r
+}
+
+// Relevant reports whether a new availability sample could make this member a candidate for queued work.
+func (s Snapshot) Relevant(h HostStatus) bool {
+	st := state{Budgets: map[string]*budget{}, Spent: map[string]int64{h.Host.ID: h.SpentMicros}}
+	for _, b := range s.Budgets {
+		st.Budgets[b.ID] = &budget{Limit: b.LimitMicros, Spent: b.SpentMicros}
+	}
+	m := &member{Host: h.Host}
+	return !h.Draining && slices.ContainsFunc(s.Queue, func(q Queued) bool {
+		return len(st.unfit(m, q.Request, q.Request.Need, s.At)) == 0
+	})
 }

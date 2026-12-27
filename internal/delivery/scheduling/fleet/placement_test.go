@@ -500,3 +500,22 @@ func TestPlacementCanBeDisabledWithoutLosingWork(t *testing.T) {
 	y.must(y.SetPlacement(t.Context(), true))
 	wantPlaced(t, y.round(), map[string]string{"waiting": "b"})
 }
+
+func TestOnlyRelevantHostsCanDelayPlanning(t *testing.T) {
+	t.Parallel()
+	h := hostB()
+	q := job("queued", size(4, 8, 0))
+	snap := fleet.Snapshot{At: epoch(), Queue: []fleet.Queued{{Request: q}}}
+	if !snap.Relevant(fleet.HostStatus{Host: h}) {
+		t.Fatal("ignored delayed feasible host")
+	}
+	h.Projects = []string{"elsewhere"}
+	if snap.Relevant(fleet.HostStatus{Host: h}) {
+		t.Fatal("waited for an unrelated project")
+	}
+	h = hostB()
+	snap.Queue[0].Request.Need = size(6, 12, 1)
+	if snap.Relevant(fleet.HostStatus{Host: h}) {
+		t.Fatal("waited for an undersized host")
+	}
+}

@@ -183,7 +183,11 @@ func storeEdit(ctx context.Context, repo repository, name string) (id, mode stri
 	if err != nil {
 		return "", "", fmt.Errorf("edit root: %w", err)
 	}
-	defer root.Close()
+	defer func() {
+		if failure := root.Close(); failure != nil {
+			err = errors.Join(err, failure)
+		}
+	}()
 	info, err := root.Lstat(name)
 	if err != nil {
 		return "", "", fmt.Errorf("read declared edit: %w", err)
@@ -309,6 +313,12 @@ func Checkout(ctx context.Context, dir, path string, s Source) error {
 			return fmt.Errorf("mark the commit shallow: %w", err)
 		}
 	}
+	if err := repo.index(ctx, path, s); err != nil {
+		return err
+	}
+	return repo.realize(ctx, s)
+}
+func (repo repository) index(ctx context.Context, path string, s Source) error {
 	pack, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return fmt.Errorf("open the source: %w", err)
@@ -323,9 +333,9 @@ func Checkout(ctx context.Context, dir, path string, s Source) error {
 		return fmt.Errorf("rewind pack: %w", err)
 	}
 	// Git names each object by the hash of what arrived, so finding the approved IDs verifies their content.
-	if failure := repo.pipe(ctx, pack, io.Discard, "index-pack", "--stdin"); failure != nil {
-		return failure
-	}
+	return repo.pipe(ctx, pack, io.Discard, "index-pack", "--stdin")
+}
+func (repo repository) realize(ctx context.Context, s Source) error {
 	base, err := repo.text(ctx, "rev-parse", "--verify", s.Revision+"^{commit}^{tree}")
 	if err != nil {
 		return err
@@ -349,11 +359,7 @@ func Checkout(ctx context.Context, dir, path string, s Source) error {
 			return err
 		}
 	}
-	if failure := Verify(ctx, dir, s, false); failure != nil {
-		return failure
-	}
-
-	return nil
+	return Verify(ctx, repo.dir, s, false)
 }
 
 // Verify checks that the workspace still holds the approved source. Only a preparation may add files, and only

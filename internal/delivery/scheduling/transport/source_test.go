@@ -17,6 +17,7 @@ type fixture struct {
 }
 
 func newFixture(t *testing.T) *fixture {
+	t.Helper()
 	f := &fixture{t, t.TempDir()}
 	f.git("init", "-q", "-b", "main")
 	f.git("config", "commit.gpgsign", "false")

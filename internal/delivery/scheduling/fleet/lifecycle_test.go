@@ -438,3 +438,30 @@ func TestTransferIsNotALaunch(t *testing.T) {
 		t.Errorf("cancel: %+v %+v", s.Totals, s.Budgets)
 	}
 }
+
+func TestInterruptBeforeAcknowledgment(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	h := hostB()
+	h.MicrosPerHour = 600000
+	y.join(h)
+	ctx := t.Context()
+	y.must(y.SetBudget(ctx, "monthly", 100000))
+	y.enqueue(job("unanswered", size(2, 2, 0), func(q *fleet.Request) { q.Budget = "monthly" }))
+	a := admitted(t, y.round(), "unanswered")
+	_, err := y.Launch(ctx, a.Ticket, a.Boot)
+	y.must(err)
+	y.pass(time.Minute)
+	_, err = y.Interrupt(ctx, h.ID, a.Boot)
+	y.must(err)
+	if s := y.snapshot(); s.Totals.Launches != 0 || s.Budgets[0].CommittedMicros != 100000 {
+		t.Error("lost hold", s.Totals, s.Budgets)
+	}
+	for range 2 {
+		_, err = y.Acknowledge(ctx, a.Ticket, epoch())
+		y.must(err)
+	}
+	if s := y.snapshot(); s.Totals.Launches != 1 || s.Budgets[0].CommittedMicros != 0 || s.Totals.CostMicros != 5000 {
+		t.Error(s.Totals, s.Budgets)
+	}
+}
