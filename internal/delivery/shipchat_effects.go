@@ -18,10 +18,10 @@ const shipRetry = "retry"
 
 func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarget, bool) {
 	var none shipTarget
-	if !choice.direct(words) {
+	if !directInstruction(words, choice.Intent, choice.Target) {
 		return none, false
 	}
-	text := strings.TrimSpace(words)
+	text := unquoteTarget(choice.Intent, choice.Target)
 	// An explicit address takes precedence over a conversational reference.
 	// Reject multiple addresses and partial matches, even if the model picked one.
 	var named string
@@ -169,9 +169,4 @@ func (c *Controller) checkShipTarget(ctx context.Context, s *state, repository s
 		return stale("that hold or question is no longer current")
 	}
 	return nil
-}
-
-func (choice shipChoice) direct(words string) bool {
-	return choice.Intent == words && strings.TrimSpace(words) != "" && !strings.Contains(words, "?") &&
-		!quotedTurn(words)
 }
