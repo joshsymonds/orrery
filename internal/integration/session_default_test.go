@@ -28,8 +28,11 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	start, addr := portableController(t, p, secret)
 	daemon := start()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	serve := startBinary(t, "orrery", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
-		"--allow-login", exampleLogin, "--fleet-secret", secret)
+	startServe := func() *orreryProcess {
+		return startBinary(t, "orrery", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
+			"--allow-login", exampleLogin, "--fleet-secret", secret)
+	}
+	serve := startServe()
 	defer func() { wantExit(t, serve.stop(t), 0) }()
 	base := "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
@@ -149,20 +152,19 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		}
 		stream.Close()
 	}
+	// Only serve reloads hosts.toml. The daemon still has a remote default.
+	wantExit(t, serve.stop(t), 0)
+	p.destination(t)
+	serve = startServe()
+	base = "http://" + serve.serveAddr(t)
+	registerServeDevices(t, base, exampleLogin)
+	control = orreryv1connect.NewControlClient(&http.Client{}, base)
 	if err := send(ui, testHost, dir); err != nil {
 		t.Errorf("replay on explicit controller outside home: %v", err)
 	}
 	if err := send(ui, "destination", filepath.Join(dir, "missing")); err != nil {
 		t.Errorf("replay on explicit remote after folder loss: %v", err)
 	}
-	// Only serve reloads hosts.toml. The daemon still has a remote default.
-	p.destination(t)
-	fresh := startBinary(t, "orrery", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
-		"--allow-login", exampleLogin, "--fleet-secret", secret)
-	defer func() { wantExit(t, fresh.stop(t), 0) }()
-	base = "http://" + fresh.serveAddr(t)
-	registerServeDevices(t, base, exampleLogin)
-	control = orreryv1connect.NewControlClient(&http.Client{}, base)
 	if err := send(ui, "", dir); err != nil {
 		t.Errorf("replay after removing default: %v", err)
 	}
