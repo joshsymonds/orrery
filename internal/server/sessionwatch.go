@@ -284,8 +284,8 @@ func (w *sessionWatch) step(ctx context.Context) (*orreryv1.SessionsWatchConvers
 	if err != nil {
 		return nil, false, err
 	}
-	if err := w.project(ctx, state, history.Kind); err != nil {
-		return nil, false, err
+	if failure := w.project(ctx, state, history.Kind); failure != nil {
+		return nil, false, failure
 	}
 	unfinished, err := unfinishedTexts(history)
 	if err != nil {

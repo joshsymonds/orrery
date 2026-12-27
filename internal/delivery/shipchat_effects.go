@@ -14,6 +14,7 @@ import (
 )
 
 const shipAnswer = "answer"
+const shipRetry = "retry"
 
 func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarget, bool) {
 	var none shipTarget
@@ -113,6 +114,9 @@ func (c *Controller) applyShipDecision(
 	case "lift":
 		m.Action = &v1.ControlRequest_Shipping{Shipping: &v1.ShippingInstruction{Text: words, Withdraw: t.ID}}
 		reply = "Lifted hold " + t.ID + ". Other holds and publication requirements still apply."
+	case shipRetry:
+		m.Action = &v1.ControlRequest_Retry{Retry: t.Execution}
+		reply = "Replacement Shipper queued for " + t.Candidate + ". Publication still needs confirmation."
 	case shipAnswer:
 		q := &v1.Signal{Event: t.Event, QuestionId: strings.TrimPrefix(t.ID, t.Design+"/"), Detail: words}
 		m.Action = &v1.ControlRequest_Signal{Signal: q}

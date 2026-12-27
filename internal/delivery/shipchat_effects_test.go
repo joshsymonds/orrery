@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func TestShipChatPassive(t *testing.T) {
@@ -90,5 +91,31 @@ func TestShipChatMandate(t *testing.T) {
 	}
 	if ins := y.state("list").Instructions; len(ins) != 3 || ins[2].Withdraw != "list/freeze" {
 		t.Fatal(ins)
+	}
+}
+
+func TestShipChatDelegatedRetry(t *testing.T) {
+	y := newYard(t)
+	y.delegatedService()
+	before := y.shipper().Id
+	y.edit("list", func(s *state) {
+		i := s.invocation(before)
+		i.Status, i.Summary = blocked, "The builder was unavailable."
+		y.end(t.Context(), s, i, store.StepRow{End: "returned"})
+	})
+	status, refs := y.chat("check", "What happened?", "[]", `{"action":"status","target":"","intent":""}`)
+	if !strings.Contains(status, "builder was unavailable") || !strings.Contains(status, "retry") {
+		t.Fatal(status)
+	}
+	history := `[{"references":` + stringQuoted(refs) + `}]`
+	const words = "Please retry it"
+	reply, _ := y.chat("again", words, history, `{"action":"retry","target":"","intent":"Please retry it"}`)
+	after := y.shipper()
+	if before == after.Id || after.State != queued || !strings.Contains(reply, "queued") {
+		t.Fatal(reply, after)
+	}
+	replay, _ := y.chat("again", words, history, "")
+	if replay != reply || y.shipper().Id != after.Id {
+		t.Fatal("retried a second time", replay)
 	}
 }

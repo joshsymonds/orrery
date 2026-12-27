@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -41,32 +42,29 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 	if err != nil {
 		return refuse(connect.CodeUnavailable, "cannot read service history")
 	}
-	pending := false
-	for i, t := range turns {
-		if t.ID == msg.ID {
-			if t.Owner != say.Text {
-				return denied("the message ID already names a different turn")
-			}
-			if t.Reply != "" {
-				return nil
-			}
-			if i != len(turns)-1 {
-				return stale("the conversation has moved on")
-			}
-			pending = true
+	prior := slices.IndexFunc(turns, func(t store.ServiceTurn) bool { return t.ID == msg.ID })
+	if prior >= 0 {
+		if turns[prior].Owner != say.Text {
+			return denied("the message ID already names a different turn")
+		}
+		if turns[prior].Reply != "" {
+			return nil
+		}
+		if prior != len(turns)-1 {
+			return stale("the conversation has moved on")
 		}
 	}
 	if msg.State != "sent" {
 		return denied("send a new message from the owner device")
 	}
-	if pending {
+	if prior >= 0 {
 		turns = turns[:len(turns)-1]
 	} else {
 		if len(turns) > 0 && turns[len(turns)-1].Reply == "" {
 			return stale("an earlier turn still needs recovery")
 		}
-		if err := c.beginService(ctx, d, id, msg.ID, say.Text, client); err != nil {
-			return err
+		if failure := c.beginService(ctx, d, id, msg.ID, say.Text, client); failure != nil {
+			return failure
 		}
 	}
 	return c.answerService(ctx, project, msg, say, turns)
