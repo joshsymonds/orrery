@@ -180,10 +180,14 @@ func TestIneligibleWorkRunsAloneAndIsNeverOffered(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
+			var first reuse.Decision
 			for _, consumer := range []string{"first", "second"} {
 				r := request(consumer)
 				change(&r)
 				d := f.claim(r)
+				if consumer == "first" {
+					first = d
+				}
 				equal(t, reuse.Run, d.Kind)
 				equal(t, r.Attempt, d.Attempt)
 				empty(t, d.Key)
@@ -191,9 +195,7 @@ func TestIneligibleWorkRunsAloneAndIsNeverOffered(t *testing.T) {
 			}
 			count(t, f.live(), 2, "independent executions")
 			equal(t, reuse.Run, f.claim(request("eligible")).Kind, "it joins nothing private")
-			for _, l := range f.live()[:2] {
-				f.complete(f.passed(reuse.Decision{Attempt: l.Attempt, Launch: l.Launch}, reuse.Inputs{}))
-			}
+			f.complete(f.passed(first, reuse.Inputs{}))
 			equal(t, reuse.Passed, f.receipt("first").Outcome, "its own consumer still reads it")
 			r := request("third")
 			change(&r)
