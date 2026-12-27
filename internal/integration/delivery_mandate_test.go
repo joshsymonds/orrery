@@ -21,17 +21,27 @@ func TestDeliveryMandateFleet(t *testing.T) {
 	site.install(t, "0")
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	const mandate = "Deliver accepted fleet releases. Preserve session data."
 	for _, v := range []string{"2", "3"} {
 		if v == "3" {
 			site.write(t, "", "offline-"+fleetCanary)
 		}
 		id := "job" + v
 		a := p.agreement()
-		a["designId"], a["publication"], a["delegateDelivery"] = id, "PUBLICATION_REQUIRED", true
+		a["designId"], a["publication"] = id, "PUBLICATION_REQUIRED"
+		a["constraints"] = "Keep existing users connected."
 		a["intent"] = "Ship the repaired list to the online fleet"
 		delete(a, "artifact")
 		delete(a, "destinations")
 		p.agreed(t, a)
+		if v == "2" {
+			if code, body := p.request(t, "Control", fields{
+				"designId": id, "generation": "1", "operationId": "deliver",
+				"shipping": fields{"repository": true, "mandate": true, "text": mandate},
+			}); code != 200 {
+				t.Fatalf("project mandate got %d %s", code, body)
+			}
+		}
 		d := p.role(t, id, "Director", "agreement")
 		d.act(
 			t,
@@ -48,6 +58,10 @@ func TestDeliveryMandateFleet(t *testing.T) {
 		rev := p.accepted(t, p.role(t, id, "Engineer", "commission"), repairList+"; echo "+v+" >version")
 		ship := p.role(t, id, "Shipper", "discover")
 		if !strings.Contains(ship.Prompt, "mandate") || !strings.Contains(ship.Prompt, "readback") {
+			t.Fatal(ship.Prompt)
+		}
+		if !strings.Contains(ship.Prompt, "job2/deliver") || !strings.Contains(ship.Prompt, mandate) ||
+			!strings.Contains(ship.Prompt, "Keep existing users connected.") {
 			t.Fatal(ship.Prompt)
 		}
 		members := site.online(t, ship)
@@ -130,6 +144,10 @@ func TestDeliveryMandateFleet(t *testing.T) {
 		)
 		d.finish(t, "done", "Delivered")
 		p.await(t, id, func(d *v1.Design) bool { return d.Delivered != nil })
+		if v == "2" {
+			wantExit(t, daemon.stop(t), 0)
+			daemon = p.startOrreryd(t, true)
+		}
 	}
 	site.wantEffects(t, map[string]int{"switch canary": 1, "switch alternate": 2, "switch controller": 2})
 }

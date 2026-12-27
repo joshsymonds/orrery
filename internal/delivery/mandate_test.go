@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -78,11 +79,14 @@ func TestProseDelivery(t *testing.T) {
 		value := "revision-" + id
 		y.design(id, y.commit(y.base, map[string]string{"notes": value}), intended(publicationRequired))
 		y.settle()
-		if err := y.allowDelivery(id); err != nil {
-			t.Fatal(err)
+		if n == 0 {
+			y.tell(id, "deliver", &v1.ShippingInstruction{Repository: true, Mandate: true, Text: "Preserve service data."})
+			y.settle()
 		}
-		y.settle()
 		read := y.deliveryStep(id, "discover", `{"capture":{"argv":["cat","README"],"readback":true}}`)
+		if !slices.Equal(y.state(id).attempt("discover").DeliveryMandates, []string{"job0/deliver"}) {
+			t.Fatal("did not use the original project mandate")
+		}
 		if !strings.Contains(read.GetObservation().GetEvidence().GetText(), "Copy notes") {
 			t.Fatal(read)
 		}
@@ -131,12 +135,113 @@ func TestProseDelivery(t *testing.T) {
 		if !y.scope(id).Released {
 			t.Fatal(y.scope(id))
 		}
-		if err := y.closes(id, &v1.Fulfillment{Releases: []string{id + "-candidate"}}); err != nil {
-			t.Fatal(err)
+		y.edit(id, func(s *state) {
+			if err := fulfillDesign(s, &v1.Fulfillment{Releases: []string{id + "-candidate"}}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		y.restart(nil)
+		if !y.state(id).rowClosed {
+			t.Fatal("fulfilled Design still open", id)
 		}
 	}
 	if writes, err := os.ReadFile(y.target("writes")); err != nil || string(writes) != "job0\njob1\n" {
 		t.Fatal(string(writes), err)
+	}
+}
+
+func TestDeliveryMandateScope(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	rev := y.commit(y.base, map[string]string{"notes": "private"})
+	y.design("setup", rev, intended(publicationRequired))
+	if err := y.allowDelivery("setup"); err != nil {
+		t.Fatal(err)
+	}
+	y.settle()
+	y.design("list", rev, intended(publicationRequired))
+	const inspect = `{"capture":{"argv":["cat","notes"],"readback":true}}`
+	if _, err := y.deliveryAction("list", "legacy", inspect); err == nil {
+		t.Fatal("Design mandate leaked to another Design")
+	}
+	y.tell("setup", "project", &v1.ShippingInstruction{Repository: true, Mandate: true, Text: "Deliver online."})
+	y.settle()
+	y.restart(nil)
+	y.deliveryStep("list", "allowed", inspect)
+	y.design("accept", rev, intended(acceptanceOnly))
+	y.design("unauthorized", rev, func(d *v1.Design) {
+		intended(publicationRequired)(d)
+		d.Agreements[0].AuthorizeWork = false
+	})
+	y.settle()
+	if len(y.state("accept").Releases) != 0 {
+		t.Fatal("acceptance-only work entered publication")
+	}
+	if _, err := y.deliveryAction("unauthorized", "denied", inspect); err == nil {
+		t.Fatal("project mandate authorized work")
+	}
+	other := y.target("other")
+	y.git("clone", "-q", y.repo, other)
+	y.repo = other
+	y.git("config", "--local", "orrery.environment", "host")
+	y.design("foreign", y.commit(y.base, map[string]string{"notes": "other"}), intended(publicationRequired))
+	y.settle()
+	if _, err := y.deliveryAction("foreign", "denied", inspect); err == nil {
+		t.Fatal("project mandate leaked to another repository")
+	}
+}
+
+// Dispatch the saved request before the lane gets a chance to reconcile.
+func TestDeliveryMandateDispatch(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"withdraw", "hold", "revoke", "expire", "replace", "local withdrawal"} {
+		t.Run(name, func(t *testing.T) {
+			y := newYard(t)
+			y.policy = nil
+			y.agree()
+			rev := y.commit(y.base, map[string]string{"notes": "private"})
+			y.design("setup", rev, intended(publicationRequired))
+			until := y.now().Add(time.Hour).UnixMilli()
+			y.tell("setup", "project", &v1.ShippingInstruction{Repository: true, Mandate: true, Text: "Deliver online.", Until: until})
+			y.settle()
+			y.design("list", rev, intended(publicationRequired))
+			if name == "local withdrawal" {
+				if err := y.allowDelivery("list"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			y.admitService("list")
+			write := fmt.Sprintf(`{"capture":{"argv":["touch",%q],"async":true}}`, y.target("bad"))
+			y.deliveryStep("list", "queued", write)
+			switch name {
+			case "withdraw":
+				y.tell("list", "stop", &v1.ShippingInstruction{Withdraw: "setup/project"})
+			case "replace":
+				y.tell("setup", "replace", &v1.ShippingInstruction{Repository: true, Mandate: true, Text: "New limits."})
+			case "expire":
+				y.skew += 2 * time.Hour
+			default:
+				if err := y.control(restrictDelivery(name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			y.restart(nil)
+			y.pass("list")
+			y.settle()
+			if a := y.state("list").attempt("queued"); a.Ended == 0 || a.Status.Phase == passed {
+				t.Fatal("pending command not withheld", a)
+			}
+			if name == "replace" {
+				y.tell("list", "stop", &v1.ShippingInstruction{Withdraw: "setup/replace"})
+			}
+			if _, err := y.deliveryAction("list", "again", `{"capture":{"argv":["cat","notes"],"readback":true}}`); err == nil {
+				t.Fatal("restricted Shipper still has command access")
+			}
+			if _, err := os.Stat(y.target("bad")); !os.IsNotExist(err) {
+				t.Fatal("unauthorized effect", err)
+			}
+		})
 	}
 }
 

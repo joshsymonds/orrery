@@ -26,7 +26,10 @@ func intended(p v1.Publication) func(*v1.Design) {
 // close asks for fulfillment as the Design's Director would.
 func (y *yard) closes(id string, m *v1.Fulfillment) error {
 	y.t.Helper()
-	s := y.state(id)
+	return fulfillDesign(y.state(id), m)
+}
+
+func fulfillDesign(s *state, m *v1.Fulfillment) error {
 	m.Explanation = "It is done"
 	i := &v1.Invocation{Role: director}
 	for _, turn := range s.Invocations {
