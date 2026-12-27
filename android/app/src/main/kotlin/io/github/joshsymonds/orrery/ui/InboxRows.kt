@@ -77,6 +77,10 @@ internal fun ConvoRowItem(
     moving: Boolean = false,
 ) {
     val pane = convo.pane
+    if (pane.serviceRole == "scheduler" || pane.serviceRole == "shipper") {
+        ServiceRow(pane, modifier, onOpen = { onOpen(convo.key) })
+        return
+    }
     val unseen = pane.unread()
     val offline = convo.presence?.offline == true
     Row(
@@ -102,6 +106,9 @@ internal fun ConvoRowItem(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (pane.placementReason.isNotBlank()) {
+                Text(pane.placement(), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            }
             if (keepsOneLine(pane, offline)) {
                 Text(
                     convoLineText(convo, now),

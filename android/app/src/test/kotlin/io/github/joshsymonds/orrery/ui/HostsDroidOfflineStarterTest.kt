@@ -31,7 +31,7 @@ class HostsDroidOfflineStarterTest {
             rule.setContent {
                 PickerPanel(OrreryClient(server.baseUrl), {}, {}, startIn = "/offline", startHost = "offline", now = { 1000L })
             }
-            rule.awaitUntil { rule.onAllNodesWithText("Machine offline").fetchSemanticsNodes().isNotEmpty() }
+            rule.awaitUntil { rule.onAllNodesWithText("offline is unavailable. Retry or choose another machine.").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("picker-text").performTextInput("review")
             rule.onNodeWithTag("start-submit").assertIsNotEnabled()
             tap("picker-host")

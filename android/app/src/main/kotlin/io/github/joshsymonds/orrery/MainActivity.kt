@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
                                                 client = client,
                                                 onBack = { screen = current.back },
                                                 reason = current.reason,
+                                                onSwitch = { screen = Screen.Session(it) },
                                             )
                                         }
                                         Screen.Hosts -> {

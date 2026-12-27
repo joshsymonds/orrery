@@ -27,6 +27,60 @@ class HostsDroidStarterTest {
     private fun tap(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
     private fun exists(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
+    @Test fun configuredDefaultSuggestsItsFoldersButLeavesHostOmitted() = startWithDefault(false)
+
+    @Test fun choosingTheDefaultByNameStillSendsAnExplicitHost() = startWithDefault(true)
+
+    private fun startWithDefault(explicit: Boolean) {
+        FakeOrreryServer().use { server ->
+            val start = "/orrery.v1.Control/Start"
+            server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("box").setDefaultHost("dock")
+                .addHosts(HostEntry.newBuilder().setName("box").setReachable(true).addFolders("/local/tide"))
+                .addHosts(HostEntry.newBuilder().setName("dock").setReachable(true).addFolders("/remote/tide")).build())
+            server.respond(start, StartResponse.newBuilder().setId("new").build())
+            var opened = ""
+            rule.setContent { PickerPanel(OrreryClient(server.baseUrl), { opened = it }, {}) }
+            rule.awaitUntil { rule.onAllNodesWithText("Default · dock").fetchSemanticsNodes().isNotEmpty() }
+            if (explicit) {
+                tap("picker-host")
+                tap("picker-host-option:dock")
+            }
+            rule.onNodeWithTag("start-dir").performTextInput("tide")
+            rule.awaitUntil { exists("folder-option:/remote/tide") }
+            rule.onNodeWithTag("folder-option:/local/tide").assertDoesNotExist()
+            tap("folder-option:/remote/tide")
+            rule.onNodeWithTag("picker-text").performTextInput("Review")
+            tap("start-submit")
+            rule.awaitUntil { opened == "new" }
+            val request = StartRequest.parseFrom(server.requests.single { it.rawPath == start }.body)
+            assertEquals(if (explicit) "dock" else "", request.host)
+            assertEquals("/remote/tide", request.dir)
+        }
+    }
+
+    @Test fun unavailableDefaultNeedsRecoveryOrExplicitControllerChoice() {
+        FakeOrreryServer().use { server ->
+            val start = "/orrery.v1.Control/Start"
+            server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("box").setDefaultHost("dock")
+                .addHosts(HostEntry.newBuilder().setName("box").setReachable(true))
+                .addHosts(HostEntry.newBuilder().setName("dock").setReachable(false)).build())
+            server.respond(start, StartResponse.newBuilder().setId("new").build())
+            var opened = ""
+            rule.setContent { PickerPanel(OrreryClient(server.baseUrl), { opened = it }, {}) }
+            rule.awaitUntil { rule.onAllNodesWithText("Default · dock").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("start-dir").performTextInput("/work")
+            rule.onNodeWithTag("picker-text").performTextInput("Review")
+            rule.onNodeWithTag("start-submit").assertIsNotEnabled()
+            rule.onNodeWithText("dock is unavailable. Retry or choose another machine.").assertExists()
+            tap("picker-host")
+            tap("picker-host-option:box")
+            rule.onNodeWithTag("start-dir").performTextReplacement("/local")
+            tap("start-submit")
+            rule.awaitUntil { opened == "new" }
+            assertEquals("box", StartRequest.parseFrom(server.requests.single { it.rawPath == start }.body).host)
+        }
+    }
+
     @Test fun machineSwitchCompletesLocallyAndSendsTheFirstPromptOnce() {
         FakeOrreryServer().use { server ->
             val status = "/orrery.v1.Host/Status"

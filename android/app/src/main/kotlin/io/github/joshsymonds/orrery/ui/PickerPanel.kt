@@ -23,9 +23,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -220,20 +220,21 @@ fun PickerPanel(
     val prompt = remember { FocusRequester() }
     val hosts = status?.hosts.orEmpty()
     val reachable = hosts.filter { !presenceOf(hosts, it.name, observed).offline }
-    val available = hosts.isEmpty() || reachable.any { it.name == host }
-    val folders = reachable.firstOrNull { it.name == host }?.folders.orEmpty()
+    // Keep an omitted host empty on the wire even when we know which folders to suggest.
+    val defaultHost = status?.let { it.defaultHost.ifEmpty { it.host } }.orEmpty()
+    val selected = host.ifEmpty { defaultHost }
+    val available = hosts.isEmpty() || reachable.any { it.name == selected }
+    val folders = reachable.firstOrNull { it.name == selected }?.folders.orEmpty()
+    var retry by remember { mutableStateOf(0) }
     val canStart = !loading && available && text.isNotBlank() && folder.startsWith('/') && !starting
 
-    LaunchedEffect(client.controllerKey) {
+    LaunchedEffect(client.controllerKey, retry) {
         val read = try {
             withContext(Dispatchers.IO) { client.host(includeFolders = true) }
         } catch (_: IOException) { null }
         observed = now()
-        status = read
-        if (host.isEmpty() && read != null) {
-            val live = read.hosts.filter { !presenceOf(read.hosts, it.name, observed).offline }
-            host = live.firstOrNull { it.name == read.host }?.name ?: live.firstOrNull()?.name ?: read.host
-        }
+        if (read != null) status = read
+        else if (retry > 0) failure = "Machine list unavailable. Retry to refresh."
         loading = false
     }
 
@@ -244,8 +245,8 @@ fun PickerPanel(
         scope.launch {
             val answer = try {
                 withContext(Dispatchers.IO) { client.start(folder, text, id, host, harness.id, model.trim()) }
-            } catch (_: IOException) {
-                failure = "The session did not start."
+            } catch (e: IOException) {
+                failure = failureReason(e)
                 null
             }
             starting = false
@@ -274,22 +275,37 @@ fun PickerPanel(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     Row(
                         Modifier.heightIn(min = T.Size.controlTouch).testTag("picker-host")
-                            .clickable(enabled = !starting && reachable.isNotEmpty()) { hostMenu = true },
+                            .clickable(enabled = !starting && !loading && (host.isNotEmpty() || reachable.isNotEmpty())) { hostMenu = true },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(T.Space.eight),
                     ) {
-                        if (reachable.any { it.name == host }) Box(Modifier.size(T.Space.eight).background(UsageColors.active, fieldShape))
-                        Text(host.ifEmpty { if (loading) "Loading…" else "Controller" }, Modifier.weight(1f, fill = false),
-                            style = T.Type.small, fontWeight = FontWeight.Bold, color = T.Ink.one,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (reachable.any { it.name == selected }) Box(Modifier.size(T.Space.eight).background(UsageColors.active, fieldShape))
+                        Text(host.ifEmpty {
+                            when {
+                                loading -> "Loading…"
+                                defaultHost.isEmpty() -> "Default"
+                                else -> "Default · $defaultHost"
+                            }
+                        }, Modifier.weight(1f, fill = false),
+                            style = T.Type.small, fontWeight = FontWeight.Bold, color = T.Ink.one)
                         GlyphIcon(Glyph.CHEVRON_DOWN, T.Ink.two)
                     }
                     DropdownMenu(expanded = hostMenu, onDismissRequest = { hostMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Default · $defaultHost") },
+                            onClick = {
+                                if (selected != defaultHost && folder.startsWith('/')) folder = ""
+                                host = ""
+                                failure = null
+                                hostMenu = false
+                            },
+                            modifier = Modifier.testTag("picker-host-default"),
+                        )
                         reachable.forEach { entry ->
                             DropdownMenuItem(
                                 text = { HostLabel(entry.name) },
                                 onClick = {
-                                    if (host != entry.name && folder.startsWith('/') && folder !in entry.folders) folder = ""
+                                    if (selected != entry.name && folder.startsWith('/') && folder !in entry.folders) folder = ""
                                     host = entry.name
                                     failure = null
                                     hostMenu = false
@@ -301,7 +317,10 @@ fun PickerPanel(
                 }
             }
             HorizontalDivider(color = T.Line.soft)
-            if (!loading && !available) Text("Machine offline", color = T.Role.bad)
+            if (!loading && !available) {
+                Text("$selected is unavailable. Retry or choose another machine.", color = T.Role.bad)
+                TextButton(onClick = { failure = null; loading = true; retry++ }) { Text("Retry") }
+            }
             if (!loading && status == null) Text("Machine list unavailable. Enter a full path.", style = T.Type.small)
             DirectoryField(folder, folders, !starting, prompt) { folder = it }
             Column {

@@ -54,6 +54,7 @@ private data class CardPlace(
     val path: String,
     val host: String,
     val noDirectory: Boolean = false,
+    val fleet: Boolean = false,
 )
 
 /**
@@ -71,14 +72,27 @@ internal fun inboxTree(
     hosts: List<HostEntry> = emptyList(),
     nowSeconds: Long = 0L,
 ): List<Project> {
-    val cards = panes
+    val rows = panes
         .filterNot { it.session.startsWith(SHELL_SESSION_PREFIX) }
         .filter { drawsAsConversation(it) && archivedOf(it, archivedIds) == (view == TreeView.ARCHIVED) }
         .distinctBy { convoKeyOf(it) }
-        .groupBy { placeOfConversation(it, host) }
+    // A repository may span unrelated checkout paths. Prefer its Shipper's display
+    // context, but only the opaque server mapping can join two rows.
+    val repositories = rows.filter { it.repositoryId.isNotEmpty() }.groupBy { it.repositoryId }
+        .mapValues { (id, members) ->
+            val display = members.firstOrNull { it.serviceRole == "shipper" } ?: members.first()
+            placeOfConversation(display, host).copy(key = "repo:$id")
+        }
+    val cards = rows.groupBy { pane ->
+        when (pane.serviceRole) {
+            "scheduler" -> CardPlace("fleet:${pane.id}", "", "Fleet", "", "", fleet = true)
+            else -> repositories[pane.repositoryId] ?: placeOfConversation(pane, host)
+        }
+    }
     return cards.entries
         .sortedWith(
-            compareBy<Map.Entry<CardPlace, List<Pane>>> { it.key.noDirectory }
+            compareBy<Map.Entry<CardPlace, List<Pane>>> { !it.key.fleet }
+                .thenBy { it.key.noDirectory }
                 .thenBy { it.key.name.lowercase() }
                 .thenBy { it.key.path }
                 .thenBy { it.key.host }
@@ -96,15 +110,16 @@ internal fun inboxTree(
                     rowPresenceOf(hosts, listed.host.ifEmpty { host }, nowSeconds, listed.unreachable),
                 )
             }
-            val (behind, inTree) = convos.partition { view == TreeView.INBOX && it.pane.ended }
+            val (behind, inTree) = convos.partition { view == TreeView.INBOX && it.pane.ended && it.pane.serviceRole.isEmpty() }
             Project(
                 key = place.key,
                 dir = place.dir,
                 name = place.name,
                 path = place.path,
                 host = place.host,
-                // No state a conversation takes moves its row: newest start first, one with no start last, ties by key.
-                convos = inTree.sortedWith(compareByDescending<Convo> { it.pane.started }.thenBy { it.key }),
+                // Keep the Shipper ahead of ordinary conversations regardless of activity.
+                convos = inTree.sortedWith(compareBy<Convo> { it.pane.serviceRole != "shipper" }
+                    .thenByDescending { it.pane.started }.thenBy { it.key }),
                 ended = behind.sortedWith(compareByDescending<Convo> { it.pane.endedAt }.thenBy { it.key }),
                 presence = presenceOf(hosts, place.host, nowSeconds),
             )

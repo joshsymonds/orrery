@@ -205,7 +205,15 @@ data class Pane(
     /** A headless session's harness and native model, empty when unknown. */
     val harness: String = "",
     val model: String = "",
+    val startFailure: String = "",
+    val serviceRole: String = "",
+    val repositoryId: String = "",
+    val roleStatus: String = "",
+    val placementReason: String = "",
+    val schedulerHosts: List<SchedulerHost> = emptyList(),
 )
+
+data class SchedulerHost(val name: String, val status: String)
 
 /**
  * One tracked session's marks from Sessions.List: its [id], whether the owner archived it, whether its conversation ended
@@ -438,7 +446,12 @@ data class HostEntry(
 /**
  * The serving host's [host] and [stats], and its [hosts] status in serve's order: the controller first, then each host.
  */
-data class HostStatus(val host: String, val stats: List<HostStat>, val hosts: List<HostEntry> = emptyList())
+data class HostStatus(
+    val host: String,
+    val stats: List<HostStat>,
+    val hosts: List<HostEntry> = emptyList(),
+    val defaultHost: String = "",
+)
 
 /**
  * Whether [host] is reachable by [hosts]: false only when an entry named [host] is not reachable. A host the list does
@@ -657,6 +670,7 @@ class OrreryClient(
     /** The device this client names on every call, in the X-Orrery-Device header, or null for none. */
     internal val device: ClientDevice? = null,
     cacheDir: File? = null,
+    transport: OkHttpClient.Builder = OkHttpClient.Builder(),
 ) {
     private val root = baseUrl.removeSuffix("/")
     internal val controllerKey: String get() = root
@@ -675,7 +689,7 @@ class OrreryClient(
             "stream" to streamReadTimeoutMillis,
         )
 
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    private val http: OkHttpClient = transport
         .socketFactory(socketFactory)
         .eventListenerFactory(eventListenerFactory)
         .connectTimeout(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
@@ -1012,6 +1026,7 @@ class OrreryClient(
         } ?: return null
         return HostStatus(
             host = response.host,
+            defaultHost = response.defaultHost,
             stats = hostStatsOf(response.statsList),
             hosts = response.hostsList.map { entry ->
                 HostEntry(
@@ -1518,6 +1533,12 @@ class OrreryClient(
             goalHistory = goalHistoryList,
             context = if (hasContextFigure()) contextFigure.toConversationContext() else null,
             harness = harness,
+            startFailure = startFailure,
+            serviceRole = serviceRole,
+            repositoryId = repositoryId,
+            roleStatus = roleStatus,
+            placementReason = placementReason,
+            schedulerHosts = schedulerHostsList.map { SchedulerHost(it.name, it.status) },
             model = model,
         )
 
