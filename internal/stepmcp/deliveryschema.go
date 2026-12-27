@@ -296,22 +296,26 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 	case verdictField:
 		verdictInputs(schema, fields, role)
 	case captureField:
-		if role == shipperRole {
-			delete(fields, "share")
-		} else {
-			delete(fields, "readback")
-		}
-		if role == experimentRole {
-			delete(fields, "share")
-			delete(fields, "async")
-		}
-		if role != directorRole {
-			delete(fields, "destination")
-			delete(fields, "release")
-		}
-		if role != engineerRole {
-			delete(fields, "revision")
-		}
+		captureInputs(fields, role)
+	}
+}
+
+func captureInputs(fields map[string]any, role string) {
+	if role == shipperRole {
+		delete(fields, "share")
+	} else {
+		delete(fields, "readback")
+	}
+	if role == experimentRole {
+		delete(fields, "share")
+		delete(fields, "async")
+	}
+	if role != directorRole {
+		delete(fields, "destination")
+		delete(fields, "release")
+	}
+	if role != engineerRole {
+		delete(fields, "revision")
 	}
 }
 
