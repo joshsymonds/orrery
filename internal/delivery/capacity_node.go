@@ -87,12 +87,36 @@ func (c *Controller) sample(ctx context.Context, name string) (hostSample, error
 	return sample, nil
 }
 
-func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wire.CommandAnswer) error {
-	if err := holder.PrepareDir(dir); err != nil {
+func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wire.CommandAnswer) (failure error) {
+	// Preserve the reader's Root/commands/<execution> layout while keeping
+	// expirable packs separate from command receipts.
+	out.Root = filepath.Join(out.Root, "snapshots")
+	parent := filepath.Join(out.Root, "commands")
+	if err := holder.PrepareDir(parent); err != nil {
 		return fmt.Errorf("snapshot directory: %w", err)
 	}
+	if err := sweepSnapshots(parent); err != nil {
+		return err
+	}
+	dir = filepath.Join(parent, filepath.Base(dir))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return fmt.Errorf("create snapshot: %w", err)
+	}
+	defer func() {
+		if failure != nil {
+			failure = errors.Join(failure, os.RemoveAll(dir))
+		}
+	}()
+	lock, err := holder.Lock(filepath.Join(dir, "packing"))
+	if err != nil {
+		return fmt.Errorf("lock snapshot: %w", err)
+	}
+	defer lock.Close()
 	src, err := localSnapshot(ctx, q.Directory, q.Snapshot, q.Comparison, filepath.Join(dir, packFile), true)
 	if err != nil {
+		return err
+	}
+	if err := leaseSnapshot(dir); err != nil {
 		return err
 	}
 	out.Source = encodeSource(src)
@@ -144,12 +168,12 @@ func (c *Controller) snapshotWorkspace(
 	}
 	answer, err := target.send(ctx, q)
 	if err != nil {
-		return src, fmt.Errorf("remote source: %w", err)
+		return src, errors.Join(fmt.Errorf("remote source: %w", err), removeSnapshot(ctx, target, q.Execution, ""))
 	}
 	dir := filepath.Join(answer.Root, "commands", q.Execution)
 	data, err := target.ReadRooted(ctx, dir, packFile)
-	if failure := target.RemoveAll(ctx, dir); failure != nil {
-		return src, fmt.Errorf("remove remote snapshot: %w", failure)
+	if failure := removeSnapshot(ctx, target, q.Execution, answer.Root); failure != nil {
+		return src, failure
 	}
 	snapshot := decodeSource(answer.Source)
 	if err != nil || snapshot == nil || digestBytes(data) != snapshot.Pack {
