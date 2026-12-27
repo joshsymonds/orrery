@@ -351,6 +351,29 @@ func (l *Ledger) snapshot(ctx context.Context, history bool, closed map[string]b
 	return out, nil
 }
 
+// HostChangeDelay returns how long until membership or sample freshness
+// changes without a new observation, or zero if neither will change.
+func (l *Ledger) HostChangeDelay(s Snapshot) time.Duration {
+	var next time.Time
+	consider := func(at time.Time) {
+		if at.After(s.At) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	for _, h := range s.Hosts {
+		consider(h.Host.ExpiresAt)
+		if h.Fresh {
+			// A sample is still fresh at exactly FreshFor.
+			consider(h.SeenAt.Add(l.policy.FreshFor).Add(time.Nanosecond))
+		}
+	}
+	if next.IsZero() {
+		return 0
+	}
+	// A transition since the snapshot needs an immediate wake.
+	return max(next.Sub(l.now()), time.Nanosecond)
+}
+
 func (s *state) status(p Policy, m *member, now time.Time) HostStatus {
 	st := HostStatus{
 		Owner: m.Owner,
