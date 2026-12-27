@@ -21,6 +21,10 @@ on every new physical connection, so a database only opens with the files that
 created it. sqlc reads `baseline.sql`, `../queries.sql` and `../queries/`
 and writes `../sqlcgen`.
 
+The new `session_placement_reasons` table and `placed_sessions` view require this
+cutover. Sessions copied from an older schema keep their existing host. Their
+reason stays empty until a successful move records a new one.
+
 ## Tests
 
 Use the repository dev shell from the root of the worktree. The disposable

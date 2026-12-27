@@ -1,8 +1,16 @@
 # Placing a Design on a fleet host
 
-From an owner shell connected to the controller, select the canonical name in the controller's
-`hosts.toml`. The controller's own name selects local execution. Designs without a selection keep
-their original controller placement.
+A new Design records the canonical `hosts.toml` default at its first draft or agreement.
+Without a default it selects the controller. Discovery, including independent acceptance,
+already uses that selection before the first agreement. Preparation, Director, Engineer
+and Review keep it across restarts and configuration changes. Older Designs with no
+placement continue on the controller. Command packing remains a separate opt-in.
+
+Inspect `placement.host`, `reason`, `status` and `observedHost` together. If the selected
+node is offline or refuses a workspace before the step starts, restore access to the
+node or checkout. The queued invocation keeps its ID. An owner can also move an idle
+Design, including a draft at generation zero, to another configured host. The controller's
+own name selects local execution. Check the destination's roots before moving.
 
 ```sh
 orrery delivery move list --host build
