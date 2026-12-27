@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Owner-side wiring for Orrery's fleet. Rendering files neither installs them nor grants a Release."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ETC = "/etc/orrery-shipping"
+USER = "joshsymonds"
+HOME = "/home/" + USER
+STATE = HOME + "/.local/state/orrery-shipping"
+BIN = "/run/current-system/sw/bin/"
+CONTROL = "ultraviolet"
+SSH = [BIN + "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+RUN = [BIN + "runuser", "-u", USER, "--"]
+PROBE = ETC + "/orrery-probe"
+RECORDS = ["--plan", ETC + "/plan.json", "--record", STATE + "/records"]
+
+
+def write(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, path)
+    directory = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def inventory():
+    return json.loads((HERE / "fleet.json").read_text())
+
+
+def render(directory, helper, builder):
+    # Run the build and cache commands on the builder, with the controller retaining the operation records.
+    fleet = inventory()
+    phases = {}
+    if builder not in fleet["hosts"] or builder == CONTROL:
+        raise SystemExit("choose an online builder outside the controller")
+    for name, host in fleet["hosts"].items():
+        probe = [PROBE, "supervise", *RECORDS]
+        if name != CONTROL:
+            probe = SSH + [CONTROL, *probe]
+        host["probes"] = [dict(name="continuity", argv=RUN + probe, seconds=120, baseline=True)]
+        host["authority"] = [ETC + "/orrery-site", "authority", ETC, name]
+        host["receiver"] = RUN + [ETC + "/orrery-site", "receive", STATE]
+        phase = "controller" if name == CONTROL else "canary"
+        phases[name] = [phase, phase + "-restored"]
+    write(directory / "fleet.json", fleet)
+    write(directory / "rollout.json", dict(
+        state=STATE + "/rollouts", seconds=600,
+        fleet=SSH + [builder, "sudo", "-n", helper, "--config", ETC + "/fleet.json", "--host", builder],
+        probe=dict(command=[PROBE], arguments=RECORDS, phases=phases)))
+
+
+def plan(directory, rollout, revision, package, nar_hash, *members):
+    # The owner stages this one release after distribution. Include only the observed audience.
+    inventory_hosts = inventory()["hosts"]
+    if not members or members[-1] != CONTROL or len(members) < 2 or len(set(members)) != len(members):
+        raise SystemExit("the controller needs a distinct online canary and watch")
+    hosts = {}
+    for host in members:
+        services = [dict(name=s["name"], unit=s["name"] + ".service") for s in inventory_hosts[host]["services"]]
+        hosts[host] = dict(package=package, revision=revision, narHash=nar_hash, services=services)
+        if host != CONTROL:
+            hosts[host]["shell"] = [*SSH, host]
+    write(directory / "plan.json", dict(
+        operation=rollout, orrery="/etc/profiles/per-user/" + USER + "/bin/orrery",
+        socket="/run/user/1000/orrery/orreryd.sock", store=HOME + "/.local/state/orrery/orrery.db",
+        deadlineSeconds=600, controller=CONTROL, canary=members[0], hosts=hosts,
+        canaries={h: dict(after=[members[0]]) for h in members[1:-1]}))
+
+
+def authority(directory, host):
+    # Additional host check. The fleet helper already checks the permit, local hold, prepared diff and live peers.
+    op = json.load(sys.stdin)
+    approved = json.loads((directory / "plan.json").read_text())
+    target = approved["hosts"][host]
+    expected = dict(path=target["package"], revision=target["revision"], narHash=target["narHash"])
+    required = set(approved["hosts"]) - {CONTROL} if host == CONTROL else set(
+        approved["canaries"].get(host, {}).get("after", []))
+    if (op["host"] != host or op["rollout"] != approved["operation"] or op["package"] != expected
+            or op.get("restore") or op.get("supervised")
+            or {item["host"] for item in op.get("after", [])} != required):
+        raise SystemExit("the switch differs from the staged rollout")
+    adopting = op.get("previous") and op["previous"] == op.get("desired")
+    if host == CONTROL and not adopting and op.get("watch", {}).get("host") != approved["canary"]:
+        raise SystemExit("the controller needs its independent watch")
+
+
+def receive(directory):
+    # The durable local inbox is independent of the controller, its database and its push relay.
+    message = json.load(sys.stdin)
+    key = hashlib.sha256(message["id"].encode()).hexdigest()
+    inbox = directory / "inbox"
+    inbox.mkdir(mode=0o700, exist_ok=True)
+    path = inbox / (key + ".json")
+    if not path.exists():
+        write(path, message)
+    if json.loads(path.read_text()) != message:
+        raise SystemExit("incident ID already belongs to another alert")
+    print(json.dumps(dict(id=message["id"], receipt=str(path))))
+
+
+if __name__ == "__main__":
+    action, folder, *arguments = sys.argv[1:]
+    {"render": render, "plan": plan, "authority": authority, "receive": receive}[action](Path(folder), *arguments)
