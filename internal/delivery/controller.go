@@ -534,9 +534,6 @@ func New(
 		},
 	}
 	c.Integrator = agreedIntegrator{c}
-	if db != nil {
-		c.recoverSources(context.Background())
-	}
 	return c
 }
 

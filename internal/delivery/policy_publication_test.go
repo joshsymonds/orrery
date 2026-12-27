@@ -72,7 +72,14 @@ func TestPolicyPublicationRestart(t *testing.T) {
 	if _, err = (grants{f.Controller}).host(key, "worker"); err == nil {
 		t.Fatal("old grant usable during commit")
 	}
-	c := f.restarted()
+	restart := func() *Controller {
+		c := f.restarted()
+		c.Start(ctx)
+		c.Stop()
+		c.Wait()
+		return c
+	}
+	c := restart()
 	if _, err = (grants{c}).host(key, "worker"); err != nil {
 		t.Fatal("failed to roll back interrupted approval", err)
 	}
@@ -86,7 +93,7 @@ func TestPolicyPublicationRestart(t *testing.T) {
 	if _, err = (grants{c}).host(key, "worker"); err == nil {
 		t.Fatal("committed revocation left old grant usable")
 	}
-	c = f.restarted()
+	c = restart()
 	var env v1.ProjectEnvironment
 	if err = readPrivate(profilePath(c.root, key), &env); err != nil || !proto.Equal(&env, s.Environment) {
 		t.Fatalf("interrupted revocation recovered as %v: %v", &env, err)

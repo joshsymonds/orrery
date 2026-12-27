@@ -49,6 +49,8 @@ func (c *Controller) wakeDesign(id string) {
 func (c *Controller) Start(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
 	c.cancel = cancel
+	// Restore committed project grants before scheduling or resuming work.
+	c.recoverSources(ctx)
 	c.startFleet(ctx)
 	c.wg.Go(func() {
 		c.wakeDesign("")
