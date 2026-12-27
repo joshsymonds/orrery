@@ -128,9 +128,8 @@ const (
 type SessionsClient interface {
 	// List returns every tracked session.
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
-	// ListHeadless returns the headless sessions of the last 14 days, each row's text derived when it is read. Every
-	// listed row is a conversation: a session of kind engine, whether the owner, a client or Talk started it. A row is
-	// never a step's session.
+	// ListHeadless returns service conversations and ordinary sessions active in the last 14 days.
+	// A service can be listed before its first message. Steps are omitted.
 	ListHeadless(context.Context, *connect.Request[v1.ListHeadlessRequest]) (*connect.Response[v1.ListHeadlessResponse], error)
 	// WatchConversation streams the conversation of one headless session in the deltas Panes.WatchConversation sends:
 	// a reset with the newest items when the client holds none, then the deltas that follow each change.
@@ -224,9 +223,8 @@ func (c *sessionsClient) Blocking(ctx context.Context, req *connect.Request[v1.S
 type SessionsHandler interface {
 	// List returns every tracked session.
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
-	// ListHeadless returns the headless sessions of the last 14 days, each row's text derived when it is read. Every
-	// listed row is a conversation: a session of kind engine, whether the owner, a client or Talk started it. A row is
-	// never a step's session.
+	// ListHeadless returns service conversations and ordinary sessions active in the last 14 days.
+	// A service can be listed before its first message. Steps are omitted.
 	ListHeadless(context.Context, *connect.Request[v1.ListHeadlessRequest]) (*connect.Response[v1.ListHeadlessResponse], error)
 	// WatchConversation streams the conversation of one headless session in the deltas Panes.WatchConversation sends:
 	// a reset with the newest items when the client holds none, then the deltas that follow each change.

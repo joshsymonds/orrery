@@ -324,7 +324,7 @@ func (x *Session) GetContextFigure() *ConversationContext {
 	return nil
 }
 
-// ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
+// ListHeadlessRequest asks for the current conversation list.
 type ListHeadlessRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -361,10 +361,10 @@ func (*ListHeadlessRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{3}
 }
 
-// ListHeadlessResponse carries the headless sessions of the last 14 days.
+// ListHeadlessResponse carries service conversations and recent ordinary sessions.
 type ListHeadlessResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The sessions, in id order.
+	// Scheduler and project Shippers when available, then ordinary sessions in id order.
 	Sessions      []*HeadlessSession `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -407,9 +407,8 @@ func (x *ListHeadlessResponse) GetSessions() []*HeadlessSession {
 	return nil
 }
 
-// HeadlessSession is one headless session as the phone lists it: a row of kind engine with an event in the last 14
-// days, its label and summary derived when it is read. Every listed row is a conversation: a session of kind engine,
-// whether the owner, a client or Talk started it. A row is never a step's session.
+// HeadlessSession is a conversation in the list or the open conversation state.
+// Use id for watching and sending, including when the selected service has no history yet.
 type HeadlessSession struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The session's id, 32 lowercase hex digits.

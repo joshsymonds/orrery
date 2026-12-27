@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * ListHeadlessResponse carries the headless sessions of the last 14 days.
+ * ListHeadlessResponse carries service conversations and recent ordinary sessions.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.ListHeadlessResponse}
@@ -25,7 +25,7 @@ public  final class ListHeadlessResponse extends
   private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession> sessions_;
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -36,7 +36,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -47,7 +47,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -58,7 +58,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -69,7 +69,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -88,7 +88,7 @@ public  final class ListHeadlessResponse extends
 
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -101,7 +101,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -113,7 +113,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -126,7 +126,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -139,7 +139,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -149,7 +149,7 @@ public  final class ListHeadlessResponse extends
   }
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -244,7 +244,7 @@ public  final class ListHeadlessResponse extends
 
   /**
    * <pre>
-   * ListHeadlessResponse carries the headless sessions of the last 14 days.
+   * ListHeadlessResponse carries service conversations and recent ordinary sessions.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.ListHeadlessResponse}
@@ -262,7 +262,7 @@ public  final class ListHeadlessResponse extends
 
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -274,7 +274,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -284,7 +284,7 @@ public  final class ListHeadlessResponse extends
       return instance.getSessionsCount();
     }/**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -295,7 +295,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -308,7 +308,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -322,7 +322,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -334,7 +334,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -347,7 +347,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -360,7 +360,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -374,7 +374,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -387,7 +387,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -399,7 +399,7 @@ public  final class ListHeadlessResponse extends
     }
     /**
      * <pre>
-     * The sessions, in id order.
+     * Scheduler and project Shippers when available, then ordinary sessions in id order.
      * </pre>
      *
      * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>

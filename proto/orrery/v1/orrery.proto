@@ -7,9 +7,8 @@ service Sessions {
   // List returns every tracked session.
   rpc List(ListRequest) returns (ListResponse);
 
-  // ListHeadless returns the headless sessions of the last 14 days, each row's text derived when it is read. Every
-  // listed row is a conversation: a session of kind engine, whether the owner, a client or Talk started it. A row is
-  // never a step's session.
+  // ListHeadless returns service conversations and ordinary sessions active in the last 14 days.
+  // A service can be listed before its first message. Steps are omitted.
   rpc ListHeadless(ListHeadlessRequest) returns (ListHeadlessResponse);
 
   // WatchConversation streams the conversation of one headless session in the deltas Panes.WatchConversation sends:
@@ -157,18 +156,17 @@ message Session {
   ConversationContext context_figure = 19;
 }
 
-// ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
+// ListHeadlessRequest asks for the current conversation list.
 message ListHeadlessRequest {}
 
-// ListHeadlessResponse carries the headless sessions of the last 14 days.
+// ListHeadlessResponse carries service conversations and recent ordinary sessions.
 message ListHeadlessResponse {
-  // The sessions, in id order.
+  // Scheduler and project Shippers when available, then ordinary sessions in id order.
   repeated HeadlessSession sessions = 1;
 }
 
-// HeadlessSession is one headless session as the phone lists it: a row of kind engine with an event in the last 14
-// days, its label and summary derived when it is read. Every listed row is a conversation: a session of kind engine,
-// whether the owner, a client or Talk started it. A row is never a step's session.
+// HeadlessSession is a conversation in the list or the open conversation state.
+// Use id for watching and sending, including when the selected service has no history yet.
 message HeadlessSession {
   reserved 16, 20, 21, 22, 23, 24, 25, 26;
   reserved "designs", "code", "colour", "symbol", "place_column", "place_row", "description", "title_by_owner";

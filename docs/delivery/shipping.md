@@ -18,6 +18,38 @@ still judges fulfillment alone.
 | [Guarded operations](guarded-operations.md) | Commands of the project whose effects are no file on this host |
 | [Journeys](journeys.md#shipping-acceptance--24-december-2026) | The evidence |
 
+## Talking to the Shipper
+
+Open the purple Shipper row for the project. An empty thread has no holder.
+Reading it shows the controller’s current queue without enrolling the project,
+starting a model or waking a Release. A configured idle queue has no pending
+work. An unconfigured project has no known queue. Neither grants publication
+authority.
+
+The controller maps a local repository, its subdirectories and linked Git
+worktrees to one project. Independent clones have distinct queues, even with
+the same name. Delivery workspaces use their recorded host and repository.
+A remote checkout without a verified mapping shows an unconfigured Shipper
+and cannot change a queue. Clients group by the opaque repository ID and
+address the thread by its session ID. The displayed name, host and directory
+are context only.
+
+Ask “Why is publication held?” to see current instructions and next actions.
+After a single eligible hold, “lift that one” refers to the hold in that
+reply, even after reconnecting. If several holds were shown, name the exact
+ID from the reply. A stale reference cannot withdraw a replacement hold.
+Use owner controls for an instruction that also changes authority or timing.
+The conversation can also answer an outstanding owner question or retry a
+blocked delegated Shipper under its existing mandate. Questions for a
+Director stay with that Director.
+
+Both the Shipper and [Scheduler](fleet-scheduling.md) use the registered
+owner device’s ordinary message receipt and conversation history. A fresh
+owner message supplies intent. Quotes and historical messages are context.
+The controller records the selected operation before applying it and uses
+the same identity across retries. An unconfirmed outcome calls for a fresh
+status check. A message in chat never confirms publication.
+
 ## What a Design owes
 
 An agreement can state `publication` and, in the owner's words, the `audience` that must have the outcome.

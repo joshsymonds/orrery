@@ -10,7 +10,7 @@ import (
 )
 
 const conversationProjects = `-- name: ConversationProjects :many
-SELECT id, kind, dir, host, state, changed, seen, started, newest_reply_at, latest_reply
+SELECT id, kind, dir, host, state, changed, seen, started, newest_reply_at, CASE WHEN kind = 'service' THEN latest_reply ELSE '' END::text AS latest_reply
 FROM sessions WHERE kind IN ('engine', 'service') ORDER BY id
 `
 

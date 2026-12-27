@@ -206,7 +206,7 @@ export const SessionSchema: GenMessage<Session> = /*@__PURE__*/
   messageDesc(file_orrery_v1_orrery, 2);
 
 /**
- * ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
+ * ListHeadlessRequest asks for the current conversation list.
  *
  * @generated from message orrery.v1.ListHeadlessRequest
  */
@@ -221,13 +221,13 @@ export const ListHeadlessRequestSchema: GenMessage<ListHeadlessRequest> = /*@__P
   messageDesc(file_orrery_v1_orrery, 3);
 
 /**
- * ListHeadlessResponse carries the headless sessions of the last 14 days.
+ * ListHeadlessResponse carries service conversations and recent ordinary sessions.
  *
  * @generated from message orrery.v1.ListHeadlessResponse
  */
 export type ListHeadlessResponse = Message<"orrery.v1.ListHeadlessResponse"> & {
   /**
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    *
    * @generated from field: repeated orrery.v1.HeadlessSession sessions = 1;
    */
@@ -242,9 +242,8 @@ export const ListHeadlessResponseSchema: GenMessage<ListHeadlessResponse> = /*@_
   messageDesc(file_orrery_v1_orrery, 4);
 
 /**
- * HeadlessSession is one headless session as the phone lists it: a row of kind engine with an event in the last 14
- * days, its label and summary derived when it is read. Every listed row is a conversation: a session of kind engine,
- * whether the owner, a client or Talk started it. A row is never a step's session.
+ * HeadlessSession is a conversation in the list or the open conversation state.
+ * Use id for watching and sending, including when the selected service has no history yet.
  *
  * @generated from message orrery.v1.HeadlessSession
  */
@@ -4746,9 +4745,8 @@ export const Sessions: GenService<{
     output: typeof ListResponseSchema;
   },
   /**
-   * ListHeadless returns the headless sessions of the last 14 days, each row's text derived when it is read. Every
-   * listed row is a conversation: a session of kind engine, whether the owner, a client or Talk started it. A row is
-   * never a step's session.
+   * ListHeadless returns service conversations and ordinary sessions active in the last 14 days.
+   * A service can be listed before its first message. Steps are omitted.
    *
    * @generated from rpc orrery.v1.Sessions.ListHeadless
    */

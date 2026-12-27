@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
+ * ListHeadlessRequest asks for the current conversation list.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.ListHeadlessRequest}
@@ -105,7 +105,7 @@ public  final class ListHeadlessRequest extends
 
   /**
    * <pre>
-   * ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
+   * ListHeadlessRequest asks for the current conversation list.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.ListHeadlessRequest}
