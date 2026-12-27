@@ -132,7 +132,7 @@ func seedBusyCases(t *testing.T, path string) {
 func busyClient(t *testing.T, path string, steps StepClient) orreryv1connect.SessionsClient {
 	t.Helper()
 	handlerPath, handler := newSessionsHandler(
-		store.NewReader(path), "", busyStart, steps, newChangeHub(nil, nil), nil, 0, 0, nil,
+		store.NewReader(path), "", busyStart, steps, nil, newChangeHub(nil, nil), nil, 0, 0, nil,
 	)
 	mux := http.NewServeMux()
 	mux.Handle(handlerPath, handler)

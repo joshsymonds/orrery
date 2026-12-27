@@ -1303,6 +1303,7 @@ func startSessions(
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
 		host.delivery.Scheduler = haiku
+		host.delivery.ShipperChat = haiku
 		host.cron.Goals = &enginehost.Goals{
 			DB:       st,
 			Steps:    host.steps,
@@ -1340,6 +1341,8 @@ func startSessions(
 		cfg.Rows = st
 		cfg.Delivery = host.delivery
 		cfg.Designs = host.delivery
+		cfg.Threads, cfg.ServiceSay = host.delivery, host.delivery.ServiceSay
+		host.delivery.ThreadChanges = host.changes.Publish
 		cfg.Runs = host.delivery
 		cfg.Goals = host.cron.Goals
 		cfg.Schedules = host.schedules

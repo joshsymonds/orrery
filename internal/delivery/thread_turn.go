@@ -1,0 +1,134 @@
+package delivery
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/clientsend"
+	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// ServiceSay runs only inside the per-target Inbox dispatcher. Check the exact
+// durable send again on recovery. No session RPC, model input, login header or
+// assistant prose can manufacture this turn.
+func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, client string) error {
+	saved, err := c.db.ClientMessage(ctx, msg.ID)
+	if err != nil || saved.Kind != store.ServiceSay || saved.Device != msg.Device || saved.Device == "" ||
+		saved.Target != msg.Target || !bytes.Equal(saved.Body, msg.Body) {
+		return denied("use a registered owner device to message a service")
+	}
+	body := new(public.ClientMessage)
+	if err = proto.Unmarshal(saved.Body, body); err != nil {
+		return invalid("unreadable service message")
+	}
+	say := body.GetSay()
+	id := say.GetId()
+	if !protocol.ServiceThread(id) || body.Id != saved.ID || saved.Target != clientsend.SessionTarget(id) || strings.TrimSpace(say.GetText()) == "" {
+		return invalid("select a service conversation and send a message")
+	}
+	gate := c.gate("thread/" + id)
+	gate.Lock()
+	defer gate.Unlock()
+	d, err := c.directory(ctx)
+	if err != nil {
+		return refuse(connect.CodeUnavailable, "cannot resolve service conversation")
+	}
+	project := d.projects[id]
+	if project == nil && id != schedulerID {
+		return invalid("unknown service conversation; refresh your inbox")
+	}
+	turns, err := c.db.ServiceTurns(ctx, id)
+	if err != nil {
+		return refuse(connect.CodeUnavailable, "cannot read service history")
+	}
+	pending := false
+	for i, t := range turns {
+		if t.ID == msg.ID {
+			if t.Owner != say.Text {
+				return denied("the message ID already names a different turn")
+			}
+			if t.Reply != "" {
+				return nil
+			}
+			if i != len(turns)-1 {
+				return stale("the conversation has moved on")
+			}
+			pending = true
+		}
+	}
+	if saved.State != "sent" {
+		return denied("send a new message from the owner device")
+	}
+	if pending {
+		turns = turns[:len(turns)-1]
+	} else {
+		if len(turns) > 0 && turns[len(turns)-1].Reply == "" {
+			return stale("an earlier turn still needs recovery")
+		}
+		if err = c.beginService(ctx, d, id, msg.ID, say.Text, client); err != nil {
+			return err
+		}
+	}
+	history, err := json.Marshal(turns)
+	if err != nil {
+		return fmt.Errorf("encode service history: %w", err)
+	}
+	key := digestID(id, msg.Device, msg.ID)
+	var reply, refs string
+	switch {
+	case id == schedulerID:
+		reply, err = c.schedulerTurn(ctx, key, say.Text, string(history))
+	case project.location.host != "":
+		reply = "This checkout has no verified mapping to a delivery repository. Open the Shipper for the agreed repository to inspect or change its queue."
+	default:
+		reply, refs, err = c.shipperTurn(ctx, project.location.dir, key, say.Text, string(history))
+	}
+	if ctx.Err() != nil {
+		return errors.Join(ctx.Err())
+	}
+	if err != nil || strings.TrimSpace(reply) == "" {
+		c.log.WarnContext(ctx, "unconfirmed service reply", "thread", id, "error", err)
+		reply = "I couldn't confirm an outcome. Check the current status before requesting another change."
+		refs = ""
+	}
+	state := "done"
+	err = c.db.ApplyEngine(ctx, []store.EngineOp{
+		store.ServiceReply{ID: id, Message: key, Text: reply, References: refs},
+		store.EngineSet{ID: id, Changes: store.EngineChanges{State: &state}},
+	}, c.now())
+	if err != nil {
+		return refuse(connect.CodeUnavailable, "could not confirm the saved reply")
+	}
+	return nil
+}
+
+func (c *Controller) beginService(ctx context.Context, d *threadDirectory, id, message, text, client string) error {
+	var ops []store.EngineOp
+	working := "working"
+	if _, exists := d.rows[id]; !exists {
+		op := store.EngineAdd{ID: id, Kind: store.KindService, Host: c.host, State: working}
+		if p := d.projects[id]; p != nil {
+			op.Dir = p.location.dir
+			if p.location.host != "" {
+				op.Host = p.location.host
+			}
+		}
+		ops = append(ops, op)
+	} else {
+		ops = append(ops, store.EngineSet{ID: id, Changes: store.EngineChanges{State: &working}})
+	}
+	ops = append(ops, store.EnginePrompt{ID: id, OwnerVerified: true, Sender: store.PromptSenderOwner, PromptID: message, Text: text, Client: client})
+	if err := c.db.ApplyEngine(ctx, ops, c.now()); err != nil {
+		return refuse(connect.CodeUnavailable, "could not save service prompt")
+	}
+	return nil
+}

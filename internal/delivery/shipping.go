@@ -129,6 +129,7 @@ func (c *Controller) saveLane(ctx context.Context, l *lane) error {
 		return fmt.Errorf("commit shipping lane: %w", err)
 	}
 	l.version, l.saved = row.Version, data
+	c.notifyShipper(l.Repository)
 	gate := c.gate(l.id)
 	close(gate.changed)
 	gate.changed = make(chan struct{})

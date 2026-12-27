@@ -1,6 +1,10 @@
 package server
 
 import (
+	"github.com/joshsymonds/orrery/internal/delivery"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"log/slog"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,7 +21,11 @@ func TestDiscoverServiceThreadsWithoutRecentSessions(t *testing.T) {
 	defer db.Close()
 	project := t.TempDir()
 	applyHeadless(t, db, time.Now().Add(-2*store.EventRetention), store.EngineAdd{ID: headlessOldID, Dir: project, Host: "local", State: "done"})
-	client := listHeadlessClient(t, path)
+	controller := delivery.New(db, nil, t.TempDir(), "local", slog.New(slog.DiscardHandler), nil)
+	_, h := newSessionsHandler(store.NewReader(path), "", time.Now, nil, controller, newChangeHub(nil, nil), nil, time.Minute, time.Minute, nil)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	client := orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)
 	res, err := client.ListHeadless(t.Context(), connect.NewRequest(&v1.ListHeadlessRequest{}))
 	if err != nil {
 		t.Fatal(err)

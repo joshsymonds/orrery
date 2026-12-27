@@ -72,10 +72,12 @@ type ServeConfig struct {
 	Runs     enginev1connect.CommandsHandler
 	Goals    *Goals
 	// OwnerPeer checks provenance for Design decisions without restricting ordinary prompts.
-	OwnerPeer func(context.Context) bool
-	Commands  Commands
-	Steps     StepCommands
-	Crons     CronCommands
+	OwnerPeer  func(context.Context) bool
+	Threads    enginev1connect.ServiceThreadsHandler
+	ServiceSay func(context.Context, store.ClientMessage, string) error
+	Commands   Commands
+	Steps      StepCommands
+	Crons      CronCommands
 	// Schedules serves the projects' schedules. Nil leaves the service out.
 	Schedules *Schedules
 	Changes   *ChangeFeed
@@ -169,6 +171,9 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	}
 	if cfg.Runs != nil {
 		mux.Handle(enginev1connect.NewCommandsHandler(cfg.Runs, opts...))
+	}
+	if cfg.Threads != nil {
+		mux.Handle(enginev1connect.NewServiceThreadsHandler(cfg.Threads, opts...))
 	}
 	if cfg.Designs != nil {
 		mux.Handle(enginev1connect.NewDesignsHandler(cfg.Designs, opts...))

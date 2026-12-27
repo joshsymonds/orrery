@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -28,6 +29,7 @@ import (
 // contexts is the cache of the context figures that List and ListHeadless serve their rows. newSessionsHandler makes
 // it, so the calls of one server share it.
 type sessionsServer struct {
+	threads     enginev1connect.ServiceThreadsClient
 	reader      *store.Reader
 	home        string
 	now         func() time.Time
@@ -160,6 +162,7 @@ func newSessionsHandler(
 	home string,
 	now func() time.Time,
 	steps StepClient,
+	threads enginev1connect.ServiceThreadsClient,
 	changes *changeHub,
 	newTimer func(time.Duration) (<-chan time.Time, func() bool),
 	keepalive, sendTimeout time.Duration,
@@ -170,7 +173,7 @@ func newSessionsHandler(
 		newTimer = stdTimer
 	}
 	service := sessionsServer{
-		reader: reader, home: home, now: now, steps: steps, changes: changes, newTimer: newTimer,
+		reader: reader, home: home, now: now, steps: steps, threads: threads, changes: changes, newTimer: newTimer,
 		keepalive: keepalive, sendTimeout: sendTimeout, shutdown: shutdown,
 		contexts: newContextCache(readTranscriptContext),
 	}

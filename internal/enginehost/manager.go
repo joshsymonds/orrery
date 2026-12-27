@@ -624,6 +624,9 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (string, error) {
 		}
 		return m.start(ctx, id, req)
 	}
+	if protocol.ServiceThread(req.ID) {
+		return "", ErrBadID
+	}
 	if err := checkID(req.ID); err != nil {
 		return "", err
 	}

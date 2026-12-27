@@ -51,9 +51,12 @@ const (
 // external checks can proceed independently. PostgreSQL is authoritative.
 type Controller struct {
 	// Scheduler chooses between feasible placements, set before Start. Without one the ledger's default applies.
-	Scheduler Chooser
-	owning    sync.Mutex // serializes the owner's fleet operations
-	ledger    *fleet.Ledger
+	Scheduler     Chooser
+	ShipperChat   Chooser
+	ThreadChanges func(int64, []string)
+	threadIndex   threadIndex
+	owning        sync.Mutex // serializes the owner's fleet operations
+	ledger        *fleet.Ledger
 
 	shared    *reuse.Store // nil when shared results are unavailable
 	fleetWake chan struct{}
@@ -281,6 +284,9 @@ func (c *Controller) commitSnapshot(
 	s.version++
 	s.rowClosed = row.Closed
 	c.indexInvocations(ctx, s)
+	if len(s.Agreements) > 0 {
+		c.notifyShipper(s.agreement().Repository)
+	}
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	if s.Delivered == nil || s.publishProfile == nil {

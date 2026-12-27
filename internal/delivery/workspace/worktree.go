@@ -284,3 +284,33 @@ func (p place) requireReachable(ctx context.Context, commit string) error {
 	}
 	return nil
 }
+
+// ProjectRoot returns the local repository containing this checkout root,
+// including validated linked worktrees. It never runs git or reads a remote.
+// A checkout with a foreign or broken backlink stays separate.
+func ProjectRoot(root string) string {
+	marker := filepath.Join(root, ".git")
+	info, err := os.Lstat(marker)
+	if err != nil {
+		return ""
+	}
+	if info.IsDir() {
+		return root
+	}
+	if !info.Mode().IsRegular() {
+		return root
+	}
+	admin, ok := readPath(marker, "gitdir: ")
+	if !ok || filepath.Base(filepath.Dir(admin)) != "worktrees" {
+		return root
+	}
+	back, ok := readPath(filepath.Join(admin, "gitdir"), "")
+	if !ok || back != marker {
+		return root
+	}
+	common := filepath.Dir(filepath.Dir(admin))
+	if filepath.Base(common) != ".git" {
+		return root
+	}
+	return filepath.Dir(common)
+}

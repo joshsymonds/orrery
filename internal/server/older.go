@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -37,6 +38,10 @@ func (s sessionsServer) Older(
 	}
 	watch := &sessionWatch{reader: s.reader, steps: s.steps, id: req.Msg.GetId()}
 	items, oldest, more, err := watch.older(ctx, req.Msg.GetBefore(), limit)
+	if err != nil && connect.CodeOf(err) == connect.CodeNotFound && s.threads != nil && protocol.ServiceThread(watch.id) {
+		watch.threads = s.threads
+		err = watch.project(ctx, new(v1.ConversationState), store.KindService)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -83,6 +84,15 @@ func (s sessionsServer) ListHeadless(
 		showGoal(session, row.GoalData, now, false)
 		session.ContextFigure = s.contexts.figure(transcriptPath(s.home, row.Dir, row.ClaudeSession))
 		sessions = append(sessions, session)
+	}
+	if s.threads != nil {
+		projection, readErr := s.threads.Project(ctx, connect.NewRequest(&enginev1.ProjectRequest{}))
+		if readErr == nil {
+			for _, session := range sessions {
+				session.RepositoryId = projection.Msg.Repositories[session.Id]
+			}
+			sessions = append(projection.Msg.Threads, sessions...)
+		}
 	}
 	return connect.NewResponse(&orreryv1.ListHeadlessResponse{Sessions: sessions}), nil
 }

@@ -723,6 +723,7 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 	}
 	sessionClient := cli.SessionHTTPClient(protocol.SessionSocketPath(daemonSocket))
 	return server.Config{
+		Threads:         enginev1connect.NewServiceThreadsClient(sessionClient, cli.SessionBaseURL),
 		Engine:          enginev1connect.NewEngineClient(sessionClient, cli.SessionBaseURL),
 		Steps:           enginev1connect.NewStepsClient(sessionClient, cli.SessionBaseURL),
 		Changes:         enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),

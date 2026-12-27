@@ -1,10 +1,12 @@
 package clientsend
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"log/slog"
 	"sync"
 	"time"
@@ -90,6 +92,12 @@ func (s *Sender) send(
 	kind, target, err := bodyOf(msg)
 	if err != nil {
 		return nil, refusal(connect.CodeInvalidArgument, err)
+	}
+	if kind == KindSay && protocol.ServiceThread(msg.GetSay().GetId()) {
+		if s.cfg.OwnerPeer == nil || !s.cfg.OwnerPeer(ctx) {
+			return nil, refusal(connect.CodePermissionDenied, errors.New("send service messages from an owner client"))
+		}
+		kind = store.ServiceSay
 	}
 	if msg.GetId() == "" {
 		return nil, refusal(connect.CodeInvalidArgument, errors.New("the message's id is empty"))
@@ -199,6 +207,8 @@ func (s *Sender) storeMessage(
 		)
 	case err != nil:
 		return store.ClientMessage{}, s.internal(ctx, fmt.Errorf("store message %s: %w", row.ID, err))
+	case existed && (stored.Kind == store.ServiceSay || row.Kind == store.ServiceSay) && !bytes.Equal(stored.Body, row.Body):
+		return store.ClientMessage{}, refusal(connect.CodeAlreadyExists, errors.New("message ID already used for a different message"))
 	case !existed:
 		s.dispatch(ctx, stored)
 	}

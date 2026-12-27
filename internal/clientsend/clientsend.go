@@ -73,7 +73,7 @@ func TargetOf(msg *orreryv1.ClientMessage) (string, error) {
 // keys, whose paths dedupe by the message's id.
 func Repeatable(kind Kind) bool {
 	switch kind {
-	case KindSay, KindSendText, KindSendKeys:
+	case KindSay, store.ServiceSay, KindSendText, KindSendKeys:
 		return true
 	default:
 		return false
@@ -131,10 +131,11 @@ var _ Store = (*store.Store)(nil)
 // items queued for them. Carrier carries the messages out. Now gives the time a change is stored at, and Logger logs
 // the sender's work. A nil Now is time.Now, and a nil Logger is slog.Default().
 type Config struct {
-	Store    Store
-	Registry clientinbox.Registry
-	Queue    clientinbox.Queue
-	Carrier  Carrier
-	Now      func() time.Time
-	Logger   *slog.Logger
+	OwnerPeer func(context.Context) bool
+	Store     Store
+	Registry  clientinbox.Registry
+	Queue     clientinbox.Queue
+	Carrier   Carrier
+	Now       func() time.Time
+	Logger    *slog.Logger
 }

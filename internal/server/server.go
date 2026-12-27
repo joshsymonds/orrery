@@ -175,7 +175,8 @@ type Config struct {
 	// closes, or is nil to leave streams open.
 	Shutdown <-chan struct{}
 	// Engine forwards the Control API to orreryd's engine socket, or is nil, which answers unavailable.
-	Engine enginev1connect.EngineClient
+	Engine  enginev1connect.EngineClient
+	Threads enginev1connect.ServiceThreadsClient
 	// ControlTimeout bounds each forward to orreryd, or is zero for the default.
 	ControlTimeout time.Duration
 	// Steps is orreryd's Steps client. The Steps API forwards to it, Control asks it before it forwards a session
@@ -237,7 +238,7 @@ func New(cfg Config) (http.Handler, error) {
 	tokens := &pickerTokens{entries: make(map[string]pickerEntry)}
 	changes := newChangeHub(cfg.Changes, cfg.NewTimer)
 	sessionsPath, sessions := newSessionsHandler(
-		cfg.Sessions, cfg.Home, now, cfg.Steps, changes, cfg.NewTimer, conversationKeepalive, sendTimeout,
+		cfg.Sessions, cfg.Home, now, cfg.Steps, cfg.Threads, changes, cfg.NewTimer, conversationKeepalive, sendTimeout,
 		cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(sessionsPath, sessions)

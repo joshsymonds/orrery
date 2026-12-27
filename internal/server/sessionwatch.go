@@ -18,6 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -47,13 +48,14 @@ func (s sessionsServer) WatchConversation(
 		limit = conversationLimitDefault
 	}
 	watch := &sessionWatch{
-		reader: s.reader,
-		home:   s.home,
-		steps:  s.steps,
-		now:    s.now,
-		id:     req.Msg.GetId(),
-		limit:  limit,
-		after:  req.Msg.GetAfter(),
+		threads: s.threads,
+		reader:  s.reader,
+		home:    s.home,
+		steps:   s.steps,
+		now:     s.now,
+		id:      req.Msg.GetId(),
+		limit:   limit,
+		after:   req.Msg.GetAfter(),
 	}
 	return endWithin(ctx, s.runWatch(ctx, watch, stream), s.sendTimeout, s.shutdown)
 }
@@ -196,7 +198,8 @@ func stopArmed(stop func() bool) {
 
 // sessionWatch is one WatchConversation call: the session it watches and the position its stream has reached.
 type sessionWatch struct {
-	reader *store.Reader
+	threads enginev1connect.ServiceThreadsClient
+	reader  *store.Reader
 	// home is the home directory the session's Claude transcript is found under (see transcriptPath).
 	home string
 	// steps is asked about a step session. stepAdmitted is set once StepStatus has found the step.
@@ -279,6 +282,9 @@ func (w *sessionWatch) step(ctx context.Context) (*orreryv1.SessionsWatchConvers
 	}
 	state, err := w.state(history, pending, putOff)
 	if err != nil {
+		return nil, false, err
+	}
+	if err = w.project(ctx, state, history.Kind); err != nil {
 		return nil, false, err
 	}
 	unfinished, err := unfinishedTexts(history)
@@ -630,6 +636,9 @@ func (w *sessionWatch) read(
 	var kept []keptItem
 	for {
 		page, err := w.reader.EngineHistory(ctx, w.id, after, eventPageSize)
+		if errors.Is(err, store.ErrNoEngineSession) && protocol.ServiceThread(w.id) && w.threads != nil {
+			return nil, 0, store.EngineHistory{Kind: store.KindService}, nil
+		}
 		if err != nil {
 			return nil, 0, store.EngineHistory{}, sessionReadError(err)
 		}
@@ -684,7 +693,7 @@ func keptItems(kept []keptItem, reset bool) ([]*orreryv1.ConversationItem, int64
 // admit returns nil for an engine session and for a step session StepStatus admits. Any other kind is not found.
 func (w *sessionWatch) admit(ctx context.Context, kind string) error {
 	switch kind {
-	case store.KindEngine:
+	case store.KindEngine, store.KindService:
 		return nil
 	case store.KindStep:
 		return w.checkStep(ctx)
@@ -1053,4 +1062,33 @@ func sessionReadError(err error) error {
 // sessionNotFound is the error for a session that is missing or is not a headless engine session.
 func sessionNotFound() error {
 	return listError(connect.CodeNotFound, "session not found")
+}
+
+// Ordinary sessions can still be read while the controller is unavailable.
+// A virtual thread must be resolved by the controller even on its first read.
+func (w *sessionWatch) project(ctx context.Context, state *orreryv1.ConversationState, kind string) error {
+	if w.threads == nil || kind == store.KindStep {
+		return nil
+	}
+	if kind == store.KindEngine && w.sent != nil {
+		state.Session.RepositoryId = w.sent.Session.RepositoryId
+		return nil
+	}
+	result, err := w.threads.Project(ctx, connect.NewRequest(&enginev1.ProjectRequest{Id: w.id}))
+	if kind == store.KindEngine {
+		if err == nil {
+			state.Session.RepositoryId = result.Msg.Repositories[w.id]
+		}
+		return nil
+	}
+	if err != nil {
+		return listError(connect.CodeUnavailable, "service status unavailable")
+	}
+	for _, row := range result.Msg.Threads {
+		if row.Id == w.id {
+			state.Session = row
+			return nil
+		}
+	}
+	return sessionNotFound()
 }
