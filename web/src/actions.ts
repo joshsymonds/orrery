@@ -280,7 +280,7 @@ export async function propose(clients: Clients, text: string): Promise<StartProp
   return reply.proposals;
 }
 
-// An empty host is the controller's own. Empty overrides leave the harness and model to the server.
+// An empty host requests the fleet default. Empty overrides leave the harness and model to the server.
 export async function start(
   clients: Clients, dir: string, message: string, id: string, host: string,
   overrides: { harness?: string; model?: string } = {},

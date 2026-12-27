@@ -21,20 +21,25 @@ const (
 )
 
 type row struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind"`
-	ArchiveID   string `json:"archiveId"`
-	ArchiveKind string `json:"archiveKind"`
-	Host        string `json:"host"`
-	Project     string `json:"project"`
-	Label       string `json:"label"`
-	Summary     string `json:"summary"`
-	State       string `json:"state"`
-	Model       string `json:"model"`
-	Harness     string `json:"harness"`
-	Changed     int64  `json:"changed"`
-	Seen        int64  `json:"seen"`
-	Archived    bool   `json:"archived"`
+	ServiceRole     string                    `json:"serviceRole"`
+	RepositoryID    string                    `json:"repositoryId"`
+	RoleStatus      string                    `json:"roleStatus"`
+	PlacementReason string                    `json:"placementReason"`
+	SchedulerHosts  []*v1.SchedulerHostStatus `json:"schedulerHosts"`
+	ID              string                    `json:"id"`
+	Kind            string                    `json:"kind"`
+	ArchiveID       string                    `json:"archiveId"`
+	ArchiveKind     string                    `json:"archiveKind"`
+	Host            string                    `json:"host"`
+	Project         string                    `json:"project"`
+	Label           string                    `json:"label"`
+	Summary         string                    `json:"summary"`
+	State           string                    `json:"state"`
+	Model           string                    `json:"model"`
+	Harness         string                    `json:"harness"`
+	Changed         int64                     `json:"changed"`
+	Seen            int64                     `json:"seen"`
+	Archived        bool                      `json:"archived"`
 }
 type command struct {
 	Op      string                 `json:"op"`
@@ -183,16 +188,22 @@ func (f *fixture) begin(ctx context.Context, name string, request any) ([]row, e
 }
 func (r row) session() *v1.HeadlessSession {
 	return &v1.HeadlessSession{
-		Id:       r.ID,
-		Dir:      r.Project,
-		Label:    r.Label,
-		State:    r.State,
-		Summary:  r.Summary,
-		Changed:  r.Changed,
-		Seen:     r.Seen,
-		Archived: r.Archived,
-		Model:    r.Model,
-		Harness:  r.Harness,
+		Host:            r.Host,
+		ServiceRole:     r.ServiceRole,
+		RepositoryId:    r.RepositoryID,
+		RoleStatus:      r.RoleStatus,
+		PlacementReason: r.PlacementReason,
+		SchedulerHosts:  r.SchedulerHosts,
+		Id:              r.ID,
+		Dir:             r.Project,
+		Label:           r.Label,
+		State:           r.State,
+		Summary:         r.Summary,
+		Changed:         r.Changed,
+		Seen:            r.Seen,
+		Archived:        r.Archived,
+		Model:           r.Model,
+		Harness:         r.Harness,
 	}
 }
 func (r row) pane() *v1.Pane {

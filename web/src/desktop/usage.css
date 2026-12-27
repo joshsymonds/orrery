@@ -193,3 +193,9 @@
   .u-access { justify-content:center; }
   .u-record .u-actions { min-width:104px; justify-self:end; }
 }
+
+/* A zero flex basis can fit beside the full-width status line. Give
+   the provider grid its own line with the usage button. */
+@media(max-width:750px) {
+  .u-strip:has(.u-status) .u-groups { flex-basis:50%; }
+}

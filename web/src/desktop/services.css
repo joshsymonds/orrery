@@ -1,0 +1,79 @@
+[data-service="scheduler"] { --service-color:#79ecd4; }
+[data-service="shipper"] { --service-color:#d4b6ff; }
+svg[data-service] { width:21px; height:21px; color:var(--service-color); flex:none; }
+.dt-head .dt-name[data-service] { display:inline-flex; align-items:center; gap:8px; }
+.dt-pane .dt-head > .title-row .dt-name[data-service],
+.dt-bar .dt-tab[data-service] .dt-lines b { color:var(--service-color); }
+.dt-role-status, .dt-placement { color:var(--o-ink-2); overflow-wrap:anywhere; min-width:0; }
+.dt-placement { font:var(--o-type-small); }
+
+.inbox-rows { container: inbox-list / inline-size; }
+.service-row {
+  display:grid; width:100%; align-items:center; cursor:pointer; text-align:left;
+  grid-template-columns:auto auto minmax(0,1fr) auto; gap:12px;
+  white-space:normal; overflow-wrap:anywhere; color:var(--service-color);
+  font:var(--o-type-small); line-height:1.35;
+}
+.service-row > .icon { opacity:.85; }
+.service-symbol { display:grid; place-items:center; }
+.service-title { display:grid; gap:3px; min-width:0; }
+.service-title b { color:var(--service-color); font-size:calc(var(--dt-size,18px) - 1px); }
+.service-row[data-unseen] b::after {
+  content:""; display:inline-block; vertical-align:middle; margin-left:8px;
+  border-radius:50%; width:7px; height:7px; background:var(--o-role-new);
+}
+.service-question { grid-column:1/-1; color:var(--o-role-attention); }
+.service-row[data-service=scheduler] {
+  grid-template-columns:auto minmax(0,1fr) minmax(0,54%) auto;
+  margin:4px 0 12px; padding:18px 19px; gap:16px; border-radius:13px;
+  background:linear-gradient(105deg,#294f563b,transparent 68%),#1a2c35; border:1px solid #346065;
+}
+.service-row[data-service=scheduler]:hover { border-color:#59b4ab; background-color:#203a42; }
+.service-row[data-service=scheduler] .service-symbol {
+  width:49px; height:49px; border-radius:50%; background:#78edd518; border:1px solid #72e7ce36;
+}
+.service-symbol [data-service=scheduler] { width:31px; height:31px; stroke-width:1.4; }
+.service-row[data-service=scheduler] .service-title { color:#b1cdcf; }
+.service-row[data-service=scheduler] b { font:var(--o-type-title); }
+.service-row[data-service=scheduler]:not(:has(.service-hosts)) .service-title { grid-column:2/4; }
+.service-hosts {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8em),1fr)); row-gap:10px;
+  color:#bdcdd5; font-size:var(--dt-caption,13px);
+}
+.service-host {
+  display:grid; align-content:start; gap:5px; padding-inline:clamp(8px,2cqw,24px) 4px;
+  border-left:1px solid #88dad128;
+}
+.service-host strong { font:var(--o-type-small); color:#d7e8ec; font-weight:600; }
+.service-host > span::before {
+  content:""; display:inline-block; width:7px; height:7px; margin-right:6px;
+  border-radius:50%; background:var(--service-color);
+}
+.service-row[data-service=shipper] {
+  margin:8px 0 2px; padding:12px 16px; background:#2c2741; border:1px solid #4b4065; border-radius:9px;
+}
+.service-row[data-service=shipper]:hover { background:#383051; border-color:#9978ce; }
+.service-symbol [data-service=shipper] { width:23px; height:23px; }
+.service-status {
+  justify-self:end; border-radius:7px; padding:4px 10px; color:#dad5ef;
+  font:var(--dt-caption,13px)/1.4 var(--o-font-inter); font-weight:600; background:#cdd6f411;
+}
+.service-row:is(:focus-visible,[aria-current]) { outline:2px solid var(--service-color); outline-offset:-2px; }
+
+@container inbox-list (max-width:710px) {
+  .service-row[data-service=scheduler], .service-row[data-service=shipper] {
+    grid-template-columns:auto minmax(0,1fr) auto; gap:9px; padding:10px;
+  }
+  .service-row[data-service=scheduler] .service-symbol { width:40px; height:40px; }
+  .service-row[data-service=scheduler]:not(:has(.service-hosts)) .service-title { grid-column:2; }
+  .service-row[data-service=scheduler] b { font-size:var(--dt-size,18px); }
+  .service-symbol [data-service=scheduler] { width:26px; height:26px; }
+  .service-hosts, .service-status { grid-column:1/-1; grid-row:2; }
+  .service-hosts {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5em),1fr));
+    font-size:var(--dt-caption,12px); padding-top:10px; border-top:1px solid #88dad128;
+  }
+  .service-host { gap:3px; padding-left:6px; }
+  .service-host strong { font-size:inherit; }
+  .service-status { justify-self:start; }
+}

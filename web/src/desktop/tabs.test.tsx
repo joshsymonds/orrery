@@ -1,3 +1,6 @@
+import { create } from "@bufbuild/protobuf";
+import { HeadlessSessionSchema, HostStatusResponseSchema } from "../gen/orrery/v1/orrery_pb";
+import { rowsFrom } from "../rows";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { render } from "preact";
@@ -699,4 +702,59 @@ test("A desktop send can checkpoint the last edit before the burst timer fires",
   h.reader().onDraft("complete");
   await h.reader().flushDraft?.();
   assert.equal(h.panes()[0].draft, "complete");
+});
+
+test("Service conversations name the selected side of a split", () => {
+  const {app} = fixture();
+  const [scheduler, shipper] = ["scheduler", "shipper"].map((serviceRole, i) => ({
+    ...app.rows[i], id: serviceRole + "-thread", kind: "session" as const, serviceRole, label: "old label",
+    project: i ? "/src/one" : "", host: "dock",
+  }));
+  const tab = newTab(rowTarget(scheduler), []);
+  const right = newTab(rowTarget(shipper), []).panes[0];
+  tab.panes.push(right);
+  tab.selectedPane = right.id;
+  assert.equal(describe(tab, [scheduler, shipper]).label, "Shipper");
+  tab.selectedPane = tab.panes[0].id;
+  assert.equal(describe(tab, [scheduler, shipper]).label, "Scheduler");
+});
+
+test("Service conversations retain Inbox, project status and ordered fleet policy as it changes", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null,root); removeTestDom(dom); });
+  const {app, state, bridge} = fixture();
+  Object.assign(state.windows[0], {tabs: [], selected: null});
+  const rows = (policy: string) => rowsFrom([], [], [
+    create(HeadlessSessionSchema, {id:"work", label:"Shipper", repositoryId:"one", dir:"/other/sub", host:"other", started:40n}),
+    create(HeadlessSessionSchema, {id:"ship", serviceRole:"shipper", repositoryId:"one", dir:"/src/api", host:"dock", roleStatus:"Held for review"}),
+    create(HeadlessSessionSchema, {id:"fleet", serviceRole:"scheduler", roleStatus:"Fleet · 2 hosts",
+      schedulerHosts:policy ? [{name:"halyard",status:"Available"}, {name:"dock",status:policy}] : []}),
+  ]);
+  const host = create(HostStatusResponseSchema, {host:"halyard", hosts:[
+    {name:"halyard", reachable:true}, {name:"dock", reachable:true},
+  ]});
+  const draw = (policy: string) => act(async () => {
+    render(renderWorkspace({...app, host, rows:rows(policy), answered:true}, {bridge}), root);
+    await flushBridge();
+  });
+  const inbox = () => root.querySelector(".dt-view:not([hidden]) .inbox-rows")!;
+  await draw("");
+  assert.match(inbox().firstElementChild!.textContent!, /Fleet · 2 hosts/);
+  assert.ok(inbox().querySelector(".service-hosts") === null);
+  await draw("Available");
+  assert.deepEqual([...inbox().querySelectorAll("[data-row]")].map(el => el.getAttribute("data-key")),
+    ["session:fleet", "session:ship", "session:work"]);
+  assert.match(inbox().firstElementChild!.textContent!, /halyardAvailable.*dockAvailable/);
+  await draw("Reserved until 9");
+  assert.match(inbox().firstElementChild!.textContent!, /halyardAvailable.*dockReserved until 9/);
+  assert.equal(inbox().querySelector("[data-key='session:work'] .host-label")?.textContent, "other");
+  const ship = inbox().querySelector<HTMLElement>(".dir-kids > [data-key='session:ship']")!;
+  assert.match(ship.textContent!, /Held for review/);
+  await act(async () => { ship.click(); await flushBridge(); });
+  assert.deepEqual(state.windows[0].tabs.map(tab => tab.panes[0].target),
+    [{kind:"inbox"}, {kind:"session", session:"ship"}]);
+  assert.ok(root.querySelector("[role=tab][aria-selected=true] [data-service=shipper]"));
+  assert.equal(root.querySelector("[role=tab][aria-selected=true]")?.getAttribute("aria-label"), "Shipper — /src/api · dock");
 });

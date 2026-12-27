@@ -1,6 +1,6 @@
 import { createContext, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "../glyphs";
+import { Icon, serviceIcon } from "../glyphs";
 import { lastPathElement } from "../titleparts";
 import { parseQuestion } from "../question";
 import { waitsOnYou, type Row } from "../rows";
@@ -52,10 +52,13 @@ export function describe(tab: Tab, rows: Row[]) {
   const fallback = row?.label || (target.kind === "inbox" ? "Inbox" : "Conversation");
   const title = sourceTitle(tab, { rows }, fallback);
   const label = (tab.label || title) + copySuffix(tab);
-  return { title, label, directory: row?.project || row?.host || "Orrery",
-    folder: row?.project && (lastPathElement(row.project) || row.project),
+  const fleet = row?.serviceRole === "scheduler";
+  return { title, label, serviceRole: row?.serviceRole,
+    directory: fleet ? "Fleet" : row?.serviceRole === "shipper" && row.project && row.host
+      ? row.project + " · " + row.host : row?.project || row?.host || "Orrery",
+    folder: fleet ? "Fleet" : row?.project && (lastPathElement(row.project) || row.project),
     waiting, unread: panes.some(r => r?.unseen),
-    stopped: panes.some(r => r && (r.ended || ["stopped", "failed", "interrupted", "idle", "done"].includes(r.state))) };
+    stopped: panes.some(r => r && !r.serviceRole && (r.ended || ["stopped", "failed", "interrupted", "idle", "done"].includes(r.state))) };
 }
 
 // Pick from the visible workspace, excluding closed tabs. Once every color
@@ -243,7 +246,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
           }
         }
         // Opening in the background is a request to keep browsing this Inbox.
-        if (where === "background" && !w.tabs.length) {
+        if ((where === "background" || options.home) && !w.tabs.length) {
           const inbox = options.home ?? newTab({kind:"inbox"}, all);
           w.tabs.push(inbox);
           w.selected = inbox.id;
@@ -416,12 +419,12 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     names.get(label)!.add(directory);
   }
   function item(tab: Tab) {
-    const { label, directory, folder, waiting, unread, stopped } = info.get(tab.id)!;
+    const { label, directory, folder, serviceRole, waiting, unread, stopped } = info.get(tab.id)!;
     const subtitle = folder && (names.get(label)!.size > 1 ? directory : folder);
     const status = waiting ? "Waiting for you" :
       [stopped && "Stopped", unread && "Unread activity"].filter(Boolean).join(" · ") || undefined;
     const pinned = w.pins.includes(tab.id);
-    return <div class="dt-tab" key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
+    return <div class="dt-tab" data-service={serviceRole} key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
       data-waiting={waiting || undefined} data-stopped={stopped && !waiting || undefined} data-unread={unread || undefined}
       style={tab.accent ? {"--tab-color": tab.accent} : undefined}
       title={(status ? status + " · " : "") + label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
@@ -441,7 +444,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       }}>
       <button role="tab" aria-label={label + " — " + directory} aria-description={status} aria-selected={tab.id === w.selected}
         onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
-        <span aria-hidden="true">{selectedPane(tab).target.kind === "inbox" ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
+        <span aria-hidden="true">{selectedPane(tab).target.kind === "inbox" ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : serviceRole ? serviceIcon(serviceRole) : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
           : tab.panes.length === 2 ? "◫" : <Icon name="chat" />}</span>
         {!pinned && <span class="dt-lines"><b>{label}</b>{subtitle && <small dir="rtl"><bdi>{subtitle}</bdi></small>}</span>}
         {status && <i aria-hidden="true" />}

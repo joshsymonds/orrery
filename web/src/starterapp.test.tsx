@@ -11,7 +11,7 @@ import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
 import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
-import { HostStatusResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import { HostStatusResponseSchema, SessionsWatchConversationResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
@@ -121,7 +121,7 @@ interface Mounted {
 // withApp mounts App over a fake server, with the serving host status and the api conversation, in a window of width
 // (the default when none is given), and runs check. App is unmounted and the DOM removed when the test ends, or as soon
 // as signal aborts first.
-async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise<void>, width?: number, desktop = false): Promise<void> {
+async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise<void>, width?: number, desktop = false, defaultHost = ""): Promise<void> {
   const window = installTestDom();
   if (width !== undefined) {
     window.innerWidth = width;
@@ -144,7 +144,7 @@ async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise
   }
   const show = (rows: Row[]) =>
     act(() => {
-      const props = {rows, now, clients:server.clients, answered:true, host:status};
+      const props = {rows, now, clients:server.clients, answered:true, host:{...status, defaultHost}};
       render(workspace ? renderWorkspace(props, {bridge:workspace.bridge}) : <App {...props} />, container);
     });
   const teardown = teardownOnce(signal, async () => {
@@ -261,7 +261,8 @@ test("Starter opens the machine, directory and first prompt together", t =>
   withApp(t.signal, async ({container, server}) => {
     await click(newButton(container));
     assertSame(document.activeElement, starterField(container, "Folder"), "directory has focus");
-    assert.equal(hostChoice(container).value, "box");
+    assert.equal(hostChoice(container).value, "");
+    assert.match(hostChoice(container).selectedOptions[0].textContent ?? "", /box/);
     assert.equal(starterField(container, "Prompt").value, "");
     assert.deepEqual(server.callsTo(proposePath), []);
     assert.deepEqual(server.callsTo(startPath), []);
@@ -362,3 +363,34 @@ test("HostsWebStarter app: under 760px the Starter is a sheet", (t) =>
     },
     600,
   ));
+
+test("Desktop unqualified start displays the default, omits host and waits for actual placement", t =>
+  withApp(t.signal, async ({container,server}) => {
+    await untilTurn(t.signal, () => !!container.querySelector(".inbox-head"), "Inbox mounted");
+    server.replies.set(startPath, {id:"new"});
+    server.replies.set("/orrery.v1.Host/Status", {hosts:[{name:"dock",reachable:true,folders:[webDir]}]});
+    let placed!: () => void;
+    const ready = new Promise<void>(resolve => { placed = resolve; });
+    server.clients.sessions.watchConversation = async function* (req, options) {
+      assert.equal(req.id, "new");
+      await ready;
+      yield create(SessionsWatchConversationResponseSchema, {
+        transcript:"new", seq:1n, state:{session:{id:"new", host:"dock", placementReason:"Fleet default"}},
+      });
+      const signal = options!.signal!;
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+    };
+    await click(newButton(container));
+    assert.match(hostChoice(container).selectedOptions[0].textContent!, /dock/);
+    await typeIn(starterField(container, "Folder"), "web");
+    await untilTurn(t.signal, () => !!container.querySelector(".starter-list .pick-row"), "default directory");
+    await click(one(container, ".starter-list .pick-row"));
+    await typeIn(starterField(container, "Prompt"), "test");
+    await click(buttonIn(container, '[aria-label="Start a session"]', "Start the session"));
+    await untilTurn(t.signal, () => !!container.querySelector(".dt-head"), "new session");
+    assert.deepEqual(server.callsTo(startPath).map(c => c.body.host), [undefined]);
+    assert.doesNotMatch(container.querySelector(".dt-head")!.textContent!, /box|dock/);
+    placed();
+    await untilTurn(t.signal, () => !!container.querySelector(".dt-placement"), "confirmed placement");
+    assert.match(container.querySelector(".dt-placement")!.textContent!, /dock · Fleet default/);
+  }, undefined, true, "dock"));

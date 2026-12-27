@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { _electron, type Page } from "playwright-core";
+import { service } from "./service";
+import type { Row } from "../src/rows";
+
+// Verify the rendered status separately from the scripted answer.
+type Turn = {id: string; role: "scheduler" | "shipper"; text: string; reply: string; status: string};
+
+const demo: Turn[] = [
+  {id:"fleet", role:"scheduler", text:"Reserve Dock for gaming", reply:"Dock is reserved.", status:"Reserved"},
+  {id:"release", role:"shipper", text:"Why is publication held?", reply:"You asked me to wait.", status:"Held"},
+  {id:"release", role:"shipper", text:"Lift that one", reply:"Review is still required.", status:"In review"},
+];
+
+function rows(policy = "Available", release = "Held"): Row[] {
+  const now = Math.floor(Date.now()/1000);
+  const row = (id: string, repositoryId: string, label: string, host: string, serviceRole?:string): Row => ({
+    id, key:"session:" + id, kind:"session", archiveKind:"headless", archiveId:id, repositoryId,
+    label, host, serviceRole, project:repositoryId ? "/home/user/Personal/" + repositoryId : "",
+    state:"idle", changed:now-240, seen:now, archived:false, unseen:false, putOff:false,
+    summary:"", question:"", questionHash:"", tool:"",
+  });
+  return [
+    {...row("work", "atlas", "Scheduling integration", "dock"), placementReason:"Configured default"},
+    {...row("idle", "books", "", "harbor", "shipper"), roleStatus:"Idle · No release queued"},
+    {...row("unconfigured", "catalog", "", "pier", "shipper"), roleStatus:"Unconfigured"},
+    {...row("release", "atlas", "", "dock", "shipper"), roleStatus:"Scheduling · " + release},
+    {...row("fleet", "", "", "", "scheduler"), roleStatus:"Fleet · 3 hosts",
+      schedulerHosts:[{name:"Dock",status:policy}, {name:"Harbor",status:"Available"}, {name:"Pier",status:"Light work"}]},
+  ];
+}
+
+async function shot(page: Page, name: string, width: number) {
+  await page.setViewportSize({width, height:785});
+  await page.mouse.move(1,1);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const overflow = await page.locator(".dt-view:not([hidden]) :is(.inbox-rows,.service-row,.title-row,.dock-input):visible,.dt-bar")
+    .evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className));
+  await page.screenshot({path:join(process.env.ARTIFACTS!,name + ".png"), animations:"disabled"});
+  const layout = await page.evaluate(() => {
+    const root = document.documentElement;
+    const tab = document.querySelector(".dt-flow [aria-selected=true]")?.closest(".dt-tab");
+    const flow = document.querySelector(".dt-flow")!;
+    return {width:root.clientWidth, total:root.scrollWidth,
+      tab:tab?.clientWidth ?? 0, flow:flow.clientWidth,
+      wide:[...document.querySelectorAll(".dt-workspace, .dt-usage, .u-strip, .u-groups, .u-provider")]
+        .filter(n => n.scrollWidth > n.clientWidth + 1).map(n => [n.className,n.clientWidth,n.scrollWidth])};
+  });
+  console.log(name, layout);
+  assert.deepEqual(overflow, [], name);
+  assert.ok(layout.total <= layout.width + 1 && layout.flow >= layout.tab, name);
+  console.log("Captured", name, width);
+}
+
+async function run() {
+  const local = await service(() => {});
+  const {origin} = local.api;
+  try {
+    await local.api.seed(rows());
+    const app = await _electron.launch({
+      executablePath:process.env.ELECTRON, args:["--ozone-platform=x11",join(process.env.HOME!,"app/main.js")],
+      env:{...process.env, ORRERY_URL:origin, ORRERY_PROFILE:"role-journey"},
+    });
+    try {
+      const page = await app.firstWindow();
+      const view = page.locator(".dt-view:not([hidden])");
+      const inbox = page.locator("[data-home] [role=tab]");
+      const scheduler = view.locator(".service-row[data-service=scheduler]");
+      await scheduler.waitFor();
+      assert.equal(await view.locator(".inbox-rows > :first-child").getAttribute("data-key"),"session:fleet");
+      assert.deepEqual(await view.locator(".dir-kids > :first-child").allTextContents(),
+        ["ShipperScheduling · Held", "ShipperIdle · No release queued", "ShipperUnconfigured"]);
+      await shot(page,"inbox",1170);
+      await shot(page,"narrow",360);
+      await shot(page,"compact",320);
+      await page.setViewportSize({width:1170,height:785});
+      for (const turn of demo) {
+        const key = await page.evaluate(id => CSS.escape("session:" + id), turn.id);
+        const row = view.locator(`.service-row[data-key=${key}][data-service=${turn.role}]`);
+        await row.click();
+        await view.locator(`.dt-head svg[data-service=${turn.role}]`).waitFor();
+        await page.locator(`[role=tab][aria-selected=true] svg[data-service=${turn.role}]`).waitFor();
+        const box = view.locator(".dock-input textarea");
+        await box.fill(turn.text);
+        const sent = page.waitForResponse("**/orrery.v1.Inbox/Send");
+        await box.press("Enter");
+        const response = await sent;
+        assert.ok(response.ok());
+        const {message} = response.request().postDataJSON();
+        assert.ok(message.id);
+        assert.deepEqual(message.say, {id:turn.id, text:turn.text, promptId:message.id});
+        await local.api.stream(turn.id,turn.reply);
+        await local.api.seed(rows("Reserved",turn.role === "shipper" ? turn.status : "Held"));
+        await view.locator(".reader").getByText(turn.reply, {exact:false}).first().waitFor();
+        await inbox.click();
+        await row.filter({hasText:turn.status}).waitFor();
+        console.log("Verified send, reply and status",turn.role,turn.id,message.id);
+      }
+      await shot(page,"updated",1170);
+      await scheduler.click();
+      await shot(page,"scheduler",1170);
+      await shot(page,"scheduler-compact",320);
+      // Expiry changes a connected host without a new reply.
+      await local.api.seed(rows("Available","In review"));
+      await inbox.click();
+      await scheduler.locator(".service-host").first().filter({hasText:"Available"}).waitFor();
+      await view.locator('[data-key="session:release"]').click();
+      await shot(page,"shipper",360);
+      await page.setViewportSize({width:1170,height:785});
+      const menu = async (name:string) => {
+        await page.getByRole("button",{name:"Window menu"}).click();
+        await page.getByRole("button",{name,exact:true}).click();
+      };
+      await menu("Split conversation");
+      const right = view.locator(".dt-pane").nth(1);
+      await right.locator(".dt-head svg[data-service=shipper]").waitFor();
+      await menu("Show Inbox sidebar");
+      await right.locator('[data-key="session:idle"]').click();
+      await right.locator(".dt-role-status").filter({hasText:"Idle"}).waitFor();
+      await shot(page,"split",1170);
+      await page.getByRole("button",{name:"Go back"}).click();
+      await right.locator(".dt-role-status").filter({hasText:"In review"}).waitFor();
+      assert.equal(await view.locator(".dt-head svg[data-service=shipper]").count(),2);
+      assert.equal((await local.api.calls("Inbox.Delivery")).length,demo.length);
+      await inbox.click();
+      await view.locator('[data-key="session:work"]').click();
+      await view.locator(".dt-placement").filter({hasText:"dock · Configured default"}).waitFor();
+    } finally { await app.close(); }
+  } finally { await local.close(); }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

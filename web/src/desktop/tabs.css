@@ -175,3 +175,11 @@
 @media (max-width:940px) {
   .dt-bar .dt-waiting span { display:none; }
 }
+
+/* Let the selected tab use the empty navigation space in narrow windows. */
+@media(max-width:580px) {
+  .dt-bar .dt-actions { flex-basis:auto; }
+  .dt-bar .dt-actions:has([aria-label="Go back"]:disabled):has([aria-label="Go forward"]:disabled):not(:has(.dt-waiting)) {
+    flex-basis:0;
+  }
+}

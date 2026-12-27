@@ -25,7 +25,6 @@ const api = { host: "halyard", dir: "/work/api" };
 const web = { host: "dock", dir: "/work/web" };
 const unreachable = { host: "brine", dir: "/work/ops" };
 const prompt = "fix the flaky api test";
-const startFailure = "The session did not start.";
 
 class FakeServices {
   readonly proposeCalls: string[] = [];
@@ -50,6 +49,7 @@ class FakeServices {
 
 // Opening is what the Starter is opened with: a folder and a host given, whether it is a sheet, and what it reports.
 interface Opening {
+  defaultHost?: string;
   folder?: string;
   host?: string;
   sheet?: boolean;
@@ -81,6 +81,7 @@ async function withStarter(
         <Starter
           clients={services.clients}
           hosts={reachable}
+          defaultHost={opening.defaultHost ?? api.host}
           folder={opening.folder}
           host={opening.host}
           sheet={opening.sheet ?? false}
@@ -180,12 +181,12 @@ test("Starter: harness and model are independent overrides, editable after refus
     assert.equal(harness.value, "");
     assert.equal(model.value, "");
     await typeInto(promptBox(container), prompt);
-    services.startError = new ConnectError("internal details", Code.InvalidArgument);
+    services.startError = new ConnectError("unsupported model", Code.InvalidArgument);
     await chooseValue(harness, "codex");
     await typeInto(model, "  example-native  ");
     await click(startButton(container));
     await act(turn);
-    assert.deepEqual(alertTexts(container), [startFailure]);
+    assert.match(alertTexts(container)[0], /unsupported model/);
     assert.equal(harness.value, "codex");
     assert.equal(model.value, "  example-native  ");
     await chooseValue(harness, "claude");
@@ -206,7 +207,7 @@ test("Starter: harness and model are independent overrides, editable after refus
 
 test("Starter completes on the selected machine and Enter sends one prompt without a proposal", (t) =>
   withStarter(t.signal, {}, async (container, services) => {
-    assert.deepEqual([...hostSelect(container).options].map(option => option.value), reachable);
+    assert.deepEqual([...hostSelect(container).options].map(option => option.value), ["", ...reachable]);
     await typeInto(folderBox(container), "API");
     await untilTurn(t.signal, () => optionsOf(container).length === 1, "controller folders");
     assert.equal(optionsOf(container)[0].getAttribute("aria-label"), api.dir);
@@ -245,7 +246,7 @@ test("Starter keeps an offline project on its host and allows a full path on a l
     assert.equal(services.startCalls[0].dir, "/work/web/deeper path");
   }));
 
-test("HostsWebStarter: a refused Start keeps everything and shows the fixed line, and the retry names the same start id", (t) => {
+test("HostsWebStarter: a refused Start keeps everything and shows why, and the retry names the same start id", (t) => {
   const started: string[] = [];
   return withStarter(t.signal, { onStarted: (session) => started.push(session) }, async (container, services) => {
     await typeInto(folderBox(container), api.dir);
@@ -253,8 +254,7 @@ test("HostsWebStarter: a refused Start keeps everything and shows the fixed line
     await typeInto(promptBox(container), prompt);
     await click(startButton(container));
     await untilTurn(t.signal, () => alertTexts(container).length === 1, "the refusal is said");
-    assert.deepEqual(alertTexts(container), [startFailure], "the refusal is the fixed line");
-    assert.ok(!textOf(container).includes("dir is not under home"), "the server's own text is not shown");
+    assert.match(alertTexts(container)[0], /dir is not under home/);
     assert.equal(promptBox(container).value, prompt, "the prompt is kept");
     assert.equal(folderBox(container).value, "/work/api", "the folder is kept");
     assert.deepEqual(started, [], "no session is reported");
@@ -283,3 +283,39 @@ test("HostsWebStarter: Escape closes it", (t) => {
     assert.equal(closes, 1, "Escape closes the Starter once");
   });
 });
+
+test("Fleet default leaves placement to the server, even with a live controller first", t =>
+  withStarter(t.signal, { defaultHost: web.host }, async (container, services) => {
+    assert.match(hostSelect(container).selectedOptions[0].textContent ?? "", /dock/);
+    await typeInto(folderBox(container), "web");
+    await untilTurn(t.signal, () => optionsOf(container).length === 1, "default host folders");
+    await click(optionsOf(container)[0]);
+    assert.equal(folderBox(container).value, web.dir);
+    await typeInto(promptBox(container), prompt);
+    await click(startButton(container));
+    await act(turn);
+    assert.deepEqual(services.startCalls.map(call => call.host), [""]);
+  }));
+
+test("Fleet default offline stays visible until an explicit fallback is chosen", t =>
+  withStarter(t.signal, { defaultHost: unreachable.host, folder: unreachable.dir }, async (container, services) => {
+    assert.match(hostSelect(container).selectedOptions[0].textContent ?? "", /brine.*offline/);
+    await typeInto(promptBox(container), prompt);
+    assert.ok(startButton(container).disabled);
+    assert.match(textOf(container), /choose another/i);
+    await chooseValue(hostSelect(container), api.host);
+    await typeInto(folderBox(container), api.dir);
+    await click(startButton(container));
+    await act(turn);
+    assert.deepEqual(services.startCalls.map(call => call.host), [api.host]);
+  }));
+
+test("Fleet default and a named choice equal to it have different wire values", t =>
+  withStarter(t.signal, { defaultHost: web.host }, async (container, services) => {
+    await chooseValue(hostSelect(container), web.host);
+    await typeInto(folderBox(container), web.dir);
+    await typeInto(promptBox(container), prompt);
+    await click(startButton(container));
+    await act(turn);
+    assert.deepEqual(services.startCalls.map(call => call.host), [web.host]);
+  }));
