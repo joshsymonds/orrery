@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -113,7 +114,7 @@ func TestObservedStorageHeadroom(t *testing.T) {
 		Hosts: []fleet.HostStatus{{Host: h}},
 		Live:  []fleet.Reservation{{Host: h.ID, Ticket: fleet.Ticket{Request: "run", Fence: 1}}},
 	}
-	for available, want := range map[int64]int64{10: 1, 2: 3} {
+	for available, want := range map[int64]int64{10: 1, 2: 3, 0: 5} {
 		s := hostSample{
 			AvailableStorage: available * mebibyte,
 			WorkStorage:      map[string]int64{"run": 3 * mebibyte, "other": mebibyte},
@@ -123,5 +124,65 @@ func TestObservedStorageHeadroom(t *testing.T) {
 		if o.Unmanaged.Storage != want*mebibyte || o.Usage[1].Storage != 3*mebibyte || o.Usage[1].MilliCPU != 500 {
 			t.Errorf("available %d MiB: %+v", available, o)
 		}
+	}
+}
+
+func TestObservedStorageUnreadableCheckout(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	ctx := t.Context()
+	q := &wire.CommandWork{Operation: sampleCommand, Execution: "sample"}
+	want, err := idleNode(ctx, state, "", q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := filepath.Join(want.Root, "commands")
+	locked := filepath.Join(commands, "broken", "work", "checkout", "locked")
+	if err := os.MkdirAll(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(locked, 0o700); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
+	})
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("worker can read mode-000 directories")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	other := filepath.Join(commands, "other", "tmp")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "data"), []byte("allocated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := NodeCommand(ctx, state, "", q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := answer.Sample
+	if s.GetRoot() != want.Sample.Root || s.Boot != want.Sample.Boot || s.Platform != want.Sample.Platform {
+		t.Fatalf("lost target identity: %v", s)
+	}
+	if s.AvailableStorageBytes != 0 || s.WorkStorageBytes["other"] <= 0 {
+		t.Fatalf("incomplete storage sample: %v", s)
+	}
+	if _, err := NodeCommand(ctx, state, "", &wire.CommandWork{Operation: cleanCommand, Execution: "broken"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(locked); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("checkout remains after cleanup: %v", err)
+	}
+	after, err := NodeCommand(ctx, state, "", q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Sample.AvailableStorageBytes <= 0 || after.Sample.WorkStorageBytes["other"] <= 0 {
+		t.Fatalf("storage after cleanup: %v", after.Sample)
 	}
 }

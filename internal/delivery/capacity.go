@@ -279,17 +279,26 @@ func (s *hostSample) measureStorage(root string) error {
 		return fmt.Errorf("list commands: %w", err)
 	}
 	s.WorkStorage = make(map[string]int64)
+	s.AvailableStorage = 0
+	complete := true
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
 		size, failure := commandStorage(filepath.Join(dir, entry.Name()))
 		if failure != nil {
-			return failure
+			complete = false
+			continue
 		}
 		if size > 0 {
 			s.WorkStorage[entry.Name()] = size
 		}
+	}
+	// A checkout can contain unreadable directories. Keep identity and the
+	// other commands' measurements available for recovery, but offer no
+	// headroom against the host's storage limit until a complete walk.
+	if !complete {
+		return nil
 	}
 	var stat syscall.Statfs_t
 	if err = syscall.Statfs(dir, &stat); err != nil {
