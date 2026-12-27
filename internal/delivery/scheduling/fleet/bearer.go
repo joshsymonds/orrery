@@ -7,7 +7,7 @@ import (
 )
 
 // originalRequest preserves enqueue identity when a subscriber took over the cost at launch.
-func (r Reservation) originalRequest() Request {
+func (r *Reservation) originalRequest() Request {
 	q := r.Request
 	if r.OriginalBudget != "" {
 		q.Budget = r.OriginalBudget
