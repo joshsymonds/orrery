@@ -145,8 +145,18 @@ func (op SavePlacement) applyEngine(ctx context.Context, q *sqlcgen.Queries, now
 		}
 		p.Queue = nil
 		p.Actual = d
+		if err := setPlacementReason(ctx, q, p.ID, "Owner move"); err != nil {
+			return err
+		}
 	}
 	return appendEnginePayload(ctx, q, p.ID, "session_placement", p, now)
+}
+
+func setPlacementReason(ctx context.Context, q *sqlcgen.Queries, id, reason string) error {
+	if err := q.SetPlacementReason(ctx, sqlcgen.SetPlacementReasonParams{SessionID: id, Reason: reason}); err != nil {
+		return fmt.Errorf("set placement reason for %s: %w", id, err)
+	}
+	return nil
 }
 
 // SessionHistory reads the caller's retained transcript in reverse sequence order.

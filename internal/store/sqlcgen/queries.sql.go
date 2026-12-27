@@ -1159,6 +1159,57 @@ func (q *Queries) GetNoticeIDFloor(ctx context.Context) (int64, error) {
 	return high, err
 }
 
+const getPlacedSession = `-- name: GetPlacedSession :one
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, carried, harness, model, effort, native_thread, placement_reason FROM placed_sessions WHERE id = $1
+`
+
+func (q *Queries) GetPlacedSession(ctx context.Context, id string) (PlacedSession, error) {
+	row := q.db.QueryRowContext(ctx, getPlacedSession, id)
+	var i PlacedSession
+	err := row.Scan(
+		&i.ID,
+		&i.Server,
+		&i.Pane,
+		&i.State,
+		&i.Changed,
+		&i.Seen,
+		&i.Question,
+		&i.Summary,
+		&i.Label,
+		&i.Context,
+		&i.Tool,
+		&i.ClaudeSession,
+		&i.Transcript,
+		&i.Kind,
+		&i.Dir,
+		&i.Reason,
+		&i.Consumed,
+		&i.ReplayFrom,
+		&i.Background,
+		&i.TurnOutput,
+		&i.PromptsFrom,
+		&i.Title,
+		&i.Headline,
+		&i.HeadlineAt,
+		&i.Awaited,
+		&i.LatestReply,
+		&i.NewestReplyAt,
+		&i.FirstPromptText,
+		&i.LatestRequestID,
+		&i.Held,
+		&i.Host,
+		&i.Started,
+		&i.ConversationSummary,
+		&i.Carried,
+		&i.Harness,
+		&i.Model,
+		&i.Effort,
+		&i.NativeThread,
+		&i.PlacementReason,
+	)
+	return i, err
+}
+
 const getPromptWrite = `-- name: GetPromptWrite :one
 SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
        CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
@@ -2411,18 +2462,18 @@ func (q *Queries) ListDevicesOf(ctx context.Context, user string) ([]Device, err
 }
 
 const listEngineSessions = `-- name: ListEngineSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, carried, harness, model, effort, native_thread FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, carried, harness, model, effort, native_thread, placement_reason FROM placed_sessions ORDER BY id
 `
 
-func (q *Queries) ListEngineSessions(ctx context.Context) ([]Session, error) {
+func (q *Queries) ListEngineSessions(ctx context.Context) ([]PlacedSession, error) {
 	rows, err := q.db.QueryContext(ctx, listEngineSessions)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Session
+	var items []PlacedSession
 	for rows.Next() {
-		var i Session
+		var i PlacedSession
 		if err := rows.Scan(
 			&i.ID,
 			&i.Server,
@@ -2462,6 +2513,7 @@ func (q *Queries) ListEngineSessions(ctx context.Context) ([]Session, error) {
 			&i.Model,
 			&i.Effort,
 			&i.NativeThread,
+			&i.PlacementReason,
 		); err != nil {
 			return nil, err
 		}
@@ -2514,13 +2566,13 @@ func (q *Queries) ListEngineText(ctx context.Context, sessionID string) ([]Engin
 const listHeadlessSessions = `-- name: ListHeadlessSessions :many
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
-    sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
+    sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started, sessions.placement_reason,
     sessions.claude_session, sessions.harness, sessions.model, sessions.effort,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
     sessions.latest_request_id AS request_id, goals.data AS goal_data
-FROM sessions LEFT JOIN goals ON goals.session_id = sessions.id
+FROM placed_sessions sessions LEFT JOIN goals ON goals.session_id = sessions.id
 WHERE sessions.kind = 'engine'
   AND EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= $1)
 ORDER BY sessions.id
@@ -2539,6 +2591,7 @@ type ListHeadlessSessionsRow struct {
 	ConversationSummary string
 	Host                string
 	Started             int64
+	PlacementReason     string
 	ClaudeSession       string
 	Harness             string
 	Model               string
@@ -2572,6 +2625,7 @@ func (q *Queries) ListHeadlessSessions(ctx context.Context, cutoff int64) ([]Lis
 			&i.ConversationSummary,
 			&i.Host,
 			&i.Started,
+			&i.PlacementReason,
 			&i.ClaudeSession,
 			&i.Harness,
 			&i.Model,

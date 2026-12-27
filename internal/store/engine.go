@@ -50,17 +50,19 @@ type EngineOp interface {
 
 // EngineAdd inserts a session row of Kind and appends engine_added. Kind is KindEngine or KindStep; empty is KindEngine.
 // Host is the orrery name of the host the session runs on, stored in the row's host column; empty stores "".
+// PlacementReason explains the actual launch host. An empty reason means it is unknown.
 // Harness, Model and Effort record the launch choice with the session. An empty Harness means Claude.
 type EngineAdd struct {
-	ManagedGoals bool
-	Harness      string
-	Model        string
-	Effort       string
-	ID           string
-	Dir          string
-	State        string
-	Kind         string
-	Host         string
+	ManagedGoals    bool
+	Harness         string
+	Model           string
+	Effort          string
+	ID              string
+	Dir             string
+	State           string
+	Kind            string
+	Host            string
+	PlacementReason string
 }
 
 // EngineChanges holds the fields an EngineSet may change. A nil field is left as it is, except Reason and Held: a State
@@ -418,6 +420,11 @@ func (op EngineAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 		Started: now.Unix(), Harness: op.Harness, Model: op.Model, Effort: op.Effort,
 	}); err != nil {
 		return fmt.Errorf("insert engine session %s: %w", op.ID, err)
+	}
+	if op.PlacementReason != "" {
+		if err := setPlacementReason(ctx, queries, op.ID, op.PlacementReason); err != nil {
+			return err
+		}
 	}
 	return appendEnginePayload(ctx, queries, op.ID, EventEngineAdded,
 		engineAddedPayload{Dir: op.Dir, State: op.State, ManagedGoals: op.ManagedGoals}, now)
