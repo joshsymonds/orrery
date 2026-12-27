@@ -23,11 +23,15 @@ func (c *Controller) schedulerStatus(ctx context.Context) (string, []SchedulerHo
 	if err != nil {
 		return "", nil, fmt.Errorf("read scheduled work: %w", err)
 	}
+	return schedulingSummary(snap), schedulingHosts(snap), nil
+}
+
+func schedulingHosts(snap fleet.Snapshot) []SchedulerHostStatus {
 	hosts := make([]SchedulerHostStatus, 0, len(snap.Hosts))
 	for _, h := range snap.Hosts {
 		hosts = append(hosts, SchedulerHostStatus{Name: h.Host.ID, Status: schedulingLabel(h, snap)})
 	}
-	return schedulingSummary(snap), hosts, nil
+	return hosts
 }
 
 func schedulingSummary(s fleet.Snapshot) string {

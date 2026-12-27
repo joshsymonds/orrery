@@ -1,7 +1,6 @@
 package clientsend
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -208,7 +207,7 @@ func (s *Sender) storeMessage(
 		)
 	case err != nil:
 		return store.ClientMessage{}, s.internal(ctx, fmt.Errorf("store message %s: %w", row.ID, err))
-	case existed && (stored.Kind == store.ServiceSay || row.Kind == store.ServiceSay) && !bytes.Equal(stored.Body, row.Body):
+	case existed && (stored.Kind == store.ServiceSay || row.Kind == store.ServiceSay) && !sameServiceSay(stored, row):
 		return store.ClientMessage{}, refusal(
 			connect.CodeAlreadyExists,
 			errors.New("message ID already used for a different message"),
@@ -217,6 +216,17 @@ func (s *Sender) storeMessage(
 		s.dispatch(ctx, stored)
 	}
 	return stored, nil
+}
+
+// A reconnect can recompose the timestamp or recover a new device
+// sequence. Keep the stored receipt and compare the actual owner intent.
+func sameServiceSay(stored, row store.ClientMessage) bool {
+	if stored.Kind != row.Kind || stored.Target != row.Target {
+		return false
+	}
+	a, b := new(orreryv1.ClientMessage), new(orreryv1.ClientMessage)
+	return proto.Unmarshal(stored.Body, a) == nil && proto.Unmarshal(row.Body, b) == nil &&
+		a.GetSay() != nil && proto.Equal(a.GetSay(), b.GetSay())
 }
 
 // Start resumes the stored client messages after a restart, in stored order. It queues the receipt of each change of

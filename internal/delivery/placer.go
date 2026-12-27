@@ -41,6 +41,8 @@ type Chooser interface {
 type placer struct {
 	sync.Mutex
 	verdicts map[string]verdict
+	summary  string
+	labels   []SchedulerHostStatus
 	watch    hostWatch
 	// probing holds when each question to a host was sent, and silent the hosts whose last one failed.
 	probing  map[string]time.Time
@@ -555,10 +557,17 @@ func (c *Controller) publishRound(round fleet.Round, snap fleet.Snapshot) {
 			verdicts[d.Request] = verdict{action: d.Action, reason: explain(d), next: d.Earliest}
 		}
 	}
+	// Reuse the planner's snapshot. No chat reads or inference on the placement path.
+	summary, labels := schedulingSummary(snap), schedulingHosts(snap)
 	c.placing.Lock()
+	changed := c.placing.summary != summary || !slices.Equal(c.placing.labels, labels)
+	c.placing.summary, c.placing.labels = summary, labels
 	previous := c.placing.verdicts
 	c.placing.verdicts = verdicts
 	c.placing.Unlock()
+	if changed {
+		c.notifyScheduler()
+	}
 
 	// Subscriber lookup and wakeups can take other locks. Only the
 	// immutable verdict swap needs to block host observations.
