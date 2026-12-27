@@ -47,10 +47,13 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	}
 	control := orreryv1connect.NewControlClient(&http.Client{}, base)
 	send := func(id, name, dir string) error {
-		_, err := control.Start(
+		resp, err := control.Start(
 			t.Context(),
 			guardedRequest(&v1.StartRequest{Host: name, Dir: dir, Prompt: "hello", Id: id}),
 		)
+		if err == nil && resp.Msg.GetId() != id {
+			t.Fatalf("start returned %q, want %q", resp.Msg.GetId(), id)
+		}
 		return err
 	}
 	const ui = "1234567890abcdef1234567890abcdef"
@@ -89,8 +92,11 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.waitForBlock(t, ui, "fake reply 1")
-	if err := send(ui, testHost, p.repo); err != nil {
-		t.Fatal(err)
+	if err := send(ui, testHost, dir); err != nil {
+		t.Errorf("replay on explicit controller outside home: %v", err)
+	}
+	if err := send(ui, "destination", filepath.Join(dir, "missing")); err != nil {
+		t.Errorf("replay on explicit remote after folder loss: %v", err)
 	}
 	cli := p.start(t, dir, "hello")
 	p.waitForBlock(t, cli, "fake reply 1")
@@ -149,6 +155,22 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		}
 		stream.Close()
 	}
+	// Only serve reloads hosts.toml. The daemon still has a remote default.
+	p.destination(t)
+	fresh := startBinary(t, "orrery", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
+		"--allow-login", exampleLogin, "--fleet-secret", secret)
+	defer func() { wantExit(t, fresh.stop(t), 0) }()
+	base = "http://" + fresh.serveAddr(t)
+	registerServeDevices(t, base, exampleLogin)
+	control = orreryv1connect.NewControlClient(&http.Client{}, base)
+	if err := send(ui, "", dir); err != nil {
+		t.Errorf("replay after removing default: %v", err)
+	}
+	const freshID = "3234567890abcdef1234567890abcdef"
+	if err := send(freshID, "", p.repo); err == nil || !strings.Contains(err.Error(), "default host changed") || !strings.Contains(err.Error(), "destination") {
+		t.Errorf("default disagreement: %v", err)
+	}
+
 }
 
 // Start a standalone step from a caller pinned to the controller.

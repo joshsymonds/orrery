@@ -1,8 +1,11 @@
 package delivery
 
 import (
+	"context"
+	"github.com/joshsymonds/orrery/internal/waittest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,5 +178,87 @@ func TestPlacementOffline(t *testing.T) {
 	}
 	if err := f.placeRole(t.Context(), s, i, &enginehost.StepStart{Host: "build"}); err == nil {
 		t.Fatal("started on offline host")
+	}
+}
+
+// After the transfer, the first Step stat either loses contact while it
+// waits or succeeds just before the node loses its checkout.
+type interruptedCheckout struct {
+	hostexec.Host
+	offlineHost
+	lost    chan struct{}
+	drop    bool
+	checked bool
+}
+
+func (h *interruptedCheckout) Reach() (bool, <-chan struct{}) {
+	select {
+	case <-h.lost:
+		return false, nil
+	default:
+		return true, h.lost
+	}
+}
+
+func (h *interruptedCheckout) Stat(ctx context.Context, path string) (os.FileInfo, error) {
+	info, err := h.Host.Stat(ctx, path)
+	if err != nil || h.checked {
+		return info, err
+	}
+	h.checked = true
+	if h.drop {
+		close(h.lost)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return info, os.Rename(path, path+"-lost")
+}
+
+func TestPlacementDiscoveryInterruption(t *testing.T) {
+	for _, drop := range []bool{false, true} {
+		name, reason := "lost checkout", "workspace"
+		if drop {
+			name, reason = "lost contact", "host contact"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newCheckFixture(t, "true")
+			s := f.state(t)
+			s.Draft = s.agreement()
+			s.Draft.OperationId = "proposal"
+			s.Generation, s.Agreements, s.Invocations = 0, nil, nil
+			s.Placement = &v1.DesignPlacement{Host: "build"}
+			d := &v1.Deliberation{Proposal: s.Draft.OperationId, Request: &v1.DesignReviewRequest{ReviewerProfile: "reviewer"}}
+			s.Deliberations = []*v1.Deliberation{d}
+			i := s.draftTask(s.Draft, d, discovery, journeysScope)
+			d.Assignments = []string{i.Id}
+			h := &interruptedCheckout{Host: hostexec.NewLocal(), lost: make(chan struct{}), drop: drop}
+			f.steps = enginehost.NewSteps(enginehost.StepsConfig{
+				Host: "local", Store: f.db, Hosts: hostexec.Map{"build": h},
+				Placement: enginehost.NewPlacement(enginehost.PlacementConfig{
+					Controller: "local", Hosts: map[string]enginehost.Reacher{"build": h},
+				}),
+			})
+			guard, stop := waittest.Guard(t)
+			defer stop()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go func() {
+				select {
+				case <-guard:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			err := f.launch(ctx, s, i)
+			saved := f.state(t)
+			got := saved.invocation(i.Id)
+			if !h.checked || err == nil || got.GetState() != queued || got.GetReviewTask().GetSealed() != 0 ||
+				!strings.Contains(saved.Placement.GetStatus(), reason) {
+				t.Fatalf("launch %v, placement %v, invocation %v", err, saved.Placement, got)
+			}
+			if err = f.move(t.Context(), saved, "local", new(v1.ControlResponse)); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
