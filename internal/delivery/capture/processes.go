@@ -23,10 +23,12 @@ const (
 )
 
 // processTree identifies the processes of one run: those in the session root leads, those holding mark in their
-// environment, and the children of either.
+// environment or the execution file, and their children.
 type processTree struct {
-	root int
-	mark string
+	root   int
+	mark   string
+	file   string
+	worker string
 }
 
 // process is one entry of the process table.
@@ -96,13 +98,18 @@ func (t processTree) running() ([]process, error) {
 
 // marked reports whether pid holds the mark. A process that has ended, or that belongs to another user, does not.
 func (t processTree) marked(pid int) bool {
+	if t.file != "" {
+		if name, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/3", pid)); err == nil && name == t.file {
+			return true
+		}
+	}
 	environ, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
 	// One stop looks at every process, and nearly all lack the mark, so they are not split into entries.
-	if err != nil || !bytes.Contains(environ, []byte(t.mark)) {
+	if err != nil || !bytes.Contains(environ, []byte(markName+"=")) {
 		return false
 	}
 	return slices.ContainsFunc(bytes.Split(environ, []byte{0}), func(entry []byte) bool {
-		return string(entry) == t.mark
+		return string(entry) == t.mark || (t.worker != "" && string(entry) == t.worker)
 	})
 }
 

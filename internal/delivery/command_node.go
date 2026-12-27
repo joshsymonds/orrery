@@ -133,6 +133,9 @@ func stageNode(root, dir string, q *fleet.CommandWork) error {
 		}
 		return nil
 	}
+	if exists(dir, cancelFile) {
+		return errors.New("command already cancelled")
+	}
 	if j.Source != nil &&
 		(j.RootID != sourceID(root) || j.Attempt.Placement.Boot != bootID() || j.Dir != filepath.Join(dir, "work", "checkout")) {
 		return errors.New("wrong scheduled host")
@@ -143,22 +146,37 @@ func stageNode(root, dir string, q *fleet.CommandWork) error {
 }
 
 func cleanNode(dir string) error {
-	var j job
-	if !exists(dir, "request") {
-		return errors.Join(os.RemoveAll(filepath.Join(dir, "work")))
+	// Serialize with staging even if the original spool has disappeared.
+	if err := holder.PrepareDir(dir); err != nil {
+		return fmt.Errorf("prepare cleanup: %w", err)
 	}
+	stage, err := holder.Lock(filepath.Join(dir, "stage.lock"))
+	if err != nil {
+		return fmt.Errorf("wait for staging: %w", err)
+	}
+	defer stage.Close()
+	var j job
 	path := filepath.Join(dir, "request")
-	if err := readPrivate(path, &j); err != nil {
+	err = readPrivate(path, &j)
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
 		return err
 	}
-	if !j.OnNode || j.spool() != dir {
+	if !missing && (!j.OnNode || j.Attempt == nil || j.spool() != dir) {
 		return errors.New("foreign command spool")
 	}
-	if j.Source != nil {
-		if failure := fenceCleanup(dir, j.Attempt.Execution); failure != nil {
+	if missing || j.Source != nil {
+		if failure := fenceCleanup(dir, filepath.Base(dir)); failure != nil {
 			return failure
 		}
 	}
+	if missing {
+		return errors.Join(os.RemoveAll(filepath.Join(dir, "work")), os.RemoveAll(filepath.Join(dir, "tmp")))
+	}
+	return j.removeInputs(dir)
+}
+
+func (j *job) removeInputs(dir string) error {
 	// A read has no guard, so no record waits for it on this host. The
 	// controller keeps its own receipt, and nothing asks for this spool again.
 	if j.Attempt.GetGuard() == nil && j.Attempt.GetOrigin() == operationOrigin {
@@ -179,7 +197,7 @@ func cleanNode(dir string) error {
 	}
 	j.Profile = nil
 	j.Argv = nil
-	return persist(path, &j)
+	return persist(filepath.Join(dir, "request"), j)
 }
 
 func markOnce(dir, name string) error {
@@ -192,18 +210,17 @@ func markOnce(dir, name string) error {
 
 // Fence delayed probes before erasing the request's private inputs.
 func fenceCleanup(dir, id string) error {
+	if failure := markOnce(dir, cancelFile); failure != nil {
+		return failure
+	}
 	lock, err := holder.Lock(filepath.Join(dir, "lock"))
 	if err != nil {
 		return fmt.Errorf("wait for scheduled worker: %w", err)
 	}
 	defer lock.Close()
-	if failure := markOnce(dir, cancelFile); failure != nil {
-		return failure
-	}
-	if exists(dir, "accepted") && !exists(dir, receiptFile) {
-		if failure := capture.ReapExecution(id); failure != nil {
-			return fmt.Errorf("reap scheduled command: %w", failure)
-		}
+	// Neither a missing request nor a terminal receipt proves processes stopped.
+	if failure := capture.ReapExecution(id); failure != nil {
+		return fmt.Errorf("reap scheduled command: %w", failure)
 	}
 	return nil
 }

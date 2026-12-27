@@ -93,9 +93,17 @@ func execute(ctx context.Context, clk clock.Clock, dir string, argv []string, e 
 	}
 	defer out.Close()
 	cmd.Stdout, cmd.Stderr = childEnd, childEnd
+	if e.Execution != "" {
+		if failure := attachExecution(cmd, e.Execution); failure != nil {
+			return unseen, errors.Join(failure, childEnd.Close())
+		}
+	}
 	waited, err := childproc.Start(cmd)
 	// The output ends only once no process holds the pipe's write end, this one included.
 	closeErr := childEnd.Close()
+	for _, file := range cmd.ExtraFiles {
+		closeErr = errors.Join(closeErr, file.Close())
+	}
 	if err != nil {
 		return unseen, fmt.Errorf("capture: start the command: %w", err)
 	}

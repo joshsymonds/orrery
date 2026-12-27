@@ -2,6 +2,7 @@ package capture
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // markName names the environment entry that every process of one run inherits.
@@ -20,14 +23,41 @@ func newMark() string {
 	return markName + "=" + rand.Text()
 }
 
+// WorkerMark also identifies checkout helpers. Keep it distinct from the
+// command mark so a capture never targets its own supervisor.
+func WorkerMark(id string) string { return markName + "=worker-" + id }
+
 func scheduledMark(id string) string { return markName + "=scheduled-" + id }
+
+// A scheduled command inherits an empty anonymous file at fd 3. Its name
+// survives env -i and the loss of the worker and spool. Never reap by a
+// session number saved on disk, which the kernel could have reused.
+func executionFile(id string) string {
+	return fmt.Sprintf("orrery-%x", sha256.Sum256([]byte(id)))
+}
+
+func attachExecution(cmd *exec.Cmd, id string) error {
+	name := executionFile(id)
+	fd, err := unix.MemfdCreate(name, unix.MFD_CLOEXEC)
+	if err != nil {
+		return fmt.Errorf("capture: mark scheduled process: %w", err)
+	}
+	cmd.ExtraFiles = []*os.File{os.NewFile(uintptr(fd), name)}
+	return nil
+}
 
 // ReapExecution stops surviving descendants of an interrupted scheduled worker.
 func ReapExecution(id string) error {
 	if id == "" {
 		return errors.New("missing scheduled execution")
 	}
-	return (processTree{root: -1, mark: scheduledMark(id)}).stop()
+	tree := processTree{
+		root:   -1,
+		mark:   scheduledMark(id),
+		worker: WorkerMark(id),
+		file:   "/memfd:" + executionFile(id) + " (deleted)",
+	}
+	return tree.stop()
 }
 
 // command returns argv ready to start in dir, at the head of its own session so that it has no terminal to ask. A name
@@ -87,4 +117,10 @@ func lookup(file string, extra []string) (string, error) {
 }
 
 // HostEnvironment is the baseline shared by activation and command hosts.
-func HostEnvironment() []string { return reducedEnvironment(os.Environ()) }
+func HostEnvironment() []string {
+	env := reducedEnvironment(os.Environ())
+	if value := os.Getenv(markName); strings.HasPrefix(value, "worker-") {
+		env = append(env, markName+"="+value)
+	}
+	return env
+}

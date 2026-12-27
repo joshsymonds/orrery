@@ -132,8 +132,8 @@ func copyArtifacts(ctx context.Context, tmp, dir, root string, o *order, target 
 	return errors.Join(err)
 }
 
-// verifyClosure has the host's own Nix configuration realize the named store paths, keeps them from collection, and
-// identifies the whole closure by the content hashes the store registered.
+// Activation has already realized and rooted each path for the lifetime of
+// the scratch directory. Hash their combined closure once.
 func (j *job) verifyClosure(ctx context.Context, r *receipt) error {
 	m := r.Manifest
 	if len(m.StorePaths) == 0 {
@@ -143,15 +143,11 @@ func (j *job) verifyClosure(ctx context.Context, r *receipt) error {
 		return nil
 	}
 	base := filepath.Join(j.spool(), "tmp", "closure")
-	const script = `base=$1; shift; n=0
-for item do
-  nix-store -r "$item" --add-root "$base-root-$n" --indirect >/dev/null
-  n=$((n+1))
-done
+	const script = `base=$1; shift
 nix-store --query --requisites "$@" >"$base-all"
 LC_ALL=C sort -u "$base-all" >"$base-paths"
 xargs nix-store --query --hash <"$base-paths" >"$base-hashes"`
-	got, err := capture.Run(ctx, j.Dir,
+	got, err := j.hostEnvironment().Run(ctx, j.Dir,
 		append([]string{"sh", shellFlags, script, "closure", base}, m.StorePaths...))
 	if err != nil {
 		return fmt.Errorf("verify the closure: %w", err)

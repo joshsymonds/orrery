@@ -429,6 +429,13 @@ func (c *Controller) spawnWorker(ctx context.Context, dir string, lock *os.File)
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binary, args...)
 	cmd.Dir = dir
 	cmd.Env = capture.HostEnvironment()
+	var j job
+	if failure := readPrivate(filepath.Join(dir, "request"), &j); failure != nil {
+		return failure
+	}
+	if j.Source != nil {
+		cmd.Env = append(cmd.Env, capture.WorkerMark(filepath.Base(dir)))
+	}
 	for _, key := range []string{clock.Env, "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
 		if value, ok := os.LookupEnv(key); ok {
 			cmd.Env = append(cmd.Env, key+"="+value)

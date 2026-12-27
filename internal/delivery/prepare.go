@@ -186,11 +186,17 @@ func (j *job) after(ctx context.Context, r *receipt) {
 	}
 }
 
-func (j *job) environment(ctx context.Context, p *profile, r *receipt) (capture.Environment, error) {
-	var env capture.Environment
+// Host tools share the scheduled execution mark without inheriting activated
+// paths or private bindings.
+func (j *job) hostEnvironment() capture.Environment {
 	if j.Source != nil {
-		env.Execution = j.Attempt.Execution
+		return capture.Environment{Execution: j.Attempt.Execution}
 	}
+	return capture.Environment{}
+}
+
+func (j *job) environment(ctx context.Context, p *profile, r *receipt) (capture.Environment, error) {
+	env := j.hostEnvironment()
 	m := r.Manifest
 	tmp := filepath.Join(j.Root, "commands", j.Attempt.Execution, "tmp")
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
