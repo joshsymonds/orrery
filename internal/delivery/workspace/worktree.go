@@ -294,6 +294,10 @@ func ProjectRoot(root string) string {
 	if err != nil {
 		return ""
 	}
+	if physical, resolveErr := filepath.EvalSymlinks(root); resolveErr == nil {
+		root = physical
+		marker = filepath.Join(root, ".git")
+	}
 	if info.IsDir() {
 		return root
 	}

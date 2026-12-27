@@ -25,7 +25,9 @@ const (
 type ProjectRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Limit a conversation refresh to this session, or empty for discovery.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Return just the project keys for reported panes.
+	PanesOnly     bool `protobuf:"varint,2,opt,name=panes_only,json=panesOnly,proto3" json:"panes_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -67,13 +69,22 @@ func (x *ProjectRequest) GetId() string {
 	return ""
 }
 
+func (x *ProjectRequest) GetPanesOnly() bool {
+	if x != nil {
+		return x.PanesOnly
+	}
+	return false
+}
+
 type ProjectResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Threads []*v1.HeadlessSession  `protobuf:"bytes,1,rep,name=threads,proto3" json:"threads,omitempty"`
 	// Ordinary session ID to opaque repository key.
-	Repositories  map[string]string `protobuf:"bytes,2,rep,name=repositories,proto3" json:"repositories,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Repositories map[string]string `protobuf:"bytes,2,rep,name=repositories,proto3" json:"repositories,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Reported panes keyed by host, a NUL, then cwd.
+	PaneRepositories map[string]string `protobuf:"bytes,3,rep,name=pane_repositories,json=paneRepositories,proto3" json:"pane_repositories,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ProjectResponse) Reset() {
@@ -120,17 +131,30 @@ func (x *ProjectResponse) GetRepositories() map[string]string {
 	return nil
 }
 
+func (x *ProjectResponse) GetPaneRepositories() map[string]string {
+	if x != nil {
+		return x.PaneRepositories
+	}
+	return nil
+}
+
 var File_orrery_engine_v1_threads_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_threads_proto_rawDesc = "" +
 	"\n" +
-	"\x1eorrery/engine/v1/threads.proto\x12\x10orrery.engine.v1\x1a\x16orrery/v1/orrery.proto\" \n" +
+	"\x1eorrery/engine/v1/threads.proto\x12\x10orrery.engine.v1\x1a\x16orrery/v1/orrery.proto\"?\n" +
 	"\x0eProjectRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xe1\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"panes_only\x18\x02 \x01(\bR\tpanesOnly\"\x8c\x03\n" +
 	"\x0fProjectResponse\x124\n" +
 	"\athreads\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\athreads\x12W\n" +
-	"\frepositories\x18\x02 \x03(\v23.orrery.engine.v1.ProjectResponse.RepositoriesEntryR\frepositories\x1a?\n" +
+	"\frepositories\x18\x02 \x03(\v23.orrery.engine.v1.ProjectResponse.RepositoriesEntryR\frepositories\x12d\n" +
+	"\x11pane_repositories\x18\x03 \x03(\v27.orrery.engine.v1.ProjectResponse.PaneRepositoriesEntryR\x10paneRepositories\x1a?\n" +
 	"\x11RepositoriesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aC\n" +
+	"\x15PaneRepositoriesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012`\n" +
 	"\x0eServiceThreads\x12N\n" +
@@ -149,23 +173,25 @@ func file_orrery_engine_v1_threads_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_threads_proto_rawDescData
 }
 
-var file_orrery_engine_v1_threads_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_orrery_engine_v1_threads_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_orrery_engine_v1_threads_proto_goTypes = []any{
 	(*ProjectRequest)(nil),     // 0: orrery.engine.v1.ProjectRequest
 	(*ProjectResponse)(nil),    // 1: orrery.engine.v1.ProjectResponse
 	nil,                        // 2: orrery.engine.v1.ProjectResponse.RepositoriesEntry
-	(*v1.HeadlessSession)(nil), // 3: orrery.v1.HeadlessSession
+	nil,                        // 3: orrery.engine.v1.ProjectResponse.PaneRepositoriesEntry
+	(*v1.HeadlessSession)(nil), // 4: orrery.v1.HeadlessSession
 }
 var file_orrery_engine_v1_threads_proto_depIdxs = []int32{
-	3, // 0: orrery.engine.v1.ProjectResponse.threads:type_name -> orrery.v1.HeadlessSession
+	4, // 0: orrery.engine.v1.ProjectResponse.threads:type_name -> orrery.v1.HeadlessSession
 	2, // 1: orrery.engine.v1.ProjectResponse.repositories:type_name -> orrery.engine.v1.ProjectResponse.RepositoriesEntry
-	0, // 2: orrery.engine.v1.ServiceThreads.Project:input_type -> orrery.engine.v1.ProjectRequest
-	1, // 3: orrery.engine.v1.ServiceThreads.Project:output_type -> orrery.engine.v1.ProjectResponse
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	3, // 2: orrery.engine.v1.ProjectResponse.pane_repositories:type_name -> orrery.engine.v1.ProjectResponse.PaneRepositoriesEntry
+	0, // 3: orrery.engine.v1.ServiceThreads.Project:input_type -> orrery.engine.v1.ProjectRequest
+	1, // 4: orrery.engine.v1.ServiceThreads.Project:output_type -> orrery.engine.v1.ProjectResponse
+	4, // [4:5] is the sub-list for method output_type
+	3, // [3:4] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_threads_proto_init() }
@@ -179,7 +205,7 @@ func file_orrery_engine_v1_threads_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_threads_proto_rawDesc), len(file_orrery_engine_v1_threads_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

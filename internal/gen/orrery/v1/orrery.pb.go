@@ -2241,9 +2241,12 @@ type SayRequest struct {
 	// The prompt text.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// A client-chosen prompt id. A say whose prompt id the session already recorded sends nothing and succeeds. Empty means none.
-	PromptId      string `protobuf:"bytes,3,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PromptId string `protobuf:"bytes,3,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
+	// For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+	// Preserve it through retries. Empty or stale context cannot select an implicit target.
+	ObservedPromptId string `protobuf:"bytes,5,opt,name=observed_prompt_id,json=observedPromptId,proto3" json:"observed_prompt_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SayRequest) Reset() {
@@ -2293,6 +2296,13 @@ func (x *SayRequest) GetText() string {
 func (x *SayRequest) GetPromptId() string {
 	if x != nil {
 		return x.PromptId
+	}
+	return ""
+}
+
+func (x *SayRequest) GetObservedPromptId() string {
+	if x != nil {
+		return x.ObservedPromptId
 	}
 	return ""
 }
@@ -4706,8 +4716,10 @@ type Pane struct {
 	Unreachable bool `protobuf:"varint,25,opt,name=unreachable,proto3" json:"unreachable,omitempty"`
 	// The pane's @orrery_conversation_summary option.
 	ConversationSummary string `protobuf:"bytes,26,opt,name=conversation_summary,json=conversationSummary,proto3" json:"conversation_summary,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+	RepositoryId  string `protobuf:"bytes,27,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Pane) Reset() {
@@ -4918,6 +4930,13 @@ func (x *Pane) GetUnreachable() bool {
 func (x *Pane) GetConversationSummary() string {
 	if x != nil {
 		return x.ConversationSummary
+	}
+	return ""
+}
+
+func (x *Pane) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
 	}
 	return ""
 }
@@ -8470,12 +8489,13 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"J\x04\b\n" +
 	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rR\x05aboutR\vdescriptionR\x04codeR\x06colourR\fplace_columnR\tplace_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"Z\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x88\x01\n" +
 	"\n" +
 	"SayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1b\n" +
-	"\tprompt_id\x18\x03 \x01(\tR\bpromptIdJ\x04\b\x04\x10\x05R\x05about\"\r\n" +
+	"\tprompt_id\x18\x03 \x01(\tR\bpromptId\x12,\n" +
+	"\x12observed_prompt_id\x18\x05 \x01(\tR\x10observedPromptIdJ\x04\b\x04\x10\x05R\x05about\"\r\n" +
 	"\vSayResponse\"V\n" +
 	"\rAnswerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -8640,7 +8660,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x04text\x18\x05 \x01(\tR\x04text\"\x12\n" +
 	"\x10PanesListRequest\":\n" +
 	"\x11PanesListResponse\x12%\n" +
-	"\x05panes\x18\x01 \x03(\v2\x0f.orrery.v1.PaneR\x05panes\"\xc2\x05\n" +
+	"\x05panes\x18\x01 \x03(\v2\x0f.orrery.v1.PaneR\x05panes\"\xe7\x05\n" +
 	"\x04Pane\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x18\n" +
@@ -8668,7 +8688,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\aunbound\x18\x17 \x01(\bR\aunbound\x12\x12\n" +
 	"\x04held\x18\x18 \x01(\bR\x04held\x12 \n" +
 	"\vunreachable\x18\x19 \x01(\bR\vunreachable\x121\n" +
-	"\x14conversation_summary\x18\x1a \x01(\tR\x13conversationSummary\"e\n" +
+	"\x14conversation_summary\x18\x1a \x01(\tR\x13conversationSummary\x12#\n" +
+	"\rrepository_id\x18\x1b \x01(\tR\frepositoryId\"e\n" +
 	"\rScreenRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04ansi\x18\x02 \x01(\bR\x04ansi\x12\x18\n" +

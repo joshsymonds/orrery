@@ -24,15 +24,15 @@ const ServiceSay = "service_say"
 type ConversationProject = sqlcgen.ConversationProjectsRow
 
 // ConversationProjects includes idle and older projects.
-func (s *Store) ConversationProjects(ctx context.Context) ([]ConversationProject, error) {
-	rows, err := sqlcgen.New(s.read).ConversationProjects(ctx)
+func (s *Store) ConversationProjects(ctx context.Context, id string) ([]ConversationProject, error) {
+	rows, err := sqlcgen.New(s.read).ConversationProjects(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read conversation projects: %w", err)
 	}
 	return rows, nil
 }
 
-// ServiceSources lists versions of open Designs and shipping lanes.
+// ServiceSources lists Design versions (including historical workspace mappings) and open lanes.
 func (s *Store) ServiceSources(ctx context.Context) ([]sqlcgen.ServiceSourcesRow, error) {
 	rows, err := sqlcgen.New(s.read).ServiceSources(ctx)
 	if err != nil {
@@ -52,9 +52,23 @@ type ServiceTurn struct {
 
 // ServiceTurns reads the exchanges in commit order.
 func (s *Store) ServiceTurns(ctx context.Context, id string) ([]ServiceTurn, error) {
-	events, err := sqlcgen.New(s.read).ServiceHistory(ctx, id)
+	return s.serviceHistory(ctx, id, 0)
+}
+
+// ServiceContext reads the preceding exchange and any interrupted prompt.
+// Older turns remain available to conversation readers, but never participate
+// in implicit target selection.
+func (s *Store) ServiceContext(ctx context.Context, id string) ([]ServiceTurn, error) {
+	return s.serviceHistory(ctx, id, 3)
+}
+
+func (s *Store) serviceHistory(ctx context.Context, id string, count int64) ([]ServiceTurn, error) {
+	events, err := sqlcgen.New(s.read).ServiceHistory(ctx, sqlcgen.ServiceHistoryParams{SessionID: id, EventCount: count})
 	if err != nil {
 		return nil, fmt.Errorf("read service turns: %w", err)
+	}
+	if count != 0 && len(events) == 3 && events[0].Kind == EventEngineBlock {
+		events = events[1:]
 	}
 	turns := make([]ServiceTurn, 0)
 	for _, e := range events {

@@ -12,10 +12,14 @@ service ServiceThreads {
 message ProjectRequest {
   // Limit a conversation refresh to this session, or empty for discovery.
   string id = 1;
+  // Return just the project keys for reported panes.
+  bool panes_only = 2;
 }
 
 message ProjectResponse {
   repeated orrery.v1.HeadlessSession threads = 1;
   // Ordinary session ID to opaque repository key.
   map<string, string> repositories = 2;
+  // Reported panes keyed by host, a NUL, then cwd.
+  map<string, string> pane_repositories = 3;
 }

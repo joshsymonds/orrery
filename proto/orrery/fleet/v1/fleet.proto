@@ -714,6 +714,10 @@ message Heartbeat {
 
   // The version of this protocol the host speaks.
   uint32 protocol = 7;
+
+  // Verified checkout roots on this host, mapped to their local common Git checkout.
+  // Used only for grouping, never as a controller repository or a grant.
+  map<string, string> checkouts = 9;
 }
 
 // Health is the health of a host as the host's agent sent it: its clock, the stats of its status command, its readings

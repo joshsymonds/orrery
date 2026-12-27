@@ -584,6 +584,10 @@ message SayRequest {
 
   // A client-chosen prompt id. A say whose prompt id the session already recorded sends nothing and succeeds. Empty means none.
   string prompt_id = 3;
+
+  // For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+  // Preserve it through retries. Empty or stale context cannot select an implicit target.
+  string observed_prompt_id = 5;
 }
 
 // SayResponse is the reply to a Say. It has no fields.
@@ -1173,6 +1177,9 @@ message Pane {
 
   // The pane's @orrery_conversation_summary option.
   string conversation_summary = 26;
+
+  // Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+  string repository_id = 27;
 }
 
 // ScreenRequest asks for the text of one pane. ansi false gives plain text, and true keeps the color escape

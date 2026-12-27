@@ -16,6 +16,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -31,7 +32,7 @@ func (c *Controller) notifyScheduler() {
 
 func (c *Controller) notifyShipper(repository string) {
 	if c.ThreadChanges != nil && repository != "" {
-		c.ThreadChanges(0, []string{projectLocation{dir: repository}.threadID()})
+		c.ThreadChanges(0, []string{localProject(repository).threadID()})
 	}
 }
 
@@ -51,18 +52,23 @@ func (p projectLocation) threadID() string { return protocol.ServiceID("shipper/
 // project never opens history, executes commands or touches release selection.
 type threadIndex struct {
 	sync.Mutex
-	records map[string]threadRecord
+	records    map[string]threadRecord
+	discovered map[string]projectLocation
+	changes    sync.Map
 }
 
 type threadRecord struct {
 	version int64
 	record  *v1.DeliveryRecord
+	closed  bool
 }
 
 type projectView struct {
-	location projectLocation
-	lane     *v1.ShippingLane
-	designs  []*state
+	location    projectLocation
+	repository  string
+	conflicting bool
+	lane        *v1.ShippingLane
+	designs     []*state
 }
 
 type threadDirectory struct {
@@ -70,12 +76,14 @@ type threadDirectory struct {
 	roots        map[projectLocation]projectLocation
 	rows         map[string]store.ConversationProject
 	repositories map[string]string
+	panes        map[string]string
+	resolved     map[projectLocation]projectLocation
 }
 
 func (d *threadDirectory) add(p projectLocation) *projectView {
 	id := p.threadID()
 	if d.projects[id] == nil {
-		d.projects[id] = &projectView{location: p}
+		d.projects[id] = &projectView{location: p, repository: p.dir}
 	}
 	return d.projects[id]
 }
@@ -98,32 +106,66 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 		if readErr != nil {
 			return nil, fmt.Errorf("read service source: %w", readErr)
 		}
-		if !ok || saved.Closed {
+		if !ok {
 			continue
 		}
 		record := new(v1.DeliveryRecord)
 		if err = proto.Unmarshal(saved.Data, record); err != nil {
 			return nil, fmt.Errorf("decode service source: %w", err)
 		}
-		next[row.ID] = threadRecord{saved.Version, record}
+		if saved.Closed {
+			// A closed Design contributes only recorded workspace associations.
+			// Never project its obligations or put it back into reconciliation.
+			record = workspaceRecord(record.GetDesign())
+		}
+		next[row.ID] = threadRecord{saved.Version, record, saved.Closed}
 	}
 	idx.records = next
 	return next, nil
 }
 
+func workspaceRecord(design *v1.Design) *v1.DeliveryRecord {
+	d := &v1.Design{}
+	if agreements := design.GetAgreements(); len(agreements) > 0 {
+		d.Agreements = []*v1.AgreeRequest{{Repository: agreements[len(agreements)-1].Repository}}
+		for _, inv := range design.Invocations {
+			if inv.Workspace != "" {
+				d.Invocations = append(d.Invocations, &v1.Invocation{Host: inv.Host, Workspace: inv.Workspace})
+			}
+		}
+	}
+	return &v1.DeliveryRecord{Design: d}
+}
+
 func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
+	return c.projectDirectory(ctx, "", false)
+}
+
+func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly bool) (*threadDirectory, error) {
 	d := &threadDirectory{
 		projects:     map[string]*projectView{},
 		roots:        map[projectLocation]projectLocation{},
 		rows:         map[string]store.ConversationProject{},
 		repositories: map[string]string{},
+		panes:        map[string]string{},
+		resolved:     map[projectLocation]projectLocation{},
 	}
-	sources, err := c.threadSources(ctx)
-	if err != nil {
-		return nil, err
+	if id != schedulerID() {
+		sources, err := c.threadSources(ctx)
+		if err != nil {
+			return nil, err
+		}
+		d.indexSources(c, sources)
+		if id == "" || !protocol.ServiceThread(id) {
+			if err = d.indexHosts(ctx, c, id == ""); err != nil {
+				return nil, err
+			}
+		}
 	}
-	d.indexSources(c, sources)
-	rows, err := c.db.ConversationProjects(ctx)
+	if panesOnly {
+		return d, nil
+	}
+	rows, err := c.db.ConversationProjects(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read projects: %w", err)
 	}
@@ -134,16 +176,68 @@ func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
 			if row.ID != schedulerID() && loc.threadID() == row.ID {
 				d.add(loc)
 			}
-			continue
+		} else if loc.dir != "" {
+			root := d.resolve(loc)
+			d.add(root)
+			d.repositories[row.ID] = root.key()
 		}
-		if loc.dir == "" {
-			continue
+	}
+	// Only virtual unconfigured Shippers need a reverse lookup. A restart
+	// can lose this index, but never the address of a materialized thread.
+	idx := &c.threadIndex
+	if id == "" {
+		found := make(map[string]projectLocation, len(d.projects))
+		for key, p := range d.projects {
+			found[key] = p.location
 		}
-		root := d.resolve(loc)
-		d.add(root)
-		d.repositories[row.ID] = root.key()
+		idx.Lock()
+		idx.discovered = found
+		idx.Unlock()
+	} else if id != schedulerID() && protocol.ServiceThread(id) && d.projects[id] == nil && len(rows) == 0 {
+		idx.Lock()
+		p, ok := idx.discovered[id]
+		idx.Unlock()
+		if !ok {
+			return c.directory(ctx)
+		}
+		d.add(p)
 	}
 	return d, nil
+}
+
+// A host report can group its own checkouts but cannot grant access to a
+// controller queue. Only a recorded invocation binds a remote workspace.
+func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes bool) error {
+	reports, err := c.db.HostReports(ctx)
+	if err != nil {
+		return fmt.Errorf("read reported workspaces: %w", err)
+	}
+	for _, report := range reports {
+		var hb fleetv1.Heartbeat
+		if proto.Unmarshal(report.Heartbeat, &hb) != nil {
+			continue
+		}
+		if report.Host != c.host && report.Host != "" {
+			for path, root := range hb.Checkouts {
+				loc := projectLocation{report.Host, path}
+				if _, mapped := d.roots[loc]; !mapped && filepath.IsAbs(root) {
+					d.roots[loc] = projectLocation{report.Host, root}
+				}
+			}
+		}
+		if panes {
+			for _, entry := range hb.Panes {
+				dir := entry.GetPane().GetCwd()
+				if dir == "" {
+					continue
+				}
+				p := d.resolve(c.location(report.Host, dir))
+				d.add(p)
+				d.panes[report.Host+"\x00"+dir] = p.key()
+			}
+		}
+	}
+	return nil
 }
 
 func (c *Controller) location(host, dir string) projectLocation {
@@ -153,7 +247,23 @@ func (c *Controller) location(host, dir string) projectLocation {
 	return projectLocation{host, dir}
 }
 
+func localProject(dir string) projectLocation {
+	if root := workspace.ProjectRoot(dir); root != "" {
+		dir = root
+	}
+	return projectLocation{dir: dir}
+}
+
 func (d *threadDirectory) resolve(p projectLocation) projectLocation {
+	if result, ok := d.resolved[p]; ok {
+		return result
+	}
+	result := d.root(p)
+	d.resolved[p] = result
+	return result
+}
+
+func (d *threadDirectory) root(p projectLocation) projectLocation {
 	if !filepath.IsAbs(p.dir) {
 		return p
 	}
@@ -179,7 +289,10 @@ func (p *projectView) status(c *Controller) string {
 	if p.location.host != "" {
 		return "Unconfigured · no repository mapping on this host"
 	}
-	l := &lane{ShippingLane: &v1.ShippingLane{Repository: p.location.dir}, id: laneID(p.location.dir)}
+	if p.conflicting {
+		return "Multiple shipping queues for this checkout. Review the exact repository in owner controls."
+	}
+	l := &lane{ShippingLane: &v1.ShippingLane{Repository: p.repository}, id: laneID(p.repository)}
 	if p.lane != nil {
 		l.ShippingLane = proto.CloneOf(p.lane)
 	}
@@ -221,14 +334,14 @@ func (c *Controller) Project(
 	ctx context.Context,
 	req *connect.Request[v1.ProjectRequest],
 ) (*connect.Response[v1.ProjectResponse], error) {
-	d, err := c.directory(ctx)
+	id := req.Msg.Id
+	d, err := c.projectDirectory(ctx, id, req.Msg.PanesOnly)
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, "service status unavailable")
 	}
 	out := &v1.ProjectResponse{Repositories: d.repositories}
-	id := req.Msg.Id
-	if id != "" {
-		out.Repositories = map[string]string{id: d.repositories[id]}
+	if req.Msg.PanesOnly {
+		return connect.NewResponse(&v1.ProjectResponse{PaneRepositories: d.panes}), nil
 	}
 	if id == "" || id == schedulerID() {
 		row := c.roleRow(d, schedulerID())
@@ -244,10 +357,13 @@ func (c *Controller) Project(
 		}
 		out.Threads = append(out.Threads, row)
 	}
-	for _, key := range slices.Sorted(maps.Keys(d.projects)) {
-		if id != "" && key != id {
-			continue
-		}
+	var keys []string
+	if id == "" {
+		keys = slices.Sorted(maps.Keys(d.projects))
+	} else if d.projects[id] != nil {
+		keys = []string{id}
+	}
+	for _, key := range keys {
 		p := d.projects[key]
 		row := c.roleRow(d, key)
 		row.Label, row.Headline, row.ServiceRole = shipper, shipper, "shipper"
@@ -261,11 +377,22 @@ func (c *Controller) Project(
 	return connect.NewResponse(out), nil
 }
 
+// The display key follows the physical checkout. The exact path in the
+// agreement remains the sole identity used to read or change a queue.
+func (d *threadDirectory) queue(repository string) *projectView {
+	p := d.add(localProject(repository))
+	if (p.lane != nil || len(p.designs) > 0) && p.repository != repository {
+		p.conflicting = true
+	}
+	p.repository = repository
+	return p
+}
+
 func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadRecord) {
 	for _, id := range slices.Sorted(maps.Keys(sources)) {
 		r := sources[id]
 		if l := r.record.Lane; l != nil && id == laneID(l.Repository) {
-			d.add(projectLocation{dir: l.Repository}).lane = l
+			d.queue(l.Repository).lane = l
 			continue
 		}
 		design := r.record.Design
@@ -273,15 +400,32 @@ func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadR
 			continue
 		}
 		s := &state{controller: c, id: id, Design: design, record: r.record, version: r.version}
-		repo := projectLocation{dir: s.agreement().Repository}
-		if repo.dir == "" {
-			continue
+		repo := s.agreement().Repository
+		if repo != "" && !r.closed {
+			p := d.queue(repo)
+			p.designs = append(p.designs, s)
 		}
-		p := d.add(repo)
-		p.designs = append(p.designs, s)
-		for _, inv := range design.Invocations {
-			if inv.Workspace != "" {
-				d.roots[c.location(inv.Host, inv.Workspace)] = repo
+	}
+	// Current mappings take precedence over historical associations.
+	for _, closed := range []bool{true, false} {
+		for _, id := range slices.Sorted(maps.Keys(sources)) {
+			r := sources[id]
+			design := r.record.Design
+			if r.closed != closed || len(design.GetAgreements()) == 0 || len(design.Invocations) == 0 {
+				continue
+			}
+			repo := design.Agreements[len(design.Agreements)-1].Repository
+			if repo == "" {
+				continue
+			}
+			loc := localProject(repo)
+			if closed && d.projects[loc.threadID()] == nil {
+				continue
+			}
+			for _, inv := range design.Invocations {
+				if inv.Workspace != "" {
+					d.roots[c.location(inv.Host, inv.Workspace)] = loc
+				}
 			}
 		}
 	}

@@ -30,7 +30,7 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 	gate := c.gate("thread/" + id)
 	gate.Lock()
 	defer gate.Unlock()
-	d, err := c.directory(ctx)
+	d, err := c.projectDirectory(ctx, id, false)
 	if err != nil {
 		return refuse(connect.CodeUnavailable, "cannot resolve service conversation")
 	}
@@ -38,7 +38,7 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 	if project == nil && id != schedulerID() {
 		return invalid("unknown service conversation; refresh your inbox")
 	}
-	turns, err := c.db.ServiceTurns(ctx, id)
+	turns, err := c.db.ServiceContext(ctx, id)
 	if err != nil {
 		return refuse(connect.CodeUnavailable, "cannot read service history")
 	}
@@ -120,6 +120,11 @@ func (c *Controller) answerService(
 	turns []store.ServiceTurn,
 ) error {
 	id := say.Id
+	// The newest exchange is eligible only if this device saw its answer
+	// before composing the message. Never rebind a delayed first delivery.
+	if id != schedulerID() && len(turns) > 0 && turns[len(turns)-1].ID != say.ObservedPromptId {
+		turns = nil
+	}
 	history, err := json.Marshal(turns)
 	if err != nil {
 		return fmt.Errorf("encode service history: %w", err)
@@ -130,10 +135,12 @@ func (c *Controller) answerService(
 	case id == schedulerID():
 		reply, err = c.schedulerTurn(ctx, key, say.Text, string(history))
 		c.notifyScheduler()
+	case project.conflicting:
+		reply = "No change. Multiple shipping queues share this checkout. Use owner controls for the exact repository."
 	case project.location.host != "":
 		reply = "This checkout has no verified mapping to a delivery repository. Open the Shipper for the agreed repository to inspect or change its queue."
 	default:
-		reply, refs, err = c.shipperTurn(ctx, project.location.dir, key, say.Text, string(history))
+		reply, refs, err = c.shipperTurn(ctx, project.repository, key, say.Text, string(history))
 	}
 	if ctx.Err() != nil {
 		return errors.Join(ctx.Err())
@@ -184,23 +191,4 @@ func (c *Controller) beginService(ctx context.Context, d *threadDirectory, id, m
 		return refuse(connect.CodeUnavailable, "could not save service prompt")
 	}
 	return nil
-}
-
-// The model judges meaning. Delimited quotations and examples cannot be
-// evidence of a direct instruction, even if the model treats them as one.
-func quotedTurn(words string) bool {
-	if strings.ContainsAny(words, "\"“”`‘«»") {
-		return true
-	}
-	for line := range strings.Lines(words) {
-		if strings.HasPrefix(strings.TrimSpace(line), ">") {
-			return true
-		}
-	}
-	for _, word := range strings.Fields(words) {
-		if strings.HasPrefix(strings.TrimLeft(word, "([{"), "'") {
-			return true
-		}
-	}
-	return false
 }

@@ -17,6 +17,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -24,6 +25,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"path/filepath"
 )
 
 // panesBase is the URL that the agent's Panes client names. The client calls its handler in this process, so the URL
@@ -241,12 +243,32 @@ func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, erro
 	if list == nil {
 		list = node.FoldersUnder
 	}
+	folders := list(r.cfg.Roots)
+	panes := r.hostPanes(ctx, listed)
+	checkouts := map[string]string{}
+	for _, dir := range slices.Concat(r.cfg.Roots, folders) {
+		if root := workspace.ProjectRoot(dir); root != "" {
+			checkouts[dir] = root
+		}
+	}
+	for _, pane := range panes {
+		for dir := pane.GetPane().GetCwd(); filepath.IsAbs(dir); dir = filepath.Dir(dir) {
+			if checkouts[dir] != "" || filepath.Dir(dir) == dir {
+				break
+			}
+			if root := workspace.ProjectRoot(dir); root != "" {
+				checkouts[dir] = root
+				break
+			}
+		}
+	}
 	return &fleetv1.Heartbeat{
-		Panes:    r.hostPanes(ctx, listed),
-		Folders:  list(r.cfg.Roots),
-		Roots:    r.cfg.Roots,
-		Build:    r.cfg.Build,
-		Protocol: fleetctl.ProtocolVersion,
+		Checkouts: checkouts,
+		Panes:     panes,
+		Folders:   folders,
+		Roots:     r.cfg.Roots,
+		Build:     r.cfg.Build,
+		Protocol:  fleetctl.ProtocolVersion,
 	}, nil
 }
 

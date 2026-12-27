@@ -11,7 +11,7 @@ import (
 
 const conversationProjects = `-- name: ConversationProjects :many
 SELECT id, kind, dir, host, state, changed, seen, started, newest_reply_at, CASE WHEN kind = 'service' THEN latest_reply ELSE '' END::text AS latest_reply
-FROM sessions WHERE kind IN ('engine', 'service') ORDER BY id
+FROM sessions WHERE kind IN ('engine', 'service') AND ($1::text = '' OR id = $1) ORDER BY id
 `
 
 type ConversationProjectsRow struct {
@@ -27,8 +27,8 @@ type ConversationProjectsRow struct {
 	LatestReply   string
 }
 
-func (q *Queries) ConversationProjects(ctx context.Context) ([]ConversationProjectsRow, error) {
-	rows, err := q.db.QueryContext(ctx, conversationProjects)
+func (q *Queries) ConversationProjects(ctx context.Context, sessionID string) ([]ConversationProjectsRow, error) {
+	rows, err := q.db.QueryContext(ctx, conversationProjects, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -113,10 +113,19 @@ func (q *Queries) GetConversationSession(ctx context.Context, id string) (Sessio
 
 const serviceHistory = `-- name: ServiceHistory :many
 SELECT e.kind, e.payload, COALESCE(d.data, ''::bytea)::bytea AS refs
-FROM events e LEFT JOIN deliveries d ON e.kind = 'engine_block' AND
+FROM (
+ SELECT seq, kind, payload FROM events
+ WHERE session_id = $1 AND kind IN ('engine_prompt', 'engine_block')
+ ORDER BY seq DESC LIMIT NULLIF($2::bigint, 0)
+) e LEFT JOIN deliveries d ON e.kind = 'engine_block' AND
  d.id = 'thread/' || (orrery_internal.project_json(e.payload) #>> '{messageId}')
-WHERE e.session_id = $1 AND e.kind IN ('engine_prompt', 'engine_block') ORDER BY e.seq
+ORDER BY e.seq
 `
+
+type ServiceHistoryParams struct {
+	SessionID  string
+	EventCount int64
+}
 
 type ServiceHistoryRow struct {
 	Kind    string
@@ -124,8 +133,8 @@ type ServiceHistoryRow struct {
 	Refs    []byte
 }
 
-func (q *Queries) ServiceHistory(ctx context.Context, sessionID string) ([]ServiceHistoryRow, error) {
-	rows, err := q.db.QueryContext(ctx, serviceHistory, sessionID)
+func (q *Queries) ServiceHistory(ctx context.Context, arg ServiceHistoryParams) ([]ServiceHistoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, serviceHistory, arg.SessionID, arg.EventCount)
 	if err != nil {
 		return nil, err
 	}
@@ -148,12 +157,13 @@ func (q *Queries) ServiceHistory(ctx context.Context, sessionID string) ([]Servi
 }
 
 const serviceSources = `-- name: ServiceSources :many
-SELECT id, version FROM deliveries WHERE NOT closed AND (position('/' in id) = 0 OR id LIKE 'shipping/%') ORDER BY id
+SELECT id, version, closed FROM deliveries WHERE position('/' in id) = 0 OR (NOT closed AND id LIKE 'shipping/%') ORDER BY id
 `
 
 type ServiceSourcesRow struct {
 	ID      string
 	Version int64
+	Closed  bool
 }
 
 func (q *Queries) ServiceSources(ctx context.Context) ([]ServiceSourcesRow, error) {
@@ -165,7 +175,7 @@ func (q *Queries) ServiceSources(ctx context.Context) ([]ServiceSourcesRow, erro
 	var items []ServiceSourcesRow
 	for rows.Next() {
 		var i ServiceSourcesRow
-		if err := rows.Scan(&i.ID, &i.Version); err != nil {
+		if err := rows.Scan(&i.ID, &i.Version, &i.Closed); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

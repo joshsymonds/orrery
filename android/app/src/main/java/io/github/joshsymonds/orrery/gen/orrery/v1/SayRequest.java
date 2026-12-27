@@ -22,6 +22,7 @@ public  final class SayRequest extends
     id_ = "";
     text_ = "";
     promptId_ = "";
+    observedPromptId_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -221,6 +222,78 @@ public  final class SayRequest extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     promptId_ = value.toStringUtf8();
+
+  }
+
+  public static final int OBSERVED_PROMPT_ID_FIELD_NUMBER = 5;
+  private java.lang.String observedPromptId_;
+  /**
+   * <pre>
+   * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+   * Preserve it through retries. Empty or stale context cannot select an implicit target.
+   * </pre>
+   *
+   * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+   * @return The observedPromptId.
+   */
+  @java.lang.Override
+  public java.lang.String getObservedPromptId() {
+    return observedPromptId_;
+  }
+  /**
+   * <pre>
+   * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+   * Preserve it through retries. Empty or stale context cannot select an implicit target.
+   * </pre>
+   *
+   * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+   * @return The bytes for observedPromptId.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getObservedPromptIdBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(observedPromptId_);
+  }
+  /**
+   * <pre>
+   * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+   * Preserve it through retries. Empty or stale context cannot select an implicit target.
+   * </pre>
+   *
+   * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+   * @param value The observedPromptId to set.
+   */
+  private void setObservedPromptId(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    observedPromptId_ = value;
+  }
+  /**
+   * <pre>
+   * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+   * Preserve it through retries. Empty or stale context cannot select an implicit target.
+   * </pre>
+   *
+   * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+   */
+  private void clearObservedPromptId() {
+
+    observedPromptId_ = getDefaultInstance().getObservedPromptId();
+  }
+  /**
+   * <pre>
+   * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+   * Preserve it through retries. Empty or stale context cannot select an implicit target.
+   * </pre>
+   *
+   * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+   * @param value The bytes for observedPromptId to set.
+   */
+  private void setObservedPromptIdBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    observedPromptId_ = value.toStringUtf8();
 
   }
 
@@ -532,6 +605,80 @@ public  final class SayRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+     * Preserve it through retries. Empty or stale context cannot select an implicit target.
+     * </pre>
+     *
+     * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+     * @return The observedPromptId.
+     */
+    @java.lang.Override
+    public java.lang.String getObservedPromptId() {
+      return instance.getObservedPromptId();
+    }
+    /**
+     * <pre>
+     * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+     * Preserve it through retries. Empty or stale context cannot select an implicit target.
+     * </pre>
+     *
+     * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+     * @return The bytes for observedPromptId.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getObservedPromptIdBytes() {
+      return instance.getObservedPromptIdBytes();
+    }
+    /**
+     * <pre>
+     * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+     * Preserve it through retries. Empty or stale context cannot select an implicit target.
+     * </pre>
+     *
+     * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+     * @param value The observedPromptId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setObservedPromptId(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setObservedPromptId(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+     * Preserve it through retries. Empty or stale context cannot select an implicit target.
+     * </pre>
+     *
+     * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearObservedPromptId() {
+      copyOnWrite();
+      instance.clearObservedPromptId();
+      return this;
+    }
+    /**
+     * <pre>
+     * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+     * Preserve it through retries. Empty or stale context cannot select an implicit target.
+     * </pre>
+     *
+     * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+     * @param value The bytes for observedPromptId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setObservedPromptIdBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setObservedPromptIdBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.SayRequest)
   }
   @java.lang.Override
@@ -551,10 +698,11 @@ public  final class SayRequest extends
             "id_",
             "text_",
             "promptId_",
+            "observedPromptId_",
           };
           java.lang.String info =
-              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208";
+              "\u0000\u0004\u0000\u0000\u0001\u0005\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0005\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -2,9 +2,11 @@ package delivery
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,12 +93,15 @@ func (c threadClient) list(t *testing.T) []*public.HeadlessSession {
 }
 
 func (c threadClient) say(ctx context.Context, id, msg, words string, seq int64) error {
+	return c.follow(ctx, id, msg, words, seq, "")
+}
+func (c threadClient) follow(ctx context.Context, id, msg, words string, seq int64, observed string) error {
 	req := connect.NewRequest(
 		&public.InboxSendRequest{
 			Message: &public.ClientMessage{
 				Id:        msg,
 				DeviceSeq: seq,
-				Body:      &public.ClientMessage_Say{Say: &public.SayRequest{Id: id, Text: words}},
+				Body:      &public.ClientMessage_Say{Say: &public.SayRequest{Id: id, Text: words, ObservedPromptId: observed}},
 			},
 		},
 	)
@@ -112,7 +117,7 @@ func (c threadClient) open(
 	t.Helper()
 	req := connect.NewRequest(&public.SessionsWatchConversationRequest{Id: id})
 	c.headers(req)
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
 	stream, err := c.sessions.WatchConversation(ctx, req)
 	if err != nil {
@@ -247,7 +252,7 @@ func TestThreadOwnerAndRecovery(t *testing.T) {
 	for len(items) < 2 {
 		items = append(items, nextThread(t, s).Items...)
 	}
-	if items[0].Message != "one" || items[0].Client != "orrery web" || items[1].Kind != "reply" || items[1].Text == "" {
+	if items[0].Message != "one" || items[0].Client != "orrery web" || items[1].Kind != "reply" || !strings.Contains(items[1].Text, "unavailable") || !strings.Contains(items[1].Text, "No change") {
 		t.Fatal(items)
 	}
 	if err := web.say(ctx, id, "one", "Why?", 1); err != nil {
@@ -273,10 +278,14 @@ func TestThreadOwnerAndRecovery(t *testing.T) {
 }
 
 func shipDiscussion(input string) string {
-	if strings.Contains(input, `"currentOwner":"Why is publication held?"`) {
+	var turn struct{ CurrentOwner, Queue string }
+	if json.Unmarshal([]byte(strings.TrimPrefix(input, shipPrompt)), &turn) != nil {
+		return ""
+	}
+	if turn.CurrentOwner == "Why is publication held?" {
 		return `{"action":"status","target":"","intent":""}`
 	}
-	if strings.Contains(input, `"currentOwner":"lift that one"`) && strings.Contains(input, "Wait for demo") {
+	if turn.CurrentOwner == "lift that one" && strings.Contains(turn.Queue, "Wait for demo") {
 		return `{"action":"lift","target":"","intent":"lift that one"}`
 	}
 	return `{"action":"clarify","target":"","intent":""}`
@@ -331,7 +340,7 @@ func TestThreadTwoClientHold(t *testing.T) {
 		t.Fatal(delta)
 	}
 	for range 2 {
-		if err := desktop.say(ctx, id, "reply", "lift that one", 2); err != nil {
+		if err := desktop.follow(ctx, id, "reply", "lift that one", 2, "ask"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -430,6 +439,10 @@ func TestThreadSchedulerPolicy(t *testing.T) {
 		t.Fatal("replayed reservation")
 	}
 	d := nextThread(t, android.open(t, id))
+	if list.NewestReply == 0 || list.Summary == "" || len([]rune(list.Summary)) > 300 {
+		t.Fatal(list)
+	}
+	list.NewestReply, list.Summary = 0, ""
 	if len(d.Items) != 4 || !proto.Equal(d.State.Session, list) {
 		t.Fatal(d, list)
 	}
@@ -444,7 +457,11 @@ func TestThreadInterrupted(t *testing.T) {
 	if err := web.say(t.Context(), id, "asking", "Why is publication held?", 1); err != nil {
 		t.Fatal(err)
 	}
-	<-wait.calls
+	select {
+	case <-wait.calls:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no Shipper call before interruption")
+	}
 	sender.Close()
 	y.Controller = y.restarted()
 	y.ShipperChat = chatScript(shipDiscussion)
@@ -521,21 +538,20 @@ func TestThreadSchedulingRounds(t *testing.T) {
 	c.ThreadChanges = func(_ int64, ids []string) { notifications = append(notifications, ids...) }
 	snap := fleet.Snapshot{Hosts: []fleet.HostStatus{{Host: fleet.Host{ID: "builder"}}}}
 	c.publishRound(fleet.Round{}, snap)
-	notifications = nil
-	snap.Queue = []fleet.Queued{{}}
-	c.publishRound(fleet.Round{}, snap)
-	snap.Queue = nil
-	snap.Live = []fleet.Reservation{{}}
-	c.publishRound(fleet.Round{}, snap)
-	snap.Hosts[0].Fresh = true
-	c.publishRound(fleet.Round{}, snap)
-	c.publishRound(fleet.Round{}, snap)
-	if len(notifications) != 3 {
-		t.Fatalf("expected changes for waiting, active and sample, got %v", notifications)
-	}
-	for _, id := range notifications {
-		if id != schedulerID() {
-			t.Fatal(id)
+	check := func(what string, want ...string) {
+		t.Helper()
+		notifications = nil
+		c.publishRound(fleet.Round{}, snap)
+		if !slices.Equal(notifications, want) {
+			t.Fatalf("%s: got %v want %v", what, notifications, want)
 		}
 	}
+	snap.Queue = []fleet.Queued{{}}
+	check("waiting", schedulerID())
+	snap.Queue = nil
+	snap.Live = []fleet.Reservation{{}}
+	check("active", schedulerID())
+	snap.Hosts[0].Fresh = true
+	check("sample", schedulerID())
+	check("unchanged")
 }

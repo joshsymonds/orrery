@@ -260,7 +260,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle(schedulesPath, schedules)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	panesPath, panesService := newPanesRouter(
-		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
+		cfg.Sessions, cfg.Threads, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(
