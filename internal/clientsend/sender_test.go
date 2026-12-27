@@ -857,7 +857,9 @@ func (s priorSessionStore) EngineSession(_ context.Context, id string) (store.En
 func TestSendPriorServicePrefix(t *testing.T) {
 	e := newEnv()
 	st := priorSessionStore{tellingStore: tellingStore{Store: e.store, told: e.told}, id: protocol.ServiceID("prior")}
-	s := clientsend.New(clientsend.Config{Store: st, Registry: e.registry, Queue: e.queue, Carrier: e.carrier, Now: fixedNow})
+	s := clientsend.New(
+		clientsend.Config{Store: st, Registry: e.registry, Queue: e.queue, Carrier: e.carrier, Now: fixedNow},
+	)
 	t.Cleanup(s.Close)
 	m := say("ordinary", 1)
 	m.GetSay().Id = protocol.ServiceID("scheduler")
@@ -874,7 +876,13 @@ func TestSendPriorServicePrefix(t *testing.T) {
 	if err != nil || row.Kind != string(clientsend.KindSay) {
 		t.Fatalf("ordinary send kind = %q, %v", row.Kind, err)
 	}
-	if retry := send(t, s, aliceOn(devA), m); retry.State != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED || carriesOf(e.carrier, m.Id) != 1 {
+	if retry := send(
+		t,
+		s,
+		aliceOn(devA),
+		m,
+	); retry.State != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED ||
+		carriesOf(e.carrier, m.Id) != 1 {
 		t.Fatal(retry)
 	}
 }
