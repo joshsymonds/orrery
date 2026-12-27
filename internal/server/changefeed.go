@@ -72,7 +72,7 @@ func (h *changeHub) subscribeFiltered(ctx context.Context) (<-chan struct{}, fun
 	return sub.wake, func(session string) { h.follow(sub, session) }, cancel
 }
 
-// open registers a new subscriber, and opens the call when no subscriber holds one, when needed. A nil
+// open registers a new subscriber, and opens the call when no subscriber holds one. A nil
 // changes registers nothing.
 func (h *changeHub) open(ctx context.Context) (*hubSubscriber, func()) {
 	return h.register(ctx, &hubSubscriber{wake: make(chan struct{}, 1)})

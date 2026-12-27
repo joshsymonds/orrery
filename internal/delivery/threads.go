@@ -159,8 +159,8 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		}
 		d.indexSources(c, sources)
 		if id == "" || !protocol.ServiceThread(id) {
-			if err := d.indexHosts(ctx, c, id == ""); err != nil {
-				return nil, err
+			if hostErr := d.indexHosts(ctx, c, id == ""); hostErr != nil {
+				return nil, hostErr
 			}
 		}
 	}

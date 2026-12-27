@@ -26,6 +26,13 @@ starting a model or waking a Release. A configured idle queue has no pending
 work. An unconfigured project has no known queue. Neither grants publication
 authority.
 
+Both terminal panes and ordinary sessions use the controller’s project
+key. A host reports checkout roots with its heartbeat. These only group
+checkouts on that host. A recorded Delivery workspace can identify a
+controller queue even after its Design closes if that queue still exists.
+When separate live queues share a physical checkout, use owner controls
+to name the exact queue.
+
 The controller maps a local repository, its subdirectories and linked Git
 worktrees to one project. Independent clones have distinct queues, even with
 the same name. Delivery workspaces use their recorded host and repository.
@@ -38,6 +45,12 @@ Ask “Why is publication held?” to see current instructions and next actions.
 After a single eligible hold, “lift that one” refers to the hold in that
 reply, even after reconnecting. If several holds were shown, name the exact
 ID from the reply. A stale reference cannot withdraw a replacement hold.
+Before queueing a follow-up, clients copy the last answered prompt’s
+`prompt_id` into `SayRequest.observed_prompt_id` and keep it on retry.
+If another reply has intervened or the sender saw none, the owner needs
+to identify the target explicitly. A duplicate send returns its original
+receipt. The model sees the preceding exchange and fresh queue facts.
+Clients can still read earlier turns from the transcript.
 Use owner controls for an instruction that also changes authority or timing.
 The conversation can also answer an outstanding owner question or retry a
 blocked delegated Shipper under its existing mandate. Questions for a

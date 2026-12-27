@@ -96,8 +96,8 @@ func (e eventsServer) watch(
 		if err != nil {
 			return err
 		}
-		if err := e.sendRoles(ctx, stream, sub, after); err != nil {
-			return err
+		if sendErr := e.sendRoles(ctx, stream, sub, after); sendErr != nil {
+			return sendErr
 		}
 		select {
 		case <-ctx.Done():
