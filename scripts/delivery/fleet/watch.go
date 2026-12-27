@@ -69,6 +69,10 @@ type watchRecord struct {
 	// Read is when the watch first read a settled outcome of the host, in Unix milliseconds. The grace starts then.
 	Read    int64 `json:"read,omitempty"`
 	Running bool  `json:"running"`
+	// Sending covers one bounded inbox check and send, through saving its receipt.
+	Sending bool `json:"sending"`
+	// RetryAt gives the controller another grace period after a rejected send.
+	RetryAt int64 `json:"retryAt,omitempty"`
 }
 
 func (h *host) watchRecord(id string) (*watchRecord, error) {
@@ -199,7 +203,9 @@ func (h *host) watch(ctx context.Context, id string) (any, error) {
 		if _, err = os.Stat(h.path(watches, id+".disarm")); err == nil {
 			w.verdict = verdict{watchTransferred, "somebody took over the recovery"}
 		} else {
-			h.advance(ctx, w)
+			if failure := h.advance(ctx, w); failure != nil {
+				return nil, failure
+			}
 		}
 		err = save(h.record(watches, id), w)
 		if err != nil {
@@ -233,7 +239,8 @@ func (h *host) grace() time.Duration {
 }
 
 // advance takes one look and, if it is time, makes one attempt to tell the owner.
-func (h *host) advance(ctx context.Context, w *watchRecord) {
+func (h *host) advance(ctx context.Context, w *watchRecord) error {
+	w.Sending = false
 	q := w.Request
 	var outcome, detail string
 	var got receipt
@@ -259,10 +266,10 @@ func (h *host) advance(ctx context.Context, w *watchRecord) {
 	case outcomeHealthy, outcomeRefused:
 		// A refused switch wrote nothing, and the controller is there to say so.
 		w.verdict = verdict{watchDisarmed, "the switch is " + outcome}
-		return
+		return nil
 	case "", outcomeRunning:
 		if time.Now().UnixMilli() < q.Deadline {
-			return
+			return nil
 		}
 		outcome = outcomeUnknown
 	default:
@@ -273,12 +280,27 @@ func (h *host) advance(ctx context.Context, w *watchRecord) {
 		}
 		waiting = now < w.Read+h.grace().Milliseconds()
 	}
-	if w.Notification == nil && len(h.Inbox) > 0 && h.inbox(ctx, q.Incident) {
+	return h.notify(ctx, w, waiting, outcome, detail)
+}
+
+func (h *host) notify(ctx context.Context, w *watchRecord, waiting bool, outcome, detail string) error {
+	q := w.Request
+	// Announce the attempt before the final inbox check. A previous failure
+	// must neither mask a send in progress nor suppress the inbox between tries.
+	waiting = waiting || time.Now().UnixMilli() < w.RetryAt
+	if !waiting {
+		w.Sending = true
+		if err := save(h.record(watches, q.ID), w); err != nil {
+			return err
+		}
+		defer func() { w.Sending = false }()
+	}
+	if len(h.Inbox) > 0 && h.inbox(ctx, q.Incident) {
 		w.verdict = verdict{watchTransferred, "Orrery's inbox has the incident"}
-		return
+		return nil
 	}
 	if waiting {
-		return
+		return nil
 	}
 	attempts := 0
 	if w.Notification != nil {
@@ -289,7 +311,10 @@ func (h *host) advance(ctx context.Context, w *watchRecord) {
 	w.Notification = &sent
 	if sent.Delivered {
 		w.verdict = verdict{watchNotified, detail}
+	} else {
+		w.RetryAt = time.Now().Add(h.grace()).UnixMilli()
 	}
+	return nil
 }
 
 // inbox tells whether Orrery's inbox has the incident, within the time that one look may take.

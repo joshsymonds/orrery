@@ -484,10 +484,7 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 	}
 	left, foreign := r.collect(p, a)
 	if p.Confirmed() {
-		if len(p.at(desired)) != len(p.Transition.Changes) && len(p.Verifications) == 0 {
-			// This look contradicts a receipt that an earlier one wrote. The resources are examined before anything is done.
-			p.Verifications = append(p.Verifications, p.verification(r.now()))
-		}
+		p.checkReceipts(r.now())
 		return r.confirm(ctx, p, a.ExitCode != 0)
 	}
 	if foreign != "" {
@@ -495,6 +492,14 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 		return r.unfinished(ctx, p, a)
 	}
 	return r.missing(ctx, p, a, left)
+}
+
+// A final reading that contradicts an earlier receipt needs verification
+// even if the transition had no probes of its own.
+func (p *Progress) checkReceipts(now time.Time) {
+	if len(p.at(desired)) != len(p.Transition.Changes) && len(p.Verifications) == 0 {
+		p.Verifications = append(p.Verifications, p.verification(now))
+	}
 }
 
 // missing decides about a command whose effects are not all there, while nothing else has changed them.

@@ -281,7 +281,9 @@ func TestWatchLookIsBounded(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		h.advance(t.Context(), w)
+		if err := h.advance(t.Context(), w); err != nil {
+			t.Error(err)
+		}
 		close(done)
 	}()
 	select {
@@ -437,12 +439,16 @@ func TestWatchWaitsForTheControllersAlert(t *testing.T) {
 		},
 	}
 	w.Request.Incident = "op/stopped/1"
-	h.advance(t.Context(), w)
+	if err := h.advance(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
 	if w.Read != 0 || w.Outcome != watchArmed {
 		t.Fatal("old incident answered a new watch")
 	}
 	w.Request.Incident = "op/stopped/0"
-	h.advance(t.Context(), w)
+	if err := h.advance(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
 	if w.Notification != nil || w.Read == 0 || w.Outcome != watchArmed {
 		t.Fatalf("a settled failure paged within its grace: notification %+v, read %d, %s",
 			w.Notification, w.Read, w.Outcome)
@@ -450,7 +456,9 @@ func TestWatchWaitsForTheControllersAlert(t *testing.T) {
 	// Once the grace has passed without the controller's alert, the owner is paged.
 	snapshot := *w
 	w.Read = time.Now().Add(-time.Hour).UnixMilli()
-	h.advance(t.Context(), w)
+	if err := h.advance(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
 	if w.Notification == nil || !w.Notification.Delivered || w.Outcome != watchNotified {
 		t.Errorf("the owner was not paged after the grace: %+v, %s", w.Notification, w.Outcome)
 	}
@@ -462,5 +470,53 @@ func TestWatchWaitsForTheControllersAlert(t *testing.T) {
 	now, err := h.watchActivity(&snapshot)
 	if err != nil || now.Notification == nil || !now.Notification.Delivered {
 		t.Fatalf("status would let the controller page a second time: %+v, %v", now, err)
+	}
+}
+
+func TestWatchChecksInboxAfterReceiverRejection(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := &host{name: "one", settings: settings{State: dir, Inbox: []string{"false"}, Receiver: []string{
+		"sh",
+		"-c",
+		`case "$(cat)" in *'"kind":"test"'*) echo '{"id":"op/stopped/0/test","receipt":"ok"}';; *) exit 1;; esac`,
+	}}}
+	w := &watchRecord{
+		verdict: verdict{Outcome: watchArmed},
+		Request: watchRequest{ID: "w", Incident: "op/stopped/0", Host: "offline", Operation: "op",
+			Deadline: time.Now().Add(time.Hour).UnixMilli()},
+	}
+	if err := h.prove(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	w.Request.Deadline = time.Now().Add(-time.Hour).UnixMilli()
+	if err := h.advance(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	if w.Notification == nil || w.Notification.Delivered || w.Notification.Problem == "" || w.Outcome != watchArmed {
+		t.Fatalf("rejected alert: %+v", w)
+	}
+	if w.Sending || w.RetryAt == 0 {
+		t.Fatal("no interval for the inbox to take over")
+	}
+	retry := *w
+	h.Inbox = []string{"sh", "-c", `test "$1" = op/stopped/0`, "inbox"}
+	if err := h.advance(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	if w.Outcome != watchTransferred || w.Notification.Attempts != 1 {
+		t.Fatalf("retried after the inbox accepted it: %s %+v", w.Outcome, w.Notification)
+	}
+	// With the inbox still offline the next attempt must announce itself
+	// even though the record still contains the previous rejection.
+	h.Inbox = []string{"false"}
+	h.Receiver = []string{"sh", "-c", `cat >/dev/null
+grep -q '"sending": true' "$1" && echo '{"id":"op/stopped/0","receipt":"ok"}'`, "receiver", h.record(watches, "w")}
+	retry.RetryAt = time.Now().Add(-time.Second).UnixMilli()
+	if err := h.advance(t.Context(), &retry); err != nil {
+		t.Fatal(err)
+	}
+	if retry.Sending || retry.Outcome != watchNotified || retry.Notification.Attempts != 2 {
+		t.Fatalf("no independent retry: %+v", retry)
 	}
 }

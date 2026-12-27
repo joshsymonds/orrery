@@ -156,7 +156,7 @@ grants and receipts. `next` names what a decision can do now:
 |---|---|---|
 | `retry` | | Looks again. The command runs again only if it is over and `repeatable`, also after its host restored the earlier state. If its host could not tell the health, and the desired state is there, the probes decide now. |
 | `verify` | `"verify": true` | Runs the probes of a confirmed transition again. It cannot write. |
-| `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. Orrery records a final reading before freeing the resources. If a resource is still unreadable, it keeps the uncertainty on the Release. A successor must check its own preconditions. |
+| `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. Orrery records a final reading before freeing the resources. A complete reading clears the write stop and leaves any required probes to run. A failed probe has its own incident. Partial or unreadable effects keep the uncertainty on the Release. A successor must check its own preconditions. |
 | `replace` | | A new transition with `replaces` |
 
 `verify` works for a file rollout too, without `transition`.

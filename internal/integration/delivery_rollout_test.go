@@ -947,3 +947,103 @@ esac
 		t.Fatalf("the host was asked %q (%v), want one switch", data, readErr)
 	}
 }
+
+// Lose the reply to a fresh verification. Advance only the adapter's clock
+// through its wait, leaving the caller enough time to read its actual exit.
+func TestRolloutLostRefresh(t *testing.T) {
+	t.Parallel()
+	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"offline", "missing decision", "stale pass", "fresh", "contradiction"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			put := func(name, data string) { writeFile(t, filepath.Join(dir, name), data, 0o700) }
+			sum := sha256.Sum256([]byte("r\x00canary"))
+			if err := os.MkdirAll(filepath.Join(dir, "state/switches"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			const op = `{"id":"op","incident":"op/stopped/0"}`
+			put("state/switches/"+hex.EncodeToString(sum[:])+".json", op)
+			put("bindings", `{"state":"state","seconds":10,"fleet":["./fleet"],
+				"probe":{"command":["./probe"],"phases":{"canary":["check"]},"arguments":[]}}`)
+			put("fleet", `#!/bin/sh
+case "$*" in
+"on canary status op") cat status ;;
+"on canary recover op") cat >> decisions; echo >> decisions; cp after status; exit 1 ;;
+*) exit 1 ;;
+esac
+`)
+			put("probe", `#!/bin/sh
+[ ! -f expired ] || [ "$*" != "check --check --operation op --rollout r --window 0" ] || exit 0
+echo "$*" >> probes
+echo 'verdict pass'
+`)
+			old := `{"operation":` + op + `,"outcome":"healthy","switch":{"window":0,"deadline":99000}}`
+			after := `{"operation":` + op + `,"decisions":[{"id":"op.look.1"}],`
+			want, code := "", 0
+			if mode != "stale pass" {
+				put("expired", "")
+			}
+			switch mode {
+			case "offline":
+				after = `{"outcome":"offline"}`
+			case "missing decision":
+				after = old
+			case "stale pass":
+				after += `"outcome":"healthy","switch":{"window":0,"deadline":99000}}`
+			case "fresh":
+				after += `"outcome":"healthy","switch":{"window":1,"deadline":110000}}`
+				want = "healthy"
+			case "contradiction":
+				after += `"outcome":"failed","reason":"wrong executable","switch":{"window":1,"health":"failed"}}`
+				want, code = "failed: wrong executable", 1
+			}
+			put("after", after)
+			for _, start := range []string{"100", "180"} {
+				put("status", old)
+				cmd := exec.CommandContext(t.Context(), "python3", "-IB", "-c", `
+import runpy, sys, time
+sys.argv = sys.argv[1:]
+now = `+start+`
+time.time = lambda: now
+def elapse(seconds):
+    global now
+    now += max(120, seconds)
+time.sleep = elapse
+runpy.run_path(sys.argv[0], run_name="__main__")
+`, adapter, "--bindings", "bindings", "healthy", "r", "canary")
+				cmd.Dir = dir
+				out, runErr := cmd.CombinedOutput()
+				if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code ||
+					strings.TrimSpace(string(out)) != want {
+					t.Errorf("at %s: %q (%v), want %q and exit %d", start, out, runErr, want, code)
+				}
+				if mode != "offline" && mode != "missing decision" {
+					break
+				}
+			}
+			decisions, err := os.ReadFile(filepath.Join(dir, "decisions"))
+			if err != nil || len(decisions) == 0 {
+				t.Fatalf("no verification: %v", err)
+			}
+			for line := range strings.Lines(string(decisions)) {
+				var d fields
+				if json.Unmarshal([]byte(line), &d) != nil || d["action"] != "verify" || d["id"] != "op.look.1" ||
+					d["deadline"] != float64(110000) {
+					t.Errorf("unexpected decision or extended window: %s", line)
+				}
+			}
+			looks, err := os.ReadFile(filepath.Join(dir, "probes"))
+			if mode == "fresh" {
+				if err != nil || string(looks) != "check --check --operation op --rollout r --window 1\n" {
+					t.Errorf("fresh probe: %q %v", looks, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Errorf("asked for stale evidence: %q", looks)
+			}
+		})
+	}
+}

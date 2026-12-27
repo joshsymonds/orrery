@@ -296,7 +296,9 @@ func (l *Ledger) complete() bool {
 // about the same Stop since does not make it another one.
 func (p *Progress) Occurrence() string {
 	n := len(p.Decisions)
-	for n > 0 && p.Decisions[n-1].Settled != "" {
+	// A partial settlement keeps the same stop. Once confirmed, any
+	// subsequent probe failure is a new occurrence.
+	for n > 0 && !p.Confirmed() && p.Decisions[n-1].Settled != "" {
 		n--
 	}
 	return p.Operation + "/" + string(StoppedEvent) + "/" + strconv.Itoa(n)

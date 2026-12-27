@@ -16,6 +16,7 @@ with no output is unknown. docs/delivery/orrery-fleet.md explains the bindings a
 """
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -348,17 +349,29 @@ def healthy(run, rollout, host, words):
     if not request:
         return ""
     receipt = run.attempt("on", host, "status", request["id"])
-    found = verdict(run, rollout, host, request, receipt)
-    if found or not aged(receipt):
-        return found
-    # The last window has ended, and what was seen in it says little about now. A new look changes nothing on the host.
-    end = int(time.time() + run.seconds) * 1000
+    if not aged(receipt):
+        return verdict(run, rollout, host, request, receipt)
+    # The old pass cannot answer a new look, even if the probe still prints it. Save the deadline before asking:
+    # after a lost reply a second caller may see exactly the same old window.
     decision = f"{request['id']}.look.{len(receipt.get('decisions') or []) + 1}"
-    asked = run.attempt("on", host, "recover", request["id"], request={
-        "id": decision, "action": "verify", "deadline": end})
+    path = run.record("looks", rollout, host, decision)
+    # Several followers can check the same predecessor at once.
+    with run.record("switches", rollout, host).open() as switch_record:
+        fcntl.flock(switch_record, fcntl.LOCK_EX)
+        if not path.exists():
+            save(path, {"id": decision, "action": "verify", "deadline": int(time.time() + run.seconds) * 1000})
+        look = json.loads(path.read_text())
+    if time.time() >= look["deadline"] / 1000:
+        return ""
+    asked = run.attempt("on", host, "recover", request["id"], request=look)
     if asked["outcome"] == "refused":
         return ""
-    return verdict(run, rollout, host, request, settled(run, host, request | {"deadline": end}, decision))
+    fresh = settled(run, host, request | {"deadline": look["deadline"]}, decision)
+    if fresh["outcome"] in ("healthy", "restored"):
+        phase = "switch" if fresh["outcome"] == "healthy" else "restoration"
+        if aged(fresh) or fresh[phase]["window"] <= receipt[phase]["window"]:
+            return ""
+    return verdict(run, rollout, host, request, fresh)
 
 
 def aged(receipt):
@@ -367,13 +380,13 @@ def aged(receipt):
     restored = receipt["outcome"] in ("restored", "restoration-unknown")
     end = (receipt.get("restoration" if restored else "switch") or {}).get("deadline")
     late = {"healthy": 0, "restored": 0, "unknown": GRACE, "restoration-unknown": GRACE}.get(receipt["outcome"])
-    return bool(end) and late is not None and time.time() > end / 1000 + late
+    return bool(end) and late is not None and time.time() >= end / 1000 + late
 
 
 def verdict(run, rollout, host, request, receipt):
     """What the supervisor and the probe say together about one receipt."""
     outcome = receipt["outcome"]
-    if outcome in ("running", "offline", "unknown", "restoration-unknown"):
+    if outcome in ("pending", "running", "offline", "unknown", "restoration-unknown"):
         return ""
     if outcome == "failed" and (receipt.get("switch") or {}).get("health") == "healthy":
         # The supervisor kept a working system and only an activation complained. Nothing is contradicted, and the
@@ -387,7 +400,7 @@ def verdict(run, rollout, host, request, receipt):
          "--operation", request["id"], "--rollout", rollout, "--window", str(receipt[part]["window"])],
         stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
     if done.returncode == DONE and done.stdout.strip() == "verdict pass":
-        return outcome
+        return "" if aged(receipt) else outcome
     if done.returncode == FAILED and done.stdout.strip() == "verdict fail":
         # Only the probe's printed verdict is a contradiction. A crash or a missing probe exits 1 too, and is unknown.
         raise Unhealthy(f"the probe disagrees: {done.stdout.strip()}")
@@ -417,7 +430,7 @@ def told(run, hosts):
                     notice.get("receipt") and notice.get("at", 0) >= since:
                 return "told"
             if (record.get("request") or {}).get("incident") == name and record.get("running") and \
-                    record.get("outcome") == "armed":
+                    record.get("outcome") == "armed" and record.get("sending", not notice):
                 pending = True
     return "pending" if pending else ""
 

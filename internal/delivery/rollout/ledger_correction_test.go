@@ -568,3 +568,90 @@ func TestLedgerWaitsForSupervisorEvenAtDesiredIdentity(t *testing.T) {
 		t.Fatal("settled effect not recognized")
 	}
 }
+
+func TestLedgerFinalReadAfterSupervisor(t *testing.T) {
+	for _, name := range []string{"complete", "unreadable", "partial", "good probe", "failed probe"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			one := w.transition("switch", service("api"), service("web"))
+			one.RetrySeconds = 0
+			if strings.Contains(name, "probe") {
+				one.Probes = []rollout.Probe{probe("sessions")}
+			}
+			w.apply["switch"] = func() int32 { return rollout.Unsettled }
+			w.propose(one)
+			w.advance()
+			first := w.stopped("switch", rollout.Unknown, "supervisor").Occurrence()
+			w.reach(one)
+			w.unread["service:web"] = name == "unreadable"
+			if name == "partial" {
+				w.held["service:web"] = "v1"
+			}
+			w.advance()
+			if len(w.claims) != 2 {
+				t.Fatal("freed a still active writer")
+			}
+			d := rollout.Decision{ID: "ended", Settled: "supervisor-ended"}
+			w.mustDecide("switch", d)
+			l := w.ledger()
+			p := l.Find("switch")
+			if len(w.claims) != 0 || p.Unsettled() {
+				t.Fatal("still waiting for the supervisor")
+			}
+			if name == "partial" || name == "unreadable" {
+				if p.Stop == nil || p.Occurrence() != first || len(p.Receipts) != 1 || !p.Uncertain() {
+					t.Fatalf("lost partial settlement: %s", show(p))
+				}
+				return
+			}
+			if !p.Confirmed() || p.Stop != nil || p.Done() != (name == "complete") {
+				t.Fatalf("confirmed=%v stop=%v done=%v", p.Confirmed(), p.Stop, p.Done())
+			}
+			// Replay the durable decision after losing the release of the claim.
+			w.claims["service:api"] = p.Operation
+			w.mustDecide("switch", d)
+			if len(w.claims) != 0 {
+				t.Fatal("replay leaked a claim")
+			}
+			if name == "failed probe" {
+				w.healthy["sessions"] = "broken"
+			}
+			w.advance()
+			if name == "failed probe" {
+				p = w.stopped("switch", rollout.Failed, "sessions")
+				if p.Occurrence() == first || !slices.Equal(p.Choices(), []string{"verify"}) {
+					t.Fatal("probe failure needs its own actionable stop")
+				}
+				w.mustDecide("switch", rollout.Decision{ID: "again", Verify: true})
+				w.healthy["sessions"] = "good"
+				w.advance()
+			}
+			w.done("switch")
+			w.wrote("switch")
+		})
+	}
+}
+
+func TestLedgerSilentCanaryRefresh(t *testing.T) {
+	w := newWorld(t)
+	canary := w.transition("canary", service("one"))
+	canary.Probes, canary.RetrySeconds = []rollout.Probe{probe("remote")}, 0
+	next := w.transition("controller", service("two"))
+	next.After = []string{"canary"}
+	w.propose(canary)
+	w.advance()
+	w.done("canary")
+	w.pass(time.Hour)
+	w.propose(next)
+	// Exit zero with no verdict from the adapter.
+	w.healthy["remote"] = "\n"
+	w.advance()
+	w.stopped("controller", rollout.Unknown, "canary is no longer healthy")
+	w.advance()
+	w.wrote("canary")
+	w.healthy["remote"] = "good"
+	w.mustDecide("controller", rollout.Decision{ID: "again"})
+	w.advance()
+	w.done("controller")
+	w.wrote("canary", "controller")
+}

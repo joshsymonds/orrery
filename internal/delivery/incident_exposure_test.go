@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -256,5 +257,98 @@ func TestOwnerHearsOfAStopOnce(t *testing.T) {
 				t.Fatalf("the incident is %v", i)
 			}
 		})
+	}
+}
+
+// The supervisor can finish after the adapter lost its reply. Its stop must
+// disappear together with the unknown result, even if the controller restarts.
+func TestSettledWriterResolvesIncident(t *testing.T) {
+	w := newSite(t)
+	inbox := w.alerted()
+	w.write("tools/change", changeTool+"exit 75\n")
+	w.set("api", "v1")
+	w.set("skip-api", "")
+	w.agree()
+	w.owing("service:api")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	op := w.shipping("up", w.proposal("up", "service", "api", "deploy", "v1", "v2"))
+	w.in("list", "up", transitionStopped, "supervisor")
+	first := w.incident("list")
+	inbox.wantPages(1)
+	w.set("api", "v2")
+	w.yard.restart(inbox)
+	w.settle()
+	w.in("list", "up", transitionStopped, "supervisor")
+	w.edit("list", func(s *state) {
+		s.Observations = append(s.Observations, &v1.Observation{Id: "ended", UnixMillis: time.Now().UnixMilli()})
+	})
+	if err := w.decide("settle", &v1.RolloutDecision{
+		Candidate: "list-candidate", Transition: "up", Reason: "The supervisor ended", Settled: "ended",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.yard.restart(inbox)
+	w.settle()
+	if p := w.in("list", "up", transitionDone, ""); len(p.Next) != 0 {
+		t.Errorf("offered %v after complete settlement", p.Next)
+	}
+	if i := w.incident("list"); i.Id != first.Id || i.Resolved == 0 || i.Settled == 0 || !i.Recovered {
+		t.Errorf("stale incident after settlement: %v", i)
+	}
+	if err := w.claims(t.Context(), func(held map[string]*v1.ResourceClaim) error {
+		if held["service:api"].GetOperation() == op {
+			t.Error("finished writer still claims api")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	inbox.wantPages(1)
+	w.writes(1)
+}
+
+// Run the project's told adapter against a live watch whose receiver accepted
+// the test, then rejected the page. The inbox must not defer forever.
+func TestWatchRejectionHandsBackThePage(t *testing.T) {
+	w := newSite(t)
+	inbox := w.alerted()
+	adapter, err := os.ReadFile("../../.orrery/helpers/fleet/orrery-rollout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.write("tools/adapter", string(adapter))
+	w.write("tools/status", `#!/bin/sh
+echo "$ORRERY_INCIDENT" >`+w.world+`/asked
+printf '{"request":{"incident":"%s"},"outcome":"armed","running":true,"test":{"delivered":true},' "$ORRERY_INCIDENT"
+cat `+w.world+`/notice
+`)
+	w.write("tools/config", `{"state":"`+w.world+`","seconds":60,"fleet":["./tools/status"],"probe":{}}`)
+	bindings, _ := w.policy["bindings"].([]any)
+	w.policy["bindings"] = append(bindings, map[string]any{
+		"id": "watch", "command": []string{"./tools/adapter", "--bindings", "tools/config", "told", "watcher"},
+	})
+	w.set("api", "v1")
+	w.set("smoke", "down")
+	w.set("notice", `"notification":{"attempts":1,"delivered":false,"problem":"rejected"},"sending":true}`)
+	w.agree()
+	w.owing("service:api")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
+	up := w.looks(w.proposal("up", "service", "api", "deploy", "v1", "v2"), "smoke")
+	up.Told = &v1.CommandUse{Binding: "watch"}
+	op := w.shipping("up", up)
+	w.in("list", "up", transitionStopped, "smoke")
+	w.has("asked", op+"/stopped/0")
+	inbox.wantPages(0)
+	w.set("notice", `"notification":{"attempts":2,"delivered":false,"problem":"rejected"},"sending":false}`)
+	for range 2 {
+		w.yard.restart(inbox)
+		w.settle()
+	}
+	inbox.wantPages(1)
+	if i := w.incident(
+		"list",
+	); i.Id != op+"/stopped/0" || i.Alerted == 0 || i.Elsewhere != nil ||
+		i.Alert != inbox.one().Id {
+		t.Fatalf("wrong incident after handoff: %v", i)
 	}
 }

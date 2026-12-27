@@ -357,7 +357,7 @@ func (d Dispatcher) each(
 // Decide answers a stopped transition. By itself a Decision has the failed or uncertain part examined again, and
 // repeats a command only if its binding is repeatable and its earlier run has settled. With Verify it examines the
 // health of a confirmed transition again and can lead to no write. With Settled it records the evidence that a command
-// has ended for good, and leaves the transition stopped.
+// has ended for good. A complete final reading lets any required probes proceed.
 func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision Decision) (Ledger, error) {
 	if decision.ID == "" || decision.Actor == "" || decision.Reason == "" {
 		return l, errors.New("rollout: a decision needs an id, an actor and a reason")
@@ -389,7 +389,7 @@ func (d Dispatcher) Decide(ctx context.Context, l Ledger, id string, decision De
 
 // Retry the release of a claim after a crash between saving and freeing.
 func (r *pass) repeatDecision(ctx context.Context, p *Progress, d Decision) error {
-	if d.Settled != "" && p.Stop != nil && p.latest() != nil && p.latest().Settled == d.Settled {
+	if d.Settled != "" && p.latest() != nil && p.latest().Settled == d.Settled {
 		return r.free(ctx, p)
 	}
 	return nil
@@ -399,14 +399,14 @@ func (r *pass) repeatDecision(ctx context.Context, p *Progress, d Decision) erro
 // stopped writer can leave an unreadable resource. Preserve that uncertainty.
 func (r *pass) settleCommand(ctx context.Context, p *Progress) (Ledger, error) {
 	a := p.latest()
-	if a.ExitCode == Unsettled || p.unread() != "" {
-		if err := r.read(ctx, p); err != nil {
-			return r.saved, err
-		}
-		r.collect(p, a)
-		if p.Confirmed() {
-			a.close(Confirmed, a.Detail, r.now())
-		}
+	if err := r.read(ctx, p); err != nil {
+		return r.saved, err
+	}
+	r.collect(p, a)
+	if p.Confirmed() {
+		a.close(Confirmed, a.Detail, r.now())
+		p.Stop = nil
+		p.checkReceipts(r.now())
 	}
 	if err := r.record(ctx); err != nil {
 		return r.saved, err

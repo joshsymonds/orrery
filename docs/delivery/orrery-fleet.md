@@ -171,7 +171,10 @@ After a settled outcome of a host that answered, the watch keeps asking the inbo
 minutes by default, before it pages the owner. A silent host is still reported at the deadline.
 
 The watch can only read. Silence is reported as `unknown`. Each look, and each ask of the inbox, is bounded to one minute,
-so a host that never answers cannot keep the deadline alert from being tried. It repeats a delivery that failed, always under the same ID.
+so a host that never answers cannot keep the deadline alert from being tried. Before the final inbox check and each send
+the watch persists `sending`. The receiver has one minute to answer. A rejection or missing receipt ends that attempt.
+The watch gives the inbox another grace period and checks it again before every retry under the same incident ID.
+If the inbox has taken the incident, the watch transfers it. If the inbox is down, independent delivery continues.
 After recovery call `watch-reconcile`. `notification` has the `id`, `delivered` and `receipt`. The inbox records the
 incident under that ID, quietly when `delivered` is true.
 
@@ -309,11 +312,18 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
 - The probe's pass counts until the deadline of its window. A `healthy` after that decides a `verify` on the host and waits
   for the new look, so a grant that came late does not stop the rollout. An operation that ended without an answer gets a
   new look in the same way, from a minute after its deadline. Such a look can find a failure, which then counts.
+  The adapter records the verification decision and deadline under `looks` before asking. A retry of that decision
+  keeps the deadline. A lost reply needs the matching decision in status and a pass needs a newer, unexpired window.
+  Missing status or decision at the end of the wait is unknown. It allows neither promotion nor restoration.
+  If the host never received a decision whose deadline passed, inspect its status and request a fresh `verify`
+  on the host to establish a new window.
 - `told HOST...` is read-only. With `ORRERY_INCIDENT` it asks each watching host, through `watch-status`, whether the
-  watch of that incident delivered its alert. It prints `told` for a receipt and `pending` while that watch is armed
-  and running. The engine waits for this watch before paging, including while the receiver saves its receipt.
+  watch of that incident delivered its alert. It prints `told` for a receipt and `pending` while a live watch is
+  sending, including while it saves the receipt. Between failed attempts the controller can page through the inbox.
+  Older watch records without `sending` defer the inbox until the first attempt ends or the watch stops.
   An operator taking over can use `watch-disarm`. An unreachable watch gives no answer, so the controller pages.
-  A partition can still separate the routes. Use the incident ID to deduplicate at a shared receiver.
+  A partition or lost receipt can leave both routes delivering. To guarantee one page across routes, both must
+  use a shared receiver that durably deduplicates by incident ID. Separate receivers cannot guarantee this.
 - `switch` ends when the supervisor has settled. The plan's probe therefore needs no `retrySeconds`. Give the transition a
   `deadlineSeconds` that is longer than `seconds` in the bindings.
 - The watch uses the key of the incident that Orrery would raise, so the owner hears of a stopped switch once.
