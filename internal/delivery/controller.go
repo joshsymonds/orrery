@@ -109,7 +109,9 @@ type state struct {
 	retiring       []string // shelved ledgers whose claims must end before this save
 	operation      string
 	publishProfile *profile
-	rowClosed      bool // PostgreSQL has closed this row
+	project        *v1.ShippingInstruction // current lane mandate, never saved on another Design
+	pendingLane    bool                    // repository instructions the lane has yet to retain
+	rowClosed      bool                    // PostgreSQL has closed this row
 	managed        func(*state) bool
 	bodies         map[string][]byte // texts that the next save stores apart from the record
 }
@@ -123,6 +125,18 @@ func (c *Controller) load(ctx context.Context, id string) (*state, error) {
 	}
 	if failure := c.recall(ctx, s); failure != nil {
 		return nil, failure
+	}
+	if !s.rowClosed && (s.owesPublication() || len(s.Instructions) > 0) {
+		l, laneErr := c.loadLane(ctx, laneID(s.agreement().Repository))
+		if laneErr != nil {
+			return nil, laneErr
+		}
+		// Even if this Design closes before the next lane pass, a project
+		// instruction or withdrawal must remain visible to recovery.
+		before := len(l.Instructions)
+		l.adopt([]*state{s})
+		s.pendingLane = len(l.Instructions) != before
+		s.project = l.projectMandate()
 	}
 	return s, nil
 }
@@ -262,7 +276,7 @@ func (s *state) closed() bool {
 // finished reports a closed Design in which nothing runs and no write has an
 // unknown result.
 func (c *Controller) finished(s *state) bool {
-	return s.closed() && s.quiet() && !c.pendingChecks(s) && !s.uncertain() && !c.alerting(s)
+	return s.closed() && !s.pendingLane && s.quiet() && !c.pendingChecks(s) && !s.uncertain() && !c.alerting(s)
 }
 
 func (s *state) quiet() bool {

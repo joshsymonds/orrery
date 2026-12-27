@@ -96,7 +96,7 @@ func (s *state) authority(k *v1.Candidate) []string {
 		out = k.Submission.Destinations
 	}
 	out = slices.Clone(out)
-	if len(out) == 0 && obligation.Mandate(s.Design) != nil {
+	if len(out) == 0 && s.mandate() != nil {
 		out = s.deliveryTargets(k)
 	}
 	for _, g := range s.Grants {
@@ -428,7 +428,7 @@ func (s *state) begin(r *v1.Release, k *v1.Candidate, destinations []string) {
 // destination without a publisher.
 func (c *Controller) unroutable(ctx context.Context, policy *shippingPolicy, designs []*state) error {
 	for _, d := range designs {
-		if obligation.Mandate(d.Design) != nil || !d.owesPublication() || d.closed() || d.combination() != nil {
+		if d.mandate() != nil || !d.owesPublication() || d.closed() || d.combination() != nil {
 			continue
 		}
 		for _, k := range d.Candidates {

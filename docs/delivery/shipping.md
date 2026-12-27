@@ -54,10 +54,13 @@ or the queue takes the Candidate into a batch.
 
 ## Projects without a policy
 
-A delivery mandate enters the repository queue and supplies authority for the Shipper to
-choose its own procedure. No publisher registration or policy is required. Joint publication
-requires the current mandates of all sources and acceptance of the actual assembly. Existing
-checks, holds, windows and revocations still apply. The Shipper records separate observations
+A [delivery mandate](operator.md#delegate-delivery) lets the Shipper choose its procedure
+without registering a publisher or supplying a policy. A private owner instruction with
+both `mandate` and `repository` set to true covers authorized Designs that explicitly require
+publication in this repository, including later Designs. A Design-specific mandate covers
+only its current generation. Joint publication requires effective authority for every source
+and acceptance of the actual assembly. Existing checks, holds, windows and revocations
+still apply. The Shipper records separate observations
 and confirmations. Hosted checks follow confirmed source publication or the first confirmed
 destination. They run alongside deployment.
 
@@ -153,7 +156,7 @@ echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candida
 
 | Control | What it does |
 |---|---|
-| `shipping` | One instruction: `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows`, `approve`, or the `effects` or `binding` of a [guarded operation](guarded-operations.md). It covers the Design, or one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
+| `shipping` | A [`mandate`](operator.md#delegate-delivery) covers a Design generation or the repository. Other instructions include `hold`, `waitSeconds`, `limit`, `windows`, `ignoreWindows`, `approve`, or the `effects` or `binding` of a [guarded operation](guarded-operations.md). These can cover the Design, one `change`, one `destination` or, with `repository`, every Design of the project. `from` and `until` bound it in Unix milliseconds. `withdraw` ends an earlier one by its operation ID, or by its ID in the view, such as `list/freeze`, from another Design. `dissolve` ends an unfinished batch by its ID. Its members then ship one at a time, and a single member waits for a new grant. |
 | `grant` | As before, and decided for each destination by itself. `expires` ends it at a time. `revoke` removes authority for the named destinations. A grant for fewer destinations narrows a Release that has written nothing, unless its Design states its publication. |
 | `audience` | Resolves who must have the outcome, or changes it. A change lists only the members that differ. See [What a Design owes](#what-a-design-owes). |
 | `rollout` | Answers a stopped rollout. Without `rollback` it looks again, repeats a failed build or retrieves a named package again. If the rollout stopped because a destination had changed, it may then replace what is there now. None of these happens without a decision. With `rollback` it restores those destinations, once their own approval is there. A hold also stops a rollback. `incident` names the [incident](#release-incidents) it answers, and the decision is refused once that is over. With `verify` it repeats the health checks of what is confirmed and writes nothing. `transition` and `settled` answer a [guarded operation](guarded-operations.md#when-it-stops). |

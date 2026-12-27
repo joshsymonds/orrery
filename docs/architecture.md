@@ -52,7 +52,9 @@ remain readable by ID and leave the recovery scan once outstanding executions ar
 
 A [delegated Shipper](delivery/operator.md#delegate-delivery) uses the same command workers as verification,
 in a fresh checkout of the accepted revision. The controller binds each attempt to the Release batch and its
-source Designs' owner instructions. Submission and dispatch check the current records. A separate successful
+source Designs' effective owner instructions. The lane retains explicit repository mandates and withdrawals
+after their recording Designs close. Submission and dispatch check the lane together with current Design records,
+including decisions the lane has yet to retain. A separate successful
 inspection supplies the Observation behind the Shipper's confirmation. The controller checks provenance and
 ordering. The Shipper interprets the result. Privileged operations and independent supervision remain with
 the execution host and the project.

@@ -23,12 +23,45 @@ func (s *state) validateMandate(i *v1.ShippingInstruction) error {
 	i.Generation = 0
 	if i.Mandate {
 		if !s.owesPublication() || !s.agreement().AuthorizeWork || strings.TrimSpace(i.Text) == "" ||
-			i.Dissolve != "" || len(i.Approve) > 0 || i.Repository || i.Change != "" || i.Destination != "" || i.Hold || i.Binding != nil || len(i.Effects) > 0 || i.Withdraw != "" {
+			i.Dissolve != "" || len(i.Approve) > 0 || i.Change != "" || i.Destination != "" || i.Hold || i.Binding != nil || len(i.Effects) > 0 || i.Withdraw != "" {
 			return invalid("delegate the publication owed by this authorized Design in the owner's words")
 		}
-		i.Generation = s.Generation
+		if !i.Repository {
+			i.Generation = s.Generation
+		}
 	}
 	return nil
+}
+
+// The lane keeps the owner's project instruction after its recording Design
+// closes. Select before checking withdrawal or expiry so an older mandate
+// cannot come back. Instructions can arrive from different Designs.
+func (l *lane) projectMandate() *v1.ShippingInstruction {
+	var latest *v1.ShippingInstruction
+	for _, i := range l.Instructions {
+		if i.Repository && i.Mandate && (latest == nil || i.Recorded >= latest.Recorded) {
+			latest = i
+		}
+	}
+	if latest == nil || !slices.Contains(inEffect(l.Instructions), latest.Id) {
+		return nil
+	}
+	return latest
+}
+
+func (s *state) currentProjectMandate() *v1.ShippingInstruction {
+	if s.project != nil && inForce(s.project, s.controller.now()) {
+		return s.project
+	}
+	return nil
+}
+
+func (s *state) mandate() *v1.ShippingInstruction {
+	return obligation.Mandate(s.Design, s.currentProjectMandate())
+}
+
+func (s *state) delegated() bool {
+	return obligation.Delegated(s.Design, s.currentProjectMandate())
 }
 
 // File rollouts retain their original workspace probes. They have no
@@ -38,7 +71,7 @@ func (s *state) deliveryCapture(i *v1.Invocation, a *v1.Capture) bool {
 	if i.Role != shipper {
 		return false
 	}
-	if a.Readback || len(s.record.Rollouts[i.Subject.Id]) == 0 || obligation.Delegated(s.Design) {
+	if a.Readback || len(s.record.Rollouts[i.Subject.Id]) == 0 || s.delegated() {
 		return true
 	}
 	return slices.ContainsFunc(s.Instructions, func(ins *v1.ShippingInstruction) bool { return ins.Mandate })
@@ -180,16 +213,16 @@ func (c *Controller) checkAdmission(
 	return nil
 }
 
-func (s *state) deliveryGrant(m *v1.ShippingMember, now time.Time) error {
+func (s *state) deliveryGrant(m *v1.ShippingMember, now time.Time) (*v1.ShippingInstruction, error) {
 	if s == nil || s.closed() || s.Execution != active || !s.agreement().AuthorizeWork || !s.owesPublication() ||
 		!s.publishable(s.candidate(m.Candidate)) {
-		return denied("each Design must still owe the accepted work")
+		return nil, denied("each Design must still owe the accepted work")
 	}
-	grant := obligation.Mandate(s.Design)
+	grant := s.mandate()
 	if grant == nil || !inForce(grant, now) {
-		return denied("no current owner delivery mandate for " + s.id)
+		return nil, denied("no current owner delivery mandate for " + s.id)
 	}
-	return nil
+	return grant, nil
 }
 
 func (c *Controller) deliveryTerms(
@@ -204,10 +237,10 @@ func (c *Controller) deliveryTerms(
 	now := c.now()
 	for _, m := range members {
 		d := find(a.designs, m.Design)
-		if err := d.deliveryGrant(m, now); err != nil {
-			return err
+		grant, failure := d.deliveryGrant(m, now)
+		if failure != nil {
+			return failure
 		}
-		grant := obligation.Mandate(d.Design)
 		grants = append(grants, grant.Id)
 		if until := grant.Until; until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
 			cmd.Guard = &v1.CommandGuard{StartBy: until}

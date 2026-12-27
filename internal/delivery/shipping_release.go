@@ -18,7 +18,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/publication"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
@@ -278,7 +277,7 @@ func (c *Controller) prepareRelease(ctx context.Context, s *state, r *v1.Release
 	}
 	if policy != nil {
 		// Its Shipper plans the operations of a Release that installs no file.
-		if !operated(r) && !obligation.Delegated(s.Design) {
+		if !operated(r) && !s.delegated() {
 			ready, prepareErr := c.planRelease(ctx, s, r, k, policy, refused)
 			if prepareErr != nil || !ready {
 				return prepareErr

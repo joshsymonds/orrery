@@ -15,7 +15,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/assurance"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -235,7 +234,7 @@ func (c *Controller) admitBatch(ctx context.Context, b *v1.ShippingBatch) error 
 		case r.Failure != "" || r.Released || r.Host != "" && len(r.Attempts) > 0:
 			s.shelve(r)
 			s.unpublished(k)
-		case r.Discovery && s.activeShipper(s.invocation(r.Execution)) && obligation.Mandate(s.Design) != nil:
+		case r.Discovery && s.activeShipper(s.invocation(r.Execution)) && s.mandate() != nil:
 			r.Discovery, r.Batch, r.Revision, r.Destinations = false, b.Id, k.Revision, b.Destinations
 			s.notify(r.Execution, r.Candidate, "Release admitted")
 			c.history(s, controllerActor, "", "admitted to "+b.Id, b.Why, subject(releaseKind, k.Submission.Id))

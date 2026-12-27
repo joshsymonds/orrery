@@ -353,16 +353,22 @@ journey subsequently exposed a missing lane on agreement and repeated admission 
 reconnect. The assembly question reached the owner directly. Source publication could
 only be confirmed as a final destination, delaying hosted checks. The site rejected
 the standing installation. The CLI round-trip suite also detected a missing action case.
+The project mandate tests first failed because the owner control refused repository scope.
+A restart before lane recovery also let a queued command run when the Design recording a
+withdrawal closed before the lane retained it.
 
 ### What the journeys establish
 
 - The yard scripts role decisions against real Git checkouts, the delivery database,
-  queue and command workers. Two jobs in one prose-only project deploy different
+  queue and command workers. Two Designs in one prose-only project use one owner instruction.
+  The first closes and the controller restarts before the second begins. They deploy different
   contents by different procedures and read the target independently. A replay across
   restart appends nothing twice. A separate test removes a receipt after a real append.
   The replacement refuses a blind retry and accepts the independent readback.
-- The tests refuse acceptance-only work, a repository's attempt to grant authority,
-  an unauthorized host and dispatch after a hold, withdrawal or destination revocation.
+- The tests refuse acceptance-only and unauthorized work, another repository, a repository's
+  attempt to grant itself authority and an unauthorized host. They withhold queued commands
+  after a hold, withdrawal, replacement, expiry or destination revocation. A Design-specific
+  mandate gives no access to another Design.
   A disposable environment value reaches a command and stays out of the Design.
   For an assembly the source checks and the combined check run, Review accepts the
   actual combination and either source can withhold dispatch. An ordinary question
@@ -372,7 +378,8 @@ the standing installation. The CLI round-trip suite also detected a missing acti
   while the service is still owed. No remote CI provider participates.
 - The fleet journey runs scripted sessions through a real disposable daemon, role
   tools, command workers and fleet supervisors. The store inputs exist before the
-  first job. Only membership changes between jobs. One workstation goes offline.
+  first job. One private project instruction covers both Designs, including a restart after
+  the first fulfillment. The site stays installed. One workstation goes offline.
   Each controller switch is followed by a daemon kill, independent supervision,
   restart, receipt recovery and observation of the running service. The Director
   records fulfillment for each job. The site test separately checks both watch

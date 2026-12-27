@@ -16,7 +16,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
 	"github.com/joshsymonds/orrery/internal/delivery/selection"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -173,6 +172,13 @@ func (c *Controller) readDesigns(ctx context.Context, l *lane) ([]*state, error)
 			out = append(out, s)
 		}
 	}
+	// A command may be recovered before the lane has saved a new instruction
+	// or withdrawal. Use the same current records for selection and dispatch.
+	l.adopt(out)
+	project := l.projectMandate()
+	for _, s := range out {
+		s.project = project
+	}
 	return out, nil
 }
 
@@ -264,7 +270,7 @@ func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]b
 		id := k.Submission.Id
 		wanted := s.destinations(k)
 		// Work that its audience keeps from every authorized destination has no target.
-		apart := len(wanted) == 0 && (len(s.authority(k)) > 0 || obligation.Mandate(s.Design) != nil)
+		apart := len(wanted) == 0 && (len(s.authority(k)) > 0 || s.mandate() != nil)
 		if p.primary(wanted) != target && len(wanted) > 0 || apart || withheld[s.id+"/"+id] {
 			foreign[id] = true
 			continue
@@ -369,9 +375,7 @@ func (l *lane) terms(p *shippingPolicy, designs []*state, target string, now tim
 		if s.combination() != nil {
 			continue
 		}
-		if m := obligation.Mandate(
-			s.Design,
-		); m != nil && inForce(m, now) &&
+		if m := s.mandate(); m != nil && inForce(m, now) &&
 			slices.ContainsFunc(
 				s.Candidates,
 				func(k *v1.Candidate) bool { return slices.Contains(s.destinations(k), target) },
@@ -586,7 +590,7 @@ func (o offer) in(b *v1.ShippingBatch) bool {
 // separates says why two Candidates cannot share a Release, or nothing.
 func (l *lane) separates(a, b offer) string {
 	switch {
-	case (obligation.Mandate(a.s.Design) == nil) != (obligation.Mandate(b.s.Design) == nil):
+	case (a.s.mandate() == nil) != (b.s.mandate() == nil):
 		return "different delivery authority"
 	case !sameDestinations(a.s.destinations(a.k), b.s.destinations(b.k)):
 		return "they are authorized for different destinations"
@@ -629,7 +633,6 @@ func (c *Controller) ship(ctx context.Context, id string) error {
 	if failure := c.approvePolicy(ctx, l.ShippingLane, designs); failure != nil {
 		return failure
 	}
-	l.adopt(designs)
 	wake, err := c.consider(ctx, l, designs)
 	if err != nil {
 		return err

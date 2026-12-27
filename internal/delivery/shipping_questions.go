@@ -6,7 +6,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -14,7 +13,7 @@ import (
 // supplies the execution environment. The notice and its answer are durable
 // before the lane attempts the next hop. Never hold two Design locks.
 func (c *Controller) relayQuestions(ctx context.Context, b *v1.ShippingBatch, host *state, r *v1.Release) error {
-	if r == nil || b.State != batchActive || !obligation.Delegated(host.Design) {
+	if r == nil || b.State != batchActive || !host.delegated() {
 		return nil
 	}
 	for _, w := range host.Waits {

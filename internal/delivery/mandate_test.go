@@ -69,6 +69,13 @@ func (y *yard) allowDelivery(id string) error {
 	return y.control(m)
 }
 
+func (y *yard) allowProject(id, op string, until int64) {
+	y.t.Helper()
+	y.tell(id, op, &v1.ShippingInstruction{
+		Repository: true, Mandate: true, Text: "Deliver online. Preserve service data.", Until: until,
+	})
+}
+
 func TestProseDelivery(t *testing.T) {
 	y := newYard(t)
 	y.policy = nil
@@ -80,22 +87,21 @@ func TestProseDelivery(t *testing.T) {
 		y.design(id, y.commit(y.base, map[string]string{"notes": value}), intended(publicationRequired))
 		y.settle()
 		if n == 0 {
-			y.tell(id, "deliver", &v1.ShippingInstruction{Repository: true, Mandate: true, Text: "Preserve service data."})
+			y.allowProject(id, "deliver", 0)
 			y.settle()
 		}
 		read := y.deliveryStep(id, "discover", `{"capture":{"argv":["cat","README"],"readback":true}}`)
-		if !slices.Equal(y.state(id).attempt("discover").DeliveryMandates, []string{"job0/deliver"}) {
+		s := y.state(id)
+		if n > 0 && (len(s.Instructions) != 0 || len(s.Grants) != 0 || s.agreement().DelegateDelivery) {
+			t.Fatal("project authority copied to the second Design")
+		}
+		if !slices.Equal(s.attempt("discover").DeliveryMandates, []string{"job0/deliver"}) {
 			t.Fatal("did not use the original project mandate")
 		}
 		if !strings.Contains(read.GetObservation().GetEvidence().GetText(), "Copy notes") {
 			t.Fatal(read)
 		}
-		y.deliveryStep(
-			id,
-			"members",
-			`{"audience":{"source":"online services","members":[{"target":"service:app","state":"AUDIENCE_STATE_REQUIRED"}]}}`,
-		)
-		y.settle()
+		y.admitService(id)
 		write := fmt.Sprintf(
 			`{"capture":{"argv":["sh","-ec",%q]}}`,
 			method+" "+y.target("live")+"; echo "+id+" >> "+y.target("writes"),
@@ -165,7 +171,7 @@ func TestDeliveryMandateScope(t *testing.T) {
 	if _, err := y.deliveryAction("list", "legacy", inspect); err == nil {
 		t.Fatal("Design mandate leaked to another Design")
 	}
-	y.tell("setup", "project", &v1.ShippingInstruction{Repository: true, Mandate: true, Text: "Deliver online."})
+	y.allowProject("setup", "project", 0)
 	y.settle()
 	y.restart(nil)
 	y.deliveryStep("list", "allowed", inspect)
@@ -195,7 +201,7 @@ func TestDeliveryMandateScope(t *testing.T) {
 // Dispatch the saved request before the lane gets a chance to reconcile.
 func TestDeliveryMandateDispatch(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"withdraw", "hold", "revoke", "expire", "replace", "local withdrawal"} {
+	for _, name := range []string{"withdraw", "hold", "revoke", "expire", "replace", "local withdrawal", "cancel"} {
 		t.Run(name, func(t *testing.T) {
 			y := newYard(t)
 			y.policy = nil
@@ -203,7 +209,7 @@ func TestDeliveryMandateDispatch(t *testing.T) {
 			rev := y.commit(y.base, map[string]string{"notes": "private"})
 			y.design("setup", rev, intended(publicationRequired))
 			until := y.now().Add(time.Hour).UnixMilli()
-			y.tell("setup", "project", &v1.ShippingInstruction{Repository: true, Mandate: true, Text: "Deliver online.", Until: until})
+			y.allowProject("setup", "project", until)
 			y.settle()
 			y.design("list", rev, intended(publicationRequired))
 			if name == "local withdrawal" {
@@ -213,12 +219,24 @@ func TestDeliveryMandateDispatch(t *testing.T) {
 			}
 			y.admitService("list")
 			write := fmt.Sprintf(`{"capture":{"argv":["touch",%q],"async":true}}`, y.target("bad"))
-			y.deliveryStep("list", "queued", write)
+			queued := y.deliveryStep("list", "queued", write).Attempt
+			if name != "local withdrawal" && queued.Guard.GetStartBy() != until {
+				t.Fatal("missing project expiry", queued)
+			}
 			switch name {
-			case "withdraw":
-				y.tell("list", "stop", &v1.ShippingInstruction{Withdraw: "setup/project"})
+			case "withdraw", "cancel":
+				id := "list"
+				if name == "withdraw" {
+					y.tell("setup", "stop", &v1.ShippingInstruction{Withdraw: "project"})
+					id = "setup"
+				}
+				y.edit(id, func(s *state) {
+					if err := s.execution(withdrawn); err != nil {
+						t.Fatal(err)
+					}
+				})
 			case "replace":
-				y.tell("setup", "replace", &v1.ShippingInstruction{Repository: true, Mandate: true, Text: "New limits."})
+				y.allowProject("setup", "replace", 0)
 			case "expire":
 				y.skew += 2 * time.Hour
 			default:
@@ -232,10 +250,16 @@ func TestDeliveryMandateDispatch(t *testing.T) {
 			if a := y.state("list").attempt("queued"); a.Ended == 0 || a.Status.Phase == passed {
 				t.Fatal("pending command not withheld", a)
 			}
+			if name == "withdraw" {
+				if err := y.reconcile(t.Context(), "setup"); err != nil || !y.state("setup").rowClosed {
+					t.Fatal("withdrawn Design still needed after lane recovery", err)
+				}
+			}
 			if name == "replace" {
 				y.tell("list", "stop", &v1.ShippingInstruction{Withdraw: "setup/replace"})
 			}
-			if _, err := y.deliveryAction("list", "again", `{"capture":{"argv":["cat","notes"],"readback":true}}`); err == nil {
+			const read = `{"capture":{"argv":["cat","notes"],"readback":true}}`
+			if _, err := y.deliveryAction("list", "again", read); err == nil {
 				t.Fatal("restricted Shipper still has command access")
 			}
 			if _, err := os.Stat(y.target("bad")); !os.IsNotExist(err) {

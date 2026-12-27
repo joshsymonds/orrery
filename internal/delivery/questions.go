@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -34,7 +33,7 @@ func (s *state) ask(i *v1.Invocation, q *v1.Signal) {
 	if s.Waits[len(s.Waits)-1].Satisfied {
 		return
 	}
-	if s.combination() != nil && i.Role == shipper && obligation.Delegated(s.Design) {
+	if s.combination() != nil && i.Role == shipper && s.delegated() {
 		return // The lane relays this wait to the lead source's Director.
 	}
 	cause := "question " + q.Event

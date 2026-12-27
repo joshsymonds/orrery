@@ -27,11 +27,16 @@ const (
 
 // Prompt returns the brief that starts i on d. It is empty when i names no delivery role.
 func Prompt(d *v1.Design, i *v1.Invocation) string {
+	return WithProject(d, i, nil)
+}
+
+// WithProject includes the current repository mandate in the Shipper's brief.
+func WithProject(d *v1.Design, i *v1.Invocation, project *v1.ShippingInstruction) string {
 	role := i.GetRole()
 	if statuses(role) == nil {
 		return ""
 	}
-	v := view{d: d, i: i, agreement: agreed(d, i.GetGeneration())}
+	v := view{d: d, i: i, project: project, agreement: agreed(d, i.GetGeneration())}
 	var p page
 	p.start(v)
 	switch role {
@@ -947,10 +952,22 @@ func (p *page) instructions(d *v1.Design, n *v1.Notice) {
 	}
 }
 
+// Mandate shows the instruction and its bounds for a single or combined Release.
+func Mandate(m *v1.ShippingInstruction) string {
+	scope := fmt.Sprintf("Design generation %d", m.Generation)
+	if m.Repository {
+		scope = "this repository's authorized publication work"
+	}
+	if m.From != 0 || m.Until != 0 {
+		scope += fmt.Sprintf(" (Unix ms from %d until %d, zero unbounded)", m.From, m.Until)
+	}
+	return facts(m.Id, scope, m.Text)
+}
+
 func (p *page) deliveryAccess(v view, r *v1.Release) {
-	if obligation.Delegated(v.d) {
-		if m := obligation.Mandate(v.d); m != nil {
-			p.line("Owner mandate", facts(m.Id, clip(m.Text, maxPrimary)))
+	if obligation.Delegated(v.d, v.project) {
+		if m := obligation.Mandate(v.d, v.project); m != nil {
+			p.line("Owner mandate", clip(Mandate(m), maxPrimary))
 		} else {
 			p.line("Owner mandates", v.agreement.GetConstraints())
 		}

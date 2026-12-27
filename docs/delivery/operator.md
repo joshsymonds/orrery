@@ -112,26 +112,42 @@ Change and carry on with independent work. A revised contribution keeps its own 
 
 ## Delegate delivery
 
-Use one owner instruction for the job. In the private `orrery delivery agree` request set
-`authorizeWork: true`, `publication: "PUBLICATION_REQUIRED"` and `delegateDelivery: true`.
-State the outcome, audience, constraints and exceptions in the agreement. The instruction applies
-to the current generation of this Design in this project, across its Releases. A Shipper without
-a named profile uses the Director's profile. Existing accepted work needs no extra Design.
-For example, on a Design that already requires publication, the owner can delegate it directly.
+To delegate choice of delivery commands across Releases, use the private owner control once
+on a Design with `authorizeWork: true` and `publication: "PUBLICATION_REQUIRED"`. State the
+project limits in the instruction and each Design's outcome, audience and constraints in
+its agreement.
 
 ```sh
 orrery delivery control <<'JSON'
 {"designId":"list","generation":1,"operationId":"deliver",
- "shipping":{"mandate":true,"text":"Deliver the accepted list to our online services. Preserve their data."}}
+ "shipping":{"repository":true,"mandate":true,
+             "text":"Deliver accepted work to our online services. Preserve their data."}}
 JSON
 ```
 
-The owner can withdraw with another operation on the same Design and generation using
-`"shipping":{"withdraw":"deliver"}`. A later mandate supersedes the earlier one. Withdrawal
-does not bring an old one back. An amendment needs a mandate for its new generation.
-Acceptance-only work cannot receive one. Older records, an audience, a role prompt, repository
-content and conversation proposals confer no new command access. A hold on any part of this
-job stops new arbitrary commands. Revocation cannot undo an effect already dispatched.
+The repository queue keeps this instruction across controller restarts and after the
+recording Design closes. Each Design still needs its own authorization for work, explicit
+publication requirement and accepted Candidate. Only the owed destinations within its
+authority qualify. Closing a Design ends its work. The next eligible Design in the same
+repository can use a different procedure without another mandate or command approvals.
+
+For **one Design generation**, omit `repository` in the control above or set
+`delegateDelivery: true` in the private `orrery delivery agree` request. That decision takes
+precedence over the project default for this generation, even if withdrawn or expired.
+An amendment ends the generation's mandate. The project default still applies to an
+eligible new generation unless the owner gives it a separate mandate.
+
+Use `from` and `until` in Unix milliseconds for time limits. A later mandate of the same
+scope supersedes the earlier one. Withdraw with a new operation using
+`"shipping":{"withdraw":"deliver"}` on the original Design, or
+`"shipping":{"withdraw":"list/deliver"}` on another open Design of that repository for
+the project instruction. Withdrawal or expiry never restores an older mandate.
+A hold on any part of the job stops new arbitrary commands. Revocation cannot undo
+an effect already dispatched.
+
+Existing grants keep their scope. Acceptance-only work, an audience, role prompts,
+repository content and conversation proposals confer no command access.
+A Shipper without a named profile uses the Director's profile.
 
 ### Working as the Shipper
 

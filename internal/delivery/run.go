@@ -14,7 +14,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -559,7 +558,7 @@ func (s *state) reviewed(i *v1.Invocation) {
 }
 
 func (s *state) investigated(r *v1.Release, i *v1.Invocation, planned bool) bool {
-	return r.Discovery || obligation.Delegated(s.Design) && i.Status == blocked && i.Fault == "" && !planned
+	return r.Discovery || s.delegated() && i.Status == blocked && i.Fault == "" && !planned
 }
 
 func (s *state) shipped(ctx context.Context, i *v1.Invocation) {
@@ -1157,7 +1156,7 @@ func (c *Controller) launchPrepared(
 	if err == nil && i.ReviewTask != nil {
 		err = c.startReview(ctx, s, i, start)
 	} else if err == nil {
-		start.Prompt = brief.Prompt(s.Design, i)
+		start.Prompt = brief.WithProject(s.Design, i, s.currentProjectMandate())
 		_, err = c.steps.Start(ctx, *start)
 	}
 	return errors.Join(err)

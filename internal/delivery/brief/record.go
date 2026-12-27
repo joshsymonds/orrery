@@ -11,6 +11,7 @@ type view struct {
 	d         *v1.Design
 	i         *v1.Invocation
 	agreement *v1.AgreeRequest
+	project   *v1.ShippingInstruction
 }
 
 // agreed returns the agreement in force at generation, and the latest when none matches. Each agreement names the

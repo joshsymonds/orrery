@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
+	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/obligation"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -217,12 +218,12 @@ func (c *Controller) combinedAgreement(
 	a.DelegateDelivery = len(b.Members) > 0
 	for _, m := range b.Members {
 		d := find(designs, m.Design)
-		grant := obligation.Mandate(d.Design)
+		grant := d.mandate()
 		if grant == nil {
 			a.DelegateDelivery = false
 			break
 		}
-		a.Constraints += "\n" + grant.Id + " " + grant.Text + " " + d.agreement().Constraints
+		a.Constraints += "\n" + brief.Mandate(grant) + " " + d.agreement().Constraints
 	}
 	return a, nil
 }

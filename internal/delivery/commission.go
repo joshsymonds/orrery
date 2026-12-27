@@ -103,7 +103,7 @@ func (s *state) finding(id string) *v1.Finding {
 
 func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocation {
 	hint := role
-	if role == shipper && obligation.Delegated(s.Design) {
+	if role == shipper && s.delegated() {
 		hint = "delivery"
 	}
 	if role == "Specialist" {
@@ -640,6 +640,9 @@ func (c *Controller) shippingControl(ctx context.Context, s *state, m *v1.Contro
 			return failure
 		}
 		if a.Shipping.Mandate {
+			if a.Shipping.Repository {
+				s.project = a.Shipping
+			}
 			s.resumeDelivery(ctx)
 		}
 		return nil
