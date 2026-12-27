@@ -1070,14 +1070,13 @@ func (w *sessionWatch) project(ctx context.Context, state *orreryv1.Conversation
 	if w.threads == nil || kind == store.KindStep {
 		return nil
 	}
-	if kind == store.KindEngine && w.sent != nil {
-		state.Session.RepositoryId = w.sent.Session.RepositoryId
-		return nil
-	}
 	result, err := w.threads.Project(ctx, connect.NewRequest(&enginev1.ProjectRequest{Id: w.id}))
 	if kind == store.KindEngine {
 		if err == nil {
 			state.Session.RepositoryId = result.Msg.Repositories[w.id]
+		} else {
+			// Only a successful projection can remove a known mapping.
+			state.Session.RepositoryId = w.sent.GetSession().GetRepositoryId()
 		}
 		return nil
 	}
@@ -1086,7 +1085,9 @@ func (w *sessionWatch) project(ctx context.Context, state *orreryv1.Conversation
 	}
 	for _, row := range result.Msg.Threads {
 		if row.Id == w.id {
-			state.Session = row
+			state.Session = proto.CloneOf(row)
+			state.Session.Summary = ""
+			state.Session.NewestReply = 0
 			return nil
 		}
 	}
