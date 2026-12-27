@@ -566,3 +566,39 @@ func TestWatchRequiresGuard(t *testing.T) {
 		t.Fatal("admitted Watch request: status = 403, want the Connect handler to answer")
 	}
 }
+
+func TestWatchRefusesGapAfterRetainedServiceTurn(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	at := time.Unix(eventAt, 0)
+	if err := s.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: "role", Kind: store.KindService, State: "working"},
+		store.EnginePrompt{
+			ID:            "role",
+			OwnerVerified: true,
+			Sender:        store.PromptSenderOwner,
+			PromptID:      "turn",
+			Text:          "Why?",
+		},
+		store.ServiceReply{ID: "role", Message: "turn", Text: "Held"},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	seedEvents(t, s, 1) // Pane added at 4, changed at 5.
+	later := at.Add(store.EventRetention + time.Hour)
+	if err := s.SyncPane(ctx, "-L a", store.Pane{ID: "fresh", Pane: "%2"}, later); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prune(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	if got := openWatch(t, events, 5).next(t).GetSeq(); got != 6 {
+		t.Fatalf("resume at gap boundary got %d, want 6", got)
+	}
+	for _, after := range []int64{4, 2} {
+		wantCode(t, openWatch(t, events, after).finish(t), connect.CodeOutOfRange)
+	}
+}

@@ -4719,7 +4719,8 @@ const pruneEvents = `-- name: PruneEvents :execrows
 DELETE FROM events WHERE events.seq IN (
     SELECT pruned.seq FROM events AS pruned
     WHERE pruned.at < $1 AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
-    AND NOT EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id AND kind = 'service')
+    AND NOT (pruned.kind IN ('engine_prompt', 'engine_block')
+        AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id AND kind = 'service'))
     AND NOT (pruned.kind = 'session_placement' AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id)
         AND NOT EXISTS (SELECT 1 FROM events AS later WHERE later.session_id = pruned.session_id
             AND later.kind = pruned.kind AND later.seq > pruned.seq))
