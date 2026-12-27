@@ -3,6 +3,8 @@ package fleet
 import (
 	"fmt"
 	"maps"
+	"math"
+	"math/bits"
 	"slices"
 	"strings"
 )
@@ -105,4 +107,36 @@ func (r Resources) share(capacity Resources) int64 {
 	return min(most, ppm)
 }
 
-func ceilDiv(n, by int64) int64 { return (n + by - 1) / by }
+func ceilDiv(n, by int64) int64 {
+	if n == 0 {
+		return 0
+	}
+	return 1 + (n-1)/by
+}
+
+// mulDivCeil rounds a nonnegative product up after division, even when the
+// intermediate product needs more than 64 bits. Unrepresentable costs saturate.
+func mulDivCeil(a, b, by int64) int64 {
+	if a < 0 || b < 0 || by <= 0 {
+		return math.MaxInt64
+	}
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	if hi >= uint64(by) {
+		return math.MaxInt64
+	}
+	q, r := bits.Div64(hi, lo, uint64(by))
+	if q >= math.MaxInt64 {
+		return math.MaxInt64
+	}
+	if r != 0 {
+		q++
+	}
+	return int64(q)
+}
+
+func addCost(a, b int64) int64 {
+	if b > math.MaxInt64-a {
+		return math.MaxInt64
+	}
+	return a + b
+}

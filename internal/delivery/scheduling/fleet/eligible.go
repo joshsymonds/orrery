@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"time"
 )
@@ -57,7 +58,24 @@ func missingFrom(have, want []string) []string {
 
 // ceiling is the most a request can cost on a host.
 func ceiling(h Host, q Request, need Resources) int64 {
-	return price(rate(h, need, q.Quiet), q.Limit+q.Cleanup)
+	if q.Cleanup > time.Duration(math.MaxInt64)-q.Limit {
+		return math.MaxInt64
+	}
+	seconds := ceilDiv(int64(q.Limit+q.Cleanup), int64(time.Second))
+	hourly := rate(h, need, q.Quiet)
+	// Never commit a wrapped rate or a ceiling the settlement path cannot charge.
+	share := int64(ppm)
+	if !q.Quiet {
+		share = need.share(h.Capacity)
+	}
+	if hourly != mulDivCeil(h.MicrosPerHour, share, ppm) {
+		return math.MaxInt64
+	}
+	cost := mulDivCeil(hourly, seconds, secondsPerHour)
+	if cost != price(hourly, q.Limit+q.Cleanup) {
+		return math.MaxInt64
+	}
+	return cost
 }
 
 // unaffordable reports limits that settled spending alone already exceeds.
@@ -72,6 +90,8 @@ func (s *state) unaffordable(m *member, q Request, need Resources) []Reason {
 	}
 	b := s.Budgets[q.Budget]
 	switch {
+	case cost == math.MaxInt64 || cost <= 0:
+		return refuse("price outside accounting range")
 	case b == nil:
 		return refuse("priced host, and budget %q does not exist", q.Budget)
 	case q.MaxMicros > 0 && cost > q.MaxMicros:
@@ -123,15 +143,15 @@ func (s *state) committed(q Request) (inBudget int64, onHost map[string]int64) {
 		if id == q.ID {
 			continue
 		}
-		onHost[r.Host] += r.CeilingMicros
+		onHost[r.Host] = addCost(onHost[r.Host], r.CeilingMicros)
 		if r.Request.Budget == q.Budget {
-			inBudget += r.CeilingMicros
+			inBudget = addCost(inBudget, r.CeilingMicros)
 		}
 	}
 	for _, r := range s.Unanswered {
-		onHost[r.Host] += r.CeilingMicros
+		onHost[r.Host] = addCost(onHost[r.Host], r.CeilingMicros)
 		if r.Request.Budget == q.Budget {
-			inBudget += r.CeilingMicros
+			inBudget = addCost(inBudget, r.CeilingMicros)
 		}
 	}
 	return inBudget, onHost
@@ -176,6 +196,15 @@ func (s *state) refusals(p Policy, m *member, q Request, need Resources, now tim
 		return []Reason{{Code: ReasonPlacementOff, Detail: "new placement is disabled"}}
 	}
 	out := append(s.unfit(m, q, need, now), s.unready(p, m, q, need, now)...)
+	// A reservation commits both a ceiling and the rate used at settlement.
+	// Requeue it if re-enrollment changed either, even if both prices fit.
+	if r := s.Live[q.ID]; r != nil && r.Phase == Reserved && r.Host == m.Host.ID &&
+		(r.Rate != rate(m.Host, need, q.Quiet) || r.CeilingMicros != ceiling(m.Host, q, need)) {
+		out = append(
+			out,
+			Reason{Code: ReasonBudget, Host: m.Host.ID, Detail: "reservation price changed; reserve again"},
+		)
+	}
 	return append(out, s.crowded(m, q, need)...)
 }
 

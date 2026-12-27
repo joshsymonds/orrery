@@ -62,8 +62,10 @@ type roster struct {
 	Hosts map[string]enrolled `json:"hosts"`
 	// Reuse permits sharing across requests, for commands a project approved.
 	Reuse bool `json:"reuse"`
-	// Operations holds the fingerprint of each owner operation that was carried out.
+	// Operations holds the fingerprint of each completed or pending owner operation.
 	Operations map[string][]byte `json:"operations"`
+	// Interrupts pins an unfinished owner operation to its original boot across crashes.
+	Interrupts map[string]string `json:"interrupts,omitempty"`
 	// Closures holds the verified dependency closure of each approved environment, by its inputs and platform.
 	Closures map[string]string `json:"closures"`
 	// Realized lists the closures that each host has built or fetched for a run. A host can drop one since, which only
@@ -159,7 +161,9 @@ func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error 
 			return refuse(connect.CodeAlreadyExists,
 				"operation identity reused with different input; choose another operation ID")
 		}
-		return nil
+		if _, pending := r.Interrupts[m.OperationId]; !pending {
+			return nil
+		}
 	}
 	record := func(*roster) {}
 	switch action := m.Action.(type) {
@@ -170,7 +174,7 @@ func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error 
 	case *v1.FleetRequest_Resume:
 		err = c.drainHost(ctx, r, action.Resume, false)
 	case *v1.FleetRequest_Interrupt:
-		err = c.interruptHost(ctx, action.Interrupt)
+		err = c.interruptHost(ctx, action.Interrupt, m.OperationId, sum[:])
 	case *v1.FleetRequest_Enable:
 		if action.Enable.Placement != nil {
 			err = c.ledger.SetPlacement(ctx, action.Enable.GetPlacement())
@@ -186,6 +190,7 @@ func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error 
 	}
 	return c.changeRoster(ctx, func(r *roster) error {
 		record(r)
+		delete(r.Interrupts, m.OperationId)
 		r.Operations[m.OperationId] = sum[:]
 		return nil
 	})
@@ -312,8 +317,11 @@ func (c *Controller) rate(ctx context.Context, host string, bytes int64, took ti
 
 func (c *Controller) checkHost(h *v1.FleetHost) error {
 	switch {
-	case !validID(h.Name) || h.Cpus < 1 || h.MemoryMib < 1 || h.Cpus > mostUnits || h.MemoryMib > mostUnits || h.StorageMib > mostUnits || h.ProtectedCpus > mostUnits || h.ProtectedMemoryMib > mostUnits || h.ProtectedStorageMib > mostUnits:
+	case !validID(h.Name) || h.Cpus < 1 || h.MemoryMib < 1:
 		return invalid("enroll a host by name with its cpus and memoryMib")
+	case min(h.StorageMib, h.ProtectedCpus, h.ProtectedMemoryMib, h.ProtectedStorageMib) < 0 ||
+		max(h.Cpus, h.MemoryMib, h.StorageMib, h.ProtectedCpus, h.ProtectedMemoryMib, h.ProtectedStorageMib) > mostUnits:
+		return invalid(fmt.Sprintf("host capacity and protected shares must be between zero and %d units", mostUnits))
 	case h.Transient && h.Expires <= c.now().UnixMilli():
 		return invalid("a transient host needs a future expires")
 	}
@@ -372,25 +380,43 @@ func (c *Controller) drainHost(ctx context.Context, r roster, name string, drain
 	return nil
 }
 
-// interruptHost records the owner's word that everything the host ran is gone.
-func (c *Controller) interruptHost(ctx context.Context, name string) error {
-	snap, err := c.ledger.Snapshot(ctx)
-	if err != nil {
-		return fmt.Errorf("read fleet: %w", err)
-	}
-	for _, h := range snap.Hosts {
-		if h.Host.ID != name {
-			continue
-		}
-		if h.Boot == "" {
+// interruptHost saves the boot before retiring it. A lost ledger reply must
+// never extend the owner's confirmation of loss to a replacement boot.
+func (c *Controller) interruptHost(ctx context.Context, name, id string, sum []byte) error {
+	var boot string
+	err := c.changeRoster(ctx, func(r *roster) error {
+		if known, ok := r.Operations[id]; ok {
+			if !bytes.Equal(known, sum) {
+				return refuse(
+					connect.CodeAlreadyExists,
+					"operation identity reused with different input; choose another operation ID",
+				)
+			}
+			boot = r.Interrupts[id]
 			return nil
 		}
-		if _, err = c.ledger.Interrupt(ctx, name, h.Boot); err != nil {
-			return fmt.Errorf("interrupt %s: %w", name, err)
+		st, err := c.hostStatus(ctx, name)
+		if err != nil {
+			return err
 		}
+		if st == nil {
+			return fmt.Errorf("%w: host %s", fleet.ErrUnknown, name)
+		}
+		boot = st.Boot
+		if r.Interrupts == nil {
+			r.Interrupts = map[string]string{}
+		}
+		r.Operations[id] = sum
+		r.Interrupts[id] = boot
 		return nil
+	})
+	if err != nil || boot == "" {
+		return err
 	}
-	return fmt.Errorf("%w: host %s", fleet.ErrUnknown, name)
+	if _, err = c.ledger.Interrupt(ctx, name, boot); err != nil {
+		return fmt.Errorf("interrupt %s: %w", name, err)
+	}
+	return nil
 }
 
 func (c *Controller) fleetView(ctx context.Context) (*v1.FleetResponse, error) {
@@ -419,6 +445,7 @@ func (c *Controller) fleetView(ctx context.Context) (*v1.FleetResponse, error) {
 		h.ReservedCpus, h.ReservedMemoryMib = (st.Held.MilliCPU+milliPerCPU-1)/milliPerCPU, st.Held.Memory/mebibyte
 		h.CommittedMicros = st.CommittedMicros
 		h.SpentMicros, h.Projects = st.SpentMicros, int64(len(st.Host.Projects))
+		h.Seen = 0
 		if !st.SeenAt.IsZero() {
 			h.Seen = st.SeenAt.UnixMilli()
 		}

@@ -11,8 +11,6 @@ import (
 const (
 	// clockSkew is how far ahead a host's clock may run.
 	clockSkew = 5 * time.Second
-	// bootsKept bounds the boots remembered for refusing late reports.
-	bootsKept = 8
 	// materialPart is the fraction of a host's capacity by which unmanaged use must move to matter: one part in this.
 	materialPart = 20
 )
@@ -22,7 +20,7 @@ func checkHost(h Host) error {
 	switch {
 	case h.ID == "" || h.Platform == "":
 		return fmt.Errorf("%w: a host needs an id and a platform", ErrInvalid)
-	case !h.Protected.valid() || !free.valid() || free.MilliCPU == 0 || free.Memory == 0:
+	case !h.Capacity.valid() || !h.Protected.valid() || !free.valid() || free.MilliCPU == 0 || free.Memory == 0:
 		return fmt.Errorf("%w: host %s needs CPU and memory capacity above its protected share", ErrInvalid, h.ID)
 	case min(int64(h.Slots), h.BytesPerSecond, h.MicrosPerHour, h.BudgetMicros, h.InterruptPPM) < 0:
 		return fmt.Errorf("%w: host %s has a negative limit", ErrInvalid, h.ID)
@@ -148,7 +146,7 @@ func (l *Ledger) Observe(ctx context.Context, o Observation) (bool, error) {
 		case o.Boot == "" || o.At.IsZero() || o.At.After(now.Add(clockSkew)) || !o.Unmanaged.valid():
 			return false, fmt.Errorf("%w: observation of %s needs a boot, a time that has passed and real use",
 				ErrInvalid, o.Host)
-		case slices.Contains(m.Retired, o.Boot) || o.Boot == m.Boot && o.At.Before(m.SeenAt):
+		case slices.Contains(m.Retired, o.Boot) || o.At.Before(m.SeenAt):
 			return false, fmt.Errorf("%w: observation of %s", ErrStale, o.Host)
 		}
 		before := s.Epoch
@@ -277,7 +275,6 @@ func (s *state) retire(m *member, now time.Time) error {
 		}
 	}
 	m.Retired = append(m.Retired, m.Boot)
-	m.Retired = m.Retired[max(0, len(m.Retired)-bootsKept):]
 	m.Boot, m.SeenAt = "", time.Time{}
 	m.Unmanaged, m.Cached, m.Detail = Resources{}, nil, ""
 	return nil
