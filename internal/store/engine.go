@@ -424,7 +424,7 @@ func (op EngineAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 }
 
 func (op EngineSet) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
-	row, err := queries.GetEngineSession(ctx, op.ID)
+	row, err := queries.GetConversationSession(ctx, op.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("engine session %s: %w", op.ID, ErrNoEngineSession)
 	}

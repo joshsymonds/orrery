@@ -155,7 +155,7 @@ func readEngineDBTx(ctx context.Context, db interface {
 // engineSession returns the row of the engine or step session id, or an error that matches ErrNoEngineSession when
 // no such session exists.
 func engineSession(ctx context.Context, queries *sqlcgen.Queries, id string) (sqlcgen.Session, error) {
-	session, err := queries.GetEngineSession(ctx, id)
+	session, err := queries.GetConversationSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sqlcgen.Session{}, fmt.Errorf("%w: %s", ErrNoEngineSession, id)
 	}

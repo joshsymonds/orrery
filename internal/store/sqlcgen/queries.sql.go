@@ -4614,6 +4614,7 @@ const pruneEvents = `-- name: PruneEvents :execrows
 DELETE FROM events WHERE events.seq IN (
     SELECT pruned.seq FROM events AS pruned
     WHERE pruned.at < $1 AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+    AND NOT EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id AND kind = 'service')
     AND NOT (pruned.kind = 'session_placement' AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id)
         AND NOT EXISTS (SELECT 1 FROM events AS later WHERE later.session_id = pruned.session_id
             AND later.kind = pruned.kind AND later.seq > pruned.seq))
@@ -5439,7 +5440,7 @@ func (q *Queries) UpdateEngineLaunch(ctx context.Context, arg UpdateEngineLaunch
 const updateEngineSession = `-- name: UpdateEngineSession :execrows
 UPDATE sessions
 SET state = $1, changed = $2, seen = $3, question = $4, claude_session = $5, reason = $6, held = $7, model = $8, native_thread = $9
-WHERE id = $10 AND kind IN ('engine', 'step')
+WHERE id = $10 AND kind IN ('engine', 'step', 'service')
 `
 
 type UpdateEngineSessionParams struct {

@@ -1,0 +1,88 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// KindService shares the conversation event log but has no holder to adopt,
+// resume or age out. A service session is only created on first message.
+const KindService = "service"
+
+// ServiceSay is stamped on admission after checking both peer and device.
+// A pending ordinary send from before upgrade cannot impersonate a role turn.
+const ServiceSay = "service_say"
+
+type ConversationProject = sqlcgen.ConversationProjectsRow
+
+func (s *Store) ConversationProjects(ctx context.Context) ([]ConversationProject, error) {
+	rows, err := sqlcgen.New(s.read).ConversationProjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read conversation projects: %w", err)
+	}
+	return rows, nil
+}
+
+func (s *Store) ServiceSources(ctx context.Context) ([]sqlcgen.ServiceSourcesRow, error) {
+	rows, err := sqlcgen.New(s.read).ServiceSources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read shipping sources: %w", err)
+	}
+	return rows, nil
+}
+
+// ServiceTurn is the role's view of a trusted exchange, including its private
+// references to the operational state it showed. A missing reply is resumable.
+type ServiceTurn struct {
+	ID         string `json:"-"`
+	Owner      string `json:"owner"`
+	Reply      string `json:"reply"`
+	References string `json:"references,omitempty"`
+}
+
+func (s *Store) ServiceTurns(ctx context.Context, id string) ([]ServiceTurn, error) {
+	events, err := sqlcgen.New(s.read).ServiceHistory(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read service turns: %w", err)
+	}
+	turns := make([]ServiceTurn, 0)
+	for _, e := range events {
+		if e.Kind == EventEnginePrompt {
+			var p enginePromptPayload
+			if err = json.Unmarshal([]byte(e.Payload), &p); err != nil || !p.OwnerVerified || p.Sender != PromptSenderOwner || p.PromptID == "" {
+				return nil, errors.New("invalid service prompt")
+			}
+			turns = append(turns, ServiceTurn{ID: p.PromptID, Owner: p.Text})
+			continue
+		}
+		var b engineBlockPayload
+		if err = json.Unmarshal([]byte(e.Payload), &b); err != nil || len(turns) == 0 || b.Role != "assistant" {
+			return nil, errors.New("invalid service reply")
+		}
+		t := &turns[len(turns)-1]
+		t.Reply, t.References = b.Text, string(e.Refs)
+	}
+	return turns, nil
+}
+
+// ServiceReply commits the rendered text and private reference in the same
+// transaction. The latter is a closed record, never part of reconciliation.
+type ServiceReply struct{ ID, Message, Text, References string }
+
+func (r ServiceReply) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
+	if r.References != "" {
+		n, err := q.InsertDelivery(ctx, sqlcgen.InsertDeliveryParams{ID: "thread/" + r.Message, Data: []byte(r.References), Closed: true})
+		if err != nil {
+			return fmt.Errorf("store service references: %w", err)
+		}
+		if n != 1 {
+			return ErrDeliveryConflict
+		}
+	}
+	return (EngineBlock{ID: r.ID, Kind: "text", Role: "assistant", MessageID: r.Message, Text: r.Text}).applyEngine(ctx, q, now)
+}

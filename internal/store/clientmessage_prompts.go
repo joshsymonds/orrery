@@ -65,7 +65,7 @@ func readClientMessagePrompts(
 		if getErr != nil {
 			return nil, errors.Join(fmt.Errorf("read client message %s: %w", id, getErr), tx.Rollback())
 		}
-		if message.Kind == clientMessageSay && message.Target == session {
+		if (message.Kind == clientMessageSay || message.Kind == ServiceSay) && message.Target == session {
 			found[id] = true
 		}
 	}
