@@ -115,7 +115,14 @@ func declaredEdits(status, declared []string, selected bool, excluded *int64) ([
 		// A staged deletion can leave an ignored copy on disk. Only a separate
 		// untracked record makes a replacement visible, in either record order.
 		if _, seen := changed[name]; !seen || entry[:2] == "??" {
-			changed[name] = workspaceEdit{name: name, deleted: entry[:2] == "D " || entry[1] == 'D'}
+			// For unmerged paths (UD, DD), D describes one side of the
+			// conflict. Read the worktree resolution as for any other edit.
+			edit := workspaceEdit{name: name}
+			switch entry[:2] {
+			case "D ", " D", "MD", "TD", "AD":
+				edit.deleted = true
+			}
+			changed[name] = edit
 		}
 	}
 	edits := make([]workspaceEdit, 0, len(declared))

@@ -302,3 +302,25 @@ func TestWorkspaceHeadChecksWorktreeRoot(t *testing.T) {
 		wantError(t, dir, err, transport.ErrInvalid)
 	}
 }
+
+func TestSelectedConflictKeepsWorktreeResolution(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	// UD means the other side deleted the path. The local resolution still exists.
+	base := f.git("rev-parse", "HEAD:greeting")
+	f.write("greeting", "resolved\n")
+	ours := f.git("hash-object", "-w", "greeting")
+	f.git("update-index", "--force-remove", "greeting")
+	cmd := exec.CommandContext(t.Context(), "git", "-C", f.repo, "update-index", "--index-info")
+	cmd.Stdin = strings.NewReader("100644 " + base + " 1\tgreeting\n100644 " + ours + " 2\tgreeting\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	if status := f.git("status", "--porcelain"); status != "UD greeting" {
+		t.Fatal(status)
+	}
+	s, err := transport.Select(t.Context(), f.repo, f.head(), []string{"greeting"}, "", true, "")
+	if err != nil || len(s.Edits) != 1 || s.Edits[0].Blob != ours {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
