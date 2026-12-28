@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -10,6 +11,9 @@ import (
 // capacity and project grants remain independent. Revision changes on a new
 // membership or owner edit, never on unrelated observations or placements.
 type OwnerPolicy struct {
+	// Probes names attempts that may have reached a worker. Only a matching,
+	// still unacknowledged grant can hold up an owner reservation.
+	Probes        []Ticket  `json:"probes,omitempty"`
 	Revision      int64     `json:"revision"`
 	Message       string    `json:"message,omitempty"`
 	Light         bool      `json:"light,omitempty"`
@@ -62,6 +66,10 @@ func (s *state) editPolicy(m *member, change PolicyChange, now time.Time) error 
 		if !now.Before(change.Until) {
 			return fmt.Errorf("%w: reservation has already ended", ErrStale)
 		}
+		if len(s.pendingProbes(m)) != 0 {
+			return fmt.Errorf("%w: waiting for %s to confirm worker start or cancellation", ErrBusy, change.Host)
+		}
+		m.Owner.Probes = nil
 		m.Owner.ReservedUntil = change.Until
 		for _, r := range s.liveOn(change.Host) {
 			if r.Phase == Reserved {
@@ -105,4 +113,52 @@ func (s *state) expirePolicies(now time.Time) bool {
 		}
 	}
 	return changed
+}
+
+// CheckTransfer checks owner availability before sending a pack or staging
+// private bindings. A grant may predate the owner's reservation.
+func (l *Ledger) CheckTransfer(ctx context.Context, host string) error {
+	return l.apply(ctx, func(s *state, now time.Time) error {
+		m := s.Hosts[host]
+		if m == nil {
+			return fmt.Errorf("%w: host %s", ErrUnknown, host)
+		}
+		if now.Before(m.Owner.ReservedUntil) {
+			return fmt.Errorf("%w: %s reserved %s", ErrFenced, host, m.reservedReason().Detail)
+		}
+		return nil
+	})
+}
+
+// pendingProbes discards settled tickets as well as those for which a worker
+// has already acknowledged the start. Keep the list bounded by live work.
+func (s *state) pendingProbes(m *member) []Ticket {
+	return slices.DeleteFunc(m.Owner.Probes, func(t Ticket) bool {
+		r, err := s.find(t)
+		return err != nil || r.Host != m.Host.ID || r.Phase != Launched
+	})
+}
+
+// BeginProbe orders a potentially starting RPC against owner reservations.
+// Unlike CheckStart, this commits the decision before sending. If the reply
+// is lost, a reservation must wait for acknowledgment or a fenced stop.
+func (l *Ledger) BeginProbe(ctx context.Context, t Ticket) error {
+	return l.apply(ctx, func(s *state, now time.Time) error {
+		r, err := s.find(t)
+		if err != nil {
+			return err
+		}
+		m := s.Hosts[r.Host]
+		if r.Phase != Launched || m == nil || m.Boot != r.Boot {
+			return ErrFenced
+		}
+		if reasons := s.refusals(l.policy, m, r.Request, r.Held, now); len(reasons) > 0 {
+			return &IneligibleError{Ticket: t, Reasons: reasons}
+		}
+		m.Owner.Probes = s.pendingProbes(m)
+		if !slices.Contains(m.Owner.Probes, t) {
+			m.Owner.Probes = append(m.Owner.Probes, t)
+		}
+		return nil
+	})
 }

@@ -1,0 +1,377 @@
+package delivery
+
+import (
+	"context"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleettest"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+)
+
+func (f *captureFixture) reserveBuilder(ctx context.Context) error {
+	snap, err := f.ledger.Active(ctx)
+	if err != nil {
+		return err
+	}
+	return f.ledger.ApplyPolicy(ctx, fleet.PolicyChange{
+		Host:     "builder",
+		Revision: snap.Hosts[0].Owner.Revision,
+		Message:  "reserve",
+		Action:   "reserve",
+		Until:    f.now().Add(3 * time.Hour),
+	})
+}
+
+func TestReservationDuringTransfer(t *testing.T) {
+	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false) })
+	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true) })
+}
+
+func checkReservedTransfer(t *testing.T, afterStage bool) {
+	t.Helper()
+	f := newCaptureFixture(t)
+	var reserved, staged, released atomic.Bool
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == stageCommand {
+			staged.Store(true)
+		}
+		if q.Operation == reserveCommand && staged.Load() == afterStage && reserved.CompareAndSwap(false, true) {
+			if err := f.reserveBuilder(ctx); err != nil {
+				t.Error(err)
+				return nil, err
+			}
+		}
+		if q.Operation == cleanCommand && !afterStage && !released.Load() &&
+			exists(filepath.Join(root, "delivery", "commands", q.Execution, "work"), packFile) {
+			t.Error("source pack reached reserved host")
+		}
+		if q.Operation == probeCommand && !released.Load() {
+			t.Error("probe sent during reservation")
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	f.planning(t)
+	if _, err := f.capture(
+		t.Context(),
+		f.Controller,
+		engineer,
+		"transfer",
+		&v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	s := f.advanceUntil(t, nil, func(s *state) bool {
+		a := s.attempt("transfer")
+		snap, err := f.ledger.Active(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.Ended != 0 ||
+			reserved.Load() && len(snap.Queue) == 1 && snap.Queue[0].Request.ID == a.Execution && len(snap.Live) == 0
+	})
+	a := s.attempt("transfer")
+	if !reserved.Load() || staged.Load() != afterStage || a.Placement.Launches != 0 || a.Ended != 0 || a.Started != 0 {
+		t.Fatal("reserved", reserved.Load(), "staged", staged.Load(), s.attempt("transfer"))
+	}
+	snap, err := f.ledger.Active(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	released.Store(true)
+	change := fleet.PolicyChange{
+		Host:     "builder",
+		Revision: snap.Hosts[0].Owner.Revision,
+		Message:  "release",
+		Action:   "cancel",
+	}
+	if err = f.ledger.ApplyPolicy(t.Context(), change); err != nil {
+		t.Fatal(err)
+	}
+	f.wakeFleet()
+	s = f.advanceUntil(t, nil, func(s *state) bool {
+		a := s.attempt("transfer")
+		return a.Ended != 0 && a.Placement.Cleaned
+	})
+	if a = s.attempt("transfer"); a.Status.Phase != passed || a.Placement.Launches != 1 || !staged.Load() {
+		t.Fatal(a)
+	}
+}
+
+// The first read missed the launch. The second, immediately before cancellation,
+// sees the worker's durable acknowledgment.
+func TestReservationFindsAcknowledgedSpool(t *testing.T) {
+	f := newCaptureFixture(t)
+	var canceled atomic.Bool
+	var reads atomic.Int32
+	var launch atomic.Int64
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == reserveCommand {
+			answer := &wire.CommandAnswer{Staged: true, Fence: 1, Acknowledged: launch.Load()}
+			if reads.Add(1) == 1 {
+				// Before the stale answer reaches the controller, the worker
+				// accepts an earlier probe and the owner reserves its host.
+				launch.Store(f.now().UnixMilli())
+				return answer, f.reserveBuilder(ctx)
+			}
+			return answer, nil
+		}
+		if q.Operation == cancelCommand {
+			canceled.Store(true)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	dir, o, fl, target, _ := f.authorityFlight(t)
+	if err := markOnce(dir, "dispatch"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.beforeProbe(ctx, dir, o.workerAttempt(fl), target, fl)
+	if reads.Load() != 2 || fl.Reservation.Phase != fleet.Running {
+		t.Fatal(reads.Load(), fl.Reservation, err)
+	}
+	if err != nil || r != nil || canceled.Load() || fl.Launch == "" {
+		t.Fatal("cancel", canceled.Load(), "launch", fl.Launch, r, err)
+	}
+}
+
+func (f *captureFixture) authorityFlight(t *testing.T) (string, *order, *flight, commandTarget, fleet.Snapshot) {
+	t.Helper()
+	ctx := t.Context()
+	q := &v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+	if _, err := f.capture(ctx, f.Controller, engineer, "run", q); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.advance(ctx, f.state(t)); err != nil {
+		t.Fatal(err)
+	}
+	return grantAuthorityFlight(t, f.Controller, f.spool(f.state(t).attempt("run")))
+}
+
+func grantAuthorityFlight(
+	t *testing.T,
+	f *Controller,
+	dir string,
+) (string, *order, *flight, commandTarget, fleet.Snapshot) {
+	t.Helper()
+	ctx := t.Context()
+	snap, err := f.ledger.Active(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.syncGrants(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.observeHost(ctx, "builder"); err != nil {
+		t.Fatal(err)
+	}
+	round, err := f.ledger.Schedule(ctx)
+	if err != nil || len(round.Admitted) != 1 {
+		t.Fatal(round, err)
+	}
+	o, err := readRecord[order](dir, orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fl, err := f.launchFlight(ctx, dir, o, nil, round.Admitted[0])
+	if err != nil || fl == nil {
+		t.Fatal(fl, err)
+	}
+	target, err := f.target("builder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, o, fl, target, snap
+}
+
+// Simulate recovery after the Shipper lost authority. The active Design
+// alone cannot authorize the staged delivery.
+func TestStagedDeliveryLosesAuthority(t *testing.T) {
+	t.Run("recovery", func(t *testing.T) { checkStagedDeliveryRevocation(t, false) })
+	t.Run("during sample", func(t *testing.T) { checkStagedDeliveryRevocation(t, true) })
+}
+
+func checkStagedDeliveryRevocation(t *testing.T, duringSample bool) {
+	t.Helper()
+	f := newCaptureFixture(t)
+	var canceled atomic.Bool
+	var revoke atomic.Pointer[state]
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == sampleCommand && q.Directory != identityOnly {
+			if s := revoke.Swap(nil); s != nil {
+				if err := f.save(ctx, s); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if q.Operation == cancelCommand {
+			canceled.Store(true)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	dir, o, fl, target, _ := f.authorityFlight(t)
+	s := f.state(t)
+	s.attempt("run").Origin = deliveryCommand
+	o.Origin = deliveryCommand
+	if err := persist(filepath.Join(dir, orderFile), o); err != nil {
+		t.Fatal(err)
+	}
+	if !duringSample {
+		if err := f.save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := o.workerAttempt(fl)
+	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if duringSample {
+		revoke.Store(s)
+	}
+	r, err := f.beforeProbe(ctx, dir, a, target, fl)
+	if err != nil || r == nil || r.Acknowledged != 0 || !canceled.Load() {
+		t.Fatal("canceled", canceled.Load(), r, err)
+	}
+}
+
+func TestReservationAfterProbeCheck(t *testing.T) {
+	f := newCaptureFixture(t)
+	var probes atomic.Int32
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == probeCommand {
+			probes.Add(1)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	dir, o, fl, target, snap := f.authorityFlight(t)
+	a := o.workerAttempt(fl)
+	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if r, err := f.beforeProbe(ctx, dir, a, target, fl); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	change := fleet.PolicyChange{
+		Host:     "builder",
+		Revision: snap.Hosts[0].Owner.Revision,
+		Message:  "reserve",
+		Action:   "reserve",
+		Until:    f.now().Add(3 * time.Hour),
+	}
+	if err := f.ledger.ApplyPolicy(ctx, change); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.sendScheduled(ctx, dir, a, target, fl)
+	if err != nil || r == nil || r.Replace != replaceNever || r.Acknowledged != 0 {
+		t.Fatal(r, err)
+	}
+	if probes.Load() != 0 {
+		t.Fatal("probe sent during reservation")
+	}
+}
+
+func TestJointStagedMandateRecovery(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	y.policy = nil
+	y.agree()
+	for _, id := range []string{"list", "notes"} {
+		y.design(id, y.commit(y.base, map[string]string{id: "new " + id}), intended(publicationRequired))
+		y.edit(id, func(s *state) {
+			recipe := &v1.ProjectRecipe{
+				Activate:   hostTools,
+				Scheduling: &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "builder"}}},
+			}
+			if err := y.configure(ctx, s, recipe, ""); err != nil {
+				t.Fatal(err)
+			}
+		})
+		grant := &v1.ShippingInstruction{Mandate: true, Text: "Deliver this change."}
+		if id == "notes" {
+			grant.Until = y.now().Add(time.Hour).UnixMilli()
+		}
+		y.tell(id, "deliver-"+id, grant)
+		y.deliveryStep(
+			id,
+			"members",
+			`{"audience":{"source":"observed","members":[{"target":"service:app","state":"AUDIENCE_STATE_REQUIRED"}]}}`,
+		)
+	}
+	y.settle()
+	y.wantStates("active list notes")
+	id := y.lane().Batches[0].Id
+	y.accept(id)
+	y.settle()
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "builder")
+	steps := enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})
+	y.steps = steps
+	host := &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192}
+	if err := y.changeFleet(
+		ctx,
+		&v1.FleetRequest{OperationId: "enroll", Action: &v1.FleetRequest_Enroll{Enroll: host}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	const write = `{"capture":{"argv":["true"],"schedule":{"cpus":1,"memoryMib":128,"quiet":true}}}`
+	a := y.deliveryStep(id, "write", write).Attempt
+	if len(a.DeliveryMandates) != 2 {
+		t.Fatal(a)
+	}
+	y.pass(id)
+	dir, o, fl, target, _ := grantAuthorityFlight(t, y.Controller, y.spool(a))
+	if wanted, err := y.Controller.wanted(ctx, o); err != nil || !wanted {
+		t.Fatal("joint mandate not live", err)
+	}
+	j := &job{
+		Root:       y.root,
+		RootID:     fl.Target.Root,
+		Attempt:    o.workerAttempt(fl),
+		Source:     &o.Source,
+		Argv:       o.Argv,
+		Disposable: true,
+	}
+	if r, failure := y.stageRemote(ctx, dir, j, target); failure != nil || r != nil {
+		t.Fatal(r, failure)
+	}
+	y.skew += 2 * time.Hour
+	y.restart(nil)
+	y.ledger = fleet.New(ledgerStorage{y.db}, fleet.DefaultPolicy(), y.Controller.now)
+	y.steps = steps
+	if wanted, err := y.Controller.wanted(ctx, o); err != nil || wanted {
+		t.Fatal("expired mandate still live", err)
+	}
+	if err := y.drive(ctx, fl.Reservation, nil); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := y.ledger.Active(ctx)
+	if err != nil || len(snap.Live) != 0 || snap.Totals.Launches != 0 || !exists(dir, receiptFile) {
+		t.Fatal(snap, err)
+	}
+	y.pass(id)
+	if a := y.state(id).attempt("write"); a.Ended == 0 || !a.Placement.Cleaned || a.Placement.Launches != 0 {
+		t.Fatal(a)
+	}
+	next := o.Request
+	next.ID = "next"
+	next.Submitted = time.Time{}
+	if err = y.ledger.Enqueue(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	round, err := y.ledger.Schedule(ctx)
+	if err != nil || len(round.Admitted) != 1 || round.Admitted[0].Request.ID != next.ID {
+		t.Fatal(round, err)
+	}
+}
