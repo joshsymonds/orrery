@@ -192,3 +192,47 @@ test("A mapped project schedules from its working checkout and keeps the schedul
     assert.ok(root.querySelector('section.read.project [data-key="session:ship"]'));
   });
 });
+
+test("A schedule shows its actual directory alongside work elsewhere on the same repository", async t => {
+  const project = { host: "halyard", dir: here };
+  const schedules = [makeSchedule({ id: "local", project, inherited: project })];
+  await withApp(t, [
+    row("older", { repositoryId: "opaque", started: 1 }),
+    row("newer", { repositoryId: "opaque", started: 2, project: "/other/lighthouse" }),
+  ], { schedules }, async ({ press, shows }) => {
+    await press("[data-scheduled]");
+    await press("section.project .job > .pc-row");
+    const facts = await shows(".job-facts");
+    assert.ok(facts.textContent.includes(here), facts.textContent);
+  });
+});
+
+test("Scheduling from the Shipper's directory returns to that checkout after save", async t => {
+  const dir = "/controller/app";
+  await withApp(t, [
+    row("work", { repositoryId: "opaque", started: 1 }),
+    row("ship", { repositoryId: "opaque", serviceRole: "shipper", project: dir }),
+  ], {}, async ({ press, shows, type }) => {
+    await press(".convo-head button", "app");
+    assert.equal((await shows(".proj-head .path")).textContent, dir);
+    await press("section.read.project button", "Schedule");
+    await type("Title", "Review");
+    await type("Prompt", "Check results");
+    await type("From now", "10d");
+    await press('[role="dialog"] button[type="submit"]');
+    await shows(".job-body");
+    assert.equal((await shows(".proj-head .path")).textContent, dir);
+  });
+});
+
+test("Opening the card from an older remote conversation keeps that working checkout", async t => {
+  await withApp(t, [
+    row("remote", { repositoryId: "opaque", started: 1, host: "brine", project: "/remote/lighthouse" }),
+    row("newer", { repositoryId: "opaque", started: 2 }),
+    row("ship", { repositoryId: "opaque", serviceRole: "shipper", project: "/controller/app" }),
+  ], {}, async ({ press, shows }) => {
+    await press('.dir [data-key="session:remote"]');
+    await press("button.proj");
+    assert.equal((await shows(".proj-head .path")).textContent, "/remote/lighthouse");
+  });
+});

@@ -36,7 +36,9 @@ const noDirectoryPlace: Place = { key: noDirectoryKey, dir: "", name: noDirector
 // Use the exact host and directory for schedule lookup. Preserve the legacy
 // blank prefix for the serving host.
 export function checkoutKey(dir: string, host: string, serving: string): string {
-  return `${host === serving ? "" : host}|${dir}`;
+  // The schedule service cleans directory separators before returning a project.
+  const path = dir.replace(/\/+/g, "/").replace(/(.)\/$/, "$1");
+  return `${host === serving ? "" : host}|${path}`;
 }
 
 // Fold only for legacy grouping. A mapped checkout may be an independent repo
@@ -134,8 +136,9 @@ export function scheduleRoutes(rows: readonly Row[], serving: string): ReadonlyM
 // For project actions prefer the open checkout, then the most recent
 // working checkout. The card keeps its stable repository route.
 export function projectCheckout(project: Project, serving: string, cursor: string): Project {
-  const work = [...project.convos, ...project.ended].filter(({row}) => !row.serviceRole && row.project);
-  const checkout = (work.find(item => item.key === cursor) ?? work[0])?.row;
+  const rows = [...project.convos, ...project.ended];
+  const checkout = (rows.find(item => item.key === cursor && item.row.project) ??
+    rows.find(({ row }) => !row.serviceRole && row.project))?.row;
   if (!checkout?.repositoryId) return project;
   return {...project, ...projectOf(checkout.project, checkout.host, serving, "checkout"), key:project.key};
 }

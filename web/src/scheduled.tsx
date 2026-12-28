@@ -184,7 +184,7 @@ function Detail({ schedule, client, book, onEdit, onOpenRun }: Omit<ScheduledPro
         <dd>{status === "paused" ? "Paused" : schedule.nextRunText || "None"}</dd>
         <dt>Host</dt>
         <dd>{effective?.host || "unknown"} · {origin(overrides?.host)}</dd>
-        {effective !== undefined && effective.dir !== schedule.project?.dir && (
+        {effective?.dir && (
           <>
             <dt>Directory</dt>
             <dd>{effective.dir}</dd>

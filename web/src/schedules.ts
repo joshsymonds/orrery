@@ -78,7 +78,7 @@ export function scheduleProject({ project }: Schedule, serving: string, routes?:
   const dir = project?.dir ?? "";
   const host = project?.host || serving;
   const key = routes?.get(checkoutKey(dir, host, serving));
-  const place = projectOf(dir, host, serving, key ? "checkout" : "group");
+  const place = projectOf(dir, host, serving, "checkout");
   return { ...place, key: key ?? place.key, convos: [], ended: [] };
 }
 
