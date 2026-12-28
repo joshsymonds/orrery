@@ -658,8 +658,9 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	linked, other := repo+".worktrees/topic", repo+".worktrees/demo"
 	stepGitTestRun(t, repo, "worktree", "add", "--detach", linked, "HEAD")
 	stepGitTestRun(t, repo, "init", "-q", other)
-	var sessions []store.EngineOp
-	for id, dir := range map[string]string{"main": repo, "topic": linked, "demo": other} {
+	checkouts := map[string]string{"main": repo, "topic": linked, "demo": other}
+	sessions := make([]store.EngineOp, 0, len(checkouts))
+	for id, dir := range checkouts {
 		sessions = append(
 			sessions,
 			store.EngineAdd{ID: id, Dir: dir, Host: testHostName, Kind: store.KindEngine, State: "idle"},
@@ -682,7 +683,7 @@ func TestScheduleCheckoutReach(t *testing.T) {
 		if row.Project.Dir != dir || row.Effective.Dir != dir {
 			t.Errorf("selected %s, read back %v", dir, row)
 		}
-		for _, id := range []string{"main", "topic", "demo"} {
+		for id := range checkouts {
 			_, err = as(ctx, id, &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
 			if (dir == other) == (id == "demo") {
 				if err != nil {
