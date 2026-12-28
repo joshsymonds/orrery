@@ -158,15 +158,6 @@ func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
 }
 
 func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly bool) (*threadDirectory, error) {
-	d := &threadDirectory{
-		projects:     map[string]*projectView{},
-		aliases:      map[string]projectLocation{},
-		roots:        map[projectLocation]projectLocation{},
-		rows:         map[string]store.ConversationProject{},
-		repositories: map[string]string{},
-		panes:        map[string]string{},
-		resolved:     map[projectLocation]projectLocation{},
-	}
 	// An ordinary conversation can predate the reservation of role IDs.
 	// Its stored kind determines whether a targeted read needs host roots.
 	shipperID := id != schedulerID() && protocol.ServiceThread(id)
@@ -178,21 +169,33 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 			return nil, fmt.Errorf("read projects: %w", err)
 		}
 	}
-	c.threadIndex.remember(c, rows)
 	ordinary := id != "" &&
 		slices.ContainsFunc(
 			rows,
 			func(r store.ConversationProject) bool { return r.ID == id && r.Kind == store.KindEngine },
 		)
-	if ordinary || id != schedulerID() {
-		sources, err := c.threadSources(ctx)
-		if err != nil {
-			return nil, err
-		}
-		d.indexSources(c, sources)
-		if failure := d.indexHosts(ctx, c, id == ""); failure != nil {
-			return nil, failure
-		}
+	if id == schedulerID() && !ordinary {
+		d := &threadDirectory{rows: map[string]store.ConversationProject{}}
+		d.indexRows(c, rows)
+		return d, nil
+	}
+	c.threadIndex.remember(c, rows)
+	sources, err := c.threadSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d := &threadDirectory{
+		projects:     map[string]*projectView{},
+		aliases:      map[string]projectLocation{},
+		roots:        map[projectLocation]projectLocation{},
+		rows:         map[string]store.ConversationProject{},
+		repositories: map[string]string{},
+		panes:        map[string]string{},
+		resolved:     map[projectLocation]projectLocation{},
+	}
+	d.indexSources(c, sources)
+	if failure := d.indexHosts(ctx, c, id == ""); failure != nil {
+		return nil, failure
 	}
 	if panesOnly {
 		return d, nil
@@ -324,11 +327,7 @@ func (p *projectView) status(c *Controller) string {
 	return c.shipperStatus(l, p.designs)
 }
 
-func (c *Controller) roleRow(d *threadDirectory, id string) *public.HeadlessSession {
-	r := d.rows[id]
-	if p := d.shipper(id); p != nil && p.latest.ID != "" && r.State != "working" {
-		r = p.latest
-	}
+func (c *Controller) roleRow(id string, r store.ConversationProject) *public.HeadlessSession {
 	stamp := func(text string) int64 {
 		unix, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {
@@ -372,7 +371,7 @@ func (c *Controller) Project(
 		return connect.NewResponse(&v1.ProjectResponse{PaneRepositories: d.panes}), nil
 	}
 	if id == "" || id == schedulerID() {
-		row := c.roleRow(d, schedulerID())
+		row := c.roleRow(schedulerID(), d.rows[schedulerID()])
 		row.Label, row.Headline, row.ServiceRole = "Scheduler", "Scheduler", "scheduler"
 		summary, hosts, readErr := c.schedulerStatus(ctx)
 		if readErr != nil {
@@ -385,25 +384,30 @@ func (c *Controller) Project(
 		}
 		out.Threads = append(out.Threads, row)
 	}
-	var keys []string
 	if id == "" {
-		keys = slices.Sorted(maps.Keys(d.projects))
+		for _, key := range slices.Sorted(maps.Keys(d.projects)) {
+			out.Threads = append(out.Threads, c.shipperRow(d, key, d.projects[key]))
+		}
 	} else if p := d.shipper(id); p != nil {
 		out.HistoryIds = p.historyIDs(id)
-		keys = []string{id}
-	}
-	for _, key := range keys {
-		p := d.shipper(key)
-		row := c.roleRow(d, key)
-		row.Label, row.Headline, row.ServiceRole = shipper, shipper, "shipper"
-		row.Dir, row.RepositoryId = p.location.dir, p.location.key()
-		if p.location.host != "" {
-			row.Host = p.location.host
-		}
-		row.RoleStatus = p.status(c)
-		out.Threads = append(out.Threads, row)
+		out.Threads = append(out.Threads, c.shipperRow(d, id, p))
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) shipperRow(d *threadDirectory, id string, p *projectView) *public.HeadlessSession {
+	r := d.rows[id]
+	if p.latest.ID != "" && r.State != "working" {
+		r = p.latest
+	}
+	row := c.roleRow(id, r)
+	row.Label, row.Headline, row.ServiceRole = shipper, shipper, "shipper"
+	row.Dir, row.RepositoryId = p.location.dir, p.location.key()
+	if p.location.host != "" {
+		row.Host = p.location.host
+	}
+	row.RoleStatus = p.status(c)
+	return row
 }
 
 // The display key follows the physical checkout. The exact path in the
