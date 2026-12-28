@@ -633,6 +633,14 @@ func checkMovedRefusal(t *testing.T, shipper *deliveryPeer, target, moved string
 		t.Fatal(err)
 	}
 	if reply.Code != 0 {
+		// Reconciliation can retire the assignment before the peer pipe closes.
+		// The caller verifies the replacement batch's base and absence of a write.
+		if strings.HasPrefix(
+			reply.Output,
+			"failed_precondition: this execution cannot act on amended or reassigned work",
+		) {
+			return
+		}
 		t.Fatalf("publication request failed: %s", reply.Output)
 	}
 	if e := actResponse(t, reply.Output).GetEffect(); e.GetConfirmed() || !strings.Contains(e.GetUncertainty(), moved) {
@@ -662,6 +670,7 @@ func TestShippingMovedBase(t *testing.T) {
 	e.design = serves(t, e)
 	batch := p.queue(t, batches(2))
 	if batch.Batches[0].Batch.State != "dissolved" || batch.Batches[1].Batch.Id != e.design ||
+		batch.Batches[1].Batch.Base != moved ||
 		!strings.Contains(e.Prompt, "list/list-candidate does not merge") {
 		t.Fatalf("the conflict should reach the Engineer of a new combination: %v %s", batch, e.Prompt)
 	}

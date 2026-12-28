@@ -418,8 +418,17 @@ func (p *page) blueprints(all []*v1.Blueprint) {
 
 func (p *page) sources(all []*v1.ShippingMember) {
 	entries := make([]string, 0, len(all))
+	// A shared audience is already listed on the Release. Show the split
+	// when a destination belongs to only some of the sources.
+	split := slices.ContainsFunc(all, func(m *v1.ShippingMember) bool {
+		return !slices.Equal(m.Destinations, all[0].Destinations)
+	})
 	for _, m := range all {
-		entries = append(entries, facts(m.Design+"/"+m.Candidate, m.Revision, strings.Join(m.Destinations, ", ")))
+		var destinations string
+		if split {
+			destinations = strings.Join(m.Destinations, ", ")
+		}
+		entries = append(entries, facts(m.Design+"/"+m.Candidate, m.Revision, destinations))
 	}
 	p.list("Source", entries)
 }

@@ -1240,7 +1240,15 @@ func TestDeliveryFleetBaselineRecheck(t *testing.T) {
 		s.run(t, fleetController, next(c.id), "switch")
 		s.appears(t, fleetController, "ledger-"+c.id+"-baseline-0")
 		c.change()
-		s.write(t, "passed", fleetController, "probe-baseline")
+		// The simulator may already be reading the next verdict. Never expose
+		// an empty file between truncating "unknown" and writing "passed".
+		s.write(t, "passed", fleetController, "next-baseline")
+		if err := os.Rename(
+			s.path(fleetController, "next-baseline"),
+			s.path(fleetController, "probe-baseline"),
+		); err != nil {
+			t.Fatal(err)
+		}
 		s.settled(t, fleetController, c.id).want(t, "refused", fleetStops).because(t, c.reason)
 		if c.id == "op-held" {
 			s.run(t, fleetController, nil, "unhold", "owner").want(t, "released", 0)
