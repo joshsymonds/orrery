@@ -508,9 +508,10 @@ function LiveApp({
   // The trees before the chips and the search narrow them. The rail's tiles come from the inbox's tree whatever view the
   // list shows, so a project keeps its tile and count in the Archived view.
   const serving = host?.host ?? "";
-  const book = useSchedules(clients.schedules, inventoryRows, activeView);
-  const { schedules } = book;
-  const routes = useMemo(() => scheduleRoutes(inventoryRows, serving), [inventoryRows, serving]);
+  const checkouts = useMemo(() => scheduleRoutes(inventoryRows, serving), [inventoryRows, serving]);
+  const book = useSchedules(clients.schedules, inventoryRows, activeView, serving, checkouts);
+  const { schedules, primaries } = book;
+  const routes = useMemo(() => Object.assign(new Map(checkouts), { roots: checkouts.roots, primaries }), [checkouts, primaries]);
   const scheduleCounts = useMemo(() => countSchedules(schedules, serving, routes), [schedules, serving, routes]);
   // A project with work still to start keeps its place after its last conversation leaves the list, and one whose schedules
   // are over is found under Archived.

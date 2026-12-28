@@ -72,6 +72,7 @@ export interface Slices {
   readonly spend: readonly UsageSeatSpend[];
   // schedules and scheduleRuns, by schedule id, are what the Schedules service starts from. Unset, no project has any.
   readonly schedules?: readonly Schedule[];
+  readonly schedulePrimaries?: Readonly<Record<string, string>>;
   readonly scheduleRuns?: Readonly<Record<string, ScheduleRun[]>>;
 }
 
