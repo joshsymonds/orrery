@@ -6,12 +6,17 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.orrery.ui.applyDelta
+import io.github.joshsymonds.orrery.ui.shownItems
+import io.github.joshsymonds.orrery.ui.unread
 import java.io.File
 import java.net.Proxy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -21,7 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
 
-/** Read-only Android half of the disposable two-client journey. See android/role-journey.md. */
+/** Android half of the disposable two-client journey. See android/role-journey.md. */
 class RoleJourneyTest {
     private val output = File("build/outputs/role-journey")
     private val held = output.resolve("held.json")
@@ -38,16 +43,23 @@ class RoleJourneyTest {
         val fixture = fixture()
         output.mkdirs()
         lifted.delete()
-        held.writeText(fixture.read().toString(2))
+        held.writeText(fixture.read(markRead = System.getenv("ORRERY_TEST_EARLY_ID") != null).toString(2))
     }
 
     @Test fun afterElectron() {
         val fixture = fixture()
         val before = JSONObject(held.readText())
-        val after = fixture.read()
+        val after = fixture.read(expectUnread = System.getenv("ORRERY_TEST_EARLY_ID") != null)
         lifted.writeText(after.toString(2))
         verify(before, after)
         assertEquals(fields(after), fields(fixture.read()))
+    }
+
+    @Test fun detachOffline() {
+        val fixture = fixture()
+        val barrier = System.getenv("ORRERY_TEST_DETACH")
+        assumeNotNull(barrier)
+        fixture.detach(requireNotNull(barrier), requireNotNull(System.getenv("ORRERY_TEST_EARLY_ID")))
     }
 
     private class Fixture(private val url: String, private val repository: String) {
@@ -62,11 +74,38 @@ class RoleJourneyTest {
             override fun nextDeviceSeq(): Long = error("Read-only fixture")
         }
 
-        fun read(): JSONObject = runBlocking {
+        private fun client(): OrreryClient {
             val transport = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).addInterceptor { chain ->
                 chain.proceed(chain.request().newBuilder().header("Tailscale-User-Login", "owner@example.invalid").build())
             }
-            val client = OrreryClient(url, device = device, transport = transport)
+            return OrreryClient(url, device = device, transport = transport)
+        }
+
+        fun detach(barrier: String, id: String) = runBlocking {
+            require(barrier.matches(Regex("http://127[.]0[.]0[.]1:[0-9]+")))
+            val client = client()
+            suspend fun read(after: Long) = flow { client.watchSession(id, after) { emit(it) } }.first()
+            val joined = null.applyDelta(read(0))
+            assertTrue(joined.seq > 0)
+            assertEquals(repository, joined.pane?.repositoryId)
+            assertEquals(6, joined.shownItems().size)
+            assertTrue(joined.shownItems().last().text.contains("Lifted hold"))
+            val request = Request.Builder().url(barrier).post(byteArrayOf().toRequestBody()).build()
+            OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).build()
+                .newCall(request).execute().use { assertEquals(204, it.code) }
+            val delta = read(joined.seq)
+            assertTrue(delta.reset)
+            val detached = joined.applyDelta(delta)
+            assertEquals(id, detached.transcript)
+            assertEquals(System.getenv("ORRERY_TEST_REMOTE"), detached.pane?.repositoryId)
+            assertEquals(joined.shownItems().take(2), detached.shownItems())
+            assertEquals(System.getenv("ORRERY_TEST_EARLY_PROMPT"), detached.shownItems().first().promptId)
+            val page = client.sessionOlder(id, detached.oldest)
+            assertTrue(page.items.isEmpty() && !page.more)
+        }
+
+        fun read(markRead: Boolean = false, expectUnread: Boolean = false): JSONObject = runBlocking {
+            val client = client()
             val rows = client.headless().filter { it.serviceRole == "shipper" }
             val target = rows.single { it.repositoryId == repository }
             val threads = JSONObject()
@@ -85,6 +124,12 @@ class RoleJourneyTest {
                         .put("client", item.client).put("promptId", item.promptId))
                 }
                 threads.put(row.repositoryId, JSONObject().put("id", row.id).put("status", row.roleStatus).put("history", history))
+            }
+            if (markRead || expectUnread) assertTrue(target.unread())
+            if (markRead) {
+                client.sessionSeen(target.id)
+                val updated = client.headless().single { it.id == target.id }
+                assertTrue(updated.seen >= target.newestReply && !updated.unread())
             }
             JSONObject().put("target", target.repositoryId).put("threads", threads)
         }

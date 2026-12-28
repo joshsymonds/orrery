@@ -41,13 +41,24 @@ func TestThreadDetachOffline(t *testing.T) {
 	a := threadHold(t, y)
 	mapRemoteThread(t, y)
 	oneProject(t, phone, localProject(y.repo), 3)
-	if got := phone.exchange(t, a, "focus", "Why is publication held?", "", 1); !strings.Contains(got, "Wait for demo") {
+	if got := phone.exchange(
+		t,
+		a,
+		"focus",
+		"Why is publication held?",
+		"",
+		1,
+	); !strings.Contains(
+		got,
+		"Wait for demo",
+	) {
 		t.Fatal(got)
 	}
 	watch := web.open(t, b)
 	joined := nextThread(t, watch)
 	watch.Close()
-	if joined.Seq <= 0 || len(joined.Items) != 4 || joined.Items[0].Message != "early" || joined.Items[2].Message != "focus" {
+	if joined.Seq <= 0 || len(joined.Items) != 4 || joined.Items[0].Message != "early" ||
+		joined.Items[2].Message != "focus" {
 		t.Fatal(joined)
 	}
 	other := independentProject(t, y)
@@ -55,7 +66,9 @@ func TestThreadDetachOffline(t *testing.T) {
 	before, second := y.state("list").version, y.state("second").version
 	for _, client := range []threadClient{web, phone} {
 		resumed := nextThread(t, client.resume(t, b, joined.Seq, 1))
-		if !resumed.Reset_ || resumed.Transcript != b || resumed.Oldest <= 0 || len(resumed.Items) != 1 || resumed.Items[0].Text != reply || resumed.State.GetSession().GetId() != b {
+		if !resumed.Reset_ || resumed.Transcript != b || resumed.Oldest <= 0 || len(resumed.Items) != 1 ||
+			resumed.Items[0].Text != reply ||
+			resumed.State.GetSession().GetId() != b {
 			t.Fatalf("%s retained another project's history at cursor %d: %v", client.device, joined.Seq, resumed)
 		}
 		req := connect.NewRequest(&public.SessionsOlderRequest{Id: b, Before: resumed.Oldest})
@@ -77,12 +90,18 @@ func TestThreadDetachOffline(t *testing.T) {
 }
 
 func TestThreadJoinedSeen(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"virtual", "materialized"} {
 		t.Run(mode, func(t *testing.T) {
 			y := newYard(t)
 			now := time.Now().Truncate(time.Second)
 			y.now = func() time.Time { return now }
-			remoteThreadRows(t, y, store.EngineAdd{ID: "child", Host: "worker", Dir: remoteChild}, store.EngineAdd{ID: "sibling", Host: "worker", Dir: "/elsewhere/app"})
+			remoteThreadRows(
+				t,
+				y,
+				store.EngineAdd{ID: "child", Host: "worker", Dir: remoteChild},
+				store.EngineAdd{ID: "sibling", Host: "worker", Dir: "/elsewhere/app"},
+			)
 			web, phone, _ := threadClients(t, y, true)
 			root := projectLocation{"worker", remoteRepo}.threadID()
 			child := projectLocation{"worker", remoteChild}.threadID()

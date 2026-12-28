@@ -592,7 +592,7 @@ func (c *Controller) ServiceSeen(ctx context.Context, id string) error {
 	for _, member := range p.members {
 		ops = append(ops, store.ServiceSeen{ID: member, Seen: seen})
 	}
-	if err := c.db.ApplyEngine(ctx, ops, now); err != nil {
+	if err = c.db.ApplyEngine(ctx, ops, now); err != nil {
 		return fmt.Errorf("mark Shipper history seen: %w", err)
 	}
 	return nil

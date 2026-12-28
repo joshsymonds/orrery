@@ -121,7 +121,12 @@ func (c threadClient) open(
 	return c.resume(t, id, 0, 0)
 }
 
-func (c threadClient) resume(t *testing.T, id string, after int64, limit uint32) *connect.ServerStreamForClient[public.SessionsWatchConversationResponse] {
+func (c threadClient) resume(
+	t *testing.T,
+	id string,
+	after int64,
+	limit uint32,
+) *connect.ServerStreamForClient[public.SessionsWatchConversationResponse] {
 	t.Helper()
 	req := connect.NewRequest(&public.SessionsWatchConversationRequest{Id: id, After: after, Limit: limit})
 	c.headers(req)
@@ -164,7 +169,9 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 	y.ThreadChanges = feed.Publish
 	parts := clientinbox.NewHandlers()
 	writer := enginehost.NewWriter(enginehost.WriterConfig{Applier: db})
-	manager := enginehost.NewManager(enginehost.Config{Store: db, Writer: writer, Now: y.now, ServiceSeen: y.ServiceSeen})
+	manager := enginehost.NewManager(
+		enginehost.Config{Store: db, Writer: writer, Now: y.now, ServiceSeen: y.ServiceSeen},
+	)
 	done := make(chan struct{})
 	go func() { defer close(done); writer.Run(t.Context()) }()
 	t.Cleanup(func() { manager.Close(); <-done })

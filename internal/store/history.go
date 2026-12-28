@@ -311,7 +311,10 @@ func (r *Reader) OtherShipperHistory(ctx context.Context, target, scheduler stri
 	var possible bool
 	err := r.readEngine(ctx, func(q *sqlcgen.Queries) error {
 		var err error
-		possible, err = q.OtherShipperHistory(ctx, sqlcgen.OtherShipperHistoryParams{Target: target, Scheduler: scheduler, CursorSeq: after})
+		possible, err = q.OtherShipperHistory(
+			ctx,
+			sqlcgen.OtherShipperHistoryParams{Target: target, Scheduler: scheduler, CursorSeq: after},
+		)
 		if err != nil {
 			return fmt.Errorf("check prior Shipper history: %w", err)
 		}

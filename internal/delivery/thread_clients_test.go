@@ -4,6 +4,8 @@ package delivery
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +30,7 @@ func TestRoleClients(t *testing.T) {
 	web, _, sender := threadClients(t, y, true)
 	target := projectLocation{"worker", remoteChild}
 	id := oneProject(t, web, target, 1)
+	earlyID := id
 	var independent projectLocation
 	env := []string{
 		"ORRERY_TEST_URL=" + web.origin,
@@ -127,7 +130,7 @@ func TestRoleClients(t *testing.T) {
 	}
 	restart()
 	retryThreadSend(t, y, web, expected[0].PromptID)
-	env = append(env, "ORRERY_TEST_EARLY_PROMPT="+expected[0].PromptID)
+	env = append(env, "ORRERY_TEST_EARLY_PROMPT="+expected[0].PromptID, "ORRERY_TEST_EARLY_ID="+earlyID)
 	android("beforeElectron", "held", "Wait for demo")
 	electron("ask", "Why is publication held?")
 	turns, err := y.db.ServiceTurns(t.Context(), id)
@@ -158,6 +161,46 @@ func TestRoleClients(t *testing.T) {
 		after.version,
 		untouched,
 	)
+
+	// Both clients keep their actual first snapshot in memory. Between watches
+	// the fixture records a second claim on B, with no change to either queue.
+	detach := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "expected POST", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := y.change(r.Context(), "second", func(s *state) bool {
+			s.Invocations[0].Host = "worker"
+			s.Invocations[0].Workspace = remoteRepo
+			return true
+		}); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer detach.Close()
+	env = append(
+		env,
+		"ORRERY_TEST_DETACH="+detach.URL,
+		"ORRERY_TEST_REMOTE="+(projectLocation{"worker", remoteRepo}).key(),
+	)
+	t.Log(run("web/desktop-test/roles.sh", "detach"))
+	y.edit("second", func(s *state) { s.Invocations[0].Host = ""; s.Invocations[0].Workspace = "" })
+	out := run("gradle", "-p", "android", "testDebugUnitTest", "--tests", "*RoleJourneyTest.detachOffline")
+	if !strings.Contains(out, "detachOffline PASSED") {
+		t.Fatal(out)
+	}
+	t.Log("Android detachOffline PASSED")
+	if y.state("list").version != after.version || len(y.state("second").Instructions) != 1 {
+		t.Fatal("reading changed holds")
+	}
+	retryThreadSend(t, y, web, expected[0].PromptID)
+	remote, err := y.db.ServiceTurns(t.Context(), earlyID)
+	if err != nil || len(remote) != 1 || remote[0].ID != expected[0].PromptID || remote[0].Reply != expected[1].Text {
+		t.Fatal(remote, err)
+	}
+
 }
 
 func retryThreadSend(t *testing.T, y *yard, web threadClient, id string) {

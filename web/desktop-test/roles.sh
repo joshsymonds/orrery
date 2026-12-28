@@ -7,7 +7,7 @@ umask 077
 cd "$(dirname "$0")/../.."
 root=$(mktemp -d /tmp/orrery-roles.XXXXXXXX)
 trap 'rm -rf "$root"' EXIT
-if [[ ${1-} == early || ${1-} == ask || ${1-} == lift ]]; then
+if [[ ${1-} == early || ${1-} == ask || ${1-} == lift || ${1-} == detach ]]; then
   # The assembler may supply a path in this journey's private temporary
   # directory to reuse the first build across fresh processes.
   bundle=${ORRERY_TEST_SHIPPER_BUNDLE:-$root/shipper.cjs}
@@ -17,7 +17,7 @@ if [[ ${1-} == early || ${1-} == ask || ${1-} == lift ]]; then
   node "$bundle" "$1"
   exit
 fi
-[[ $# == 0 ]] || { echo "usage: $0 [early|ask|lift]" >&2; exit 2; }
+[[ $# == 0 ]] || { echo "usage: $0 [early|ask|lift|detach]" >&2; exit 2; }
 export ARTIFACTS=${ARTIFACTS:-$(mktemp -d /tmp/orrery-role-shots.XXXXXXXX)}
 echo "Synthetic Electron captures in $ARTIFACTS"
 scripts/build-web.sh "$root/page"
