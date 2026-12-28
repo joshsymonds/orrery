@@ -59,6 +59,17 @@ func TestThreadRepositoryIdentity(t *testing.T) {
 		m["clone"] == "" {
 		t.Fatal("expected a Shipper per repository, including one shared across linked worktrees", a.Msg)
 	}
+	for id, dir := range map[string]string{"project": y.repo, "clone": other} {
+		var found bool
+		for _, row := range a.Msg.Threads {
+			if row.ServiceRole == "shipper" && row.Dir == dir && row.RepositoryId == m[id] {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no Shipper for %q with repository %q: %v", dir, m[id], a.Msg.Threads)
+		}
+	}
 	b, err := y.restarted().Project(ctx, query)
 	if err != nil || !proto.Equal(a.Msg, b.Msg) {
 		t.Fatalf("restart changed discovery: %v %v", b, err)

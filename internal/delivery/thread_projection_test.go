@@ -53,14 +53,16 @@ func TestThreadAliases(t *testing.T) {
 		t.Fatal(rows.Msg)
 	}
 	for _, id := range []string{"main", "mainalias", "linked", "linkedalias"} {
-		if rows.Msg.Repositories[id] != (projectLocation{dir: main}).key() {
+		if rows.Msg.Repositories[id] != (projectLocation{dir: main}).key() ||
+			rows.Msg.Threads[1].RepositoryId != rows.Msg.Repositories[id] {
 			t.Error(rows.Msg)
 		}
 	}
 }
 
 func TestThreadSchedulerIndependent(t *testing.T) {
-	y := newYard(t)
+	t.Parallel()
+	y := newStoreYard(t)
 	ctx := t.Context()
 	if err := y.db.SaveDeliveryVersion(
 		ctx,
@@ -69,6 +71,13 @@ func TestThreadSchedulerIndependent(t *testing.T) {
 		nil,
 	); err != nil {
 		t.Fatal(err)
+	}
+	web, phone, _ := threadClients(t, y, true)
+	for _, client := range []threadClient{web, phone} {
+		rows := client.list(t)
+		if len(rows) != 1 || rows[0].Id != schedulerID() {
+			t.Fatal("Scheduler not discoverable", rows)
+		}
 	}
 	result, err := y.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Id: schedulerID()}))
 	if err != nil || len(result.Msg.Threads) != 1 || result.Msg.Threads[0].ServiceRole != "scheduler" {

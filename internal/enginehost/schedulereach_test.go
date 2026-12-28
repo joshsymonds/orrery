@@ -654,7 +654,14 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	ctx := t.Context()
-	repo := stepGitTestRepo(t)
+	original := stepGitTestRepo(t)
+	repo := filepath.Join(t.TempDir(), "team-worktrees", "alice", "app")
+	if err := os.MkdirAll(filepath.Dir(repo), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(original, repo); err != nil {
+		t.Fatal(err)
+	}
 	linked, other := repo+".worktrees/topic", repo+".worktrees/demo"
 	// An existing schedule saved before registration was visible has the raw
 	// checkout as its stored project. Overrides change only the run location.
@@ -670,7 +677,13 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	rig.restart()
 	stepGitTestRun(t, repo, "worktree", "add", "--detach", linked, "HEAD")
 	stepGitTestRun(t, repo, "init", "-q", other)
-	checkouts := map[string]string{"main": repo, "topic": linked, "demo": other}
+	copied := repo + ".worktrees/copied"
+	marker, err := os.ReadFile(filepath.Join(linked, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stepGitTestWrite(t, copied, ".git", string(marker))
+	checkouts := map[string]string{"main": repo, "topic": linked, "demo": other, "copied": copied}
 	sessions := make([]store.EngineOp, 0, len(checkouts))
 	for id, dir := range checkouts {
 		sessions = append(
@@ -696,6 +709,8 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	checkSaved("topic", true)
 	checkSaved("main", true)
 	checkSaved("demo", false)
+	checkSaved("copied", false)
+	delete(checkouts, "copied")
 	for _, project := range []*orreryv1.ScheduleProject{{Host: testHostName, Dir: other}, {Host: otherHost, Dir: linked}} {
 		_, err := callWith(ctx, page, &orreryv1.SchedulesCreateRequest{Id: chosenID, Project: project}, rig.Create)
 		wantScheduleCode(t, "unrelated ID collision", err, connect.CodeInvalidArgument)
@@ -751,6 +766,6 @@ func TestScheduleCheckoutReach(t *testing.T) {
 			wantScheduleCode(t, "unlinked checkout", e, connect.CodeNotFound)
 		}
 	}
-	_, err := as(ctx, "demo", &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: repo}}, rig.List)
+	_, err = as(ctx, "demo", &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: repo}}, rig.List)
 	wantScheduleCode(t, "demo listing main", err, connect.CodePermissionDenied)
 }

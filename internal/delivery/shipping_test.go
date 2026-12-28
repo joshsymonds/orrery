@@ -44,7 +44,7 @@ func newYard(t *testing.T) *yard {
 	return newSerialYard(t)
 }
 
-func newSerialYard(t *testing.T) *yard {
+func newStoreYard(t *testing.T) *yard {
 	t.Helper()
 	y := &yard{t: t, dir: t.TempDir()}
 	y.repo = filepath.Join(y.dir, "repo")
@@ -64,6 +64,12 @@ func newSerialYard(t *testing.T) *yard {
 	})
 	y.Controller = New(db, nil, y.dir, "local", slog.New(slog.DiscardHandler), nil)
 	y.Controller.now = func() time.Time { return time.Now().Add(y.skew) }
+	return y
+}
+
+func newSerialYard(t *testing.T) *yard {
+	t.Helper()
+	y := newStoreYard(t)
 	y.git("init", "-q", "-b", "main")
 	y.git("config", "--local", "orrery.environment", "host")
 	y.write("list", "#!/bin/sh\necho null\n")

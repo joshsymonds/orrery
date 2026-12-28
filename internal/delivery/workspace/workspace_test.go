@@ -1056,3 +1056,17 @@ func TestProjectRootBoundsGitMetadata(t *testing.T) {
 		write(t, filepath.Dir(path), filepath.Base(path), string(original))
 	}
 }
+
+func TestSeparateCommonDirectory(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	common := filepath.Join(t.TempDir(), "product.git")
+	git(t, f.repo, "init", "--separate-git-dir", common)
+	for _, name := range []string{"a", "b"} {
+		dir := filepath.Join(t.TempDir(), name)
+		git(t, f.repo, "worktree", "add", "--detach", dir, "HEAD")
+		if got := workspace.ProjectRoot(dir); got != common {
+			t.Errorf("project for %s = %s, want %s", dir, got, common)
+		}
+	}
+}

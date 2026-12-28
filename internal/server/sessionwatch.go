@@ -296,6 +296,14 @@ func (w *sessionWatch) step(ctx context.Context) (*orreryv1.SessionsWatchConvers
 	if err != nil {
 		return nil, false, err
 	}
+	// Membership is resolved before reading events. A turn can finish
+	// during that read. Do not pair a new reply with pre-effect status.
+	if w.service != nil && len(items) > 0 {
+		last := items[len(items)-1]
+		if last.Kind == "reply" && (w.service.State == "working" || last.Text != w.service.Summary) {
+			w.service = nil
+		}
+	}
 	if failure := w.project(ctx, state, history.Kind); failure != nil {
 		return nil, false, failure
 	}

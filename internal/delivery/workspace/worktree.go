@@ -279,9 +279,14 @@ func ProjectRoot(root string) string {
 	if !info.Mode().IsRegular() {
 		return root
 	}
-	primary, err := LinkedProject(context.Background(), hostexec.NewLocal(), root, "")
+	_, common, err := registrationAt(context.Background(), hostexec.NewLocal(), root, "")
 	if err != nil {
 		return root
 	}
-	return primary
+	if filepath.Base(common) == ".git" {
+		return filepath.Dir(common)
+	}
+	// A separate Git directory is the shared identity, not a grant of
+	// access to any of its worktrees.
+	return common
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -153,7 +154,7 @@ func (s *Schedules) named(
 // A project action selects the checkout shown on the page. Its path can
 // differ from the permission scope shared with a verified primary worktree.
 func (c scheduleCaller) checkout(wire *orreryv1.ScheduleProject, scope project) string {
-	if c.page && wire.GetHost() != "" {
+	if c.page && wire.GetDir() != "" {
 		if dir := filepath.Clean(wire.GetDir()); dir != scope.dir {
 			return dir
 		}
@@ -217,7 +218,7 @@ func (s *Schedules) Create(
 		return nil, err
 	}
 	state.Bounded = caller.page && runs != running
-	if admitErr := s.admit(ctx, where.dir, state); admitErr != nil {
+	if admitErr := s.admitPage(ctx, where, runs, msg.GetProject(), state); admitErr != nil {
 		return nil, admitErr
 	}
 	row, err = s.create(ctx, caller, store.Schedule{
@@ -423,6 +424,25 @@ func (s *Schedules) settle(projectDir string, state schedule.State) (project, er
 	return project{selection.Host, selection.Dir}, nil
 }
 
+// An implicit local selection must still pass the original project
+// boundary as well as the selected checkout. A remote default need only
+// admit the actual run directory on that host.
+func (s *Schedules) admitPage(
+	ctx context.Context,
+	where, runs project,
+	wire *orreryv1.ScheduleProject,
+	state schedule.State,
+) error {
+	if wire.GetHost() == "" && state.Checkout != "" && runs.host == where.host && runs.dir == state.Checkout {
+		primary := state
+		primary.Checkout = ""
+		if err := s.admit(ctx, where.dir, primary); err != nil {
+			return err
+		}
+	}
+	return s.admit(ctx, where.dir, state)
+}
+
 // admit refuses a selection that the page chose in a folder where it may not start a conversation. It only tells the
 // owner early: each run is admitted again when it starts, which also covers a host that is away now. It may wait for the
 // host, so it is called without the lock.
@@ -471,13 +491,26 @@ func (s *Schedules) projectDirs(ctx context.Context, scope project) ([]string, e
 	// Share one wait across all probes, even when the caller has no deadline.
 	probe, cancel := context.WithTimeout(ctx, manualPlaceWait)
 	defer cancel()
+	// Keep node work bounded, with stable input order for every page.
+	const parallel = 8
+	include := make([]bool, len(candidates))
+	var group sync.WaitGroup
+	for first := range min(parallel, len(candidates)) {
+		group.Go(func() {
+			for i := first; i < len(candidates) && probe.Err() == nil; i += parallel {
+				dir := candidates[i]
+				include[i] = dir != scope.dir && s.includes(probe, scope, scope.host, dir)
+			}
+		})
+	}
+	group.Wait()
+	if err := probe.Err(); err != nil {
+		return nil, scheduleError(err)
+	}
 	dirs := []string{scope.dir}
-	for _, dir := range candidates {
-		if probe.Err() != nil {
-			break
-		}
-		if dir != scope.dir && s.includes(probe, scope, scope.host, dir) {
-			dirs = append(dirs, dir)
+	for i, ok := range include {
+		if ok {
+			dirs = append(dirs, candidates[i])
 		}
 	}
 	return dirs, nil

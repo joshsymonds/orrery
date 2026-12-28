@@ -4,8 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"connectrpc.com/connect"
-
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -37,23 +35,6 @@ func TestThreadWorkspaceRefresh(t *testing.T) {
 	}
 	if d.repositories["child"] != localProject(y.repo).key() {
 		t.Fatal(d.repositories)
-	}
-}
-
-func TestThreadDiscoveryIsolation(t *testing.T) {
-	y := newYard(t)
-	ctx := t.Context()
-	if err := y.db.SaveDeliveryVersion(
-		ctx,
-		store.DeliveryRecord{ID: "shipping/damaged", Version: 1, Data: []byte{0x80}},
-		nil,
-		nil,
-	); err != nil {
-		t.Fatal(err)
-	}
-	res, err := y.Project(ctx, connect.NewRequest(&v1.ProjectRequest{}))
-	if err != nil || len(res.Msg.Threads) != 1 || res.Msg.Threads[0].Id != schedulerID() {
-		t.Fatal(res, err)
 	}
 }
 

@@ -4,7 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -63,11 +66,14 @@ func (savedWorktrees) ScheduleWorktreeDirs(context.Context, string) ([]string, e
 
 type scheduleLookups struct {
 	ScheduleStarter
+	mu        sync.Mutex
 	deadlines []time.Time
 }
 
 func (s *scheduleLookups) ScheduleProjectDir(ctx context.Context, _, _ string) string {
 	d, _ := ctx.Deadline()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.deadlines = append(s.deadlines, d)
 	return alphaDir
 }
@@ -114,4 +120,60 @@ func TestPageProjectWithCreatorRunningElsewhere(t *testing.T) {
 	if got := made.Schedule.Effective; got.Host != testHostName || got.Dir != linked {
 		t.Errorf("effective = %v, want page checkout %s on %s", got, linked, testHostName)
 	}
+}
+
+func TestPageCheckoutDefaultHost(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	rig.starter.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: otherHost})
+	linked := alphaDir + ".worktrees/topic"
+	rig.starter.linked = map[string]string{linked: alphaDir}
+	req := &orreryv1.SchedulesCreateRequest{
+		Project: &orreryv1.ScheduleProject{
+			Dir: linked,
+		},
+		Title:  "Checkout",
+		Prompt: cachePrompt,
+		Timing: recurring("0 11 * * *"),
+	}
+	made, err := callWith(t.Context(), map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := made.Schedule.Effective; got.Host != otherHost || got.Dir != linked {
+		t.Errorf("lost checkout: %v", got)
+	}
+}
+
+type slowScheduleHost struct {
+	ScheduleStarter
+	ScheduleStore
+}
+
+func (slowScheduleHost) ScheduleWorktreeDirs(context.Context, string) ([]string, error) {
+	var dirs []string
+	for i := range 25 {
+		dirs = append(dirs, alphaDir+".worktrees/topic"+strconv.Itoa(i))
+	}
+	return dirs, nil
+}
+func (slowScheduleHost) ScheduleProjectDir(ctx context.Context, _, dir string) string {
+	select {
+	case <-time.After(300 * time.Millisecond):
+		return alphaDir
+	case <-ctx.Done():
+		return dir
+	}
+}
+func TestSchedulePageOnRemoteHost(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		s := Schedules{cfg: SchedulesConfig{Starter: slowScheduleHost{}, Store: slowScheduleHost{}}}
+		dirs, err := s.projectDirs(ctx, project{testHostName, alphaDir})
+		if err != nil || len(dirs) != 26 || ctx.Err() != nil {
+			t.Fatal("remote checkout index", len(dirs), err, ctx.Err())
+		}
+	})
 }
