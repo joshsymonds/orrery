@@ -7,7 +7,9 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * WatchResponse is one stored event, typed by its kind. Exactly one of the typed event messages is set.
+ * WatchResponse carries a stored event or a live update at the current cursor.
+ * After replay, an empty EngineChanged with at=0 requests a directory refresh,
+ * including when the live feed opens or reconnects. Handle it even at the same seq.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.WatchResponse}
@@ -93,7 +95,7 @@ public  final class WatchResponse extends
   private long seq_;
   /**
    * <pre>
-   * The event's seq, the store's monotonic position.
+   * The store's monotonic position. Live updates can repeat the current position.
    * </pre>
    *
    * <code>int64 seq = 1 [json_name = "seq"];</code>
@@ -105,7 +107,7 @@ public  final class WatchResponse extends
   }
   /**
    * <pre>
-   * The event's seq, the store's monotonic position.
+   * The store's monotonic position. Live updates can repeat the current position.
    * </pre>
    *
    * <code>int64 seq = 1 [json_name = "seq"];</code>
@@ -117,7 +119,7 @@ public  final class WatchResponse extends
   }
   /**
    * <pre>
-   * The event's seq, the store's monotonic position.
+   * The store's monotonic position. Live updates can repeat the current position.
    * </pre>
    *
    * <code>int64 seq = 1 [json_name = "seq"];</code>
@@ -198,7 +200,7 @@ public  final class WatchResponse extends
   private long at_;
   /**
    * <pre>
-   * When the event was stored, in unix seconds.
+   * When the event was stored in unix seconds, or zero for a live update.
    * </pre>
    *
    * <code>int64 at = 3 [json_name = "at"];</code>
@@ -210,7 +212,7 @@ public  final class WatchResponse extends
   }
   /**
    * <pre>
-   * When the event was stored, in unix seconds.
+   * When the event was stored in unix seconds, or zero for a live update.
    * </pre>
    *
    * <code>int64 at = 3 [json_name = "at"];</code>
@@ -222,7 +224,7 @@ public  final class WatchResponse extends
   }
   /**
    * <pre>
-   * When the event was stored, in unix seconds.
+   * When the event was stored in unix seconds, or zero for a live update.
    * </pre>
    *
    * <code>int64 at = 3 [json_name = "at"];</code>
@@ -515,7 +517,7 @@ public  final class WatchResponse extends
   public static final int ENGINE_CHANGED_FIELD_NUMBER = 8;
   /**
    * <pre>
-   * One or more of a headless session's columns changed.
+   * Changed headless columns, or an empty directory refresh hint.
    * </pre>
    *
    * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -526,7 +528,7 @@ public  final class WatchResponse extends
   }
   /**
    * <pre>
-   * One or more of a headless session's columns changed.
+   * Changed headless columns, or an empty directory refresh hint.
    * </pre>
    *
    * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -540,7 +542,7 @@ public  final class WatchResponse extends
   }
   /**
    * <pre>
-   * One or more of a headless session's columns changed.
+   * Changed headless columns, or an empty directory refresh hint.
    * </pre>
    *
    * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -552,7 +554,7 @@ public  final class WatchResponse extends
   }
   /**
    * <pre>
-   * One or more of a headless session's columns changed.
+   * Changed headless columns, or an empty directory refresh hint.
    * </pre>
    *
    * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -570,7 +572,7 @@ public  final class WatchResponse extends
   }
   /**
    * <pre>
-   * One or more of a headless session's columns changed.
+   * Changed headless columns, or an empty directory refresh hint.
    * </pre>
    *
    * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -1297,7 +1299,9 @@ public  final class WatchResponse extends
 
   /**
    * <pre>
-   * WatchResponse is one stored event, typed by its kind. Exactly one of the typed event messages is set.
+   * WatchResponse carries a stored event or a live update at the current cursor.
+   * After replay, an empty EngineChanged with at=0 requests a directory refresh,
+   * including when the live feed opens or reconnects. Handle it even at the same seq.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.WatchResponse}
@@ -1327,7 +1331,7 @@ public  final class WatchResponse extends
 
     /**
      * <pre>
-     * The event's seq, the store's monotonic position.
+     * The store's monotonic position. Live updates can repeat the current position.
      * </pre>
      *
      * <code>int64 seq = 1 [json_name = "seq"];</code>
@@ -1339,7 +1343,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * The event's seq, the store's monotonic position.
+     * The store's monotonic position. Live updates can repeat the current position.
      * </pre>
      *
      * <code>int64 seq = 1 [json_name = "seq"];</code>
@@ -1353,7 +1357,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * The event's seq, the store's monotonic position.
+     * The store's monotonic position. Live updates can repeat the current position.
      * </pre>
      *
      * <code>int64 seq = 1 [json_name = "seq"];</code>
@@ -1436,7 +1440,7 @@ public  final class WatchResponse extends
 
     /**
      * <pre>
-     * When the event was stored, in unix seconds.
+     * When the event was stored in unix seconds, or zero for a live update.
      * </pre>
      *
      * <code>int64 at = 3 [json_name = "at"];</code>
@@ -1448,7 +1452,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * When the event was stored, in unix seconds.
+     * When the event was stored in unix seconds, or zero for a live update.
      * </pre>
      *
      * <code>int64 at = 3 [json_name = "at"];</code>
@@ -1462,7 +1466,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * When the event was stored, in unix seconds.
+     * When the event was stored in unix seconds, or zero for a live update.
      * </pre>
      *
      * <code>int64 at = 3 [json_name = "at"];</code>
@@ -1764,7 +1768,7 @@ public  final class WatchResponse extends
 
     /**
      * <pre>
-     * One or more of a headless session's columns changed.
+     * Changed headless columns, or an empty directory refresh hint.
      * </pre>
      *
      * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -1775,7 +1779,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * One or more of a headless session's columns changed.
+     * Changed headless columns, or an empty directory refresh hint.
      * </pre>
      *
      * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -1786,7 +1790,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * One or more of a headless session's columns changed.
+     * Changed headless columns, or an empty directory refresh hint.
      * </pre>
      *
      * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -1798,7 +1802,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * One or more of a headless session's columns changed.
+     * Changed headless columns, or an empty directory refresh hint.
      * </pre>
      *
      * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -1811,7 +1815,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * One or more of a headless session's columns changed.
+     * Changed headless columns, or an empty directory refresh hint.
      * </pre>
      *
      * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -1823,7 +1827,7 @@ public  final class WatchResponse extends
     }
     /**
      * <pre>
-     * One or more of a headless session's columns changed.
+     * Changed headless columns, or an empty directory refresh hint.
      * </pre>
      *
      * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>

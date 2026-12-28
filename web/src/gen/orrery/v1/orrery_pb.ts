@@ -930,13 +930,15 @@ export const WatchRequestSchema: GenMessage<WatchRequest> = /*@__PURE__*/
   messageDesc(file_orrery_v1_orrery, 17);
 
 /**
- * WatchResponse is one stored event, typed by its kind. Exactly one of the typed event messages is set.
+ * WatchResponse carries a stored event or a live update at the current cursor.
+ * After replay, an empty EngineChanged with at=0 requests a directory refresh,
+ * including when the live feed opens or reconnects. Handle it even at the same seq.
  *
  * @generated from message orrery.v1.WatchResponse
  */
 export type WatchResponse = Message<"orrery.v1.WatchResponse"> & {
   /**
-   * The event's seq, the store's monotonic position.
+   * The store's monotonic position. Live updates can repeat the current position.
    *
    * @generated from field: int64 seq = 1;
    */
@@ -950,7 +952,7 @@ export type WatchResponse = Message<"orrery.v1.WatchResponse"> & {
   sessionId: string;
 
   /**
-   * When the event was stored, in unix seconds.
+   * When the event was stored in unix seconds, or zero for a live update.
    *
    * @generated from field: int64 at = 3;
    */
@@ -995,7 +997,7 @@ export type WatchResponse = Message<"orrery.v1.WatchResponse"> & {
     case: "engineAdded";
   } | {
     /**
-     * One or more of a headless session's columns changed.
+     * Changed headless columns, or an empty directory refresh hint.
      *
      * @generated from field: orrery.v1.EngineChanged engine_changed = 8;
      */

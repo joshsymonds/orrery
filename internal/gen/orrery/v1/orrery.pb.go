@@ -1541,14 +1541,16 @@ func (x *WatchRequest) GetAfter() int64 {
 	return 0
 }
 
-// WatchResponse is one stored event, typed by its kind. Exactly one of the typed event messages is set.
+// WatchResponse carries a stored event or a live update at the current cursor.
+// After replay, an empty EngineChanged with at=0 requests a directory refresh,
+// including when the live feed opens or reconnects. Handle it even at the same seq.
 type WatchResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The event's seq, the store's monotonic position.
+	// The store's monotonic position. Live updates can repeat the current position.
 	Seq int64 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
 	// The session the event is about, the pane's @orrery_id, or the headless session's id.
 	SessionId string `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	// When the event was stored, in unix seconds.
+	// When the event was stored in unix seconds, or zero for a live update.
 	At int64 `protobuf:"varint,3,opt,name=at,proto3" json:"at,omitempty"`
 	// The typed payload for this event's kind.
 	//
@@ -1782,7 +1784,7 @@ type WatchResponse_EngineAdded struct {
 }
 
 type WatchResponse_EngineChanged struct {
-	// One or more of a headless session's columns changed.
+	// Changed headless columns, or an empty directory refresh hint.
 	EngineChanged *EngineChanged `protobuf:"bytes,8,opt,name=engine_changed,json=engineChanged,proto3,oneof"`
 }
 

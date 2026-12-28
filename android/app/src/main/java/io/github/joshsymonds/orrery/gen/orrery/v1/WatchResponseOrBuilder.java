@@ -12,7 +12,7 @@ public interface WatchResponseOrBuilder extends
 
   /**
    * <pre>
-   * The event's seq, the store's monotonic position.
+   * The store's monotonic position. Live updates can repeat the current position.
    * </pre>
    *
    * <code>int64 seq = 1 [json_name = "seq"];</code>
@@ -42,7 +42,7 @@ public interface WatchResponseOrBuilder extends
 
   /**
    * <pre>
-   * When the event was stored, in unix seconds.
+   * When the event was stored in unix seconds, or zero for a live update.
    * </pre>
    *
    * <code>int64 at = 3 [json_name = "at"];</code>
@@ -128,7 +128,7 @@ public interface WatchResponseOrBuilder extends
 
   /**
    * <pre>
-   * One or more of a headless session's columns changed.
+   * Changed headless columns, or an empty directory refresh hint.
    * </pre>
    *
    * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>
@@ -137,7 +137,7 @@ public interface WatchResponseOrBuilder extends
   boolean hasEngineChanged();
   /**
    * <pre>
-   * One or more of a headless session's columns changed.
+   * Changed headless columns, or an empty directory refresh hint.
    * </pre>
    *
    * <code>.orrery.v1.EngineChanged engine_changed = 8 [json_name = "engineChanged"];</code>

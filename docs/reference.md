@@ -1963,7 +1963,7 @@ A `BlockingCall` has `tool_use_id`, `tool`, `label`, `start` (the unix seconds t
 
 `SessionChanged` has eleven optional fields: `state`, `changed`, `seen`, `question`, `summary`, `label`, `context`, `tool`, `claude_session`, `transcript`, and `conversation_summary` (field 11), which is the new `@orrery_conversation_summary` value. An event sets a field only when it changed that option. A set field with the value `""` means the option was unset. A field the event did not change is absent.
 
-A Scheduler or Shipper status change can arrive without a stored event. Once replay drains, the stream can send an empty `EngineChanged` for the role session, with `at` zero and the current cursor in `seq`. Refresh the directory even at an equal cursor. Hints can coalesce and are not replayed. Refresh on reconnect as well.
+A Scheduler or Shipper status change can arrive without a stored event. Once replay drains, the stream can send an empty `EngineChanged` for the role session, with `at` zero and the current cursor in `seq`. Refresh the directory even at an equal cursor. Hints can coalesce and are not replayed. Each subscriber receives a refresh when it joins a live feed and when the private feed opens or reopens. This covers changes between reading the lists and subscribing. Refresh on reconnect as well.
 
 Watch behavior:
 
