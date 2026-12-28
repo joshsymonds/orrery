@@ -127,3 +127,36 @@ func TestChangeFeedStreamFeedSlowSubscriberCoalesces(t *testing.T) {
 		t.Fatalf("coalesced change = %v, want %v", got, want)
 	}
 }
+
+func TestChangeFeedPublishBetweenSignalAndTake(t *testing.T) {
+	t.Parallel()
+	feed := NewChangeFeed()
+	sub := feed.subscribe()
+	defer feed.unsubscribe(sub)
+
+	feed.Publish(0, []string{"scheduler"})
+	<-sub.signal
+	// A second refresh arrives after Watch wakes but before it takes the batch.
+	feed.Publish(0, []string{"scheduler"})
+	want := &v1.ChangesWatchResponse{Sessions: []string{"scheduler"}}
+	if got := feed.take(sub); !proto.Equal(got, want) {
+		t.Errorf("coalesced refresh = %v, want %v", got, want)
+	}
+	select {
+	case <-sub.signal:
+		extra := feed.take(sub)
+		t.Errorf("unexpected extra change after coalescing: seq=%d sessions=%q", extra.GetSeq(), extra.GetSessions())
+	default:
+	}
+
+	feed.Publish(1, []string{"changes-wiring-session"})
+	select {
+	case <-sub.signal:
+		want = &v1.ChangesWatchResponse{Seq: 1, Sessions: []string{"changes-wiring-session"}}
+		if got := feed.take(sub); !proto.Equal(got, want) {
+			t.Errorf("next change = %v, want %v", got, want)
+		}
+	default:
+		t.Fatal("missing signal for next change")
+	}
+}

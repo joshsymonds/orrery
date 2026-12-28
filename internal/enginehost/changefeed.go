@@ -74,6 +74,11 @@ func (f *ChangeFeed) unsubscribe(sub *changeSubscriber) {
 func (f *ChangeFeed) take(sub *changeSubscriber) *v1.ChangesWatchResponse {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// A Publish between the wake and this lock joined this batch. Consume its signal too.
+	select {
+	case <-sub.signal:
+	default:
+	}
 	resp := &v1.ChangesWatchResponse{Seq: sub.seq, Sessions: slices.Sorted(maps.Keys(sub.sessions))}
 	sub.seq = 0
 	clear(sub.sessions)
