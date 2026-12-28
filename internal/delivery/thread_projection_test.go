@@ -182,6 +182,7 @@ func TestThreadProjectedChanges(t *testing.T) {
 func TestThreadRemoteWorkspace(t *testing.T) {
 	y := newYard(t)
 	ctx := t.Context()
+	const child = "d311beeff00000000000000000000000" // Ordinary session from before role IDs were reserved.
 	root := "/work/app"
 	host := "worker"
 	data, err := proto.Marshal(&fleetv1.Heartbeat{Checkouts: map[string]string{root: root}})
@@ -195,7 +196,7 @@ func TestThreadRemoteWorkspace(t *testing.T) {
 		ctx,
 		[]store.EngineOp{
 			store.EngineAdd{ID: "parent", Dir: root, Host: host},
-			store.EngineAdd{ID: "child", Dir: root + "/src", Host: host},
+			store.EngineAdd{ID: child, Dir: root + "/src", Host: host},
 		},
 		time.Now(),
 	); err != nil {
@@ -203,9 +204,9 @@ func TestThreadRemoteWorkspace(t *testing.T) {
 	}
 	check := func(c *Controller, want string) {
 		t.Helper()
-		for _, id := range []string{"", "child"} {
+		for _, id := range []string{"", child} {
 			rows, readErr := c.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Id: id}))
-			if readErr != nil || rows.Msg.Repositories["child"] != want ||
+			if readErr != nil || rows.Msg.Repositories[child] != want ||
 				id == "" && rows.Msg.Repositories["parent"] != want {
 				t.Fatal(rows, readErr)
 			}

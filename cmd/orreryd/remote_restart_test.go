@@ -14,9 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -417,6 +420,11 @@ func (f *restartFixture) awaitTake(t *testing.T) {
 // and returns once the wait has fired. The fixture's clocks fire as it waits.
 func (f *restartFixture) beat(t *testing.T) {
 	t.Helper()
+	f.nextBeat(t) <- time.Time{}
+}
+
+func (f *restartFixture) nextBeat(t *testing.T) chan time.Time {
+	t.Helper()
 	var beat chan time.Time
 	if !fireWaits(t.Context(), t, f.clocks(), f.agentDown(), func() (bool, <-chan struct{}) {
 		beat = f.agentClock.takeBeat()
@@ -424,7 +432,7 @@ func (f *restartFixture) beat(t *testing.T) {
 	}) {
 		t.Fatalf("the agent of %s armed no heartbeat", routingHostB)
 	}
-	beat <- time.Time{}
+	return beat
 }
 
 // awaitReach waits until the controller reads b reachable, or unreachable, as its Keeper reads it, and reports false when
@@ -586,5 +594,47 @@ func TestRemoteRestart(t *testing.T) {
 	f.awaitDone(t, id)
 	if n := f.launches(id); n != 1 {
 		t.Errorf("session %s was launched %d times, want 1", id, n)
+	}
+}
+
+// No pane or Design advertises this checkout, and it lies below folder suggestions.
+func TestRemoteSessionCheckout(t *testing.T) {
+	f := newRestartFixture(t)
+	ctx := t.Context()
+	repo := filepath.Join(f.dir, "team", "product", "app")
+	child := filepath.Join(repo, "src")
+	for _, dir := range []string{filepath.Join(repo, ".git"), child} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const prior = "d311beeff00000000000000000000000"
+	if err := f.store.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: "parent", Host: routingHostB, Dir: repo},
+		store.EngineAdd{ID: prior, Host: routingHostB, Dir: child},
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The first exchange learns the directories. Wait for the agent to
+	// finish reporting the result before reading the controller's projection.
+	f.beat(t)
+	f.beat(t)
+	f.nextBeat(t)
+	project := func(id string) *v1.ProjectResponse {
+		t.Helper()
+		res, err := f.host.delivery.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Id: id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg
+	}
+	list := project("")
+	key := list.Repositories["parent"]
+	if key == "" || list.Repositories[prior] != key || project(prior).Repositories[prior] != key {
+		t.Fatalf("deep remote checkout split across projects: %v", list)
+	}
+	if len(list.Threads) != 2 || list.Threads[1].Dir != repo || list.Threads[1].Host != routingHostB ||
+		list.Threads[1].RepositoryId != key {
+		t.Fatal("expected just the Scheduler and one remote Shipper", list)
 	}
 }
