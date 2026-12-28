@@ -220,6 +220,7 @@ func TestStalledStreamLeavesOtherStreamsServed(t *testing.T) {
 			t.Fatalf("replayed message %d: seq %d, want %d", i, got, i+1)
 		}
 	}
+	healthy.wantRefresh(t, deadlineBigEvents+1)
 	writeState(t, s, deadlineBigEvents+1)
 	if got := healthy.next(t).GetSeq(); got != deadlineBigEvents+2 {
 		t.Fatalf("healthy stream message after the stall: seq %d, want %d", got, deadlineBigEvents+2)
@@ -263,6 +264,7 @@ func startIdleWatch(t *testing.T, path string, changes enginev1connect.ChangesCl
 	if got := w.next(t).GetSeq(); got != 1 {
 		t.Fatalf("replayed message: seq %d, want 1", got)
 	}
+	w.wantRefresh(t, 1)
 	if err := obs.expireAll(); err != nil {
 		t.Fatalf("expire the idle stream's deadlines: %v", err)
 	}

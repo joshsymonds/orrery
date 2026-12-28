@@ -129,6 +129,7 @@ func TestShutdownEndsEveryOpenStream(t *testing.T) {
 	}
 
 	caught := openWatch(t, events, shutdownReplayTotal)
+	caught.wantRefresh(t, shutdownReplayTotal)
 	writeState(t, s, shutdownReplayTotal)
 	if got := caught.next(t).GetSeq(); got != shutdownReplayTotal+1 {
 		t.Fatalf("caught-up stream message: seq %d, want %d", got, shutdownReplayTotal+1)
@@ -180,6 +181,7 @@ func TestNilShutdownKeepsFollowing(t *testing.T) {
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 3)
+	w.wantRefresh(t, 3)
 	writeState(t, s, 3)
 	if got := w.next(t).GetSeq(); got != 4 {
 		t.Fatalf("message on a nil shutdown signal: seq %d, want 4", got)
