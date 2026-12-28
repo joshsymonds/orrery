@@ -13,6 +13,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
@@ -182,18 +183,29 @@ func TestPlacementOffline(t *testing.T) {
 	}
 }
 
-// After the transfer, the first Step stat either loses contact while it
-// waits or succeeds just before the node loses its checkout.
+// Both the Step workspace and the final session directory are checked
+// through the selected node, even when that node is on the controller.
 type interruptedCheckout struct {
 	hostexec.Host
+	*holderhost.Local
 	offlineHost
-	lost    chan struct{}
-	guard   <-chan time.Time
-	drop    bool
-	checked bool
+	controller bool
+	target     string
+	lost       chan struct{}
+	guard      <-chan time.Time
+	drop       bool
+	checked    bool
 }
 
 func (h *interruptedCheckout) Reach() (bool, <-chan struct{}) {
+	// A stale heartbeat can outlive the local node's Take.
+	if h.controller {
+		return true, nil
+	}
+	return h.Ready()
+}
+
+func (h *interruptedCheckout) Ready() (bool, <-chan struct{}) {
 	select {
 	case <-h.lost:
 		return false, nil
@@ -204,7 +216,7 @@ func (h *interruptedCheckout) Reach() (bool, <-chan struct{}) {
 
 func (h *interruptedCheckout) Stat(ctx context.Context, path string) (os.FileInfo, error) {
 	info, err := h.Host.Stat(ctx, path)
-	if err != nil || h.checked {
+	if err != nil || h.checked || path != h.target {
 		return info, err
 	}
 	h.checked = true
@@ -222,18 +234,22 @@ func (h *interruptedCheckout) Stat(ctx context.Context, path string) (os.FileInf
 
 func TestPlacementDiscoveryInterruption(t *testing.T) {
 	t.Parallel()
-	for _, drop := range []bool{false, true} {
-		name, reason := "lost checkout", "workspace"
-		if drop {
-			name, reason = "lost contact", "host contact"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, host, reason string
+		final              bool
+	}{
+		{"lost checkout", "build", "workspace", false},
+		{"lost contact", "build", "host contact", false},
+		{"controller workspace", "local", "host contact", false},
+		{"controller final admission", "local", "host contact", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newCheckFixture(t, "true")
 			s := f.state(t)
 			s.Draft = s.agreement()
 			s.Draft.OperationId = "proposal"
 			s.Generation, s.Agreements, s.Invocations = 0, nil, nil
-			s.Placement = &v1.DesignPlacement{Host: "build"}
+			s.Placement = &v1.DesignPlacement{Host: tc.host}
 			d := &v1.Deliberation{
 				Proposal: s.Draft.OperationId,
 				Request:  &v1.DesignReviewRequest{ReviewerProfile: "reviewer"},
@@ -241,26 +257,57 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 			s.Deliberations = []*v1.Deliberation{d}
 			i := s.draftTask(s.Draft, d, discovery, journeysScope)
 			d.Assignments = []string{i.Id}
-			h := &interruptedCheckout{Host: hostexec.NewLocal(), lost: make(chan struct{}), drop: drop}
+			target, destination := f.roleDir(s, i), "local"
+			if tc.host == f.host {
+				destination = "build"
+				if !tc.final {
+					target = s.Draft.Repository
+				}
+			}
+			h := &interruptedCheckout{
+				Host: hostexec.NewLocal(), lost: make(chan struct{}), target: target,
+				controller: tc.host == f.host, drop: tc.reason == "host contact",
+			}
 			f.steps = enginehost.NewSteps(enginehost.StepsConfig{
-				Host: "local", Store: f.db, Hosts: hostexec.Map{"build": h},
+				Host: f.host, Store: f.db, Hosts: hostexec.Map{tc.host: h, destination: hostexec.NewLocal()},
+				Sessions: enginehost.NewManager(enginehost.Config{
+					HostName: f.host, Hosts: map[string]holderhost.Host{tc.host: h},
+				}),
 				Placement: enginehost.NewPlacement(enginehost.PlacementConfig{
-					Controller: "local", Hosts: map[string]enginehost.Reacher{"build": h},
+					Controller: f.host,
+					Hosts:      map[string]enginehost.Reacher{tc.host: h, destination: &interruptedCheckout{}},
 				}),
 			})
 			guard, stop := waittest.Guard(t)
 			defer stop()
 			h.guard = guard
-			err := f.launch(t.Context(), s, i)
-			saved := f.state(t)
-			got := saved.invocation(i.Id)
-			if !h.checked || err == nil || got.GetState() != queued || got.ReviewTask == nil ||
+			ctx := t.Context()
+			if err := f.save(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+			err := f.reconcile(ctx, s.id)
+			index, inspectErr := f.inspect(ctx, "", &v1.InspectRequest{DesignId: s.id, Part: "index"})
+			if inspectErr != nil {
+				t.Fatal(inspectErr)
+			}
+			saved := index.Msg.Design
+			if len(saved.GetInvocations()) != 1 {
+				t.Fatal(saved)
+			}
+			got := saved.Invocations[0]
+			if !h.checked || err == nil || got.Id != i.Id || got.State != queued || got.ReviewTask == nil ||
 				got.ReviewTask.Sealed != 0 ||
-				!strings.Contains(saved.Placement.GetStatus(), reason) {
+				!strings.Contains(saved.Placement.GetStatus(), tc.reason) {
 				t.Fatalf("launch %v, placement %v, invocation %v", err, saved.Placement, got)
 			}
-			if err = f.move(t.Context(), saved, "local", new(v1.ControlResponse)); err != nil {
-				t.Fatal(err)
+			req := &v1.ControlRequest{
+				DesignId: s.id, OperationId: "rescue", Action: &v1.ControlRequest_MoveHost{MoveHost: destination},
+			}
+			out := new(v1.ControlResponse)
+			if err = f.write(ctx, owner, req, out, func(current *state) error {
+				return f.control(ctx, current, req, out)
+			}); err != nil || out.Placement.GetHost() != destination {
+				t.Fatal(err, out)
 			}
 		})
 	}
