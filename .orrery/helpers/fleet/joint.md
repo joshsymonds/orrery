@@ -17,26 +17,28 @@ The root-owned directory is `/persist/etc/orrery-shipping/standing`. Existing li
 each machine before preparation and again immediately before installation. Refuse drift or any unexpected
 existing joint helper. Preserve the directory, roots, receipts, operation state and backups. Keep the old
 closure rooted. Preserve all other files including source.json, rollout.json, the receiver, probes and Nix wrapper.
-The two independent pre-maintenance reads still found the original links and no standing joint helper.
-Preserve any separately staged d6d865ef3a and 65274d790 roots. If either host has installed either package, stop
-and return both inventories for a revised reversal plan and independent inspection.
+Both hosts have the Scheduling package at
+`/nix/store/kbc59dv2ghgiwpzb8s7q9ghdpm1f1c7z-orrery-joint` (called `$previous` below).
+The combined release adds session placement to the controller schema. The previous helper
+would create a database without that table and with a different schema digest.
+Preserve any separately staged d6d865ef3a and 65274d790 roots. If a different package is installed,
+stop and return both inventories for a revised reversal plan and independent inspection.
 
 | Path in standing | Before | After |
 |---|---|---|
-| orrery-fleet | Link to `/nix/store/zmv4ddca0r3w4wz70x8wfl6bpis7psw3-orrery-fleet/libexec/orrery-fleet`, e99a55789eef861e86a89187b08c406764d86727f427ca71d9eae8656775ddb0 | Link to `$out/bin/orrery-fleet`, 3fa5cedea5950aa8127191ec6ae05fd615e6226a131bc90a3f49fe449bb84951 |
-| orrery-joint | Absent in both directories | Link to `$out/bin/orrery-joint`, 82ffa69ff0f6ee415d761f13ae962f43691812bc35d44a632a013f0fb9df65cd |
-| fleet.json | 2fa7742fd6867de8d6e614f674bb26201fcb45e370b8317f02f3db9066a4154c | f0506079201bdff6662ef0a2f067277b43cb7907ff9280a66ce6f4fa85245cb6 |
+| orrery-fleet | Link to `$previous/bin/orrery-fleet`, 3fa5cedea5950aa8127191ec6ae05fd615e6226a131bc90a3f49fe449bb84951 | Link to `$out/bin/orrery-fleet`, same executable |
+| orrery-joint | Link to `$previous/bin/orrery-joint`, 82ffa69ff0f6ee415d761f13ae962f43691812bc35d44a632a013f0fb9df65cd | Link to `$out/bin/orrery-joint`, c7bad057c967bb0159a70eb3edcd1a629fd412d3faae4f37526276f787fca9c2 |
+| fleet.json | f0506079201bdff6662ef0a2f067277b43cb7907ff9280a66ce6f4fa85245cb6 | unchanged |
 | orrery-site | 02da6861bb4db8d8aa2ee97e3f626cc61b9ac55a4a171ff20949cbdcb7d2a113 | unchanged |
 | orrery-probe | d24a7338bd4538ccceb6641bbc076490e8d182b061149f9ce065bcac1adafee3 | unchanged |
 | orrery-probe.py | b59c08009f6a38abede7eefcdb528c6b22265f9c6986bf5de5fab28afc89519e | unchanged |
 | nix | 0ff82f014ca7f29681e8d4037422042bd0824b67e146cbf43615a822436a8dcd | unchanged |
 
 All owner/group pairs are root/root. Keep fleet.json 0644, store executables 0555 and unchanged scripts
-0755. Preserve existing symlinks under /etc and add the matching absolute orrery-joint link there.
-Stage the two new links first and activate the config last by atomic replacement. The previous binary
-refuses the new config. To reverse helper preparation before use, verify quiescence, restore the saved
-config first, restore the old binary link, then remove only the two newly created links. Verify all prior
-identities. If a transition has begun, preserve both sets and the journals and follow
+0755. Preserve existing symlinks under /etc and the current guard configuration. Stage both new
+links and replace each atomically while quiescent. Verify both hosts before use. To reverse helper
+preparation before use, verify quiescence, restore both saved links and verify all prior identities.
+If a transition has begun, preserve both sets and the journals and follow
 [operation recovery](../../../docs/delivery/orrery-fleet.md#coordinated-protocol-and-schema-change).
 
 ## Reproduce and check
@@ -47,7 +49,7 @@ Use a private staging directory outside the tree. Do not upload through a build 
 ```sh
 git verify-commit HEAD
 out=$(nix-build --option post-build-hook '' --no-out-link .orrery/helpers/fleet/joint.nix)
-test "$out" = /nix/store/kbc59dv2ghgiwpzb8s7q9ghdpm1f1c7z-orrery-joint
+test "$out" = /nix/store/q3rh5q8rzczwqfbycpw1hqjnv6ajcp0a-orrery-joint
 nix-store --query --hash "$out"
 nix-hash --type sha256 --base32 "$out"
 nix-store --query --requisites "$out" | LC_ALL=C sort | sha256sum
@@ -56,26 +58,15 @@ sha256sum "$out"/bin/*
 TMPDIR=/tmp scripts/in-devenv -c ".orrery/helpers/fleet/exercise-joint $out/bin"
 ```
 
-Expect NAR hash `sha256:0w8mkv3krb1py55b06a3273lkiw56nn8rrwxr1ckln39qd9v4z9k`.
-The sorted closure path list has SHA-256 `5c39803257dafc9d50514f3708ba1d2038c049d23c0ea44480dec25030830acb`.
+Expect NAR hash `sha256:1arybxsv91kp4w3fzdv17rcj4a13dwq067h7y5xlmwg5x1n8k81k`.
+The sorted closure path list has SHA-256 `bde7b26c4ec291b45698ea30b7e49637ac58534fad4496a8e15e4092e2379913`.
 The fleet link resolves to `/nix/store/41gfvniymw7fy0g49nq3l7f4lhdzxn1y-orrery-fleet/libexec/orrery-fleet`.
 Keep the verified closure rooted on both hosts via the existing approved maintenance route.
 The wrapper pins the reviewed probe and schema sources. Check their inputs against the final assembly,
 including changes.sql, baseline.sql, roles.sql, protocol and the service layout. Rebuild and review again
-if they diverge. Render only these additional guard bindings to a private file, then verify the hash above.
-
-```sh
-python3 -I - <<'PY' > "$STAGING/fleet.json"
-import json
-from pathlib import Path
-conf = json.loads(Path("/etc/orrery-shipping/fleet.json").read_text())
-for host in ["vermissian", "ultraviolet"]:
-    conf["hosts"][host]["jointGuard"] = [
-        "/run/current-system/sw/bin/runuser", "-u", "joshsymonds", "--",
-        "/etc/orrery-shipping/orrery-joint", "guard"]
-print(json.dumps(conf, indent=2))
-PY
-```
+if they diverge. Verify the existing guard bindings on both hosts against the fleet.json hash above.
+The combined controller expects schema version 1 with digest
+`83fc1fa0cd821eeeabcb1a7f9f2faee27fb8860088e1cf1e8f45a1d86118166a`.
 
 After installation compare all paths and identities again. On each host rehash the actual output directory
 with `nix-hash` as above and check the fleet binary separately through the link. Verify the final package
