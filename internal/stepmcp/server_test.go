@@ -184,8 +184,17 @@ func TestCancelEndsRunningToolHandler(t *testing.T) {
 }
 
 func TestLargeDeliveryInspectionKeepsConnection(t *testing.T) {
+	for _, name := range []string{"delivery_inspect", "delivery_director_inspect"} {
+		t.Run(name, func(t *testing.T) {
+			checkLargeInspection(t, name)
+		})
+	}
+}
+
+func checkLargeInspection(t *testing.T, name string) {
+	t.Helper()
 	s := echoServer()
-	s.tools[0].Name = "delivery_inspect"
+	s.tools[0].Name = name
 	echo := s.tools[0].Handler
 	s.tools[0].Handler = func(ctx context.Context, c Call) (ToolResult, error) {
 		if string(c.Arguments) == "{}" {
@@ -196,10 +205,11 @@ func TestLargeDeliveryInspectionKeepsConnection(t *testing.T) {
 	p, _ := servePipes(t, s)
 	initialize(p)
 	call := func(args map[string]any) string {
-		return string(p.call("tools/call", map[string]any{"name": "delivery_inspect", "arguments": args}).Result)
+		return string(p.call("tools/call", map[string]any{"name": name, "arguments": args}).Result)
 	}
 	got := call(map[string]any{})
-	if len(got) >= maxFrameBytes || !strings.Contains(got, "id") || !strings.Contains(got, "isError") {
+	if len(got) >= maxFrameBytes || !strings.Contains(got, "orrery tool "+name) || !strings.Contains(got, "id") ||
+		!strings.Contains(got, "isError") {
 		t.Fatalf("oversized inspection returned %d bytes without actionable tool error", len(got))
 	}
 	if got := call(map[string]any{"id": "question"}); !strings.Contains(got, "question") {

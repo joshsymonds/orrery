@@ -151,9 +151,10 @@ func toolHandler(connCtx context.Context, tool Tool) mcp.ToolHandler {
 		result, err := tool.Handler(callCtx, Call{Arguments: arguments})
 		// Keep a broad read from closing the channel needed for subsequent
 		// actions. The CLI calls the handler directly and can stream the full record.
-		if tool.Name == deliveryInspectName && len(result.Content) == 1 && len(result.Content[0].Text) > maxFrameBytes {
+		if (tool.Name == deliveryInspectName || tool.Name == directorInspectName) &&
+			len(result.Content) == 1 && len(result.Content[0].Text) > maxFrameBytes {
 			err = errors.New("delivery record too large for MCP. Read a part by id (the event for a question) " +
-				"or pipe the same request to orrery tool delivery_inspect and filter locally")
+				"or pipe the same request to orrery tool " + tool.Name + " and filter locally")
 		}
 		if err != nil {
 			result = ToolResult{Content: []Content{{Type: textContentType, Text: err.Error()}}, IsError: true}

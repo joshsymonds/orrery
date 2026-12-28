@@ -33,6 +33,7 @@ type serverOptions struct {
 	held           bool
 	deliveryRole   string
 	designs        enginev1connect.DesignsClient
+	director       enginev1connect.DeliveryClient
 	crons          enginev1connect.CronsClient
 	schedules      orreryv1connect.SchedulesClient
 	clock          rpcretry.Clock

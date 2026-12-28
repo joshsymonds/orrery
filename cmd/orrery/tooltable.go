@@ -52,6 +52,7 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 			options = append(
 				options,
 				stepmcp.WithDesigns(designs),
+				stepmcp.WithDirector(enginev1connect.NewDeliveryClient(client, cli.SessionBaseURL, caller)),
 				stepmcp.WithCommands(enginev1connect.NewCommandsClient(client, cli.SessionBaseURL, caller)),
 			)
 		}

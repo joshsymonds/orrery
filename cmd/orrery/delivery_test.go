@@ -470,8 +470,8 @@ func TestDeliverySessionGetsOnlyTheDeliveryTools(t *testing.T) {
 	}
 }
 
-// TestOtherSessionsKeepTheStandaloneTools checks that only the exact form of a delivery session id selects the delivery
-// tools. Every other caller keeps the standalone ones.
+// TestOtherSessionsKeepTheStandaloneTools checks the standalone tools and the additional Design tools
+// available only to held conversations.
 func TestOtherSessionsKeepTheStandaloneTools(t *testing.T) {
 	t.Parallel()
 	daemon := startToolDaemon(t, &toolFake{})
@@ -493,10 +493,24 @@ func TestOtherSessionsKeepTheStandaloneTools(t *testing.T) {
 			step := mcpToolNames(t, getenv, daemon, "--step")
 			for _, names := range [][]string{full, step, commandToolNames(t, getenv, daemon)} {
 				conversation := session != "" && slices.Contains(names, "cron_list")
-				if !slices.Contains(names, "step_start") || slices.Contains(names, "delivery_act") ||
-					slices.Contains(names, "delivery_inspect") != conversation ||
-					slices.Contains(names, "delivery_submit") != conversation {
-					t.Errorf("tools = %v, want standalone tools and conversation access %t", names, conversation)
+				var delivery []string
+				for _, tool := range names {
+					if strings.HasPrefix(tool, "delivery_") {
+						delivery = append(delivery, tool)
+					}
+				}
+				var want []string
+				if conversation {
+					want = []string{
+						"delivery_act",
+						"delivery_director_inspect",
+						"delivery_guide",
+						"delivery_inspect",
+						"delivery_submit",
+					}
+				}
+				if !slices.Contains(names, "step_start") || !slices.Equal(delivery, want) {
+					t.Errorf("tools = %v, want standalone tools and %v", names, want)
 				}
 			}
 			if !slices.Contains(full, "cron_list") || slices.Contains(step, "cron_list") {
@@ -688,11 +702,25 @@ func TestDeliveryToolsRefuseArgumentsOutsideTheirSchema(t *testing.T) {
 	}
 }
 
-// TestDeliveryToolRepeatsALostCallUnderItsKey checks that a role's call outlives a controller restart by sending the
+// TestDeliveryToolRepeatsALostCallUnderItsKey checks that a call outlives a controller restart by sending the
 // same request again, and that a refusal is sent once and reaches the model whole.
 func TestDeliveryToolRepeatsALostCallUnderItsKey(t *testing.T) {
 	t.Parallel()
-	getenv := envFrom(map[string]string{protocol.EnvSession: deliverySession})
+	for _, session := range []string{deliverySession, "conversation"} {
+		t.Run(session, func(t *testing.T) {
+			t.Parallel()
+			checkDeliveryRetries(t, session)
+		})
+	}
+}
+
+func checkDeliveryRetries(t *testing.T, session string) {
+	t.Helper()
+	getenv := envFrom(map[string]string{protocol.EnvSession: session})
+	inspect := "delivery_inspect"
+	if session == "conversation" {
+		inspect = "delivery_director_inspect"
+	}
 	for _, call := range []roleCall{
 		{
 			tool: "delivery_act", method: "Act",
@@ -702,7 +730,7 @@ func TestDeliveryToolRepeatsALostCallUnderItsKey(t *testing.T) {
 			},
 		},
 		{
-			tool: "delivery_inspect", method: "Inspect", args: `{"designId":"list","part":"index"}`,
+			tool: inspect, method: "Inspect", args: `{"designId":"list","part":"index"}`,
 			request: &v1.InspectRequest{DesignId: "list", Part: "index"},
 		},
 	} {
