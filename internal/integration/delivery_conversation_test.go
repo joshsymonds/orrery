@@ -132,9 +132,10 @@ func TestConversationDelivery(t *testing.T) {
 	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, "Design second, generation 1") {
 		t.Fatal(text)
 	}
+	d.design, d.generation = "second", 1
+	d.act(t, "read-agreement", "acknowledge", "notice-1")
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
-	d.design, d.generation = "second", 1
 	action := d.action("change", "commission", orderedChange("render", "example"))
 	other.run(t, action, false)
 	d.run(t, action, true)
