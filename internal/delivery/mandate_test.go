@@ -12,6 +12,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -629,6 +631,11 @@ func TestDeliveryReadbackOrder(t *testing.T) {
 	y.policy = nil
 	y.agree()
 	y.design("list", y.commit(y.base, map[string]string{"notes": "candidate"}), intended(publicationRequired))
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "worker")
+	y.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})
+	y.edit("list", func(s *state) {
+		y.approveInputs(s, &v1.ProjectRecipe{Activate: hostTools, CommandHosts: []string{"worker"}})
+	})
 	y.allowProject("list", "deliver", 0)
 	y.settle()
 	y.admitService("list")
@@ -659,6 +666,11 @@ func TestDeliveryReadbackOrder(t *testing.T) {
 	check("early", false)
 	y.deliveryStep("list", "after", read)
 	check("after", true)
+	const retry = `{"capture":{"host":"worker","argv":["cat","notes"]}}`
+	result := y.deliveryStep("list", "retry", retry)
+	if result.Observation.GetEvidence().GetText() != "candidate" {
+		t.Fatal("inspected retry did not execute on worker", result)
+	}
 }
 
 func TestScheduledFileProbe(t *testing.T) {
