@@ -40,25 +40,29 @@ func (s *state) responsible(i *v1.Invocation) bool {
 		return s.release(i.Subject.Id).GetExecution() == i.Id &&
 			(s.publishable(s.candidate(i.Subject.Id)) || s.undoable(i.Subject.Id))
 	case reviewer:
-		if draft := i.GetReviewTask().GetDraft(); draft != "" {
-			return s.currentDraftTask(i)
-		}
-		if i.ReviewTask != nil {
-			return s.reviewCurrent(s.reviewFor(i))
-		}
-		if i.Consultation != "" {
-			lead := s.invocation(i.Recipient)
-			return lead != nil && (lead.State == running || lead.Status == inconclusive) &&
-				s.current(s.candidate(i.Subject.Id)) &&
-				s.latest(lead)
-		}
-		return s.current(s.candidate(i.Subject.Id)) && s.latest(i)
+		return s.responsibleReviewer(i)
 	case implementer:
 		a := s.assignment(i.Subject.Id)
 		return s.currentAssignment(i, a)
 	default:
 		return true
 	}
+}
+
+func (s *state) responsibleReviewer(i *v1.Invocation) bool {
+	if draft := i.GetReviewTask().GetDraft(); draft != "" {
+		return s.currentDraftTask(i)
+	}
+	if i.ReviewTask != nil {
+		return s.reviewCurrent(s.reviewFor(i))
+	}
+	if i.Consultation != "" {
+		lead := s.invocation(i.Recipient)
+		return lead != nil && (lead.State == running || lead.Status == inconclusive) &&
+			s.current(s.candidate(i.Subject.Id)) &&
+			s.latest(lead)
+	}
+	return s.current(s.candidate(i.Subject.Id)) && s.latest(i)
 }
 
 func (s *state) permits(i *v1.Invocation, m *v1.ActRequest) bool {

@@ -640,13 +640,22 @@ func (s *state) published(r *v1.Release, k *v1.Candidate, execution string) {
 }
 
 func (c *Controller) sendNotice(ctx context.Context, s *state, i *v1.Invocation, n *v1.Notice) error {
-	req := enginehost.DeliverRequest{ID: i.Id, Text: brief.Notice(s.Design, n), PromptID: "delivery-" + i.Id + "-" + n.Id}
+	req := enginehost.DeliverRequest{
+		ID:       i.Id,
+		Text:     brief.Notice(s.Design, n),
+		PromptID: "delivery-" + i.Id + "-" + n.Id,
+	}
 	if i.Id != s.DirectorSession {
-		return c.steps.DeliverChildEnd(ctx, req)
+		return errors.Join(c.steps.DeliverChildEnd(ctx, req))
 	}
 	// Notice IDs are local to a Design. One conversation can direct many.
 	req.PromptID = "delivery-" + s.id + "-" + n.Id
-	req.Text = fmt.Sprintf("You direct Design %s, generation %d. Inspect with delivery_inspect and record decisions with delivery_act.\n%s", s.id, s.Generation, req.Text)
+	req.Text = fmt.Sprintf(
+		"You direct Design %s, generation %d. Inspect with delivery_inspect and record decisions with delivery_act.\n%s",
+		s.id,
+		s.Generation,
+		req.Text,
+	)
 	return c.DirectorEvent(ctx, req)
 }
 

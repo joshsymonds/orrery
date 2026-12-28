@@ -121,7 +121,12 @@ func TestConversationDelivery(t *testing.T) {
 	if result := submitDesigns(t, d, begin); !strings.Contains(result, "EXECUTION_INTENT_ACTIVE") {
 		t.Fatal(result)
 	}
-	if code, body := p.request(t, "Inspect", fields{"designId": "second"}); code != 200 || strings.Contains(body, "invocations") || !strings.Contains(body, `"directorSession":"`+d.Session+`"`) {
+	if code, body := p.request(
+		t,
+		"Inspect",
+		fields{"designId": "second"},
+	); code != 200 || strings.Contains(body, "invocations") ||
+		!strings.Contains(body, `"directorSession":"`+d.Session+`"`) {
 		t.Fatalf("conversation should direct without a separate invocation: %s", body)
 	}
 	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, "Design second, generation 1") {

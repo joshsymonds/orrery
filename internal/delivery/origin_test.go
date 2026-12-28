@@ -15,7 +15,9 @@ func TestTransferDirector(t *testing.T) {
 	s.Waits = []*v1.Dependency{{Recipient: d.Id, Reason: &v1.Signal{Event: "device"}}}
 	worker := s.enqueue(engineer, "commission", d.Base, subject(changeKind, "list"))
 	worker.State = running
-	s.Changes = []*v1.Change{{Commission: &v1.Commission{Id: "list", Target: targetAccepted}, Engineer: worker.Id, Generation: 1}}
+	s.Changes = []*v1.Change{
+		{Commission: &v1.Commission{Id: "list", Target: targetAccepted}, Engineer: worker.Id, Generation: 1},
+	}
 	d.State = running
 	if s.transferDirector("foreign") == nil || s.transferDirector("origin") == nil || s.invocation("origin") != nil {
 		t.Fatal("stole the role during a live turn")
@@ -26,7 +28,9 @@ func TestTransferDirector(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.Generation != 1 || worker.State != running || next.State != retired || s.responsible(d) || s.responsible(next) ||
-		s.Notices[0].Recipient != "origin" || s.Waits[0].Recipient != "origin" || !s.authorized(s.invocation("origin")) {
+		s.Notices[0].Recipient != "origin" ||
+		s.Waits[0].Recipient != "origin" ||
+		!s.authorized(s.invocation("origin")) {
 		t.Fatal(s.Design)
 	}
 	var sent []enginehost.DeliverRequest

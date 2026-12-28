@@ -433,7 +433,9 @@ func checkDirectorPlacement(t *testing.T, m *Manager, id string, relay bool) {
 	if relay {
 		handler = NewRelayHandler
 	}
-	srv := httptest.NewServer(handler(ServeConfig{Commands: m, Delivery: enginev1connect.UnimplementedDeliveryHandler{}}))
+	srv := httptest.NewServer(
+		handler(ServeConfig{Commands: m, Delivery: enginev1connect.UnimplementedDeliveryHandler{}}),
+	)
 	defer srv.Close()
 	client := enginev1connect.NewDeliveryClient(srv.Client(), srv.URL)
 	req := connect.NewRequest(&v1.ActRequest{DesignId: "design", Generation: 1})

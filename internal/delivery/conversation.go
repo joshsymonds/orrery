@@ -124,12 +124,7 @@ func (c *Controller) submit(
 		c.history(s, actor, m.OperationId, "draft", "", subject(designKind, s.id))
 		s.History[len(s.History)-1].Proposal = a
 	case agreeDecision, startDecision:
-		// Only the first agreement establishes a conversation as Director.
-		// Existing commissions change hands by explicit owner control.
-		if s.Generation == 0 && !protocol.DeliverySession(actor) {
-			s.DirectorSession = actor
-		}
-		if applyErr := c.applyAgreement(ctx, s, a); applyErr != nil {
+		if applyErr := c.submitAgreement(ctx, s, actor, a); applyErr != nil {
 			return applyErr
 		}
 	default:
@@ -331,6 +326,15 @@ func (s *state) directorMessage(actor, words string, synthesis bool) (string, er
 	return "", denied("cite the current owner message for this Design")
 }
 
+func (c *Controller) submitAgreement(ctx context.Context, s *state, actor string, a *v1.AgreeRequest) error {
+	// Only the first agreement establishes a conversation as Director.
+	// Existing commissions change hands by explicit owner control.
+	if s.Generation == 0 && !protocol.DeliverySession(actor) {
+		s.DirectorSession = actor
+	}
+	return c.applyAgreement(ctx, s, a)
+}
+
 // transferDirector runs under the Design gate. The owner names the original
 // conversation explicitly so a stale transfer cannot select a different one.
 func (s *state) transferDirector(id string) error {
@@ -353,17 +357,21 @@ func (s *state) transferDirector(id string) error {
 		if i.State == queued {
 			i.State = retired
 		}
-		for _, n := range s.Notices {
-			if n.Recipient == i.Id && !n.Acknowledged && n.DeliveredTo == "" {
-				n.Recipient = id
-			}
-		}
-		for _, w := range s.Waits {
-			if w.Recipient == i.Id && !w.Satisfied {
-				w.Recipient = id
-			}
-		}
+		s.transferDirectorEvents(i.Id, id)
 	}
 	s.notify(id, owner, "Director transferred; inspect outstanding questions and work")
 	return nil
+}
+
+func (s *state) transferDirectorEvents(from, id string) {
+	for _, n := range s.Notices {
+		if n.Recipient == from && !n.Acknowledged && n.DeliveredTo == "" {
+			n.Recipient = id
+		}
+	}
+	for _, w := range s.Waits {
+		if w.Recipient == from && !w.Satisfied {
+			w.Recipient = id
+		}
+	}
 }

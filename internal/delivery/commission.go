@@ -808,10 +808,8 @@ func environmentDetail(m *v1.ControlRequest) string {
 
 func controlDetail(m *v1.ControlRequest) string {
 	switch a := m.Action.(type) {
-	case *v1.ControlRequest_DirectorSession:
-		return a.DirectorSession
-	case *v1.ControlRequest_MoveHost:
-		return a.MoveHost
+	case *v1.ControlRequest_DirectorSession, *v1.ControlRequest_MoveHost:
+		return cmp.Or(m.GetDirectorSession(), m.GetMoveHost())
 	case *v1.ControlRequest_Execution:
 		return a.Execution.String()
 	case *v1.ControlRequest_ReplaceEngineer:
