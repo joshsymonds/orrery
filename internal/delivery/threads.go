@@ -571,13 +571,11 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 	idx.Unlock()
 
 	changed, before, after := checkoutChange(host, previous, roots)
-	var dirs, wakes []string
+	var dirs []string
 	// A reader can have the persisted report in hand when the first
 	// replacement commits, even if the new map is empty. Invalidate the
 	// host once, including virtual Shippers on a now absent checkout.
-	if !reported {
-		wakes = discoveredOnHost(discovered, host)
-	}
+	wakes := initialCheckoutWakes(discovered, host, reported)
 	for len(rows) > 0 {
 		loc := projectLocation{host, rows[0].Dir}
 		dirs = append(dirs, loc.dir)
@@ -656,7 +654,10 @@ func appendPrior(ids []string, discovered map[string]projectLocation, prior proj
 	return ids
 }
 
-func discoveredOnHost(discovered map[string]projectLocation, host string) []string {
+func initialCheckoutWakes(discovered map[string]projectLocation, host string, reported bool) []string {
+	if reported {
+		return nil
+	}
 	var ids []string
 	for id, loc := range discovered {
 		if loc.host == host {
