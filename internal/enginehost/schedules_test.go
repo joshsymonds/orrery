@@ -1104,6 +1104,11 @@ func TestScheduleHeldRunDoesNotHoldUpAnother(t *testing.T) {
 		Timing: &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:01Z"},
 	})
 
+	// Start from the saved schedules. A pending create wake can cancel the
+	// wait that AwaitWaitOf sees just before the clock's only advance.
+	rig.restart()
+	entered := make(chan struct{})
+	rig.starter.checking = sync.OnceFunc(func() { close(entered) })
 	driver, err := clock.NewDriver(t.TempDir(), time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -1124,6 +1129,11 @@ func TestScheduleHeldRunDoesNotHoldUpAnother(t *testing.T) {
 	defer cancelWait()
 	if err = driver.AwaitWaitOf(waitCtx, time.Second); err != nil {
 		t.Fatalf("Run does not wait for the next due run while the held one waits: %v", err)
+	}
+	select {
+	case <-entered:
+	case <-waitCtx.Done():
+		t.Fatal("the remote run did not reach its host check")
 	}
 	if err = driver.Advance(time.Second); err != nil {
 		t.Fatal(err)
