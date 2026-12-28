@@ -1,0 +1,270 @@
+package delivery
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/fleettest"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/waittest"
+)
+
+func TestSamplingKeepsExistingDeadline(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	h := schedulerBuilder()
+	for _, quiet := range []bool{false, true} {
+		every := observeEvery
+		if quiet {
+			every = observeQuiet
+		}
+		snap := fleet.Snapshot{
+			At:    now,
+			Hosts: []fleet.HostStatus{{Host: h, SeenAt: now.Add(time.Second - every + retryAfter)}},
+			Live:  []fleet.Reservation{{Host: h.ID, Request: fleet.Request{Quiet: quiet}}},
+		}
+		if delay := c.observeHosts(t.Context(), snap); delay > retryAfter+time.Second || delay <= 0 {
+			t.Errorf("quiet=%t: next sample in %v, due within %v", quiet, delay, retryAfter+time.Second)
+		}
+	}
+}
+
+func TestQueuedWorkKeepsHostExpiryWake(t *testing.T) {
+	ctx := t.Context()
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	c.ledger = fleet.New(new(fleet.Memory), fleet.DefaultPolicy(), c.now)
+	h := schedulerBuilder()
+	h.Transient = true
+	h.ExpiresAt = now.Add(time.Second)
+	if err := c.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	q := fleet.Request{
+		ID:       "waiting",
+		Project:  "other",
+		Design:   "test",
+		Platform: h.Platform,
+		Need:     h.Capacity,
+		Limit:    time.Minute,
+	}
+	if err := c.ledger.Enqueue(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	delay, err := c.placeRound(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if delay != time.Second {
+		t.Errorf("membership expires in one second, wake in %v", delay)
+	}
+}
+
+func TestOnlyAdmissibleProbesDelayPlanning(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	h := schedulerBuilder()
+	h.Projects = []string{"project"}
+	h.Capacity.Storage = 64 * mebibyte
+	ready := h
+	ready.ID = "ready"
+	ready.Capacity.Storage = 512 * mebibyte
+	q := fleet.Request{Project: "project", Platform: h.Platform, SetupStorage: 80 * mebibyte}
+	snap := fleet.Snapshot{
+		At: now,
+		Hosts: []fleet.HostStatus{
+			{Host: h, Owner: fleet.OwnerPolicy{ReservedUntil: now.Add(time.Second)}},
+			{Host: ready, Fresh: true},
+		},
+		Queue: []fleet.Queued{{Request: q}},
+	}
+	c.placing.probing[h.ID] = now
+	check := func(want time.Duration) {
+		t.Helper()
+		if got := c.awaitAnswers(snap); got != want {
+			t.Errorf("probe hold = %v, want %v", got, want)
+		}
+	}
+	check(0)
+	now = now.Add(time.Second)
+	snap.At = now
+	c.placing.probing[h.ID] = now
+	check(0)
+	if !snap.Relevant(snap.Hosts[1]) {
+		t.Fatal("ready host excluded")
+	}
+	snap.Queue[0].Request.SetupStorage = 64 * mebibyte
+	check(answerWithin)
+	snap.PlacementOff = true
+	check(0)
+}
+
+func TestOwnerExpiryDuringRetention(t *testing.T) {
+	start := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	driver, err := clock.NewDriver(t.TempDir(), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driven, err := clock.OpenDriven(driver.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driven.Close()
+	c := New(nil, nil, t.TempDir(), "local", slog.Default(), driven)
+	c.ledger = fleet.New(new(fleet.Memory), fleet.DefaultPolicy(), c.now)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	h := schedulerBuilder()
+	if err = c.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	s := schedulerSnapshot(t, c)
+	if err = c.ledger.ApplyPolicy(
+		ctx,
+		fleet.PolicyChange{
+			Host:     h.ID,
+			Action:   "reserve",
+			Revision: s.Hosts[0].Owner.Revision,
+			Message:  "book",
+			Until:    start.Add(10 * time.Second),
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	// Hold the first output sweep at the point where it reads the retention date.
+	dir := filepath.Join(c.root, "commands", "finished")
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = mark(dir, packFile); err != nil {
+		t.Fatal(err)
+	}
+	pipe := filepath.Join(dir, outputsSeen)
+	if err = syscall.Mkfifo(pipe, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.startFleet(ctx)
+	defer func() { cancel(); c.Wait() }()
+	writer, err := os.OpenFile(pipe, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if err = driver.AwaitWaitOf(ctx, 10*time.Second); err != nil {
+		t.Fatal("expiry timer blocked by retention", err)
+	}
+	if err = driver.Advance(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	waittest.Until(
+		t,
+		nil,
+		"reconcile during sweep",
+		func() bool { return schedulerSnapshot(t, c).PolicyDeadline.IsZero() },
+	)
+}
+
+func TestSlowSuccessfulProbeDoesNotImmediatelyRepeat(t *testing.T) {
+	f := newCaptureFixture(t)
+	var calls atomic.Int32
+	node := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == sampleCommand && q.Directory != identityOnly {
+			calls.Add(1)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: node}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	calls.Store(0)
+	start := time.Now()
+	f.now = func() time.Time {
+		if calls.Load() > 0 {
+			return start.Add(4 * time.Second)
+		}
+		return start
+	}
+	f.observeLater(t.Context(), "builder")
+	f.Wait()
+	snap := schedulerSnapshot(t, f.Controller)
+	if calls.Load() != 1 || !snap.Hosts[0].SeenAt.Equal(start) {
+		t.Fatal("probe must retain its start time", calls.Load(), snap.Hosts)
+	}
+	snap.Live = []fleet.Reservation{{Host: "builder", Request: fleet.Request{Quiet: true}}}
+	delay := f.observeHosts(t.Context(), snap)
+	f.Wait()
+	if calls.Load() != 1 || delay <= 0 || delay > observeQuiet {
+		t.Fatalf("probe completion started another scan: calls %d, delay %v", calls.Load(), delay)
+	}
+}
+
+func TestSchedulerExplainsUnansweredDispatch(t *testing.T) {
+	ctx := t.Context()
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Now()
+	policy := fleet.DefaultPolicy()
+	policy.DecideWithin = 0
+	c.ledger = fleet.New(new(fleet.Memory), policy, func() time.Time { return now })
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := schedulerBuilder()
+	h.Projects = []string{"project"}
+	h.MicrosPerHour = 3600
+	for _, id := range []string{"a", "b"} {
+		h.ID = id
+		must(c.ledger.SetHost(ctx, h))
+		_, err := c.ledger.Observe(ctx, fleet.Observation{Host: id, Boot: "boot", At: now})
+		must(err)
+	}
+	must(c.ledger.SetBudget(ctx, "design", 60))
+	q := fleet.Request{
+		ID:       "lost",
+		Project:  "project",
+		Design:   "design",
+		Budget:   "design",
+		Hosts:    []string{"a"},
+		Platform: h.Platform,
+		Need:     h.Capacity,
+		Limit:    time.Minute,
+	}
+	must(c.ledger.Enqueue(ctx, q))
+	schedule := func() fleet.Round { r, err := c.ledger.Schedule(ctx); must(err); return r }
+	first := schedule()
+	if len(first.Admitted) != 1 {
+		t.Fatal(first)
+	}
+	ticket := first.Admitted[0].Ticket
+	_, err := c.ledger.Launch(ctx, ticket, "boot")
+	must(err)
+	_, err = c.ledger.Interrupt(ctx, "a", "boot")
+	must(err)
+	q.ID, q.Hosts = "next", []string{"b"}
+	must(c.ledger.Enqueue(ctx, q))
+	round := schedule()
+	snap := schedulerSnapshot(t, c)
+	c.publishRound(round, snap)
+	facts := c.schedulingFacts(snap)
+	if !strings.Contains(facts, "0 active") || !strings.Contains(facts, "60 held for unanswered dispatches") ||
+		strings.Contains(facts, "running work") {
+		t.Fatal(facts)
+	}
+	must(c.ledger.ConfirmUnstarted(ctx, ticket))
+	if r := schedule(); len(r.Admitted) != 1 || r.Admitted[0].Host != "b" {
+		t.Fatal(r)
+	}
+}

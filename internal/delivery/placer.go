@@ -46,20 +46,25 @@ type placer struct {
 	labels   []SchedulerHostStatus
 	watch    hostWatch
 	// probing holds when each question to a host was sent, and silent the hosts whose last one failed.
-	probing  map[string]time.Time
-	silent   map[string]bool
-	asked    string
-	choosing context.CancelFunc
-	// closed holds the settled runs whose own records are complete, and tidied when retention was last applied. Only the
-	// placing loop uses them.
+	probing   map[string]time.Time
+	completed map[string]probeTime
+	silent    map[string]bool
+	asked     string
+	choosing  context.CancelFunc
+	// closed holds the settled runs whose own records are complete. Only the placing loop uses it.
 	closed map[string]bool
-	tidied time.Time
 	// accounts orders the start of a shared run against requests that leave it.
 	accounts sync.Mutex
 	// hosts orders changes of a host's enrollment, of which each replaces the whole.
 	hosts sync.Mutex
 	// debts holds the cleanups that lost hosts still owe, by execution.
 	debts map[string]*debt
+}
+
+// A probe's start determines freshness. Its finish determines when another
+// periodic probe may begin, even if measuring storage took the entire period.
+type probeTime struct {
+	start, finish time.Time
 }
 
 type verdict struct {
@@ -87,6 +92,13 @@ func (c *Controller) startFleet(ctx context.Context) {
 		// Retention is due even while there is nothing to place.
 		tidying := time.NewTicker(tidyEvery)
 		defer tidying.Stop()
+		var sweep <-chan struct{}
+		defer func() {
+			if sweep != nil {
+				<-sweep
+			}
+		}()
+		var tidied time.Time
 		for {
 			next, err := c.placeRound(ctx)
 			if ctx.Err() != nil {
@@ -96,7 +108,10 @@ func (c *Controller) startFleet(ctx context.Context) {
 				c.log.WarnContext(ctx, "place scheduled work", "error", err)
 				next = retryAfter
 			}
-			c.tidy(ctx)
+			if !c.now().Before(tidied.Add(tidyEvery)) {
+				sweep = c.startRetention(ctx, sweep)
+				tidied = c.now()
+			}
 			next = sooner(next, c.collectDebts(ctx))
 			var timer <-chan time.Time
 			if next > 0 {
@@ -129,19 +144,38 @@ func (c *Controller) resumeWatch(ctx context.Context) {
 	}
 }
 
-// tidy applies retention while the controller runs. What a Design recorded about its commands stays.
-func (c *Controller) tidy(ctx context.Context) {
-	if c.now().Before(c.placing.tidied.Add(tidyEvery)) {
-		return
+// Retention can take longer than an owner reservation has left. Give the
+// sweep a private copy of the placing loop's records and join it before
+// closing the result store. Never run two sweeps at once.
+func (c *Controller) startRetention(ctx context.Context, previous <-chan struct{}) <-chan struct{} {
+	if previous != nil {
+		select {
+		case <-previous:
+		default:
+			return previous
+		}
 	}
-	c.placing.tidied = c.now()
+	closed := maps.Clone(c.placing.closed)
+	done := make(chan struct{})
+	c.wg.Go(func() {
+		defer close(done)
+		c.applyRetention(ctx, closed)
+	})
+	return done
+}
+
+// tidy runs one synchronous sweep when the placing loop is stopped.
+func (c *Controller) tidy(ctx context.Context) {
+	c.applyRetention(ctx, maps.Clone(c.placing.closed))
+}
+
+func (c *Controller) applyRetention(ctx context.Context, closed map[string]bool) {
 	c.settledOrders.Clear()
 	before := c.now().Add(-ledgerHistory)
 	snap, snapErr := c.ledger.Active(ctx)
 	err := snapErr
 	if err == nil {
 		// A cleanup may have committed a late start without yet copying it to the flight.
-		closed := maps.Clone(c.placing.closed)
 		c.placing.Lock()
 		for id := range c.placing.debts {
 			delete(closed, id)
@@ -284,17 +318,13 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 		return 0, fmt.Errorf("read fleet: %w", err)
 	}
 	c.closeSettled(ctx, snap)
-	var expiry time.Duration
-	if !snap.PolicyDeadline.IsZero() {
-		expiry = max(snap.PolicyDeadline.Sub(c.now()), time.Millisecond)
-		if !snap.At.Before(snap.PolicyDeadline) {
-			if err = c.ledger.ExpirePolicies(ctx); err != nil {
-				return 0, fmt.Errorf("end owner reservation: %w", err)
-			}
-			c.notifyScheduler()
-			// Re-read the next deadline after clearing all elapsed reservations.
-			c.wakeFleet()
+	if !snap.PolicyDeadline.IsZero() && !snap.At.Before(snap.PolicyDeadline) {
+		if err = c.ledger.ExpirePolicies(ctx); err != nil {
+			return 0, fmt.Errorf("end owner reservation: %w", err)
 		}
+		c.notifyScheduler()
+		// Re-read the next deadline after clearing all elapsed reservations.
+		c.wakeFleet()
 	}
 	if failure := c.syncGrants(ctx, snap); failure != nil {
 		return 0, failure
@@ -305,7 +335,7 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 		c.publishRound(fleet.Round{}, snap)
 		// Idle hosts aren't sampled. Wake once when time alone can change
 		// their labels, even if there is no owner reservation to reconcile.
-		return sooner(expiry, c.ledger.HostChangeDelay(snap)), nil
+		return c.hostWake(snap), nil
 	}
 	snap, err = c.ledger.Active(ctx)
 	if err != nil {
@@ -316,7 +346,7 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 		for _, r := range snap.Live {
 			c.fly(ctx, r)
 		}
-		return sooner(hold, expiry), nil
+		return sooner(hold, c.hostWake(snap)), nil
 	}
 	round, err := c.ledger.Schedule(ctx)
 	if err != nil {
@@ -336,7 +366,16 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 	if !round.NextWake.IsZero() {
 		next = min(next, max(round.NextWake.Sub(c.now()), time.Millisecond))
 	}
-	return next, nil
+	return sooner(next, c.hostWake(snap)), nil
+}
+
+// Compute relative delays after grants and notifications have completed.
+func (c *Controller) hostWake(snap fleet.Snapshot) time.Duration {
+	next := c.ledger.HostChangeDelay(snap)
+	if !snap.PolicyDeadline.IsZero() {
+		next = sooner(next, max(snap.PolicyDeadline.Sub(c.now()), time.Millisecond))
+	}
+	return next
 }
 
 // closeSettled completes the record of each run that the ledger has settled. The ledger can be ahead: its host was lost
@@ -444,7 +483,17 @@ func (c *Controller) observeHosts(ctx context.Context, snap fleet.Snapshot) time
 			every = observeQuiet
 		}
 		next = min(next, every)
-		if st.SeenAt.IsZero() || c.now().Sub(st.SeenAt) >= every-retryAfter {
+		c.placing.Lock()
+		probe := c.placing.completed[st.Host.ID]
+		c.placing.Unlock()
+		last := st.SeenAt
+		if probe.start.Equal(last) && probe.finish.After(last) {
+			last = probe.finish
+		}
+		// An unrelated wake must not restart the sample period.
+		if remaining := last.Add(every).Sub(c.now()); remaining > retryAfter {
+			next = min(next, remaining)
+		} else {
 			c.observeLater(ctx, st.Host.ID)
 		}
 	}
@@ -555,6 +604,12 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 		// A host that was declared lost and still answers takes no work until it restarts, and nobody waits for it.
 		return fmt.Errorf("record use of %s: %w", host, err)
 	}
+	c.placing.Lock()
+	if c.placing.completed == nil {
+		c.placing.completed = make(map[string]probeTime)
+	}
+	c.placing.completed[host] = probeTime{start: at, finish: c.now()}
+	c.placing.Unlock()
 	return nil
 }
 
