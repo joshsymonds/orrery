@@ -81,8 +81,9 @@ batch has no room. `Companions` explains each answer.
 
 A `selection.Policy` has a version and a scope of a repository, a destination or both. The most specific one applies
 whole. It sets the publisher, the longest wait in seconds, the batch limit and the daily windows with their time zone.
-Its ceiling is a limit that no instruction can raise.
-Without a policy, work never waits, batches are unlimited, every hour is open and the missing publisher blocks effects.
+The tightest effective limit among the entries applies after owner instructions. The presence of interface checks
+has no bearing on batch size. Without a policy the defaults are no wait, unlimited batches and open hours.
+Publication still needs a publisher or an effective delivery mandate.
 
 A `selection.Instruction` is an owner's instruction, scoped to a repository, destination, Design or Change and to a
 time range. For each setting the most specific scope wins, then the latest. Every hold in force applies. **An

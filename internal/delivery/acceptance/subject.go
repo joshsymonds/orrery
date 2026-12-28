@@ -215,8 +215,10 @@ func obligations(sources []origin) []Obligation {
 func interfaces(checks []InterfaceCheck, sources []Source) []Obligation {
 	var all []Obligation
 	for _, s := range sources {
+		counts := map[string]int{}
 		for _, check := range checks {
-			o := obligation(KindInterface, check.Command, 0, s.Environment)
+			o := obligation(KindInterface, check.Command, counts[check.Command], s.Environment)
+			counts[check.Command]++
 			o.Interface, o.Assertion = check.ID, check.Assertion
 			if !slices.ContainsFunc(all, func(other Obligation) bool { return other.ID == o.ID }) {
 				all = append(all, o)

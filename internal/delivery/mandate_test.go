@@ -551,3 +551,104 @@ func restrictDelivery(name string) *v1.ControlRequest {
 	m.Action = &v1.ControlRequest_Shipping{Shipping: i}
 	return m
 }
+
+func TestJointDeliveryWithoutPolicy(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	for _, id := range []string{"list", "notes"} {
+		y.design(id, y.commit(y.base, map[string]string{id: "new " + id}), intended(publicationRequired))
+		if err := y.allowDelivery(id); err != nil {
+			t.Fatal(err)
+		}
+		extra := `,{"target":"artifact:notes","state":"AUDIENCE_STATE_REQUIRED"}`
+		if id == "list" {
+			extra = `,{"target":"artifact:list","state":"AUDIENCE_STATE_REQUIRED"}`
+		}
+		y.deliveryStep(
+			id,
+			"members",
+			`{"audience":{"source":"observed","members":[{"target":"service:app","state":"AUDIENCE_STATE_REQUIRED"}`+extra+`]}}`,
+		)
+	}
+	y.settle()
+	y.wantStates("active list notes")
+	id := y.lane().Batches[0].Id
+	if len(y.state(id).Releases) != 0 {
+		t.Fatal("skipped combination Review")
+	}
+	y.accept(id)
+	y.settle()
+	read := `{"capture":{"argv":["git","rev-parse","HEAD"],"readback":true}}`
+	y.deliveryStep(id, "read", read)
+	for _, dest := range []string{"service:app", "artifact:list"} {
+		y.deliveryStep(
+			id,
+			"confirm-"+strings.Split(dest, ":")[1],
+			fmt.Sprintf(
+				`{"confirm":{"destination":%q,"observation":"read","explanation":"Checked the revision","health":"healthy"}}`,
+				dest,
+			),
+		)
+	}
+	y.settle()
+	if !y.released("list").Released || y.released("notes").Released {
+		t.Fatal(y.view("notes"))
+	}
+	y.edit("list", func(s *state) { s.Delivered = &v1.Fulfillment{Releases: []string{"list-candidate"}} })
+	y.restart(nil)
+	y.settle()
+	y.deliveryStep(id, "again", read)
+	_, err := y.deliveryAction(
+		id,
+		"wrong",
+		`{"confirm":{"destination":"artifact:list","observation":"again","explanation":"Checked again","health":"healthy"}}`,
+	)
+	refusedWith(t, err, "artifact:list")
+	y.deliveryStep(
+		id,
+		"notes",
+		`{"confirm":{"destination":"artifact:notes","observation":"again","explanation":"Checked notes","health":"healthy"}}`,
+	)
+	y.settle()
+	y.wantStates("released list notes")
+}
+
+func TestJointInputsMustAgree(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	for _, id := range []string{"list", "notes"} {
+		other := "list"
+		if id == "list" {
+			other = "notes"
+		}
+		y.design(id, y.commit(y.base, map[string]string{id: "new " + id}), func(d *v1.Design) {
+			d.Relations = []*v1.ShippingRelation{
+				{
+					Id:         "joint",
+					Kind:       "requires",
+					Change:     id + "-change",
+					WithDesign: other,
+					WithChange: other + "-change",
+					Reason:     "Together",
+				},
+			}
+		})
+		y.edit(id, func(s *state) {
+			y.approveInputs(
+				s,
+				&v1.ProjectRecipe{
+					Activate: "host",
+					Export:   []string{"TEST_VALUE"},
+					Bindings: map[string]string{"TEST_VALUE": "private-" + id},
+				},
+			)
+		})
+	}
+	y.settle()
+	v := y.view("list")
+	if len(v.Batches) != 0 || !strings.Contains(v.String(), "different source profiles") ||
+		strings.Contains(v.String(), "private-") {
+		t.Fatal(v)
+	}
+}

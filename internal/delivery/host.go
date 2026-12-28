@@ -261,7 +261,7 @@ func (c *Controller) beforeDispatch(ctx context.Context, s *state, a *v1.Command
 	}
 
 	if deliveryAttempt(a) && !exists(dir, "accepted") && a.Cancel == "" {
-		if failure := c.authorizeDelivery(ctx, s, a); failure != nil {
+		if failure := c.authorizeDelivery(ctx, s, a, ""); failure != nil {
 			if err := markOnce(dir, "cancel"); err != nil {
 				return err
 			}

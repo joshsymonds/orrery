@@ -11883,12 +11883,14 @@ func (x *IndependentDelivery) GetDelivered() int64 {
 }
 
 type ShippingMember struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Design        string                 `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
-	Candidate     string                 `protobuf:"bytes,2,opt,name=candidate,proto3" json:"candidate,omitempty"`
-	Changes       []string               `protobuf:"bytes,3,rep,name=changes,proto3" json:"changes,omitempty"`
-	Revision      string                 `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
-	Generation    int64                  `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Design     string                 `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	Candidate  string                 `protobuf:"bytes,2,opt,name=candidate,proto3" json:"candidate,omitempty"`
+	Changes    []string               `protobuf:"bytes,3,rep,name=changes,proto3" json:"changes,omitempty"`
+	Revision   string                 `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
+	Generation int64                  `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
+	// This member's part of the frozen Release. Earlier batches had one common set.
+	Destinations  []string `protobuf:"bytes,6,rep,name=destinations,proto3" json:"destinations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11956,6 +11958,13 @@ func (x *ShippingMember) GetGeneration() int64 {
 		return x.Generation
 	}
 	return 0
+}
+
+func (x *ShippingMember) GetDestinations() []string {
+	if x != nil {
+		return x.Destinations
+	}
+	return nil
 }
 
 type ShippingBatch struct {
@@ -15400,7 +15409,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\tcandidate\x18\x02 \x01(\tR\tcandidate\x12\x14\n" +
 	"\x05route\x18\x03 \x01(\tR\x05route\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x1c\n" +
-	"\tdelivered\x18\x05 \x01(\x03R\tdelivered\"\x9c\x01\n" +
+	"\tdelivered\x18\x05 \x01(\x03R\tdelivered\"\xc0\x01\n" +
 	"\x0eShippingMember\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1c\n" +
 	"\tcandidate\x18\x02 \x01(\tR\tcandidate\x12\x18\n" +
@@ -15408,7 +15417,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x05 \x01(\x03R\n" +
-	"generation\"\xc2\x04\n" +
+	"generation\x12\"\n" +
+	"\fdestinations\x18\x06 \x03(\tR\fdestinations\"\xc2\x04\n" +
 	"\rShippingBatch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
 	"\vdestination\x18\x02 \x01(\tR\vdestination\x12:\n" +

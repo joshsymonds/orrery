@@ -47,6 +47,7 @@ func (c *Controller) wakeLane(s *state) {
 func (s *state) shippingInputs() [sha256.Size]byte {
 	parts := &v1.Design{
 		Agreements:   s.Agreements,
+		Environment:  s.Environment,
 		Generation:   s.Generation,
 		Execution:    s.Execution,
 		Delivered:    s.Delivered,
@@ -476,10 +477,12 @@ func (c *Controller) link(
 			// Its own Release still has to learn what became of a write.
 			return false
 		}
-		next := proto.CloneOf(r)
-		next.Candidate, next.Host, next.Batch = m.Candidate, b.Host, b.Id
-		// Its own audience decides what this Design has of it.
-		next.Released, next.Health = s.share(next, recorded)
+		next := memberReceipt(b, m, r)
+		if len(next.Destinations) < len(r.Destinations) && !s.owesPublication() {
+			next.Released, next.Health = reached(next, recorded, next.Destinations)
+		} else {
+			next.Released, next.Health = s.share(next, recorded)
+		}
 		next.Released = completed(next)
 		if proto.Equal(established(s.release(m.Candidate)), established(next)) {
 			return false
@@ -496,6 +499,26 @@ func (c *Controller) link(
 		s.learned(b.Id, k, before, next)
 		return true
 	})
+}
+
+// memberReceipt projects destination evidence onto a source. The host keeps
+// the complete ledger. Intermediate operations still concern the whole batch.
+func memberReceipt(b *v1.ShippingBatch, m *v1.ShippingMember, r *v1.Release) *v1.Release {
+	next := proto.CloneOf(r)
+	next.Candidate, next.Host, next.Batch = m.Candidate, b.Host, b.Id
+	other := func(d string) bool {
+		return slices.Contains(b.Destinations, d) && !servesDestination(m, d)
+	}
+	next.Destinations = slices.DeleteFunc(next.Destinations, other)
+	next.Dropped = slices.DeleteFunc(next.Dropped, other)
+	next.Attempts = slices.DeleteFunc(next.Attempts, func(e *v1.Effect) bool { return other(e.Destination) })
+	next.Transitions = slices.DeleteFunc(next.Transitions, func(t *v1.ReleaseTransition) bool {
+		t.Changes = slices.DeleteFunc(t.Changes, func(change *v1.ReleaseChange) bool {
+			return other(change.Kind + ":" + change.Id)
+		})
+		return len(t.Changes) == 0
+	})
+	return next
 }
 
 // established leaves out when a Release was last looked at and will be again. A

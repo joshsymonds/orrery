@@ -152,8 +152,9 @@ func TestInheritedGuidanceStaysReadable(t *testing.T) {
 	y := newYard(t)
 	y.write(guidance.Guide, "Push to deploy.\n")
 	y.agree()
+	sharedCommit := y.commit(y.base, map[string]string{"list": shippedList})
 	for _, id := range []string{"list", "notes"} {
-		y.design(id, y.commit(y.base, map[string]string{id: shippedList}), y.to("app"))
+		y.design(id, sharedCommit, y.to("app"))
 	}
 	y.settle()
 	y.edit("list", func(s *state) {

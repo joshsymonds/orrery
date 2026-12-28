@@ -63,9 +63,7 @@ type Policy struct {
 	// WaitSeconds is the longest that ready work waits for a companion named for it. Zero never waits.
 	WaitSeconds int64 `json:"waitSeconds,omitempty"`
 	// Limit is the most entries in one batch. Zero means no limit.
-	Limit int `json:"limit,omitempty"`
-	// Ceiling bounds every limit, including an instruction's, by what the project can establish. Zero is none.
-	Ceiling int      `json:"ceiling,omitempty"`
+	Limit   int      `json:"limit,omitempty"`
 	Windows []Window `json:"windows,omitempty"`
 }
 

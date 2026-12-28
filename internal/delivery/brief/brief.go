@@ -301,7 +301,10 @@ func (p *page) shipper(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.candidate(id)
 	p.line("Intent", clip(v.agreement.GetIntent(), maxPrimary))
-	p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
+	// The combined mandate below includes the source constraints in full.
+	if len(v.d.Sources) == 0 || !v.agreement.GetDelegateDelivery() {
+		p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
+	}
 	p.blueprints(v.expected(c.GetSubmission().GetChanges()))
 	p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
 	p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
@@ -416,7 +419,7 @@ func (p *page) blueprints(all []*v1.Blueprint) {
 func (p *page) sources(all []*v1.ShippingMember) {
 	entries := make([]string, 0, len(all))
 	for _, m := range all {
-		entries = append(entries, facts(m.Design+"/"+m.Candidate, m.Revision))
+		entries = append(entries, facts(m.Design+"/"+m.Candidate, m.Revision, strings.Join(m.Destinations, ", ")))
 	}
 	p.list("Source", entries)
 }

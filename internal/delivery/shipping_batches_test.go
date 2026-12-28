@@ -137,7 +137,7 @@ func TestLaneReportsUnusablePolicy(t *testing.T) {
 	}
 }
 
-// An owner's larger limit does not combine work that no check could accept.
+// The owner's limit applies even without a project interface command.
 func TestOwnerLimitWithoutInterfaceChecks(t *testing.T) {
 	y := newYard(t)
 	y.agree()
@@ -146,7 +146,7 @@ func TestOwnerLimitWithoutInterfaceChecks(t *testing.T) {
 	y.tell("list", "two", &v1.ShippingInstruction{Text: "Two at once", Limit: &two, Repository: true})
 	y.design("notes", y.commit(y.base, map[string]string{"notes": "two\n"}), nil)
 	y.settle()
-	y.wantStates("active list")
+	y.wantStates("active list notes")
 }
 
 // A batch that needs a correction gives its place to other work and has it
@@ -566,29 +566,80 @@ func TestGrantNarrowsAWaitingRelease(t *testing.T) {
 	refusedWith(t, y.grant("more", false, "app", "rest"), "publication has begun")
 }
 
-// Two Designs that accepted one commit ship apart when one Release cannot
-// serve both.
-func TestSharedCommitForDifferentUses(t *testing.T) {
-	t.Parallel()
-	for name, edit := range map[string]func(y *yard) func(*v1.Design){
-		"destinations": func(y *yard) func(*v1.Design) { return y.to("app", "rest") },
-		"artifacts": func(*yard) func(*v1.Design) {
-			return func(d *v1.Design) { d.Agreements[0].Artifact = "notes" }
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			y := newYard(t)
-			y.staged("app", "rest")
-			y.agree()
-			shared := y.commit(y.base, map[string]string{"list": shippedList, "notes": shippedList + "# notes\n"})
-			y.design("list", shared, nil)
-			y.design("other", shared, edit(y))
-			y.settle()
-			y.wantStates("active list")
-			y.publish("list")
-			y.settle()
-			y.wantStates("released list; active other")
-		})
+func TestSharedCommitDifferentArtifacts(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	shared := y.commit(y.base, map[string]string{"list": shippedList, "notes": shippedList + "# notes\n"})
+	y.design("list", shared, nil)
+	y.design("other", shared, func(d *v1.Design) { d.Agreements[0].Artifact = "notes" })
+	y.settle()
+	y.wantStates("active list")
+	y.publish("list")
+	y.settle()
+	y.wantStates("released list; active other")
+}
+
+func TestSharedCommitOverlappingDestinations(t *testing.T) {
+	y := newYard(t)
+	y.staged("app", "rest")
+	y.destination("rest")["approvals"] = []string{"grant", "owner-publish"}
+	y.agree()
+	shared := y.commit(y.base, map[string]string{"list": shippedList})
+	y.design("list", shared, nil)
+	y.design("other", shared, y.to("app", "rest"))
+	y.settle()
+	y.wantStates("active list other")
+	approve := func(id string) {
+		y.tell(id, "yes-"+id, &v1.ShippingInstruction{Text: "Go", Approve: []string{"owner-publish"}})
+	}
+	approve("list")
+	y.publish("other")
+	y.settle()
+	y.holds("app", shippedList)
+	y.holds("rest", "")
+	one := y.released("list")
+	if !one.Released || len(one.Attempts) != 1 || len(one.Destinations) != 1 {
+		t.Fatal(one)
+	}
+	approve("other")
+	y.settle()
+	y.holds("rest", shippedList)
+	y.wantStates("released list other")
+	two := y.released("other")
+	if len(two.Attempts) != 2 || one.Attempts[0].OperationId != two.Attempts[0].OperationId {
+		t.Fatal(one, two)
+	}
+}
+
+func TestCombinationCheckOccurrences(t *testing.T) {
+	y := newYard(t)
+	y.policy["local"] = []string{"./list"}
+	y.policy["interface"] = []any{
+		map[string]string{"id": "both", "command": "./list", "assertion": "Runs with notes"},
+		map[string]string{"id": "again", "command": "./list", "assertion": "Can run twice"},
+	}
+	y.agree()
+	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), nil)
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), nil)
+	y.settle()
+	b := y.lane().Batches[0]
+	if b.Host != b.Id || len(y.state(b.Id).Candidates) != 1 {
+		t.Fatal(b)
+	}
+	y.accept(b.Id)
+	y.settle()
+	view, err := y.acceptanceView(t.Context(), y.state(b.Id), y.state(b.Id).Candidates[0].Submission.Id)
+	if err != nil || !view.Accepted {
+		t.Fatal(view, err)
+	}
+	seen := map[string]bool{}
+	for _, item := range view.Items {
+		if item.Observation != "" {
+			seen[item.Observation] = true
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatal(view.Items)
 	}
 }
 

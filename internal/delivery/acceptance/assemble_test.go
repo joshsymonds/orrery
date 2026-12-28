@@ -55,9 +55,6 @@ func TestAssembleRefusals(t *testing.T) {
 		"superseded source": {want: acceptance.ErrNotAccepted, change: func(_ *project, _ *acceptance.Plan, a *v1.Design) {
 			a.Changes[0].Candidate = "later"
 		}},
-		"no interface check": {want: acceptance.ErrInput, change: func(_ *project, plan *acceptance.Plan, _ *v1.Design) {
-			plan.Interface = nil
-		}},
 		"vague interface check": {want: acceptance.ErrInput, change: func(_ *project, plan *acceptance.Plan, _ *v1.Design) {
 			plan.Interface[0].Assertion = ""
 		}},
@@ -228,4 +225,16 @@ func TestPreparedCommitRefusals(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAssemblyWithoutInterfaceCommand(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
+	plan := p.plan("batch-1", a, b)
+	plan.Interface = nil
+	id := p.assemble(plan).Subject.Ref
+	p.accept(p.inspect(id), false)
+	p.accept(p.finish(id), true)
+	p.counts(1, 1)
 }

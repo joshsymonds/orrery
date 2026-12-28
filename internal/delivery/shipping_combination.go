@@ -148,7 +148,7 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 	}
 	s.Changes = []*v1.Change{{
 		Commission: &v1.Commission{
-			Id: combinationChange, Blueprints: ids, Owned: []string{"."},
+			Id: combinationChange, Target: "Released", Blueprints: ids, Owned: []string{"."},
 			Objective: "Make the combined sources work together. Keep every source commit. " +
 				"Correct only what the combination needs. Observations named after a source were made there, on their " +
 				"own revision. Where one still applies, cite it and say why, instead of measuring again.",
@@ -223,7 +223,10 @@ func (c *Controller) combinedAgreement(
 			a.DelegateDelivery = false
 			break
 		}
-		a.Constraints += "\n" + brief.Mandate(grant) + " " + d.agreement().Constraints
+		a.Constraints += "\n" + m.Design + " " + brief.Mandate(grant) + " " + d.agreement().Constraints
+		if artifact := d.agreement().Artifact; artifact != "" {
+			a.Constraints += " Artifact " + artifact
+		}
 	}
 	return a, nil
 }
@@ -258,7 +261,10 @@ func owe(a *v1.AgreeRequest, s *state, m *v1.ShippingMember) {
 		a.CheckTimeoutSeconds != 0 && (t == 0 || t > a.CheckTimeoutSeconds) {
 		a.CheckTimeoutSeconds = t
 	}
-	a.Repository, a.Artifact = from.Repository, from.Artifact
+	a.Repository = from.Repository
+	if s.mandate() == nil {
+		a.Artifact = from.Artifact
+	}
 	maps.Copy(a.Profiles, from.Profiles)
 	covered := s.covered(m.Changes)
 	for _, blueprint := range from.Blueprints {
@@ -549,7 +555,7 @@ func (s *state) evidence(in acceptance.Inputs, l *acceptance.Ledger) acceptance.
 		if err != nil {
 			continue
 		}
-		slot := nth(s.agreement().Checks, command, w.Obligation.Occurrence)
+		slot := s.checkSlot(l, w, command)
 		if slot < 0 {
 			continue
 		}
@@ -565,6 +571,24 @@ func (s *state) evidence(in acceptance.Inputs, l *acceptance.Ledger) acceptance.
 		}
 	}
 	return out
+}
+
+// The combined agreement appends the frozen interface checks after local
+// checks. An identical local command cannot stand in for an interface check.
+func (s *state) checkSlot(l *acceptance.Ledger, w acceptance.Work, command string) int {
+	checks := s.agreement().Checks
+	if w.Kind != acceptance.KindInterface {
+		return nth(checks, command, w.Obligation.Occurrence)
+	}
+	for _, a := range l.Assemblies {
+		if a.Plan.ID == w.Subject.Candidate && len(a.Plan.Interface) <= len(checks) {
+			start := len(checks) - len(a.Plan.Interface)
+			if n := nth(checks[start:], command, w.Obligation.Occurrence); n >= 0 {
+				return start + n
+			}
+		}
+	}
+	return -1
 }
 
 // nth is the index of one occurrence of a value, or -1.

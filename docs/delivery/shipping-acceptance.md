@@ -18,7 +18,7 @@ A subject is a source Candidate in its Design, or an Assembly. Its key is a dige
 | Sources, in order | Design, agreement generation, Candidate, Changes, base and revision |
 | Environment | Host, repository and approved version, for each source |
 | Obligations | Every occurrence of every local release check, and every new interface check |
-| Review policy | Bounded or single Reviewer, and the limits. An Assembly gets the tightest of its sources'. |
+| Review policy | An Assembly gets independent bounded Review. |
 
 Each source also carries the store version that was read. It stays out of the key, since an unrelated
 note advances it. Compare it when committing a decision. Check timeouts stay out as well, because the
@@ -58,15 +58,16 @@ arrives after a source moved is history and counts for nothing.
 
 ## Assemble
 
-`Assemble` takes accepted sources in order, the target's current base and at least one new check that
-exercises the sources together. One source on a moved base needs no such check. It merges in Git's object
+`Assemble` takes accepted sources in order, the target's current base and any interface checks specified by
+the frozen project policy for multiple sources. It merges in Git's object
 store, retains the result and checks it out in a worktree of its own. Source checkouts, branches and records
 are not touched. Commits are dated by their parents, so repeating an interrupted call finds the same
 revision. A plan repeated under its ID returns the first result. A different plan needs a new ID, so a
 later arrival cannot join a frozen batch.
 
-An Assembly inherits no acceptance. It needs its local release checks, its interface checks and a verdict from
-an independent Reviewer on that exact revision. The current Review rules apply to the combined revision.
+An Assembly inherits no acceptance. It needs all applicable local and interface checks and independent bounded
+Review on that exact revision, even when no interface command was specified. Each interface check has a distinct
+ID and an assertion. If a command occurs several times, including as a local check, each occurrence needs evidence.
 
 A source that does not merge leaves an Assembly with a `conflict`, which names the source, the commit it was merged onto
 and the paths. The sources stay accepted. The controller gives a conflict, a failed check and a rejecting Review of a
@@ -144,7 +145,7 @@ as added later.
 | TestInspectFailsClosed | Sixteen missing, foreign or outdated inputs |
 | TestCompletionRevalidatesSources | Results for a moved source count for nothing |
 | TestCombinationNeedsAnIndependentBoundedVerdict | Seven unusable verdicts refused |
-| TestAssemblyIsRepeatable, TestAssembleRefusals, TestResolutionMayRepairOtherPaths | Repeatable commits, twelve refused plans, and a correction outside the sources' own paths, which first failed at `72e1ad1f9` |
+| TestAssemblyIsRepeatable, TestAssembleRefusals, TestAssemblyWithoutInterfaceCommand, TestResolutionMayRepairOtherPaths | Repeatable commits, optional interface checks, invalid plans refused, and a correction outside the sources' own paths, which first failed at `72e1ad1f9` |
 | TestRequestStartsOnlyWhatIsMissing, TestRequestJoinsControllerWork, TestExactRevisionReusesChecks, TestPreservedEnvironmentKeepsExactEvidence, TestHeldDesignStartsNothing | Reuse, joining and refusal |
 | TestCheckFromBeforeAttemptsWereRecorded | Added later, and failed first. An old check decides for its own Candidate and for no other. |
 | TestPreparedCommitIsTheSubject, TestPreparedCommitOfOneSource, TestPreparedCommitRefusals | Written with the code. Only the project's commit is accepted, and five unsuitable ones are refused. |

@@ -79,8 +79,8 @@ func (c *Controller) shippingView(ctx context.Context, s *state) (*v1.ShippingVi
 			continue
 		}
 		host := find(designs, b.Host)
-		if host == nil && b.Host == b.Id {
-			// A finished combination keeps its record.
+		if host == nil && b.Host != "" {
+			// A closed host still holds the complete Release. A member may have only part.
 			if host, err = c.snapshot(ctx, b.Host); err != nil {
 				return nil, err
 			}
@@ -164,7 +164,10 @@ func (l *lane) publication(s *state, ch *v1.Change, destination, detail string) 
 		Detail: detail,
 	}
 	b := l.latest(&v1.ShippingMember{Design: s.id, Candidate: ch.Candidate})
-	if b != nil && unfinished(b) && slices.Contains(b.Destinations, destination) {
+	if b != nil && unfinished(b) && slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+		return m.Design == s.id && m.Candidate == ch.Candidate &&
+			slices.Contains(memberDestinations(m, b.Destinations), destination)
+	}) {
 		out.Batch = b.Id
 	}
 	return out
@@ -239,16 +242,7 @@ func entries(all []selection.Entry) []*v1.ShippingEntry {
 
 func batchView(b *v1.ShippingBatch, host *state, designs []*state) *v1.ShippingBatchView {
 	out := &v1.ShippingBatchView{Batch: b}
-	r := hosted(designs, b)
-	if r == nil {
-		// The record that shipped it has closed. Any member still open has the receipt.
-		for _, m := range b.Members {
-			if s := find(designs, m.Design); s != nil && s.release(m.Candidate).GetBatch() == b.Id {
-				r = s.release(m.Candidate)
-			}
-		}
-	}
-	if r != nil {
+	if r := host.hosted(b); r != nil {
 		out.Receipts, out.Released, out.Health, out.Waiting = r.Attempts, r.Released, r.Health, r.Waiting
 		out.Builds = r.Builds
 	}

@@ -651,14 +651,11 @@ func (c *Controller) permit(
 	if s.closed() || s.Execution != active {
 		return refuse("the Release's record is not active")
 	}
-	l, policy, err := c.laneOf(ctx, s)
+	a, err := c.approvals(ctx, s)
 	if err != nil {
 		return refuse(err.Error())
 	}
-	designs, err := c.designs(ctx, l)
-	if err != nil {
-		return refuse(err.Error())
-	}
+	l, policy, designs := a.lane, a.policy, a.designs
 	if dest == "" {
 		return refuse("no destination is authorized")
 	}
@@ -680,22 +677,7 @@ func (c *Controller) permit(
 	if rollback {
 		return given, nil
 	}
-	if !s.publishable(k) {
-		return refuse(r.Candidate + " is no longer the accepted work")
-	}
-	if r.Batch == "" {
-		return given, nil
-	}
-	if b == nil {
-		return refuse("batch " + r.Batch + " is not in the shipping lane")
-	}
-	if failure := c.timing(ctx, l, policy, b, k, designs); failure != nil {
-		return rollout.Permit{}, failure
-	}
-	if err = c.authorizeCombination(ctx, s, k); err != nil {
-		return refuse(err.Error())
-	}
-	return given, nil
+	return given, c.current(ctx, s, r, k, a)
 }
 
 // installed lists whose work a write concerns and who still wants it there.
@@ -713,7 +695,10 @@ func installed(
 		members = b.Members
 	}
 	if rollback {
-		return members
+		return slices.DeleteFunc(
+			slices.Clone(members),
+			func(m *v1.ShippingMember) bool { return !servesDestination(m, dest) },
+		)
 	}
 	return wanting(designs, members, dest)
 }

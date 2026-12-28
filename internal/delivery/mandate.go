@@ -152,13 +152,13 @@ func (c *Controller) prepareDelivery(ctx context.Context, s *state, a *v1.Comman
 		return nil
 	}
 	a.ReleaseBatch = s.release(a.Subject.Id).GetBatch()
-	return c.authorizeDelivery(ctx, s, a)
+	return c.authorizeDelivery(ctx, s, a, "")
 }
 
 // authorizeDelivery checks the actual assignment and the current records again
 // when a committed command first leaves the controller. Readbacks have the same
 // capabilities as writes. A declaration of purpose never grants access.
-func (c *Controller) authorizeDelivery(ctx context.Context, s *state, cmd *v1.CommandAttempt) error {
+func (c *Controller) authorizeDelivery(ctx context.Context, s *state, cmd *v1.CommandAttempt, confirming string) error {
 	if !deliveryAttempt(cmd) {
 		return nil
 	}
@@ -170,7 +170,7 @@ func (c *Controller) authorizeDelivery(ctx context.Context, s *state, cmd *v1.Co
 	if err != nil {
 		return err
 	}
-	if failure := c.deliveryTerms(s, r, k, a, cmd); failure != nil {
+	if failure := c.deliveryTerms(s, r, k, a, cmd, confirming); failure != nil {
 		return failure
 	}
 	return c.checkAdmission(ctx, s, r, k, a, cmd)
@@ -216,7 +216,7 @@ func (c *Controller) checkAdmission(
 func (s *state) deliveryGrant(m *v1.ShippingMember, now time.Time) (*v1.ShippingInstruction, error) {
 	if s == nil || s.closed() || s.Execution != active || !s.agreement().AuthorizeWork || !s.owesPublication() ||
 		!s.publishable(s.candidate(m.Candidate)) {
-		return nil, denied("each Design must still owe the accepted work")
+		return nil, denied(m.Design + " must still owe the accepted work")
 	}
 	grant := s.mandate()
 	if grant == nil || !inForce(grant, now) {
@@ -225,22 +225,37 @@ func (s *state) deliveryGrant(m *v1.ShippingMember, now time.Time) (*v1.Shipping
 	return grant, nil
 }
 
+func (s *state) finishedDelivery(m *v1.ShippingMember, batch string) bool {
+	r := s.lastRelease(m.Candidate)
+	return s != nil && s.Delivered != nil && r.GetReleased() && r.Batch == batch
+}
+
 func (c *Controller) deliveryTerms(
 	s *state,
 	r *v1.Release,
 	k *v1.Candidate,
 	a *approvals,
 	cmd *v1.CommandAttempt,
+	confirming string,
 ) error {
+	covered := confirming == ""
 	members := a.lane.members(s, r, k)
 	grants := make([]string, 0, len(members))
 	now := c.now()
 	for _, m := range members {
 		d := find(a.designs, m.Design)
+		if d.finishedDelivery(m, r.Batch) {
+			// Its confirmed effects stand. A closed Design grants no further work.
+			continue
+		}
 		grant, failure := d.deliveryGrant(m, now)
 		if failure != nil {
 			return failure
 		}
+		if d.Environment.GetVersion() != cmd.Manifest.Environment {
+			return denied("restore the approved source profile of " + m.Design + " before joint delivery")
+		}
+		covered = covered || servesDestination(m, confirming)
 		grants = append(grants, grant.Id)
 		if until := grant.Until; until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
 			cmd.Guard = &v1.CommandGuard{StartBy: until}
@@ -248,6 +263,9 @@ func (c *Controller) deliveryTerms(
 		if err := d.checkDestinations(a, m, r, now); err != nil {
 			return err
 		}
+	}
+	if !covered {
+		return denied("no active Design authorizes confirmation for " + confirming)
 	}
 	if len(grants) == 0 || len(cmd.DeliveryMandates) > 0 && !slices.Equal(grants, cmd.DeliveryMandates) {
 		return stale("the owner's mandate changed; review it before continuing")
@@ -260,8 +278,7 @@ func (s *state) checkDestinations(a *approvals, m *v1.ShippingMember, r *v1.Rele
 	// Nothing can mechanically infer an arbitrary command's indirect effects.
 	// Respect even a narrow hold on this job before starting the process.
 	for _, i := range a.standing {
-		if i.Hold && (i.Design == "" || i.Design == s.id) &&
-			(i.Change == "" || slices.Contains(m.Changes, i.Change)) {
+		if i.Hold && appliesTo(i, m) {
 			return denied("delivery held by " + i.Id + " " + i.Text)
 		}
 	}
@@ -270,8 +287,11 @@ func (s *state) checkDestinations(a *approvals, m *v1.ShippingMember, r *v1.Rele
 		targets = []string{"discovery"}
 	}
 	for _, dest := range targets {
+		if !servesDestination(m, dest) || slices.Contains(r.Dropped, dest) {
+			continue
+		}
 		if !r.Discovery && (!s.needs(dest) || !slices.Contains(s.authority(s.candidate(m.Candidate)), dest)) {
-			return denied("destination no longer authorized: " + dest)
+			return denied(s.id + " no longer authorizes delivery to " + dest)
 		}
 		in := a.lane.terms(a.policy, a.designs, dest, now)
 		if r.Discovery {
@@ -322,7 +342,7 @@ func (c *Controller) confirmDelivery(
 	}
 	current := proto.CloneOf(a)
 	current.Actor = i.Id
-	if err := c.authorizeDelivery(ctx, s, current); err != nil {
+	if err := c.authorizeDelivery(ctx, s, current, proof.Destination); err != nil {
 		return err
 	}
 	proof.Explanation, _ = capture.Prose(proof.Explanation)

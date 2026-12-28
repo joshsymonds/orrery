@@ -1486,6 +1486,8 @@ message ShippingMember {
   repeated string changes = 3;
   string revision = 4;
   int64 generation = 5;
+  // This member's part of the frozen Release. Earlier batches had one common set.
+  repeated string destinations = 6;
 }
 
 message ShippingBatch {

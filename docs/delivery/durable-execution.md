@@ -69,7 +69,9 @@ builders and substituters provide closures. Store references visible in the envi
 temporary roots. A missing tool, unsafe input, denied activation or failed preparation reports
 the prerequisite. Fix the problem and send the approved configuration with a fresh operation ID.
 That resumes pending work. An active command keeps its version. A new approval becomes the default
-for subsequent Designs from the same source.
+for subsequent Designs from the same source. Approving the identical current grant on another Design
+reuses its version. This includes the recipe, trusted inputs, prior approvals, permissions and private snapshots.
+A changed grant supersedes the old one for delivery. Reverting the change cannot revive an old grant.
 
 Engineer and Implementer trees, experimental workspaces and agreed-base comparisons
 each get their own inputs. A dependency command runs when its declared outputs are missing. Verify

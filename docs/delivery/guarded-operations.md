@@ -73,8 +73,10 @@ echo '{"designId":"list","generation":1,"operationId":"go","shipping":{"text":"D
 echo '{"designId":"list","generation":1,"operationId":"wait","shipping":{"text":"Not during the demo","hold":true,"effects":[{"action":"deploy","kind":"service","id":"*"}]}}' | orrery delivery control
 ```
 
-An `effects` grant covers the Design, one `change`, or the project with `repository`. In a shared Release every member
-Change needs one, except of a Design whose audience defers or excludes the resource. If none wants it, nothing is written.
+An `effects` grant covers the Design, one `change`, or the project with `repository`. A shared Release needs permission for
+each Change served by that destination. Intermediate effects, such as advancing a pin, still need permission from
+all applicable members. A Design whose audience defers or excludes the resource supplies no permission. If none
+wants it, nothing is written. A revoked or expired destination grant still blocks a write there.
 A grant with `destination` permits nothing elsewhere. With `hold` the same field holds back only those effects. A hold with
 `destination` `service:api` covers the resource whatever the action. A `*` in a grant stays within one part of a path, so `*` does not permit `group/api`. In a hold it
 covers that too. None of these puts a project in the release queue.

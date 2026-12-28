@@ -204,3 +204,30 @@ func TestActivationNotice(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedSourceApproval(t *testing.T) {
+	y, first := activationSource(t)
+	second := y.environmentDesign("second", y.base)
+	approve := func(value string) {
+		y.approveInputs(
+			second,
+			&v1.ProjectRecipe{
+				Recipe:   "recipe",
+				Export:   []string{"TEST_VALUE"},
+				Bindings: map[string]string{"TEST_VALUE": value},
+			},
+		)
+	}
+	approve("example-private")
+	if _, err := y.currentProfile(t.Context(), first); err != nil {
+		t.Fatalf("identical approval displaced the first Design: %v", err)
+	}
+	approve("another-private")
+	if _, err := y.currentProfile(t.Context(), first); err == nil {
+		t.Fatal("different binding preserved a stale grant")
+	}
+	approve("example-private")
+	if _, err := y.currentProfile(t.Context(), first); err == nil {
+		t.Fatal("restoring a value revived a superseded grant")
+	}
+}

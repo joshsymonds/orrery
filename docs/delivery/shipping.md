@@ -112,11 +112,11 @@ force supplies the policy for the whole repository. The view names its Git blob 
 | Setting | Meaning | When it is absent |
 |---|---|---|
 | `waitSeconds` | The longest that ready work waits for a companion somebody named | No wait |
-| `limit` | The most entries in one batch. The owner can lower it, but cannot raise it above what `interface` allows. | No limit, but see `interface` |
+| `limit` | The most entries in one batch, subject to owner instructions. The tightest effective limit among members applies. | No limit |
 | `windows` | When a write may start | Always |
 | `base` | The full name of a ref whose commit a Candidate must contain | The revision that each destination has from here. Work that would need two unrelated ones waits, and the view asks for a `base`. |
 | `local` | Array of shell commands required for each source and combined revision before publication | None |
-| `interface` | Checks that exercise combined sources together. Without one, batches hold one entry. | One entry |
+| `interface` | Additional checks required when combining sources. Each has a unique ID, a command and an assertion. | No additional checks |
 | `stages` | The [destinations](shipping-effects.md#a-destination) in rollout order. The path identifies one, and `id` is optional. Leave out `expect`: Orrery reads it. | No publisher, so nothing ships |
 | `artifact` | How to get an executable Git does not track. `trusted` is a directory of accepted packages named by their SHA-256. | Only a tracked executable ships |
 | `hosted` | Commands that run beside the rollout and never hold it back | None |
@@ -134,9 +134,9 @@ Shipper plans [guarded operations](guarded-operations.md) instead of a `publish`
 policy has either such destinations or files, because one batch cannot have both. Name what the audience gets, such as
 each host's service. A push or a pin on the way there is an operation and no destination.
 
-`"approvals": ["grant"]` is satisfied by the publication grant of every Design in the batch. Any other name needs an
-owner instruction with that name in `approve`. An unknown setting makes the whole policy invalid. Work then waits, and
-the owner of each accepted Candidate gets a notice.
+`"approvals": ["grant"]` requires publication grants from the Designs served at that destination. Any other
+name needs an owner instruction with that name in `approve`. An unknown setting makes the whole policy invalid.
+Work then waits, and the owner of each accepted Candidate gets a notice.
 
 The policy's commands run as the controller user on this host. Agree only on bases whose policy you trust.
 
@@ -188,10 +188,11 @@ repository still owes, and `scopes` its audience, member by member, with what ea
 
 Two accepted Candidates that were never tried together become a new Candidate, with the batch as its record. Read it
 under the batch ID, such as `ship-1f0c…-batch-2`. It owes the project's local and interface checks
-with the longest source timeout. The combined Candidate gets its own Review under the current Review rules.
-The sources keep their acceptance.
+with the longest source timeout. Each configured occurrence requires evidence on that revision. The Shipper judges
+what else to verify about the interaction. Even with no configured checks, the combined Candidate needs its own
+independent bounded Review. The sources keep their acceptance.
 
-A check that passed on the same revision, command and environment is not run again. The new Candidate gets an Observation
+Orrery can reuse a pass for the same command occurrence, revision and environment. The new Candidate gets an Observation
 that names the first one. The `checks` of a batch count only those that ran.
 
 What agents measured or reported about the sources comes along as Observations named `DESIGN/ID`, with their output,
@@ -224,20 +225,24 @@ with that Release: Orrery stops it, refuses to retry it, and starts a new one fo
 its plan until it is decided.
 
 A single Candidate is also combined with the target when the target moved past its base. If the base moves while a
-rollout is half done, the destinations that are left get a new combination. Candidates never share a batch if they go to
-different destinations, deliver different files or were checked in different environments.
+rollout is half done, the destinations that are left get a new combination. The sources need compatible approved
+execution inputs, including private bindings. A joint delegated Release requires a mandate for each Design.
+The file publisher installs one executable, so its sources must agree on that artifact. A delegated Shipper
+can deliver distinct outputs under the respective mandates.
 
 ## One Release for several Designs
 
-The record that ships a batch holds the one Release. Every other member Design gets the same receipts, with the same
-effect IDs, each in its own commit. A restart in between continues with the Designs that lack them. **Released** and
+The batch freezes each Candidate's authorized destinations and takes their union for the Release. The record
+that ships the batch keeps the complete ledger. A shared effect happens once and each member it serves gets
+the same effect ID. A private destination gets authority and credit only from the Designs that cover it.
+Receipt links commit independently. A restart in between continues with the Designs that lack them. **Released** and
 health are separate facts. Each Director is started once, when both are known, and decides for its own Design. A receipt or
 hosted result that arrives after Delivered is added to the history and starts nothing.
 
-A Design that states its publication gets the receipts of its own audience only. It is Released when those are there,
-while the shared Release may still go on for another Design. Its Director can then close it. That retires its own wakes
-and leaves the others' work and authority alone. If the Design that holds the Release closes first, the batch ends and
-the remaining Designs ship what they still lack in a new one.
+Each Design is Released when it has the receipts for its own audience. Its Director can then close it, retiring
+its wakes and ending its mandate. The shared Release can continue under the remaining Designs' authority.
+If the Design that holds the Release closes first, the batch ends and the remaining Designs ship what they
+still lack in a new one.
 
 ## After a rollback
 
@@ -344,8 +349,9 @@ of the revision and then follows it. Investigate failures in parallel with deplo
 - `local-executable` on the controller's host is the only publisher of files. The journeys use separate directories as hosts.
 - `base` is read from a local ref. Something has to fetch it, or work is combined with an old base and refused at its push.
 - A repository is recognized by the exact path in the agreement. Two checkouts of one project are two queues.
-- A batch competes for its first destination in stage order. Before each write, the grant, holds, windows and base of
-  that destination are read again.
+- Work competes for its first destination in stage order. Changes linked by requirements use their first common
+  destination in stage order, breaking ties by name. Once frozen, they stay in that queue. Before each write,
+  the grant, holds, windows and base of that destination are read again.
 - A batch waits in place while its Review simply runs. Only one that needs somebody is set aside, or whose commit the
   project's `integrator` cannot examine. That one is examined again each minute, and its owner is told once for each
   cause, whatever detail the tool prints.

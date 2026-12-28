@@ -119,3 +119,48 @@ func TestOperationIsNoInstallation(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateOperationInCombination(t *testing.T) {
+	w := newSite(t)
+	w.queued("canary", "api")
+	w.serves("list", map[string]string{"list": shippedList}, "canary")
+	w.serves("notes", map[string]string{"notes": "two notes\n"}, "canary", "api")
+	w.settle()
+	w.wantStates("active list notes")
+	id := w.lane().Batches[0].Id
+	w.placed = append(w.placed, id)
+	w.accept(id)
+	w.settle()
+	w.permit("list", "wrong", &v1.ShippingInstruction{}, "deploy service api")
+	w.propose(id, w.plan("api", w.change("service", "api", "deploy", "v1", "v2")))
+	w.settle()
+	w.writes(0)
+	grant := func(op string, revoke bool, destinations ...string) {
+		t.Helper()
+		if err := w.control(&v1.ControlRequest{DesignId: "notes", OperationId: op, Action: &v1.ControlRequest_Grant{
+			Grant: &v1.PublicationGrant{Candidate: "notes-candidate", Destinations: destinations, Revoke: revoke},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant("remove", true, "service:api")
+	w.permit("notes", "right", &v1.ShippingInstruction{}, "deploy service api")
+	w.settle()
+	w.writes(0)
+	grant("restore", false, "service:canary", "service:api")
+	w.settle()
+	w.writes(1)
+	if got := w.transition(id, "api").Grants; !slices.Equal(got, []string{"notes/right"}) {
+		t.Fatal(got)
+	}
+	if r := w.released("list"); r.Released || len(r.Attempts) != 0 || len(r.Transitions) != 0 {
+		t.Fatal(r)
+	}
+	for _, design := range []string{"list", "notes"} {
+		w.permit(design, "both", &v1.ShippingInstruction{}, "deploy service canary")
+	}
+	w.propose(id, w.plan("canary", w.change("service", "canary", "deploy", "v1", "v2")))
+	w.settle()
+	w.wantStates("released list notes")
+	w.writes(2)
+}

@@ -317,13 +317,19 @@ func names(i *v1.ShippingInstruction, change rollout.Change) bool {
 	})
 }
 
+func appliesTo(i *v1.ShippingInstruction, m *v1.ShippingMember) bool {
+	return (i.Design == "" || i.Design == m.Design) && (i.Change == "" || slices.Contains(m.Changes, i.Change))
+}
+
 // grants names the instructions that permit one effect for every Change of
 // the members, and when the first gap opens.
 func (a *approvals) grants(members []*v1.ShippingMember, change rollout.Change) ([]string, int64, bool) {
 	var valid []*v1.ShippingInstruction
 	var ids []string
 	for _, i := range a.standing {
-		if !i.Hold && names(i, change) {
+		if !i.Hold && names(i, change) && slices.ContainsFunc(members, func(m *v1.ShippingMember) bool {
+			return appliesTo(i, m)
+		}) {
 			// The coverage of members is that of a named approval.
 			valid = append(valid, &v1.ShippingInstruction{
 				Approve: []string{change.Authority()}, Design: i.Design, Change: i.Change, Until: i.Until,
@@ -337,18 +343,22 @@ func (a *approvals) grants(members []*v1.ShippingMember, change rollout.Change) 
 
 // concerned leaves the members that a change is made for. One whose audience
 // defers or excludes the resource is not, and its owner need not permit it. A
-// restoration concerns every member.
+// restoration concerns every member served by the original effect.
 func (a *approvals) concerned(
 	members []*v1.ShippingMember,
 	change rollout.Change,
 	restoring bool,
 ) []*v1.ShippingMember {
-	if restoring {
-		return members
-	}
+	// A delivery destination belongs to its named members. Intermediate
+	// effects such as publishing a pin still need every applicable grant.
+	dest := change.Key()
+	named := slices.ContainsFunc(
+		members,
+		func(m *v1.ShippingMember) bool { return slices.Contains(m.Destinations, dest) },
+	)
 	return slices.DeleteFunc(slices.Clone(members), func(m *v1.ShippingMember) bool {
 		s := find(a.designs, m.Design)
-		return s != nil && s.declines(change.Key())
+		return named && !servesDestination(m, dest) || !restoring && s != nil && s.declines(dest)
 	})
 }
 
@@ -464,6 +474,12 @@ func (c *Controller) current(ctx context.Context, s *state, r *v1.Release, k *v1
 		return &rollout.RefusalError{Reason: r.Candidate + " is no longer the accepted work"}
 	}
 	if r.Batch == "" {
+		// A standalone Shipper can predate the queue. Once the Candidate
+		// joins a batch, only that batch may publish it.
+		m := &v1.ShippingMember{Design: s.id, Candidate: r.Candidate}
+		if b := a.lane.latest(m); b != nil && unfinished(b) {
+			return &rollout.RefusalError{Reason: "wait for admission to " + b.Id}
+		}
 		// Nothing else asks for them where no batch admits the Release.
 		if a.policy != nil && s.nextShippingCheck(k, a.policy.Local) != len(a.policy.Local) {
 			return &rollout.RefusalError{Reason: "the project's local checks have not all passed for " + k.Revision}
@@ -501,7 +517,7 @@ func (a *approvals) held(
 ) error {
 	for _, i := range a.standing {
 		if i.Hold && names(i, change) && slices.ContainsFunc(members, func(m *v1.ShippingMember) bool {
-			return (i.Design == "" || i.Design == m.Design) && (i.Change == "" || slices.Contains(m.Changes, i.Change))
+			return appliesTo(i, m)
 		}) {
 			return &rollout.RefusalError{
 				Reason: change.Key() + " is held: " + i.Text + " (" + i.Id + ")",
@@ -510,12 +526,8 @@ func (a *approvals) held(
 		}
 	}
 	in := a.lane.terms(a.policy, a.designs, change.Key(), now)
-	in.Policies[0].Publisher, in.Grants = guardedPublisher, nil
-	for _, m := range members {
-		in.Grants = append(in.Grants, selection.Grant{
-			ID: change.Authority(), Design: m.Design, Candidate: m.Candidate, Destination: change.Key(), At: now,
-		})
-	}
+	// Effect permission does not override a revoked or expired destination grant.
+	in.Policies[0].Publisher = guardedPublisher
 	_, err := selection.Check(in, covers(members), restoring)
 	return refusedBy(err)
 }

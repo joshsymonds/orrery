@@ -140,9 +140,9 @@ compute them. That planner has since been replaced. TestReviewDeclarationAffinit
 
 ## Shipping acceptance · 24 December 2026
 
-The ten journeys of [shipping across Designs](shipping.md) run through the private daemon, real Git, PostgreSQL and
-scripted provider peers in `internal/integration/shipping_test.go`. Destinations are disposable directories. Clocks are
-driven. Run them with `scripts/in-devenv -c 'go test -count=1 -run "^TestShipping" ./internal/integration'`.
+The journeys of [shipping across Designs](shipping.md) run through the private daemon, real Git, PostgreSQL and
+scripted provider peers in `internal/integration/shipping_test.go` and `shipping_joint_test.go`. Destinations are disposable
+directories. Clocks are driven. Run them with `scripts/in-devenv -c 'go test -count=1 -run "^TestShipping" ./internal/integration'`.
 
 **Red first** means that the journey failed on the base before the controller existed. **Retrospective** means that it
 was written after the code. For those, a control removed the named behavior from a copy of the source and the journey
@@ -161,6 +161,7 @@ failed. The control is not a test in the tree.
 | 8 · TestShippingHostedFailure and TestShippingLocalFailure | Retrospective. Control: without routing no Engineer hears of it. The local case has no control. | A pending hosted check holds nothing. Its late failure reaches the Engineer with the tested revision. A failed local release check blocks publication. |
 | 9 · TestShippingAbsentField | Retrospective. Control: without interface checks the broken combination reaches a Shipper. | Nothing ships. Source acceptances stay, one Engineer corrects, a new verdict follows, and a duplicate request starts nothing. |
 | 10 · TestShippingSharedReceipt | Red first, for the same reason. Control: without links the second Director is never started. | After a crash both Designs hold one effect ID and there is one write. The Directors decide apart. A later target change reopens nothing. |
+| TestShippingJointDelivery | Two mutually required Candidates waited in different queues with a limit of one despite the owner's two. | One checked and reviewed assembly under separate mandates. A hold stops dispatch. A single fleet write survives restart. Only the second Design owes and receives the private artifact. Both Directors fulfill separately. |
 | TestShippingSeparateHolds | Red first: a second Design's hold with the same operation ID was lost. | Each hold stands until it is withdrawn, and a withdrawal lasts after its Design closes. |
 
 Component tests in `internal/delivery/shipping_test.go` seed accepted records and drive the same controller in one

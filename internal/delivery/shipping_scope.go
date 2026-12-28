@@ -165,11 +165,23 @@ func (s *state) declines(dest string) bool {
 	)
 }
 
+// Before member scopes were recorded every member had the same destinations.
+func memberDestinations(m *v1.ShippingMember, common []string) []string {
+	if len(m.Destinations) > 0 {
+		return m.Destinations
+	}
+	return common
+}
+
+func servesDestination(m *v1.ShippingMember, dest string) bool {
+	return len(m.Destinations) == 0 || slices.Contains(m.Destinations, dest)
+}
+
 // wanting leaves the members of a batch for which a write would happen.
 func wanting(designs []*state, members []*v1.ShippingMember, dest string) []*v1.ShippingMember {
 	return slices.DeleteFunc(slices.Clone(members), func(m *v1.ShippingMember) bool {
 		s := find(designs, m.Design)
-		return s != nil && !s.needs(dest)
+		return !servesDestination(m, dest) || s != nil && !s.needs(dest)
 	})
 }
 
@@ -480,7 +492,7 @@ func (c *Controller) narrow(ctx context.Context, b *v1.ShippingBatch, designs []
 	if err != nil {
 		return err
 	}
-	r := hosted([]*state{s}, b)
+	r := s.hosted(b)
 	gone := unwanted(designs, b, r)
 	if len(gone) == 0 || c.busy(s, r) {
 		return nil
@@ -560,7 +572,7 @@ func orphaned(designs []*state, b *v1.ShippingBatch, r *v1.Release) bool {
 	return slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
 		s := find(designs, m.Design)
 		return s.owesPublication() && stands(s, m) &&
-			slices.ContainsFunc(s.needed(r.Destinations), func(d string) bool {
+			slices.ContainsFunc(s.needed(memberDestinations(m, r.Destinations)), func(d string) bool {
 				return !slices.Contains(held, d) && !slices.Contains(r.Dropped, d)
 			})
 	})

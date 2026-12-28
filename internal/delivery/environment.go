@@ -168,24 +168,39 @@ func (c *Controller) reuseRelease(ctx context.Context, s *state, r *v1.ProjectRe
 	return c.saveProfile(s, p)
 }
 
-// An earlier Design must not restore a superseded source grant.
-func (c *Controller) currentProfile(ctx context.Context, s *state) (*profile, error) {
-	key := sourceKey(c.source(ctx, s))
-	version := s.Environment.GetVersion()
+// sourceProfile reads only the current grant, including its private inputs.
+// Searching earlier versions for a match could revive a superseded grant.
+func (c *Controller) sourceProfile(key string) *profile {
 	var current v1.ProjectEnvironment
 	var p profile
-	if version == "" || readPrivate(profilePath(c.root, key), &current) != nil || current.Version != version ||
-		readPrivate(profilePath(c.root, version), &p) != nil || p.Public.GetVersion() != version ||
-		p.Source != key || p.Public.Recipe == nil || !proto.Equal(p.Public.Recipe, s.Environment.Recipe) {
+	if readPrivate(profilePath(c.root, key), &current) != nil || current.Version == "" ||
+		readPrivate(profilePath(c.root, current.Version), &p) != nil || p.Source != key ||
+		current.Recipe == nil || !proto.Equal(p.Public, &current) {
+		return nil
+	}
+	return &p
+}
+
+func (c *Controller) currentProfile(ctx context.Context, s *state) (*profile, error) {
+	p := c.sourceProfile(sourceKey(c.source(ctx, s)))
+	if p == nil || p.Public.Version != s.Environment.GetVersion() ||
+		!proto.Equal(p.Public.Recipe, s.Environment.Recipe) {
 		return nil, stale("restore the current source profile or approve the environment explicitly")
 	}
-	return &p, nil
+	return p, nil
 }
 
 func (c *Controller) saveProfile(s *state, p *profile) error {
 	env := p.Public
-	env.Version = rand.Text()
 	c.retainTrust(s, p)
+	if saved := c.sourceProfile(p.Source); saved != nil && equivalentProfile(*saved, *p) &&
+		slices.EqualFunc(saved.Approved, p.Approved, maps.Equal) && slices.Equal(saved.Public.Absent, env.Absent) {
+		if !s.closed() {
+			c.rebind(s, saved.Public)
+		}
+		return nil
+	}
+	env.Version = rand.Text()
 	env.Status = &v1.ExecutionStatus{Generation: s.Environment.GetStatus().GetGeneration() + 1}
 	assess(env.Status, "ready", "approved source profile", env.Version, c.now().UnixMilli())
 	env.Status.Condition.Name = readyCondition

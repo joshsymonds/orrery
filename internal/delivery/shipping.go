@@ -260,7 +260,12 @@ func (p *shippingPolicy) primary(destinations []string) string {
 // Candidates that the lane withholds. A Release is shown as published only
 // when all of it is, so a batch stays frozen while its rollout is under way.
 // One that was undone is not shown at all.
-func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]bool) *v1.Design {
+func (s *state) restrict(
+	p *shippingPolicy,
+	target string,
+	withheld map[string]bool,
+	routes map[*v1.Candidate]string,
+) *v1.Design {
 	out := &v1.Design{
 		Agreements: s.shippingAgreements(p), Generation: s.Generation, Execution: s.Execution, Reviews: s.Reviews,
 		Observations: s.Observations, History: s.History, Waits: s.Waits, Delivered: s.Delivered,
@@ -271,7 +276,7 @@ func (s *state) restrict(p *shippingPolicy, target string, withheld map[string]b
 		wanted := s.destinations(k)
 		// Work that its audience keeps from every authorized destination has no target.
 		apart := len(wanted) == 0 && (len(s.authority(k)) > 0 || s.mandate() != nil)
-		if p.primary(wanted) != target && len(wanted) > 0 || apart || withheld[s.id+"/"+id] {
+		if routes[k] != target && len(wanted) > 0 || apart || withheld[s.id+"/"+id] {
 			foreign[id] = true
 			continue
 		}
@@ -315,10 +320,97 @@ func (s *state) standing(foreign map[string]bool) []*v1.Release {
 	return out
 }
 
+// routes gives each Candidate one queue. Required Changes compete at a
+// common destination in stage order, even when a private one is listed
+// first. Later arrivals cannot move a frozen batch to another queue.
+func (l *lane) routes(p *shippingPolicy, designs []*state) map[*v1.Candidate]string {
+	routes := map[*v1.Candidate]string{}
+	offers := map[*v1.Candidate][]string{}
+	for _, s := range designs {
+		if s.combination() != nil || s.closed() {
+			continue
+		}
+		for _, k := range s.Candidates {
+			if !s.current(k) {
+				continue
+			}
+			if b := l.latest(&v1.ShippingMember{Design: s.id, Candidate: k.Submission.Id}); b != nil && unfinished(b) {
+				routes[k] = b.Destination
+				continue
+			}
+			offers[k] = s.destinations(k)
+			routes[k] = p.primary(offers[k])
+		}
+	}
+	p.routeRequired(designs, offers, routes)
+	return routes
+}
+
+// Choose a queue for connected requirements. Selection still decides which
+// entries may proceed together, including already satisfied dependencies.
+func (p *shippingPolicy) routeRequired(
+	designs []*state,
+	offers map[*v1.Candidate][]string,
+	routes map[*v1.Candidate]string,
+) {
+	byChange := map[selection.ChangeRef]*v1.Candidate{}
+	for _, s := range designs {
+		for _, k := range s.Candidates {
+			if len(offers[k]) == 0 {
+				continue
+			}
+			for _, id := range k.Submission.Changes {
+				if !s.provided(id) {
+					byChange[selection.ChangeRef{Design: s.id, Change: id}] = k
+				}
+			}
+		}
+	}
+	for k, group := range requiredPeers(designs, byChange) {
+		common := slices.DeleteFunc(slices.Clone(offers[k]), func(d string) bool {
+			return slices.ContainsFunc(
+				group,
+				func(peer *v1.Candidate) bool { return !slices.Contains(offers[peer], d) },
+			)
+		})
+		if len(common) > 0 {
+			slices.Sort(common)
+			routes[k] = p.primary(common)
+		}
+	}
+}
+
+func requiredPeers(designs []*state, byChange map[selection.ChangeRef]*v1.Candidate) map[*v1.Candidate][]*v1.Candidate {
+	groups := map[*v1.Candidate][]*v1.Candidate{}
+	for _, s := range designs {
+		for _, r := range s.relations() {
+			if selection.RelationKind(r.Kind) != selection.Requires {
+				continue
+			}
+			a := byChange[selection.ChangeRef{Design: s.id, Change: r.Change}]
+			b := byChange[selection.ChangeRef{Design: r.WithDesign, Change: r.WithChange}]
+			if a == nil || b == nil || a == b || slices.Contains(groups[a], b) {
+				continue
+			}
+			if groups[a] == nil {
+				groups[a] = []*v1.Candidate{a}
+			}
+			if groups[b] == nil {
+				groups[b] = []*v1.Candidate{b}
+			}
+			group := slices.Concat(groups[a], groups[b])
+			for _, k := range group {
+				groups[k] = group
+			}
+		}
+	}
+	return groups
+}
+
 func (l *lane) targets(p *shippingPolicy, designs []*state) []string {
 	var out []string
-	add := func(destinations []string) {
-		if t := p.primary(destinations); t != "" && !slices.Contains(out, t) {
+	add := func(t string) {
+		if t != "" && !slices.Contains(out, t) {
 			out = append(out, t)
 		}
 	}
@@ -326,12 +418,10 @@ func (l *lane) targets(p *shippingPolicy, designs []*state) []string {
 		if s.combination() != nil || s.closed() {
 			continue
 		}
-		add(s.agreement().Destinations)
-		for _, k := range s.Candidates {
-			if s.current(k) {
-				add(s.destinations(k))
-			}
-		}
+		add(p.primary(s.agreement().Destinations))
+	}
+	for _, t := range l.routes(p, designs) {
+		add(t)
 	}
 	for t := range l.Selections {
 		if !slices.Contains(out, t) {
@@ -411,11 +501,12 @@ func (c *Controller) input(
 	}
 	in.Excused = l.excused(designs, target, in.State)
 	withheld := l.withheld(designs)
+	routes := l.routes(p, designs)
 	for _, s := range designs {
 		if s.combination() != nil {
 			continue
 		}
-		in.Designs = append(in.Designs, s.restrict(p, target, withheld))
+		in.Designs = append(in.Designs, s.restrict(p, target, withheld, routes))
 		for _, r := range s.relations() {
 			in.Relations = append(in.Relations, selection.Relation{
 				Kind:     selection.RelationKind(r.Kind),
@@ -541,10 +632,7 @@ func (l *lane) instructions(all []*v1.ShippingInstruction) []selection.Instructi
 	return out
 }
 
-// apart keeps Candidates out of one batch when a single Release could not
-// serve both: they go to different places, deliver different files or were
-// checked in different environments. Members that the owner separated also
-// ship one at a time.
+// apart preserves incompatible publication inputs and owner separations.
 func (l *lane) apart(designs []*state) []selection.Relation {
 	var all []offer
 	for _, s := range designs {
@@ -591,13 +679,12 @@ func (o offer) in(b *v1.ShippingBatch) bool {
 func (l *lane) separates(a, b offer) string {
 	switch {
 	case (a.s.mandate() == nil) != (b.s.mandate() == nil):
-		return "different delivery authority"
-	case !sameDestinations(a.s.destinations(a.k), b.s.destinations(b.k)):
-		return "they are authorized for different destinations"
-	case a.s.agreement().Artifact != b.s.agreement().Artifact:
-		return "they deliver different artifacts"
+		return "only one Design delegates delivery; authorize the other or use the project publisher for both"
+	case a.s.mandate() == nil && a.s.agreement().Artifact != b.s.agreement().Artifact &&
+		(slices.ContainsFunc(a.s.destinations(a.k), isFile) || slices.ContainsFunc(b.s.destinations(b.k), isFile)):
+		return "the file publisher installs one executable; agree on the same artifact or publish separately"
 	case a.s.Environment.GetVersion() != b.s.Environment.GetVersion():
-		return "they were checked in different approved environments"
+		return "different source profiles; approve the same inputs and private bindings for both Designs or ship separately"
 	}
 	for _, old := range l.Batches {
 		if !unfinished(old) && l.dismissed(old) && a.in(old) && b.in(old) {
@@ -1110,12 +1197,13 @@ func (c *Controller) returns(
 	}
 	in.State, in.Designs = next, nil
 	others := l.withheld(designs)
+	routes := l.routes(policy, designs)
 	for _, m := range b.Members {
 		delete(others, m.Design+"/"+m.Candidate)
 	}
 	for _, s := range designs {
 		if s.combination() == nil {
-			in.Designs = append(in.Designs, s.restrict(policy, b.Destination, others))
+			in.Designs = append(in.Designs, s.restrict(policy, b.Destination, others, routes))
 		}
 	}
 	d, _, err := selection.Decide(in)
@@ -1259,7 +1347,12 @@ func (l *lane) freeze(target string, b *selection.Batch, designs []*state) {
 			}
 			if s := find(designs, covered.Design); s != nil {
 				member.Generation = s.Generation
-				next.Destinations = s.destinations(s.candidate(covered.Candidate))
+				member.Destinations = slices.Clone(s.destinations(s.candidate(covered.Candidate)))
+				for _, dest := range member.Destinations {
+					if !slices.Contains(next.Destinations, dest) {
+						next.Destinations = append(next.Destinations, dest)
+					}
+				}
 			}
 			next.Members = append(next.Members, member)
 		}
@@ -1393,11 +1486,14 @@ func (c *Controller) moved(
 
 // hosted returns the Release that carries out a batch, or nil before it has one.
 func hosted(designs []*state, b *v1.ShippingBatch) *v1.Release {
-	host := find(designs, b.Host)
-	if host == nil {
+	return find(designs, b.Host).hosted(b)
+}
+
+func (s *state) hosted(b *v1.ShippingBatch) *v1.Release {
+	if s == nil {
 		return nil
 	}
-	for _, r := range slices.Backward(host.Releases) {
+	for _, r := range slices.Backward(s.Releases) {
 		if r.Batch == b.Id && r.Host == "" {
 			return r
 		}
@@ -1461,10 +1557,13 @@ func frozen(designs []*state, b *v1.ShippingBatch) bool {
 func (s *state) within(m *v1.ShippingMember, b *v1.ShippingBatch) bool {
 	destinations := s.destinations(s.candidate(m.Candidate))
 	if !s.owesPublication() {
-		return sameDestinations(destinations, b.Destinations)
+		return sameDestinations(destinations, memberDestinations(m, b.Destinations))
 	}
 	return len(destinations) > 0 &&
-		!slices.ContainsFunc(destinations, func(d string) bool { return !slices.Contains(b.Destinations, d) })
+		!slices.ContainsFunc(
+			destinations,
+			func(d string) bool { return !slices.Contains(memberDestinations(m, b.Destinations), d) },
+		)
 }
 
 // errApart means that no single commit holds what a batch would replace.
@@ -1527,11 +1626,17 @@ func (c *Controller) place(
 	if why != "" {
 		return c.cannotPlace(ctx, b, designs, why)
 	}
-	first := b.Members[0]
-	b.Base, b.Host, b.Candidate, b.Revision, b.Detail = base, first.Design, first.Candidate, first.Revision, ""
-	if combine {
-		b.Host, b.Candidate, b.Revision = b.Id, "", ""
+	b.Base, b.Detail = base, ""
+	if !combine {
+		// A source can carry the Release only within its own destinations.
+		for _, m := range b.Members {
+			if sameDestinations(memberDestinations(m, b.Destinations), b.Destinations) {
+				b.Host, b.Candidate, b.Revision = m.Design, m.Candidate, m.Revision
+				return nil
+			}
+		}
 	}
+	b.Host, b.Candidate, b.Revision = b.Id, "", ""
 	return nil
 }
 

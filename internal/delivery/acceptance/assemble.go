@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -218,15 +219,13 @@ func validPlan(in Inputs, plan Plan) error {
 			return fmt.Errorf("%w: %q already names a Candidate of Design %s", ErrInput, plan.ID, designID(r.Design))
 		}
 	}
-	if len(plan.Sources) > 1 && len(plan.Interface) == 0 {
-		return fmt.Errorf("%w: add a check that exercises the sources together", ErrInput)
-	}
 	for n, check := range plan.Interface {
-		if check.ID == "" || check.Command == "" || check.Assertion == "" ||
+		if strings.TrimSpace(check.ID) == "" || strings.TrimSpace(check.Command) == "" ||
+			strings.TrimSpace(check.Assertion) == "" ||
 			slices.ContainsFunc(plan.Interface[:n], func(other InterfaceCheck) bool {
-				return other.ID == check.ID || other.Command == check.Command
+				return other.ID == check.ID
 			}) {
-			return fmt.Errorf("%w: give each interface check its own ID, command and assertion", ErrInput)
+			return fmt.Errorf("%w: give each interface check a unique ID, a command and an assertion", ErrInput)
 		}
 	}
 	return nil

@@ -262,18 +262,14 @@ func (p *shippingPolicy) plan(release string, destinations []string) (rollout.Pl
 // timing is the policy as selection reads it for one target.
 func (p *shippingPolicy) timing(destination string) selection.Policy {
 	if p == nil {
-		// A missing policy adds no wait and no batch, and supplies no publisher.
-		return selection.Policy{Version: "no shipping policy", Ceiling: 1}
+		// A mandate can supply the publisher even without a policy.
+		return selection.Policy{Version: "no shipping policy"}
 	}
 	out := selection.Policy{
 		Version: p.version, WaitSeconds: p.WaitSeconds, Limit: p.Limit, Windows: p.Windows,
 	}
 	if d := p.destination(destination); d != nil {
 		out.Publisher = d.Publisher
-	}
-	if len(p.Interface) == 0 {
-		// Nothing can establish that a combination works, whoever asks for one.
-		out.Ceiling = 1
 	}
 	return out
 }

@@ -119,7 +119,7 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 		if err != nil {
 			return nil, err
 		}
-		if err = c.authorizeDelivery(ctx, s, j.Attempt); err != nil {
+		if err = c.authorizeDelivery(ctx, s, j.Attempt, ""); err != nil {
 			if failure := markOnce(dir, "cancel"); failure != nil {
 				return nil, failure
 			}

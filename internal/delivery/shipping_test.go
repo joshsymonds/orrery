@@ -770,10 +770,16 @@ func TestStartedReleaseWaitsForPolicy(t *testing.T) {
 	y.agree()
 	y.design("notes", y.commit(y.base, map[string]string{"notes": "two\n"}), nil)
 	y.settle()
-	if e := y.publish("list"); !e.Confirmed || e.Health != healthy {
+	y.wantStates("active list notes")
+	id := y.lane().Batches[0].Id
+	refused("wait for admission to " + id)
+	y.accept(id)
+	y.settle()
+	if e := y.publish(id); !e.Confirmed || e.Health != healthy {
 		t.Fatalf("want a verified installation under the new policy: %v", e)
 	}
-	if r := y.state("list").release("list-candidate"); r.Batch == "" || installs(r) != 1 {
+	y.settle()
+	if r := y.state("list").release("list-candidate"); r.Batch != id || installs(r) != 1 {
 		t.Fatalf("want one installation by the queue: %v", r)
 	}
 }

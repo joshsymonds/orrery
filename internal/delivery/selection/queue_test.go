@@ -348,13 +348,11 @@ func TestCheckLaterWrites(t *testing.T) {
 	check(true, false, selection.BlockedHold)
 }
 
-// No instruction raises a limit above what the project can establish.
-func TestCeilingOutranksInstructions(t *testing.T) {
+func TestOwnerLimitsUnlimitedPolicy(t *testing.T) {
 	first, second := agreed("list", "empty"), agreed("search", "same")
 	accept(first, "fixed", "one", noon(), "empty")
 	accept(second, "same", "two", noon(), "same")
-	l := newLine(selection.Policy{Ceiling: 1}, first, second)
-	none := 0
-	l.in.Instructions = []selection.Instruction{{ID: "all", Authority: "owner", Limit: &none}}
+	l := newLine(selection.Policy{}, first, second)
+	l.in.Instructions = []selection.Instruction{{ID: "one", Authority: "owner", Limit: new(1)}}
 	l.expect(t, selection.Proceed, "list/fixed")
 }
