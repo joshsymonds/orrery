@@ -789,12 +789,15 @@ async function shipperInbox(t: import("node:test").TestContext) {
   await nav.menuItem("Show Inbox sidebar");
   assert.equal(count(), "1");
   assert.ok(unseen());
-  return { control: app.clients.control, count, unseen, redraw: () => draw(initial),
-    reply: () => draw(listing(at - 1n)) };
+  return {
+    root, control: app.clients.control, count, unseen,
+    redraw: () => draw(initial),
+    reply: () => draw(listing(at - 1n)),
+  };
 }
 
 test("A same-second Shipper reply returns to the mounted Inbox count and new filter", async t => {
-  const { count, unseen, redraw, reply } = await shipperInbox(t);
+  const { root, count, unseen, redraw, reply } = await shipperInbox(t);
   await nav.markSeen();
   await redraw();
   assert.equal(count(), undefined, "the successful read clears the count before a refresh");
@@ -814,9 +817,10 @@ test("A delayed Seen response cannot undo the read of a same-second Shipper repl
   const seen = control.seen;
   let finish!: () => void;
   const delayed = new Promise<void>(resolve => { finish = resolve; });
-  const calls: string[] = [];
+  const calls: unknown[] = [];
   control.seen = async request => {
-    const first = calls.push(request.id!) === 1;
+    calls.push(request.id);
+    const first = calls.length === 1;
     const response = await seen(request);
     if (first) await delayed;
     return response;
@@ -828,8 +832,9 @@ test("A delayed Seen response cannot undo the read of a same-second Shipper repl
   await reply();
   assert.equal(count(), "1");
   await nav.markSeen();
+  await act(flushBridge);
   assert.deepEqual(calls, ["ship", "ship"]);
-  assert.equal(count(), undefined);
+  assert.equal(count(), undefined, "the second read succeeds first");
   assert.ok(!unseen());
 
   await act(async () => { finish(); await flushBridge(); });
