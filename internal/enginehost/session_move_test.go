@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -224,6 +225,7 @@ func TestSessionMoveFleet(t *testing.T) {
 		t.Fatalf("workspace %s %v", b, e)
 	}
 	requireEnviron(t, fakePID(t, h.Dir), protocol.EnvGeneration+"=1")
+	checkDirectorPlacement(t, replacement, id, true)
 	if replacement.admitAction(id, "0") {
 		t.Fatal("accepted stale action")
 	}
@@ -417,7 +419,29 @@ func TestSessionMoveFence(t *testing.T) {
 	if _, err = newClient(t, sock).Say(ctx, req); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("stale caller %v", err)
 	}
+	checkDirectorPlacement(t, m, id, false)
 	if len(m.Live()) > 0 {
 		t.Fatal("stale action started a holder")
+	}
+}
+
+// The old holder must lose authority even when it knows the stable session ID.
+// Only calls from the replacement should reach the Delivery handler.
+func checkDirectorPlacement(t *testing.T, m *Manager, id string, relay bool) {
+	t.Helper()
+	handler := NewHandler
+	if relay {
+		handler = NewRelayHandler
+	}
+	srv := httptest.NewServer(handler(ServeConfig{Commands: m, Delivery: enginev1connect.UnimplementedDeliveryHandler{}}))
+	defer srv.Close()
+	client := enginev1connect.NewDeliveryClient(srv.Client(), srv.URL)
+	req := connect.NewRequest(&v1.ActRequest{DesignId: "design", Generation: 1})
+	req.Header().Set(protocol.HeaderSession, id)
+	for generation, want := range map[string]connect.Code{"0": connect.CodeFailedPrecondition, "1": connect.CodeUnimplemented} {
+		req.Header().Set(protocol.HeaderGeneration, generation)
+		if _, err := client.Act(t.Context(), req); connect.CodeOf(err) != want {
+			t.Errorf("Director placement %s, want %v, got %v", generation, want, err)
+		}
 	}
 }

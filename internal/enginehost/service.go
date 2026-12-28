@@ -126,9 +126,9 @@ func Serve(
 // NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, Hosts and
 // the client inbox's Devices and Inbox included, with the nil rules and the options that ServeWith documents.
 func NewHandler(cfg ServeConfig) http.Handler {
-	mux := newServiceMux(cfg)
+	mux, opts := newServiceMux(cfg)
 	if cfg.Delivery != nil {
-		mux.Handle(enginev1connect.NewDeliveryHandler(cfg.Delivery, cfg.Options...))
+		mux.Handle(enginev1connect.NewDeliveryHandler(cfg.Delivery, opts...))
 	}
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
@@ -140,9 +140,9 @@ func NewHandler(cfg ServeConfig) http.Handler {
 // NewHandler builds without owner Delivery operations, Hosts, Devices and Inbox.
 // Remote Delivery roles must prove their session on the node for each call.
 func NewRelayHandler(cfg ServeConfig) http.Handler {
-	mux := newServiceMux(cfg)
+	mux, opts := newServiceMux(cfg)
 	if cfg.Delivery != nil {
-		_, roles := enginev1connect.NewDeliveryHandler(cfg.Delivery, cfg.Options...)
+		_, roles := enginev1connect.NewDeliveryHandler(cfg.Delivery, opts...)
 		mux.Handle(enginev1connect.DeliveryActProcedure, roles)
 		mux.Handle(enginev1connect.DeliveryInspectProcedure, roles)
 	}
@@ -150,7 +150,7 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 }
 
 // newServiceMux builds the shared services. Only NewHandler adds the session socket services.
-func newServiceMux(cfg ServeConfig) *http.ServeMux {
+func newServiceMux(cfg ServeConfig) (*http.ServeMux, []connect.HandlerOption) {
 	opts := cfg.Options
 	mux := http.NewServeMux()
 	if m, ok := cfg.Commands.(*Manager); ok && m != nil {
@@ -192,7 +192,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(enginev1connect.NewPaneSendsHandler(paneSendService{sends: cfg.PaneSends, now: time.Now}, opts...))
 	mux.Handle(enginev1connect.NewAccountsHandler(&accountService{accounts: cfg.Accounts}, opts...))
 	mux.Handle(fleetv1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...))
-	return mux
+	return mux, opts
 }
 
 // ServeWith answers the services that cfg describes on ln until ctx ends, as Serve does, and also answers the PaneSends

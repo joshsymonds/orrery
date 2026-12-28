@@ -61,6 +61,10 @@ func (s *state) direct(source, cause, base string) *v1.Invocation {
 		s.notify(owner, source, cause)
 		return new(v1.Invocation)
 	}
+	if s.DirectorSession != "" {
+		s.notify(s.DirectorSession, source, cause)
+		return s.invocation(s.DirectorSession)
+	}
 	for _, recipient := range slices.Backward(s.Invocations) {
 		if recipient.Role == director && recipient.Generation == s.Generation &&
 			(recipient.State == running || recipient.State == queued) {

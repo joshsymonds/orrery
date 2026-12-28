@@ -57,6 +57,10 @@ func TestForwardDesignIdentity(t *testing.T) {
 	for _, tc := range []struct{ path, id, want string }{
 		{enginev1connect.DesignsSubmitDesignsProcedure, session, "agent"},
 		{enginev1connect.DesignsReadDesignProcedure, session, "agent"},
+		{enginev1connect.DeliveryActProcedure, session, "agent"},
+		{enginev1connect.DeliveryInspectProcedure, session, "agent"},
+		{enginev1connect.DeliveryActProcedure, "other", ""},
+		{enginev1connect.DeliveryControlProcedure, session, ""},
 		{orreryv1connect.SchedulesCreateProcedure, session, "agent"},
 		{orreryv1connect.SchedulesRunNowProcedure, session, "agent"},
 		{orreryv1connect.SchedulesListProcedure, session, "agent"},

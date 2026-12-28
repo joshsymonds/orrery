@@ -172,6 +172,8 @@ message ControlRequest {
   int64 generation = 3;
   oneof action {
     string move_host = 60;
+    // Transfer directorship to the originating owner conversation.
+    string director_session = 61;
     ExecutionIntent execution = 4;
     Signal signal = 5;
     string replace_engineer = 6;
@@ -892,6 +894,8 @@ message Notice {
 }
 
 message Design {
+  // Stable owner conversation directing this Design. Empty for commissioned Directors.
+  string director_session = 61;
   repeated Deliberation deliberations = 24;
   DesignPlacement placement = 60;
   ProjectEnvironment environment = 40;

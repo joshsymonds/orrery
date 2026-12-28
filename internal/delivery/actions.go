@@ -31,6 +31,8 @@ func (s *state) authorized(i *v1.Invocation) bool {
 
 func (s *state) responsible(i *v1.Invocation) bool {
 	switch i.Role {
+	case director:
+		return s.DirectorSession == "" || i.Id == s.DirectorSession
 	case engineer:
 		return s.change(i.Subject.Id).Engineer == i.Id
 	case shipper:
@@ -60,7 +62,7 @@ func (s *state) responsible(i *v1.Invocation) bool {
 }
 
 func (s *state) permits(i *v1.Invocation, m *v1.ActRequest) bool {
-	if i.State != running || i.Generation != m.Generation {
+	if i.State != running || i.Generation != m.Generation || i.Role == director && !s.responsible(i) {
 		return false
 	}
 	reviewFinding := i.Role == reviewer && m.GetFinding() != nil

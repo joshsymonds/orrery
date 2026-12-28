@@ -159,6 +159,7 @@ func (s *scope) sees(subject *v1.Subject) bool {
 func (s *scope) read(d *v1.Design) *v1.Design {
 	out := &v1.Design{Generation: d.Generation, Execution: d.Execution, Placement: d.Placement}
 	if s.whole {
+		out.DirectorSession = d.DirectorSession
 		out.Delivered = d.Delivered
 		out.Draft = d.Draft
 		out.Deliberations = d.Deliberations

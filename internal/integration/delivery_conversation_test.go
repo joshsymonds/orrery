@@ -121,7 +121,28 @@ func TestConversationDelivery(t *testing.T) {
 	if result := submitDesigns(t, d, begin); !strings.Contains(result, "EXECUTION_INTENT_ACTIVE") {
 		t.Fatal(result)
 	}
-	p.next(t, "Director", "agreement")
+	if code, body := p.request(t, "Inspect", fields{"designId": "second"}); code != 200 || strings.Contains(body, "invocations") || !strings.Contains(body, `"directorSession":"`+d.Session+`"`) {
+		t.Fatalf("conversation should direct without a separate invocation: %s", body)
+	}
+	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, "Design second, generation 1") {
+		t.Fatal(text)
+	}
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	d.design, d.generation = "second", 1
+	action := d.action("change", "commission", orderedChange("render", "example"))
+	other.run(t, action, false)
+	d.run(t, action, true)
+	e := p.next(t, "Engineer", "commission")
+	e.design = d.design
+	e.act(t, "ask", "ask", fields{"event": "format", "detail": "Is empty output JSON?"})
+	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, "Is empty output JSON?") {
+		t.Fatal(text)
+	}
+	d.act(t, "reply", "answer", fields{"event": "format", "detail": "Use []"})
+	if text := e.run(t, fields{"notice": true}, true); !strings.Contains(text, "Use []") {
+		t.Fatal(text)
+	}
 	if s = p.inspect(t, 0).Design; len(s.Invocations) != 0 {
 		t.Fatal(s)
 	}

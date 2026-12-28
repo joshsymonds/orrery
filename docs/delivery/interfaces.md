@@ -80,6 +80,17 @@ owner instruction, affected revision and receipt. Return a receipt or actionable
 A retry after partial completion recovers prior decisions. A replacement context can inspect each Design.
 A pending draft leaves any earlier mandate intact.
 
+The first conversational agreement binds the stable session ID as `directorSession`. Commission Changes,
+answer questions and judge fulfillment with `delivery_act`. Use `delivery_inspect` for the conversation's
+Designs and `delivery_director_inspect` for detailed role reads. The controller sends notices to the session
+across harness replacements and host moves. It starts no separate Director for these Designs.
+
+Private `orrery delivery agree` submissions keep commissioned Directors. For a Design originally submitted
+by conversation before this binding existed, the owner can transfer the role with `orrery delivery control`
+using `designId`, `generation`, a new `operationId` and `directorSession` set to the original session ID.
+Let any running Director finish or stop its turn first. Transfer preserves the agreement, execution intent,
+outstanding questions, Review and publication authority.
+
 ## Closed form, open explanation
 
 The v1 model return has two fields. **Status** tells the recipient what the author claims or needs. **Summary** is the

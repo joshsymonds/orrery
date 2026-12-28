@@ -1379,6 +1379,7 @@ type ControlRequest struct {
 	// Types that are valid to be assigned to Action:
 	//
 	//	*ControlRequest_MoveHost
+	//	*ControlRequest_DirectorSession
 	//	*ControlRequest_Execution
 	//	*ControlRequest_Signal
 	//	*ControlRequest_ReplaceEngineer
@@ -1470,6 +1471,15 @@ func (x *ControlRequest) GetMoveHost() string {
 	if x != nil {
 		if x, ok := x.Action.(*ControlRequest_MoveHost); ok {
 			return x.MoveHost
+		}
+	}
+	return ""
+}
+
+func (x *ControlRequest) GetDirectorSession() string {
+	if x != nil {
+		if x, ok := x.Action.(*ControlRequest_DirectorSession); ok {
+			return x.DirectorSession
 		}
 	}
 	return ""
@@ -1636,6 +1646,11 @@ type ControlRequest_MoveHost struct {
 	MoveHost string `protobuf:"bytes,60,opt,name=move_host,json=moveHost,proto3,oneof"`
 }
 
+type ControlRequest_DirectorSession struct {
+	// Transfer directorship to the originating owner conversation.
+	DirectorSession string `protobuf:"bytes,61,opt,name=director_session,json=directorSession,proto3,oneof"`
+}
+
 type ControlRequest_Execution struct {
 	Execution ExecutionIntent `protobuf:"varint,4,opt,name=execution,proto3,enum=orrery.engine.v1.ExecutionIntent,oneof"`
 }
@@ -1706,6 +1721,8 @@ type ControlRequest_DeliveredElsewhere struct {
 }
 
 func (*ControlRequest_MoveHost) isControlRequest_Action() {}
+
+func (*ControlRequest_DirectorSession) isControlRequest_Action() {}
 
 func (*ControlRequest_Execution) isControlRequest_Action() {}
 
@@ -7383,28 +7400,30 @@ func (x *Notice) GetSignalPosition() int64 {
 }
 
 type Design struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Deliberations []*Deliberation        `protobuf:"bytes,24,rep,name=deliberations,proto3" json:"deliberations,omitempty"`
-	Placement     *DesignPlacement       `protobuf:"bytes,60,opt,name=placement,proto3" json:"placement,omitempty"`
-	Environment   *ProjectEnvironment    `protobuf:"bytes,40,opt,name=environment,proto3" json:"environment,omitempty"`
-	Attempts      []*CommandAttempt      `protobuf:"bytes,41,rep,name=attempts,proto3" json:"attempts,omitempty"`
-	Batches       []*RetryBatch          `protobuf:"bytes,42,rep,name=batches,proto3" json:"batches,omitempty"`
-	Agreements    []*AgreeRequest        `protobuf:"bytes,1,rep,name=agreements,proto3" json:"agreements,omitempty"`
-	Generation    int64                  `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
-	Execution     ExecutionIntent        `protobuf:"varint,3,opt,name=execution,proto3,enum=orrery.engine.v1.ExecutionIntent" json:"execution,omitempty"`
-	Changes       []*Change              `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
-	Assignments   []*Assignment          `protobuf:"bytes,5,rep,name=assignments,proto3" json:"assignments,omitempty"`
-	Candidates    []*Candidate           `protobuf:"bytes,6,rep,name=candidates,proto3" json:"candidates,omitempty"`
-	Reviews       []*Review              `protobuf:"bytes,7,rep,name=reviews,proto3" json:"reviews,omitempty"`
-	Releases      []*Release             `protobuf:"bytes,8,rep,name=releases,proto3" json:"releases,omitempty"`
-	Observations  []*Observation         `protobuf:"bytes,9,rep,name=observations,proto3" json:"observations,omitempty"`
-	Findings      []*Finding             `protobuf:"bytes,10,rep,name=findings,proto3" json:"findings,omitempty"`
-	Invocations   []*Invocation          `protobuf:"bytes,11,rep,name=invocations,proto3" json:"invocations,omitempty"`
-	History       []*HistoryEntry        `protobuf:"bytes,12,rep,name=history,proto3" json:"history,omitempty"`
-	Waits         []*Dependency          `protobuf:"bytes,13,rep,name=waits,proto3" json:"waits,omitempty"`
-	Signals       []*Signal              `protobuf:"bytes,14,rep,name=signals,proto3" json:"signals,omitempty"`
-	Notices       []*Notice              `protobuf:"bytes,15,rep,name=notices,proto3" json:"notices,omitempty"`
-	Delivered     *Fulfillment           `protobuf:"bytes,16,opt,name=delivered,proto3" json:"delivered,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Stable owner conversation directing this Design. Empty for commissioned Directors.
+	DirectorSession string              `protobuf:"bytes,61,opt,name=director_session,json=directorSession,proto3" json:"director_session,omitempty"`
+	Deliberations   []*Deliberation     `protobuf:"bytes,24,rep,name=deliberations,proto3" json:"deliberations,omitempty"`
+	Placement       *DesignPlacement    `protobuf:"bytes,60,opt,name=placement,proto3" json:"placement,omitempty"`
+	Environment     *ProjectEnvironment `protobuf:"bytes,40,opt,name=environment,proto3" json:"environment,omitempty"`
+	Attempts        []*CommandAttempt   `protobuf:"bytes,41,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	Batches         []*RetryBatch       `protobuf:"bytes,42,rep,name=batches,proto3" json:"batches,omitempty"`
+	Agreements      []*AgreeRequest     `protobuf:"bytes,1,rep,name=agreements,proto3" json:"agreements,omitempty"`
+	Generation      int64               `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
+	Execution       ExecutionIntent     `protobuf:"varint,3,opt,name=execution,proto3,enum=orrery.engine.v1.ExecutionIntent" json:"execution,omitempty"`
+	Changes         []*Change           `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
+	Assignments     []*Assignment       `protobuf:"bytes,5,rep,name=assignments,proto3" json:"assignments,omitempty"`
+	Candidates      []*Candidate        `protobuf:"bytes,6,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	Reviews         []*Review           `protobuf:"bytes,7,rep,name=reviews,proto3" json:"reviews,omitempty"`
+	Releases        []*Release          `protobuf:"bytes,8,rep,name=releases,proto3" json:"releases,omitempty"`
+	Observations    []*Observation      `protobuf:"bytes,9,rep,name=observations,proto3" json:"observations,omitempty"`
+	Findings        []*Finding          `protobuf:"bytes,10,rep,name=findings,proto3" json:"findings,omitempty"`
+	Invocations     []*Invocation       `protobuf:"bytes,11,rep,name=invocations,proto3" json:"invocations,omitempty"`
+	History         []*HistoryEntry     `protobuf:"bytes,12,rep,name=history,proto3" json:"history,omitempty"`
+	Waits           []*Dependency       `protobuf:"bytes,13,rep,name=waits,proto3" json:"waits,omitempty"`
+	Signals         []*Signal           `protobuf:"bytes,14,rep,name=signals,proto3" json:"signals,omitempty"`
+	Notices         []*Notice           `protobuf:"bytes,15,rep,name=notices,proto3" json:"notices,omitempty"`
+	Delivered       *Fulfillment        `protobuf:"bytes,16,opt,name=delivered,proto3" json:"delivered,omitempty"`
 	// Scoped total for index readers. Use observations to read earlier entries.
 	ObservationCount int64 `protobuf:"varint,18,opt,name=observation_count,json=observationCount,proto3" json:"observation_count,omitempty"`
 	// A proposed revision grants no authority. Its operation ID identifies the draft.
@@ -7451,6 +7470,13 @@ func (x *Design) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Design.ProtoReflect.Descriptor instead.
 func (*Design) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *Design) GetDirectorSession() string {
+	if x != nil {
+		return x.DirectorSession
+	}
+	return ""
 }
 
 func (x *Design) GetDeliberations() []*Deliberation {
@@ -14233,7 +14259,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x0fDesignPlacement\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12#\n" +
 	"\robserved_host\x18\x02 \x01(\tR\fobservedHost\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"\xde\b\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\x8b\t\n" +
 	"\x0eControlRequest\x120\n" +
 	"\x14preserve_checks_from\x18+ \x01(\tR\x12preserveChecksFrom\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -14241,7 +14267,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\x03 \x01(\x03R\n" +
 	"generation\x12\x1d\n" +
-	"\tmove_host\x18< \x01(\tH\x00R\bmoveHost\x12A\n" +
+	"\tmove_host\x18< \x01(\tH\x00R\bmoveHost\x12+\n" +
+	"\x10director_session\x18= \x01(\tH\x00R\x0fdirectorSession\x12A\n" +
 	"\texecution\x18\x04 \x01(\x0e2!.orrery.engine.v1.ExecutionIntentH\x00R\texecution\x122\n" +
 	"\x06signal\x18\x05 \x01(\v2\x18.orrery.engine.v1.SignalH\x00R\x06signal\x12+\n" +
 	"\x10replace_engineer\x18\x06 \x01(\tH\x00R\x0freplaceEngineer\x12\x16\n" +
@@ -14849,8 +14876,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\facknowledged\x18\x06 \x01(\bR\facknowledged\x12\x1f\n" +
 	"\vquestion_id\x18\a \x01(\tR\n" +
 	"questionId\x12'\n" +
-	"\x0fsignal_position\x18\b \x01(\x03R\x0esignalPosition\"\xf7\r\n" +
-	"\x06Design\x12D\n" +
+	"\x0fsignal_position\x18\b \x01(\x03R\x0esignalPosition\"\xa2\x0e\n" +
+	"\x06Design\x12)\n" +
+	"\x10director_session\x18= \x01(\tR\x0fdirectorSession\x12D\n" +
 	"\rdeliberations\x18\x18 \x03(\v2\x1e.orrery.engine.v1.DeliberationR\rdeliberations\x12?\n" +
 	"\tplacement\x18< \x01(\v2!.orrery.engine.v1.DesignPlacementR\tplacement\x12F\n" +
 	"\venvironment\x18( \x01(\v2$.orrery.engine.v1.ProjectEnvironmentR\venvironment\x12<\n" +
@@ -16066,6 +16094,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 	}
 	file_orrery_engine_v1_delivery_proto_msgTypes[11].OneofWrappers = []any{
 		(*ControlRequest_MoveHost)(nil),
+		(*ControlRequest_DirectorSession)(nil),
 		(*ControlRequest_Execution)(nil),
 		(*ControlRequest_Signal)(nil),
 		(*ControlRequest_ReplaceEngineer)(nil),

@@ -55,6 +55,14 @@ func validID(id string) bool {
 }
 
 func (s *state) invocation(id string) *v1.Invocation {
+	// Project the current mandate onto the stable session. A conversation
+	// has no delivery step to launch, recover, stop or await on closure.
+	if id != "" && id == s.DirectorSession {
+		return &v1.Invocation{
+			Id: id, Role: director, Subject: subject(designKind, s.id), Generation: s.Generation,
+			State: running, Base: s.agreement().Base, Discussion: !s.agreement().AuthorizeWork,
+		}
+	}
 	for _, i := range s.Invocations {
 		if i.Id == id {
 			return i
@@ -494,7 +502,7 @@ func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string)
 		if !keepPaused {
 			s.Execution = active
 		}
-		s.enqueue(director, cause, a.Base, sub)
+		s.direct(a.OperationId, cause, a.Base)
 	}
 	c.history(s, owner, a.OperationId, cause, "", sub)
 }
@@ -579,6 +587,8 @@ func (c *Controller) Control(
 
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest, out *v1.ControlResponse) error {
 	switch a := m.Action.(type) {
+	case *v1.ControlRequest_DirectorSession:
+		return s.transferDirector(a.DirectorSession)
 	case *v1.ControlRequest_MoveHost:
 		return c.move(ctx, s, a.MoveHost, out)
 	case *v1.ControlRequest_Discovery:
@@ -798,6 +808,8 @@ func environmentDetail(m *v1.ControlRequest) string {
 
 func controlDetail(m *v1.ControlRequest) string {
 	switch a := m.Action.(type) {
+	case *v1.ControlRequest_DirectorSession:
+		return a.DirectorSession
 	case *v1.ControlRequest_MoveHost:
 		return a.MoveHost
 	case *v1.ControlRequest_Execution:
@@ -928,6 +940,9 @@ func (s *state) continuing(ch *v1.Change, i *v1.Invocation) bool {
 }
 
 func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {
+	if id != "" && id == s.DirectorSession {
+		return invalid("pause the Design or manage the conversation separately")
+	}
 	if s.stopCheck(id) {
 		return nil
 	}

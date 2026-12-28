@@ -47,7 +47,9 @@ const (
 // Controller serializes decisions for one Design, while unrelated Designs and
 // external checks can proceed independently. PostgreSQL is authoritative.
 type Controller struct {
-	commandWake chan struct{}
+	// DirectorEvent delivers notices through the session manager, including after a move.
+	DirectorEvent func(context.Context, enginehost.DeliverRequest) error
+	commandWake   chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
 	// Integrator prepares the commits that a project publishes. New has it run the command of the agreed policy. Another

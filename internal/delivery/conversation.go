@@ -46,7 +46,7 @@ func (c *Controller) conversation(ctx context.Context, h http.Header) (string, e
 	}
 	row, err := c.db.EngineSession(ctx, id)
 	if err != nil || row.Host != host || (row.Kind != store.KindEngine && protocol.DeliveryRoleHint(id) != "Director") {
-		return "", denied("use the owner conversation on its original host")
+		return "", denied("use the owner conversation on its current host")
 	}
 	return id, nil
 }
@@ -124,6 +124,11 @@ func (c *Controller) submit(
 		c.history(s, actor, m.OperationId, "draft", "", subject(designKind, s.id))
 		s.History[len(s.History)-1].Proposal = a
 	case agreeDecision, startDecision:
+		// Only the first agreement establishes a conversation as Director.
+		// Existing commissions change hands by explicit owner control.
+		if s.Generation == 0 && !protocol.DeliverySession(actor) {
+			s.DirectorSession = actor
+		}
 		if applyErr := c.applyAgreement(ctx, s, a); applyErr != nil {
 			return applyErr
 		}
@@ -324,4 +329,41 @@ func (s *state) directorMessage(actor, words string, synthesis bool) (string, er
 		return "owner message " + h.OperationId, nil
 	}
 	return "", denied("cite the current owner message for this Design")
+}
+
+// transferDirector runs under the Design gate. The owner names the original
+// conversation explicitly so a stale transfer cannot select a different one.
+func (s *state) transferDirector(id string) error {
+	if id == "" || id != s.record.Conversation || protocol.DeliverySession(id) || s.combination() != nil {
+		return invalid("select the originating owner conversation")
+	}
+	if s.DirectorSession == id {
+		return nil
+	}
+	for _, i := range s.Invocations {
+		if i.Role == director && i.State == running {
+			return stale("let the commissioned Director finish or stop its turn before transfer")
+		}
+	}
+	s.DirectorSession = id
+	for _, i := range s.Invocations {
+		if i.Role != director || i.Generation != s.Generation {
+			continue
+		}
+		if i.State == queued {
+			i.State = retired
+		}
+		for _, n := range s.Notices {
+			if n.Recipient == i.Id && !n.Acknowledged && n.DeliveredTo == "" {
+				n.Recipient = id
+			}
+		}
+		for _, w := range s.Waits {
+			if w.Recipient == i.Id && !w.Satisfied {
+				w.Recipient = id
+			}
+		}
+	}
+	s.notify(id, owner, "Director transferred; inspect outstanding questions and work")
+	return nil
 }

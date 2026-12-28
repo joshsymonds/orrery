@@ -10,6 +10,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -50,9 +51,13 @@ func (c *Controller) move(ctx context.Context, s *state, name string, out *v1.Co
 	return nil
 }
 
-// A relay assertion only authenticates the role on the host of its step.
+// Verify the conversation or commissioned step on its current host.
 // Owner controls continue to require a local peer.
 func (c *Controller) authorizeRole(ctx context.Context, h http.Header, actor string) error {
+	if actor != "" && !protocol.DeliverySession(actor) {
+		_, err := c.conversation(ctx, h)
+		return err
+	}
 	host := hostrelay.VerifiedSessionHost(ctx, h, actor)
 	if host == "" {
 		return c.authorize(ctx, actor)
