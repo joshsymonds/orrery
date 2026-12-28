@@ -646,3 +646,47 @@ func TestStartAbandonsStalledFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Only a genuine linked worktree shares the primary's schedule permissions.
+// Even then, selecting a checkout on the page selects the actual run directory.
+func TestScheduleCheckoutReach(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	ctx := t.Context()
+	repo := stepGitTestRepo(t)
+	linked, other := repo+".worktrees/topic", repo+".worktrees/demo"
+	stepGitTestRun(t, repo, "worktree", "add", "--detach", linked, "HEAD")
+	stepGitTestRun(t, repo, "init", "-q", other)
+	for id, dir := range map[string]string{"main": repo, "topic": linked, "demo": other} {
+		if err := rig.st.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: id, Dir: dir, Host: testHostName, Kind: store.KindEngine, State: "idle"}}, time.Unix(1, 0)); err != nil {
+			t.Fatal(err)
+		}
+		rig.verified[id] = true
+	}
+	for _, dir := range []string{linked, other} {
+		req := &orreryv1.SchedulesCreateRequest{
+			Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: dir},
+			Title:   "Read", Prompt: cachePrompt, Timing: recurring("0 10 * * *"),
+		}
+		made, err := callWith(ctx, map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := rig.get(made.Schedule.Id).Schedule
+		if row.Project.Dir != dir || row.Effective.Dir != dir {
+			t.Errorf("selected %s, read back %v", dir, row)
+		}
+		for _, id := range []string{"main", "topic", "demo"} {
+			_, err = as(ctx, id, &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
+			if (dir == other) == (id == "demo") {
+				if err != nil {
+					t.Errorf("%s cannot reach %s: %v", id, dir, err)
+				}
+			} else {
+				wantScheduleCode(t, id+" reading "+dir, err, connect.CodeNotFound)
+			}
+		}
+	}
+	_, err := as(ctx, "demo", &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: repo}}, rig.List)
+	wantScheduleCode(t, "demo listing main", err, connect.CodePermissionDenied)
+}

@@ -328,10 +328,11 @@ func (p *deliveryProject) desk(t *testing.T) *bufio.Reader {
 }
 
 // page starts serve and returns its Schedules client, which stands in for the project's page.
-func (p *deliveryProject) page(t *testing.T) orreryv1connect.SchedulesClient {
+func (p *deliveryProject) page(t *testing.T, extra ...string) orreryv1connect.SchedulesClient {
 	t.Helper()
-	serve := startBinary(t, "orrery", withoutEnv(p.env, clock.Env), "-L", p.server, "--socket", p.socket,
-		"serve", "--listen", loopbackListen(t), "--push-host", servePushHost, "--allow-login", exampleLogin)
+	args := []string{"-L", p.server, "--socket", p.socket,
+		"serve", "--listen", loopbackListen(t), "--push-host", servePushHost, "--allow-login", exampleLogin}
+	serve := startBinary(t, "orrery", withoutEnv(p.env, clock.Env), append(args, extra...)...)
 	base := "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
 	return orreryv1connect.NewSchedulesClient(&http.Client{}, base)
@@ -380,7 +381,7 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 		}
 		return false
 	})
-	page := p.page(t)
+	page := p.page(t, "--fleet-secret", secret)
 	ctx := t.Context()
 	project := &orreryv1.ScheduleProject{Host: "destination", Dir: checkout}
 	made, err := page.Create(ctx, guardedRequest(&orreryv1.SchedulesCreateRequest{
