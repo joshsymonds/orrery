@@ -15,7 +15,7 @@ import (
 // Persist directory hints and previously verified self mappings. Never
 // restore a mapping from one directory to another without a live check.
 type checkoutHints struct {
-	PaneRoots   []string `json:"pane_roots,omitempty"`
+	PaneRoots   []string `json:"paneRoots,omitempty"`
 	Dirs        []string `json:"dirs"`
 	Independent []string `json:"independent"`
 }

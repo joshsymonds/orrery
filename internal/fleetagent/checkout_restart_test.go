@@ -113,7 +113,10 @@ type inspectingFleet struct {
 	inspect func(*fleetv1.Heartbeat)
 }
 
-func (f inspectingFleet) Report(ctx context.Context, req *connect.Request[fleetv1.ReportRequest]) (*connect.Response[fleetv1.ReportResponse], error) {
+func (f inspectingFleet) Report(
+	ctx context.Context,
+	req *connect.Request[fleetv1.ReportRequest],
+) (*connect.Response[fleetv1.ReportResponse], error) {
 	f.inspect(req.Msg.GetHeartbeat())
 	return f.checkoutFleet.Report(ctx, req)
 }

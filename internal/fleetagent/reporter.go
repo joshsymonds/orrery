@@ -290,12 +290,16 @@ func (r *reporter) discoverCheckouts() checkoutScan {
 			checkouts[dir] = root
 		}
 	}
-	node.VisitFolders(r.cfg.Roots, slices.Concat(r.hints.Dirs, r.hints.PaneRoots), func(dir, resolved, boundary string) {
-		checkout := r.indexCheckout(checkouts, resolved, boundary)
-		if dir != resolved && checkout != "" {
-			checkouts[dir] = checkout
-		}
-	})
+	node.VisitFolders(
+		r.cfg.Roots,
+		slices.Concat(r.hints.Dirs, r.hints.PaneRoots),
+		func(dir, resolved, boundary string) {
+			checkout := r.indexCheckout(checkouts, resolved, boundary)
+			if dir != resolved && checkout != "" {
+				checkouts[dir] = checkout
+			}
+		},
+	)
 	r.preserveMissing(checkouts)
 	return checkoutScan{folders: folders, checkouts: checkouts}
 }

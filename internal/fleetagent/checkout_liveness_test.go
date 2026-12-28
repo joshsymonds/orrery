@@ -57,6 +57,7 @@ func TestSlowPaneCheckoutKeepsReportsLive(t *testing.T) {
 }
 
 func testSlowDiscovery(t *testing.T, paneLookup bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
