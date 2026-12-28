@@ -12,6 +12,7 @@ import {
   markSeen,
   newPromptId,
   notNow,
+  observedPrompt,
   propose,
   pullQueued,
   send,
@@ -22,6 +23,7 @@ import { createTransport } from "./client";
 import type { Conversation } from "./conversation";
 import { accepting, carried, clientsOver, FakeInbox, outboxThrough } from "./fakeinbox";
 import {
+  ConversationItemSchema,
   ConversationStateSchema,
   OpenRequestSchema,
   SayRequestSchema,
@@ -90,6 +92,22 @@ const openConversation: Conversation = {
     }),
   }),
 };
+
+test("joined Shipper reply A still refers to A while prompt B is pending", () => {
+  const row = { ...sessionRow, serviceRole: "shipper" } as const;
+  const shown = {
+    ...openConversation,
+    state: create(ConversationStateSchema, { session: { id: row.id } }),
+    items: [
+      create(ConversationItemSchema, { kind: "prompt", promptId: "A" }),
+      create(ConversationItemSchema, { kind: "prompt", promptId: "B" }),
+      create(ConversationItemSchema, { kind: "reply", promptId: "A" }),
+    ],
+  };
+  assert.equal(observedPrompt(row, shown), "A");
+  shown.items[2].promptId = "";
+  assert.equal(observedPrompt(row, shown), "");
+});
 
 interface Call {
   path: string;

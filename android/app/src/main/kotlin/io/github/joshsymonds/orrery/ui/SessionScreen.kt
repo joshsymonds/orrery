@@ -72,8 +72,11 @@ private fun LazyListLayoutInfo.visibleAnswer(entries: List<ConvoEntry>, keys: Li
     // Require the whole reply, or the final screenful for a reply taller than the window.
     val bottom = row.offset + row.size
     if (row.key != keys[reply] || row.size <= 0 || end <= 0 || bottom > end || bottom < minOf(row.size, end)) return ""
-    val prompt = entries.subList(0, reply).lastOrNull { it !is ConvoEntry.Day }
-    return (prompt as? ConvoEntry.Prompt)?.promptId.orEmpty()
+    val id = (entries[reply] as ConvoEntry.Reply).promptId
+    if (id.isNotEmpty()) return id
+    // Older servers omit reply IDs. Only a single prompt is unambiguous.
+    return entries.subList(0, reply).asReversed().asSequence()
+        .takeWhile { it !is ConvoEntry.Reply }.filterIsInstance<ConvoEntry.Prompt>().singleOrNull()?.promptId.orEmpty()
 }
 
 /**

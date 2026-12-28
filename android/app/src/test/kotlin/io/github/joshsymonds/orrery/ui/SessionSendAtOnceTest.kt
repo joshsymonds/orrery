@@ -330,6 +330,23 @@ class SessionSendAtOnceTest {
     }
 
     @Test
+    fun joinedReplyStillNamesAWhileBIsPending() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            inbox.replySends { sentReply(it) }
+            val watch = server.live(WATCH_PATH)
+            setScreen(clientOn(server))
+            watch.push(delta(1, shipper("One hold")).toBuilder()
+                .addItems(prompt("A")).addItems(prompt("B")).addItems(reply("A").setPromptId("A")).build())
+            composeRule.awaitExactlyOne(hasText("Held for A", substring = true))
+            setDraft("lift that one")
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitUntil("send settled") { editField().text.isEmpty() }
+            assertEquals("A", inbox.sent.single().say.observedPromptId)
+        }
+    }
+
+    @Test
     fun aNewReplyCannotRetargetAnAlreadyStartedDraft() {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
