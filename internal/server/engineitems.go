@@ -76,7 +76,12 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 			if body.Role != "assistant" || body.ParentToolUseId != "" {
 				return nil, false, nil
 			}
-			return &orreryv1.ConversationItem{Kind: "reply", Time: event.At, Text: body.Text}, true, nil
+			return &orreryv1.ConversationItem{
+				Kind:     "reply",
+				Time:     event.At,
+				Text:     body.Text,
+				PromptId: event.ReplyTo,
+			}, true, nil
 		case "tool_call":
 			input := protocol.ToolInputText(json.RawMessage(body.Input))
 			return &orreryv1.ConversationItem{

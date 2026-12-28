@@ -53,13 +53,9 @@ class RoleJourneyTest {
         verify(before, after)
         assertEquals(fields(after), fields(fixture.read()))
         lifted.writeText(after.toString(2))
-    }
 
-    @Test fun detachOffline() {
-        val fixture = fixture()
-        val barrier = System.getenv("ORRERY_TEST_DETACH")
-        assumeNotNull(barrier)
-        val resumed = fixture.detach(requireNotNull(barrier), requireNotNull(System.getenv("ORRERY_TEST_EARLY_ID")))
+        val barrier = System.getenv("ORRERY_TEST_DETACH") ?: return
+        val resumed = fixture().detach(barrier, requireNotNull(System.getenv("ORRERY_TEST_EARLY_ID")))
         output.resolve("detached").writeText(resumed)
     }
 

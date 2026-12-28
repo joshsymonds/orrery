@@ -62,7 +62,7 @@ func TestRoleClients(t *testing.T) {
 		}
 		return data
 	}
-	android := func(method, file, want string) {
+	android := func(method, file, status string) {
 		t.Helper()
 		snapshot := runAndroid(method, file+".json")
 		var view struct {
@@ -78,7 +78,8 @@ func TestRoleClients(t *testing.T) {
 		a, b := view.Threads[target.key()], view.Threads[independent.key()]
 		if len(view.Threads) != 2 || view.Target != target.key() || a.ID != id || !slices.Equal(a.History, expected) ||
 			b.ID != independent.threadID() || !strings.Contains(b.Status, "Wait for independent signoff") ||
-			len(b.History) != 0 || !strings.Contains(string(snapshot), want) {
+			len(b.History) != 0 || (status == "" && !strings.Contains(a.Status, "Wait for demo")) ||
+			(status != "" && a.Status != status) {
 			t.Fatalf(
 				"Android %s: expected %v on %s and independent hold on %s, got %s",
 				method,
@@ -90,15 +91,15 @@ func TestRoleClients(t *testing.T) {
 		}
 		t.Logf("Android %s PASSED\n%s", method, snapshot)
 	}
-	electron := func(phase, text string) {
+	electron := func(phase, text string) string {
 		t.Helper()
 		out := run("web/desktop-test/roles.sh", phase)
-		var seen struct{ ThreadID, PromptID, Reply string }
+		var seen struct{ ThreadID, PromptID, Reply, Status string }
 		if err := json.Unmarshal(
 			[]byte(out),
 			&seen,
 		); err != nil || seen.ThreadID != id || seen.PromptID == "" ||
-			seen.Reply == "" {
+			seen.Reply == "" || seen.Status == "" {
 			t.Fatalf("Electron %s: %v %s", phase, err, out)
 		}
 		expected = append(
@@ -107,6 +108,7 @@ func TestRoleClients(t *testing.T) {
 			item{Kind: "reply", Text: seen.Reply, PromptID: seen.PromptID},
 		)
 		t.Log(out)
+		return seen.Status
 	}
 	electron("early", "Can I ship yet?")
 	remoteRoots(t, y, map[string]string{remoteRepo: remoteRepo})
@@ -132,7 +134,7 @@ func TestRoleClients(t *testing.T) {
 	restart()
 	retryThreadSend(t, y, web, expected[0].PromptID)
 	env = append(env, "ORRERY_TEST_EARLY_PROMPT="+expected[0].PromptID, "ORRERY_TEST_EARLY_ID="+earlyID)
-	android("beforeElectron", "held", "Wait for demo")
+	android("beforeElectron", "held", "")
 	electron("ask", "Why is publication held?")
 	turns, err := y.db.ServiceTurns(t.Context(), id)
 	if err != nil || len(turns) != 1 || !strings.Contains(turns[0].Reply, "Wait for demo") ||
@@ -140,13 +142,12 @@ func TestRoleClients(t *testing.T) {
 		t.Fatal("inquiry changed queue or lost reason", turns, err)
 	}
 	restart()
-	electron("lift", "lift that one")
+	lifted := electron("lift", "lift that one")
 	turns, err = y.db.ServiceTurns(t.Context(), id)
 	if err != nil || len(turns) != 2 || !strings.Contains(turns[1].Reply, "Lifted hold list/demo") {
 		t.Fatal("missing withdrawal", turns, err)
 	}
 	retryThreadSend(t, y, web, turns[1].ID)
-	android("afterElectron", "lifted", "Lifted hold list/demo")
 	after := y.state("list")
 	if len(after.Instructions) != 2 || after.Instructions[1].Withdraw != "list/demo" || after.version != before+1 ||
 		y.state("second").version != untouched {
@@ -186,16 +187,18 @@ func TestRoleClients(t *testing.T) {
 		"ORRERY_TEST_DETACH="+detach.URL,
 		"ORRERY_TEST_REMOTE="+(projectLocation{"worker", remoteRepo}).key(),
 	)
+	android("afterElectron", "lifted", lifted)
+	resumed, err := os.ReadFile(filepath.Join(androidOutput, "detached"))
+	if err != nil || string(resumed) != earlyID {
+		t.Fatalf("Android resumed %q, want %q: %v", resumed, earlyID, err)
+	}
+	t.Log("Android resumed", earlyID)
+	y.edit("second", func(s *state) { s.Invocations[0].Host = ""; s.Invocations[0].Workspace = "" })
 	desktop := run("web/desktop-test/roles.sh", "detach")
 	if !strings.Contains(desktop, "Electron resumed "+earlyID+" after") {
 		t.Fatal(desktop)
 	}
 	t.Log(desktop)
-	y.edit("second", func(s *state) { s.Invocations[0].Host = ""; s.Invocations[0].Workspace = "" })
-	if resumed := string(runAndroid("detachOffline", "detached")); resumed != earlyID {
-		t.Fatalf("Android resumed %q, want %q", resumed, earlyID)
-	}
-	t.Log("Android resumed", earlyID)
 	if y.state("list").version != after.version || len(y.state("second").Instructions) != 1 {
 		t.Fatal("reading changed holds")
 	}

@@ -19,6 +19,8 @@ type EngineEvent struct {
 	Kind    string
 	At      int64
 	Payload string
+	// Service replies belong to the preceding prompt at their own address, even across joined pages.
+	ReplyTo string
 }
 
 // EngineHistory is a headless engine session's row, the events after a cursor in seq order, and the session's
@@ -277,7 +279,10 @@ func (r *Reader) ServiceEventsAfter(ctx context.Context, ids []string, after int
 		if err != nil {
 			return fmt.Errorf("read service history: %w", err)
 		}
-		events = engineEvents(rows)
+		events = make([]EngineEvent, len(rows))
+		for i, row := range rows {
+			events[i] = EngineEvent(row)
+		}
 		return nil
 	})
 	return events, err
@@ -299,7 +304,10 @@ func (r *Reader) ServiceEventsBefore(
 		if err != nil {
 			return fmt.Errorf("page service history: %w", err)
 		}
-		events = engineEvents(rows)
+		events = make([]EngineEvent, len(rows))
+		for i, row := range rows {
+			events[i] = EngineEvent(row)
+		}
 		return nil
 	})
 	return events, err

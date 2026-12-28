@@ -36,7 +36,13 @@ func (q *Queries) OtherShipperHistory(ctx context.Context, arg OtherShipperHisto
 }
 
 const serviceEventsAfter = `-- name: ServiceEventsAfter :many
-SELECT e.seq, e.session_id, e.kind, e.at, e.payload, e.write_id, e.answered FROM events e JOIN sessions s ON s.id = e.session_id
+SELECT e.seq, e.kind, e.at, e.payload,
+    CASE WHEN e.kind = 'engine_block' THEN COALESCE((
+        SELECT orrery_internal.project_json(p.payload) ->> 'promptId' FROM events p
+        WHERE p.session_id = e.session_id AND p.kind = 'engine_prompt' AND p.seq < e.seq
+        ORDER BY p.seq DESC LIMIT 1
+    ), '') ELSE '' END::text AS reply_to
+FROM events e JOIN sessions s ON s.id = e.session_id
 WHERE s.kind = 'service' AND e.session_id = ANY($1::text[]) AND e.seq > $2
 ORDER BY e.seq LIMIT $3::bigint
 `
@@ -47,23 +53,29 @@ type ServiceEventsAfterParams struct {
 	Limit     int64
 }
 
-func (q *Queries) ServiceEventsAfter(ctx context.Context, arg ServiceEventsAfterParams) ([]Event, error) {
+type ServiceEventsAfterRow struct {
+	Seq     int64
+	Kind    string
+	At      int64
+	Payload string
+	ReplyTo string
+}
+
+func (q *Queries) ServiceEventsAfter(ctx context.Context, arg ServiceEventsAfterParams) ([]ServiceEventsAfterRow, error) {
 	rows, err := q.db.QueryContext(ctx, serviceEventsAfter, pq.Array(arg.Ids), arg.CursorSeq, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Event
+	var items []ServiceEventsAfterRow
 	for rows.Next() {
-		var i Event
+		var i ServiceEventsAfterRow
 		if err := rows.Scan(
 			&i.Seq,
-			&i.SessionID,
 			&i.Kind,
 			&i.At,
 			&i.Payload,
-			&i.WriteID,
-			&i.Answered,
+			&i.ReplyTo,
 		); err != nil {
 			return nil, err
 		}
@@ -79,7 +91,13 @@ func (q *Queries) ServiceEventsAfter(ctx context.Context, arg ServiceEventsAfter
 }
 
 const serviceEventsBefore = `-- name: ServiceEventsBefore :many
-SELECT e.seq, e.session_id, e.kind, e.at, e.payload, e.write_id, e.answered FROM events e JOIN sessions s ON s.id = e.session_id
+SELECT e.seq, e.kind, e.at, e.payload,
+    CASE WHEN e.kind = 'engine_block' THEN COALESCE((
+        SELECT orrery_internal.project_json(p.payload) ->> 'promptId' FROM events p
+        WHERE p.session_id = e.session_id AND p.kind = 'engine_prompt' AND p.seq < e.seq
+        ORDER BY p.seq DESC LIMIT 1
+    ), '') ELSE '' END::text AS reply_to
+FROM events e JOIN sessions s ON s.id = e.session_id
 WHERE s.kind = 'service' AND e.session_id = ANY($1::text[]) AND e.seq < $2
 ORDER BY e.seq DESC LIMIT $3::bigint
 `
@@ -90,23 +108,29 @@ type ServiceEventsBeforeParams struct {
 	Limit     int64
 }
 
-func (q *Queries) ServiceEventsBefore(ctx context.Context, arg ServiceEventsBeforeParams) ([]Event, error) {
+type ServiceEventsBeforeRow struct {
+	Seq     int64
+	Kind    string
+	At      int64
+	Payload string
+	ReplyTo string
+}
+
+func (q *Queries) ServiceEventsBefore(ctx context.Context, arg ServiceEventsBeforeParams) ([]ServiceEventsBeforeRow, error) {
 	rows, err := q.db.QueryContext(ctx, serviceEventsBefore, pq.Array(arg.Ids), arg.CursorSeq, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Event
+	var items []ServiceEventsBeforeRow
 	for rows.Next() {
-		var i Event
+		var i ServiceEventsBeforeRow
 		if err := rows.Scan(
 			&i.Seq,
-			&i.SessionID,
 			&i.Kind,
 			&i.At,
 			&i.Payload,
-			&i.WriteID,
-			&i.Answered,
+			&i.ReplyTo,
 		); err != nil {
 			return nil, err
 		}

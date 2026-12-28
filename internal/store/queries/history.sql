@@ -1,10 +1,22 @@
 -- name: ServiceEventsAfter :many
-SELECT e.* FROM events e JOIN sessions s ON s.id = e.session_id
+SELECT e.seq, e.kind, e.at, e.payload,
+    CASE WHEN e.kind = 'engine_block' THEN COALESCE((
+        SELECT orrery_internal.project_json(p.payload) ->> 'promptId' FROM events p
+        WHERE p.session_id = e.session_id AND p.kind = 'engine_prompt' AND p.seq < e.seq
+        ORDER BY p.seq DESC LIMIT 1
+    ), '') ELSE '' END::text AS reply_to
+FROM events e JOIN sessions s ON s.id = e.session_id
 WHERE s.kind = 'service' AND e.session_id = ANY(sqlc.arg(ids)::text[]) AND e.seq > sqlc.arg(cursor_seq)
 ORDER BY e.seq LIMIT sqlc.arg('limit')::bigint;
 
 -- name: ServiceEventsBefore :many
-SELECT e.* FROM events e JOIN sessions s ON s.id = e.session_id
+SELECT e.seq, e.kind, e.at, e.payload,
+    CASE WHEN e.kind = 'engine_block' THEN COALESCE((
+        SELECT orrery_internal.project_json(p.payload) ->> 'promptId' FROM events p
+        WHERE p.session_id = e.session_id AND p.kind = 'engine_prompt' AND p.seq < e.seq
+        ORDER BY p.seq DESC LIMIT 1
+    ), '') ELSE '' END::text AS reply_to
+FROM events e JOIN sessions s ON s.id = e.session_id
 WHERE s.kind = 'service' AND e.session_id = ANY(sqlc.arg(ids)::text[]) AND e.seq < sqlc.arg(cursor_seq)
 ORDER BY e.seq DESC LIMIT sqlc.arg('limit')::bigint;
 

@@ -51,6 +51,8 @@ func (w *sessionWatch) useHistory(ctx context.Context, row *v1.HeadlessSession, 
 	scheduler := protocol.ServiceID("scheduler")
 	if w.id == scheduler {
 		ids = nil
+	} else if len(ids) == 0 {
+		ids = []string{w.id}
 	}
 	if len(ids) > 0 && (!slices.Contains(ids, w.id) || slices.Contains(ids, scheduler)) {
 		return sessionNotFound()

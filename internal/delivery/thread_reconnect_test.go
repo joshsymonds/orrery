@@ -58,7 +58,7 @@ func TestThreadDetachOffline(t *testing.T) {
 	joined := nextThread(t, watch)
 	watch.Close()
 	if joined.Seq <= 0 || len(joined.Items) != 4 || joined.Items[0].Message != "early" ||
-		joined.Items[2].Message != "focus" {
+		joined.Items[2].Message != "focus" || joined.Items[1].PromptId != "early" || joined.Items[3].PromptId != "focus" {
 		t.Fatal(joined)
 	}
 	other := independentProject(t, y)
@@ -67,7 +67,7 @@ func TestThreadDetachOffline(t *testing.T) {
 	for _, client := range []threadClient{web, phone} {
 		resumed := nextThread(t, client.resume(t, b, joined.Seq, 1))
 		if !resumed.Reset_ || resumed.Transcript != b || resumed.Oldest <= 0 || len(resumed.Items) != 1 ||
-			resumed.Items[0].Text != reply ||
+			resumed.Items[0].Text != reply || resumed.Items[0].PromptId != "early" ||
 			resumed.State.GetSession().GetId() != b {
 			t.Fatalf("%s retained another project's history at cursor %d: %v", client.device, joined.Seq, resumed)
 		}
