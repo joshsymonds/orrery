@@ -399,7 +399,7 @@ func (r *receipt) jointSystem(now observation, verb string) error {
 }
 
 func (r *receipt) jointReplay(verb string) bool {
-	return verb == jointReserve && r.Joint != "" ||
+	return verb == jointReserve && r.Joint != "" || verb == jointCancel && r.Joint == jointCancelled ||
 		verb == jointHandback && (r.Joint == jointReverted || r.Joint == jointReturned) ||
 		verb == jointReturn && r.Joint == jointReturned ||
 		verb == jointFinish && r.Joint == jointFinished

@@ -224,6 +224,7 @@ func TestJoint(t *testing.T) {
 				data, _ := json.Marshal(r.Operation)
 				h.JointGuard = []string{"sh", "-c", `test "$1" = joint-cancel && test "$(cat)" = "$0"`, string(data)}
 				callHost("joint-cancel", "cancelled")
+				callHost("joint-cancel", "cancelled")
 				callHost("joint-activate", "")
 				r, e = h.receipt(o.ID)
 				if e != nil || r.Restoration != nil || r.Switch.Phase != phaseSettled || r.Outcome != outcomeRefused ||

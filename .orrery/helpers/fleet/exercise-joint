@@ -6,14 +6,14 @@ export TMPDIR=/tmp
 bin=${1:?give the absolute bin directory of the reviewed or installed pair}
 test "${bin:0:1}" = /
 sha256sum -c <<SUM
-8f568c43f6c1c722760c41365138592432875cfe0ccfad054be445469a4e6bbc  $bin/orrery-fleet
-3d7f3c267747086490d84ce8907da073bde6dcd21d2192cf6488d7f8e7b1157b  $bin/orrery-joint
+08c737385098989feed0f7cb1a8792f225fdf5cdfb4f5b5ce9fff7ccaa91b265  $bin/orrery-fleet
+15f2847aed9980e655281a0fa5de1d61d8c3185d523744377f5901eb1dc32eb1  $bin/orrery-joint
 SUM
 tmp=$(mktemp -d /tmp/joint.XXXXXXXX)
 trap 'rm -r -- "$tmp"' EXIT
 # Run the installed Python sources with only the tests supplied by this tree.
 # The immutable wrapper names its interpreter, PostgreSQL and source closure.
-source=/nix/store/jm2p8v1swdzrzz2pn4z62qwaxrdj0m1i-source
+source=/nix/store/bs7b1vscxk89cqn5i8lkfhzh02kmqa3b-source
 py=/nix/store/xahxrjs30p3mw0a42bqg9ikgkikskw8m-python3-3.14.8/bin/python3
 pg=/nix/store/vq4kynp3jwqh97z58bqbz0hyamhqayyp-postgresql-18.6/bin
 cp -r "$source" "$tmp/site"

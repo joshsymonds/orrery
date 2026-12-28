@@ -458,20 +458,29 @@ project user, with that array on stdin. It freezes the request under
 `~/.local/state/orrery-shipping/joint/SHA256(rollout)` and starts a separate user service. The same key names
 `orrery-joint-KEY.service`. After a lost answer read this unit, directory, each host's `joint-status ID`,
 ordinary `status ID`, `observe`, watch status and independent inbox. A ready joint-status reports the last
-durable phase only. Do not submit again or substitute a directory.
+durable phase only. A watch alert on a known joint receipt points to this command. When identity is
+uncertain, inspect status and the coordinator journal first. Ordinary `recover` rejects joint receipts.
+Do not submit again or substitute a directory.
 
 1. [The executor](../../scripts/delivery/probes/joint.py) reserves each prepared system and proves the v7
    exchange before stopping services. Persistent unit conditions prevent automatic starts. Holders and spools
    stay in place. The two host receipts exclude ordinary switches. The controller requires the exact prepared
-   peer and checks its live profile and phase before each transition.
+   peer and checks its live profile and phase before each transition. On reserve or snapshot failure
+   before `fencing`, the executor cancels both reservations in reverse order. Check `cancelled` and both
+   receipts. A missing reservation needs no release. A replacement executor can retry cancellation from
+   `reserving` only before fence intent. After fence intent without proof of stop, preserve exclusion
+   and escalate for inspection. Before each host stop or start the executor refreshes both hosts' permits,
+   holds and watch. The local guard repeats the check before stopping and before releasing each unit.
 2. [The copy](../../internal/store/postgres/cutover.py) requires a stopped source, compares every copied table
    and binds the new image to its identity. Systems activate under the service fences. The temporary postmaster
    denies the writer on the actual socket. The executor proves this rejection and compares the complete serving
    image including the new tables, then rechecks the watch, authorizations, identities and fences.
 3. Before `writes-possible`, failure or process replacement may hand back under the original permits only with
    uninterrupted fences, a clean unchanged source and known host state. It stops its own staged postmaster,
-   restores the two pinned systems in reverse order and checks the original store on startup. Check the
-   `returned` record, original service executables and watch alert. Missing proof stops recovery.
+   restores the two pinned systems in reverse order and checks the original store on startup. Both
+   `reverted` receipts retain exclusion through restart. Only after both starts may `joint-return` verify
+   the prior package, profile and system, first on the node and then on the watched controller. Check
+   the `returned` record, original service executables and watch alert. Missing proof stops recovery.
 4. **From the durable writes-possible marker onward, repair forward only**, even on a lost enable answer.
    Commit both supervisors before releasing services. [Serving](../../internal/store/postgres/serving.py)
    atomically exchanges the fixed pgdata path for a symlink to the verified copy. Preserve

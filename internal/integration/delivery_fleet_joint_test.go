@@ -1,6 +1,9 @@
 package integration_test
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The independent watch sees both fenced systems through their durable
 // receipts. Neither an ordinary switch nor a handback can bypass commit.
@@ -38,6 +41,23 @@ func jointFleet(t *testing.T, back bool) {
 	if back {
 		s.run(t, fleetController, nil, "joint-handback", "control").want(t, "ready", 0)
 		s.run(t, fleetCanary, nil, "joint-handback", "node").want(t, "ready", 0)
+		s.run(t, fleetCanary, nil, "status", "node").want(t, "running", fleetWaits)
+		s.run(t, fleetController, nil, "status", "control").want(t, "running", fleetWaits)
+		s.write(t, "0", fleetCanary, "allow")
+		s.run(t, fleetCanary, nil, "joint-return", "node").
+			want(t, "refused", fleetStops).
+			because(t, "the grant has ended")
+		s.run(t, fleetCanary, nil, "status", "node").want(t, "running", fleetWaits)
+		for _, host := range []string{fleetCanary, fleetController} {
+			s.write(t, "9", host, "allow")
+		}
+		s.run(t, fleetController, nil, "joint-return", "control").
+			want(t, "refused", fleetStops).
+			because(t, "predecessor")
+		for _, verb := range []string{"joint-check", "joint-return"} {
+			s.run(t, fleetCanary, nil, verb, "node").want(t, "ready", 0)
+			s.run(t, fleetController, nil, verb, "control").want(t, "ready", 0)
+		}
 		for _, host := range []string{fleetController, fleetCanary} {
 			seen := s.run(t, host, nil, "observe")
 			if seen.Now == nil || !seen.Now.Healthy || seen.Now.System != s.path("store", "nixos-"+host+"-1") {
@@ -45,6 +65,14 @@ func jointFleet(t *testing.T, back bool) {
 			}
 		}
 		s.alerted(t, second).want(t, "notified", fleetStops)
+		alerts := s.received(t, "alert")
+		if len(alerts) != 1 {
+			t.Fatalf("handback alerts: %v", alerts)
+		}
+		recovery, _ := alerts[0]["recovery"].(string)
+		if !strings.Contains(recovery, "joint-status control") || strings.Contains(recovery, "recover control") {
+			t.Fatalf("handback advice: %s", recovery)
+		}
 		return
 	}
 	for _, verb := range []string{"joint-commit", "joint-check", "joint-finish"} {

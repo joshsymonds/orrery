@@ -90,11 +90,34 @@ class Executor:
     def reserve(self, plan, deadline):
         require(time.time() < deadline, "expired joint operation")
         self.source_store = self.db.source_store()
-        self.each("reserve")
-        yield self
+        freeze(self.directory / "reserving", True)
+        try:
+            self.each("reserve")
+            yield self
+        except Exception:
+            if not os.path.lexists(self.directory / "fencing"):
+                self.cancel()
+            raise
+
+    def cancel(self):
+        require(not os.path.lexists(self.directory / "writes-possible")
+                and not os.path.lexists(self.directory / "fencing"), "cannot cancel after fence intent")
+        # A lost or refused second reserve must not strand the first host.
+        try:
+            self.call(HOSTS[-1], "cancel")
+        finally:
+            self.call(HOSTS[0], "cancel")
+        freeze(self.directory / "cancelled", True)
+
+    def service(self, verb):
+        for host in HOSTS:
+            self.each("check")
+            if verb == "fence":
+                freeze(self.directory / "fencing", True)
+            self.call(host, verb)
 
     def fence_and_stop(self):
-        self.each("fence")
+        self.service("fence")
         self.db.stopped()
         freeze(self.directory / "stopped", self.source_store)
 
@@ -103,6 +126,7 @@ class Executor:
         self.db.activate(target)
 
     def recheck_watch_and_permits(self):
+        self.each("inspect")
         self.each("check")
         self.db.verify_fence()
 
@@ -117,16 +141,19 @@ class Executor:
         self.recheck_watch_and_permits()
         require(time.time() < self.deadline, "expired before writer enable")
         self.db.enable()
-        self.each("start")
+        self.service("start")
 
     def handback_if_fenced(self):
         require(not os.path.lexists(self.directory / "writes-possible"), "repair forward")
+        if not os.path.lexists(self.directory / "fencing"):
+            return  # reserve() cancels before the first fence intent
         require((self.directory / "stopped").is_file(), "unproven stop; inspect before recovery")
         self.each("inspect")
         self.db.handback()
         freeze(self.directory/"handback", True)
         self.each("handback", reversed(HOSTS))
-        self.each("start")
+        self.service("start")
+        self.each("return")
         freeze(self.directory / "returned", True)
 
     def follow_originals(self, records, target):
@@ -140,11 +167,15 @@ class Executor:
         root = self.directory
         with (root / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if (root / "finished").exists() or (root / "returned").exists():
+            if any((root / name).exists() for name in ("finished", "returned", "cancelled")):
                 return
-            if (root / "joint").exists():
-                # Process replacement never begins another copy or retries an enable.
-                self.handback_if_fenced()
+            if (root / "reserving").exists() or (root / "joint").exists():
+                # Never retry enable, or cancel an older operation lacking intent records.
+                if (root / "reserving").is_file() and not os.path.lexists(root / "fencing"):
+                    self.cancel()
+                else:
+                    require((root / "fencing").is_file(), "missing fence intent")
+                    self.handback_if_fenced()
                 return
             coordinated.coordinate(self, self.plan, root, self.deadline)
 
@@ -204,9 +235,10 @@ class Fence:
                     and properties["ActiveState"] == "inactive" and properties["MainPID"] == "0",
                     f"cannot prove {unit} fenced")
 
-    def start(self, verified):
+    def start(self, check, verified):
         self.inspect()
         for unit, path in zip(self.units, self.paths):
+            check()
             path.unlink()
             systemctl("daemon-reload")
             systemctl("start", unit)
@@ -215,7 +247,7 @@ class Fence:
                 verified()
 
 
-def attest(verb, op):
+def attest(verb, op, guard=False):
     # Every step, including service release and the supervisor guard, must
     # belong to the currently running independent controller-side service.
     require(socket.gethostname() == HOSTS[-1], "wrong executor")
@@ -229,29 +261,35 @@ def attest(verb, op):
         else:
             raise ValueError("no active dispatch")
     unit = "orrery-joint-" + name + ".service"
-    require(pid > 0 and active == verb and op == expected and op in read(directory/"operations")
+    checking = guard and verb == "check" and active in ("fence", "start")
+    require(pid > 0 and (active == verb or checking) and op == expected and op in read(directory/"operations")
             and systemctl("show", "-p", "MainPID", "--value", unit) == str(pid), "stale dispatch")
-    if verb in ("commit", "finish", "handback", "start"):
+    if verb == "cancel":
+        require(read(directory/"reserving") and not os.path.lexists(directory/"fencing")
+                and not os.path.lexists(directory/"writes-possible"), "unsafe cancellation")
+    if verb in ("commit", "finish", "handback", "start", "return"):
         committed = os.path.lexists(directory/"writes-possible")
         if committed:
-            require(verb != "handback" and (directory/"verified").is_file(), "repair forward")
+            require(verb not in ("handback", "return") and (directory/"verified").is_file(), "repair forward")
             if verb == "finish":
                 require(read(directory/"passed") == read(directory/"verified"), "missing paired proof")
         else:
-            require(verb in ("handback", "start") and read(directory/"handback"), "missing handback proof")
+            require(verb in ("handback", "start", "return") and read(directory/"handback"), "missing handback proof")
 
 
 def host_step(verb, op, guard=False):
     host = socket.gethostname()
     require(host in HOSTS and op["host"] == host, "wrong site")
     if host == HOSTS[-1]:
-        attest(verb, op)
+        attest(verb, op, guard)
     else:
-        require(verb in ("reserve", "fence", "check", "inspect", "activate", "commit", "start", "handback", "finish"),
+        require(verb in ("reserve", "cancel", "fence", "check", "inspect", "activate", "commit", "start",
+                         "handback", "return", "finish"),
                 "bad phase")
-        subprocess.run([*SITE["SSH"], HOSTS[-1], COMMAND, "attest", verb], input=json.dumps(op), text=True, check=True)
+        subprocess.run([*SITE["SSH"], HOSTS[-1], COMMAND, "attest", verb, "guard" if guard else "host"],
+                       input=json.dumps(op), text=True, check=True)
     local = STATE / ("host-" + key(op["rollout"]))
-    if verb == "reserve" and not guard:
+    if verb in ("reserve", "cancel") and not guard:
         local.mkdir(mode=0o700, exist_ok=True)
         freeze(local/"operation", op)
     require(read(local/"operation") == op, "changed host request")
@@ -259,38 +297,50 @@ def host_step(verb, op, guard=False):
     if guard:
         if verb in ("activate", "commit", "handback"):
             fence.inspect()
+        if verb == "cancel":
+            require(not os.path.lexists(local/"boot") and not any(map(os.path.lexists, fence.paths)),
+                    "cannot release fenced host")
+        if verb == "return":
+            require(read(local/"phase") == "started", "restart not verified")
         return
-    if verb == "fence":
-        require(read(local/"phase") == "reserved", "no active joint reservation")
-        fence.stop()
-        return
-    if verb == "inspect":
-        fence.inspect()
-        return
-    if verb == "start":
-        require(read(local/"phase") in ("committed", "returned"), "no service release")
-        fence.start(lambda: database(STATE / key(op["rollout"])).verify_started())
-        SITE["write"](local/"phase", "started")
-        return
-    expected = dict(reserve="reserved", activate="activated", commit="committed",
-                    handback="returned", finish="finished")
-    require(verb in expected or verb == "check", "unknown joint action")
-    if verb == "check":
-        fence.inspect()
-    if verb == "finish":
-        require(read(local/"phase") == "started", "services have not started")
-    fleet = ["sudo", "-n", str(ETC/"orrery-fleet"), "--config", str(ETC/"fleet.json"),
-             "--host", host, "joint-" + verb]
-    if verb != "reserve":
-        fleet.append(op["id"])
     with (local/"host.lock").open("a") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        receipt = json.loads(subprocess.check_output(fleet, input=json.dumps(op) if verb == "reserve" else "",
-                                                     text=True))
-        require(receipt["operation"] == op, "wrong operation receipt")
-        if verb in expected:
-            require(receipt["phase"] == expected[verb], "wrong operation phase")
-            SITE["write"](local/"phase", receipt["phase"])
+        def check():
+            fleet_step("check", op, local)
+
+        if verb == "fence":
+            require(read(local/"phase") == "reserved", "no active joint reservation")
+            check()
+            fence.stop()
+        elif verb == "inspect":
+            fence.inspect()
+        elif verb == "start":
+            require(read(local/"phase") in ("committed", "reverted"), "no service release")
+            fence.start(check, lambda: database(STATE / key(op["rollout"])).verify_started())
+            SITE["write"](local/"phase", "started")
+        else:
+            fleet_step(verb, op, local)
+
+
+def fleet_step(verb, op, local):
+    expected = {"reserve": "reserved", "cancel": "cancelled", "activate": "activated", "commit": "committed",
+                "handback": "reverted", "return": "returned", "finish": "finished"}
+    require(verb in expected or verb == "check", "unknown joint action")
+    if verb in ("finish", "return"):
+        require(read(local/"phase") == "started", "services have not started")
+    fleet = ["sudo", "-n", str(ETC/"orrery-fleet"), "--config", str(ETC/"fleet.json"),
+             "--host", op["host"], "joint-" + verb]
+    if verb != "reserve":
+        fleet.append(op["id"])
+    receipt = json.loads(subprocess.check_output(fleet, input=json.dumps(op) if verb == "reserve" else "",
+                                                 text=True))
+    if verb == "cancel" and receipt["phase"] == "absent":
+        require(receipt["operation"]["id"] == op["id"], "wrong absent operation")
+        return
+    require(receipt["operation"] == op, "wrong operation receipt")
+    if verb in expected:
+        require(receipt["phase"] == expected[verb], "wrong operation phase")
+        SITE["write"](local/"phase", receipt["phase"])
 
 
 def database(directory):
@@ -305,7 +355,7 @@ def main(action, *args):
     os.environ.update(XDG_RUNTIME_DIR="/run/user/" + str(os.getuid()))
     STATE.mkdir(mode=0o700, exist_ok=True)
     if action == "attest":
-        attest(args[0], json.load(sys.stdin))
+        attest(args[0], json.load(sys.stdin), args[1] == "guard")
         return
     if action in ("host", "guard"):
         host_step(args[0].removeprefix("joint-"), json.load(sys.stdin), action == "guard")
