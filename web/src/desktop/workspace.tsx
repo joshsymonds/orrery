@@ -13,6 +13,8 @@ import { restoreConversation, type RestoreConversation } from "./restore";
 import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, selectedPane, tabActions as TabActions, type StripProps } from "./tabs";
 
 interface HistoryEntry {
+  // Keep the source row across the conversation → Inbox remount and Back/Forward.
+  projectSource?: string;
   address: Address;
   target: Target;
 }
@@ -275,6 +277,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
       };
       const local: ViewContext["history"] = {
         address: row ? addressOf(row) : stack.entries[stack.index].address,
+        projectSource: stack.entries[stack.index].projectSource,
         back: () => step(-1), forward: () => step(1),
         onAddress(address,mode) {
           if (!owns) return;
@@ -284,7 +287,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
           if (!next && (entry?.kind === "session" || entry?.kind === "pane")) return;
           const target: Target = next ? rowTarget(next) : {kind:"inbox"};
           if (mode === "push") stack.entries.splice(++stack.index);
-          stack.entries[stack.index] = {address,target};
+          stack.entries[stack.index] = {address,target,projectSource:entry?.kind === "project" ? row?.key : undefined};
           navigate(target);
         },
       };

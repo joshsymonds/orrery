@@ -37,6 +37,7 @@ type row struct {
 	State           string                    `json:"state"`
 	Model           string                    `json:"model"`
 	Harness         string                    `json:"harness"`
+	Started         int64                     `json:"started"`
 	Changed         int64                     `json:"changed"`
 	Seen            int64                     `json:"seen"`
 	Archived        bool                      `json:"archived"`
@@ -199,6 +200,7 @@ func (r row) session() *v1.HeadlessSession {
 		Label:           r.Label,
 		State:           r.State,
 		Summary:         r.Summary,
+		Started:         r.Started,
 		Changed:         r.Changed,
 		Seen:            r.Seen,
 		Archived:        r.Archived,

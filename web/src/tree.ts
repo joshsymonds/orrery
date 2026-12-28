@@ -29,24 +29,28 @@ const fleetKey = "fleet";
 const noDirectoryKey = "nodir";
 const noDirectoryName = "No directory";
 
-type Place = ReturnType<typeof projectOf>;
+type Place = Pick<Project, "key" | "dir" | "name" | "path" | "host">;
 
 const noDirectoryPlace: Place = { key: noDirectoryKey, dir: "", name: noDirectoryName, path: "", host: "" };
 
-// projectOf places a directory: its project key, absolute directory, name and shown path, and the host it runs on,
-// the serving host's included. The key blanks the serving host, so a serving-host directory keeps its `|<dir>` key. A
-// `<repo>.worktrees/<x>` or `<repo>-worktrees/<x>` pair folds to `<repo>`, and home is shown as ~ under /home/<user> or
-// /Users/<user>.
-export function projectOf(dir: string, host: string, serving: string): { key: string; dir: string; name: string; path: string; host: string } {
+// Use the exact host and directory for schedule lookup. Preserve the legacy
+// blank prefix for the serving host.
+export function checkoutKey(dir: string, host: string, serving: string): string {
+  return `${host === serving ? "" : host}|${dir}`;
+}
+
+// Fold only for legacy grouping. A mapped checkout may be an independent repo
+// whose name happens to look like a worktree.
+export function projectOf(dir: string, host: string, serving: string, mode: "group" | "checkout" = "group"): Place {
   const parts = dir.split("/").filter((part) => part !== "");
   const homed = parts.length >= 2 && homeParents.includes(parts[0]);
   const head = homed ? parts.slice(0, 2) : [];
-  const folders = foldWorktrees(homed ? parts.slice(2) : parts);
-  const absolute = `/${[...head, ...folders].join("/")}`;
-  const keyHost = host === serving ? "" : host;
+  const rest = homed ? parts.slice(2) : parts;
+  const folders = mode === "checkout" ? rest : foldWorktrees(rest);
+  const absolute = mode === "checkout" ? dir : `/${[...head, ...folders].join("/")}`;
   const path = homed ? (folders.length === 0 ? "~" : `~/${folders.join("/")}`) : absolute;
   const name = folders.length === 0 ? (homed ? "~" : "/") : folders[folders.length - 1];
-  return { key: `${keyHost}|${absolute}`, dir: absolute, name, path, host };
+  return { key: checkoutKey(absolute, host, serving), dir: absolute, name, path, host };
 }
 
 // foldWorktrees replaces each `<repo>.worktrees/<x>` pair with `<repo>`. A worktree segment with no name after it stays.
@@ -96,7 +100,7 @@ export function buildTree(input: TreeInput): Project[] {
     }
     const context = shippers.get(row.repositoryId ?? "") ?? row;
     const place = row.serviceRole === "scheduler" ? { ...noDirectoryPlace, key: fleetKey, name: "Fleet" }
-      : context.project === "" ? noDirectoryPlace : projectOf(context.project, context.host, input.host);
+      : context.project === "" ? noDirectoryPlace : projectOf(context.project, context.host, input.host, context.repositoryId ? "checkout" : "group");
     const group = groupKey(row, place.key);
     let project = projects.get(group);
     if (!project) {
@@ -120,8 +124,8 @@ export function scheduleRoutes(rows: readonly Row[], serving: string): ReadonlyM
   const routes = new Map<string, string>();
   for (const row of rows) {
     if (!row.project || row.serviceRole === "scheduler") continue;
-    const place = projectOf(row.project, row.host, serving).key;
-    const group = groupKey(row, place);
+    const place = checkoutKey(row.project, row.host, serving);
+    const group = groupKey(row, row.repositoryId ? place : projectOf(row.project, row.host, serving).key);
     routes.set(place, routes.has(place) && routes.get(place) !== group ? place : group);
   }
   return routes;
@@ -133,7 +137,7 @@ export function projectCheckout(project: Project, serving: string, cursor: strin
   const work = [...project.convos, ...project.ended].filter(({row}) => !row.serviceRole && row.project);
   const checkout = (work.find(item => item.key === cursor) ?? work[0])?.row;
   if (!checkout?.repositoryId) return project;
-  return {...project, ...projectOf(checkout.project, checkout.host, serving), key:project.key};
+  return {...project, ...projectOf(checkout.project, checkout.host, serving, "checkout"), key:project.key};
 }
 
 // withProjects adds each project the tree does not hold yet, in the tree's order.

@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import type { ViewContext } from "./desktop/context";
 import { selected } from "./desktop/restore";
+import type { Conversation } from "./conversation";
 import { Ctl } from "./ctl";
 import {
   type DockFacts,
@@ -126,7 +127,8 @@ export function Dock(props: {
   intent?: string;
   now: number; // unix seconds, for the state line's ages and clocks
   session?: { id: string; says: Outbox["says"] };
-  send: (text: string, promptId: string, draft?: SayDraft) => Promise<SendOutcome>;
+  visibleReply?: () => Conversation | null;
+  send: (text: string, promptId: string, draft?: SayDraft, shown?: Conversation | null) => Promise<SendOutcome>;
   host?: string; // the row's host, named by a queued send's note and a refused Say's line
   hostEntry?: HostEntry; // the row's host as the page holds it, judged offline at now or not
   pull: (() => Promise<string>) | null; // null: no pull for this row (sessions)
@@ -398,6 +400,7 @@ export function Dock(props: {
     if (inFlight.current || sent.trim() === "") {
       return;
     }
+    const shown = props.visibleReply?.();
     flash();
     inFlight.current = true;
     let retry: SayDraft | undefined;
@@ -423,7 +426,7 @@ export function Dock(props: {
       setLocal((current) => [...current, { promptId, text: sent, wasQueued: false }]);
     }
     try {
-      const outcome = await send(sent, promptId, retry);
+      const outcome = await send(sent, promptId, retry, shown);
       desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent);
       retryable.current = null;
       setWaitsCleared(pendingKey(pending));

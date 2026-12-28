@@ -1806,7 +1806,7 @@ function LiveApp({
         </section>
       );
     }
-    const project = projectCheckout(group, serving, cursorKey);
+    const project = projectCheckout(group, serving, desktop?.history.projectSource ?? cursorKey);
     return (
       <ProjectPage
         project={project}
