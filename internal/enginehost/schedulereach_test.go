@@ -658,11 +658,13 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	linked, other := repo+".worktrees/topic", repo+".worktrees/demo"
 	stepGitTestRun(t, repo, "worktree", "add", "--detach", linked, "HEAD")
 	stepGitTestRun(t, repo, "init", "-q", other)
+	var sessions []store.EngineOp
 	for id, dir := range map[string]string{"main": repo, "topic": linked, "demo": other} {
-		if err := rig.st.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: id, Dir: dir, Host: testHostName, Kind: store.KindEngine, State: "idle"}}, time.Unix(1, 0)); err != nil {
-			t.Fatal(err)
-		}
+		sessions = append(sessions, store.EngineAdd{ID: id, Dir: dir, Host: testHostName, Kind: store.KindEngine, State: "idle"})
 		rig.verified[id] = true
+	}
+	if err := rig.st.ApplyEngine(ctx, sessions, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
 	}
 	for _, dir := range []string{linked, other} {
 		req := &orreryv1.SchedulesCreateRequest{
@@ -686,6 +688,18 @@ func TestScheduleCheckoutReach(t *testing.T) {
 			} else {
 				wantScheduleCode(t, id+" reading "+dir, err, connect.CodeNotFound)
 			}
+		}
+		// Losing the registration cannot change a previous owner's receipt or
+		// leave the former worktree with access to the primary.
+		if dir == linked {
+			stepGitTestRun(t, repo, "worktree", "remove", linked)
+			req.Id = row.Id
+			retry, e := callWith(ctx, map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
+			if e != nil || retry.GetSchedule().GetEffective().GetDir() != linked {
+				t.Errorf("replay after unlink: %v, %v", retry, e)
+			}
+			_, e = as(ctx, "topic", &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
+			wantScheduleCode(t, "unlinked checkout", e, connect.CodeNotFound)
 		}
 	}
 	_, err := as(ctx, "demo", &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: repo}}, rig.List)

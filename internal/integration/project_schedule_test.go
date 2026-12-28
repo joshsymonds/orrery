@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -332,7 +334,7 @@ func (p *deliveryProject) page(t *testing.T, extra ...string) orreryv1connect.Sc
 	t.Helper()
 	args := []string{"-L", p.server, "--socket", p.socket,
 		"serve", "--listen", loopbackListen(t), "--push-host", servePushHost, "--allow-login", exampleLogin}
-	serve := startBinary(t, "orrery", withoutEnv(p.env, clock.Env), append(args, extra...)...)
+	serve := startBinary(t, "orrery", withoutEnv(p.env, clock.Env), slices.Concat(args, extra)...)
 	base := "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
 	return orreryv1connect.NewSchedulesClient(&http.Client{}, base)
@@ -366,6 +368,13 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 	checkout := main + ".worktrees/demo"
 	p.git(t, "init", "-q", main)
 	p.git(t, "init", "-q", checkout)
+	linked := main + "-worktrees/topic"
+	p.git(t, "-C", main, "commit", "--allow-empty", "-qm", "Main")
+	p.git(t, "-C", main, "worktree", "add", "--detach", linked, "HEAD")
+	child := filepath.Join(linked, "src")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	secret := p.destination(t)
 	start, addr := portableController(t, p, secret)
 	daemon := start()
@@ -382,6 +391,21 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 		return false
 	})
 	page := p.page(t, "--fleet-secret", secret)
+	for i, dir := range []string{checkout, child} {
+		p.scheduleCheckout(t, driver, page, dir)
+		p.noOtherConversation(t, int64(i+1))
+	}
+	for dir, n := range map[string]int{main: 0, filepath.Join(main, "src"): 1} {
+		project := &orreryv1.ScheduleProject{Host: "destination", Dir: dir}
+		listed, err := page.List(t.Context(), guardedRequest(&orreryv1.SchedulesListRequest{Project: project}))
+		if err != nil || len(listed.Msg.Schedules) != n {
+			t.Errorf("list of %s: %v, %v", dir, listed, err)
+		}
+	}
+}
+
+func (p *deliveryProject) scheduleCheckout(t *testing.T, driver *clock.Driver, page orreryv1connect.SchedulesClient, checkout string) {
+	t.Helper()
 	ctx := t.Context()
 	project := &orreryv1.ScheduleProject{Host: "destination", Dir: checkout}
 	made, err := page.Create(ctx, guardedRequest(&orreryv1.SchedulesCreateRequest{
@@ -400,15 +424,14 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 			t.Errorf("project %v, runs in %v, want %v", s.Project, s.Effective, project)
 		}
 	}
-	listed, err := page.List(ctx, guardedRequest(&orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Host: project.Host, Dir: main}}))
-	if err != nil || len(listed.Msg.Schedules) != 0 {
-		t.Errorf("other repository sees demo: %v, %v", listed, err)
-	}
 	advance(t, driver, time.Hour)
 	run := p.goalPeer(t)
 	if run.Cwd != checkout || !strings.Contains(run.Prompt, experimentPrompt) {
 		t.Errorf("run %s launched in %s, want %s with scheduled prompt", run.Session, run.Cwd, checkout)
 	}
+	witness, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
+	if err != nil || !slices.Contains(strings.Fields(string(witness)), run.Session) {
+		t.Errorf("missing destination launch %s: %s, %v", run.Session, witness, err)
+	}
 	run.send(t, fields{"prose": "Inspected"})
-	p.noOtherConversation(t, 1)
 }
