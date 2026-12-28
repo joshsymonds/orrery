@@ -38,17 +38,29 @@ SELECT CAST(COALESCE(MIN(seq), 0) AS BIGINT) AS seq FROM events;
 -- name: EventPageAfter :many
 SELECT seq, session_id, kind, at, payload, write_id, answered FROM events WHERE seq > $1 ORDER BY seq LIMIT sqlc.arg('limit')::bigint;
 
--- name: PruneEvents :execrows
-DELETE FROM events WHERE events.seq IN (
-    SELECT pruned.seq FROM events AS pruned
-    WHERE pruned.at < sqlc.arg(cutoff) AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+-- name: ListPrunableEventSeqs :many
+SELECT pruned.seq FROM events AS pruned
+WHERE pruned.seq > sqlc.arg(after_seq) AND pruned.seq < sqlc.arg(newest)
+    AND pruned.at < sqlc.arg(cutoff)
     AND NOT (pruned.kind IN ('engine_prompt', 'engine_block')
         AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id AND kind = 'service'))
     AND NOT (pruned.kind = 'session_placement' AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id)
         AND NOT EXISTS (SELECT 1 FROM events AS later WHERE later.session_id = pruned.session_id
             AND later.kind = pruned.kind AND later.seq > pruned.seq))
-    LIMIT sqlc.arg(batch)::bigint
-);
+ORDER BY pruned.seq LIMIT sqlc.arg(batch)::bigint;
+
+-- Keep the age recheck as a filter (IS TRUE). An index condition on at can
+-- build a bitmap over all expired history before intersecting it with the batch.
+-- name: PruneEvents :exec
+DELETE FROM events AS pruned
+WHERE pruned.seq = ANY(sqlc.arg(seqs)::bigint[])
+    AND (pruned.at < sqlc.arg(cutoff)) IS TRUE
+    AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+    AND NOT (pruned.kind IN ('engine_prompt', 'engine_block')
+        AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id AND kind = 'service'))
+    AND NOT (pruned.kind = 'session_placement' AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id)
+        AND NOT EXISTS (SELECT 1 FROM events AS later WHERE later.session_id = pruned.session_id
+            AND later.kind = pruned.kind AND later.seq > pruned.seq));
 
 -- name: ListStaleEngineSessionIDs :many
 SELECT sessions.id FROM sessions
