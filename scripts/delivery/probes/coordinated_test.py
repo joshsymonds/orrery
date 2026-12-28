@@ -23,7 +23,11 @@ class PairTest(unittest.TestCase):
                 operation.source_store = {"system": "old"}
                 operation.enable.side_effect = lambda: self.assertTrue((directory / "writes-possible").exists())
                 target = {"system": "new"}
-                pg["prepare"] = Mock()
+                def prepare(*args):
+                    operation.fence_and_stop.assert_called_once_with()
+                    return Mock()
+
+                pg["prepare"] = Mock(side_effect=prepare)
                 pg["verify_endpoint"] = Mock(return_value=target)
                 if failure == "wrong database":
                     pg["verify_endpoint"].side_effect = ValueError(failure)
@@ -40,6 +44,7 @@ class PairTest(unittest.TestCase):
                     else:
                         run()
                         operation.follow_originals.assert_called_once_with(directory / "joint", target)
+                    pg["prepare"].assert_called_once()
                     operation.recheck_watch_and_permits.assert_called_once()
                     self.assertEqual(operation.handback_if_fenced.called, failure == "wrong database")
                     self.assertEqual(operation.enable.called, failure != "wrong database")
@@ -62,18 +67,41 @@ class PairTest(unittest.TestCase):
         def processes(look, host, replaced=True):
             return [claim(host, PASS, identity=dict(pid=1, start=2))]
 
+        def sql(look, query):
+            if case == "transient store" and look.phase == "controller" and not look.attempt["looks"]:
+                raise coordinated.probe["Unseen"]("starting")
+            return serving
+
         def fact(look):
+            if case == "transient continuity" and look.phase == "controller" and not look.attempt["looks"]:
+                raise OSError("reconnecting")
             return claim("continuity", PASS)
 
         def hosts(look):
-            return 1, {"node": dict(heard=1, build="new", protocol=protocol)}
+            rows = {h: dict(heard=100, build="new", protocol=protocol) for h in plan["hosts"]}
+            if protocol == 8:
+                samples.append(look.attempt["looks"])
+                if case == "alternating":
+                    del rows["node" if len(samples) % 2 else "control"]
+                if case == "missing controller":
+                    del rows["control"]
+                elif case == "stale controller":
+                    rows["control"]["heard"] = 1
+                elif case == "old controller":
+                    rows["control"]["build"] = "old"
+                elif case == "controller protocol":
+                    rows["control"]["protocol"] = 7
+            return 100, rows
 
         with patch.multiple(JointLook, cli=cli, hosts=hosts, processes=processes, releases=fact, sessions=fact,
-                            executions=fact, on=lambda *a: "node", sql=lambda *a: serving,
+                            executions=fact, on=lambda *a: "node", sql=sql,
                             package=lambda _, h: claim(h, PASS),
                             workspace=lambda _: dict(path="/tmp", fingerprint="fp\n")):
-            for case in ("wrong protocol", "lost receipt", "healthy"):
+            for case in ("wrong protocol", "lost receipt", "healthy", "missing controller",
+                         "stale controller", "old controller", "controller protocol", "alternating",
+                         "transient store", "transient continuity"):
                 with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
+                    samples = []
                     receipts.clear()
                     reads.clear()
                     deadline = time.time() + 5
@@ -82,19 +110,33 @@ class PairTest(unittest.TestCase):
                         check(root, plan, "controller", target, deadline)
                     check(root, plan, "snapshot", source, deadline)
                     original, = receipts
+                    self.assertEqual(reads, [original])
+                    reads.clear()
                     serving, protocol = target, 8
                     if case == "wrong protocol":
                         protocol = 7
                     if case == "lost receipt":
                         receipts[original]["output"] = "changed"
-                    if case == "healthy":
+                    if case.startswith("transient"):
+                        with patch.object(coordinated.time, "sleep") as sleep:
+                            check(root, plan, "controller", target, deadline)
+                            sleep.assert_called_once()
+                        self.assertEqual(len(receipts), 2)
+                    elif case == "healthy":
                         check(root, plan, "controller", target, deadline)
                         self.assertEqual(len(receipts), 2)
-                        self.assertEqual(reads, [original, *receipts])
+                        self.assertCountEqual(reads, receipts.keys())
                         check(root, plan, "follow", target, deadline)
                     else:
-                        with self.assertRaises(ValueError):
+                        with patch.object(coordinated, "time", wraps=time) as clock, self.assertRaises(ValueError):
+                            clock.time.return_value = deadline - 0.5
+                            clock.sleep.side_effect = lambda _: setattr(clock.time, "return_value", deadline)
                             check(root, plan, "controller", target, deadline)
+                        if case in ("old controller", "stale controller", "missing controller", "alternating"):
+                            clock.sleep.assert_called_once()
+                            self.assertLessEqual(clock.sleep.call_args.args[0], 0.5)
+                        else:
+                            clock.sleep.assert_not_called()
 
 
 if __name__ == "__main__":
