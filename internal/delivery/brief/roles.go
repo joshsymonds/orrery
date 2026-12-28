@@ -57,7 +57,7 @@ func (v view) duty() string {
 	switch v.i.Role {
 	case Director:
 		return "Commission independent Changes together and resolve interactions. Released means published. Judge outcomes " +
-			"against the whole agreement. Route defects to Engineers. On blocked, weigh evidence and doubts. " +
+			"against the whole agreement. On incomplete closure, resolve the stated uncertainty or decision using the existing Finding IDs. Do not seek new defects. " +
 			"Consider other approaches or conditions. Retry only with reason to expect progress. Keep other work moving. " +
 			"Record answers with delivery_act before returning. If waiting, record the dependency. Ask only for owner decisions."
 	case Engineer:

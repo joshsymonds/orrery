@@ -478,6 +478,11 @@ func (p *page) findings(v view, changes []string) {
 		if settled {
 			answered = "answered, to verify"
 		}
+		if !reviewing {
+			if evidence := CorrectionEvidence(v.d, f); evidence != "" {
+				text = facts(text, "Remaining on "+f.CorrectionActor, clip(evidence, maxExtract))
+			}
+		}
 		entries = append(entries, facts(f.GetId(), at("correction for ", f.GetCorrectionChange()), answered, text))
 	}
 	p.list("Finding", entries)

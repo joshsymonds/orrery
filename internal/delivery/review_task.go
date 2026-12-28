@@ -88,8 +88,6 @@ func (c *Controller) candidateAction(
 		}
 		t.Captures++
 		return c.observe(ctx, s, i, m, out)
-	case *v1.ActRequest_Discovery:
-		return s.reopen(s.reviewFor(i), t, a.Discovery)
 	case *v1.ActRequest_Correct:
 		return s.stageRoute(i, a.Correct)
 	case *v1.ActRequest_Claim:
@@ -317,7 +315,12 @@ func validRating(r *v1.ReviewRating) bool {
 
 func (s *state) stageRoute(i *v1.Invocation, route *v1.Correction) error {
 	t := i.ReviewTask
-	if t.Stage != decision || !slices.Contains(t.Claims, route.Finding) ||
+	if t.Stage == closure && !slices.ContainsFunc(t.Verdicts, func(v *v1.Verdict) bool {
+		return v.Finding == route.Finding && v.Result == remainingClaim
+	}) {
+		return denied("route only a remaining closure verdict")
+	}
+	if (t.Stage != decision && t.Stage != closure) || !slices.Contains(t.Claims, route.Finding) ||
 		!slices.Contains(s.candidate(i.Subject.Id).Submission.Changes, route.Change) {
 		return denied("route only a verified blocker to a constituent Change")
 	}

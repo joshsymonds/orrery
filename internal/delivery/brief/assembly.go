@@ -41,3 +41,22 @@ func (p *page) assemblyNotice(d *v1.Design, n *v1.Notice) bool {
 	}
 	return false
 }
+
+// CorrectionEvidence keeps a retest tied to the latest counterexample
+// without replacing the original Finding or creating another one.
+func CorrectionEvidence(d *v1.Design, f *v1.Finding) string {
+	if f.CorrectionActor == "" {
+		return ""
+	}
+	for _, i := range d.Invocations {
+		if i.Id != f.CorrectionActor || i.ReviewTask.GetStage() != "closure" {
+			continue
+		}
+		for _, v := range i.ReviewTask.Verdicts {
+			if v.Finding == f.Id && v.Result == "remaining" {
+				return v.Evidence
+			}
+		}
+	}
+	return ""
+}

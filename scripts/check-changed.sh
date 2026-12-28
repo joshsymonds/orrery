@@ -308,6 +308,7 @@ if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix)$'; then just lint-cache-
 if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^(scripts/test-deadline(-test)?|internal/store/pgtest/scratch)\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
+if has '^scripts/delivery/review_report(_test)?\.py$'; then python3 -B -m unittest discover -s scripts/delivery -p 'review_report_test.py'; fi
 if has '^scripts/hosted-ci(-test)?\.sh$'; then just hosted-ci-test; fi
 if has '^(scripts/(check-changed(-test)?|test-deadline)\.sh|internal/store/pgtest/scratch\.sh)$'; then
     bash scripts/check-changed-test.sh

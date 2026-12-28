@@ -288,11 +288,7 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 	case askKey:
 		delete(fields, "questionId")
 	case discoveryRole:
-		if role != closureRole {
-			delete(fields, "groups")
-		} else {
-			schema["required"] = []string{"candidate", "risk", "groups"}
-		}
+		delete(fields, "groups")
 	case verdictField:
 		verdictInputs(schema, fields, role)
 	case captureField:
@@ -469,10 +465,8 @@ func reviewField(role, name string) bool {
 		return role == draftRole || role == journeysRole
 	case operationField, generationField, "designId", partField, "id", "cursor":
 		return true
-	case discoveryRole:
-		return role == closureRole
 	case "correct":
-		return role == decisionField
+		return role == decisionField || role == closureRole
 	case claimField:
 		return role == discoveryRole
 	case verdictField:

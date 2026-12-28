@@ -149,6 +149,11 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	if ch == nil || f == nil || ch.Generation != s.Generation {
 		return invalid("select a Change and Finding")
 	}
+	if k := s.candidate(ch.Candidate); i.Role == director && k != nil {
+		if r := s.lastReview(k); len(r.GetBlockers()) > 0 && s.failedClosure(r) {
+			return s.resumeCorrection(ch, k, r, f)
+		}
+	}
 	if f.Claim != nil {
 		return denied("Review routes verified blockers in one batch")
 	}

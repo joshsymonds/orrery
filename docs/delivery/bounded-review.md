@@ -89,7 +89,7 @@ Each stage closes before the next starts. The allowed handoffs are as follows.
 | Assessment | Resolve only the questions Materiality commissioned from the traces and measurements. | Independently rate each and choose correct, dismiss or gap. No further investigation. |
 | Correction | Materiality owns the decision, including explicit coverage confirmation with zero claims. Route a canonical correction via `change` or default to the assembler. Give disjoint `owned` paths for independent fixes. | One Engineer per Change integrates parallel Implementer Assignments from the same Candidate. Leave coupled fixes with that Engineer. No correction or acceptance while evidence is missing. |
 | Convergence | Map the delta from the reviewed Candidate to the corrected Candidate with the same primary and overlap budgets. When it spans several groups, each gets one static Reviewer with identical instructions, its source, shared evidence and the original Findings. | The Closure lead sees a map and group reports with source lookup. With one group the lead examines the packet directly. |
-| Closure | Check fixes and affected interactions. Report fixed, remaining or gap for every blocker. One consolidated experiment can settle essential runtime uncertainty. Favor acceptance once the fixes hold. | Return accepted only with complete evidence. Return changes_requested for focused repairs of remaining defects. A repeated failure goes to the Director. |
+| Closure | Check fixes and affected interactions. Report fixed, remaining or gap for every blocker. One consolidated experiment can settle essential runtime uncertainty. Favor acceptance once the fixes hold. | Return accepted only with complete evidence. Return changes_requested for focused repairs of remaining defects. Send stalled work, conflicting evidence and decisions about the agreement to the Director. |
 
 Discovery and Materiality each rate impact, frequency, reach and persistence on a 1–3 scale.
 Inspect `findings` for preliminary ratings and `work` for independent verdicts. The controller
@@ -99,11 +99,12 @@ question. Materiality must explicitly dismiss it with evidence of coverage or im
 or record an essential gap. Coverage questions cannot become corrections or duplicates. Scores support comparison.
 The model decides significance without a numerical threshold or category bonus.
 
-When a correction invalidates previous coverage, the lead can name a concrete risk and the affected
-zero-based delta groups in `discovery` and return inconclusive with all original fixes verified.
-Only those groups repeat Discovery. The lead then closes the work with the evidence from that pass.
-This consumes the second investigation available to the Changes. Size alone never triggers another
-search. Any further fundamental uncertainty goes to the Director.
+Materiality freezes the correction ledger. Establish readiness against those IDs and the
+correction diff. Give a concrete counterexample showing why acceptance would be wrong for
+each remaining material failure. Include the changed path and the expected effect of another
+correction. A regression in a previously fixed behavior must be attributable to the delta.
+Closure cannot initiate Discovery. Return inconclusive with a precise question if the
+agreement, evidence or lack of progress prevents a decision.
 
 No finder contact or nested steps are offered. Investigators return evidence once. The adjudicator can
 read prior work and Findings without reopening the investigation. The Steps service refuses calls bearing a Delivery session.
@@ -132,12 +133,19 @@ and outstanding Director-routed Findings. No recovery grants acceptance.
 
 ### Retesting a correction
 
-After a completed inconclusive closure, the Director can record a Finding on the exact failed
-Candidate and route it to a responsible Engineer. On a changed revision, convergence covers the correction delta, affected interactions and outstanding blockers. Every
-assigned Finding needs a fixed verdict.
-Carry fixed verdicts from the latest complete Closure forward by Finding and execution ID. A retry on the same revision addresses only unresolved items. On changed code the lead can reopen a carried Finding with a remaining verdict citing the regression in the delta. Interrupted and incomplete ledgers settle nothing. Only outstanding contributor corrections require new returns.
-A further regression requires a new Director decision and a new correction before another retest.
-A retest grants no new discovery.
+A complete changes_requested ledger sends the remaining IDs to the responsible Engineers
+in one batch. The lead can route a remaining verdict to another constituent with
+`{"correct":{"finding":"id","change":"id"}}`. Each changed revision receives a focused
+retest. The Engineer and next Reviewer see the original claim and latest counterexample.
+Progress is a judgment by the lead. There is no round limit. An unchanged revision cannot
+automatically dispatch another repair.
+
+Carry fixed verdicts forward by Finding and execution ID. A changed revision can reopen a
+settled ID only with evidence of a material regression introduced by that correction.
+After resolving a stall, a Director may use the same correct action on a remaining verdict
+of a completed inconclusive Closure. This preserves the independent verdict and the Director's
+decision. Existing routed corrections on older Candidates remain eligible for recovery.
+An evidence gap still requires evidence. No correction authorizes publication.
 
 An interrupted assignment, an unrelated Finding, a repeated revision or an uncovered investigation
 gap cannot use this path. On upgrade, a current correction previously stopped at planning can
@@ -166,3 +174,26 @@ a correction, the final pass preserves the earlier Candidate for the retest. No 
 
 The owner can explicitly pin the original single-Reviewer protocol with `singleReviewer: true` at creation for older
 clients. A bounded Design cannot switch back. Keep the controller and role tools on the same version.
+
+### Measuring convergence
+
+On the controller, use a full owner inspection and the local accounting ledger.
+
+```sh
+echo '{"designId":"list"}' | orrery delivery inspect |
+  python3 scripts/delivery/review_report.py --ledger ~/.local/state/orrery/ledger.db
+```
+
+Each Review reports its delta's distinct primary paths and estimated primary tokens.
+A completed Closure reports newly fixed and remaining IDs by count, plus the IDs that
+regressed from a prior fixed verdict. Gaps and incomplete reports cannot establish acceptance.
+Elapsed time starts at the latest preceding Review seal, including queueing and assembly.
+The first Review starts at its own start time. Ratios divide by newly fixed IDs.
+Token totals use finalized requests attributed to Review assignments and correction and
+reassembly steps based on the prior revision. Each execution is charged once, including
+cached reads and writes. These totals exclude unrelated work and separately launched
+Implementers. Missing or partial step usage and undefined ratios produce null.
+
+Record confirmed post-delivery defects as [owner Observations](operator.md) on the Release,
+using one stable operation ID prefixed with `escape-` per defect. The report lists those IDs.
+An absent report is unknown. It cannot establish that the Release was defect-free.

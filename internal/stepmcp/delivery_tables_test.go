@@ -81,7 +81,7 @@ func roleTables() map[string]roleTable {
 		"materiality":  {actions: "verdict", reads: "cursor", parts: frozen + " observations findings work"},
 		"assessment":   {actions: "verdict", reads: "cursor", parts: frozen + " observations findings work"},
 		"experiment":   {actions: "verdict capture", reads: "await cursor", parts: frozen + " observations attempt"},
-		"closure":      {actions: "verdict discovery", reads: "cursor", parts: frozen + " observations"},
+		"closure":      {actions: "verdict correct", reads: "cursor", parts: frozen + " observations"},
 		"decision":     {actions: "correct", reads: "cursor", parts: frozen + " observations"},
 	}
 }
@@ -126,8 +126,6 @@ func withheld(role string) map[string]string {
 		fields["delivery_act.plan"], fields["delivery_act.assure"] = "id actor recorded", "id actor recorded"
 	case "experiment":
 		fields["delivery_act.capture"] += " async share"
-	case "closure":
-		delete(fields, "delivery_act.discovery")
 	case "materiality":
 		delete(fields, "delivery_act.verdict")
 	case "assessment":
@@ -147,8 +145,6 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 	switch {
 	case path == "delivery_act.ask", path == "delivery_act.answer" && role == "":
 		return "event detail"
-	case path == "delivery_act.discovery" && role == "closure":
-		return "candidate risk groups"
 	case path == "delivery_act.verdict" && (role == "materiality" || role == "assessment"):
 		return "finding result evidence rating"
 	}

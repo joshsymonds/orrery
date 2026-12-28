@@ -213,7 +213,7 @@ func (s *state) incomplete(r *v1.Review, reason string, now time.Time) {
 func (c *Controller) plan(ctx context.Context, s *state, r *v1.Review) {
 	if scope := s.retestScope(r); len(scope) > 0 {
 		r.Gap = ""
-		r.Blockers = append(r.Blockers, scope...)
+		extendBlockers(r, scope)
 	} else if r.Gap != "" {
 		s.incomplete(r, r.Gap, c.now())
 		return
@@ -505,7 +505,7 @@ func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 		s.correctionBatch(i, k, r.Blockers)
 		return
 	}
-	s.incomplete(r, "unresolved decision or remaining defect: "+i.Id, now)
+	s.incomplete(r, "unresolved Review "+i.Id+": "+capture.Summary(i.Summary), now)
 }
 
 func closureSatisfied(r *v1.Review, t *v1.ReviewTask) bool {
@@ -579,11 +579,14 @@ func (s *state) correctionBatch(i *v1.Invocation, k *v1.Candidate, ids []string)
 			continue
 		}
 		sent[change] = true
-		ch := s.change(change)
-		s.correctionBase(ch, k)
-		ch.Candidate = ""
-		s.inform(ch, i.Id, "correction")
+		s.wakeCorrection(i, k, s.change(change))
 	}
+}
+
+func (s *state) wakeCorrection(i *v1.Invocation, k *v1.Candidate, ch *v1.Change) {
+	s.correctionBase(ch, k)
+	ch.Candidate = ""
+	s.inform(ch, i.Id, "correction")
 }
 
 func (s *state) reviewOverlap() int {

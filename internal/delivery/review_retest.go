@@ -22,6 +22,24 @@ func (s *state) failedClosure(r *v1.Review) bool {
 		(i.Status == inconclusive || i.Status == changesRequested && s.fixedVerdicts(r) != nil) && completeTask(i)
 }
 
+// A Director who resolves a stall routes the original ID. The action
+// history records that decision. Keep the sealed lead as the evidence source.
+func (s *state) resumeCorrection(ch *v1.Change, k *v1.Candidate, r *v1.Review, f *v1.Finding) error {
+	lead := s.invocation(r.Execution)
+	if f.CorrectionActor == lead.Id || s.fixedVerdicts(r) == nil ||
+		!slices.ContainsFunc(lead.ReviewTask.Verdicts, func(v *v1.Verdict) bool {
+			return v.Finding == f.Id && v.Result == remainingClaim
+		}) {
+		return denied("select an unrouted remaining verdict on the incomplete closure")
+	}
+	f.CorrectionChange = ch.Commission.Id
+	// A Director's explicit owner supersedes a staged reviewer route.
+	f.CorrectionActor = lead.Id
+	f.DispositionsBeforeCorrection = int64(len(f.Dispositions))
+	s.wakeCorrection(lead, k, ch)
+	return nil
+}
+
 // Bind the retest to Director-routed Findings on that exact failed revision.
 // An Engineer's disposition explains a fix but cannot verify it independently.
 func (s *state) routedFindings(k *v1.Candidate, prior *v1.Review) []string {
@@ -31,9 +49,16 @@ func (s *state) routedFindings(k *v1.Candidate, prior *v1.Review) []string {
 	}
 	var ids []string
 	for _, f := range s.Findings {
+		if !slices.Contains(k.Submission.Changes, f.CorrectionChange) {
+			continue
+		}
+		if f.CorrectionActor == prior.Execution && slices.Contains(prior.Blockers, f.Id) {
+			ids = append(ids, f.Id)
+			continue
+		}
 		sub := f.Evidence.GetSubject()
 		if sub.GetKind() != candidateKind || sub.Id != prior.Candidate || f.Revision != old.Revision ||
-			f.Generation != s.Generation || f.UnixMillis < prior.Sealed || !slices.Contains(k.Submission.Changes, f.CorrectionChange) {
+			f.Generation != s.Generation || f.UnixMillis < prior.Sealed {
 			continue
 		}
 		actor := s.invocation(f.CorrectionActor)
@@ -154,7 +179,7 @@ func (s *state) restoreStage(r, next *v1.Review) bool {
 			}
 			next.TargetedRepair = next.TargetedRepair || prior.TargetedRepair
 		}
-		next.Blockers = append(next.Blockers, scope...)
+		extendBlockers(next, scope)
 	default:
 		return false
 	}
@@ -234,4 +259,14 @@ func (s *state) reconcilePrior(r *v1.Review, risk string, now time.Time) {
 	}
 	r.Stage = materiality
 	s.task(r, "resolve remaining questions: "+risk, nil, missing)
+}
+
+// A resumed verdict is already inherited. Pre-upgrade Director routes can
+// also name a distinct Finding recorded on the failed Candidate.
+func extendBlockers(r *v1.Review, ids []string) {
+	for _, id := range ids {
+		if !slices.Contains(r.Blockers, id) {
+			r.Blockers = append(r.Blockers, id)
+		}
+	}
 }

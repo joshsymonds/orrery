@@ -233,3 +233,39 @@ func TestCarryPastMateriality(t *testing.T) {
 		t.Fatal("skipped new correction")
 	}
 }
+
+func TestDirectorResumesRemainingClosure(t *testing.T) {
+	s, r := partialClosure()
+	s.Findings = s.Findings[:1]
+	s.Findings = append(
+		s.Findings,
+		&v1.Finding{Id: "lane", Claim: &v1.Claim{Failure: "unread missing"}, CorrectionChange: "render"},
+	)
+	ch := s.change("render")
+	ch.Candidate = "old"
+	s.assign(ch, "work")
+	s.invocation(ch.Engineer).State = ended
+	route := func(id string) error {
+		return s.correct(s.Invocations[0], &v1.Correction{Finding: id, Change: "render"})
+	}
+	if route("original") == nil {
+		t.Fatal("fixed verdict reopened")
+	}
+	if err := route("lane"); err != nil {
+		t.Fatal(err)
+	}
+	if route("lane") == nil || s.invocation(ch.Engineer).Base != "old" {
+		t.Fatal("duplicate or wrong base")
+	}
+	ch.Candidate = "new"
+	s.beginReview(s.candidate("new"), ch.Engineer, "", time.Now())
+	next := s.Reviews[1]
+	next.Delta = &v1.ReviewPlan{}
+	c := &Controller{now: time.Now}
+	c.plan(t.Context(), s, next)
+	if next.Stage != closure || !slices.Equal(next.Blockers, []string{"lane"}) ||
+		next.Carried["original"] != r.Execution ||
+		len(s.Findings) != 2 {
+		t.Fatal(next)
+	}
+}

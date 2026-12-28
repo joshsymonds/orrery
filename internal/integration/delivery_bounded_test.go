@@ -871,47 +871,41 @@ PY`)
 		strings.Contains(lead.Prompt, "// Alpha") {
 		t.Fatal("incomplete or unbounded handoff")
 	}
-	lead.act(t, "closed", "verdict", fields{"finding": "bad", "result": "fixed", "evidence": "confirmed both cases"})
-	lead.act(
-		t,
-		"changed",
-		"discovery",
-		fields{"candidate": "repaired", "risk": "group zero introduces a different call boundary", "groups": []int{0}},
-	)
-	lead.finish(t, "inconclusive", "review changed contract")
-	for range 5 {
-		reviewer := p.nextPacket(t, "Reviewer", "discovery", 180<<10)
-		if !strings.Contains(reviewer.Prompt, "groups [0]") ||
-			!strings.Contains(reviewer.Prompt, "different call boundary") {
-			t.Fatal("discovery escaped selected group")
-		}
-		reviewer.finish(t, "done", "checked changed contract")
-	}
-	p.next(t, "Reviewer", "materiality").finish(t, "done", "no further defects")
-	lead = p.nextPacket(t, "Reviewer", "closure", 16000)
-	if strings.Count(lead.Prompt, "covered interaction") != 2 {
-		t.Fatal("lost convergence evidence")
-	}
 	lead.run(
 		t,
-		fields{
-			"tool": "delivery_act",
-			"input": fields{
-				"designId":    "list",
-				"generation":  1,
-				"operationId": "again",
-				"discovery":   fields{"candidate": "repaired", "risk": "repeat", "groups": []int{1}},
-			},
-		},
+		lead.action(
+			"second-search",
+			"discovery",
+			fields{"candidate": "repaired", "risk": "new boundary", "groups": []int{0}},
+		),
 		false,
 	)
-	if !strings.Contains(lead.Prompt, "Already fixed (no verdict due): bad") {
-		t.Fatal("lost prior verdict on unchanged Candidate")
+	for _, name := range []string{"null", "zero"} {
+		evidence := "still fails for " + name
+		lead.act(t, "remaining-"+name, "verdict", fields{"finding": "bad", "result": "remaining", "evidence": evidence})
+		lead.finish(t, "changes_requested", "repair the outstanding case")
+		e = p.next(t, "Engineer", "correction")
+		if !strings.Contains(e.Prompt, evidence) {
+			t.Fatal("missing closure evidence", e.Prompt)
+		}
+		e.commit(t, "echo '# fixed "+name+"' >>list")
+		e.act(t, "submit-"+name, "submit", fields{"id": "fix-" + name})
+		e.finish(t, "ready", "corrected")
+		lead = p.next(t, "Reviewer", "closure")
+		if !strings.Contains(lead.Prompt, evidence) {
+			t.Fatal("lost current counterexample", lead.Prompt)
+		}
 	}
-	lead.run(t, fields{"tool": "delivery_act", "input": fields{
-		"designId": "list", "generation": 1, "operationId": "relitigate",
-		"verdict": fields{"finding": "bad", "result": "remaining", "evidence": "second opinion"},
-	}}, false)
+	lead.act(t, "closed", "verdict", fields{"finding": "bad", "result": "fixed", "evidence": "confirmed both cases"})
+	lead.run(
+		t,
+		lead.action(
+			"relitigate",
+			"verdict",
+			fields{"finding": "bad", "result": "remaining", "evidence": "second opinion"},
+		),
+		false,
+	)
 	lead.finish(t, "accepted", "covered")
 	p.next(t, "Director", "accepted")
 }

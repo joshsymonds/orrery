@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -114,7 +115,7 @@ const ratingGuide = ` Rate each axis independently from 1 to 3. Impact measures 
 
 const routingGuide = ` For each assigned ID give "verdict":{"finding":"id","result":"correct","evidence":"mechanism and cited proof","rating":{"impact":2,"frequency":1,"reach":1,"persistence":2}}. Independently score and decide. Correct substantiated problems worth fixing including unnecessary constraints, recurring cost and brittle tests. Dismiss refuted, speculative or negligible claims with result dismiss. Use gap only for essential unresolved uncertainty. For a canonical correction set change to its constituent Change ID (default assembler). Fan independent fixes out by setting owned to disjoint file paths or directory prefixes ending in / within that Change. Each owned list creates a parallel Implementer Assignment. Omit owned for coupled work the Engineer must integrate directly. Return done only for complete coverage and decisions, otherwise blocked.` + ratingGuide
 
-const convergenceGuide = `Check only the correction, delta and affected interactions, including assembly. Look for incomplete fixes, regressions and materially changed behavior invalidating prior coverage. Favor acceptance once those are resolved. Avoid new quality hunts. Size alone never warrants Discovery. `
+const convergenceGuide = `Establish whether the Candidate is ready for acceptance. Check the assigned Findings against the correction diff and only the interactions needed to verify them. Accept once the corrections hold. Block only for an unresolved material failure or a material regression caused by this diff. Explain why acceptance would be wrong with a concrete counterexample and changed path. Keep the original Finding IDs. Do not search for other improvements. `
 
 func stageInstructions(t *v1.ReviewTask) string {
 	switch t.Stage {
@@ -134,7 +135,7 @@ func stageInstructions(t *v1.ReviewTask) string {
 	case convergence:
 		return convergenceGuide + `Report done with a concise summary of your group's coverage, relevant Finding IDs and source evidence. Identify any affected groups and concrete invalidated assumption. Return blocked for missing evidence. The lead resolves the full set.`
 	case closure:
-		return convergenceGuide + `Reconcile every group and give each assigned ID a verdict like "verdict":{"finding":"id","result":"fixed","evidence":"independent source trace"}. Use remaining for incomplete fixes and return changes_requested, or gap and inconclusive for essential uncertainty. If measurement is essential use observe once with the hypothesis, probe and distinguishing outcomes then finish inconclusive. Inspect cited observations after measurement. When all fixes hold return accepted. Only if substantial behavior changed beyond prior coverage and another pass is available, stage "discovery":{"candidate":"id","risk":"specific invalidated assumption","groups":[0]} with just affected delta group indices and return inconclusive. After that pass report any fundamental uncertainty to the Director via inconclusive.`
+		return convergenceGuide + `Reconcile group evidence. Give every assigned ID a verdict such as "verdict":{"finding":"id","result":"fixed","evidence":"independent source trace"}. When all hold return accepted. For an actionable material failure use remaining with evidence of what still fails and why a further correction can help. Return changes_requested for these together. To change the responsible Engineer after a remaining verdict use "correct":{"finding":"id","change":"constituent"}. If progress stalls, evidence conflicts, or the agreement needs a decision, return inconclusive with the precise question for the Director. Use gap for missing evidence. For essential runtime evidence use observe once with hypothesis, probe and distinguishing outcomes then finish inconclusive. Inspect cited observations after measurement.`
 	default:
 		return `Reconcile scope, gaps, verdicts and outstanding uncertainty. For a blocker owned by a contributor, stage "correct":{"change":"id","finding":"id"} before returning. Others go to the assembler. Return accepted, changes_requested for all confirmed blockers together, or inconclusive. No new discovery.`
 	}
@@ -178,6 +179,9 @@ func (s *state) sources(
 
 func (s *state) printClaim(p *strings.Builder, id string) {
 	f := s.finding(id)
+	if evidence := brief.CorrectionEvidence(s.Design, f); evidence != "" {
+		fmt.Fprintf(p, "ID %s prior counterexample %q\n", id, evidence)
+	}
 	a := f.Claim
 	if a == nil {
 		fmt.Fprintf(p, "ID %s correction %q limitations %q\n", id, f.Evidence.GetText(), f.Evidence.GetLimitations())
@@ -332,9 +336,11 @@ func (s *state) deltaPrompt(ctx context.Context, p *strings.Builder, r *v1.Revie
 		}
 		return s.sources(ctx, p, t, r.Delta, r)
 	}
-	if !s.passAvailable(r) {
-		p.WriteString("No further Discovery available.\n")
-	}
+	fmt.Fprintf(
+		p,
+		"Constituent Changes %v. No further Discovery available.\n",
+		s.candidate(r.Candidate).Submission.Changes,
+	)
 	if len(r.ReopenedGroups) > 0 {
 		fmt.Fprintf(p, "Scoped Discovery completed on %v for %q.\n", r.ReopenedGroups, r.Risk)
 	}

@@ -77,52 +77,19 @@ func (s *state) converge(r *v1.Review) {
 	}
 }
 
-func (s *state) reopen(r *v1.Review, t *v1.ReviewTask, g *v1.DiscoveryGrant) error {
-	if t.Stage != closure || t.Reopen != nil || r.Candidate != g.Candidate || !boundedText(g.Risk) ||
-		len(g.Groups) == 0 {
-		return invalid("name the corrected Candidate, invalidated coverage and affected delta groups once")
-	}
-	if !s.passAvailable(r) {
-		return stale("Discovery already repeated, report the risk to the Director")
-	}
-	for _, n := range g.Groups {
-		if int(n) >= len(r.Delta.GetGroups()) {
-			return invalid("unknown delta group")
-		}
-	}
-	g.Risk = capture.Summary(g.Risk)
-	t.Reopen = g
-	return nil
-}
-
-// An explicit request takes effect only with a complete closure ledger.
-// One failed repair can return directly to its owner without more Discovery.
+// A complete closure routes actionable repairs on the original ledger.
+// The lead returns inconclusive when no useful next correction is known.
 func (s *state) resolveDelta(r *v1.Review, i *v1.Invocation, now time.Time) bool {
 	t := i.ReviewTask
-	if t.Reopen != nil {
-		if i.Status != inconclusive || !closureSatisfied(r, t) {
-			s.incomplete(r, "unresolved fixes before scoped Discovery", now)
-			return true
-		}
-		r.Sealed = now.UnixMilli()
-		r.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
-		r.Gap = t.Reopen.Risk
-		next := s.successor(r, now)
-		for _, id := range r.Assignments {
-			if s.invocation(id).ReviewTask.Stage == convergence {
-				next.Assignments = append(next.Assignments, id)
-			}
-		}
-		next.Plan = r.Delta
-		next.Delta = r.Delta
-		next.Risk = t.Reopen.Risk
-		next.ReopenedGroups = slices.Clone(t.Reopen.Groups)
-		next.Discovered = slices.Clone(s.candidate(r.Candidate).Submission.Changes)
-		s.discover(next, nil)
-		return true
-	}
-	if i.Status != changesRequested || r.TargetedRepair || len(t.Verdicts) != len(r.Blockers) {
+	if i.Status != changesRequested || i.Id != r.Execution || t.Reopen != nil ||
+		len(t.Verdicts) != len(r.Blockers) {
 		return false
+	}
+	k := s.candidate(r.Candidate)
+	for _, id := range r.Prior {
+		if s.candidate(id).GetRevision() == k.Revision {
+			return false
+		}
 	}
 	var remaining []string
 	for _, v := range t.Verdicts {
@@ -140,7 +107,7 @@ func (s *state) resolveDelta(r *v1.Review, i *v1.Invocation, now time.Time) bool
 	r.TargetedRepair = true
 	r.Sealed = now.UnixMilli()
 	r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
-	s.correctionBatch(i, s.candidate(r.Candidate), remaining)
+	s.correctionBatch(i, k, remaining)
 	return true
 }
 

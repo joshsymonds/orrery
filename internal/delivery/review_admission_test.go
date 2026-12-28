@@ -224,7 +224,7 @@ func TestExperimentOrdersProbes(t *testing.T) {
 	}
 }
 
-func TestConvergenceScopedOnce(t *testing.T) {
+func TestConvergenceCannotRestartDiscovery(t *testing.T) {
 	s, r := blockedCorrection()
 	r.Sealed = 0
 	r.Gap = ""
@@ -241,25 +241,18 @@ func TestConvergenceScopedOnce(t *testing.T) {
 	s.advance(r, time.Now())
 	i := s.invocation(r.Execution)
 	g := &v1.DiscoveryGrant{Candidate: "new", Risk: "new retry policy changes cancellation", Groups: []uint32{1}}
-	if err := s.reopen(r, i.ReviewTask, g); err != nil {
-		t.Fatal(err)
+	if new(Controller).reviewAction(t.Context(), s, i, &v1.ActRequest{
+		Action: &v1.ActRequest_Discovery{Discovery: g},
+	}, nil) == nil {
+		t.Fatal("closure expanded the frozen ledger")
 	}
 	i.Status = inconclusive
-	i.ReviewTask.Verdicts = []*v1.Verdict{{Finding: "original", Result: "fixed"}}
+	i.Summary = "contract owner must decide"
+	i.ReviewTask.Verdicts = []*v1.Verdict{{Finding: "original", Result: claimGap, Evidence: "contract ambiguous"}}
 	s.conclude(r, i, time.Now())
-	next := s.lastReview(s.candidate("new"))
-	if next == r || len(next.Assignments) != 7 {
-		t.Fatal("expected one affected group", next)
-	}
-	for _, id := range next.Assignments[2:] {
-		if s.invocation(id).ReviewTask.Groups[0] != 1 {
-			t.Fatal("unaffected code reviewed")
-		}
-	}
-	next.Delta = r.Delta
-	next.Stage = closure
-	if s.reopen(next, s.task(next, "lead", nil, nil), g) == nil {
-		t.Fatal("recursive discovery")
+	if s.lastReview(s.candidate("new")) != r || r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE ||
+		!strings.Contains(r.Gap, i.Summary) {
+		t.Fatal("missing Director decision", r)
 	}
 }
 
@@ -364,7 +357,7 @@ func TestDiscoveryInterruptionReplacesOnlyMissingWork(t *testing.T) {
 	}
 }
 
-func TestFocusedRepairStopsOnRepeatedFailure(t *testing.T) {
+func TestFocusedRepairStopsOnUnchangedRevision(t *testing.T) {
 	s, r := blockedCorrection()
 	k := s.candidate("new")
 	k.Assembler = "render"
@@ -383,7 +376,32 @@ func TestFocusedRepairStopsOnRepeatedFailure(t *testing.T) {
 	}
 	s.beginReview(k, "engineer", "", time.Now())
 	next := s.lastReview(k)
-	if s.resolveDelta(next, i, time.Now()) {
-		t.Fatal("unbounded repair")
+	next.Stage = closure
+	nextTask := s.task(next, "check", nil, next.Blockers)
+	nextTask.Verdicts = task.Verdicts
+	lead := s.invocation(next.Execution)
+	lead.Status = changesRequested
+	if s.resolveDelta(next, lead, time.Now()) {
+		t.Fatal("unchanged revision sent back")
+	}
+}
+
+func TestClosureContinuesWhileActionable(t *testing.T) {
+	s, r := blockedCorrection()
+	k := s.candidate("new")
+	k.Assembler = "render"
+	s.assign(s.change("render"), "work")
+	s.invocation(s.change("render").Engineer).State = ended
+	r.Stage, r.TargetedRepair, r.Sealed = closure, true, 0
+	task := s.task(r, "check", nil, r.Blockers)
+	i := s.invocation(r.Execution)
+	i.Status = changesRequested
+	task.Verdicts = []*v1.Verdict{
+		{Finding: "original", Result: remainingClaim, Evidence: "null now works but zero still fails"},
+	}
+	s.conclude(r, i, time.Now())
+	if r.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED || s.finding("original").CorrectionActor != i.Id ||
+		s.invocation(s.change("render").Engineer).Cause != "correction" || len(s.Findings) != 2 {
+		t.Fatal("lost actionable correction", r)
 	}
 }
