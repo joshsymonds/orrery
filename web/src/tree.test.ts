@@ -381,3 +381,19 @@ test("Mapped checkout and schedule destinations stay exact for independent repos
     assert.equal(checkout.path, row.project);
   }
 });
+
+test("Opening a Shipper's project keeps its own checkout beside newer remote work", () => {
+  const ship = makeRow({ key: "ship", label: "Shipper", serviceRole: "shipper", repositoryId: "one" });
+  const remote = makeRow({ key: "work", label: "Work", host: "dock", project: "/remote/app", repositoryId: "one", started: 20 });
+  const [project] = treeOf([remote, ship]);
+  assert.equal(projectCheckout(project, serving, ship.key).dir, ship.project);
+  assert.equal(projectCheckout(project, serving, remote.key).dir, remote.project);
+});
+
+test("A schedule without listed conversations retains its exact checkout", () => {
+  const dir = "/work/app.worktrees/demo";
+  const schedule = create(ScheduleSchema, { project: { host: "dock", dir } });
+  const project = scheduleProject(schedule, serving, scheduleRoutes([], serving));
+  assert.equal(project.dir, dir);
+  assert.equal(project.key, "dock|" + dir);
+});

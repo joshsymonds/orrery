@@ -134,8 +134,9 @@ export function scheduleRoutes(rows: readonly Row[], serving: string): ReadonlyM
 // For project actions prefer the open checkout, then the most recent
 // working checkout. The card keeps its stable repository route.
 export function projectCheckout(project: Project, serving: string, cursor: string): Project {
-  const work = [...project.convos, ...project.ended].filter(({row}) => !row.serviceRole && row.project);
-  const checkout = (work.find(item => item.key === cursor) ?? work[0])?.row;
+  const rows = [...project.convos, ...project.ended];
+  const checkout = (rows.find(item => item.key === cursor && item.row.project) ??
+    rows.find(({ row }) => !row.serviceRole && row.project))?.row;
   if (!checkout?.repositoryId) return project;
   return {...project, ...projectOf(checkout.project, checkout.host, serving, "checkout"), key:project.key};
 }

@@ -334,6 +334,7 @@ function LiveApp({
     }
   }, [pickerOpen]);
   // The key of the project whose page is open, which a project's head or an address opens.
+  const [projectSource, setProjectSource] = useState("");
   const [projectKey, setProjectKey] = useState<string | null>(null);
   // The id of the schedule drawn unfolded on the project's page, and what the schedule form is open for.
   const [openSchedule, setOpenSchedule] = useState("");
@@ -1353,7 +1354,8 @@ function LiveApp({
 
   // openProject opens a project's page from its head or its address: the address names the project, and the page draws
   // in the page area. It is a navigation.
-  const openProject = navigated((key: string) => {
+  const openProject = navigated((key: string, source: string = "") => {
+    setProjectSource(source);
     setProjectKey(key);
     setRowOpened(true);
   });
@@ -1533,6 +1535,7 @@ function LiveApp({
     const { entry } = pending;
     pendingOpen.current = null;
     if (entry.kind === "project") {
+      setProjectSource("");
       setProjectKey(entry.key);
       setRowOpened(true);
       adopt();
@@ -1685,7 +1688,7 @@ function LiveApp({
       host: strip,
       entry: strip === null ? undefined : sight.get(strip.host),
       showStrip: stripsShown,
-      onProject: projectKeyOf(row) === "" ? undefined : () => openProject(projectKeyOf(row)),
+      onProject: projectKeyOf(row) === "" ? undefined : () => openProject(projectKeyOf(row), row.key),
       usage: middle ? usageReadout : undefined,
       // The band under the phone's head carries the move the sheet that hangs from it carries (flows 10a).
       sheetMove: middle && sheetHeld ? drawn.move : undefined,
@@ -1814,7 +1817,7 @@ function LiveApp({
         </section>
       );
     }
-    const project = projectCheckout(group, serving, desktop?.history.projectSource ?? cursorKey);
+    const project = projectCheckout(group, serving, desktop?.history.projectSource ?? projectSource);
     return (
       <ProjectPage
         project={project}
@@ -2414,7 +2417,9 @@ function LiveApp({
             book.take(schedule);
             setScheduling(null);
             setOpenSchedule(schedule.id);
-            openProject(scheduleProject(schedule, serving, routes).key);
+            const saved = scheduleProject(schedule, serving, routes);
+            const source = shownRows.find(row => row.host === saved.host && row.project === saved.dir);
+            openProject(saved.key, source?.key);
           }}
           onClose={() => setScheduling(null)}
         />
