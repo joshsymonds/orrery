@@ -31,6 +31,16 @@ type claim struct {
 // Claim serves a consumer with a completed result, a live attempt or a new one, and records which. Exactly one of any
 // number of concurrent equivalent claims launches. A repeated claim returns the recorded decision.
 func (s *Store) Claim(ctx context.Context, r Request) (Decision, error) {
+	return s.claim(ctx, r, true)
+}
+
+// ClaimExisting subscribes like Claim but returns an empty decision on a miss.
+// The caller can then prepare launch inputs outside the store lock and use Claim.
+func (s *Store) ClaimExisting(ctx context.Context, r Request) (Decision, error) {
+	return s.claim(ctx, r, false)
+}
+
+func (s *Store) claim(ctx context.Context, r Request, launch bool) (Decision, error) {
 	if err := checkRequest(&r); err != nil {
 		return Decision{}, err
 	}
@@ -52,7 +62,7 @@ func (s *Store) Claim(ctx context.Context, r Request) (Decision, error) {
 	}
 	for {
 		var candidate *record
-		candidate, d, err = s.decide(ctx, c)
+		candidate, d, err = s.decide(ctx, c, launch)
 		if err != nil || candidate == nil {
 			return d, err
 		}
@@ -88,7 +98,7 @@ func (s *Store) replay(ctx context.Context, c *claim) (Decision, error) {
 }
 
 // decide records a decision, or returns a candidate that has to be checked first.
-func (s *Store) decide(ctx context.Context, c *claim) (*record, Decision, error) {
+func (s *Store) decide(ctx context.Context, c *claim, launch bool) (*record, Decision, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.replay(ctx, c)
@@ -98,7 +108,9 @@ func (s *Store) decide(ctx context.Context, c *claim) (*record, Decision, error)
 	now := s.options.Now()
 	match := s.match(c, now)
 	if match == nil {
-		d, err = s.launch(c, now)
+		if launch {
+			d, err = s.launch(c, now)
+		}
 		return nil, d, err
 	}
 	// Who may read an attempt and what its result contains are fixed, but one that has completed since has new content.

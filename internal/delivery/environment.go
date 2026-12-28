@@ -199,7 +199,7 @@ func (c *Controller) sourceProfile(key string) *profile {
 func (c *Controller) currentProfile(ctx context.Context, s *state) (*profile, error) {
 	p := c.sourceProfile(sourceKey(c.source(ctx, s)))
 	if p == nil || p.Public.Version != s.Environment.GetVersion() ||
-		!proto.Equal(p.Public.Recipe, s.Environment.Recipe) {
+		!proto.Equal(inputRecipe(p.Public), inputRecipe(s.Environment)) {
 		return nil, stale("restore the current source profile or approve the environment explicitly")
 	}
 	return p, nil

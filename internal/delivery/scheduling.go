@@ -189,6 +189,15 @@ func (c *Controller) retryAttempt(
 	if len(o.Source.Edits) > 0 && !exists(c.spool(prior), packFile) {
 		return stale("the edits of the original request are gone; submit a new scheduled capture")
 	}
+	if o.Remote && !exists(c.spool(prior), packFile) {
+		src, failure := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, "")
+		if failure != nil || src.Tree != o.Source.Tree {
+			return stale("the remote source is no longer available; submit a new scheduled capture")
+		}
+	}
+	if isCandidateCapture(prior) && verificationFailure(prior) {
+		o.Request.Hosts = []string{prior.Host}
+	}
 	o.Attempt, o.Prior, o.PriorCost, o.Round = next.Id, 0, 0, 0
 	if failure := c.copyOrder(ctx, s, next, o); failure != nil {
 		return failure

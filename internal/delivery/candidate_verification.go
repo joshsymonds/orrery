@@ -63,7 +63,7 @@ func verificationFailure(a *v1.CommandAttempt) bool {
 	return true
 }
 
-// A queued retry is constrained to the failed host by its order.
+// A queued capture can reference a failure before the actual host is known.
 // Once assigned, require the actual host even before the receipt.
 func retryHostMatches(prior, next *v1.CommandAttempt) bool {
 	return prior.Host == next.Host ||

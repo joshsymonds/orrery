@@ -59,7 +59,14 @@ func TestVerificationRetryOrder(t *testing.T) {
 	if retry.Previous != first.Id || retry.Host != "" || retry.Placement.Comparison != s.agreement().Base {
 		t.Error("queued repeat lost its predecessor or comparison", retry)
 	}
-	f.checkRetryOrder(t, first, retry)
+	o, err := readRecord[order](f.spool(retry), orderFile)
+	if err != nil || len(o.Request.Hosts) != 0 {
+		t.Fatal("independent capture pinned to failed worker", o, err)
+	}
+	retry.Host = "alternate"
+	if sameVerification(first, retry) {
+		t.Error("alternate worker discharged failure")
+	}
 	retry.Host = first.Host
 	retry.Ended, retry.Observation, retry.Status.Phase = retry.Submitted, retry.Id, passed
 	if !sameVerification(first, retry) || !verificationFailure(first) || retry.Previous != first.Id {
@@ -131,8 +138,8 @@ func TestVerificationExplicitRetry(t *testing.T) {
 	checkVerificationMismatches(t, first, retry)
 }
 
-// Review owns the verdict. Inspect the actual dispatch constraint on both
-// implicit and explicit retries while the worker has yet to be assigned.
+// Review owns the verdict. Inspect the actual dispatch constraint on
+// explicit retries while the worker has yet to be assigned.
 func (f *captureFixture) checkRetryOrder(t *testing.T, first, retry *v1.CommandAttempt) {
 	t.Helper()
 	o, err := readRecord[order](f.spool(retry), orderFile)

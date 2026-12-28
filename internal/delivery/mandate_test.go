@@ -752,8 +752,16 @@ func TestDeliveryReadbackOrder(t *testing.T) {
 	}
 	y.deliveryStep("list", "early", read)
 	s := y.state("list")
-	r := &receipt{Execution: a.Execution, Ended: a.Submitted - 1000}
-	r.Result.ExitCode = -1
+	// Recover a worker result whose exit was not recorded, even with a matching ID.
+	if err = persist(filepath.Join(y.spool(a), receiptFile), map[string]any{
+		"execution": a.Execution, "ended": a.Submitted - 1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := y.resultFor(t.Context(), s, s.attempt(a.Id), o)
+	if err != nil || r.Result.ExitCode >= 0 {
+		t.Errorf("missing exit became a known outcome: %v %v", r, err)
+	}
 	if err = y.Controller.record(t.Context(), s, s.attempt(a.Id), r); err != nil {
 		t.Fatal(err)
 	}
@@ -767,9 +775,27 @@ func TestDeliveryReadbackOrder(t *testing.T) {
 	check("early", false)
 	y.deliveryStep("list", "after", read)
 	check("after", true)
+	// A write withdrawn before admission also needs an ordered completion.
+	y.deliveryStep("list", "queued", write)
+	y.deliveryStep("list", "cancel", `{"stopAttempt":"queued"}`)
+	s = y.state("list")
+	if err = y.placeCapture(t.Context(), s, s.attempt("queued")); err != nil {
+		t.Fatal(err)
+	}
+	if queued := s.attempt("queued"); queued.Ended == 0 || queued.Started != 0 {
+		t.Fatal("not withdrawn before dispatch", queued)
+	}
+	check("after", false)
+	y.deliveryStep("list", "observed", read)
+	check("observed", true)
+	other := y.environmentDesign("other", y.base)
+	y.approveInputs(other, &v1.ProjectRecipe{Activate: hostTools, CommandHosts: []string{"worker"},
+		Scheduling: &v1.SchedulingPolicy{BudgetMicros: new(int64(100))}})
+	y.deliveryStep("list", "current", read)
+	check("current", true)
 	const retry = `{"capture":{"host":"worker","argv":["cat","notes"]}}`
 	result := y.deliveryStep("list", "retry", retry)
-	if result.Observation.GetEvidence().GetText() != "candidate" {
+	if result.Observation.GetEvidence().GetText() != "candidate" || y.state("list").attempt("retry").Host != "worker" {
 		t.Fatal("inspected retry did not execute on worker", result)
 	}
 }

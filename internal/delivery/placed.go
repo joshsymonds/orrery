@@ -84,12 +84,17 @@ func (c *Controller) watch(ctx context.Context, dir, id, host string) (*receipt,
 	return c.watchNode(ctx, dir, j, target)
 }
 
-func savedReceipt(dir, id string) (*receipt, error) {
+func readReceipt(dir string) (*receipt, error) {
 	r := receipt{Result: capture.Result{ExitCode: capture.NoExit}}
-	if valid := readPrivate(filepath.Join(dir, "receipt"), &r) == nil && r.Execution == id; !valid {
+	return &r, readPrivate(filepath.Join(dir, receiptFile), &r)
+}
+
+func savedReceipt(dir, id string) (*receipt, error) {
+	r, err := readReceipt(dir)
+	if err != nil || r.Execution != id {
 		return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
 	}
-	return &r, nil
+	return r, nil
 }
 
 func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {

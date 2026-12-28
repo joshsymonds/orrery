@@ -77,6 +77,7 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		platform = runtime.GOOS + "/" + runtime.GOARCH
 	}
 	o.Request = fleet.Request{
+		Hosts:   o.Request.Hosts,
 		ID:      a.Execution,
 		Design:  s.id,
 		Project: project,
@@ -112,11 +113,6 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		Submitted:     time.UnixMilli(a.Submitted).UTC(),
 		Budget:        budgetOf(project, s.id),
 		NonRepeatable: !n.Repeatable,
-	}
-	if isCandidateCapture(a) && a.Previous != "" {
-		if previous := s.attempt(a.Previous); previous != nil && verificationFailure(previous) {
-			o.Request.Hosts = []string{previous.Host}
-		}
 	}
 	if n.Deadline > 0 {
 		o.Request.Deadline = time.UnixMilli(n.Deadline).UTC()
@@ -165,7 +161,30 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 	if err != nil {
 		return err
 	}
-	if len(o.Request.Inputs) == 0 {
+	o.Outputs = outputsOf(policy, o.Argv)
+	o.Request.Trust = nil
+	if len(p.Values)+len(p.Files) > 0 {
+		o.Request.Trust = []string{bindingTrust(o.Request.Project)}
+	}
+	// A local committed tree is already pinned. Subscribe before packing,
+	// but never expose a new run to joiners until its inputs are durable.
+	if len(o.Request.Inputs) == 0 && o.Source.Pack == "" && o.Schedule.GetReuse() &&
+		!exists(dir, privateFileMark) && !exists(dir, claimFile) && c.results() != nil {
+		asked, failure := c.question(ctx, dir, o.consumer(), o)
+		if failure != nil {
+			return failure
+		}
+		d, failure := c.shared.ClaimExisting(ctx, *asked)
+		if failure != nil && !errors.Is(failure, reuse.ErrCapacity) && !errors.Is(failure, reuse.ErrDamaged) {
+			return fmt.Errorf("look for shared execution: %w", failure)
+		}
+		if d.Attempt != "" {
+			if err = persist(filepath.Join(dir, claimFile), d); err != nil {
+				return err
+			}
+		}
+	}
+	if len(o.Request.Inputs) == 0 && !exists(dir, claimFile) {
 		if packErr := preparePack(ctx, dir, o); packErr != nil {
 			return packErr
 		}
@@ -173,11 +192,6 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 		if o.Request.Inputs, err = c.transferInputs(ctx, o); err != nil {
 			return err
 		}
-	}
-	o.Outputs = outputsOf(policy, o.Argv)
-	o.Request.Trust = nil
-	if len(p.Values)+len(p.Files) > 0 {
-		o.Request.Trust = []string{bindingTrust(o.Request.Project)}
 	}
 	return persist(filepath.Join(dir, orderFile), o)
 }
@@ -523,6 +537,9 @@ func (c *Controller) requestRun(ctx context.Context, s *state, a *v1.CommandAtte
 	p := a.Placement
 	if p.Outcome == "" {
 		if err := c.prepareOrder(ctx, c.spool(a), o); err != nil {
+			if errors.Is(err, reuse.ErrDetached) {
+				return err
+			}
 			p.Reason = capture.Sanitize(err.Error()).Text
 			assess(a.Status, waiting, p.Reason, a.Id, c.now().UnixMilli())
 			return nil
@@ -795,7 +812,7 @@ func (c *Controller) deliverPlaced(ctx context.Context, s *state, a *v1.CommandA
 // effects may have happened, so the request learns that much and does not simply repeat it. It returns nil if the run
 // is known to have ended or never to have begun, and the request can have one of its own.
 func (c *Controller) unreadable(a *v1.CommandAttempt) *receipt {
-	r, err := readRecord[receipt](c.sourceDir(a), receiptFile)
+	r, err := readReceipt(c.sourceDir(a))
 	if err != nil || r.Result.ExitCode >= 0 || r.Missing != "" || r.Replace == replaceNever {
 		return nil
 	}
@@ -809,7 +826,7 @@ func (c *Controller) unreadable(a *v1.CommandAttempt) *receipt {
 // claimed.
 func (c *Controller) resultFor(ctx context.Context, s *state, a *v1.CommandAttempt, o *order) (*receipt, error) {
 	if c.runOf(a) == a.Execution {
-		r, err := readRecord[receipt](c.spool(a), receiptFile)
+		r, err := readReceipt(c.spool(a))
 		if err == nil && r.Execution == a.Execution {
 			return r, c.checkOriginalOutputs(c.spool(a), o, r)
 		}
@@ -825,7 +842,7 @@ func (c *Controller) resultFor(ctx context.Context, s *state, a *v1.CommandAttem
 		return nil, fmt.Errorf("replace outputs: %w", err)
 	}
 	got, err := store.Receipt(ctx, reader)
-	if err == nil && got.Outcome == reuse.Passed {
+	if err == nil && (got.Outcome == reuse.Passed || got.Outcome == reuse.Failed && got.Evidence.ExitCode == 0) {
 		err = c.confirmSuccess(got, o)
 	}
 	if err == nil && len(got.Artifacts) > 0 {
@@ -876,7 +893,7 @@ func (c *Controller) confirmSuccess(got reuse.Receipt, consumer *order) error {
 	if err != nil || f.Target.Host != got.Evidence.Host {
 		return reuse.ErrDenied
 	}
-	r, err := readRecord[receipt](dir, receiptFile)
+	r, err := readReceipt(dir)
 	if errors.Is(err, os.ErrNotExist) && !f.Closed {
 		return reuse.ErrPending
 	}
@@ -898,7 +915,7 @@ func (c *Controller) replacing(got reuse.Receipt) (string, error) {
 		return "", nil
 	}
 	dir := c.flightDir(got.Attempt)
-	original, err := readRecord[receipt](dir, receiptFile)
+	original, err := readReceipt(dir)
 	switch {
 	case errors.Is(err, os.ErrNotExist) && exists(dir, orderFile):
 		return "", fmt.Errorf("%w: the receipt is being written", reuse.ErrPending)
@@ -1183,6 +1200,7 @@ func (c *Controller) leave(ctx context.Context, s *state, a *v1.CommandAttempt) 
 func (c *Controller) withdrawn(ctx context.Context, s *state, a *v1.CommandAttempt, why string) error {
 	a.Ended = c.now().UnixMilli()
 	assess(a.Status, a.Cancel, why, a.Id, a.Ended)
+	c.history(s, a.Actor, a.Id, "capture completed", why, a.Subject)
 	s.captureCompleted(a)
 	c.updateBatches(s)
 	return c.save(ctx, s)

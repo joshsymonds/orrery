@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -34,10 +35,7 @@ func TestInterruptedCollection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = f.prepareOrder(ctx, dir, o); err != nil {
-		t.Fatal(err)
-	}
-	if err = f.chooseService(ctx, s, h, o); err != nil || h.Placement.Outcome != reusedRun {
+	if err = f.requestRun(ctx, s, h, o); err != nil || h.Placement.Outcome != reusedRun || exists(dir, packFile) {
 		t.Fatal(h.Placement, err)
 	}
 	// Stop after the Design save for each kind of consumer, before acknowledgment.
@@ -71,5 +69,29 @@ func TestInterruptedCollection(t *testing.T) {
 	swept, err := f.shared.Sweep(ctx)
 	if err != nil || swept.Next.IsZero() {
 		t.Fatal("retention still blocked", swept, err)
+	}
+}
+
+func TestExpiredRemoteRetry(t *testing.T) {
+	f := claimedPair(t)
+	s := f.state(t)
+	a := s.attempt("first")
+	a.Ended = a.Submitted
+	dir := f.spool(a)
+	o, err := readRecord[order](dir, orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Remote = true
+	o.Source.Revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if err = persist(filepath.Join(dir, orderFile), o); err != nil {
+		t.Fatal(err)
+	}
+	if err = drop(dir, packFile); err != nil {
+		t.Fatal(err)
+	}
+	retry := &v1.ActRequest{OperationId: "retry", Action: &v1.ActRequest_RetryAttempt{RetryAttempt: a.Id}}
+	if err = f.retryAttempt(t.Context(), s, s.invocation(engineer), retry, new(v1.ActResponse)); err == nil || s.attempt("retry") != nil {
+		t.Fatal("accepted missing source", err)
 	}
 }

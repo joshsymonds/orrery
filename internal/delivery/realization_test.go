@@ -2,6 +2,8 @@ package delivery
 
 import (
 	"errors"
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"path/filepath"
 	"testing"
 	"time"
@@ -116,5 +118,30 @@ func TestScheduledRealizationAtDelivery(t *testing.T) {
 	}
 	if _, err = f.resultFor(ctx, s, b, o); !errors.Is(err, reuse.ErrDamaged) {
 		t.Errorf("conflicting physical receipt got %v", err)
+	}
+}
+
+func TestInterruptedQuietJoin(t *testing.T) {
+	f := claimedPair(t)
+	f.recoverClaims(t)
+	s := f.state(t)
+	a, b := s.attempt("first"), s.attempt("second")
+	producer, fl, r := physicalResult(t, f, a)
+	fl.Reservation.Interference = &fleet.Interference{}
+	ctx := t.Context()
+	if err := f.shareResult(ctx, f.spool(a), producer, fl, r); err != nil {
+		t.Fatal(err)
+	}
+	// The recovered physical collection could not supply a declared output.
+	r.Result.ExitCode = capture.NoExit
+	if err := f.writeReceipt(f.spool(a), r); err != nil {
+		t.Fatal(err)
+	}
+	o, err := readRecord[order](f.spool(b), orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, failure := f.resultFor(ctx, s, b, o); !errors.Is(failure, reuse.ErrDamaged) {
+		t.Fatal("joined receipt did not honor rejected collection", got, failure)
 	}
 }
