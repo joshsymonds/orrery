@@ -651,11 +651,7 @@ func TestRemoteSessionCheckout(t *testing.T) {
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// The first exchange learns the directories. Wait for the agent to
-	// finish reporting the result before reading the controller's projection.
-	f.beat(t)
-	f.beat(t)
-	f.nextBeat(t)
+	f.reportCheckouts(t)
 	list := project("")
 	key := list.Repositories["parent"]
 	if key == "" || list.Repositories[prior] != key || project(prior).Repositories[prior] != key {
@@ -674,5 +670,32 @@ func TestRemoteSessionCheckout(t *testing.T) {
 			!slices.Contains(res.HistoryIds, early) {
 			t.Fatal(res)
 		}
+	}
+}
+
+// Drain the fixture's initial report, then let the agent learn the directories
+// and report their checkouts. A tick is rearmed before discovery finishes.
+// Health follows the checkout callback when only one tick is fired at a time.
+func (f *restartFixture) reportCheckouts(t *testing.T) {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	for tick := range 3 {
+		if tick != 0 {
+			f.advance(fleetctl.HeartbeatInterval)
+			f.beat(t)
+		}
+		waittest.Until(t, nil, "health after checkout report", func() bool {
+			_, heard, err := f.keeper.Health(t.Context(), routingHostB)
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-guard:
+				t.Fatalf("last remote health report at %v, waiting for %v", heard, f.now())
+			default:
+			}
+			return heard.Equal(f.now())
+		})
 	}
 }
