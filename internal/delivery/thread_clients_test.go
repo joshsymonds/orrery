@@ -32,9 +32,11 @@ func TestRoleClients(t *testing.T) {
 	id := oneProject(t, web, target, 1)
 	earlyID := id
 	var independent projectLocation
+	androidOutput := t.TempDir()
 	env := []string{
 		"ORRERY_TEST_URL=" + web.origin,
 		"ORRERY_TEST_REPOSITORY_ID=" + target.key(),
+		"ORRERY_TEST_ANDROID_OUTPUT=" + androidOutput,
 		"ORRERY_TEST_SHIPPER_BUNDLE=" + filepath.Join(t.TempDir(), "shipper.cjs"),
 	}
 	run := func(program string, args ...string) string {
@@ -50,20 +52,19 @@ func TestRoleClients(t *testing.T) {
 	}
 	type item struct{ Kind, Text, Client, PromptID string }
 	var expected []item
+	runAndroid := func(method, file string) []byte {
+		t.Helper()
+		out := run("gradle", "-p", "android", "testDebugUnitTest", "--rerun", "--tests", "*RoleJourneyTest."+method)
+		// A skipped test also exits successfully. Require this run's own output.
+		data, err := os.ReadFile(filepath.Join(androidOutput, file))
+		if err != nil {
+			t.Fatalf("Android %s: %v\n%s", method, err, out)
+		}
+		return data
+	}
 	android := func(method, file, want string) {
 		t.Helper()
-		out := run(
-			"gradle",
-			"-p",
-			"android",
-			"testDebugUnitTest",
-			"--tests",
-			"*RoleJourneyTest."+method,
-		)
-		snapshot, readErr := os.ReadFile("../../android/app/build/outputs/role-journey/" + file + ".json")
-		if readErr != nil || !strings.Contains(out, method+" PASSED") {
-			t.Fatalf("Android %s: %v\n%s", method, readErr, out)
-		}
+		snapshot := runAndroid(method, file+".json")
 		var view struct {
 			Target  string
 			Threads map[string]struct {
@@ -103,7 +104,7 @@ func TestRoleClients(t *testing.T) {
 		expected = append(
 			expected,
 			item{Kind: "prompt", Text: text, Client: "orrery web", PromptID: seen.PromptID},
-			item{Kind: "reply", Text: seen.Reply},
+			item{Kind: "reply", Text: seen.Reply, PromptID: seen.PromptID},
 		)
 		t.Log(out)
 	}
@@ -191,11 +192,10 @@ func TestRoleClients(t *testing.T) {
 	}
 	t.Log(desktop)
 	y.edit("second", func(s *state) { s.Invocations[0].Host = ""; s.Invocations[0].Workspace = "" })
-	out := run("gradle", "-p", "android", "testDebugUnitTest", "--tests", "*RoleJourneyTest.detachOffline")
-	if !strings.Contains(out, "detachOffline PASSED") {
-		t.Fatal(out)
+	if resumed := string(runAndroid("detachOffline", "detached")); resumed != earlyID {
+		t.Fatalf("Android resumed %q, want %q", resumed, earlyID)
 	}
-	t.Log("Android detachOffline PASSED")
+	t.Log("Android resumed", earlyID)
 	if y.state("list").version != after.version || len(y.state("second").Instructions) != 1 {
 		t.Fatal("reading changed holds")
 	}

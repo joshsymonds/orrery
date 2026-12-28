@@ -28,7 +28,7 @@ import org.junit.Test
 
 /** Android half of the disposable two-client journey. See android/role-journey.md. */
 class RoleJourneyTest {
-    private val output = File("build/outputs/role-journey")
+    private val output = File(System.getenv("ORRERY_TEST_ANDROID_OUTPUT") ?: "build/outputs/role-journey")
     private val held = output.resolve("held.json")
     private val lifted = output.resolve("lifted.json")
 
@@ -50,16 +50,17 @@ class RoleJourneyTest {
         val fixture = fixture()
         val before = JSONObject(held.readText())
         val after = fixture.read(expectUnread = System.getenv("ORRERY_TEST_EARLY_ID") != null)
-        lifted.writeText(after.toString(2))
         verify(before, after)
         assertEquals(fields(after), fields(fixture.read()))
+        lifted.writeText(after.toString(2))
     }
 
     @Test fun detachOffline() {
         val fixture = fixture()
         val barrier = System.getenv("ORRERY_TEST_DETACH")
         assumeNotNull(barrier)
-        fixture.detach(requireNotNull(barrier), requireNotNull(System.getenv("ORRERY_TEST_EARLY_ID")))
+        val resumed = fixture.detach(requireNotNull(barrier), requireNotNull(System.getenv("ORRERY_TEST_EARLY_ID")))
+        output.resolve("detached").writeText(resumed)
     }
 
     private class Fixture(private val url: String, private val repository: String) {
@@ -102,6 +103,7 @@ class RoleJourneyTest {
             assertEquals(System.getenv("ORRERY_TEST_EARLY_PROMPT"), detached.shownItems().first().promptId)
             val page = client.sessionOlder(id, detached.oldest)
             assertTrue(page.items.isEmpty() && !page.more)
+            detached.transcript
         }
 
         fun read(markRead: Boolean = false, expectUnread: Boolean = false): JSONObject = runBlocking {
