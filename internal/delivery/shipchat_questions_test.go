@@ -7,9 +7,8 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-func TestShipChatQuestion(t *testing.T) {
-	y := newYard(t)
-	id := y.pair()
+func askSite(t *testing.T, y *yard, id string) {
+	t.Helper()
 	y.accept(id)
 	y.settle()
 	y.edit(id, func(s *state) {
@@ -21,6 +20,32 @@ func TestShipChatQuestion(t *testing.T) {
 		}
 		i.State, i.Status = ended, blocked
 	})
+}
+
+func TestShipChatCombinationDirector(t *testing.T) {
+	y := newYard(t)
+	id := y.pair()
+	askSite(t, y, id)
+	target := id + "/pick"
+	words := "answer " + target + " west"
+	reply, _ := y.chat("reply", words, "[]",
+		`{"action":"answer","target":"`+target+`","intent":"`+words+`"}`)
+	if !strings.Contains(reply, "Waiting for Director") || len(y.state(id).Signals) != 0 {
+		t.Fatal(reply)
+	}
+}
+
+func TestShipChatQuestion(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	// Only a combination without a bound Director routes the question to the owner.
+	unbound := func(d *v1.Design) { d.DirectorSession = "" }
+	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), unbound)
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), unbound)
+	y.settle()
+	id := y.lane().Batches[0].Id
+	askSite(t, y, id)
 	reply, refs := y.chat("ask", "Pending questions?", "[]", `{"action":"status","target":"","intent":""}`)
 	if !strings.Contains(reply, "Which site?") {
 		t.Fatal(reply)

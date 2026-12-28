@@ -102,11 +102,22 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 
 	d := p.next(t, "Director", "agreement")
 	d.act(t, "commission", "commission", orderedChange("render", "list"))
-	d.act(t, "by-director", "capture",
-		fields{"argv": p.launching("director", hold+"; ./list 3"), "async": true, "schedule": need})
+	// A conversation Director has no workspace. Schedule the accepted revision
+	// alongside a second Engineer's workspace and recover both after restart.
+	probe := fields{"argv": p.launching("director", hold+"; ./list 3"), "async": true, "schedule": need}
+	d.refused(t, "no-workspace", "capture", probe, "accepted Candidate")
+	render := p.next(t, "Engineer", "commission")
+	revision := render.commit(t, repairList)
+	render.act(t, "submit", "submit", fields{"id": "fixed"})
+	render.finish(t, "ready", "Fixed")
+	p.accept(t)
+	p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
+	probe["revision"] = "fixed"
+	d.act(t, "by-director", "capture", probe)
+	d.act(t, "examples", "commission", orderedChange("examples", "example"))
+	e := p.next(t, "Engineer", "commission")
 	d.send(t, fields{"prose": "Commissioned"})
 	p.returned(t, d.Session)
-	e := p.next(t, "Engineer", "commission")
 	work := fields{"argv": p.launching("engineer", hold+"; ./list 4; exit 3"), "async": true, "schedule": need}
 	call := e.action("by-engineer", "capture", work)
 	call["mcp"] = call["tool"]
@@ -130,6 +141,9 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 		text string
 	}{"by-director": {0, "[3]"}, "by-engineer": {3, "[4]"}} {
 		r := reader.scheduledRead(t, id, id == "by-director", true)
+		if id == "by-director" && r.GetObservation().GetRevision() != revision {
+			t.Fatal("lost accepted revision", r)
+		}
 		if r.Observation == nil || r.Observation.GetExitCode() != want.exit ||
 			strings.TrimSpace(r.Observation.Evidence.Text) != want.text {
 			t.Errorf("%s recovered %v", id, r)
@@ -149,7 +163,7 @@ func (d *deliveryPeer) scheduledRead(t *testing.T, id string, mcp, await bool) *
 	}
 	raw := d.run(
 		t,
-		fields{k: "delivery_inspect", "input": fields{"designId": "list", "part": "attempt", "id": id, "await": await}},
+		fields{k: d.inspectTool(), "input": fields{"designId": "list", "part": "attempt", "id": id, "await": await}},
 		true,
 	)
 	r := new(v1.InspectResponse)

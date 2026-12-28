@@ -94,6 +94,8 @@ approve a command or host that cannot be trusted with the inputs.
 Use these objects with the role's MCP tools or as stdin to `orrery tool delivery_act` and
 `orrery tool delivery_inspect`. The first returns a durable attempt. Inspect without `await`
 to see current placement. Await can return a prerequisite that needs attention.
+The example uses a worker workspace. A conversation Director sets `capture.revision` to
+a current accepted Candidate ID and reads attempts with `delivery_director_inspect`.
 
 ```json
 {"designId":"example","generation":1,"operationId":"measure","capture":{"argv":["./bench"],"schedule":{"cpus":4,"memoryMib":8192,"quiet":true}}}

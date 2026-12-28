@@ -218,6 +218,13 @@ func (d *deliveryPeer) persists(t *testing.T, id, action string, value any) *v1.
 	}
 }
 
+func (d *deliveryPeer) inspectTool() string {
+	if !strings.HasPrefix(d.Session, "d311beef") {
+		return "delivery_director_inspect"
+	}
+	return "delivery_inspect"
+}
+
 func (d *deliveryPeer) action(id, action string, value any) fields {
 	return fields{"tool": "delivery_act", "input": fields{
 		"designId": cmp.Or(d.design, "list"), "operationId": id, "generation": d.generation, action: value,
