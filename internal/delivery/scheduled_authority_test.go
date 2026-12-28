@@ -15,7 +15,7 @@ import (
 
 func TestReservationDuringTransfer(t *testing.T) {
 	f := newCaptureFixture(t)
-	var reserved, staged atomic.Bool
+	var reserved, staged, released atomic.Bool
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		if q.Operation == reserveCommand && reserved.CompareAndSwap(false, true) {
 			snap, err := f.ledger.Active(ctx)
@@ -36,7 +36,7 @@ func TestReservationDuringTransfer(t *testing.T) {
 				return nil, err
 			}
 		}
-		if q.Operation == cleanCommand &&
+		if q.Operation == cleanCommand && !released.Load() &&
 			exists(filepath.Join(root, "delivery", "commands", q.Execution, "work"), packFile) {
 			t.Error("source pack reached reserved host")
 		}
@@ -57,10 +57,39 @@ func TestReservationDuringTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := f.advanceUntil(t, nil, func(s *state) bool {
-		return s.attempt("transfer").Ended != 0 && s.attempt("transfer").Placement.Cleaned
+		a := s.attempt("transfer")
+		snap, err := f.ledger.Active(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.Ended != 0 ||
+			reserved.Load() && len(snap.Queue) == 1 && snap.Queue[0].Request.ID == a.Execution && len(snap.Live) == 0
 	})
-	if !reserved.Load() || staged.Load() || s.attempt("transfer").Placement.Launches != 0 {
+	a := s.attempt("transfer")
+	if !reserved.Load() || staged.Load() || a.Placement.Launches != 0 || a.Ended != 0 || a.Started != 0 {
 		t.Fatal("reserved", reserved.Load(), "staged", staged.Load(), s.attempt("transfer"))
+	}
+	snap, err := f.ledger.Active(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	released.Store(true)
+	change := fleet.PolicyChange{
+		Host:     "builder",
+		Revision: snap.Hosts[0].Owner.Revision,
+		Message:  "release",
+		Action:   "cancel",
+	}
+	if err = f.ledger.ApplyPolicy(t.Context(), change); err != nil {
+		t.Fatal(err)
+	}
+	f.wakeFleet()
+	s = f.advanceUntil(t, nil, func(s *state) bool {
+		a := s.attempt("transfer")
+		return a.Ended != 0 && a.Placement.Cleaned
+	})
+	if a = s.attempt("transfer"); a.Status.Phase != passed || a.Placement.Launches != 1 || !staged.Load() {
+		t.Fatal(a)
 	}
 }
 

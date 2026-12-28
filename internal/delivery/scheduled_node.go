@@ -117,6 +117,14 @@ func (c *Controller) watchScheduled(
 	if err != nil {
 		return nil, err
 	}
+	// A reservation may interrupt transfer before the node was ever
+	// offered a start. Keep the pinned request eligible for replacement
+	// after cleanup, even if the owner has since released the host.
+	if !dispatched(dir) && result.Acknowledged == 0 && exists(dir, "reserved") && !exists(dir, cancelFile) {
+		result.Replace = replaceNever
+		result.Missing = ""
+		result.Limit = "Host reserved for the owner before dispatch."
+	}
 	if result.Acknowledged != 0 {
 		if failure := c.acknowledgeLaunch(ctx, dir, f, result.Acknowledged); failure != nil {
 			return nil, failure
@@ -284,7 +292,7 @@ func (c *Controller) transferSnapshot(ctx context.Context, j *job, target comman
 		return fmt.Errorf("prepare source transfer: %w", err)
 	}
 	// Creating the remote directory may itself have waited on the node.
-	if err = c.ledger.CheckTransfer(ctx, j.Attempt.Host); err != nil {
+	if err = c.transferPermission(ctx, j); err != nil {
 		return fmt.Errorf("send source pack: %w", err)
 	}
 	if err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode); err != nil {
@@ -460,6 +468,14 @@ func (c *Controller) withdrawDispatch(
 	result, failure := c.observeScheduled(ctx, dir, f, a, stopped)
 	if result != nil && stopped.Acknowledged == 0 {
 		result.Limit = cause.Error()
+		var refusal *fleet.IneligibleError
+		if stopped.Fence == f.Reservation.Ticket.Fence && errors.As(cause, &refusal) {
+			for _, reason := range refusal.Reasons {
+				if reason.Code == fleet.ReasonReserved {
+					result.Replace = replaceNever
+				}
+			}
+		}
 	}
 	if result == nil && failure == nil {
 		return nil, errors.New("waiting for withdrawn dispatch")
@@ -685,7 +701,15 @@ func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTa
 	if err := c.checkScheduledGrant(j, j.Profile); err != nil {
 		return err
 	}
-	return errors.Join(c.ledger.CheckTransfer(ctx, j.Attempt.Host))
+	return c.transferPermission(ctx, j)
+}
+
+func (c *Controller) transferPermission(ctx context.Context, j *job) error {
+	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host)
+	if errors.Is(err, fleet.ErrFenced) {
+		return errors.Join(err, markOnce(c.spool(j.Attempt), "reserved"))
+	}
+	return errors.Join(err)
 }
 
 func validateAnswer(a *v1.CommandAttempt, answer *wire.CommandAnswer) error {
