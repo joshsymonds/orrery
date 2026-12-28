@@ -25,15 +25,22 @@ class HostsDroidOfflineStarterTest {
         FakeOrreryServer().use { server ->
             fun host(name: String, heard: Long, online: Boolean) = HostEntry.newBuilder()
                 .setName(name).setReachable(online).setHeard(heard).addFolders("/$name")
-            server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("box")
+            val statusPath = "/orrery.v1.Host/Status"
+            server.respond(statusPath, HostStatusResponse.newBuilder().setHost("box")
                 .addHosts(host("box", 995L, true)).addHosts(host("offline", 999L, false))
                 .addHosts(host("silent", 820L, true)).addHosts(host("dock", 995L, true)).build())
             rule.setContent {
                 PickerPanel(OrreryClient(server.baseUrl), {}, {}, startIn = "/offline", startHost = "offline", now = { 1000L })
             }
-            rule.awaitUntil { rule.onAllNodesWithText("offline is unavailable. Retry or choose another machine.").fetchSemanticsNodes().isNotEmpty() }
+            fun unavailable() = rule.onAllNodesWithText("offline is unavailable", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+            rule.awaitUntil { unavailable() }
             rule.onNodeWithTag("picker-text").performTextInput("review")
             rule.onNodeWithTag("start-submit").assertIsNotEnabled()
+            fun statusReads() = server.requests.count { it.rawPath == statusPath }
+            val beforeRetry = statusReads()
+            rule.onNodeWithText("Retry").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+            rule.awaitUntil { statusReads() > beforeRetry && unavailable() }
             tap("picker-host")
             rule.onNodeWithTag("picker-host-option:box").assertExists()
             rule.onNodeWithTag("picker-host-option:silent").assertDoesNotExist()
