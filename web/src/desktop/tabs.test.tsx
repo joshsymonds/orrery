@@ -763,7 +763,7 @@ test("Service conversations retain Inbox, project status and ordered fleet polic
   assert.equal(root.querySelector("[role=tab][aria-selected=true]")?.getAttribute("aria-label"), "Shipper — /src/api · dock");
 });
 
-test("A same-second Shipper reply returns to the mounted Inbox count and new filter", async t => {
+async function shipperInbox(t: import("node:test").TestContext) {
   const dom = installTestDom();
   const root = document.createElement("div");
   document.body.append(root);
@@ -789,18 +789,55 @@ test("A same-second Shipper reply returns to the mounted Inbox count and new fil
   await nav.menuItem("Show Inbox sidebar");
   assert.equal(count(), "1");
   assert.ok(unseen());
+  return { control: app.clients.control, count, unseen, redraw: () => draw(initial),
+    reply: () => draw(listing(at - 1n)) };
+}
+
+test("A same-second Shipper reply returns to the mounted Inbox count and new filter", async t => {
+  const { count, unseen, redraw, reply } = await shipperInbox(t);
   await nav.markSeen();
-  await draw(initial);
+  await redraw();
   assert.equal(count(), undefined, "the successful read clears the count before a refresh");
   assert.ok(!unseen());
 
   // The next list may already include the new reply, with no intervening seen list.
-  await draw(listing(at - 1n));
+  await reply();
   assert.equal(count(), "1", "the server reports a new reply at the same changed time");
   assert.ok(unseen());
   await nav.control(".inbox-attn .fchip.new");
   assert.deepEqual([...root.querySelectorAll(".inbox-rows [data-row]")].map(el => el.getAttribute("data-key")),
     ["session:ship"]);
+});
+
+test("A delayed Seen response cannot undo the read of a same-second Shipper reply", async t => {
+  const { control, count, unseen, reply } = await shipperInbox(t);
+  const seen = control.seen;
+  let finish!: () => void;
+  const delayed = new Promise<void>(resolve => { finish = resolve; });
+  const calls: string[] = [];
+  control.seen = async request => {
+    const first = calls.push(request.id!) === 1;
+    const response = await seen(request);
+    if (first) await delayed;
+    return response;
+  };
+
+  await nav.markSeen();
+  assert.deepEqual(calls, ["ship"]);
+  assert.ok(unseen());
+  await reply();
+  assert.equal(count(), "1");
+  await nav.markSeen();
+  assert.deepEqual(calls, ["ship", "ship"]);
+  assert.equal(count(), undefined);
+  assert.ok(!unseen());
+
+  await act(async () => { finish(); await flushBridge(); });
+  assert.equal(count(), undefined, "the older success must leave the newer read intact");
+  assert.ok(!unseen());
+  await reply();
+  assert.equal(count(), "1");
+  assert.ok(unseen());
 });
 
 test("Opening the Shipper from a project leaves the Inbox on its list", async t => {
