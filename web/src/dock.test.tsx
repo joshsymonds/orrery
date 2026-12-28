@@ -1671,8 +1671,10 @@ test("Identical Shipper follow-ups about different replies get distinct message 
       return { ...accepted, id };
     },
   }, async box => {
-    for (visible of ["A", "B"]) {
+    for (const target of ["A", "B"]) {
+      visible = target;
       await type(box, "lift that one");
+      visible = "B";
       await press(box, "Enter");
       await settle();
       assert.equal(box.value, "");

@@ -105,6 +105,10 @@ function Retained({ view, app, Page, focus }: {
       focus.update(selectedOwner(view), durableSession(target) ?? JSON.stringify(target), null, undefined, false);
     }
   });
+  const unlistedRow = !listed && row ? row : undefined;
+  useLayoutEffect(() => {
+    if (unlistedRow) return view.registerUnlisted?.(pane.id, unlistedRow);
+  }, [view.registerUnlisted, pane.id, unlistedRow]);
   // Availability and the current live address are observations. Never let
   // yesterday's availability authorize a composer or rewrite its saved key.
   const live: ViewContext = row
