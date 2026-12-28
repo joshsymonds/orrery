@@ -36,7 +36,7 @@ func TestDeliveryMilestoneReleaseRetry(t *testing.T) {
 	sh.run(t, fields{"argv": []string{"sh", "-c", "echo notes >scratch"}}, true)
 	sh.finish(t, "released", "Installed")
 	s := p.returned(t, sh.Session)
-	t.Log(s.Releases[0], s.Invocations[3].Fault)
+	t.Log(s.Releases[0], s.Invocations[2].Fault)
 	p.next(t, "Director", "released")
 	c, b := p.request(
 		t,
@@ -146,7 +146,7 @@ func TestDeliveryMilestoneRetarget(t *testing.T) {
 	d := p.next(t, "Director", "owner message")
 	d.act(t, "amend-target", "commission", fields{"id": "render", "target": "Accepted"})
 	s := p.inspect(t, 0).Design
-	if s.Changes[0].Candidate != "fixed" || len(s.Invocations) != 4 {
+	if s.Changes[0].Candidate != "fixed" || len(s.Invocations) != 2 || !directorNotified(s) {
 		t.Fatal("retarget discarded acceptance", s.Changes)
 	}
 	d.act(t, "done", "fulfill", fields{"observations": []string{"challenge"}, "explanation": "Accepted as requested"})
@@ -173,7 +173,7 @@ func TestDeliveryMilestoneMinimalAgreement(t *testing.T) {
 	e.finish(t, "ready", "Fixed")
 	p.accept(t)
 	s := p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
-	if len(s.Invocations) != 4 || len(s.Releases) > 0 {
+	if len(s.Invocations) != 2 || !directorNotified(s) || len(s.Releases) > 0 {
 		t.Fatal("accepted and stranded", s.Notices)
 	}
 	d = p.next(t, "Director", "accepted")

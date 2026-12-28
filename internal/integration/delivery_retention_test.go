@@ -25,7 +25,7 @@ func TestDeliveryRetentionStale(t *testing.T) {
 	e := p.next(t, "Engineer", "commission")
 	e.finish(t, "blocked", "Agreement conflicts, I cannot proceed.")
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 5 || s.Invocations[4].Role != "Director" {
+	if len(s.Invocations) != 3 || !directorNotified(s) {
 		t.Errorf("current blocked Engineer with no current Assignment or wait has no Director handoff")
 	}
 	i.finish(t, "blocked", "obsolete")
@@ -146,7 +146,8 @@ func TestDeliveryRetentionRetainNotice(t *testing.T) {
 	d.act(t, "keep", "retain", keep)
 	s := p.inspect(t, 0).Design
 	for _, notice := range s.Notices {
-		if notice.Recipient == d.Session && notice.Source == "fixed" && notice.Cause == "accepted" {
+		if notice.SupersededBy == 0 && notice.Recipient == d.Session && notice.Source == "fixed" &&
+			notice.Cause == "accepted" {
 			d.notice(t, "accepted")
 			t.Errorf("received another provider prompt reporting own retention decision: %v", notice)
 		}

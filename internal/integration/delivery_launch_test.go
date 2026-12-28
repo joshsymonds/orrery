@@ -14,7 +14,7 @@ func TestDeliveryLaunchRestart(t *testing.T) {
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
 	e.finish(t, "ready", "Fixed")
 	s := p.returned(t, e.Session)
-	if i := s.Invocations[1]; i.Fault != "" || i.Status != "ready" {
+	if i := s.Invocations[0]; i.Fault != "" || i.Status != "ready" {
 		t.Fatal("lost live Engineer on restart", i, s.History)
 	}
 	p.next(t, "Reviewer", "candidate")

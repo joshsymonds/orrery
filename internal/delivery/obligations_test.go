@@ -83,8 +83,9 @@ func TestBlockedEngineerHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Controller{now: time.Now}
+	s.DirectorSession = "origin"
 	c.end(t.Context(), s, e, row)
-	if len(s.Invocations) != 3 || s.Invocations[2].Role != director || len(s.Notices) != 0 {
+	if len(s.Invocations) != 2 || len(s.Notices) != 1 || s.Notices[0].Recipient != "origin" {
 		t.Fatal("expected one Director handoff", s.Invocations, s.Notices)
 	}
 	if err := workspace.Remove(t.Context(), repo, e.Workspace); err != nil {
@@ -103,21 +104,20 @@ func TestBlockedEngineerHandoff(t *testing.T) {
 		s.reviewAccepted(s.Candidates[0]) || s.invocation(r.Id).State != running {
 		t.Fatal("handoff lost work, interrupted Review or certified a blocked Candidate", s.Design)
 	}
-	d := s.Invocations[2]
-	prompt := brief.Prompt(s.Design, d)
+	prompt := brief.Notice(s.Design, s.Notices[0])
 	if strings.Count(prompt, summary) != 1 || !strings.Contains(prompt, "retained "+head) {
 		t.Fatal("Director lost the blocked return", prompt)
 	}
 	// A Director ending the turn does not itself repeat the work.
-	c.end(t.Context(), s, d, store.StepRow{End: "returned"})
-	if len(s.Invocations) != 3 || s.Changes[0].Engineer != e.Id {
+	s.Notices[0].Acknowledged = true
+	if len(s.Invocations) != 2 || s.Changes[0].Engineer != e.Id {
 		t.Fatal("reissued without a decision")
 	}
 	// After capacity returns, an explicit retry keeps the commit and Review.
 	if err := s.retry(e.Id); err != nil {
 		t.Fatal(err)
 	}
-	if s.retry(e.Id) == nil || len(s.Invocations) != 4 || s.Invocations[3].Base != head || len(s.Reviews) != 1 {
+	if s.retry(e.Id) == nil || len(s.Invocations) != 3 || s.Invocations[2].Base != head || len(s.Reviews) != 1 {
 		t.Fatal("lost or duplicated resumed work", s.Invocations)
 	}
 }

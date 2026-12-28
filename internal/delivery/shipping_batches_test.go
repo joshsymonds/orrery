@@ -67,8 +67,13 @@ func (y *yard) wantStates(want string) {
 func (y *yard) notices(id, cause string) int {
 	y.t.Helper()
 	n := 0
-	for _, notice := range y.state(id).Notices {
-		if notice.Cause == cause && notice.Recipient == owner {
+	s := y.state(id)
+	recipient := owner
+	if cause == "combination not assembled" {
+		recipient = s.DirectorSession
+	}
+	for _, notice := range s.Notices {
+		if notice.Cause == cause && notice.Recipient == recipient {
 			n++
 		}
 	}
@@ -906,12 +911,7 @@ func TestLinkingResumesBetweenMembers(t *testing.T) {
 	y.settle()
 	operations := map[string]bool{}
 	for _, design := range []string{first, second} {
-		s, directors := y.state(design), 0
-		for _, i := range s.Invocations {
-			if i.Role == director {
-				directors++
-			}
-		}
+		s, directors := y.state(design), y.directors(design)
 		linked := s.release(design + "-candidate")
 		if !linked.GetReleased() || len(linked.Attempts) != 1 || directors != 1 {
 			t.Fatalf("%s needs one receipt and one Director, got %v and %d", design, linked, directors)

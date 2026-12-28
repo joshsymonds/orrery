@@ -91,8 +91,8 @@ func TestDeliveryAgreementRetainAwaitingWorker(t *testing.T) {
 		p.next(t, "Engineer", "retained")
 		t.Errorf(
 			"worker still %s, extra Engineer launched for %s before worker %s returned",
-			s.Invocations[2].State,
-			s.Invocations[4].Cause,
+			s.Invocations[1].State,
+			s.Invocations[3].Cause,
 			i.Session,
 		)
 	}

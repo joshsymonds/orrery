@@ -236,7 +236,7 @@ The batch freezes each Candidate's authorized destinations and takes their union
 that ships the batch keeps the complete ledger. A shared effect happens once and each member it serves gets
 the same effect ID. A private destination gets authority and credit only from the Designs that cover it.
 Receipt links commit independently. A restart in between continues with the Designs that lack them. **Released** and
-health are separate facts. Each Director is started once, when both are known, and decides for its own Design. A receipt or
+health are separate facts. Each Director receives one notice, when both are known, and decides for its own Design. A receipt or
 hosted result that arrives after Delivered is added to the history and starts nothing.
 
 Each Design is Released when it has the receipts for its own audience. Its Director can then close it, retiring
@@ -282,7 +282,7 @@ with the approvals that it `needs` first.
   recovery replaces it quietly. If a crash cut the raise short and the incident ended before it was repeated, the inbox
   decides: an alert that it took is cleared in the same way, and one that it never took is not raised any more.
 - **Every member Design** links the same incident before anything is Released. For each stop its
-  Director is started or notified once, when no Shipper works on the Release any more, and again when the software was
+  Director is notified once, when no Shipper works on the Release any more, and again when the software was
   taken back. The other conditions start nobody.
 - **A Shipper and a Director** read open incidents in their brief, in part `index` and, with evidence and actions, in
   `releases`. The view of part `shipping` shows them with the batch. Engineers get defects as Findings.

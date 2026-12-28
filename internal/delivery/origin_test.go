@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -25,7 +27,7 @@ func TestTransferDirector(t *testing.T) {
 		t.Fatal("stole the role during a live turn")
 	}
 	d.State = ended
-	next := s.direct("worker", "blocked", d.Base)
+	next := s.enqueue(director, "blocked", d.Base, subject(designKind, s.id))
 	if err := s.transferDirector("origin"); err != nil {
 		t.Fatal(err)
 	}
@@ -161,5 +163,95 @@ func TestConversationNoticeRecovery(t *testing.T) {
 	pass()
 	if len(sent) != 2 || sent[0] != sent[1] || f.state(t).Notices[0].DeliveredTo != "origin" {
 		t.Fatal("expected exactly one replay", sent)
+	}
+}
+
+func TestCombinationUsesConversationForReview(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	placed := func(d *v1.Design) { d.DirectorSession = "origin" }
+	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), placed)
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), placed)
+	y.settle()
+	s := y.state(y.lane().Batches[0].Id)
+	if s.DirectorSession != "origin" || s.record.Conversation != "origin" {
+		t.Fatal("combination lost its Director", s.DirectorSession)
+	}
+	s.direct("review", "Review incomplete", s.agreement().Base)
+	if n := s.Notices[len(s.Notices)-1]; n.Recipient != "origin" {
+		t.Fatal(n)
+	}
+}
+
+func TestNoCommissionedDirector(t *testing.T) {
+	f := newCheckFixture(t, "")
+	s := f.state(t)
+	s.agreement().AuthorizeWork = true
+	s.Execution = active
+	n := len(s.Invocations)
+	s.direct("worker", "Review incomplete", "base")
+	if len(s.Invocations) != n || len(s.Notices) == 0 || s.Notices[len(s.Notices)-1].Recipient != owner {
+		t.Fatal("commissioned a Director instead of notifying the owner")
+	}
+	old := s.enqueue(director, "old", "base", subject(designKind, s.id))
+	old.State = running
+	if s.authorized(old) || s.permits(old, &v1.ActRequest{Generation: s.Generation}) {
+		t.Fatal("a historical Director step retained authority")
+	}
+}
+
+func TestRecoverExistingConversationAndBatch(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.agree()
+	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), nil)
+	y.design("notes", y.commit(y.base, map[string]string{"notes": "notes v2\n"}), nil)
+	y.settle()
+	b := y.lane().Batches[0]
+	lead := b.Members[len(b.Members)-1].Design
+	s := y.state(lead)
+	id := s.record.Conversation
+	if err := y.db.ApplyEngine(
+		t.Context(),
+		[]store.EngineOp{store.EngineAdd{ID: id, Kind: store.KindEngine, Host: "local"}},
+		y.now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	s.DirectorSession = ""
+	d := s.enqueue(director, "legacy", "base", subject(designKind, lead))
+	s.notify(d.Id, "worker", "question")
+	s.Waits = append(s.Waits, &v1.Dependency{Recipient: d.Id, Reason: &v1.Signal{Event: "device"}})
+	if err := y.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	batch := y.state(b.Id)
+	batch.DirectorSession, batch.record.Conversation = "", ""
+	batch.notify(owner, "candidate", "Review incomplete")
+	batch.notify(owner, "owner", "grant required")
+	if err := y.save(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{b.Id, lead} {
+		before := y.state(name)
+		for range 2 {
+			if err := y.upgrade(t.Context(), y.state(name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := y.state(name)
+		if got.DirectorSession != id || got.record.Conversation != id || got.version != before.version+1 ||
+			!proto.Equal(before.combination(), got.combination()) ||
+			len(before.Reviews) != len(got.Reviews) {
+			t.Fatalf("wrong transfer on %s: %s version %d", name, got.DirectorSession, got.version)
+		}
+		if name == lead {
+			if got.invocation(d.Id).State != retired || got.Waits[len(got.Waits)-1].Recipient != id {
+				t.Fatal("lost historical wait")
+			}
+		} else if got.Notices[len(before.Notices)-2].Recipient != id || got.Notices[len(before.Notices)-1].Recipient != owner {
+			t.Fatal("lost coordination or moved owner decision", got.Notices)
+		}
 	}
 }

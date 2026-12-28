@@ -150,6 +150,7 @@ func (y *yard) design(id, revision string, edit func(*v1.Design)) {
 	y.t.Helper()
 	s := y.state(id)
 	s.Generation, s.Execution = 1, active
+	s.DirectorSession = id + "-conversation"
 	s.Agreements = []*v1.AgreeRequest{
 		{
 			DesignId:      id,
@@ -180,6 +181,7 @@ func (y *yard) design(id, revision string, edit func(*v1.Design)) {
 	if edit != nil {
 		edit(s.Design)
 	}
+	s.record.Conversation = s.DirectorSession
 	if err := y.save(y.t.Context(), s); err != nil {
 		y.t.Fatal(err)
 	}

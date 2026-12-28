@@ -77,7 +77,7 @@ func TestDeliveryJ4(t *testing.T) {
 			default:
 				i.finish(t, status, "Done. Is it sufficient?")
 			}
-			s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
+			s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 1 })
 			if status == "blocked" {
 				e.notice(t, "patch", "uncommitted", i.Session)
 			} else {
@@ -112,7 +112,7 @@ func TestDeliveryJ4(t *testing.T) {
 				}
 			}
 			if len(s.Observations) != 1 || len(s.Assignments) != 1 || s.Assignments[0].Revision != rev ||
-				s.Notices[0].Recipient != e.Session {
+				s.Notices[1].Recipient != e.Session {
 				t.Fatal(s)
 			}
 			for _, v := range s.Invocations {
@@ -139,7 +139,7 @@ func TestDeliveryJ5(t *testing.T) {
 	actual := e.example(t, "measure", []string{"./list"}, 0, "[null]")
 	e.act(t, "gap", "finding", fields{"text": "Empty selection hid null", "observations": []string{empty, actual}})
 	s := p.inspect(t, 0).Design
-	if len(s.Findings) != 1 || len(s.Invocations) != 2 || len(s.Findings[0].Evidence.Observations) != 2 {
+	if len(s.Findings) != 1 || len(s.Invocations) != 1 || len(s.Findings[0].Evidence.Observations) != 2 {
 		t.Fatal(s)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -156,20 +156,20 @@ func TestDeliveryJ6(t *testing.T) {
 			s := p.until(t, func(s *v1.Design) bool {
 				return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0
 			})
-			if len(s.Releases) != 0 || len(s.Notices) == 0 {
+			if len(s.Releases) != 0 || len(s.Notices) == 1 {
 				t.Fatal(s)
 			}
 			if _, err := os.Stat(p.target); !os.IsNotExist(err) {
 				t.Fatal("published without both prerequisites")
 			}
-			recipient := s.Notices[0].Recipient
+			recipient := s.Notices[1].Recipient
 			for _, i := range s.Invocations {
 				if i.Id == recipient && i.State == "ended" {
-					t.Fatalf("notice for %s was left on ended %s", s.Notices[0].Cause, i.Role)
+					t.Fatalf("notice for %s was left on ended %s", s.Notices[1].Cause, i.Role)
 				}
 			}
-			follow := p.next(t, "Engineer", s.Notices[0].Cause)
-			if follow.Session != recipient || !strings.Contains(follow.Prompt, s.Notices[0].Id) {
+			follow := p.next(t, "Engineer", s.Notices[1].Cause)
+			if follow.Session != recipient || !strings.Contains(follow.Prompt, s.Notices[1].Id) {
 				t.Fatal("missing notice in handoff")
 			}
 			follow.finish(t, "blocked", "Need investigation")
@@ -263,21 +263,21 @@ func TestDeliveryJ8(t *testing.T) {
 	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
 	rev := i.commit(t, "echo sample >example")
 	i.finish(t, "done", "Example retained")
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
-	if s.Notices[0].DeliveredTo != "" {
+	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 1 })
+	if s.Notices[1].DeliveredTo != "" {
 		t.Fatal("notice sent during pause")
 	}
 	killOrreryd(t, daemon)
 	daemon = p.startOrreryd(t, true, "--holder-scope", scope)
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
 	successor.notice(t, "patch")
-	successor.act(t, "seen", "acknowledge", s.Notices[0].Id)
+	successor.act(t, "seen", "acknowledge", s.Notices[1].Id)
 	s = p.inspect(t, 0).Design
-	if len(s.Notices) != 1 || !s.Notices[0].Acknowledged || s.Notices[0].DeliveredTo != successor.Session {
+	if len(s.Notices) != 2 || !s.Notices[1].Acknowledged || s.Notices[1].DeliveredTo != successor.Session {
 		t.Fatal(s)
 	}
 	successor.finish(t, "blocked", "Need device")
-	if s.Changes[0].Engineer != successor.Session || s.Notices[0].Recipient != successor.Session ||
+	if s.Changes[0].Engineer != successor.Session || s.Notices[1].Recipient != successor.Session ||
 		s.Assignments[0].Revision != rev {
 		t.Fatal(s)
 	}
@@ -317,12 +317,12 @@ func TestDeliveryJ9(t *testing.T) {
 		}
 		return false
 	})
-	if len(later.Invocations) != 3 || later.Waits[2].Satisfied {
+	if len(later.Invocations) != 2 || later.Waits[2].Satisfied {
 		t.Fatal("old signal woke a later wait")
 	}
 	p.control(t, "second", "signal", signal)
 	p.next(t, "Engineer", "device-ready")
-	if len(s.Invocations) != 3 || len(s.Waits) != 2 || !s.Waits[0].Satisfied || !s.Waits[1].Satisfied {
+	if len(s.Invocations) != 2 || len(s.Waits) != 2 || !s.Waits[0].Satisfied || !s.Waits[1].Satisfied {
 		t.Fatal(s)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -468,10 +468,8 @@ func TestDeliveryJ12(t *testing.T) {
 		},
 	)
 	d.finish(t, "done", "Fulfilled")
-	s := p.until(t, func(s *v1.Design) bool {
-		return s.Delivered != nil && s.Invocations[len(s.Invocations)-1].Status == "done"
-	})
-	if len(s.Releases) != 2 || len(s.Changes) != 1 {
+	s := p.returned(t, d.Session)
+	if s.Delivered == nil || len(s.Releases) != 2 || len(s.Changes) != 1 {
 		t.Fatal(s)
 	}
 	code, _ := p.request(
@@ -558,7 +556,7 @@ func TestDeliveryJ10Authority(t *testing.T) {
 			t.Fatal(body)
 		}
 		if intent == "WITHDRAWN" {
-			if ended := p.returned(t, e.Session); ended.Invocations[1].Fault == "" {
+			if ended := p.returned(t, e.Session); ended.Invocations[0].Fault == "" {
 				t.Fatal("withdrawn execution continued")
 			}
 			continue
@@ -578,7 +576,7 @@ func TestDeliveryJ10Authority(t *testing.T) {
 		)
 	}
 	s := p.inspect(t, 0).Design
-	if len(s.Invocations) != 2 || len(s.Changes) != 1 || len(s.Assignments) != 0 ||
+	if len(s.Invocations) != 1 || len(s.Changes) != 1 || len(s.Assignments) != 0 ||
 		s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_WITHDRAWN {
 		t.Fatal(s)
 	}
@@ -678,7 +676,7 @@ func TestDeliveryJ11Unconfirmed(t *testing.T) {
 	}
 	sh.finish(t, "released", "I think it worked")
 	s := p.until(t, func(s *v1.Design) bool { return s.Invocations[len(s.Invocations)-1].State == "ended" })
-	if s.Releases[0].Released || s.Delivered != nil || len(s.Notices) == 0 {
+	if s.Releases[0].Released || s.Delivered != nil || len(s.Notices) == 1 {
 		t.Fatal(s)
 	}
 	if err := os.Remove(p.target); err != nil {

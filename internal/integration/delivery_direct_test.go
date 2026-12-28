@@ -162,9 +162,11 @@ func (p *deliveryProject) fulfill(t *testing.T, d *deliveryPeer) *v1.Design {
 		t.Fatal("replayed fulfillment changed version")
 	}
 	d.finish(t, "done", "Verified both outputs")
-	return p.until(t, func(state *v1.Design) bool {
-		return state.Delivered != nil && state.Invocations[len(state.Invocations)-1].Status == "done"
-	})
+	s := p.returned(t, d.Session)
+	if s.Delivered == nil {
+		t.Fatal("missing fulfillment")
+	}
+	return s
 }
 
 func (p *deliveryProject) journey(t *testing.T) {
@@ -176,7 +178,7 @@ func (p *deliveryProject) journey(t *testing.T) {
 	if !strings.Contains(finding, commit) || !strings.Contains(finding, "unixMillis") {
 		t.Error("Finding lacks its subject revision or time", finding)
 	}
-	if len(state.Invocations) != 5 || len(state.Changes) != 1 || len(state.Changes[0].Commission.Blueprints) != 2 ||
+	if len(state.Invocations) != 3 || len(state.Changes) != 1 || len(state.Changes[0].Commission.Blueprints) != 2 ||
 		len(state.Assignments) != 0 ||
 		len(state.Candidates) != 1 ||
 		state.Candidates[0].Revision != commit ||

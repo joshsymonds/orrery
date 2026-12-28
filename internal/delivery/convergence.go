@@ -159,7 +159,7 @@ func (s *state) resumeInterrupted(last *v1.Review, now time.Time) bool {
 	for _, id := range last.Assignments {
 		i := s.invocation(id)
 		t := i.ReviewTask
-		if t.Stage == last.Stage && !completeTask(i) {
+		if t.Stage == last.Stage && !completeTask(i) && !missingReport(i) {
 			claims := t.Claims
 			if t.Stage == discovery {
 				claims = nil

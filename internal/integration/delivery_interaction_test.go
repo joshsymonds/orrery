@@ -21,8 +21,8 @@ func TestDeliveryInteractionInlineBlocked(t *testing.T) {
 	e.act(t, "other", "wait", fields{"event": "device", "detail": "device missing"})
 	e.finish(t, "blocked", "Await device")
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) > 2 {
-		t.Errorf("unexpected extra %s for %q; waits %v", s.Invocations[2].Role, s.Invocations[2].Cause, s.Waits)
+	if len(s.Invocations) > 1 {
+		t.Errorf("unexpected extra %s for %q; waits %v", s.Invocations[1].Role, s.Invocations[1].Cause, s.Waits)
 	}
 }
 
@@ -64,7 +64,7 @@ func TestDeliveryInteractionRetainedWait(t *testing.T) {
 	b.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	b.finish(t, "ready", "Ready for review and assembly")
 	sReady := p.returned(t, b.Session)
-	if len(sReady.Invocations) != 5 {
+	if len(sReady.Invocations) != 4 {
 		t.Fatal("review and assembly did not both start", sReady.Invocations)
 	}
 	s := p.inspect(t, 0).Design
@@ -77,7 +77,7 @@ func TestDeliveryInteractionRetainedWait(t *testing.T) {
 			rev,
 			s.Changes[0].Phase,
 			s.Waits[0],
-			s.Invocations[2].State,
+			s.Invocations[1].State,
 		)
 	}
 }
@@ -91,18 +91,18 @@ func TestDeliveryInteractionReviewerAnswer(t *testing.T) {
 	r.act(t, "ask", "ask", fields{"event": "quoted", "detail": "Should quoted numbers be preserved?"})
 	d := p.next(t, "Director", "question")
 	r.finish(t, "inconclusive", "Need Director answer about quotes")
-	if waiting := p.returned(t, r.Session); len(waiting.Invocations) != 4 {
-		t.Fatalf("unexpected launch while waiting for the Director: %s", waiting.Invocations[4].Cause)
+	if waiting := p.returned(t, r.Session); len(waiting.Invocations) != 2 {
+		t.Fatalf("unexpected launch while waiting for the Director: %s", waiting.Invocations[2].Cause)
 	}
 	d.act(t, "reply", "answer", fields{"event": "quoted", "detail": "No"})
 	d.finish(t, "done", "Clarified")
 	s := p.returned(t, d.Session)
-	if !s.Waits[0].Satisfied || len(s.Reviews) != 2 || len(s.Invocations) != 5 || s.Invocations[4].Role != "Reviewer" {
+	if !s.Waits[0].Satisfied || len(s.Reviews) != 2 || len(s.Invocations) != 3 || s.Invocations[2].Role != "Reviewer" {
 		t.Errorf(
 			"answered, reviews=%d, phase=%s; outstanding invocations=%d",
 			len(s.Reviews),
 			s.Changes[0].Phase,
-			len(s.Invocations)-5,
+			len(s.Invocations)-3,
 		)
 	}
 }
@@ -114,21 +114,10 @@ func TestDeliveryInteractionJointEvidence(t *testing.T) {
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)
-	o := d.act(
-		t,
-		"joint",
-		"capture",
-		fields{
-			"argv":       []string{"sh", "-ec", p.target + "; " + p.target + " 3"},
-			"blueprints": []string{"empty", "populated"},
-		},
-	)
-	if strings.TrimSpace(o.Observation.Evidence.Text) != "[]\n[3]" {
-		t.Fatal(o)
-	}
+	p.installedExamples(t, d, "joint")
 	decision := fields{
 		"releases":     []string{"fixed"},
-		"observations": []string{"joint"},
+		"observations": []string{"joint", "joint-three"},
 		"explanation":  "I exercised the installed executable on both inputs. Both meet the agreement.",
 	}
 	d.act(t, "close", "fulfill", decision)
@@ -237,7 +226,7 @@ func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 	r.finish(t, "accepted", "Verified")
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Releases) > 0 })
 	queued := s.Releases[0].Execution
-	t.Log("paused", s.Invocations[3].State)
+	t.Log("paused", s.Invocations[2].State)
 	amend := p.agreement()
 	amend["operationId"] = "amend"
 	amend["expectedGeneration"] = 1
@@ -265,7 +254,7 @@ func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	s = p.inspect(t, 0).Design
-	if s.Releases[0].Execution == queued || s.Invocations[3].State != "retired" {
+	if s.Releases[0].Execution == queued || s.Invocations[2].State != "retired" {
 		t.Errorf(
 			"release still points to retired Shipper after restart; retained generation %d, execution %s, invocations=%d",
 			s.Candidates[0].RetainedGeneration,
@@ -317,25 +306,21 @@ func TestDeliveryInteractionDirectorEvidence(t *testing.T) {
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)
-	d.act(
-		t,
-		"comparison",
-		"capture",
-		fields{
-			"argv":       []string{"sh", "-ec", p.target + "; " + p.target + " 3"},
-			"blueprints": []string{"empty", "populated"},
-		},
-	)
+	p.installedExamples(t, d, "comparison")
 	msg := "I observed [] and [3] on installed fixed."
 	o := d.act(
 		t,
 		"seen",
 		"observe",
-		fields{"text": msg, "observations": []string{"comparison"}, "blueprints": []string{"empty", "populated"}},
+		fields{
+			"text":         msg,
+			"observations": []string{"comparison", "comparison-three"},
+			"blueprints":   []string{"empty", "populated"},
+		},
 	)
 	decision := fields{
 		"releases":     []string{"fixed"},
-		"observations": []string{"comparison", o.Id},
+		"observations": []string{"comparison", "comparison-three", o.Id},
 		"explanation":  "Installed behavior correct for both examples",
 	}
 	d.act(t, "closure", "fulfill", decision)
@@ -379,5 +364,30 @@ func TestDeliveryInteractionCaptureRecovery(t *testing.T) {
 			"owner record lacks even the name of the invoked case after interruption; observations=%d",
 			len(s.Observations),
 		)
+	}
+}
+
+func (p *deliveryProject) installedExamples(t *testing.T, d *deliveryPeer, id string) {
+	t.Helper()
+	for _, example := range []struct {
+		key, expected string
+		argv          []string
+	}{
+		{id, "[]", []string{p.target}}, {id + "-three", "[3]", []string{p.target, "3"}},
+	} {
+		o := d.act(
+			t,
+			example.key,
+			"capture",
+			fields{
+				"release":     "fixed",
+				"destination": p.target,
+				"argv":        example.argv,
+				"blueprints":  []string{"empty", "populated"},
+			},
+		)
+		if strings.TrimSpace(o.Observation.Evidence.Text) != example.expected {
+			t.Fatal(o)
+		}
 	}
 }

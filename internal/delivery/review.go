@@ -358,7 +358,7 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 		tasks = append(tasks, i)
 	}
 	for _, i := range tasks {
-		if !completeTask(i) {
+		if !reportedOrMissing(i) {
 			s.incomplete(r, "missing evidence or interrupted "+i.Id+" "+i.Fault, now)
 			return true
 		}
@@ -367,6 +367,10 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 	case mapping:
 		s.mapped(r, tasks[0], now)
 	case discovery:
+		if noDiscoveryEvidence(r, tasks) {
+			s.incomplete(r, "Discovery returned no usable evidence", now)
+			return true
+		}
 		s.reconcileClaims(r)
 	case materiality:
 		s.adjudicate(r, tasks[len(tasks)-1].ReviewTask, now)

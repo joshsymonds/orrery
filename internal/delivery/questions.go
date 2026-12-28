@@ -54,41 +54,15 @@ func (s *state) ask(i *v1.Invocation, q *v1.Signal) {
 	}
 }
 
-// Use a current Director for concurrent events. Each actionable event still
-// reaches the Design even if an unrelated Director has since finished.
-func (s *state) direct(source, cause, base string) *v1.Invocation {
-	if s.combination() != nil {
-		// Nobody directs a combination. Its sources' Directors each judge
-		// their own Design, so the owner decides what is left over.
+// Only an owner conversation can direct a Design. Preserve an unbound
+// Design's events for the owner until a conversation is attached.
+func (s *state) direct(source, cause, _ string) *v1.Invocation {
+	if s.DirectorSession == "" {
 		s.notify(owner, source, cause)
-		return new(v1.Invocation)
+		return &v1.Invocation{Id: owner}
 	}
-	if s.DirectorSession != "" {
-		s.notify(s.DirectorSession, source, cause)
-		return s.invocation(s.DirectorSession)
-	}
-	for _, recipient := range slices.Backward(s.Invocations) {
-		if recipient.Role == director && recipient.Generation == s.Generation &&
-			(recipient.State == running || recipient.State == queued) {
-			s.notify(recipient.Id, source, cause)
-			return recipient
-		}
-	}
-	return s.enqueue(director, cause, base, subject(designKind, s.id))
-}
-
-// A Director's final text does not answer an ask. Preserve a real wait
-// (for example an owner decision). Otherwise hand the question to a fresh
-// Director. The durable reminder prevents a succession of empty returns.
-func (s *state) recoverQuestions(i *v1.Invocation) {
-	if i.Status != done || s.waitingForAnswer(i.Id) || !s.authorized(i) {
-		return
-	}
-	for _, w := range s.Waits {
-		if asker := s.questionAsker(w); asker != nil && s.respondent(i, asker) {
-			s.handoffQuestion(i, asker, w.Reason)
-		}
-	}
+	s.notify(s.DirectorSession, source, cause)
+	return s.invocation(s.DirectorSession)
 }
 
 func (s *state) questionAsker(w *v1.Dependency) *v1.Invocation {
@@ -103,31 +77,6 @@ func (s *state) questionAsker(w *v1.Dependency) *v1.Invocation {
 }
 
 const missingAnswer = "Director did not record an answer for "
-
-func (s *state) handoffQuestion(i, asker *v1.Invocation, q *v1.Signal) {
-	const reminder = "missing answer"
-	cause := "question " + q.Event
-	addressed := i.Cause == cause
-	for _, n := range s.Notices {
-		if n.Recipient != i.Id {
-			continue
-		}
-		if n.Cause == reminder && n.QuestionId == q.QuestionId {
-			s.notify(owner, i.Id, missingAnswer+q.QuestionId)
-			return
-		}
-		// A wake may have transferred the question since this notice was
-		// sent. Its operation ID stays the same across executions.
-		if n.Cause == cause && (n.QuestionId == q.QuestionId || n.QuestionId == "" && n.Source == asker.Id) {
-			addressed = true
-		}
-	}
-	if addressed {
-		next := s.direct(asker.Id, cause, s.agreement().Base)
-		s.notify(next.Id, asker.Id, reminder)
-		s.Notices[len(s.Notices)-1].QuestionId = q.QuestionId
-	}
-}
 
 func (s *state) respondent(actor, asker *v1.Invocation) bool {
 	switch asker.Role {

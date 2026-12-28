@@ -20,7 +20,11 @@ func (d *deliveryPeer) assurance(t *testing.T) *v1.AssuranceView {
 	t.Helper()
 	input := fields{"designId": "list", "part": "assurance", "id": "fixed"}
 	out := new(v1.InspectResponse)
-	raw := d.run(t, fields{"tool": "delivery_inspect", "input": input}, true)
+	tool := "delivery_inspect"
+	if !strings.HasPrefix(d.Session, "d311beef") {
+		tool = "delivery_director_inspect"
+	}
+	raw := d.run(t, fields{"tool": tool, "input": input}, true)
 	if err := protojson.Unmarshal([]byte(raw), out); err != nil || out.Assurance == nil {
 		t.Fatalf("no assurance in %s (%v)", raw, err)
 	}

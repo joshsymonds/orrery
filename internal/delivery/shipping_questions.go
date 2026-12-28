@@ -9,7 +9,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// The assembly has no Director. Ask the Director of the same source that
+// Relay delegated publication questions to the source that
 // supplies the execution environment. The notice and its answer are durable
 // before the lane attempts the next hop. Never hold two Design locks.
 func (c *Controller) relayQuestions(ctx context.Context, b *v1.ShippingBatch, host *state, r *v1.Release) error {

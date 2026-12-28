@@ -173,7 +173,7 @@ const (
 )
 
 // A role brief and a Review packet both name their Design on one line.
-var servedDesign = regexp.MustCompile(`\\nDesign:? (\S+?),? generation`)
+var servedDesign = regexp.MustCompile(`(?:\\n|You direct )Design:? (\S+?),? generation`)
 
 // serves returns the Design or combination that a peer works for.
 func serves(t *testing.T, peer *deliveryPeer) string {

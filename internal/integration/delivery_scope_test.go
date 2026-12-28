@@ -68,7 +68,7 @@ func TestScopePublicationObligation(t *testing.T) {
 	for range 2 {
 		peer := p.next(t, "", "")
 		for _, role := range []string{"Director", "Shipper"} {
-			if strings.Contains(peer.Prompt, "# Role: "+role) {
+			if strings.Contains(peer.Prompt, "# Role: "+role) || role == "Director" && p.isDirector(peer.Session) {
 				turns[role] = peer
 			}
 		}
@@ -159,7 +159,7 @@ func TestScopeFleet(t *testing.T) {
 	done := fields{"releases": []string{"fixed"}, "explanation": "The hosts have it"}
 	director.refused(t, "early", "fulfill", done, "laptop was offline and does not have the accepted work")
 	director.finish(t, "done", "The laptop is owed and needs a grant")
-	p.until(t, func(d *v1.Design) bool { return d.Invocations[len(d.Invocations)-1].Status == "done" })
+	p.returned(t, director.Session)
 
 	killOrreryd(t, daemon)
 	daemon = p.startOrreryd(t, true)
@@ -242,7 +242,7 @@ func TestScopeIndependent(t *testing.T) {
 	)
 	director.finish(t, "done", "Delivered")
 	closed := p.await(t, "list", func(d *v1.Design) bool {
-		return d.Delivered != nil && d.Invocations[len(d.Invocations)-1].Status == "done"
+		return d.Delivered != nil
 	})
 
 	killOrreryd(t, daemon)

@@ -161,7 +161,7 @@ ln -s "$2" "$4"
 		t.Fatal("accepted unknown host")
 	}
 	s := p.inspect(t, 0).Design
-	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || len(s.Invocations) != 2 || s.Generation != 1 ||
+	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || len(s.Invocations) != 1 || s.Generation != 1 ||
 		s.Changes[0].Revision != rev {
 		t.Fatalf("move changed paused work: %v", s)
 	}
@@ -182,7 +182,7 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "Correction retained")
 	peers := wave(t, p, rev)
-	ids := make([]string, 0, len(peers)+3) // Engineer, Materiality and Director.
+	ids := make([]string, 0, len(peers)+2) // The conversation stays on its original host.
 	ids = append(ids, e.Session)
 	for _, r := range peers {
 		ids = append(ids, r.Session)
@@ -191,7 +191,10 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 	r := p.next(t, "Reviewer", "materiality")
 	r.finish(t, "done", "All challenges passed")
 	d := p.next(t, "Director", "accepted")
-	ids = append(ids, r.Session, d.Session)
+	ids = append(ids, r.Session)
+	if d.Session != p.origins["list"] {
+		t.Fatal("replaced the Director")
+	}
 	d.act(
 		t,
 		"fulfilled",

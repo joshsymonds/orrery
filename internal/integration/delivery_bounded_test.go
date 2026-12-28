@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,9 +82,14 @@ func reviewWork(t *testing.T, p *deliveryProject, s *v1.Design, want map[string]
 		}
 		return
 	}
-	for _, file := range []string{"launches", "turns"} {
+	for file, extra := range map[string]int{"launches": 1, "turns": p.turns[s.DirectorSession]} {
 		data, err := os.ReadFile(filepath.Join(p.root, file))
-		if err != nil || len(strings.Fields(string(data))) != len(s.Invocations) {
+		if err != nil ||
+			len(
+				slices.DeleteFunc(strings.Fields(string(data)), func(id string) bool { return id == "unattributed" }),
+			) != len(
+				s.Invocations,
+			)+extra {
 			t.Fatalf("extra work %s %s %v", file, data, err)
 		}
 	}

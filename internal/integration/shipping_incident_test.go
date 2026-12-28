@@ -37,10 +37,14 @@ func (p *deliveryProject) receives(t *testing.T) *pushEndpoint {
 
 // rings returns the next push that makes the phone ring. Clears and quiet
 // alerts do not.
-func rings(t *testing.T, phone *pushEndpoint) map[string]string {
+func (p *deliveryProject) rings(t *testing.T, phone *pushEndpoint) map[string]string {
 	t.Helper()
 	for {
-		if note := nextNote(t, phone); note["kind"] != "clear" && note["silent"] != "true" {
+		if note := nextNote(
+			t,
+			phone,
+		); !p.isDirector(note["session"]) && note["kind"] != "clear" &&
+			note["silent"] != "true" {
 			return note
 		}
 	}
@@ -57,7 +61,10 @@ func (p *deliveryProject) inbox(t *testing.T) []*orreryv1.Alert {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return res.Msg.GetResponse().GetAlerts()
+	// Completed conversation turns have their own, unrelated session alerts.
+	return slices.DeleteFunc(res.Msg.GetResponse().GetAlerts(), func(a *orreryv1.Alert) bool {
+		return strings.HasPrefix(a.Key, "session:") && p.isDirector(strings.TrimPrefix(a.Key, "session:"))
+	})
 }
 
 // owner runs one of the owner's delivery operations with the CLI.
@@ -158,7 +165,7 @@ func TestShippingIncidentAlert(t *testing.T) {
 		t.Fatalf("the canary was not installed: %v %v", reply, err)
 	}
 
-	note := rings(t, phone)
+	note := p.rings(t, phone)
 	first := p.await(t, id, func(d *v1.Design) bool { return stoppedAt(d, 1) }).Incidents[0]
 	open := p.inbox(t)
 	if len(open) != 1 || open[0].Id != first.Alert || note["id"] != first.Alert || open[0].Quiet {
@@ -184,7 +191,7 @@ func TestShippingIncidentAlert(t *testing.T) {
 		if len(linked) != 1 || linked[0].Id != first.Id || !strings.Contains(director.Prompt, first.Id) {
 			t.Fatalf("%s does not link the incident: %v %s", design, linked, director.Prompt)
 		}
-		read := director.run(t, fields{"tool": "delivery_inspect", "input": fields{
+		read := director.run(t, fields{"tool": "delivery_director_inspect", "input": fields{
 			"designId": design, "part": "releases",
 		}}, true)
 		if !strings.Contains(read, first.Id) || !strings.Contains(read, p.extra) {
@@ -203,8 +210,8 @@ func TestShippingIncidentAlert(t *testing.T) {
 	<-decided
 	second := p.await(t, id, func(d *v1.Design) bool { return stoppedAt(d, 2) }).Incidents[1]
 	// The kill can fall between a push and its receipt. The next daemon then sends the first alert again, under its ID.
-	if note = rings(t, phone); note["id"] == first.Alert {
-		note = rings(t, phone)
+	if note = p.rings(t, phone); note["id"] == first.Alert {
+		note = p.rings(t, phone)
 	}
 	if note["id"] != second.Alert || second.Id == first.Id {
 		t.Fatalf("the second stop needs an alert of its own: %v", note)
@@ -249,7 +256,11 @@ func TestShippingIncidentAlert(t *testing.T) {
 		t.Fatalf("the CLI does not show both incidents: %v %+v", err, view)
 	}
 	for len(phone.requests) > 0 {
-		if late := nextNote(t, phone); late["kind"] != "clear" && late["silent"] != "true" {
+		if late := nextNote(
+			t,
+			phone,
+		); !p.isDirector(late["session"]) && late["kind"] != "clear" &&
+			late["silent"] != "true" {
 			t.Fatalf("the phone rang again: %v", late)
 		}
 	}
@@ -308,7 +319,12 @@ func TestShippingIncidentOutage(t *testing.T) {
 	if open := p.inbox(t); len(open) != 1 || open[0].Id != d.Incidents[0].Alert || !open[0].Quiet {
 		t.Fatalf("want one quiet record: %v", open)
 	}
-	if len(d.Releases[0].Attempts) != 1 || len(phone.requests) != 0 {
+	for len(phone.requests) > 0 {
+		if note := nextNote(t, phone); !p.isDirector(note["session"]) {
+			t.Fatalf("unexpected page %v", note)
+		}
+	}
+	if len(d.Releases[0].Attempts) != 1 {
 		t.Fatalf("want no restoration and no second page: %v", d.Releases[0].Attempts)
 	}
 	runs(t, p.target, "[]")

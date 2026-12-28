@@ -20,7 +20,7 @@ func (c *Controller) recoverDirectorQuestions(ctx context.Context, s *state) (bo
 	var completed map[string]bool
 	for _, w := range s.Waits {
 		asker := s.questionAsker(w)
-		if asker == nil || asker.Role != engineer {
+		if asker == nil || !s.respondent(s.invocation(id), asker) {
 			continue
 		}
 		q := w.Reason

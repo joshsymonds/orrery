@@ -25,7 +25,7 @@ func TestShipperQuestionResumesRelease(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			d := s.Invocations[len(s.Invocations)-1]
+			d := s.invocation(s.DirectorSession)
 			if d.Role != director || !strings.Contains(brief.Prompt(s.Design, d), ask.Detail) {
 				t.Fatal("Director missed the request", d)
 			}
@@ -62,7 +62,7 @@ func TestShipperQuestionResumesRelease(t *testing.T) {
 				); err != nil {
 					t.Fatal(err)
 				}
-				d = s.Invocations[len(s.Invocations)-1]
+				d = s.invocation(s.DirectorSession)
 				if d.Role != director || !strings.Contains(brief.Prompt(s.Design, d), ask.Detail) {
 					t.Fatal("the returning Director lost the Shipper's question")
 				}
@@ -107,13 +107,10 @@ func (y *yard) delegatedService() {
 	}
 	y.settle()
 	y.admitService("list")
-	// Finish the Director that handed the accepted work to the Shipper.
 	y.edit("list", func(s *state) {
-		for _, i := range s.Invocations {
-			if i.Role == director && i.State == queued {
-				i.Status = done
-				y.end(y.t.Context(), s, i, store.StepRow{End: "returned"})
-				return
+		for _, n := range s.Notices {
+			if n.Recipient == s.DirectorSession {
+				n.Acknowledged = true
 			}
 		}
 	})
@@ -134,11 +131,11 @@ func TestShipperBlockReachesDirector(t *testing.T) {
 	y.restart(in)
 	y.settle()
 	s := y.state("list")
-	d := s.Invocations[len(s.Invocations)-1]
-	if d.Role != director || d.State != queued || y.directors("list") != before+1 {
+	d := s.Notices[len(s.Notices)-1]
+	if d.Recipient != s.DirectorSession || y.directors("list") != before+1 {
 		t.Fatal("blocked publication did not reach one Director", d, s.Notices)
 	}
-	text := brief.Prompt(s.Design, d)
+	text := brief.Notice(s.Design, d)
 	if !strings.Contains(text, detail) || !strings.Contains(text, releaseID) || !strings.Contains(text, id) {
 		t.Fatal("Director lacks the Release, work reference or blocker", text)
 	}
@@ -146,12 +143,10 @@ func TestShipperBlockReachesDirector(t *testing.T) {
 		t.Fatal("delegated blocker paged the owner as well as its Director", s.Incidents)
 	}
 	y.edit("list", func(s *state) {
-		i := s.invocation(d.Id)
-		i.Status = done
-		y.end(t.Context(), s, i, store.StepRow{End: "returned"})
+		s.Notices[len(s.Notices)-1].Acknowledged = true
 	})
 	y.settle()
-	if y.directors("list") != before+1 || y.count(shipper) != 1 || y.released("list").Released {
+	if y.directors("list") != before+1 || y.shipperCount() != 1 || y.released("list").Released {
 		t.Fatal("an unchanged blocker repeated work or established publication")
 	}
 	in.wantPages(0)
@@ -182,7 +177,7 @@ func TestShipperWaitForGuardedOperation(t *testing.T) {
 	in.wantPages(1)
 	w.permit("list", "second", &v1.ShippingInstruction{}, "deploy service web")
 	w.settle()
-	if w.count(shipper) != 2 || w.shipper().Cause != op {
+	if w.shipperCount() != 2 || w.shipper().Cause != op {
 		t.Fatal("operation did not resume the waiting Shipper once")
 	}
 	w.writes(2)
@@ -219,16 +214,17 @@ func TestShipperQuestionSurvivesAnotherWake(t *testing.T) {
 		t.Fatal("pending question stayed with the previous Shipper")
 	}
 	if !strings.Contains(brief.Prompt(s.Design, d), q.Detail) ||
-		!strings.Contains(brief.Notice(s.Design, s.Notices[0]), q.Detail) {
+		!strings.Contains(brief.Notice(s.Design, s.Notices[len(s.Notices)-1]), q.Detail) {
 		t.Error("outstanding question disappeared after a separate wake")
 	}
 	// An ordinary reply to the owner still owes the Shipper an answer.
-	s.Notices[0].DeliveredTo = d.Id
-	d.Status = done
-	y.end(t.Context(), s, d, store.StepRow{End: "returned"})
-	d = s.Invocations[len(s.Invocations)-1]
-	if d.Role != director || d.Cause != "question route" {
-		t.Fatal("transfer hid the unanswered question from recovery")
+	n := s.Notices[len(s.Notices)-1]
+	n.DeliveredTo = d.Id
+	if _, reminded := s.originQuestionNotice(
+		q,
+	); reminded || n.Cause != "question route" ||
+		!s.waitingForAnswer(resumed) {
+		t.Fatal("lost pending question")
 	}
 	a := &v1.Signal{Event: q.Event, QuestionId: "choose", Detail: "Use the primary route"}
 	if err := s.answer(d, a); err != nil || resumed != r.Execution ||
@@ -253,6 +249,7 @@ func TestShipperBlockRouting(t *testing.T) {
 			case "paused":
 				s.Execution = paused
 			case "combination":
+				recipient = s.DirectorSession
 				s.record.Combination = &v1.ShippingBatch{State: batchActive}
 			}
 			before, notices := len(s.Invocations), len(s.Notices)

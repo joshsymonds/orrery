@@ -45,8 +45,8 @@ func TestDeliveryFollowupAssignment(t *testing.T) {
 	i := p.next(t, "Implementer", "assignment")
 	e.run(t, fields{"argv": []string{"sh", "-c", "echo partial >>list"}}, true)
 	e.finish(t, "blocked", "Waiting on patch")
-	if s := p.returned(t, e.Session); len(s.Invocations) != 3 {
-		t.Fatal("unexpected escalation", s.Invocations[3].Cause)
+	if s := p.returned(t, e.Session); len(s.Invocations) != 2 {
+		t.Fatal("unexpected escalation", s.Invocations[2].Cause)
 	}
 	i.commit(t, "echo sample >example")
 	i.finish(t, "done", "Example written")
@@ -65,11 +65,11 @@ func TestDeliveryFollowupResume(t *testing.T) {
 	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
 	e.act(t, "hold", "wait", fields{"event": "resume", "detail": "Paused before submission"})
 	e.finish(t, "blocked", "Waiting on resume")
-	if s := p.returned(t, e.Session); len(s.Invocations) != 2 {
+	if s := p.returned(t, e.Session); len(s.Invocations) != 1 {
 		t.Fatal("work during pause")
 	}
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
-	if s := p.inspect(t, 0).Design; len(s.Invocations) != 3 || s.Invocations[2].Base != rev {
+	if s := p.inspect(t, 0).Design; len(s.Invocations) != 2 || s.Invocations[1].Base != rev {
 		t.Fatal("lost paused work")
 	}
 	p.next(t, "Engineer", "resume")
@@ -120,7 +120,7 @@ func TestDeliveryFollowupPausedSubmission(t *testing.T) {
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "Committed")
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 3 || s.Invocations[2].State != "queued" || s.Candidates[0].Revision != rev ||
+	if len(s.Invocations) != 2 || s.Invocations[1].State != "queued" || s.Candidates[0].Revision != rev ||
 		s.Candidates[0].RunningCheck != "" {
 		t.Fatal("submission should queue work until resume", s.Invocations)
 	}

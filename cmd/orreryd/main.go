@@ -1947,6 +1947,9 @@ func (h *sessionHost) startTurnEnded(
 		titlesWake(session)
 		headlinesWake(session)
 		closuresWake(session)
+		if h.delivery != nil {
+			h.delivery.TurnEnded(session)
+		}
 	})
 }
 

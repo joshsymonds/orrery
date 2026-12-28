@@ -76,12 +76,11 @@ func (c *Controller) decideAudience(
 		return denied("outside this role; ask the Director to resolve the audience")
 	}
 	byOwner := e.OwnerInstruction != ""
-	if byOwner && i.Id == s.DirectorSession {
-		if _, err := c.instruction(ctx, s, i.Id, e.OwnerInstruction, false); err != nil {
-			return err
+	if byOwner {
+		if i.Id != s.DirectorSession {
+			return denied("ask the owner conversation to confirm the audience")
 		}
-	} else if byOwner {
-		if _, err := s.directorInstruction(i.Id, strings.TrimSpace(e.OwnerInstruction)); err != nil {
+		if _, err := c.instruction(ctx, s, i.Id, e.OwnerInstruction, false); err != nil {
 			return err
 		}
 	}

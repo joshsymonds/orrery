@@ -64,22 +64,23 @@ and host moves. Read the index to check `directorSession`. Engineer questions, R
 acceptance notices arrive here. Use `delivery_director_inspect` for full Director reads. With `delivery_act`,
 name the Design, its generation and a distinct operation ID for each decision.
 
-To move an older Design back to its originating conversation, the owner can use the following command
-after the commissioned Director's turn ends. Substitute the current generation and original session ID.
+For a private CLI agreement, supply an existing owner conversation as `directorSession`.
+To attach it later, use the following command with the current generation and session ID.
+If the Design already has an origin, only that conversation can direct it.
 This preserves work, Review and open waits. It leaves a paused Design paused.
 
 ```sh
 echo '{"operationId":"return-list","designId":"list","generation":1,"directorSession":"SESSION_ID"}' | orrery delivery control
 ```
 
-A commissioned Director can use the same submission tool for its own Design following an owner message sent by
+The Director can submit a decision in response to an owner message sent by
 `delivery tell`. Other commissioned roles and ordinary steps cannot submit. Upgrade the controller and
 node together for remote conversations. The node verifies the session and the controller keeps the
 repository, model profiles and execution on its own host.
 
 For large records, use `delivery_inspect` with a part and an ID. To read a question, use `work`
-and the event as the ID. Record the answer with `delivery_act`. If a commissioned Director finishes a question
-without answering or recording a dependency, Orrery hands it to a fresh Director. A second missing
+and the event as the ID. Record the answer with `delivery_act`. If the conversation finishes a turn
+without answering or recording a dependency, Orrery sends one reminder to the same conversation. A second missing
 answer raises an owner notice. The original question stays open until answered.
 
 ### Optional Design Review
@@ -173,7 +174,7 @@ JSON
 ```
 
 The controller keeps the agreed commit reachable under `refs/orrery/retained/`
-in the private repository. Read the returned generation. An explicit `tell` can start a Director conversation
+in the private repository. Read the returned generation. An explicit `tell` can notify the Director conversation
 before work is authorized. Implementation remains paused. To authorize work, send the complete revised agreement under a new
 operation ID with `expectedGeneration` set to that generation and `authorizeWork` true. The Director
 can then commission Changes. For existing work the Director supplies its full commit as the Change's

@@ -178,7 +178,7 @@ func TestConversationDeliberation(t *testing.T) {
 	if again := submitDesigns(t, d, revised); again != result {
 		t.Fatal(again)
 	}
-	if s := p.inspect(t, 0).Design; s.Generation != 0 || len(s.Invocations) != 7 || len(s.Agreements) != 0 {
+	if s := p.inspect(t, 0).Design; s.Generation != 0 || len(s.Invocations) != len(peers)+1 || len(s.Agreements) != 0 {
 		t.Fatal(s)
 	}
 	const start = "First installation is fine. Agree and start this revision."

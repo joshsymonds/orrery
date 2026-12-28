@@ -208,7 +208,7 @@ func (s *state) handoff(k *v1.Candidate) {
 	}
 	if r := s.release(k.Submission.Id); r.GetReleased() {
 		// Its Director judges the publication together with its health.
-		if completed(r) {
+		if completed(r) && s.combination() == nil {
 			s.direct(r.Execution, "released "+r.Candidate, k.Revision)
 		}
 	} else if acceptance {

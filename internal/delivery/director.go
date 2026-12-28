@@ -1,35 +1,55 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-func (c *Controller) takeDirection(ctx context.Context, s *state, id string) error {
-	if id == "" || id != s.record.Conversation {
+func (c *Controller) checkDirector(ctx context.Context, s *state, id string) error {
+	if id == "" || protocol.DeliverySession(id) || s.record.Conversation != "" && id != s.record.Conversation {
 		return invalid("select the originating owner conversation")
 	}
 	row, err := c.db.EngineSession(ctx, id)
 	if err != nil || row.Kind != store.KindEngine {
 		return stale("the originating conversation is unavailable")
 	}
+	return nil
+}
+
+func (c *Controller) takeDirection(ctx context.Context, s *state, id string) error {
+	if err := c.checkDirector(ctx, s, id); err != nil {
+		return err
+	}
+	if err := c.transferReady(ctx, s); err != nil {
+		return err
+	}
+	if s.record.Conversation == "" && s.combination() == nil {
+		s.record.Conversation = id
+	}
+	return s.transferDirector(id)
+}
+
+func (c *Controller) transferReady(ctx context.Context, s *state) error {
 	// Launch records the step before saving its running state. Leave recovery
 	// responsible for that step even if the controller crashed in between.
 	for _, i := range s.Invocations {
 		if i.Role != director || i.State != queued {
 			continue
 		}
-		if _, err = c.db.Step(ctx, i.Id); !errors.Is(err, store.ErrNoStep) {
+		if _, err := c.db.Step(ctx, i.Id); !errors.Is(err, store.ErrNoStep) {
 			return stale("let the controller reconcile the queued Director before transfer")
 		}
 	}
-	return s.transferDirector(id)
+	return nil
 }
 
 // A session may direct several Designs whose local notice IDs are identical.
@@ -38,7 +58,8 @@ func directorPromptID(s *state, n *v1.Notice) string { return "delivery-" + s.id
 // Caller marks are cleared transactionally when an unstarted prompt is
 // discarded. DeliveredTo alone cannot tell whether a holder took the event.
 func (c *Controller) dispatchDirector(ctx context.Context, s *state) error {
-	if s.DirectorSession == "" || s.gate.notifying != nil || !s.authorized(s.invocation(s.DirectorSession)) {
+	if c.DirectorEvent == nil || s.DirectorSession == "" || s.gate.notifying != nil ||
+		!s.authorized(s.invocation(s.DirectorSession)) {
 		return nil
 	}
 	for _, n := range s.Notices {
@@ -143,4 +164,83 @@ func (s *state) cancelObsoleteNotice() {
 		}
 	}
 	s.gate.notifying()
+}
+
+// Older records can have an origin but no binding. Recover that identity
+// without starting a conversation, reopening work, or answering a question.
+func (c *Controller) restoreDirector(ctx context.Context, s *state) error {
+	if s.closed() || s.Generation == 0 || s.DirectorSession != "" {
+		return nil
+	}
+	id, err := c.origin(ctx, s)
+	if err != nil {
+		return err
+	}
+	if id == "" || protocol.DeliverySession(id) {
+		return nil
+	}
+	row, err := c.db.EngineSession(ctx, id)
+	if errors.Is(err, store.ErrNoEngineSession) || err == nil && row.Kind != store.KindEngine {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("recover Director conversation: %w", err)
+	}
+	if !c.transferSettled(ctx, s) {
+		return nil
+	}
+	s.record.Conversation = id
+	if failure := s.transferDirector(id); failure != nil {
+		return failure
+	}
+	c.history(s, controllerActor, "", "Director restored", id, subject(designKind, s.id))
+	return c.save(ctx, s)
+}
+
+// An already launched legacy turn needs reconciliation before transfer.
+func (c *Controller) transferSettled(ctx context.Context, s *state) bool {
+	return c.transferReady(ctx, s) == nil &&
+		!slices.ContainsFunc(
+			s.Invocations,
+			func(i *v1.Invocation) bool { return i.Role == director && i.State == running },
+		)
+}
+
+func (c *Controller) origin(ctx context.Context, s *state) (string, error) {
+	id := s.record.Conversation
+	if b := s.combination(); b != nil {
+		for _, m := range slices.Backward(b.Members) {
+			source, err := c.snapshot(ctx, m.Design)
+			if err != nil {
+				return "", err
+			}
+			id = cmp.Or(source.DirectorSession, source.record.Conversation)
+			if id != "" && !protocol.DeliverySession(id) {
+				break
+			}
+		}
+	}
+	return id, nil
+}
+
+func (c *Controller) indexDirector(s *state) {
+	if s.closed() || s.DirectorSession == "" {
+		c.directors.Delete(s.id)
+		return
+	}
+	c.directors.Store(s.id, s.DirectorSession)
+}
+
+// TurnEnded reconciles unanswered questions when their conversation finishes.
+// Multiple Designs can share a conversation. The store callback never waits on a Design lock.
+func (c *Controller) TurnEnded(session string) {
+	if protocol.DeliverySession(session) {
+		return
+	}
+	c.directors.Range(func(id, value any) bool {
+		if design, ok := id.(string); ok && value == session {
+			c.wakeDesign(design)
+		}
+		return true
+	})
 }

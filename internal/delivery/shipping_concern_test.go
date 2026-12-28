@@ -357,9 +357,9 @@ func TestCompleteReleaseTakesUpWhatIsOwedNow(t *testing.T) {
 	t.Run("a service", func(t *testing.T) {
 		w := complete(t, "service:api")
 		w.set("web", "v1")
-		before := w.count(shipper)
+		before := w.shipperCount()
 		w.amend("list", "more", "service:web", v1.AudienceState_AUDIENCE_STATE_REQUIRED)
-		if r := w.released("list"); r.Released || w.count(shipper) != before+1 {
+		if r := w.released("list"); r.Released || w.shipperCount() != before+1 {
 			t.Fatalf("nobody ships the other service: %v", r)
 		}
 		w.shipping("web", w.proposal("web", "service", "web", "deploy", "v1", "v2"))

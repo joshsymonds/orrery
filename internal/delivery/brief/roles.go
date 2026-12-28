@@ -42,7 +42,7 @@ func statuses(role string) []string {
 	case Engineer:
 		return []string{"ready", blocked}
 	case Reviewer:
-		return []string{"accepted", "changes_requested", "inconclusive"}
+		return []string{acceptedCause, "changes_requested", "inconclusive"}
 	case Shipper:
 		return []string{"released", blocked}
 	default:

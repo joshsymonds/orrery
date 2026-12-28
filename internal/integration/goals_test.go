@@ -407,6 +407,8 @@ func TestGoalDispatchRestart(t *testing.T) {
 	p.assertGoalTurns(t, 3)
 }
 
+// A Director can serve multiple Designs. Delivery cannot cancel other work
+// that the owner started in that conversation.
 func TestGoalDirectorDelivered(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
@@ -417,10 +419,12 @@ func TestGoalDirectorDelivered(t *testing.T) {
 	p.goalChild(t, d)
 	child := p.goalPeer(t)
 	p.fulfill(t, d)
-	waittest.Until(t, nil, "Delivered retires the child", func() bool {
-		return strings.Contains(p.orrery(t, "goal", "get", child.Session).stdout, "cancelled")
-	})
-	p.assertGoalTurns(t, 6)
+	out := p.orrery(t, "goal", "get", child.Session)
+	wantExit(t, out, 0)
+	if !strings.Contains(out.stdout, "active") {
+		t.Fatalf("lost unrelated goal after delivery: %s", out.stdout)
+	}
+	p.assertGoalTurns(t, 7)
 }
 
 func TestGoalReserve(t *testing.T) {

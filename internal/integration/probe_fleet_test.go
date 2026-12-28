@@ -47,8 +47,8 @@ func newProbeFleet(t *testing.T) *probeFleet {
 	writeFile(
 		t,
 		provider,
-		fmt.Sprintf("#!%s\ncase $ORRERY_SESSION in d311beef*) exec %q \"$@\" ;; esac\nexec %q \"$@\"\n",
-			f.shell, f.fakeClaude, os.Getenv(fakeClaudeEnv)),
+		fmt.Sprintf("#!%s\ncase $ORRERY_SESSION:$PWD in d311beef*|*:%q) exec %q \"$@\" ;; esac\nexec %q \"$@\"\n",
+			f.shell, f.repo, f.fakeClaude, os.Getenv(fakeClaudeEnv)),
 		0o700,
 	)
 	f.fakeClaude = provider

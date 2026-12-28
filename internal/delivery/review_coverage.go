@@ -14,11 +14,17 @@ const coveragePrefix = "coverage/"
 
 func coverageQuestion(id string) bool { return strings.HasPrefix(id, coveragePrefix) }
 
+// An ended Discovery attempt with no usable return leaves a coverage
+// question. An explicit stop always remains a stop.
+func missingReport(i *v1.Invocation) bool {
+	return i.GetReviewTask().GetStage() == discovery && i.State == ended && !i.Stopped && !completeTask(i)
+}
+
 func (s *state) coverageQuestions(r *v1.Review) []string {
 	var questions []string
 	for _, id := range r.Assignments {
 		i := s.invocation(id)
-		if i.ReviewTask.Stage == discovery && i.Status == blocked {
+		if i.ReviewTask.Stage == discovery && (i.Status == blocked || missingReport(i)) {
 			questions = append(questions, coveragePrefix+id)
 		}
 	}
@@ -52,7 +58,7 @@ func (s *state) resumeCoverage(last *v1.Review, risk string, now time.Time) bool
 	next.Findings = slices.Clone(last.Findings)
 	for _, id := range last.Assignments {
 		t := s.invocation(id).ReviewTask
-		if missing[id] {
+		if missing[id] && !missingReport(s.invocation(id)) {
 			s.task(next, t.Scope, t.Groups, nil).Focus = t.Focus
 		} else if t.Stage != materiality {
 			next.Assignments = append(next.Assignments, id)
@@ -60,3 +66,9 @@ func (s *state) resumeCoverage(last *v1.Review, risk string, now time.Time) bool
 	}
 	return true
 }
+
+func noDiscoveryEvidence(r *v1.Review, tasks []*v1.Invocation) bool {
+	return len(r.Findings) == 0 && !slices.ContainsFunc(tasks, completeTask)
+}
+
+func reportedOrMissing(i *v1.Invocation) bool { return completeTask(i) || missingReport(i) }

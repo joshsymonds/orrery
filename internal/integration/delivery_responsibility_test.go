@@ -19,7 +19,7 @@ func TestDeliveryJ9Consumed(t *testing.T) {
 	d.finish(t, "done", "Await approval")
 	s := p.returned(t, d.Session)
 
-	if len(s.Invocations) != 1 || !s.Waits[0].Satisfied || s.Waits[1].Satisfied {
+	if len(s.Invocations) != 0 || !s.Waits[0].Satisfied || s.Waits[1].Satisfied {
 		t.Fatal("consumed answer bought a turn", s.Waits)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -54,7 +54,8 @@ func TestDeliveryJ9SeparateCauses(t *testing.T) {
 	p.control(t, "available", "signal", fields{"event": "device", "detail": "ready"})
 	s := p.inspect(t, 0).Design
 
-	if len(s.Invocations) != len(before.Invocations)+1 {
+	if len(s.Invocations) != len(before.Invocations) || len(s.Notices) != len(before.Notices)+1 ||
+		!directorNotified(s) {
 		t.Fatal("device observation lost after unrelated question")
 	}
 	d = p.next(t, "Director", "device")
@@ -112,7 +113,7 @@ func TestDeliveryJ1CurrentDirector(t *testing.T) {
 	sh.act(t, "install", "publish", p.target)
 	sh.finish(t, "released", "Installed")
 	s := p.returned(t, sh.Session)
-	if len(s.Invocations) != 4 {
+	if len(s.Invocations) != 3 {
 		t.Fatal("second Director for the same Design")
 	}
 	d.notice(t, "released")

@@ -174,7 +174,8 @@ func TestIncrementalUnchangedReturn(t *testing.T) {
 
 func TestIncrementalDirectorRoutingContext(t *testing.T) {
 	s := assemblyState()
-	d := s.enqueue(director, "owner message", "base", subject(designKind, "d"))
+	s.DirectorSession = "origin"
+	d := s.invocation("origin")
 	e := s.invocation(s.change("render").Engineer)
 	questions := []*v1.Signal{
 		{Event: "format", QuestionId: "route-wire", Detail: "Can wire correct Finding null?"},
@@ -186,8 +187,8 @@ func TestIncrementalDirectorRoutingContext(t *testing.T) {
 		}
 		s.ask(e, q)
 	}
-	if len(s.Invocations) != 4 || len(s.Notices) != len(questions) {
-		t.Fatal("did not use queued Director", s.Invocations, s.Notices)
+	if len(s.Invocations) != 3 || len(s.Notices) != len(questions) {
+		t.Fatal("did not use the conversation", s.Invocations, s.Notices)
 	}
 	for j, q := range questions {
 		for _, text := range []string{brief.Prompt(s.Design, d), brief.Notice(s.Design, s.Notices[j])} {

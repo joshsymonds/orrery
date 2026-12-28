@@ -416,6 +416,16 @@ func (c *Controller) Agree(
 	}
 	out := &v1.AgreeResponse{DesignId: a.DesignId, Generation: a.ExpectedGeneration + 1}
 	err := c.write(ctx, owner, a, out, func(s *state) error {
+		if a.DirectorSession != "" && a.DirectorSession != s.DirectorSession {
+			if s.Generation != 0 {
+				return invalid("attach the conversation with delivery control")
+			}
+			if err := c.checkDirector(ctx, s, a.DirectorSession); err != nil {
+				return err
+			}
+			s.record.Conversation, s.DirectorSession = a.DirectorSession, a.DirectorSession
+		}
+		a.DirectorSession = "" // Routing belongs to the Design, not its versioned terms.
 		if err := c.applyAgreement(ctx, s, a); err != nil {
 			return err
 		}

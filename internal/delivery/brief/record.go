@@ -64,7 +64,7 @@ func (v view) conclusion(candidate string) string {
 		}
 		switch r.GetConclusion() {
 		case v1.Conclusion_CONCLUSION_ACCEPTED:
-			return "accepted"
+			return acceptedCause
 		case v1.Conclusion_CONCLUSION_CHANGES_REQUESTED:
 			return "changes requested"
 		case v1.Conclusion_CONCLUSION_INCONCLUSIVE:

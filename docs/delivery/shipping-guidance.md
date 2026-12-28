@@ -69,8 +69,8 @@ sources and digests. Request one path for its stored text, including after the b
 
 ## For the owner and a Director
 
-A project can be explored without a Design or a policy. `orrery delivery guide` answers the owner, and the tool
-`delivery_guide` a conversation or a commissioned Director.
+A project can be explored without a Design or a policy. `orrery delivery guide` answers the owner, and conversations
+use `delivery_guide`.
 
 ```sh
 echo '{"repository":"/srv/src/app","revision":"feature"}' | orrery delivery guide

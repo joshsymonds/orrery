@@ -120,8 +120,8 @@ func members(b *v1.ShippingBatch) []acceptance.Ref {
 }
 
 // combine creates the record that integrates, checks, reviews and ships one
-// frozen combination. It uses the same machinery as a Design, without a
-// Director, because each source's Director judges only its own Design.
+// frozen combination. Its Director coordinates the combination. Each source
+// keeps its own authority and fulfillment decision.
 func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs []*state) error {
 	gate := c.gate(b.Id)
 	gate.Lock()
@@ -141,6 +141,13 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 	s.record.Combination.Detail = ""
 	s.Sources = s.record.Combination.Members
 	s.Environment = proto.CloneOf(lead.Environment)
+	for _, m := range slices.Backward(b.Members) {
+		if id := find(designs, m.Design).DirectorSession; id != "" && !protocol.DeliverySession(id) {
+			s.DirectorSession = id
+			break
+		}
+	}
+	s.record.Conversation = s.DirectorSession
 	s.Generation, s.Execution, s.Agreements = 1, active, []*v1.AgreeRequest{a}
 	ids := make([]string, 0, len(a.Blueprints))
 	for _, blueprint := range a.Blueprints {
@@ -411,7 +418,7 @@ func (c *Controller) unassembled(ctx context.Context, s *state, problem error) e
 	if fresh {
 		c.history(s, controllerActor, "", cause, why, subject(designKind, s.id))
 		if !errors.Is(problem, acceptance.ErrHeld) {
-			s.notify(owner, s.id, cause)
+			s.direct(s.id, cause, s.agreement().Base)
 		}
 	}
 	return c.save(ctx, s)

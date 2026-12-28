@@ -16,8 +16,8 @@ func TestDeliveryJ3ExtraCommit(t *testing.T) {
 	extra := e.commit(t, `echo more >example`)
 	e.finish(t, "ready", "Candidate offered")
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 3 || s.Invocations[2].Role != "Reviewer" || s.Invocations[2].Base != submitted ||
-		s.Invocations[1].Revision != extra {
+	if len(s.Invocations) != 2 || s.Invocations[1].Role != "Reviewer" || s.Invocations[1].Base != submitted ||
+		s.Invocations[0].Revision != extra {
 		t.Fatal("lost later work or failed to review the exact submitted commit", s.Invocations)
 	}
 
@@ -31,7 +31,7 @@ func TestDeliveryJ3NoSubmission(t *testing.T) {
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.finish(t, "ready", "Fixed the empty list")
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 3 || s.Invocations[2].Role != "Director" {
+	if len(s.Invocations) != 1 || !directorNotified(s) {
 		t.Fatal("no Director decision scheduled", s.Invocations)
 	}
 
@@ -44,7 +44,7 @@ func TestDeliveryJ3Blocked(t *testing.T) {
 	e := p.direct(t, "")
 	e.finish(t, "blocked", "The two Blueprints contradict each other for list 0. The Director must decide.")
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 3 || s.Invocations[2].Role != "Director" {
+	if len(s.Invocations) != 1 || !directorNotified(s) {
 		t.Fatal("no Director decision scheduled", s.Invocations)
 	}
 
@@ -196,7 +196,7 @@ func TestDeliveryJ2Wait(t *testing.T) {
 	b.finish(t, "ready", "Transport marker committed")
 	s := p.returned(t, b.Session)
 
-	if !s.Waits[0].Satisfied || len(s.Invocations) != 4 || s.Invocations[3].Subject.Id != "render" {
+	if !s.Waits[0].Satisfied || len(s.Invocations) != 3 || s.Invocations[2].Subject.Id != "render" {
 		t.Fatal("missing integrator", s.Waits, s.Invocations)
 	}
 
@@ -255,7 +255,7 @@ func TestDeliveryJ12Historical(t *testing.T) {
 	d.act(t, "late", "observe", fields{"text": "Owner also saw []"})
 	d.finish(t, "done", "Finished")
 	s := p.returned(t, d.Session)
-	if s.Delivered == nil || s.Observations[len(s.Observations)-1].Id != "late" || len(s.Invocations) != 5 {
+	if s.Delivered == nil || s.Observations[len(s.Observations)-1].Id != "late" || len(s.Invocations) != 3 {
 		t.Fatal(s)
 	}
 	wantExit(t, daemon.stop(t), 0)

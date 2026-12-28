@@ -266,7 +266,8 @@ func TestContinuationUsesDurableAuthority(t *testing.T) {
 	s.Agreements = []*v1.AgreeRequest{{DesignId: s.id}}
 	s.Generation = 1
 	s.Execution = active
-	i := s.enqueue(director, "agreement", "base", subject(designKind, s.id))
+	i := s.enqueue(engineer, "commission", "base", subject(changeKind, "render"))
+	s.Changes = []*v1.Change{{Commission: &v1.Commission{Id: "render"}, Engineer: i.Id, Generation: 1}}
 	if err = c.save(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}

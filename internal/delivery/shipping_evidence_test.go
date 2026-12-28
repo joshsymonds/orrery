@@ -33,7 +33,13 @@ func (y *yard) ran(name string) int {
 func (y *yard) waking(id, cause string) int {
 	y.t.Helper()
 	n := 0
-	for _, i := range y.state(id).Invocations {
+	s := y.state(id)
+	for _, notice := range s.Notices {
+		if notice.Recipient == s.DirectorSession && strings.HasPrefix(notice.Cause, cause) {
+			n++
+		}
+	}
+	for _, i := range s.Invocations {
 		if strings.HasPrefix(i.Cause, cause) {
 			n++
 		}

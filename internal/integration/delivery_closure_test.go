@@ -27,7 +27,9 @@ func TestDeliveryClosureStaleDirector(t *testing.T) {
 	if c, b := p.request(t, "Agree", a); c != 200 {
 		t.Fatal(b)
 	}
-	d := p.next(t, "Director", "amendment")
+	first.notice(t, "amendment")
+	first.run(t, first.action("stale", "fulfill", fields{"explanation": "stale decision"}), false)
+	d := first
 	d.generation = 2
 	d.act(
 		t,
@@ -66,7 +68,7 @@ func TestDeliveryClosureStopRoute(t *testing.T) {
 	r.act(t, "route", "correct", fields{"change": "render", "finding": "defect"})
 	p.control(t, "stop", "stop", r.Session)
 	s := p.returned(t, r.Session)
-	if len(s.Notices) == 0 || s.Changes[0].Candidate != "" || len(s.Releases) != 0 {
+	if len(s.Notices) == 1 || s.Changes[0].Candidate != "" || len(s.Releases) != 0 {
 		t.Fatal("recorded correction lost", s.Findings)
 	}
 	next := p.next(t, "Engineer", "correction")
@@ -105,7 +107,7 @@ func TestDeliveryClosureDuplicate(t *testing.T) {
 	s := p.inspect(t, 0).Design
 	var count int
 	for _, n := range s.Notices {
-		if n.Recipient == d.Session {
+		if n.Recipient == d.Session && n.Cause == "accepted" {
 			count++
 		}
 	}
@@ -117,7 +119,7 @@ func TestDeliveryClosureDuplicate(t *testing.T) {
 func TestDeliveryClosureRetainedCorrection(t *testing.T) {
 	p, d, assembler := acceptedCombination(t)
 	for _, n := range p.inspect(t, 0).Design.Notices {
-		if n.Recipient == d.Session && n.Cause == "accepted" {
+		if n.SupersededBy == 0 && n.Recipient == d.Session && n.Cause == "accepted" {
 			d.notice(t, "accepted", "fixed")
 		}
 	}
@@ -139,7 +141,7 @@ func TestDeliveryClosureRetainedCorrection(t *testing.T) {
 		fields{"subject": fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"}, "explanation": "Unchanged examples"},
 	)
 	for _, n := range p.inspect(t, 0).Design.Notices {
-		if n.Recipient == d.Session && n.Cause == "accepted" {
+		if n.SupersededBy == 0 && n.Recipient == d.Session && n.Cause == "accepted" {
 			d.notice(t, "accepted", "fixed")
 		}
 	}

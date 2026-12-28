@@ -27,9 +27,9 @@ func TestDeliveryInterleavingStopWorker(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	s := p.inspect(t, 0).Design
-	t.Log(s.Changes[0].Phase, s.Assignments[0].Revision == rev, s.Invocations[2].Fault, s.Notices, len(s.Invocations))
-	if s.Assignments[0].Revision != rev || len(s.Notices) == 0 || len(s.Invocations) != 4 ||
-		s.Invocations[3].Role != "Engineer" {
+	t.Log(s.Changes[0].Phase, s.Assignments[0].Revision == rev, s.Invocations[1].Fault, s.Notices, len(s.Invocations))
+	if s.Assignments[0].Revision != rev || len(s.Notices) == 0 || len(s.Invocations) != 3 ||
+		s.Invocations[2].Role != "Engineer" {
 		t.Error("No handoff of the stopped Implementer's partial commit to the waiting Engineer")
 	}
 }
@@ -81,7 +81,7 @@ func TestDeliveryInterleavingUnchangedAgreement(t *testing.T) {
 		"last cause",
 		s.Invocations[len(s.Invocations)-1].Cause,
 	)
-	if s.Generation != 1 || len(s.Invocations) != 3 {
+	if s.Generation != 1 || len(s.Invocations) != 2 {
 		t.Error("No change of intent, Review superseded")
 	}
 }
@@ -118,7 +118,7 @@ func TestDeliveryInterleavingSpecialist(t *testing.T) {
 		"finding",
 		s.Findings[0],
 		"Engineer changed",
-		s.Changes[0].Engineer != s.Invocations[1].Id,
+		s.Changes[0].Engineer != s.Invocations[0].Id,
 		"Releases",
 		len(s.Releases),
 		"next",

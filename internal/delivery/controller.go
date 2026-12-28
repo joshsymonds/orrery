@@ -65,6 +65,7 @@ type Controller struct {
 	profileMu  sync.Mutex // Serialize owner changes to the source default across Designs.
 	locks      map[string]*lock
 	snapshots  map[string]chan struct{} // under mu, only during snapshot admission or cleanup
+	directors  sync.Map                 // Open Design ID to owner conversation ID.
 	checking   sync.Map
 	lanes      sync.Map // lane ID to repository
 	shippable  sync.Map // Design ID to the digest of what its lane last read
@@ -251,6 +252,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
+	c.indexDirector(s)
 	s.cancelObsoleteNotice()
 	c.indexInvocations(ctx, s)
 	close(s.gate.changed)

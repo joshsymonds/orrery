@@ -75,7 +75,7 @@ func TestDeliveryResumptionDoneQuestion(t *testing.T) {
 	e.notice(t, "assignment returned")
 	e.act(t, "reply", "answer", fields{"event": "format", "detail": "One is enough"})
 	s := p.inspect(t, 0).Design
-	if len(s.Invocations) != 3 || !s.Waits[0].Satisfied {
+	if len(s.Invocations) != 2 || !s.Waits[0].Satisfied {
 		t.Fatal("answer should remain local", s.Invocations, s.Waits)
 	}
 }
@@ -89,7 +89,8 @@ func TestDeliveryResumptionMessages(t *testing.T) {
 	p.control(t, "request", "message", "Please proceed with the examples.")
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
 	d = p.next(t, "Director", "owner message")
-	if !strings.Contains(d.Prompt, "archive untouched") || !strings.Contains(d.Prompt, "proceed with the examples") {
+	d.notice(t, "request", "proceed with the examples")
+	if !strings.Contains(d.Prompt, "archive untouched") {
 		t.Error("Director missed queued owner instructions")
 	}
 }
@@ -109,7 +110,7 @@ func TestDeliveryResumptionRetarget(t *testing.T) {
 	d.act(t, "target", "commission", fields{"id": "render", "target": "Accepted"})
 	p.control(t, "connect", "signal", fields{"event": "connected", "detail": "device ready"})
 	s := p.inspect(t, 0).Design
-	if len(s.Invocations) != 5 || !s.Waits[0].Satisfied {
+	if len(s.Invocations) != 3 || !s.Waits[0].Satisfied {
 		t.Fatal("device signal should not revive publication", s.Invocations, s.Waits)
 	}
 }
@@ -174,7 +175,7 @@ func TestDeliveryResumptionReviewWait(t *testing.T) {
 	r.act(t, "w", "wait", fields{"event": "phone", "detail": "device unavailable"})
 	r.finish(t, "inconclusive", "Waiting for phone")
 	p.returned(t, r.Session)
-	if got := p.inspect(t, 0).Design; len(got.Invocations) != 3 || len(got.Releases) != 0 {
+	if got := p.inspect(t, 0).Design; len(got.Invocations) != 2 || len(got.Releases) != 0 {
 		t.Fatal(got.Invocations)
 	}
 	p.control(t, "device", "signal", fields{"event": "phone", "detail": "available"})
@@ -223,7 +224,7 @@ func TestDeliveryResumptionObsoleteQuestion(t *testing.T) {
 		t.Fatal(b)
 	}
 	s := p.inspect(t, 0).Design
-	if s.Waits[0].Satisfied || !s.Waits[1].Satisfied || len(s.Invocations) != 3 {
+	if s.Waits[0].Satisfied || !s.Waits[1].Satisfied || len(s.Invocations) != 0 || !directorNotified(s) {
 		t.Fatal("obsolete question consumed current signal", s.Waits)
 	}
 }

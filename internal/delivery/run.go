@@ -137,6 +137,7 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if failure := c.upgrade(ctx, s); failure != nil {
 		return failure
 	}
+	c.indexDirector(s)
 	if failure := c.reviews(ctx, s); failure != nil {
 		return failure
 	}
@@ -213,10 +214,6 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		Owned:      owned,
 		Purpose:    i.Role + " " + i.Subject.Id,
 		Host:       c.placementHost(s),
-	}
-	if i.Role == director {
-		start.Conversation = true
-		start.Schema = ""
 	}
 	shared := staticReviewer(i) && s.latestPreparation(i, i.EnvironmentVersion) == nil
 	if shared {
@@ -394,10 +391,6 @@ func (s *state) routeReturn(ctx context.Context, i *v1.Invocation, row store.Ste
 	case shipper:
 		s.shipped(ctx, i)
 	}
-	if i.Role == director {
-		s.forwardDirector(i)
-		s.recoverQuestions(i)
-	}
 	s.resumeAnswered(i)
 }
 
@@ -412,20 +405,6 @@ func (s *state) forwardWork(i *v1.Invocation) bool {
 		}
 	}
 	return false
-}
-
-func (s *state) forwardDirector(i *v1.Invocation) {
-	var next *v1.Invocation
-	for _, n := range s.Notices {
-		if n.Recipient != i.Id || n.DeliveredTo != "" || n.Acknowledged || n.Cause == "answer "+n.Source {
-			continue
-		}
-		if next == nil {
-			next = s.enqueue(director, n.Cause, i.Base, i.Subject)
-			next.Discussion = i.Discussion
-		}
-		n.Recipient = next.Id
-	}
 }
 
 func (s *state) consumed(w *v1.Dependency) bool {
@@ -1136,6 +1115,9 @@ func (c *Controller) startQueued(ctx context.Context, s *state, i *v1.Invocation
 }
 
 func (c *Controller) upgrade(ctx context.Context, s *state) error {
+	if err := c.restoreDirector(ctx, s); err != nil {
+		return err
+	}
 	if c.retireChecks(s) || c.recoverBinding(s) {
 		return c.save(ctx, s)
 	}

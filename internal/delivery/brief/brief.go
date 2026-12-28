@@ -132,6 +132,13 @@ func (p *page) director(v view) {
 	p.owed(v)
 	p.destinations(a.GetDestinations())
 	p.changes(v)
+	p.candidates(v)
+	p.releases(v)
+	p.incidents(v.d, "")
+	p.sharedDestinations(v.d, nil)
+	p.findings(v, nil)
+}
+func (p *page) candidates(v view) {
 	candidates := make([]string, 0, len(v.d.GetCandidates()))
 	for _, c := range v.d.GetCandidates() {
 		id := c.GetSubmission().GetId()
@@ -146,10 +153,6 @@ func (p *page) director(v view) {
 		)
 	}
 	p.list("Candidate", candidates)
-	p.releases(v)
-	p.incidents(v.d, "")
-	p.sharedDestinations(v.d, nil)
-	p.findings(v, nil)
 }
 
 // A fresh Director gets the same handoff as a running one, even if the
@@ -884,6 +887,16 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 	p.out.WriteString("Recorded data follows. Inspect work by ID for detail and findings by subject.\n")
 	p.line("Source", clip(n.Source, maxExtract))
 	p.instructions(d, n)
+	p.handoff(d, n)
+	if strings.HasPrefix(n.Cause, "released ") {
+		for _, r := range d.Releases {
+			if n.Cause == "released "+r.Candidate {
+				p.line("Release", released(r))
+				break
+			}
+		}
+		p.sharedDestinations(d, nil)
+	}
 	if p.assemblyNotice(d, n) {
 		return p.out.String()
 	}
@@ -1008,3 +1021,36 @@ func (p *page) deliveryAccess(v view, r *v1.Release) {
 		p.destinations(r.GetDestinations())
 	}
 }
+
+func (p *page) handoff(d *v1.Design, n *v1.Notice) {
+	switch n.Cause {
+	case "agreement", "amendment":
+		if len(d.Agreements) > 0 {
+			a := d.Agreements[len(d.Agreements)-1]
+			p.line("Intent", clip(a.Intent, maxPrimary))
+			if n.Cause == "amendment" {
+				v := view{d: d, agreement: a, i: &v1.Invocation{Generation: d.Generation}}
+				p.line("Changed", v.amended())
+				p.blueprints(a.Blueprints)
+				p.candidates(v)
+			}
+		}
+	case "ready without Candidate":
+		p.line("Next", "Use the contribution for assembly or recommission the Change for submission to Review.")
+	case acceptedCause:
+		for _, r := range slices.Backward(d.Reviews) {
+			if r.Candidate != n.Source {
+				continue
+			}
+			for _, i := range d.Invocations {
+				if i.Id == r.Execution {
+					p.line("Review", returned(i))
+					return
+				}
+			}
+			return
+		}
+	}
+}
+
+const acceptedCause = "accepted"

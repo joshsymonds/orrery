@@ -19,7 +19,7 @@ func TestDeliveryCustodyScope(t *testing.T) {
 	}
 	e.finish(t, "blocked", "Need check too")
 	s := p.returned(t, e.Session)
-	if s.Invocations[1].Revision != rev || s.Invocations[1].Fault == "" || s.Changes[0].Revision == rev ||
+	if s.Invocations[0].Revision != rev || s.Invocations[0].Fault == "" || s.Changes[0].Revision == rev ||
 		len(s.Reviews) != 0 {
 		t.Fatal("scope fault lost work or adopted without authority", s.Invocations)
 	}
@@ -47,7 +47,7 @@ func TestDeliveryCustodyRevise(t *testing.T) {
 	next := p.next(t, "Engineer", "commission")
 	d.act(t, "reply", "answer", fields{"event": "scope", "detail": "Yes, add example"})
 	s := p.inspect(t, 0).Design
-	if s.Invocations[2].Base != rev || s.Waits[0].Recipient != next.Session || !s.Waits[0].Satisfied {
+	if s.Invocations[1].Base != rev || s.Waits[0].Recipient != next.Session || !s.Waits[0].Satisfied {
 		t.Fatal(s.Invocations, s.Waits)
 	}
 	next.notice(t, "answer scope")
@@ -65,7 +65,7 @@ func TestDeliveryCustodyStop(t *testing.T) {
 	e := p.direct(t, "")
 	p.control(t, "halt", "stop", e.Session)
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 2 || !strings.Contains(s.Invocations[1].Fault, "stopped") {
+	if len(s.Invocations) != 1 || !strings.Contains(s.Invocations[0].Fault, "stopped") {
 		t.Fatal(s.Invocations)
 	}
 	p.control(t, "again", "retry", e.Session)
@@ -115,7 +115,7 @@ func TestDeliveryCustodyAssignment(t *testing.T) {
 	rev := i.commit(t, "echo hello >example; echo '# extra' >>check")
 	i.finish(t, "done", "Example and related check")
 	s := p.returned(t, i.Session)
-	if s.Assignments[0].Revision != rev || s.Invocations[2].Fault == "" || s.Invocations[2].Status != "done" ||
+	if s.Assignments[0].Revision != rev || s.Invocations[1].Fault == "" || s.Invocations[1].Status != "done" ||
 		s.Changes[0].Revision == rev {
 		t.Fatal(s.Assignments, s.Invocations)
 	}

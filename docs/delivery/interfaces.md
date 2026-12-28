@@ -85,11 +85,12 @@ answer questions and judge fulfillment with `delivery_act`. Use `delivery_inspec
 Designs and `delivery_director_inspect` for detailed role reads. The controller sends notices to the session
 across harness replacements and host moves. It starts no separate Director for these Designs.
 
-Private `orrery delivery agree` submissions keep commissioned Directors. For a Design originally submitted
-by conversation before this binding existed, the owner can transfer the role with `orrery delivery control`
-using `designId`, `generation`, a new `operationId` and `directorSession` set to the original session ID.
-Let any running Director finish or stop its turn first. Transfer preserves the agreement, execution intent,
-outstanding questions, Review and publication authority.
+Private `orrery delivery agree` can name an existing owner conversation with `directorSession`.
+Without a binding, the owner receives notices until they attach a conversation with
+`orrery delivery control`. No step can take the Director role. A shared Release uses a member's
+conversation for assembly and Review decisions. Each member retains its own fulfillment decision.
+On upgrade, open Designs with a recorded origin return to it once any old Director turn settles.
+A transfer preserves the agreement, execution intent, outstanding questions, Review and publication authority.
 
 ## Closed form, open explanation
 

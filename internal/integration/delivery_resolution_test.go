@@ -35,8 +35,8 @@ func TestDeliveryResolutionVerdictAfterExperiment(t *testing.T) {
 			if tc.status == "accepted" {
 				want = v1.Conclusion_CONCLUSION_ACCEPTED
 			}
-			if s.Reviews[0].Conclusion != want || s.Invocations[2].Fault == "" || len(s.Reviews[0].Findings) != 1 {
-				t.Fatal("lost verdict, experiment fault or finding", s.Reviews[0], s.Invocations[2])
+			if s.Reviews[0].Conclusion != want || s.Invocations[1].Fault == "" || len(s.Reviews[0].Findings) != 1 {
+				t.Fatal("lost verdict, experiment fault or finding", s.Reviews[0], s.Invocations[1])
 			}
 			if tc.status == "accepted" {
 				p.next(t, "Shipper", "accepted")
@@ -72,7 +72,7 @@ func TestDeliveryResolutionProfileOnlyAmendment(t *testing.T) {
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "Submitted")
 	s := p.returned(t, e.Session)
-	if s.Generation != 1 || len(s.Invocations) != 3 || s.Invocations[2].Profile != "example-other" {
+	if s.Generation != 1 || len(s.Invocations) != 2 || s.Invocations[1].Profile != "example-other" {
 		t.Fatal(s.Invocations)
 	}
 	p.next(t, "Reviewer", "candidate")
@@ -114,9 +114,9 @@ func TestDeliveryResolutionReviewerFailure(t *testing.T) {
 				}
 				return false
 			})
-			failed := s.Invocations[2]
-			if len(s.Invocations) != 3 || s.Changes[0].Phase != "blocked" || len(s.Notices) == 0 ||
-				s.Notices[0].Recipient != "owner" || s.Notices[0].Source != failed.Id {
+			failed := s.Invocations[1]
+			if len(s.Invocations) != 2 || s.Changes[0].Phase != "blocked" || len(s.Notices) == 1 ||
+				s.Notices[1].Recipient != "owner" || s.Notices[1].Source != failed.Id {
 				t.Fatal("review failure stranded", s.Notices, s.Invocations)
 			}
 			if mode == "launch" {
@@ -145,7 +145,8 @@ func TestDeliveryResolutionPauseDecisions(t *testing.T) {
 	e.act(t, "resolve", "resolve", fields{"finding": "finding", "explanation": "Expected behavior"})
 	e.act(t, "q", "ask", fields{"event": "scope", "detail": "Does whitespace matter?"})
 	s := p.inspect(t, 0).Design
-	if len(s.Findings[0].Dispositions) != 1 || len(s.Invocations) != 3 || s.Invocations[2].State != "queued" {
+	if len(s.Findings[0].Dispositions) != 1 || len(s.Invocations) != 1 || !directorNotified(s) ||
+		s.Notices[len(s.Notices)-1].DeliveredTo != "" {
 		t.Fatal(s.Invocations)
 	}
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
@@ -186,7 +187,7 @@ func TestDeliveryResolutionRestartBoundaries(t *testing.T) {
 	}
 	sh.finish(t, "released", "Installed")
 	s := p.fulfill(t, p.next(t, "Director", "released"))
-	if len(s.Invocations) != 5 || len(s.Releases[0].Attempts) != 1 || len(s.Candidates[0].Checks) != 0 ||
+	if len(s.Invocations) != 3 || len(s.Releases[0].Attempts) != 1 || len(s.Candidates[0].Checks) != 0 ||
 		s.Candidates[0].Revision != rev {
 		t.Fatal("repeated work or changed subject", s.Invocations)
 	}

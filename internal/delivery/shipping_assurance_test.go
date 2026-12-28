@@ -514,16 +514,16 @@ func (y *yard) deadline(late string, look func() string) {
 		y.t.Fatalf("nobody looked again at the deadline: %v", next)
 	}
 	y.settle()
-	if n := y.count(shipper); n != 2 {
+	if n := y.shipperCount(); n != 2 {
 		y.t.Fatalf("one deadline started %d Shippers", n)
 	}
 	look()
 }
 
-func (y *yard) count(role string) int {
+func (y *yard) shipperCount() int {
 	n := 0
 	for _, i := range y.state("list").Invocations {
-		if i.Role == role {
+		if i.Role == shipper {
 			n++
 		}
 	}
@@ -540,7 +540,7 @@ func TestDeliveredDesignEndsTheWatch(t *testing.T) {
 	})
 	y.publish("list")
 	y.waits("tomorrow", y.Controller.now().Add(shortSpan))
-	if r := y.released("list"); !r.Released || r.Health != healthy || y.count(director) != 1 {
+	if r := y.released("list"); !r.Released || r.Health != healthy || y.directors("list") != 1 {
 		t.Fatalf("the wait hid a confirmed publication: %v", r)
 	}
 	for _, n := range y.state("list").Notices {
@@ -549,7 +549,7 @@ func TestDeliveredDesignEndsTheWatch(t *testing.T) {
 		}
 	}
 	y.edit("list", func(s *state) { s.Delivered = &v1.Fulfillment{Explanation: "Good enough"} })
-	shippers := y.count(shipper)
+	shippers := y.shipperCount()
 	y.skew = 2 * shortSpan
 	y.edit("list", func(s *state) {
 		if err := y.awaken(t.Context(), s); err != nil {
@@ -559,7 +559,7 @@ func TestDeliveredDesignEndsTheWatch(t *testing.T) {
 			t.Fatal("a closed Design still has a wake")
 		}
 	})
-	if y.count(shipper) != shippers {
+	if y.shipperCount() != shippers {
 		t.Fatal("a Delivered Design woke its Shipper")
 	}
 }

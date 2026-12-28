@@ -42,6 +42,9 @@ func (w *site) tool(role, op string, m *v1.ActRequest) (*v1.ActResponse, error) 
 	for n >= 0 && s.Invocations[n].Role != role {
 		n--
 	}
+	if role == director {
+		return out, w.Controller.act(w.t.Context(), s, s.invocation(s.DirectorSession), m, out)
+	}
 	if n < 0 {
 		w.t.Fatalf("there is no %s", role)
 	}
@@ -62,14 +65,14 @@ func (w *site) decides(op string, m *v1.ActRequest) *v1.ActResponse {
 	return out
 }
 
-// directed ends the Director's turn, and reports whether there was one to end.
+// directed acknowledges outstanding notices for the conversation.
 func (w *site) directed() bool {
 	w.t.Helper()
 	found := false
 	w.edit("list", func(s *state) {
-		for _, i := range s.Invocations {
-			if i.Role == director && live(i) {
-				i.State, found = ended, true
+		for _, i := range s.Notices {
+			if i.Recipient == s.DirectorSession && !i.Acknowledged {
+				i.Acknowledged, found = true, true
 			}
 		}
 	})

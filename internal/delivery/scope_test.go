@@ -261,14 +261,7 @@ func TestAudienceIsFrozen(t *testing.T) {
 	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), y.owes())
 	asDirector := func(op string, e *v1.AudienceDecision) error {
 		s := y.state("list")
-		i := &v1.Invocation{
-			Id:         "director",
-			Role:       director,
-			State:      running,
-			Generation: 1,
-			Subject:    subject(designKind, "list"),
-		}
-		s.Invocations = append(s.Invocations, i)
+		i := s.invocation(s.DirectorSession)
 		return errors.Join(y.decideAudience(t.Context(), s, i, op, e), y.save(t.Context(), s))
 	}
 	if err := asDirector("resolve", y.audienceOf("app", "rest")); err != nil {
@@ -279,7 +272,7 @@ func TestAudienceIsFrozen(t *testing.T) {
 	}}
 	refusedWith(t, asDirector("narrow", narrower), "ownerInstruction")
 	narrower.OwnerInstruction = "Leave rest out"
-	refusedWith(t, asDirector("claimed", narrower), "cite the current owner message")
+	refusedWith(t, asDirector("claimed", narrower), "cite the latest owner message in full and verbatim")
 	y.edit("list", func(s *state) {
 		s.History = append(s.History, &v1.HistoryEntry{
 			Actor: owner, Cause: "message", OperationId: "told", Detail: "Leave rest out", Generation: 1,
@@ -453,7 +446,7 @@ func TestOwedWorkIsInvestigated(t *testing.T) {
 			})
 			y.settle()
 			s := y.state("list")
-			if last := s.Invocations[len(s.Invocations)-1]; last.Role != director || len(shippers()) != 1 {
+			if last := s.Notices[len(s.Notices)-1]; last.Recipient != s.DirectorSession || len(shippers()) != 1 {
 				t.Fatalf("the finding reached nobody: %v", last)
 			}
 			if y.scope("list").Released {

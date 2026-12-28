@@ -844,6 +844,8 @@ func (x *ScopeMember) GetAwaits() []string {
 
 type AgreeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Private owner only. Bind the initial agreement to an existing owner conversation.
+	DirectorSession string `protobuf:"bytes,103,opt,name=director_session,json=directorSession,proto3" json:"director_session,omitempty"`
 	// Private owner only. Delegate delivery of this agreement under its intent and constraints.
 	DelegateDelivery    bool              `protobuf:"varint,102,opt,name=delegate_delivery,json=delegateDelivery,proto3" json:"delegate_delivery,omitempty"`
 	OperationId         string            `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
@@ -898,6 +900,13 @@ func (x *AgreeRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AgreeRequest.ProtoReflect.Descriptor instead.
 func (*AgreeRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AgreeRequest) GetDirectorSession() string {
+	if x != nil {
+		return x.DirectorSession
+	}
+	return ""
 }
 
 func (x *AgreeRequest) GetDelegateDelivery() bool {
@@ -14240,8 +14249,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06member\x18\x01 \x01(\v2 .orrery.engine.v1.AudienceMemberR\x06member\x12\x1c\n" +
 	"\tconfirmed\x18\x02 \x01(\bR\tconfirmed\x12\x16\n" +
 	"\x06health\x18\x03 \x01(\tR\x06health\x12\x16\n" +
-	"\x06awaits\x18\x04 \x03(\tR\x06awaits\"\xdc\x06\n" +
-	"\fAgreeRequest\x12+\n" +
+	"\x06awaits\x18\x04 \x03(\tR\x06awaits\"\x87\a\n" +
+	"\fAgreeRequest\x12)\n" +
+	"\x10director_session\x18g \x01(\tR\x0fdirectorSession\x12+\n" +
 	"\x11delegate_delivery\x18f \x01(\bR\x10delegateDelivery\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
 	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12\x16\n" +

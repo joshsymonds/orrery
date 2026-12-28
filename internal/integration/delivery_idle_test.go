@@ -18,23 +18,24 @@ func TestDeliveryIdleDirector(t *testing.T) {
 	d.act(t, "advice", "guide", fields{"change": "render", "detail": "Print an empty array"})
 	d.send(t, fields{"prose": "The Engineer will continue."})
 
-	// Guidance to an ended Engineer starts no work. The Director saw
-	// the blocker and returned last, despite being commissioned first.
+	// The blocker is already in the owner's conversation. Guidance alone
+	// cannot retry an ended Engineer or satisfy the acceptance watch.
 	s := p.returned(t, d.Session)
-	if len(s.Invocations) != 2 || len(s.Notices) != 2 || s.Delivered != nil || s.Waits[0].Satisfied {
+	if len(s.Invocations) != 1 || len(s.Notices) != 2 || s.Delivered != nil || s.Waits[0].Satisfied {
 		t.Fatal("expected one owner notice and no retry", s.Notices, s.Invocations)
 	}
 	n := s.Notices[1]
-	if n.Recipient != "owner" || n.Source != d.Session || !strings.Contains(n.Cause, "Director") {
+	if n.Recipient != d.Session || n.Source != e.Session || !strings.Contains(n.Cause, "blocked") {
 		t.Fatal("missing Director handoff to owner", n)
 	}
-	p.control(t, "read", "acknowledge", n.Id)
+
 	p.control(t, "clarify", "message", "Wait for the new fixture")
 	next := p.next(t, "Director", "owner message")
+	next.act(t, "read", "acknowledge", n.Id)
 	next.act(t, "fixture", "wait", fields{"event": "fixture", "detail": "Owner is preparing the fixture"})
 	next.finish(t, "done", "Waiting for fixture")
 	s = p.returned(t, next.Session)
-	if len(s.Invocations) != 3 || len(s.Notices) != 2 || !s.Notices[1].Acknowledged {
+	if len(s.Invocations) != 1 || len(s.Notices) != 3 || next.Session != d.Session || !s.Notices[1].Acknowledged {
 		t.Fatal("repeated escalation or woke a wait", s.Notices, s.Invocations)
 	}
 }

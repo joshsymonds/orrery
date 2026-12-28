@@ -61,6 +61,7 @@ for line in sys.stdin:
         sys.exit(5)
     uid = request.get("uuid", "")
     answered = [uid]
+    send(type="command_lifecycle", command_uuid=uid, state="started")
     config = (json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
               if "--mcp-config" in sys.argv else {"command": sys.argv[2]})
     send(type="system", subtype="init", agents=[option("--agent")] if "--agent" in sys.argv else [], tools=["StructuredOutput"])
@@ -79,9 +80,13 @@ for line in sys.stdin:
                     if event["type"] == "user":
                         count("turns")
                         answered.append(event["uuid"])
+                        send(type="command_lifecycle", command_uuid=event["uuid"], state="started")
                         reply(dict(code=0, output=follow))
                         break
                 continue
+            if "prose" in call or "return" in call:
+                for message in answered:
+                    send(type="command_lifecycle", command_uuid=message, state="completed")
             if "prose" in call:
                 send(type="result", subtype="success", is_error=False, num_turns=1,
                      terminal_reason="completed", result=call["prose"], usage=call.get("usage", {}))

@@ -162,8 +162,8 @@ func TestDeliveryRoutingDirectorProse(t *testing.T) {
 	msg := `{"status":"blocked","summary":"Example answer I propose for the worker"}`
 	d.send(t, fields{"prose": msg})
 	s := p.returned(t, d.Session)
-	if i := s.Invocations[0]; i.Summary != msg {
-		t.Errorf("Director prose reinterpreted as %s %q", i.Status, i.Summary)
+	if len(s.Invocations) != 0 || s.DirectorSession != d.Session {
+		t.Fatal("Director prose reinterpreted as work", s.Invocations)
 	}
 }
 
@@ -183,7 +183,7 @@ func TestDeliveryRoutingInvalidReturn(t *testing.T) {
 	again := p.next(t, "", "summary")
 	again.send(t, fields{"prose": `{"status":"done","summary":"draft"}`})
 	s := p.returned(t, i.Session)
-	if s.Invocations[2].Fault == "" || s.Assignments[0].Outcome != 0 {
+	if s.Invocations[1].Fault == "" || s.Assignments[0].Outcome != 0 {
 		t.Fatal("faulted unstructured result recorded as typed claim")
 	}
 }
@@ -219,12 +219,12 @@ func TestDeliveryRoutingDirectorAck(t *testing.T) {
 	s := p.returned(t, d.Session)
 	p.control(t, "more", "message", "Also check x")
 	second := p.next(t, "Director", "owner message")
-	n := s.Notices[0]
-	if !strings.Contains(second.Prompt, n.Id) {
+	n := s.Notices[1]
+	if second.Session != d.Session || n.Recipient != d.Session || n.Acknowledged || n.Source != "msg" {
 		t.Fatal("unacknowledged notice lost")
 	}
 	second.act(t, "ackold", "acknowledge", n.Id)
-	if !p.inspect(t, 0).Design.Notices[0].Acknowledged {
+	if !p.inspect(t, 0).Design.Notices[1].Acknowledged {
 		t.Fatal("notice remains pending")
 	}
 }
@@ -272,7 +272,7 @@ func TestDeliveryRoutingRetainBlocked(t *testing.T) {
 		t.Fatal(b)
 	}
 	s = p.inspect(t, 0).Design
-	if !s.Waits[0].Satisfied || len(s.Invocations) != 4 || s.Changes[0].Engineer == e.Session {
+	if !s.Waits[0].Satisfied || len(s.Invocations) != 2 || s.Changes[0].Engineer == e.Session {
 		t.Fatal("phone signal did not resume exactly one Engineer", s.Waits, s.Changes)
 	}
 	next := p.next(t, "Engineer", "phone")
@@ -292,7 +292,7 @@ func TestDeliveryRoutingMissingReady(t *testing.T) {
 	again := p.next(t, "", "summary")
 	again.send(t, fields{"prose": `{"status":"ready","summary":"unstructured"}`})
 	s := p.returned(t, e.Session)
-	if s.Invocations[1].Fault == "" || s.Invocations[1].Status != "" || len(s.Reviews) > 0 {
+	if s.Invocations[0].Fault == "" || s.Invocations[0].Status != "" || len(s.Reviews) > 0 {
 		t.Fatal("review started after engine rejected the return")
 	}
 }

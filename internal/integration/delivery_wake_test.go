@@ -163,7 +163,7 @@ func TestDeliveryWakeSignalDuringPause(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	s := p.inspect(t, 0).Design
-	if !s.Waits[0].Satisfied || s.Waits[1].Satisfied || s.Invocations[3].State == "retired" {
+	if !s.Waits[0].Satisfied || s.Waits[1].Satisfied || s.Invocations[2].State == "retired" {
 		t.Fatal("retention lost the writer's device event", s.Waits, s.Invocations)
 	}
 	if !strings.Contains(p.next(t, "Implementer", "device").Prompt, "ready now") {

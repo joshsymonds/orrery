@@ -73,7 +73,7 @@ func TestDeliveryObligationEngineerDeath(t *testing.T) {
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.send(t, fields{"die": true})
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) != 3 || s.Invocations[2].Role != "Director" || s.Changes[0].Phase == "engineering" {
+	if len(s.Invocations) != 1 || !directorNotified(s) || s.Changes[0].Phase == "engineering" {
 		t.Fatal("unaddressed failure", s.Invocations)
 	}
 
@@ -100,9 +100,9 @@ func TestDeliveryObligationFulfillWithRunningOmitted(t *testing.T) {
 	d.act(t, "delivered", "fulfill", decision)
 	d.finish(t, "done", "Delivered")
 	s := p.returned(t, d.Session)
-	if s.Delivered == nil || len(s.Invocations) != 6 || s.Invocations[2].Id != wire.Session ||
-		s.Invocations[2].State != "ended" ||
-		s.Invocations[2].Fault == "" {
+	if s.Delivered == nil || len(s.Invocations) != 4 || s.Invocations[1].Id != wire.Session ||
+		s.Invocations[1].State != "ended" ||
+		s.Invocations[1].Fault == "" {
 		t.Fatal("omitted work should stop at closure", s.Invocations)
 	}
 
@@ -159,7 +159,7 @@ func TestDeliveryObligationAcceptedOnlyDesign(t *testing.T) {
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "For acceptance")
-	if before := p.returned(t, e.Session); before.Waits[0].Satisfied || len(before.Invocations) != 3 {
+	if before := p.returned(t, e.Session); before.Waits[0].Satisfied || len(before.Invocations) != 2 {
 		t.Fatal("Director woke before independent acceptance", before.Waits)
 	}
 	p.accept(t)
@@ -167,7 +167,7 @@ func TestDeliveryObligationAcceptedOnlyDesign(t *testing.T) {
 		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0
 	})
 
-	if len(s.Invocations) != 4 || !s.Waits[0].Satisfied || len(s.Releases) > 0 {
+	if len(s.Invocations) != 2 || !directorNotified(s) || !s.Waits[0].Satisfied || len(s.Releases) > 0 {
 		t.Fatal("missing acceptance notice", s.Invocations)
 	}
 	d = p.next(t, "Director", "render-accepted")

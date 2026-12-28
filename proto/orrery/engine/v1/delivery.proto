@@ -95,6 +95,8 @@ message ScopeMember {
 }
 
 message AgreeRequest {
+  // Private owner only. Bind the initial agreement to an existing owner conversation.
+  string director_session = 103;
   // Private owner only. Delegate delivery of this agreement under its intent and constraints.
   bool delegate_delivery = 102;
   string operation_id = 1;

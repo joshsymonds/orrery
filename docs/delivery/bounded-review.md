@@ -94,8 +94,9 @@ Each stage closes before the next starts. The allowed handoffs are as follows.
 Discovery and Materiality each rate impact, frequency, reach and persistence on a 1–3 scale.
 Inspect `findings` for preliminary ratings and `work` for independent verdicts. The controller
 withholds preliminary scores and successful Discovery summaries from Materiality.
-A sealed blocked report preserves its claims and contributes a separate `coverage/<assignment>`
-question. Materiality must explicitly dismiss it with evidence of coverage or immateriality,
+A blocked Discovery report or a Discovery assignment that ends without a usable report preserves
+its recorded claims and contributes a separate `coverage/<assignment>` question. For a missing
+report, use only the evidence already recorded. Do not repeat or delegate that assignment. Materiality must explicitly dismiss it with evidence of coverage or immateriality,
 or record an essential gap. Coverage questions cannot become corrections or duplicates. Scores support comparison.
 The model decides significance without a numerical threshold or category bonus.
 
@@ -117,14 +118,15 @@ imposes no Review deadline, concurrency, start, request, capture or claim count 
 capacity and start settings remain readable for compatibility and have no effect. Keep claims
 falsifiable and concise, with up to 2,048 bytes per field. Inspect `work` for scope and assignments.
 Use `findings` for claims and duplicate links, `observations` for captures and `history` for chronology.
-An invalid or missing return, stopped step or essential evidence gap leaves Review incomplete.
+Explicit stops, missing returns outside Discovery and essential evidence gaps leave Review incomplete.
+Discovery also stays incomplete if there are no usable reports or recorded claims.
 An amendment or Director recommission supersedes the old subject. Late results remain historical.
 A Director or owner may authorize one final discovery after an inconclusive Review, naming the Candidate
 and concrete remaining risk. After interrupted verification the grant reuses sealed work on the
 same Candidate and returns outstanding material questions together for adjudication. No third discovery pass is available.
 A grant after interruption preserves completed packets and individually recorded claims and
-replaces missing work on the same Candidate. A grant after Materiality reports essential
-coverage gaps spends the remaining pass on just those assignments, then consolidates all the
+sends missing Discovery reports to Materiality as coverage questions on the same Candidate. A grant after Materiality reports essential
+coverage gaps revisits only assignments with reports, then consolidates all the
 evidence again. An older Review stopped on complete blocked reports can proceed directly to
 Materiality on a grant.
 An interrupted Closure can resume even after both Discovery passes. When a new Candidate supersedes

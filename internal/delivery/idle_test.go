@@ -28,20 +28,9 @@ func TestIdleRecovery(t *testing.T) {
 
 	f.settle(t)
 	s = f.state(t)
-	if len(s.Invocations) != 2 || s.Invocations[1].Role != director || s.Invocations[1].State != queued {
-		t.Fatal("missing Director for stranded work", s.Invocations)
-	}
-	d := s.Invocations[1]
-	d.State, d.Status = ended, done
-	f.history(s, d.Id, "", "return", done, d.Subject)
-	if err := f.save(t.Context(), s); err != nil {
-		t.Fatal(err)
-	}
-	f.settle(t)
-	s = f.state(t)
-	if len(s.Invocations) != 2 || len(s.Notices) != 1 || s.Notices[0].Recipient != owner ||
-		s.Notices[0].Source != d.Id {
-		t.Fatal("missing owner notice", s.Invocations, s.Notices)
+	if len(s.Invocations) != 1 || len(s.Notices) != 1 || s.Notices[0].Recipient != owner ||
+		s.Notices[0].Source != e.Id {
+		t.Fatal("unbound work must reach the owner without commissioning a step", s.Notices)
 	}
 	s.Notices[0].Acknowledged = true
 	if err := f.save(t.Context(), s); err != nil {
@@ -75,11 +64,9 @@ func TestIdleDirector(t *testing.T) {
 	}
 
 	// The owner can still intervene. A new turn has its own obligation.
-	next := s.direct("clarify", "owner message", d.Base)
-	next.State, next.Status = ended, done
-	c.history(s, next.Id, "", "return", done, next.Subject)
-	if !c.recoverIdle(s) || len(s.Notices) != 2 || s.Notices[1].Source != next.Id {
-		t.Fatal("new stall hidden by earlier handoff", s.Design)
+	s.direct("clarify", "owner message", d.Base)
+	if c.recoverIdle(s) || len(s.Notices) != 2 || s.Notices[1].Source != "clarify" {
+		t.Fatal("lost or duplicated the message", s.Design)
 	}
 }
 
@@ -98,7 +85,10 @@ func TestIdleHolds(t *testing.T) {
 		"environment": func(s *state, _ *v1.Invocation) { s.Environment = &v1.ProjectEnvironment{} },
 		"preparation": func(s *state, _ *v1.Invocation) { s.record.Prerequisites = map[string]string{"base": "setup"} },
 		"command":     func(s *state, _ *v1.Invocation) { s.Attempts = []*v1.CommandAttempt{{Id: "check"}} },
-		"successor":   func(s *state, _ *v1.Invocation) { s.direct("decision", "question", "base") },
+		"successor": func(s *state, _ *v1.Invocation) {
+			s.DirectorSession = "origin"
+			s.direct("decision", "question", "base")
+		},
 		"engineer": func(s *state, _ *v1.Invocation) {
 			ch := &v1.Change{Generation: s.Generation, Commission: &v1.Commission{Id: "render"}}
 			s.Changes = append(s.Changes, ch)
@@ -112,14 +102,16 @@ func TestIdleHolds(t *testing.T) {
 			e := s.invocation(ch.Engineer)
 			e.State, e.Stopped = ended, true
 		},
-		"wait": func(s *state, d *v1.Invocation) {
-			s.Waits = []*v1.Dependency{{Recipient: d.Id, Reason: &v1.Signal{Event: "phone"}}}
+		"wait": func(s *state, _ *v1.Invocation) {
+			s.DirectorSession = "origin"
+			s.Waits = []*v1.Dependency{{Recipient: s.DirectorSession, Reason: &v1.Signal{Event: "phone"}}}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, s, d := idleDesign()
 			change(s, d)
-			if c.recoverIdle(s) || len(s.Notices) != 0 {
+			n := len(s.Notices)
+			if c.recoverIdle(s) || len(s.Notices) != n {
 				t.Fatal("unexpected escalation", s.Design)
 			}
 		})
@@ -202,7 +194,7 @@ func TestIdleAlreadyRouted(t *testing.T) {
 	next := s.invocation(ch.Engineer)
 	next.State, next.Status = ended, ready
 	c.history(s, next.Id, "", "return", ready, next.Subject)
-	if !c.recoverIdle(s) || s.Invocations[len(s.Invocations)-1].Role != director {
+	if !c.recoverIdle(s) || s.Notices[len(s.Notices)-1].Source != next.Id {
 		t.Fatal("a prior notice hid a stranded replacement", s.Design)
 	}
 }

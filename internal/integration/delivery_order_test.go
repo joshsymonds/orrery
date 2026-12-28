@@ -29,7 +29,7 @@ func TestDeliveryOrderNarrow(t *testing.T) {
 	d.act(t, "second", "commission", orderedChange("render", "list"))
 	e.finish(t, "blocked", "preserve partial example")
 	s := p.returned(t, e.Session)
-	if s.Invocations[1].Revision != rev {
+	if s.Invocations[0].Revision != rev {
 		t.Error("historical commit lost from index")
 	}
 }
@@ -63,7 +63,7 @@ func TestDeliveryOrderDiscussion(t *testing.T) {
 	p.returned(t, d.Session)
 	p.control(t, "reply", "signal", fields{"event": "choice", "detail": "Use an array"})
 	s := p.inspect(t, 0).Design
-	if len(s.Invocations) != 2 || len(s.Changes) != 0 {
+	if len(s.Invocations) != 0 || len(s.Changes) != 0 {
 		t.Fatal(s.Invocations)
 	}
 	d = p.next(t, "Director", "choice")
@@ -114,7 +114,7 @@ func TestDeliveryOrderSpecialist(t *testing.T) {
 	d.act(t, "ans", "answer", fields{"event": "numbers", "detail": "yes, please check"})
 	r.notice(t, "specialist returned", "Waiting for answer")
 	r.notice(t, "numbers", "yes, please check")
-	if s := p.inspect(t, 0).Design; len(s.Invocations) != 5 {
+	if s := p.inspect(t, 0).Design; len(s.Invocations) != 3 {
 		t.Fatal(s.Invocations)
 	}
 }

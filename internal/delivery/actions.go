@@ -32,7 +32,7 @@ func (s *state) authorized(i *v1.Invocation) bool {
 func (s *state) responsible(i *v1.Invocation) bool {
 	switch i.Role {
 	case director:
-		return s.DirectorSession == "" || i.Id == s.DirectorSession
+		return s.DirectorSession != "" && i.Id == s.DirectorSession && !protocol.DeliverySession(i.Id)
 	case engineer:
 		return s.change(i.Subject.Id).Engineer == i.Id
 	case shipper:
@@ -179,6 +179,9 @@ func (c *Controller) decision(
 	m *v1.ActRequest,
 	out *v1.ActResponse,
 ) error {
+	if s.outsideCombination(i, m) {
+		return denied("commission, retain and fulfill work on the source Design")
+	}
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_Consult:
 		if i.Role == reviewer && i.Consultation == "" {
@@ -650,4 +653,9 @@ func (s *state) guide(i *v1.Invocation, op string, g *v1.Guidance) error {
 		s.notify(e.Id, op, "guide")
 	}
 	return nil
+}
+
+func (s *state) outsideCombination(i *v1.Invocation, m *v1.ActRequest) bool {
+	return s.combination() != nil && i.Role == director &&
+		(m.GetCommission() != nil || m.GetFulfill() != nil || m.GetRetain() != nil)
 }

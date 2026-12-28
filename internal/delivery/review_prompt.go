@@ -295,6 +295,16 @@ func (s *state) assignedClaims(p *strings.Builder, r *v1.Review, t *v1.ReviewTas
 	for _, id := range t.Claims {
 		if coverageQuestion(id) {
 			i := s.invocation(strings.TrimPrefix(id, coveragePrefix))
+			if missingReport(i) {
+				fmt.Fprintf(
+					p,
+					"Coverage ID %s: groups %v, no usable report. Judge the gap from existing evidence only. "+
+						"Cite that evidence or report gap if essential coverage is missing. Do not retry or delegate the task.\n",
+					id,
+					i.ReviewTask.Groups,
+				)
+				continue
+			}
 			fmt.Fprintf(
 				p,
 				"Coverage ID %s: %s groups %v, reported gap %q\n",

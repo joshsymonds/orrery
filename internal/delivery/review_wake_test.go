@@ -14,6 +14,7 @@ func TestReviewerAnswerCrossesReturn(t *testing.T) {
 	for _, disposition := range []string{"unread", "consumed", "stopped", "upgrade"} {
 		t.Run(disposition, func(t *testing.T) {
 			s := sampleState()
+			s.DirectorSession = "origin"
 			s.Agreements[0].SingleReviewer = disposition != "upgrade"
 			s.Agreements[0].Checks = []string{"test"}
 			k := &v1.Candidate{Generation: 1, Submission: &v1.Submission{Id: "fixed"}, Revision: "rev"}
@@ -46,8 +47,8 @@ func TestReviewerAnswerCrossesReturn(t *testing.T) {
 			if !i.Stopped {
 				s.resumeAnswered(i)
 			}
-			if disposition == "upgrade" && (len(s.Invocations) != 2 || s.Invocations[1].Role != director ||
-				w.Recipient != s.Invocations[1].Id) {
+			if disposition == "upgrade" &&
+				(len(s.Invocations) != 1 || s.Notices[len(s.Notices)-1].Recipient != "origin" || w.Recipient != "origin") {
 				t.Fatal("expected one handoff to the Director", s.Invocations)
 			}
 			want := 1

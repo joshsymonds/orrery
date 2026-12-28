@@ -28,9 +28,9 @@ func TestDeliveryJ1MalformedAfterFulfillment(t *testing.T) {
 		fields{"releases": []string{"fixed"}, "observations": []string{live.Id}, "explanation": "Verified"},
 	)
 	d.send(t, fields{"return": fields{"invalid": true}, "rejectFurther": true})
-	s := p.until(t, func(s *v1.Design) bool { return s.Invocations[len(s.Invocations)-1].State == "ended" })
+	s := p.returned(t, d.Session)
 	turns, err := os.ReadFile(filepath.Join(p.root, "turns"))
-	if err != nil || len(strings.Fields(string(turns))) != 5 || s.Delivered == nil {
+	if err != nil || len(strings.Fields(string(turns))) != 6 || s.Delivered == nil {
 		t.Fatalf("model activity after Delivered: %q %v", turns, err)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -87,7 +87,7 @@ func TestDeliveryJ6AcceptanceOnly(t *testing.T) {
 	s := p.until(t, func(s *v1.Design) bool {
 		return len(s.Reviews) > 0 && s.Reviews[0].Conclusion != 0
 	})
-	if len(s.Releases) != 0 || len(s.Invocations) != 4 || s.Invocations[3].Role != "Director" {
+	if len(s.Releases) != 0 || len(s.Invocations) != 2 || !directorNotified(s) {
 		t.Fatal("expected fulfillment judgment after acceptance without publication", s.Invocations)
 	}
 	d = p.next(t, "Director", "accepted")
@@ -117,7 +117,7 @@ func TestDeliveryReviewRetrySameCandidate(t *testing.T) {
 	p.next(t, "Reviewer", "retry").finish(t, "accepted", "Compared successfully")
 	p.next(t, "Shipper", "accepted")
 	s := p.inspect(t, 0).Design
-	if len(s.Reviews) != 2 || len(s.Candidates) != 1 || len(s.Candidates[0].Checks) != 0 || len(s.Invocations) != 6 {
+	if len(s.Reviews) != 2 || len(s.Candidates) != 1 || len(s.Candidates[0].Checks) != 0 || len(s.Invocations) != 5 {
 		t.Fatal("repeated checks or work", s.Invocations)
 	}
 }

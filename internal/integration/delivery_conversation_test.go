@@ -178,11 +178,12 @@ func TestConversationDirector(t *testing.T) {
 	if got := submitDesigns(t, d, request); !strings.Contains(got, "EXECUTION_INTENT_ACTIVE") {
 		t.Fatal(got)
 	}
+	d.finish(t, "done", "Work authorized")
 	next := p.next(t, "Director", "amendment")
-	if next.Session == d.Session {
-		t.Fatal("missing current Director")
+	if next.Session != d.Session {
+		t.Fatal("Director conversation changed")
 	}
-	if s := p.inspect(t, 0).Design; s.Generation != 2 || !s.Agreements[1].AuthorizeWork || len(s.Invocations) != 2 {
+	if s := p.inspect(t, 0).Design; s.Generation != 2 || !s.Agreements[1].AuthorizeWork || len(s.Invocations) != 0 {
 		t.Fatal(s)
 	}
 }
@@ -218,5 +219,28 @@ func TestConversationBatch(t *testing.T) {
 	}
 	if list := d.run(t, fields{"tool": "delivery_inspect"}, true); strings.Contains(list, "notes") {
 		t.Fatal(list)
+	}
+}
+
+func TestDeliveryPrivateDirector(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	a := p.agreement()
+	a["directorSession"] = "d311beefb00000000000000000000000"
+	if code, _ := p.request(t, "Agree", a); code == 200 {
+		t.Fatal("accepted a worker as Director")
+	}
+	a["directorSession"] = ""
+	p.agreed(t, a)
+	s := p.inspect(t, 0).Design
+	if s.DirectorSession != "" || len(s.Invocations) != 0 || len(s.Notices) != 1 || s.Notices[0].Recipient != "owner" {
+		t.Fatal("unbound agreement did not reach the owner", s)
+	}
+	d := p.conversation(t, "Take responsibility for list.")
+	p.control(t, "bind", "directorSession", d.Session)
+	d.notice(t, "Director transferred")
+	if s = p.inspect(t, 0).Design; s.DirectorSession != d.Session || len(s.Invocations) != 0 || s.Generation != 1 {
+		t.Fatal("attach changed work", s)
 	}
 }

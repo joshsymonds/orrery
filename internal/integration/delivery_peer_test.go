@@ -119,6 +119,14 @@ func (p *deliveryProject) nextPacket(t *testing.T, role, cause string, limit int
 			t.Fatal(err)
 		}
 		matches := strings.Contains(peer.Prompt, cause)
+		if p.isDirector(peer.Session) {
+			p.turns[peer.Session]++
+			if role != "" && role != "Director" || !strings.Contains(peer.Prompt, "You direct Design ") || !matches ||
+				len(peer.Prompt) > limit {
+				t.Fatalf("unexpected conversation notice %s/%s: %s", role, cause, peer.Prompt)
+			}
+			return peer
+		}
 		if role != "" {
 			var request struct {
 				Message struct{ Content []struct{ Text string } }
@@ -250,4 +258,17 @@ func (d *deliveryPeer) notice(t *testing.T, source string, details ...string) {
 	if !strings.Contains(text, source) || !strings.Contains(text, "notice-") {
 		t.Fatalf("missing return for %s in %s", source, text)
 	}
+}
+
+func directorNotified(s *v1.Design) bool {
+	return s.DirectorSession != "" && len(s.Notices) > 0 && s.Notices[len(s.Notices)-1].Recipient == s.DirectorSession
+}
+
+func (p *deliveryProject) isDirector(session string) bool {
+	for _, id := range p.origins {
+		if session == id {
+			return true
+		}
+	}
+	return false
 }

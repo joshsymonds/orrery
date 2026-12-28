@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +22,8 @@ import (
 type deliveryProject struct {
 	*engineFixture
 	requests           chan net.Conn
+	origins            map[string]string
+	turns              map[string]int
 	legacy             bool
 	bounded            bool
 	extra              string
@@ -83,6 +86,24 @@ func newDeliveryProject(t *testing.T) *deliveryProject {
 
 func (p *deliveryProject) request(t *testing.T, method string, input any) (int, string) {
 	t.Helper()
+	if a, ok := input.(fields); ok && !p.legacy && method == "Agree" && a["expectedGeneration"] == nil &&
+		a["directorSession"] == nil {
+		if p.origins == nil {
+			p.origins = make(map[string]string)
+			p.turns = make(map[string]int)
+		}
+		id, _ := a["designId"].(string)
+		if p.origins[id] == "" {
+			d := p.conversation(t, "Direct the delivery of this project.")
+			p.origins[id] = d.Session
+			p.turns[d.Session] = 1
+			d.send(t, fields{"prose": "Ready for agreement"})
+			p.waitForHistory(t, d.Session, turnDone)
+		}
+		agreement := maps.Clone(a)
+		agreement["directorSession"] = p.origins[id]
+		input = agreement
+	}
 	b, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +166,7 @@ func (p *deliveryProject) agree(t *testing.T) {
 	}
 	code, body := p.request(t, "Agree", a)
 	if code != http.StatusOK {
-		t.Fatalf("authorized agreement should commission Director, got HTTP %d %s", code, body)
+		t.Fatalf("authorized agreement should notify Director, got HTTP %d %s", code, body)
 	}
 	var result struct {
 		DesignID   string `json:"designId"`
@@ -182,12 +203,15 @@ func TestDeliveryJ1(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := p.inspect(t, 0)
-	if before.Version != after.Version || len(after.Design.Invocations) != 5 || len(p.requests) != 0 {
+	if before.Version != after.Version || len(after.Design.Invocations) != 3 || len(p.requests) != 0 {
 		t.Fatalf("closed Design woke up: %v", after)
 	}
-	for file, count := range map[string]int{"launches": 5, "turns": 5} {
+	for file, count := range map[string]int{"launches": 4, "turns": 6} {
 		data, readErr := os.ReadFile(filepath.Join(p.root, file))
-		if readErr != nil || len(strings.Fields(string(data))) != count {
+		if readErr != nil ||
+			len(
+				slices.DeleteFunc(strings.Fields(string(data)), func(id string) bool { return id == "unattributed" }),
+			) != count {
 			t.Fatalf("%s %q, expected %d: %v", file, data, count, readErr)
 		}
 	}

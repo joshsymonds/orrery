@@ -225,7 +225,7 @@ func TestDeliveryPreparationResume(t *testing.T) {
 	d.send(t, fields{"prose": "Commissioned"})
 	p.returned(t, d.Session)
 	s := p.until(t, func(s *v1.Design) bool { return s.Environment.Status.Phase == "waiting" })
-	if len(s.Notices) != 1 || len(p.requests) != 0 {
+	if len(s.Notices) != 2 || len(p.requests) != 0 {
 		t.Fatal("unnecessary work", s.Notices)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -233,7 +233,7 @@ func TestDeliveryPreparationResume(t *testing.T) {
 	stepReadoptWrite(t, p.root+"/fixed", "ready")
 	p.control(t, "resume", "environment", recipe)
 	recovered := p.until(t, func(s *v1.Design) bool {
-		return s.Environment.Status.Phase == "waiting" || s.Invocations[1].State == "running"
+		return s.Environment.Status.Phase == "waiting" || s.Invocations[0].State == "running"
 	})
 	if recovered.Environment.Status.Phase == "waiting" {
 		t.Fatal(recovered.Environment)
@@ -283,7 +283,7 @@ func TestDeliveryTrustChange(t *testing.T) {
 	)
 
 	restored := p.until(t, func(s *v1.Design) bool {
-		return s.Environment.Status.Phase == "waiting" || len(s.Invocations) > 3 && s.Invocations[3].State == "running"
+		return s.Environment.Status.Phase == "waiting" || len(s.Invocations) > 2 && s.Invocations[2].State == "running"
 	})
 	if restored.Environment.Status.Phase == "waiting" {
 		t.Fatal(restored.Environment)
@@ -407,7 +407,7 @@ func TestDeliveryActivation(t *testing.T) {
 			}
 			s := p.until(t, func(s *v1.Design) bool {
 				return s.Environment.Status.Phase == "waiting" ||
-					len(s.Invocations) > 1 && s.Invocations[1].State != "queued"
+					len(s.Invocations) > 0 && s.Invocations[0].State != "queued"
 			})
 			if s.Environment.Status.Phase == "waiting" {
 				t.Fatal(s.Environment)
@@ -600,7 +600,7 @@ func TestDeliveryLostBinding(t *testing.T) {
 	d.send(t, fields{"prose": "Commissioned"})
 	p.returned(t, d.Session)
 	s := p.until(t, func(s *v1.Design) bool {
-		return s.Environment.Status.Phase == "waiting" || s.Invocations[1].State == "running"
+		return s.Environment.Status.Phase == "waiting" || s.Invocations[0].State == "running"
 	})
 	if s.Environment.Status.Phase != "waiting" || !strings.Contains(s.Environment.Status.Condition.Reason, version) ||
 		len(p.requests) > 0 {
@@ -678,8 +678,10 @@ func TestDeliveryReviewDuringVerification(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	afterRestart := p.inspect(t, 0).Design
-	if len(afterRestart.Invocations) != 3 || observed(t, afterRestart, "empty").Revision != revision ||
-		afterRestart.Changes[0].Revision != revision || len(afterRestart.Reviews) != 0 {
+	if len(afterRestart.Invocations) != 1 || !directorNotified(afterRestart) ||
+		observed(t, afterRestart, "empty").Revision != revision ||
+		afterRestart.Changes[0].Revision != revision ||
+		len(afterRestart.Reviews) != 0 {
 		t.Fatal("lost progress, retried or certified blocked work")
 	}
 	p.control(t, "capacity-restored", "retry", e.Session)

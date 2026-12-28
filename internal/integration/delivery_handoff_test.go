@@ -17,11 +17,11 @@ func TestDeliveryHandoffNewBlocker(t *testing.T) {
 			p.control(t, "phone", "signal", fields{"event": "device-ready", "detail": "phone on desk"})
 			e.notice(t, "device-ready")
 			if mode == "acknowledged" {
-				e.act(t, "ack", "acknowledge", p.inspect(t, 0).Design.Notices[0].Id)
+				e.act(t, "ack", "acknowledge", p.inspect(t, 0).Design.Notices[1].Id)
 			}
 			e.finish(t, "blocked", "The Blueprints contradict each other for list 0.")
 			s := p.returned(t, e.Session)
-			if len(s.Invocations) != 3 || s.Invocations[2].Role != "Director" {
+			if len(s.Invocations) != 1 || !directorNotified(s) {
 				t.Fatal("new blocker lost", s.Invocations)
 			}
 			d := p.next(t, "Director", "Engineer blocked")
@@ -45,8 +45,8 @@ func TestDeliveryHandoffScratch(t *testing.T) {
 			e.run(t, fields{"argv": []string{"sh", "-ec", "echo log >" + name}}, true)
 			e.finish(t, "ready", "Submitted fixed")
 			s := p.returned(t, e.Session)
-			if s.Invocations[1].Fault == "" || len(s.Reviews) != 1 || s.Candidates[0].Revision != rev {
-				t.Fatal("need both checkout fault and Review of verified Candidate", s.Invocations[1], s.Reviews)
+			if s.Invocations[0].Fault == "" || len(s.Reviews) != 1 || s.Candidates[0].Revision != rev {
+				t.Fatal("need both checkout fault and Review of verified Candidate", s.Invocations[0], s.Reviews)
 			}
 			r := p.next(t, "Reviewer", "candidate")
 			r.run(t, fields{"argv": []string{"test", "!", "-e", name}}, true)
@@ -103,7 +103,7 @@ func TestDeliveryHandoffAmendDuringReview(t *testing.T) {
 	r.act(t, "late", "finding", fields{"text": "Negative numbers preserved"})
 	r.finish(t, "accepted", "Applies to generation one")
 	s := p.returned(t, r.Session)
-	if len(s.Invocations) != 5 || len(s.Releases) != 0 || len(s.Findings) == 0 ||
+	if len(s.Invocations) != 2 || !directorNotified(s) || len(s.Releases) != 0 || len(s.Findings) == 0 ||
 		s.Findings[len(s.Findings)-1].Generation != 1 {
 		t.Fatal("historical Review not presented", s.Invocations)
 	}

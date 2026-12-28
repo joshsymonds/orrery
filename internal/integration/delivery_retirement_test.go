@@ -93,7 +93,7 @@ func TestDeliveryRetirementShipperScratchFile(t *testing.T) {
 	sh.run(t, fields{"argv": []string{"sh", "-ec", "echo notes >shipping-notes.txt"}}, true)
 	sh.finish(t, "released", "Installed CLI")
 	s := p.returned(t, sh.Session)
-	if !s.Releases[0].Released || len(s.Invocations) != 5 || s.Invocations[4].Role != "Director" {
+	if !s.Releases[0].Released || len(s.Invocations) != 3 || !directorNotified(s) {
 		t.Fatal(s.Invocations, s.Releases)
 	}
 }
@@ -110,7 +110,8 @@ func TestDeliveryRetirementDirectorScratchFile(t *testing.T) {
 	d.run(t, fields{"argv": []string{"sh", "-ec", "echo plan >plan.txt"}}, true)
 	d.send(t, fields{"prose": "Commissioned render."})
 	s := p.returned(t, d.Session)
-	if len(s.Notices) != 0 || s.Invocations[0].Summary != "Commissioned render." {
+	if len(s.Notices) != 1 || s.DirectorSession != d.Session || len(s.Invocations) != 1 ||
+		s.Invocations[0].Role != "Engineer" {
 		t.Fatal(s.Notices, s.Invocations)
 	}
 }
@@ -126,7 +127,7 @@ func TestDeliveryRetirementWaitThenReady(t *testing.T) {
 	p.next(t, "Reviewer", "candidate")
 	p.control(t, "sig", "signal", fields{"event": "device-ready", "detail": "Phone is on the desk"})
 	s := p.inspect(t, 0).Design
-	if len(s.Invocations) != 4 || s.Changes[0].Engineer == e.Session {
+	if len(s.Invocations) != 3 || s.Changes[0].Engineer == e.Session {
 		t.Fatal("missing wake", s.Invocations, s.Waits)
 	}
 	next := p.next(t, "Engineer", "device-ready")

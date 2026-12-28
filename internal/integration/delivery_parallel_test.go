@@ -185,7 +185,7 @@ func TestDeliveryJ2(t *testing.T) {
 	if len(s.Changes) != 2 || len(s.Assignments) != 2 || len(s.Candidates) != 2 || len(s.Reviews) != 2 ||
 		len(s.Findings) != 1 ||
 		len(s.Findings[0].Dispositions) != 1 ||
-		len(s.Invocations) != 10 {
+		len(s.Invocations) != 8 {
 		t.Fatalf("correction history %v", s)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -341,10 +341,8 @@ func independentReleases(t *testing.T, shared bool) {
 		},
 	)
 	d.finish(t, "done", "Both installed")
-	state := p.until(t, func(s *v1.Design) bool {
-		return s.Delivered != nil && s.Invocations[len(s.Invocations)-1].Status == "done"
-	})
-	if len(state.Releases) != 2 || len(state.Invocations) != 9 || len(state.Delivered.Releases) != 2 {
+	state := p.returned(t, d.Session)
+	if len(state.Releases) != 2 || len(state.Invocations) != 6 || len(state.Delivered.Releases) != 2 {
 		t.Fatal(state)
 	}
 	wantExit(t, daemon.stop(t), 0)
@@ -469,7 +467,7 @@ func TestDeliveryContributorScratch(t *testing.T) {
 	b.finish(t, "ready", "Transport contribution committed")
 	s := p.returned(t, b.Session)
 
-	if !s.Waits[0].Satisfied || len(s.Invocations) != 4 || s.Invocations[3].Role != "Engineer" {
+	if !s.Waits[0].Satisfied || len(s.Invocations) != 3 || s.Invocations[2].Role != "Engineer" {
 		t.Fatal("committed work stranded", s.Waits, s.Invocations)
 	}
 	for _, i := range s.Invocations {

@@ -57,7 +57,7 @@ func TestDeliveryCaptureRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, capture := range map[string]fields{
-		"missing":  {"argv": []string{"./unavailable", "--token", "private-example"}},
+		"missing":  {"revision": "fixed", "argv": []string{"./unavailable", "--token", "private-example"}},
 		"replaced": {"argv": []string{p.target}, "release": "fixed", "destination": p.target},
 	} {
 		call := fields{

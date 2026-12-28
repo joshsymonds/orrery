@@ -45,7 +45,7 @@ func (c *Controller) conversation(ctx context.Context, h http.Header) (string, e
 		host = c.host
 	}
 	row, err := c.db.EngineSession(ctx, id)
-	if err != nil || row.Host != host || (row.Kind != store.KindEngine && protocol.DeliveryRoleHint(id) != "Director") {
+	if err != nil || row.Host != host || row.Kind != store.KindEngine || protocol.DeliverySession(id) {
 		return "", denied("use the owner conversation on its current host")
 	}
 	return id, nil
@@ -130,9 +130,7 @@ func (c *Controller) submit(
 	default:
 		return invalid("choose draft, agree or start according to the owner's request")
 	}
-	if !protocol.DeliverySession(actor) {
-		s.record.Conversation = actor
-	}
+	s.record.Conversation = actor
 	h := s.History[len(s.History)-1]
 	h.Actor = actor
 	h.Detail = strings.TrimSpace(source + "\n" + h.Detail)
@@ -273,11 +271,13 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 	if words == "" {
 		return "", invalid("cite the owner's instruction")
 	}
-	if protocol.DeliverySession(actor) {
-		return s.directorMessage(actor, words, synthesis)
-	}
 	if s.version != 0 && s.record.Conversation != actor {
 		return "", denied("choose a new Design ID or use the originating conversation")
+	}
+	if actor == s.DirectorSession && actor != "" {
+		if source, err := s.directorInstruction(actor, words); err == nil {
+			return source, nil
+		}
 	}
 	seq, text, err := c.db.DesignInstruction(ctx, actor)
 	if err != nil {
@@ -298,10 +298,6 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 }
 
 func (s *state) directorInstruction(actor, words string) (string, error) {
-	return s.directorMessage(actor, words, false)
-}
-
-func (s *state) directorMessage(actor, words string, synthesis bool) (string, error) {
 	i := s.invocation(actor)
 	if i == nil || i.Role != director || i.State != running || !s.authorized(i) {
 		return "", denied("submit as the active Director of this Design")
@@ -313,9 +309,6 @@ func (s *state) directorMessage(actor, words string, synthesis bool) (string, er
 		}
 		if h.Generation != s.Generation || h.Cause != "message" || strings.TrimSpace(h.Detail) != words {
 			break
-		}
-		if synthesis && h.OperationId == s.record.DirectorMessage {
-			return "Director synthesis", nil
 		}
 		if h.OperationId == s.record.DirectorMessage {
 			return "", stale("owner message already recorded for this Design")
@@ -338,7 +331,7 @@ func (c *Controller) submitAgreement(ctx context.Context, s *state, actor string
 // transferDirector runs under the Design gate. The owner names the original
 // conversation explicitly so a stale transfer cannot select a different one.
 func (s *state) transferDirector(id string) error {
-	if id == "" || id != s.record.Conversation || protocol.DeliverySession(id) || s.combination() != nil {
+	if id == "" || id != s.record.Conversation || protocol.DeliverySession(id) {
 		return invalid("select the originating owner conversation")
 	}
 	if s.DirectorSession == id {
@@ -359,8 +352,22 @@ func (s *state) transferDirector(id string) error {
 		}
 		s.transferDirectorEvents(i.Id, id)
 	}
-	s.notify(id, owner, "Director transferred; inspect outstanding questions and work")
+	if s.combination() != nil {
+		s.transferBatchNotices(id)
+	} else {
+		s.notify(id, owner, "Director transferred; inspect outstanding questions and work")
+	}
 	return nil
+}
+
+func (s *state) transferBatchNotices(id string) {
+	for _, n := range s.Notices {
+		if n.Recipient == owner && !n.Acknowledged && n.SupersededBy == 0 &&
+			(n.Cause == "Review incomplete" || n.Cause == "combination not assembled") {
+			n.Recipient = id
+			n.DeliveredTo = ""
+		}
+	}
 }
 
 func (s *state) transferDirectorEvents(from, id string) {

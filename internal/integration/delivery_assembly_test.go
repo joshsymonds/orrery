@@ -17,7 +17,7 @@ func TestDeliveryJ6CorrectionBeforeExit(t *testing.T) {
 	r.send(t, fields{"die": true})
 	s := p.returned(t, r.Session)
 
-	if s.Changes[0].Engineer == s.Invocations[1].Id || len(s.Releases) > 0 {
+	if s.Changes[0].Engineer == s.Invocations[0].Id || len(s.Releases) > 0 {
 		t.Fatal("correction lost with reviewer")
 	}
 	e := p.next(t, "Engineer", "correction")
@@ -128,8 +128,8 @@ func TestDeliveryJ6AssemblyResponsibility(t *testing.T) {
 	a.act(t, "send", "submit", fields{"id": "combined", "changes": []string{"wire", "render"}})
 	a.finish(t, "ready", "Combined, list still prints null")
 	p.next(t, "Reviewer", "candidate").finish(t, "changes_requested", "Empty list still prints null")
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 1 })
-	n := s.Notices[1]
+	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 2 })
+	n := s.Notices[2]
 	if n.Cause != "correction" || s.Changes[1].Engineer != n.Recipient || s.Changes[0].Engineer != b.Session {
 		t.Fatal("correction followed input order", s.Notices)
 	}

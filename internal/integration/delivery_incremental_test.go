@@ -55,7 +55,7 @@ func TestDeliveryIncrementalAssembly(t *testing.T) {
 	last := labels.commit(t, "echo label >labels")
 	labels.finish(t, "ready", "Label supplied")
 	s := p.returned(t, labels.Session)
-	if len(s.Invocations) != 5 || len(s.Notices) != 6 || !s.Waits[0].Satisfied {
+	if len(s.Invocations) != 4 || len(s.Notices) != 7 || !s.Waits[0].Satisfied {
 		t.Fatal("duplicate notice or start", s.Invocations, s.Notices)
 	}
 	a.notice(t, "labels-ready", last)

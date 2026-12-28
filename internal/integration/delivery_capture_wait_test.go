@@ -30,7 +30,7 @@ func TestDeliveryCaptureWait(t *testing.T) {
 		e.act(t, "yield", "wait", wait)
 		e.finish(t, "blocked", "Repair committed while the base comparison runs")
 		before := p.returned(t, e.Session)
-		if len(before.Invocations) != 2 || len(before.Waits) != 1 || before.Waits[0].Satisfied {
+		if len(before.Invocations) != 1 || len(before.Waits) != 1 || before.Waits[0].Satisfied {
 			t.Fatal("unexpected work before completion", before.Invocations, before.Waits)
 		}
 		p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
@@ -38,7 +38,7 @@ func TestDeliveryCaptureWait(t *testing.T) {
 		conn.Close()
 		daemon = p.startOrreryd(t, true)
 		s := p.until(t, func(s *v1.Design) bool { return s.Attempts[0].Ended != 0 })
-		if !s.Waits[0].Satisfied || len(s.Invocations) != 3 || s.Invocations[2].State != "queued" {
+		if !s.Waits[0].Satisfied || len(s.Invocations) != 2 || s.Invocations[1].State != "queued" {
 			t.Fatal("completion must queue one wake with the receipt", s.Waits, s.Invocations)
 		}
 		p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
@@ -68,7 +68,7 @@ func TestDeliveryCaptureBeforeWait(t *testing.T) {
 	e := p.direct(t, "")
 	e.act(t, "probe", "capture", fields{"argv": []string{"echo", "probe-output"}, "async": true})
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Observations) > 0 })
-	if len(s.Signals) != 0 || len(s.Notices) != 0 {
+	if len(s.Signals) != 0 || len(s.Notices) != 1 {
 		t.Fatal("unsolicited completion", s.Signals, s.Notices)
 	}
 	wait := fields{"event": "capture:probe", "detail": "Need the result"}

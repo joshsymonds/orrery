@@ -109,8 +109,9 @@ func (y *yard) incident(id string) *v1.ReleaseIncident {
 
 func (y *yard) directors(id string) int {
 	n := 0
-	for _, i := range y.state(id).Invocations {
-		if i.Role == director {
+	s := y.state(id)
+	for _, i := range s.Notices {
+		if i.Recipient == s.DirectorSession {
 			n++
 		}
 	}

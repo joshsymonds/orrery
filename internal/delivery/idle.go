@@ -17,7 +17,7 @@ func (c *Controller) recoverIdle(s *state) bool {
 		return false
 	}
 	i := s.idleSource()
-	if i == nil || s.routedBlocker(i) || s.progressPending() {
+	if i == nil || s.routedBlocker(i) || s.reviewRouted(i) || s.progressPending() {
 		return false
 	}
 	if i.Role == director {
@@ -52,7 +52,7 @@ func (s *state) idleSource() *v1.Invocation {
 		}
 		if h.Cause == "return" {
 			i := s.invocation(h.Actor)
-			if s.authorized(i) && idleReturn(i) {
+			if (s.authorized(i) || s.lastCommissionedTurn(i)) && idleReturn(i) {
 				return i
 			}
 			return nil
@@ -138,4 +138,15 @@ func (s *state) publicationPending(k *v1.Candidate) bool {
 	recorded, err := s.rollout(r.Candidate)
 	return err != nil || recorded != nil &&
 		(recorded.Uncertain() || recorded.Active() && s.course(r, recorded) == carriesOn)
+}
+
+func (s *state) lastCommissionedTurn(i *v1.Invocation) bool {
+	return i.GetRole() == director && s.DirectorSession == "" && i.Generation == s.Generation
+}
+
+func (s *state) reviewRouted(i *v1.Invocation) bool {
+	ch := s.change(i.Subject.GetId())
+	return ch != nil && ch.Candidate != "" && slices.ContainsFunc(s.Notices, func(n *v1.Notice) bool {
+		return n.Source == ch.Candidate && n.Cause == "Review incomplete" && n.SupersededBy == 0
+	})
 }

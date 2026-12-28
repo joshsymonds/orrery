@@ -16,7 +16,7 @@ func TestDeliveryCurrentStop(t *testing.T) {
 	i := p.next(t, "Implementer", "assignment")
 	p.control(t, "halt", "stop", e.Session)
 	s := p.returned(t, e.Session)
-	t.Log("stopped", s.Invocations[1].Fault, s.Changes[0].Phase)
+	t.Log("stopped", s.Invocations[0].Fault, s.Changes[0].Phase)
 	i.finish(t, "blocked", "I need help.")
 	s = p.returned(t, i.Session)
 	if s.Changes[0].Engineer != e.Session {
@@ -34,7 +34,7 @@ func TestDeliveryCurrentProfile(t *testing.T) {
 	e.act(t, "sub", "submit", fields{"id": "fixed", "changes": []string{"render"}})
 	e.finish(t, "ready", "See fixed")
 	s := p.returned(t, e.Session)
-	t.Log("review", s.Invocations[2].State)
+	t.Log("review", s.Invocations[1].State)
 	a := p.agreement()
 	stepReadoptWrite(
 		t,
@@ -49,8 +49,8 @@ func TestDeliveryCurrentProfile(t *testing.T) {
 	p.control(t, "unpause", "execution", "EXECUTION_INTENT_ACTIVE")
 	p.next(t, "Reviewer", "candidate")
 	s = p.inspect(t, 0).Design
-	if s.Invocations[2].Profile != "example-other" {
-		t.Errorf("running profile %s, agreement %s", s.Invocations[2].Profile, s.Agreements[0].Profiles["Reviewer"])
+	if s.Invocations[1].Profile != "example-other" {
+		t.Errorf("running profile %s, agreement %s", s.Invocations[1].Profile, s.Agreements[0].Profiles["Reviewer"])
 	}
 }
 
@@ -101,6 +101,8 @@ func retainedWait(t *testing.T, beforeRetention bool) {
 	i.finish(t, "blocked", "Phone unavailable")
 	p.returned(t, i.Session)
 	e.notice(t, "patch")
+	d.finish(t, "done", "Waiting on device")
+	p.returned(t, d.Session)
 	a := p.agreement()
 	a["constraints"], a["expectedGeneration"], a["operationId"] = "Leave docs alone", 1, "amend"
 	if c, b := p.request(t, "Agree", a); c != 200 {

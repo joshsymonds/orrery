@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -465,12 +464,7 @@ func TestDirectorWaitsForHealth(t *testing.T) {
 	y.singleton(shippedList, "app")
 	y.publish("list")
 	y.settle()
-	directed := func() bool {
-		return slices.ContainsFunc(
-			y.state("list").Invocations,
-			func(i *v1.Invocation) bool { return i.Role == director },
-		)
-	}
+	directed := func() bool { return y.directors("list") > 0 }
 	if r := y.released("list"); !r.Released || r.Health != "pending" || directed() {
 		t.Fatalf("want a publication without a verdict yet: %v", r)
 	}

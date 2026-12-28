@@ -20,9 +20,9 @@ func TestDeliveryContinuityConsumed(t *testing.T) {
 	d.act(t, "other", "wait", fields{"event": "device", "detail": "Wait for device"})
 	d.finish(t, "done", "Waiting only for device")
 	s := p.returned(t, d.Session)
-	if len(s.Invocations) != 1 {
+	if len(s.Invocations) != 0 {
 		extra := p.next(t, "Director", "format")
-		t.Errorf("unrequested extra Director %s for %s; waits %v", extra.Session, s.Invocations[1].Cause, s.Waits)
+		t.Errorf("unrequested extra Director %s for %s; waits %v", extra.Session, s.Invocations[0].Cause, s.Waits)
 	}
 }
 func TestDeliveryContinuityNarrow(t *testing.T) {
@@ -91,8 +91,8 @@ func TestDeliveryContinuityPauseMessage(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	s := p.inspect(t, 0).Design
-	if len(s.Invocations) != 2 || s.Invocations[1].Role != "Director" {
-		t.Errorf("message remains on %s Director after resume and restart %v", s.Invocations[0].State, s.Notices)
+	if len(s.Invocations) != 0 || !directorNotified(s) {
+		t.Errorf("message remains on %s Director after resume and restart %v", s.DirectorSession, s.Notices)
 	}
 }
 func TestDeliveryContinuityRetainBlocked(t *testing.T) {
@@ -241,8 +241,8 @@ func TestDeliveryContinuityDirectorProse(t *testing.T) {
 	d.act(t, "reply", "note", "The design requires []")
 	d.send(t, fields{"prose": "The design requires []"})
 	s := p.returned(t, d.Session)
-	if s.Invocations[1].Fault != "" {
-		t.Errorf("owner conversation generated format failure %+v", s.Invocations[1].Fault)
+	if len(s.Invocations) != 0 || s.DirectorSession != d.Session {
+		t.Fatal("Director prose created worker state", s.Invocations)
 	}
 }
 func TestDeliveryContinuityLateAssignment(t *testing.T) {
@@ -377,10 +377,10 @@ func TestDeliveryContinuityReleasePause(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	s := p.inspect(t, 0).Design
-	if !s.Releases[0].Released || len(s.Invocations) != 5 || s.Invocations[4].Role != "Director" {
+	if !s.Releases[0].Released || len(s.Invocations) != 3 || !directorNotified(s) {
 		t.Errorf(
 			"Release remains undelivered to %s Director after resume and restart %v",
-			s.Invocations[0].State,
+			s.DirectorSession,
 			s.Notices,
 		)
 	}

@@ -27,7 +27,7 @@ func TestDeliveryAmendCorrection(t *testing.T) {
 	}
 	p.next(t, "Reviewer", "candidate")
 	s := p.inspect(t, 0).Design
-	if len(s.Reviews) != 2 || s.Candidates[1].Revision != s.Invocations[3].Revision {
+	if len(s.Reviews) != 2 || s.Candidates[1].Revision != s.Invocations[2].Revision {
 		t.Fatal(s.Invocations)
 	}
 }
@@ -56,7 +56,7 @@ func TestDeliveryAwaitOwnAcceptance(t *testing.T) {
 	next := p.next(t, "Engineer", "reviewed")
 	next.finish(t, "ready", "Confirmed accepted, nothing else remains")
 	s := p.returned(t, next.Session)
-	if len(s.Invocations) != 5 {
+	if len(s.Invocations) != 3 || !directorNotified(s) {
 		t.Fatal("expected one actionable Director return", s.Invocations)
 	}
 	d = p.next(t, "Director", "accepted")
@@ -81,7 +81,7 @@ func (p *deliveryProject) resumeAmendment(t *testing.T) *deliveryPeer {
 	t.Helper()
 	s := p.inspect(t, 0).Design
 	if s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED || s.Generation != 2 ||
-		s.Invocations[len(s.Invocations)-1].State != "queued" {
+		!directorNotified(s) || s.Notices[len(s.Notices)-1].DeliveredTo != "" {
 		t.Fatal("amendment overrode pause", s.Execution, s.Invocations)
 	}
 	if code, b := p.request(
@@ -113,8 +113,8 @@ func TestDeliveryEngineerLaunch(t *testing.T) {
 	s := p.returned(t, d.Session)
 	failed := s.Changes[0].Engineer
 	s = p.returned(t, failed)
-	if len(s.Invocations) != 2 || len(s.Notices) != 1 || s.Notices[0].Recipient != "owner" ||
-		s.Notices[0].Source != failed {
+	if len(s.Invocations) != 1 || len(s.Notices) != 2 || s.Notices[1].Recipient != "owner" ||
+		s.Notices[1].Source != failed {
 		t.Fatal("missing launch remedy for owner", s.Notices, s.Invocations)
 	}
 	a = p.agreement()
@@ -140,7 +140,7 @@ func TestDeliveryPartialAmend(t *testing.T) {
 	e.act(t, "needphone", "wait", fields{"event": "device", "detail": "Still need device"})
 	e.finish(t, "blocked", "Amended the fix. Awaiting verification on phone before submitting.")
 	s := p.returned(t, e.Session)
-	i := s.Invocations[3]
+	i := s.Invocations[2]
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	p.control(t, "online", "signal", fields{"event": "device", "detail": "phone ready"})
@@ -241,7 +241,7 @@ func TestDeliveryAwaitAssembly(t *testing.T) {
 	render.finish(t, "ready", "Ready for Review")
 	p.accept(t)
 	s := p.until(t, func(s *v1.Design) bool { return s.Waits[0].Satisfied })
-	if len(s.Invocations) != 5 {
+	if len(s.Invocations) != 4 {
 		t.Fatal("premature Director", s.Invocations)
 	}
 	render = p.next(t, "Engineer", "reviewed")
@@ -267,7 +267,7 @@ func TestDeliveryReleaseOverlap(t *testing.T) {
 	ship.act(t, "install", "publish", p.target)
 	ship.finish(t, "released", "Installed")
 	s := p.returned(t, ship.Session)
-	if !s.Releases[0].Released || len(s.Invocations) != 5 {
+	if !s.Releases[0].Released || len(s.Invocations) != 4 {
 		t.Fatal("expected publication without a premature fulfillment turn", s.Invocations)
 	}
 	follow.act(
@@ -277,7 +277,7 @@ func TestDeliveryReleaseOverlap(t *testing.T) {
 		fields{"text": "Device output matches [3]", "blueprints": []string{"populated"}},
 	)
 	follow.finish(t, "ready", "Device verified")
-	if s = p.returned(t, follow.Session); len(s.Invocations) != 6 {
+	if s = p.returned(t, follow.Session); len(s.Invocations) != 4 || !directorNotified(s) {
 		t.Fatal("missing Director handoff", s.Invocations)
 	}
 	d := p.next(t, "Director", "released")
@@ -306,8 +306,8 @@ func TestDeliveryAssemblyResume(t *testing.T) {
 	p.control(t, "online", "signal", fields{"event": "phone", "detail": "Available"})
 	follow := p.next(t, "Engineer", "phone")
 	head := follow.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
-	if head != combined || s.Invocations[2].OutsideScope {
-		t.Fatal("lost partial assembly", head, s.Invocations[2])
+	if head != combined || s.Invocations[1].OutsideScope {
+		t.Fatal("lost partial assembly", head, s.Invocations[1])
 	}
 	follow.act(t, "offer", "submit", fields{"id": "combined", "changes": []string{"wire", "render"}})
 	follow.finish(t, "ready", "Combined on the verified device")

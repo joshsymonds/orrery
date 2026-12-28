@@ -86,7 +86,7 @@ func TestDiscoveryReportsCoverageForMaterialJudgment(t *testing.T) {
 func TestRecoveryKeepsPartialDiscoveryWithInterruptedPeer(t *testing.T) {
 	s, r, peer := partialDiscovery()
 	interrupted := s.invocation(r.Assignments[5])
-	interrupted.Fault = "gateway unavailable"
+	interrupted.Stopped = true
 	s.advance(r, time.Now())
 	if r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
 		t.Fatal("failure treated as coverage")
@@ -124,5 +124,87 @@ func TestUpgradeSealedDiscoveryCoverage(t *testing.T) {
 	}
 	if next.Stage != materiality || !proto.Equal(before, r) || !slices.Equal(r.Findings, next.Findings) {
 		t.Fatal("unexpected re-investigation", next.Stage)
+	}
+}
+
+func TestDiscoveryLostReturnNeedsAnExplicitCoverageVerdict(t *testing.T) {
+	s, r, _ := partialDiscovery()
+	lost := s.invocation(r.Assignments[5])
+	lost.Fault, lost.Status, lost.Summary = "worker unavailable", "", ""
+	s.advance(r, time.Now())
+	if r.Stage != materiality || r.Sealed != 0 {
+		t.Fatalf("missing return discarded the wave: %s", r.Gap)
+	}
+	judge := s.invocation(r.Assignments[len(r.Assignments)-1])
+	key := coveragePrefix + lost.Id
+	if !slices.Contains(judge.ReviewTask.Claims, key) || !slices.Contains(judge.ReviewTask.Claims, "original") {
+		t.Fatalf("missing claim or coverage question: %v", judge.ReviewTask.Claims)
+	}
+	prompt, err := s.reviewPrompt(t.Context(), judge)
+	if err != nil || !strings.Contains(prompt, key) || !strings.Contains(prompt, "no usable report") {
+		t.Fatalf("missing coverage evidence: %v %s", err, prompt)
+	}
+	for _, id := range judge.ReviewTask.Claims {
+		result := dismissClaim
+		if id == key {
+			result = claimGap
+		}
+		err = s.verdict(
+			judge.ReviewTask,
+			&v1.Verdict{Finding: id, Result: result, Evidence: "retry behavior unmeasured",
+				Rating: &v1.ReviewRating{Impact: 2, Reach: 2, Frequency: 2, Persistence: 2}},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	judge.State, judge.Status, judge.Summary, judge.ReviewTask.Sealed = ended, done, "judged", 400
+	s.advance(r, time.Now())
+	if r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE || !strings.Contains(r.Gap, key) {
+		t.Fatalf("essential gap silently passed: %v", r)
+	}
+}
+
+func TestRecoveryJudgesSavedClaimWithoutReplayingLostReport(t *testing.T) {
+	s, r, peer := partialDiscovery()
+	peer.Status, peer.Summary, peer.Fault = "", "", "lost final report"
+	peer.ReviewTask.Scope = "original investigation request"
+	s.incomplete(r, "missing evidence or interrupted "+peer.Id, time.Now())
+	before := proto.CloneOf(r)
+	n := len(s.Invocations)
+	if err := s.authorizeDiscovery(
+		&v1.DiscoveryGrant{Candidate: r.Candidate, Risk: "assess saved evidence"},
+		time.Now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	next := s.lastReview(s.candidate("new"))
+	s.advance(next, time.Now())
+	if next.Stage != materiality || len(s.Invocations) != n+1 || !proto.Equal(before, r) {
+		t.Fatalf("repeated Discovery or changed the sealed wave: %s", next.Stage)
+	}
+	judge := s.invocation(next.Assignments[len(next.Assignments)-1])
+	if !slices.Equal(judge.ReviewTask.Claims, []string{"original", coveragePrefix + peer.Id}) {
+		t.Fatal(judge.ReviewTask.Claims)
+	}
+	prompt, err := s.reviewPrompt(t.Context(), judge)
+	if err != nil || strings.Contains(prompt, peer.ReviewTask.Scope) {
+		t.Fatal("forwarded the original task instead of the coverage record", err)
+	}
+}
+
+func TestDiscoveryWithoutEvidenceStaysIncomplete(t *testing.T) {
+	s, r, _ := partialDiscovery()
+	r.Findings = nil
+	for _, id := range r.Assignments {
+		i := s.invocation(id)
+		if i.ReviewTask.Stage == discovery {
+			i.Status, i.Summary, i.Fault = "", "", "transport lost"
+			i.ReviewTask.Claims = nil
+		}
+	}
+	s.advance(r, time.Now())
+	if r.Conclusion != v1.Conclusion_CONCLUSION_INCONCLUSIVE {
+		t.Fatal(r.Stage)
 	}
 }

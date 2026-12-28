@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/store"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -54,7 +56,7 @@ func TestDeliveryCrossingSameEvent(t *testing.T) {
 			e.notice(t, "device", id)
 		}
 		if id == "one" {
-			e.act(t, "ack", "acknowledge", "notice-1")
+			e.act(t, "ack", "acknowledge", "notice-2")
 		}
 	}
 	e.finish(t, "blocked", "Still waiting on second device")
@@ -87,8 +89,8 @@ func TestDeliveryCrossingPauseAssignment(t *testing.T) {
 	p.returned(t, e.Session)
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
 	s := p.inspect(t, 0).Design
-	if s.Changes[0].Engineer == e.Session && s.Notices[0].DeliveredTo == "" {
-		t.Errorf("notice left with ended Engineer %s, %v", s.Invocations[1].State, s.Notices)
+	if s.Changes[0].Engineer == e.Session && s.Notices[1].DeliveredTo == "" {
+		t.Errorf("notice left with ended Engineer %s, %v", s.Invocations[0].State, s.Notices)
 	}
 }
 
@@ -240,10 +242,10 @@ func TestDeliveryCrossingCorrectionDisposition(t *testing.T) {
 	)
 	r.finish(t, "accepted", "Accept but routed a correction")
 	s := p.until(t, func(s *v1.Design) bool { return s.Reviews[0].Conclusion != 0 })
-	if len(s.Releases) > 0 || s.Changes[0].Engineer == s.Invocations[1].Id {
+	if len(s.Releases) > 0 || s.Changes[0].Engineer == s.Invocations[0].Id {
 		t.Errorf(
 			"other Engineer disposed Render correction. Shipper commissioned, original engineer unchanged=%v",
-			s.Changes[0].Engineer == s.Invocations[1].Id,
+			s.Changes[0].Engineer == s.Invocations[0].Id,
 		)
 	}
 }
@@ -317,9 +319,14 @@ func TestDeliveryCrossingDirectorLoss(t *testing.T) {
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.send(t, fields{"die": true})
-	s := p.returned(t, d.Session)
-	if s.Invocations[0].Status != "" {
-		t.Errorf("unexpected status after exit %s", s.Invocations[0])
+	p.waitForHistory(
+		t,
+		d.Session,
+		func(h store.EngineHistory) bool { return h.State == "failed" || h.State == "interrupted" },
+	)
+	s := p.inspect(t, 0).Design
+	if len(s.Invocations) != 0 || s.DirectorSession != d.Session {
+		t.Fatal("replaced the failed conversation", s.Invocations)
 	}
 }
 
@@ -333,8 +340,8 @@ func TestDeliveryCrossingSignalBeforeWait(t *testing.T) {
 	e.act(t, "handled", "note", "Device worked. Need a different decision from Director.")
 	e.finish(t, "blocked", "New issue. Need agreement changes.")
 	s := p.returned(t, e.Session)
-	if len(s.Invocations) > 2 && s.Invocations[2].Role == "Engineer" {
-		t.Errorf("restarted on consumed inline event: %s", s.Invocations[2])
+	if len(s.Invocations) > 1 && s.Invocations[1].Role == "Engineer" {
+		t.Errorf("restarted on consumed inline event: %s", s.Invocations[1])
 	}
 }
 
@@ -350,7 +357,7 @@ func TestDeliveryCrossingClarify(t *testing.T) {
 	}
 	p.control(t, "tell", "message", "Explain the empty case before I authorize work")
 	s := p.inspect(t, 0).Design
-	if len(s.Invocations) != 1 ||
+	if len(s.Invocations) != 0 ||
 		s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED {
 		t.Fatal("clarification cannot launch", s.Invocations)
 	}
@@ -374,7 +381,7 @@ func TestDeliveryCrossingClarify(t *testing.T) {
 		false,
 	)
 	d.finish(t, "done", "The empty case prints an empty list.")
-	if s := p.returned(t, d.Session); len(s.Changes) != 0 || len(s.Invocations) != 1 {
+	if s := p.returned(t, d.Session); len(s.Changes) != 0 || len(s.Invocations) != 0 {
 		t.Fatal("work without authority")
 	}
 }
