@@ -166,15 +166,12 @@ func (v view) actions() []string {
 func (v view) shippingActions(all []string) []string {
 	if v.i.Role == Shipper && obligation.Delegated(v.d, v.project) {
 		all = slices.DeleteFunc(all, func(a string) bool {
-			return strings.HasPrefix(a, `{"capture"`) || strings.HasPrefix(a, `{"publish"`) ||
-				strings.HasPrefix(
-					a,
-					`{"rollout"`,
-				) || strings.HasPrefix(a, `{"plan"`) || strings.HasPrefix(a, `{"assure"`)
+			return strings.HasPrefix(a, `{"publish"`) || strings.HasPrefix(a, `{"rollout"`) ||
+				strings.HasPrefix(a, `{"plan"`) ||
+				strings.HasPrefix(a, `{"assure"`)
 		})
 		all = append(
 			all,
-			`{"capture":{"argv":["git","status"],"readback":true}} runs your argv in a fresh accepted checkout. Omit readback for changes. Optional host or async. Keep secrets out of arguments, output and evidence. Inspect attempt by operation ID. Wait on capture:ID.`,
 			`{"confirm":{"destination":"service:app","observation":"readback-id","explanation":"what proves the accepted version reached it","health":"healthy"}} cites a separate successful readback. Health can also be failed, unknown or omitted. Omit destination and health to confirm source publication for parallel hosted CI only.`,
 		)
 	} else if v.i.Role == Shipper {
@@ -207,7 +204,6 @@ func (v view) roleActions() []string {
 		note        = `{"note":"context"} helps a successor.`
 		ask         = `{"ask":{"event":"question-id","detail":"question"}} requests a decision.`
 		wait        = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
-		capture     = `{"capture":{"argv":["./tool"],"async":true}} for slow checks. Keep inputs stable. Work in parallel. Inspect attempt by id (await=true to wait).`
 		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
 		relate      = `{"relate":{"kind":"companion","change":"id","withDesign":"id","withChange":"id","reason":"why"}} says what ships together. Other kinds: requires, conflicts. {"relate":{"withdraw":"operation-id","reason":"why"}} ends one.`
 		request     = `{"request":"candidate-id"} asks for the checks and Review a Candidate still lacks, without repeating any.`
@@ -225,8 +221,6 @@ func (v view) roleActions() []string {
 		return []string{
 			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts or revises a ` +
 				`Change. Own a file, dir/ or . for the repository. Add "revision" for existing work or "integrates" for other Change IDs to assemble. To change only the target, send id and target. "Accepted" stops before publication.`,
-			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
-				`exercises what was published and returns an observation id.`,
 			correct,
 			`{"retain":{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"id"},"explanation":"why unaffected"}} retains accepted work or a Change (SUBJECT_KIND_CHANGE) after amendment.`,
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
@@ -244,7 +238,6 @@ func (v view) roleActions() []string {
 		}
 	case Engineer:
 		actions := []string{
-			capture + ` Compare with revision=agreed base. After submit, revision=Candidate ID records evidence on that commit. Report failures and gaps. Review decides acceptance.`,
 			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} uses HEAD. ` +
 				`Own files or dir/. Optional base is a full commit ID.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,
@@ -257,7 +250,7 @@ func (v view) roleActions() []string {
 			resolve,
 			note,
 			ask,
-			wait + " For a capture use event capture:<operationId>. Inspect an inline answer now, otherwise commit and return blocked.",
+			wait + " For a command use event capture:<operationId>. Inspect an inline answer now, otherwise commit and return blocked.",
 		}
 		if v.agreement.GetSingleReviewer() {
 			actions = append(actions, retryReview)
@@ -267,7 +260,7 @@ func (v view) roleActions() []string {
 		}
 		return actions
 	case Implementer:
-		return []string{capture, observe, finding, note, ask}
+		return []string{observe, finding, note, ask}
 	case Reviewer:
 		if v.i.Consultation != "" {
 			return []string{observe, finding, note, ask}
@@ -286,7 +279,6 @@ func (v view) roleActions() []string {
 			`{"publish":"authorized destination"} installs there, or confirms what is already installed.`,
 			`{"plan":{"outcome":"what is owed","steps":[{"id":"id","action":"how","resources":["all it changes"],"requires":["claim"]}],"claims":[{"id":"claim","expected":"what to observe"}],"reason":"why"}} ` +
 				`records or replaces the plan. It grants nothing. A write waits for the claims its step requires.`,
-			`{"capture":{"argv":["./probe"]}} observes without changing the target, and returns an observation id.`,
 			`{"assure":{"claim":"id","standing":"met","explanation":"why","observations":["id"]}} judges a claim. Also failed, unknown.`,
 			`{"rollout":{"reason":"why"}} looks at a stopped rollout again. Add "rollback":["destination"] to restore, and "incident":"id" to answer only that stop.`,
 			`{"refreshGuidance":{"reason":"why","reassess":["destination or resource"]}} ` +
@@ -307,4 +299,34 @@ func DoneValue(role string) string {
 		return values[0]
 	}
 	return ""
+}
+
+// command gives a standalone example outside the delivery_act envelope.
+func (v view) command() string {
+	if v.i.Discussion {
+		return ""
+	}
+	const start = `run_command {"operationId":"new-id","argv":`
+	switch v.i.Role {
+	case Director:
+		return start + `["target","arg"],"release":"id","destination":"target","blueprints":["id"],"await":true} ` +
+			"exercises an authorized publication. For a clean checkout use revision=accepted Candidate ID instead."
+	case Engineer, Implementer:
+		example := start + `["./check"]} runs here. For heavy or long work add "schedule":{"cpus":2,"memoryMib":2048}.` +
+			" Optional host pin. Opt into top-level reuse:true only for equivalent scheduled work. " +
+			"Keep timing and effects fresh. Use ID to await or cancel."
+		if v.i.Role == Engineer {
+			example += " Compare with revision=agreed base. After submit set revision=Candidate ID. " +
+				"Report gaps and failures. Review decides acceptance."
+		}
+		return example
+	case Shipper:
+		if obligation.Delegated(v.d, v.project) {
+			return start + `["git","status"],"readback":true} runs in a fresh accepted checkout. ` +
+				"Omit readback for changes. Always run fresh. Keep secrets out of argv, output and evidence. Wait on capture:ID."
+		}
+		return start + `["./probe"],"await":true} observes without changing the target. Cite the returned Observation.`
+	default:
+		return ""
+	}
 }

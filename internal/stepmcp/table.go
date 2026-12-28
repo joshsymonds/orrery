@@ -64,9 +64,13 @@ func NewTable(steps enginev1connect.StepsClient, opts ...Option) (*Table, error)
 	if err != nil {
 		return nil, err
 	}
+	instructions := serverInstructions
+	if len(runs) > 0 {
+		instructions += commandInstructions + "\nFor Director evidence add designId and generation."
+	}
 	return sortedTable(
 		slices.Concat(stepList, cronList, conversation, goals, runs, placement, schedules),
-		serverInstructions,
+		instructions,
 		stepInstructions,
 	)
 }

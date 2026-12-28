@@ -62,12 +62,12 @@ const (
 
 	instructionField = "ownerInstruction"
 	generationField  = "generation"
+	designIDField    = "designId"
 )
 
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
 // controller judges the rest.
 func deliveryRequired() map[protoreflect.Name][]string {
-	const designID = "designId"
 	const explanation = "explanation"
 	return map[protoreflect.Name][]string{
 		"RunCommandRequest":    {operationField},
@@ -76,10 +76,10 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"DesignReviewRequest":  {"ownerWords"},
 		"DesignSynthesis":      {"summary"},
 		"DesignResolution":     {findingField, resultField},
-		"DesignSubmission":     {operationField, designID, decisionField, instructionField},
+		"DesignSubmission":     {operationField, designIDField, decisionField, instructionField},
 		"Blueprint":            {"id", "expected"},
-		actRequestName:         {operationField, designID, generationField},
-		"InspectRequest":       {designID, partField},
+		actRequestName:         {operationField, designIDField, generationField},
+		"InspectRequest":       {designIDField, partField},
 		"Commission":           {"id"},
 		"Delegate":             {"id", "title", "brief"},
 		"Schedule":             {"cpus", "memoryMib"},
@@ -94,7 +94,6 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Assessment":           {"assignment", explanation},
 		"Correction":           {"change", findingField},
 		"Guidance":             {"change", detailField},
-		"Capture":              {"argv"},
 		"Confirmation":         {"observation", "explanation"},
 		"RetryChecks":          {"candidates"},
 		"Package":              {"digest", "size"},
@@ -170,7 +169,11 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 			delete(properties, legacy)
 		}
 	}
-	if _, ok := message.(*v1.ActRequest); ok {
+	switch message.(type) {
+	case *v1.RunCommandRequest:
+		// The command and its schedule repeat several lists of strings.
+		shareDefinitions(schema, make(map[string]any), map[string]any{"s": listSchema()}, true)
+	case *v1.ActRequest:
 		defs := make(map[string]any)
 		if role != shipperRole {
 			defs["s"] = listSchema()
@@ -265,14 +268,9 @@ func actionInputs(schema map[string]any, action, role string) {
 			delete(fields, name)
 		}
 	}
-	if role == "" {
-		if action == captureField {
-			delete(fields, "readback")
-			delete(fields, "schedule")
-		}
-		return
+	if role != "" {
+		roleInputs(schema, fields, action, role)
 	}
-	roleInputs(schema, fields, action, role)
 }
 
 // guardedChoices are the fields of a rollout decision that answer a guarded transition.
@@ -297,34 +295,6 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 		delete(fields, "groups")
 	case verdictField:
 		verdictInputs(schema, fields, role)
-	case captureField:
-		captureInputs(fields, role)
-	}
-}
-
-func captureInputs(fields map[string]any, role string) {
-	if role == shipperRole {
-		delete(fields, "share")
-	} else {
-		delete(fields, "readback")
-	}
-	if role == experimentRole {
-		delete(fields, "share")
-		delete(fields, "async")
-		delete(fields, "schedule")
-	}
-	if role != directorRole {
-		delete(fields, "destination")
-		delete(fields, "release")
-	}
-	if role == directorRole {
-		delete(fields, "share")
-		fields["revision"] = map[string]any{
-			typeKey:       stringType,
-			"description": "Current accepted Candidate ID for a fresh checkout.",
-		}
-	} else if role != engineerRole {
-		delete(fields, "revision")
 	}
 }
 
@@ -415,7 +385,7 @@ func offered(role, name string) bool {
 		return reviewField(role, name)
 	}
 	switch name {
-	case captureField, "retryAttempt":
+	case "retryAttempt":
 		return !legacyReviewer(role)
 	case claimField, verdictField:
 		return false
@@ -441,10 +411,16 @@ func offered(role, name string) bool {
 // hidden reports a retired field, one that has a tool of its own, and one that the role does not use. The table of a
 // session without a role hint leaves out what only some roles decide, so that it stays small.
 func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
+	switch message.Name() {
+	case "RunCommandRequest":
+		return !commandField(role, field)
+	case "Schedule":
+		return field == "reuse" // Only run_command's top-level opt-in is advertised.
+	}
 	switch field {
 	case "retryAttempt":
 		return role == "" || !offered(role, field)
-	case "checks", "retryCheck", "retryChecks", guidancePart: // delivery_guide carries the query on its own.
+	case captureField, "checks", "retryCheck", "retryChecks", guidancePart:
 		return true
 	case "confirm", planField, assureField, refreshField:
 		return role != shipperRole
@@ -468,11 +444,11 @@ func releaseField(role, name string) bool {
 
 func reviewField(role, name string) bool {
 	switch name {
-	case captureField, "await":
+	case "await":
 		return role == experimentRole
 	case findingField:
 		return role == draftRole || role == journeysRole
-	case operationField, generationField, "designId", partField, "id", "cursor":
+	case operationField, generationField, designIDField, partField, "id", "cursor":
 		return true
 	case "correct":
 		return role == decisionField || role == closureRole

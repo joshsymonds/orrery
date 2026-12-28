@@ -134,8 +134,10 @@ subcommands:
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
-  run --host HOST [--id ID] [--async] -- ARGV   run a durable command and print its JSON receipt
-  run --id ID [--await | --cancel]               retrieve or cancel the command
+  run [--host HOST] [--id ID] [--async] -- ARGV run on the current or named host and print a JSON receipt
+                                                add --cpus N --memory-mib N to schedule, --reuse to accept equivalent work
+                                                for Director evidence add --design-id ID --generation N --revision ID
+  run --id ID [--await] [--cancel]              retrieve or cancel the command
   delivery tell DESIGN GENERATION OPERATION     read an owner message for the Director from stdin
   delivery move DESIGN --host HOST              place future Design work on a configured host
   delivery recover EXECUTION [--restore]        print what this host knows of a guarded command while no controller

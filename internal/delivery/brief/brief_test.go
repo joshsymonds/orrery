@@ -238,7 +238,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 		"Director": {
 			"answer",
 			"ask",
-			"capture",
+			"run_command",
 			"commission",
 			"correct",
 			"finding",
@@ -255,7 +255,7 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"answer",
 			"ask",
 			"assess",
-			"capture",
+			"run_command",
 			"delegate",
 			"finding",
 			"note",
@@ -266,11 +266,21 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 			"submit",
 			"wait",
 		},
-		"Implementer": {"ask", "capture", "finding", "note", "observe"},
+		"Implementer": {"ask", "run_command", "finding", "note", "observe"},
 		"Reviewer":    {"ask", "consult", "correct", "finding", "note", "observe", "wait"},
 		"Shipper": {
-			"ask", "assure", "capture", "finding", "note", "observe", "plan", "publish", "refreshGuidance", "request",
-			"rollout", "wait",
+			"ask",
+			"assure",
+			"run_command",
+			"finding",
+			"note",
+			"observe",
+			"plan",
+			"publish",
+			"refreshGuidance",
+			"request",
+			"rollout",
+			"wait",
 		},
 	}
 	for _, i := range calls() {
@@ -296,6 +306,18 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 						t.Errorf("inspect %s: %v", raw, err)
 					}
 					got = append(got, name)
+				case name == "run_command":
+					q := new(v1.RunCommandRequest)
+					if err := protojson.Unmarshal(raw, q); err != nil || q.OperationId == "" || len(q.Argv) == 0 {
+						t.Errorf("incomplete run_command %s: %v", raw, err)
+					}
+					if i.Role == "Engineer" || i.Role == "Implementer" {
+						if q.Await || q.Revision != "" {
+							t.Errorf("expected an asynchronous workspace example, got %v", q)
+						}
+						contains(t, text, "schedule", "cpus", "memoryMib", "reuse", "await", "cancel")
+					}
+					got = append(got, name)
 				case name == "delivery_act":
 					if err := json.Unmarshal(raw, &envelope); err != nil {
 						t.Fatal(err)
@@ -318,12 +340,6 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 					}
 					if act.Action == nil || act.DesignId != "list" || act.Generation != 1 || act.OperationId == "" {
 						t.Errorf("incomplete act %s", encoded)
-					}
-					if c := act.GetCapture(); c != nil && (i.Role == "Engineer" || i.Role == "Implementer") {
-						if !c.Async || len(c.Argv) == 0 || c.Revision != "" {
-							t.Errorf("expected a usable asynchronous workspace example, got %v", c)
-						}
-						contains(t, text, "attempt", "await")
 					}
 					got = append(got, slices.Collect(maps.Keys(action))...)
 				}
@@ -555,6 +571,21 @@ func TestReviewerBriefKeepsAuthorsApart(t *testing.T) {
 		"author justification",
 		"Marker ready",
 	)
+}
+
+func TestCommandBriefScope(t *testing.T) {
+	d := record()
+	d.Agreements[0].Publication = v1.Publication_PUBLICATION_REQUIRED
+	shipper := call("Shipper", "retry", v1.SubjectKind_SUBJECT_KIND_RELEASE, "fixed")
+	text := brief.WithProject(d, shipper, &v1.ShippingInstruction{Mandate: true, Repository: true})
+	contains(t, text, "run_command", `"readback":true`, `"confirm"`)
+	omits(t, text, `"capture"`)
+	for _, i := range calls() {
+		if i.Role == "Reviewer" || i.Role == "Director" {
+			i.Discussion = i.Role == "Director"
+			omits(t, brief.Prompt(d, i), "run_command", `"capture"`)
+		}
+	}
 }
 
 func TestShipperBrief(t *testing.T) {

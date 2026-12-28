@@ -617,10 +617,10 @@ func (p *page) finish(v view) {
 		parts += ", acceptance"
 	}
 	if v.i.Role == Shipper {
-		parts += ", environment, verification (id=Candidate), attempt (id=capture ID)"
+		parts += ", environment, verification (id=Candidate), attempt (id=operationId)"
 	}
 	if v.i.Role == Engineer {
-		parts += ", verification (checkout or id=Candidate), pressure and attempt (id=capture ID)"
+		parts += ", verification (checkout or id=Candidate), pressure and attempt (id=operationId)"
 	}
 	if v.i.Role == Director || v.i.Role == Shipper {
 		parts += ", assurance"
@@ -636,6 +636,9 @@ func (p *page) finish(v view) {
 	)
 	for _, action := range v.actions() {
 		p.out.WriteString("- " + action + "\n")
+	}
+	if command := v.command(); command != "" {
+		p.out.WriteString("\n" + command + "\n")
 	}
 	if v.i.Role == Director {
 		p.out.WriteString(

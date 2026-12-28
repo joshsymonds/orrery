@@ -38,34 +38,37 @@ func roleTables() map[string]roleTable {
 	)
 	return map[string]roleTable{
 		"": {
-			actions: common + "capture commission delegate submit resolve fulfill correct publish answer assess consult " +
+			actions: common + "commission delegate submit resolve fulfill correct publish answer assess consult " +
 				"retain retryReview stopBatch guide claim verdict discovery relate request rollout",
 			reads: reads,
 			parts: record + " source search files patch attempt batch environment acceptance assurance pressure verification",
 		},
 		"Director": {
-			actions: common + "capture retryAttempt commission resolve fulfill correct answer retain retryReview stopBatch guide " +
+			actions: common + "retryAttempt commission resolve fulfill correct answer retain retryReview stopBatch guide " +
 				"discovery relate audience",
 			reads:  reads,
 			parts:  staffed + " assurance deliberation",
-			extras: "delivery_guide delivery_submit goal_control goal_get goal_list step_start",
+			extras: "delivery_guide delivery_submit goal_control goal_get goal_list run_command step_start",
 		},
 		"Engineer": {
-			actions: common + "capture retryAttempt delegate submit resolve answer assess retryReview stopBatch relate request",
+			extras:  "run_command",
+			actions: common + "retryAttempt delegate submit resolve answer assess retryReview stopBatch relate request",
 			reads:   reads,
 			parts:   staffed + " acceptance pressure verification",
 		},
 		"delivery": {
-			actions: common + "capture retryAttempt request refreshGuidance audience confirm",
+			extras:  "run_command",
+			actions: common + "retryAttempt request refreshGuidance audience confirm",
 			reads:   reads,
 			parts:   staffed + " acceptance assurance verification",
 		},
 		"Shipper": {
-			actions: common + "capture retryAttempt publish rollout request refreshGuidance plan assure audience transition confirm",
+			extras:  "run_command",
+			actions: common + "retryAttempt publish rollout request refreshGuidance plan assure audience transition confirm",
 			reads:   reads,
 			parts:   staffed + " acceptance assurance verification",
 		},
-		"Implementer": {actions: common + "capture retryAttempt", reads: reads, parts: staffed},
+		"Implementer": {extras: "run_command", actions: common + "retryAttempt", reads: reads, parts: staffed},
 		"Reviewer": {
 			actions: common + "resolve correct consult",
 			reads:   reads,
@@ -81,9 +84,14 @@ func roleTables() map[string]roleTable {
 		"convergence":  {reads: "cursor", parts: frozen},
 		"materiality":  {actions: "verdict", reads: "cursor", parts: frozen + " observations findings work"},
 		"assessment":   {actions: "verdict", reads: "cursor", parts: frozen + " observations findings work"},
-		"experiment":   {actions: "verdict capture", reads: "await cursor", parts: frozen + " observations attempt"},
-		"closure":      {actions: "verdict correct", reads: "cursor", parts: frozen + " observations"},
-		"decision":     {actions: "correct", reads: "cursor", parts: frozen + " observations"},
+		"experiment": {
+			extras:  "run_command",
+			actions: "verdict",
+			reads:   "await cursor",
+			parts:   frozen + " observations attempt",
+		},
+		"closure":  {actions: "verdict correct", reads: "cursor", parts: frozen + " observations"},
+		"decision": {actions: "correct", reads: "cursor", parts: frozen + " observations"},
 	}
 }
 
@@ -94,7 +102,8 @@ func withheld(role string) map[string]string {
 		"delivery_act.relate":     "id actor",
 		"delivery_act.rollout":    "candidate incident",
 		"delivery_submit.designs": "checks",
-		"delivery_act.capture":    "release destination revision",
+		"run_command":             "directory designId generation release destination revision readback",
+		"run_command.schedule":    "reuse",
 		"delivery_act.ask":        "questionId change",
 		"delivery_act.answer":     "change",
 		"delivery_act.discovery":  "groups",
@@ -103,22 +112,22 @@ func withheld(role string) map[string]string {
 	}
 	switch role {
 	case "":
-		for _, path := range []string{"capture", "discovery", "verdict"} {
+		for _, path := range []string{"discovery", "verdict"} {
 			delete(fields, "delivery_act."+path)
 		}
 		fields["delivery_act.ask"] = "change"
-		fields["delivery_act.capture"] = "schedule readback"
+		fields["run_command"] = "readback"
 		// A guarded transition is answered by a Shipper, whose session names its role.
 		fields["delivery_act.rollout"] += " transition verify settled"
 	case "deliberation", "journeys":
 		fields["delivery_act.finding"] = "subject observations blueprints artifacts"
 	case "Director":
-		fields["delivery_act.capture"] = "share"
+		fields["run_command"] = "directory designId generation readback"
 		fields["delivery_act.audience"] = "id actor generation recorded"
 	case "Engineer":
-		fields["delivery_act.capture"] = "release destination"
+		fields["run_command"] = "directory designId generation release destination readback"
 	case "Shipper", "delivery":
-		fields["delivery_act.capture"] += " share"
+		fields["run_command"] = "directory designId generation release destination revision"
 		delete(fields, "delivery_act.wait")
 		fields["delivery_act.rollout"] = "candidate"
 		// Only a Director can carry the owner's change to a resolved audience.
@@ -126,20 +135,17 @@ func withheld(role string) map[string]string {
 		// The controller identifies what a Shipper records.
 		fields["delivery_act.plan"], fields["delivery_act.assure"] = "id actor recorded", "id actor recorded"
 	case "experiment":
-		fields["delivery_act.capture"] += " async share schedule"
+		fields["run_command"] += " schedule reuse"
 	case "materiality":
 		delete(fields, "delivery_act.verdict")
 	case "assessment":
 		fields["delivery_act.verdict"] = "sameAs"
 	}
-	if role != "" && role != "Shipper" && role != "delivery" {
-		fields["delivery_act.capture"] += " readback"
-	}
 	return fields
 }
 
 // retiredActions are fields of ActRequest that no table offers. Records made with them still decode.
-const retiredActions = "retryCheck retryChecks"
+const retiredActions = "retryCheck retryChecks capture"
 
 // mustSupply returns the inputs a call must supply for the message at path.
 func mustSupply(role, path string, message protoreflect.Name) string {
@@ -174,7 +180,7 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"Correction":           "change finding",
 		"Guidance":             "change detail",
 		"Schedule":             "cpus memoryMib",
-		"Capture":              "argv",
+		"RunCommandRequest":    "operationId",
 		"Confirmation":         "observation explanation",
 		"ShippingRelation":     "reason",
 		"RolloutDecision":      "reason",
@@ -340,6 +346,7 @@ func sortedFields(names string) []string { return slices.Sorted(slices.Values(st
 func servedTable(t *testing.T, role string) *Table {
 	t.Helper()
 	table, err := NewDeliveryTable(unusedDelivery{}, WithDeliveryRole(role),
+		WithCommands(struct{ enginev1connect.CommandsClient }{}),
 		WithDesigns(struct{ enginev1connect.DesignsClient }{}),
 		WithInvestigations(struct{ enginev1connect.StepsClient }{}),
 		WithGoals(struct{ enginev1connect.GoalsClient }{}))
@@ -393,7 +400,7 @@ func replaceAnchor(schema map[string]any, anchor, pointer string) {
 func TestShipperScheduleDevices(t *testing.T) {
 	t.Parallel()
 	for _, tool := range servedTable(t, "Shipper").Tools() {
-		if tool.Name != "delivery_act" {
+		if tool.Name != "run_command" {
 			continue
 		}
 		var schema jsonschema.Schema
@@ -406,8 +413,7 @@ func TestShipperScheduleDevices(t *testing.T) {
 		}
 		schedule := map[string]any{"cpus": 1, "memoryMib": 512, "devices": []any{"gpu"}}
 		request := map[string]any{
-			"designId": "d", "operationId": "op", "generation": 2,
-			"capture": map[string]any{"argv": []any{"./check"}, "schedule": schedule},
+			"operationId": "op", "argv": []any{"./check"}, "schedule": schedule, "reuse": true,
 		}
 		if err := resolved.Validate(request); err != nil {
 			t.Fatal(err)
@@ -418,12 +424,13 @@ func TestShipperScheduleDevices(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("missing delivery_act")
+	t.Fatal("missing run_command")
 }
 
 func deliveryRequests() map[string]proto.Message {
 	return map[string]proto.Message{
 		"delivery_act":     &v1.ActRequest{},
+		"run_command":      &v1.RunCommandRequest{},
 		"delivery_inspect": &v1.InspectRequest{},
 		"delivery_submit":  &v1.SubmitDesignsRequest{},
 		"delivery_guide":   &v1.GuideRequest{},
@@ -477,10 +484,10 @@ func TestDeliveryTableCheckCatchesMistakes(t *testing.T) {
 		"missing action":    {"properties", "publish", drop, "omits publish"},
 		"exposed action":    {"properties", "commission", map[string]any{}, "offers commission"},
 		"missing nested":    {"properties rollout properties", "rollback", drop, "omits rollback"},
-		"missing device":    {"properties capture properties schedule properties", "devices", drop, "omits devices"},
+		"missing steps":     {"properties plan properties", "steps", drop, "omits steps"},
 		"exposed nested":    {"properties rollout properties", "candidate", map[string]any{}, "offers candidate"},
 		"open nested":       {"properties observe properties subject", "additionalProperties", drop, "not a closed object"},
-		"optional input":    {"properties capture", "required", drop, "requires []"},
+		"optional input":    {"properties plan", "required", drop, "requires []"},
 		"unspecified kind":  {"properties finding properties subject properties kind", "enum", []any{}, "admits []"},
 		"loose list":        {"properties rollout properties rollback", "type", "string", "not an array"},
 		"wrong type":        {"properties note", "type", "integer", "delivery_act.note: is integer, want any string"},
@@ -517,27 +524,41 @@ func TestDeliveryTableCheckCatchesMistakes(t *testing.T) {
 	}
 }
 
-// TestDeliveryRoleTablesStaySmall holds what every role is sent for delivery_act, delivery_inspect and the instructions
+// TestDeliveryRoleTablesStaySmall holds what every role is sent for commands, actions, reads and instructions
 // to the limits of TestDeliveryPromptStaysSmall. The Director's further tools are measured apart.
 func TestDeliveryRoleTablesStaySmall(t *testing.T) {
 	t.Parallel()
 	const instructionsMax, toolsMax = 1000, 6000
 	for _, role := range slices.Sorted(maps.Keys(roleTables())) {
 		table := servedTable(t, role)
-		instructions, _ := servedToolsAndInstructions(t, table.StepServer())
-		total, extras := 0, 0
+		instructions, names := servedToolsAndInstructions(t, table.StepServer())
+		commands := slices.Contains(strings.Fields(roleTables()[role].extras), "run_command")
+		if slices.Contains(names, "run_command") != commands ||
+			strings.Contains(instructions, "run_command") != commands {
+			t.Errorf("role %q: command visibility or guidance disagrees with role", role)
+		}
+		total, command, extras := 0, 0, 0
 		for _, tool := range table.Tools() {
 			size := len(tool.Name) + len(tool.Description) + len(tool.InputSchema)
-			if tool.Name == "delivery_act" || tool.Name == "delivery_inspect" {
+			switch tool.Name {
+			case "delivery_act", "delivery_inspect":
 				total += size
-			} else {
+			case "run_command":
+				command += size
+			default:
 				extras += size
 			}
 		}
+		// Keep the existing action, read and instruction limits. The new command tool
+		// must fit in their remaining space, including on the Shipper's table.
+		if size := total + command + len(instructions); size > toolsMax+instructionsMax {
+			t.Errorf("role %q: %d bytes including run_command, want at most %d", role, size, toolsMax+instructionsMax)
+		}
 		t.Logf(
-			"role %q: %d bytes of tools, %d of instructions, %d of further tools",
+			"role %q: %d bytes of tools including %d for run_command, %d of instructions, %d of further tools",
 			role,
-			total,
+			total+command,
+			command,
 			len(instructions),
 			extras,
 		)
@@ -552,6 +573,27 @@ func TestDeliveryRoleTablesStaySmall(t *testing.T) {
 				toolsMax,
 				instructionsMax,
 			)
+		}
+	}
+}
+
+func TestConversationRunCommandSchema(t *testing.T) {
+	t.Parallel()
+	table, err := NewTable(nil, WithCommands(struct{ enginev1connect.CommandsClient }{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool, ok := table.Lookup("run_command")
+	if !ok || tool.Step {
+		t.Fatal("expected run_command only in the conversation")
+	}
+	for _, problem := range tableProblems("", tool.Name, resolvedSchema(t, tool.InputSchema),
+		(&v1.RunCommandRequest{}).ProtoReflect().Descriptor()) {
+		t.Error(problem)
+	}
+	for _, phrase := range []string{"run_command", "schedule", "reuse", "designId", "generation"} {
+		if !strings.Contains(table.instructions, phrase) {
+			t.Errorf("conversation guidance omits %s", phrase)
 		}
 	}
 }

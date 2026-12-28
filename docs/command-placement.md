@@ -1,34 +1,70 @@
 # Command placement
 
-Use the fleet name from the controller's hosts file. Upgrade both binaries and the target node before use.
-An unknown target is refused. An unavailable host can leave a command pending. Orrery never substitutes
-another host. No scheduler or additional Design is involved.
+Use `run_command` over MCP or `orrery run` on the CLI. Both call `Commands.RunCommand` on the
+session socket. The caller's session determines the workspace and authority. Upgrade the controller,
+client and target node together.
 
-## Ordinary conversations
+## Choose where to run
+
+| Work | MCP fields in addition to `operationId` and literal `argv` | CLI flags |
+| --- | --- | --- |
+| Quick command on the current host | None | None |
+| Specific authorized host | `"host":"builder"` | `--host builder` |
+| Heavy or long work on an eligible host | `"schedule":{"cpus":4,"memoryMib":8192}` | `--cpus 4 --memory-mib 8192` |
+| Scheduled work pinned to one host | Add `"host":"builder"` alongside `schedule` | Add `--host builder` |
+
+Use the configured fleet name for a pin. An unknown target is refused. If the selected host is
+unavailable, the request can stay pending. A pin does not authorize a substitute.
+
+Each new operation runs **fresh by default**. For scheduled work only, set **top-level** `"reuse":true`
+or pass `--reuse` if equivalent evidence will answer your question. Orrery can join an eligible live
+execution or return an eligible completed result. Otherwise it runs the command. Only the caller opts
+in. No command name or allowlist implies reuse. Keep timing measurements, checks of changing external
+state and commands with effects fresh. A new measurement needs a new operation ID.
+
+Use positive CPU and memory amounts together. For the full schedule use MCP or send the same JSON
+to `orrery tool run_command` on stdin. For example, `quiet` reserves a host for an isolated measurement.
+See [scheduling](delivery/fleet-scheduling.md) for resources, grants and source selectors.
 
 ```sh
-orrery run --host vermissian -- git status --short
-orrery run --host vermissian --id unit-1 --async -- go test ./internal/example
+orrery run -- git status --short
+orrery run --host builder -- git rev-parse HEAD
+orrery run --id unit-1 --async --cpus 4 --memory-mib 8192 --reuse -- go test ./internal/example
 orrery run --id unit-1
 orrery run --id unit-1 --await
 orrery run --id unit-1 --cancel
 ```
 
+## Submit and recover
+
 The CLI prints the operation ID to stderr on submission. Supply your own ID before a call that might
-disconnect. A new command waits by default. JSON on stdout names the host, execution and phase, with
-bounded combined output, exit code and limitations when available. An awaited nonzero exit also sets
-the CLI status. A negative exit means no exit was observed. An uncertain outcome can have effects.
-Inspect them before choosing a fresh ID.
+disconnect. A new command waits by default. Use `--async` to return after submission. JSON on stdout
+names the operation and phase, with placement, bounded combined output, exit code and limitations when
+available. An awaited nonzero exit also sets the CLI status. A negative exit means no exit was observed.
+An uncertain outcome can have effects. Inspect them before choosing a fresh ID.
 
-In a held conversation the MCP tool `run_command` submits asynchronously by default.
-Send `{"operationId":"unit-1","host":"vermissian","argv":["git","status","--short"]}`.
-Read it with `{"operationId":"unit-1"}`. Add `"await":true` to wait or `"cancel":true` to stop.
-A repeated submission with the same arguments recovers the command. Changing the request under that
-ID is refused. IDs belong to the verified conversation and follow its moves. An owner outside Orrery
-on the controller has a separate namespace. Steps and commissioned roles cannot use this authority.
+MCP submits asynchronously by default. Each line below is a separate `run_command` call.
 
-The source is the session's recorded directory, optionally a relative MCP subdirectory, or the local
-owner CLI's current directory. On the same host the command runs there and can change it. Across hosts
+```jsonl
+{"operationId":"status-1","argv":["git","status","--short"],"await":true}
+{"operationId":"unit-1","argv":["./check"],"schedule":{"cpus":4,"memoryMib":8192},"reuse":true}
+{"operationId":"bench-1","host":"builder","argv":["./bench"],"schedule":{"cpus":4,"memoryMib":8192,"quiet":true}}
+{"operationId":"unit-1"}
+{"operationId":"unit-1","await":true}
+{"operationId":"bench-1","cancel":true}
+```
+
+Read by operation ID alone. Add `await` to wait or `cancel` to request a stop. Retry a lost submission
+unchanged under its original ID to recover the receipt, even for fresh work. Changing the command under
+that ID is refused. Reuse across operations is a separate choice.
+
+## Ordinary conversations
+
+Operation IDs follow the verified conversation across moves. An owner outside Orrery on the controller
+has a separate namespace. Ordinary steps have no command tool. The source is the session's recorded
+directory, optionally a relative MCP subdirectory, or the local owner CLI's current directory.
+
+For unscheduled work on the same host the command runs there and can change it. Across hosts
 Orrery copies the Git checkout at staging, including history, index, unstaged edits and nonignored
 untracked files. A nested working directory stays nested. Keep the source available through staging.
 The destination copy is disposable. Its changes do not flow back. A cross-host command needs a Git
@@ -37,16 +73,31 @@ a reduced environment. Ordinary commands receive no Delivery bindings.
 
 ## Delivery
 
-Mandatory checks, project preparation and role captures default to the Design's placement. Each attempt
-records its host before dispatch. Inspect the attempt by ID through Delivery. A role can select an
-approved override with the `host` field of `capture` or `retryChecks`. An owner can select a configured host on
-a retry batch directly. Joining an existing retry keeps its original placement. Installed executable
-verification remains on the confirmed publication machine.
+A commissioned Director, Engineer, Implementer or Shipper uses the same tool. The session identifies
+the commission. For evidence from a conversation directing a Design, include **both** `designId` and
+the agreed `generation`. Use `revision` for a current accepted Candidate, or `release` and `destination`
+to exercise a confirmed publication. Keep the Design identifiers on follow-up calls from that
+conversation. The placement generation in the session header is independent of the Design generation.
 
 ```json
-{"designId":"example","generation":"1","operationId":"retry-unit",
- "retryChecks":{"observations":["check/fixed/0"],"host":"vermissian"}}
+{"operationId":"probe-1","designId":"example","generation":2,"revision":"accepted-1",
+ "argv":["./probe"],"blueprints":["startup"],"await":true}
 ```
+
+```sh
+orrery run --id probe-2 --design-id example --generation 2 --revision accepted-1 -- ./probe
+```
+
+Use the returned attempt and Observation as evidence. Engineers can compare against the agreed base
+or set `revision` to a submitted Candidate ID for fresh verification. A delegated Shipper runs on the
+accepted revision and uses `readback:true` for a separate fresh check before `delivery_act.confirm`.
+Static reviewers cannot run commands. The experimental Engineer runs only synchronous, sequential
+Candidate probes with `await:true`, without scheduling or reuse. Older `delivery_act.capture` requests
+remain valid on the wire under the same authority checks.
+
+Mandatory checks and project preparation retain their Design placement. Installed executable
+verification stays on the confirmed publication machine. Inspect the attempt by ID through Delivery.
+An owner can select a host on a retry batch. Joining an existing retry keeps its original placement.
 
 In the owner's environment control, `commandHosts` lists additional destinations roles may select.
 `bindingHosts` separately authorizes sending this profile's private files and values to specific
@@ -56,8 +107,8 @@ rebinding and assess existing checks as described in [durable execution](deliver
 
 Clean checks and base comparisons run in separate linked worktrees with the selected commit's history.
 Role preparation uses the Design's prepared path on the selected node, which must allow that directory.
-A capture on the role's own machine uses its live workspace. An override takes a disposable snapshot
-and prepares dependencies there. Dirty captures identify HEAD and record their limits. Only the
+Unscheduled workspace commands run in place on the role's host. A host override takes a disposable
+snapshot and prepares dependencies there. Dirty runs identify HEAD and record their limits. Only the
 worker activates tools, materializes approved files and runs dependency commands. Host tools, trust
 and external resources must be available on the chosen machine.
 

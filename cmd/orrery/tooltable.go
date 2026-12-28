@@ -23,12 +23,14 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 		return nil, fmt.Errorf("tool table: %w", err)
 	}
 	caller := connect.WithInterceptors(stepmcp.CallerInterceptor(getenv))
+	commands := stepmcp.WithCommands(enginev1connect.NewCommandsClient(client, cli.SessionBaseURL, caller))
 	var table *stepmcp.Table
 	session := getenv(protocol.EnvSession)
 	if protocol.DeliverySession(session) {
 		delivery := enginev1connect.NewDeliveryClient(client, cli.SessionBaseURL, caller)
 		table, err = stepmcp.NewDeliveryTable(
 			delivery,
+			commands,
 			stepmcp.WithClock(opts.clock),
 			stepmcp.WithDeliveryRole(protocol.DeliveryRoleHint(session)),
 			stepmcp.WithInvestigations(enginev1connect.NewStepsClient(client, cli.SessionBaseURL, caller)),
@@ -53,7 +55,7 @@ func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, err
 				options,
 				stepmcp.WithDesigns(designs),
 				stepmcp.WithDirector(enginev1connect.NewDeliveryClient(client, cli.SessionBaseURL, caller)),
-				stepmcp.WithCommands(enginev1connect.NewCommandsClient(client, cli.SessionBaseURL, caller)),
+				commands,
 			)
 		}
 		table, err = stepmcp.NewTable(steps, options...)

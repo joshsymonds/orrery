@@ -30,6 +30,13 @@ func placedRun(
 	flags.SetOutput(io.Discard)
 	q := new(v1.RunCommandRequest)
 	flags.StringVar(&q.Host, "host", "", "execution host")
+	schedule := new(v1.Schedule)
+	flags.Int64Var(&schedule.Cpus, "cpus", 0, "scheduled CPUs")
+	flags.Int64Var(&schedule.MemoryMib, "memory-mib", 0, "scheduled memory in MiB")
+	flags.BoolVar(&q.Reuse, "reuse", false, "accept equivalent scheduled work")
+	flags.StringVar(&q.DesignId, "design-id", "", "Design directed by this conversation")
+	flags.Int64Var(&q.Generation, "generation", 0, "agreed Design generation")
+	flags.StringVar(&q.Revision, "revision", "", "base or Candidate for evidence")
 	flags.StringVar(&q.OperationId, "id", "", "operation ID")
 	flags.BoolVar(&q.Cancel, "cancel", false, "stop")
 	flags.BoolVar(&q.Await, "await", false, "wait for a receipt")
@@ -37,6 +44,11 @@ func placedRun(
 	if err := flags.Parse(args); err != nil {
 		return usagef("run: %w", err)
 	}
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "cpus" || f.Name == "memory-mib" {
+			q.Schedule = schedule
+		}
+	})
 	q.Argv = flags.Args()
 	if err := completeRun(q, *async, stderr, getenv); err != nil {
 		return err
@@ -68,14 +80,17 @@ func placedRun(
 }
 
 func completeRun(q *v1.RunCommandRequest, async bool, stderr io.Writer, getenv func(string) string) error {
+	if err := stepmcp.CheckRunCommand(q); err != nil {
+		return usagef("run: %w", err)
+	}
 	if len(q.Argv) == 0 {
-		if q.OperationId == "" || async {
-			return usagef("run --id ID [--await | --cancel]")
+		if q.OperationId == "" || async || q.Schedule != nil || q.Revision != "" {
+			return usagef("run --id ID [--await] [--cancel]")
 		}
 		return nil
 	}
-	if q.Host == "" || q.Cancel || async && q.Await {
-		return usagef("run --host HOST [--id ID] [--async] -- ARGV")
+	if async && q.Await {
+		return usagef("run: choose --async or --await")
 	}
 	if q.OperationId == "" {
 		q.OperationId = rand.Text()
