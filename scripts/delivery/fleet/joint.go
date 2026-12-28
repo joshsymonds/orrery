@@ -47,6 +47,14 @@ func (h *host) joint(ctx context.Context, verb, id string, o operation) (any, er
 	if len(h.JointGuard) == 0 {
 		return nil, refuse("no joint site guard installed")
 	}
+	// Status reads the last atomic receipt even while activation owns the lock.
+	if verb == jointStatus {
+		r, err := h.jointReceipt(ctx, verb, id, o)
+		if err != nil {
+			return nil, err
+		}
+		return jointAnswer{verdict{Outcome: outcomeReady}, r.Operation, r.Joint}, nil
+	}
 	commands, err := h.exclusive(ctx)
 	if err != nil {
 		return nil, err
@@ -64,10 +72,8 @@ func (h *host) joint(ctx context.Context, verb, id string, o operation) (any, er
 	if err != nil {
 		return nil, err
 	}
-	if verb != jointStatus {
-		if checkErr := h.advanceJoint(ctx, r, verb, lock); checkErr != nil {
-			return nil, checkErr
-		}
+	if checkErr := h.advanceJoint(ctx, r, verb, lock); checkErr != nil {
+		return nil, checkErr
 	}
 	return jointAnswer{verdict{Outcome: outcomeReady}, r.Operation, r.Joint}, nil
 }

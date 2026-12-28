@@ -438,28 +438,46 @@ wrong package revision. This tests planning and host authority only. It never di
 
 ## Coordinated protocol and schema change
 
-**Blocked on standing capabilities.** The checked-in inventory and supervisor expose no joint activation with an
-exclusive writer fence. The existing watch can observe and notify. It cannot execute a pre-write handback of the
-database and services. The policy described by `orrery-site check` rejects restoration. Before publication,
-Shipper must verify the installed capabilities on each selected system with the Director.
-Keep ordinary promotion, predecessor, permit, hold and watch checks in force.
-A v8 worker failing the old controller's command cannot count as a healthy canary.
+**Hold publication until the installed route is proven.** The ordinary canary exchanges work with the
+previous controller. It cannot promote a v8 node against v7. The [standing pair](../../.orrery/helpers/fleet/joint.md)
+is a separate, opt-in transition for Vermissian and Ultraviolet. It cannot cover an additional online member.
+Verify the exact approved audience, accepted assembly, permits, holds, installed helpers and independent
+recovery with the Director before publication. No member may be silently omitted.
 
-[coordinate](../../scripts/delivery/probes/coordinated.py) is a library for a standing executor. No command enables
-it. The executor must bind a fresh private operation directory and frozen plan to the authorized package, exact
-host preparations and predecessor receipts, actual source data directory and controller locator. It must retain
-the lock, independent watch and independent recovery process across controller loss. It must stop writers and
-prevent automatic restarts while preserving holders, spools and session state. It must activate the selected
-systems under that fence and recheck permissions, holds, watch, deadline and service selection before enabling
-writes. Changing the locator, substituting an existing stage or selecting an arbitrary server is unsupported.
+Native Shipper distributes and prepares the accepted package and both systems as usual. Preserve the previous
+systems, package, durable work, socket and controller data. Arm the independent watch on Vermissian for the
+Ultraviolet operation and incident with a deadline later than the switch. Supply the two ordinary operation
+objects as one JSON array, workstation first. Use identical rollout and package fields, distinct prepared
+systems, and live permits covering the copy, checks and any authorized return. Omit empty optional fields.
+The controller names the node operation in `after` and the armed `watch`. Do not include `restore` or
+`supervised`. Only the installed joint policy may authorize the fenced return. The ordinary restoration
+rules remain in force for ordinary operations.
 
-The [copy gate](../../internal/store/postgres/cutover.py) invokes the checked-in stopped-source comparison. It
-checks the source system and unchanged shutdown control file, then compares a fresh read of every table at the
-controller socket with the verified image. That read includes the system identifier, schema and added tables.
-The supervisor must pin this endpoint through enable and record its verified identity. A read-only verification
-transaction cannot fence other processes.
+On an authorized release, the entry point is `/etc/orrery-shipping/orrery-joint submit` on Ultraviolet as the
+project user, with that array on stdin. It freezes the request under
+`~/.local/state/orrery-shipping/joint/SHA256(rollout)` and starts a separate user service. The same key names
+`orrery-joint-KEY.service`. After a lost answer read this unit, directory, each host's `joint-status ID`,
+ordinary `status ID`, `observe`, watch status and independent inbox. A ready joint-status reports the last
+durable phase only. Do not submit again or substitute a directory.
 
-On pre-write failure the executor may hand back only with proof of an uninterrupted fence, unchanged source and
-no newer operation or writes. Otherwise keep the incident open. The executor must honor the durable
-`writes-possible` marker even after a crash. From then on, including a lost enable reply, repair forward.
-Never rerun the transition with a different directory. Reconcile using the independent executor's records.
+1. [The executor](../../scripts/delivery/probes/joint.py) reserves each prepared system and proves the v7
+   exchange before stopping services. Persistent unit conditions prevent automatic starts. Holders and spools
+   stay in place. The two host receipts exclude ordinary switches. The controller requires the exact prepared
+   peer and checks its live profile and phase before each transition.
+2. [The copy](../../internal/store/postgres/cutover.py) requires a stopped source, compares every copied table
+   and binds the new image to its identity. Systems activate under the service fences. The temporary postmaster
+   denies the writer on the actual socket. The executor proves this rejection and compares the complete serving
+   image including the new tables, then rechecks the watch, authorizations, identities and fences.
+3. Before `writes-possible`, failure or process replacement may hand back under the original permits only with
+   uninterrupted fences, a clean unchanged source and known host state. It stops its own staged postmaster,
+   restores the two pinned systems in reverse order and checks the original store on startup. Check the
+   `returned` record, original service executables and watch alert. Missing proof stops recovery.
+4. **From the durable writes-possible marker onward, repair forward only**, even on a lost enable answer.
+   Commit both supervisors before releasing services. [Serving](../../internal/store/postgres/serving.py)
+   atomically exchanges the fixed pgdata path for a symlink to the verified copy. Preserve
+   `pgdata.before-SYSTEM` and the complete operation directory. Its `copy/pgdata` is now permanent storage.
+   The normal PostgreSQL service must show the same image again before releasing the controller.
+5. [Paired probes](../../scripts/delivery/probes/coordinated.py) require the new revision, v8 registration, a
+   fresh remote execution and retrieval, both original receipts, Releases, sessions and work. The independent
+   service follows the original results. Both receipts must finish healthy, the watch disarm and `finished`
+   exist. Reconcile partial results and incidents with the Director. No timeout authorizes another write.

@@ -247,3 +247,26 @@ class Serving:
         self._check_source(state, previous)
         if self.selection.readlink() != self.target:
             raise ValueError("unexpected persistent selection")
+
+    def verify_started(self):
+        """Confirm systemd opened the selected storage before releasing services."""
+        state = json.loads(self.record.read_text())
+        if self.locator.read_bytes().hex() != state["location"]:
+            raise ValueError("controller locator changed")
+        if os.path.lexists(self.marker):
+            if state["phase"] != "selecting" or identity(self.target) != state["target"]:
+                raise ValueError("unconfirmed serving copy")
+            from cutover import Copy, verify_endpoint
+            previous = self.selection.with_name("pgdata.before-" + state["system"])
+            self._check_source(state, previous)
+            image = (self.target.parent / "image").read_text().split()[0]
+            copy = Copy(previous, bytes.fromhex(state["control"]), self.target, image, self.location)
+            expected = json.loads((self.directory / "verified").read_text())
+            if self.selection.readlink() != self.target or verify_endpoint(self.locator, copy) != expected:
+                raise ValueError("service did not open the verified image")
+        else:
+            if state["phase"] != "returned" or identity(self.selection) != state["selection"]:
+                raise ValueError("unconfirmed handback")
+            row = self._live(self.source)
+            if any(row[k] != value for k, value in state["store"].items()):
+                raise ValueError("service did not open the preserved source")

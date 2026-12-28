@@ -82,7 +82,9 @@ class ServingTest(unittest.TestCase):
         self.recover().enable()  # lost reply
         self.assertEqual(self.source.resolve(), self.target)
         self.assertTrue(any(p.lstat().st_ino == inode for p in self.source.parent.iterdir()))
+        (self.directory/"verified").write_text(json.dumps(identity))
         self.start(self.source)
+        self.recover().verify_started()
         self.assertEqual(self.sql("SELECT system_identifier FROM pg_control_system()"), identity["system"])
         self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
         with self.assertRaises(ValueError):
@@ -111,6 +113,7 @@ class ServingTest(unittest.TestCase):
             handoff(self.marker, lambda: verify_endpoint(self.locator, self.copy), self.fail, self.recover().handback)
         self.recover().handback()
         self.start(self.source)
+        self.recover().verify_started()
         self.assertEqual(self.sql("SELECT system_identifier FROM pg_control_system()"), self.old["system"])
         self.stop(self.source)
         with self.assertRaisesRegex(ValueError, "control changed"):

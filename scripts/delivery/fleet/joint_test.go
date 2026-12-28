@@ -143,6 +143,12 @@ func TestJoint(t *testing.T) {
 			}
 			watch(true)
 			callHost("joint-reserve", "reserved")
+			lock, lockErr := claim(h.lockPath(systemd, h.name))
+			if lockErr != nil || lock == nil {
+				t.Fatal("cannot simulate an active switch", lockErr)
+			}
+			callHost(jointStatus, jointReserved)
+			lock.Close()
 			callHost("joint-reserve", "reserved")
 			o.Incident = "changed"
 			callHost("joint-reserve", "")
