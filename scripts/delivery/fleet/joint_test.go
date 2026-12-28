@@ -444,3 +444,32 @@ func TestJointWatchGuidance(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchNeedsPairedCancellation(t *testing.T) {
+	t.Parallel()
+	h := &host{name: "watch"}
+	h.State = t.TempDir()
+	h.all = map[string]settings{"peer": {Reach: []string{"sh", "-c", `cat "$0"`, h.path("peer")}}}
+	r := receipt{
+		Joint: jointCancelled, Operation: operation{ID: "op", Host: "peer", Incident: "incident"},
+		verdict: verdict{Outcome: outcomeRefused},
+	}
+	if err := save(h.path("peer"), r); err != nil {
+		t.Fatal(err)
+	}
+	w := &watchRecord{verdict: verdict{Outcome: watchArmed}, Request: watchRequest{
+		ID: "w", Incident: "incident", Host: "peer", Operation: "op", Deadline: time.Now().Add(time.Hour).UnixMilli(),
+	}}
+	h.JointGuard = []string{"false"}
+	if err := h.advance(t.Context(), w); err != nil || w.Outcome != watchArmed {
+		t.Fatal("watch lost before paired cancellation", w, err)
+	}
+	data, err := json.Marshal(r.Operation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.JointGuard = []string{"sh", "-c", `test "$1" = joint-cancelled && test "$(cat)" = "$0"`, string(data)}
+	if err = h.advance(t.Context(), w); err != nil || w.Outcome != watchDisarmed {
+		t.Fatal(w, err)
+	}
+}

@@ -103,11 +103,10 @@ class Executor:
         require(not os.path.lexists(self.directory / "writes-possible")
                 and not os.path.lexists(self.directory / "fencing"), "cannot cancel after fence intent")
         # A lost or refused second reserve must not strand the first host.
-        try:
-            self.call(HOSTS[-1], "cancel")
-        finally:
-            self.call(HOSTS[0], "cancel")
-        freeze(self.directory / "cancelled", True)
+        # Settle the watched controller last. Both calls require a matching
+        # cancelled receipt or confirmed absence under the host's command lock.
+        self.each("cancel")
+        freeze(self.directory / "cancelled", self.ops)
 
     def service(self, verb):
         for host in HOSTS:
@@ -122,7 +121,11 @@ class Executor:
         freeze(self.directory / "stopped", self.source_store)
 
     def activate_fenced(self, target):
-        self.each("activate")
+        # The copy can outlive a permit, the watch, or a service fence.
+        self.each("inspect")
+        self.service("activate")
+        self.each("inspect")
+        self.each("check")
         self.db.activate(target)
 
     def recheck_watch_and_permits(self):
@@ -141,18 +144,29 @@ class Executor:
         self.recheck_watch_and_permits()
         require(time.time() < self.deadline, "expired before writer enable")
         self.db.enable()
+        freeze(self.directory/"selected", read(self.directory/"verified"))
+        self.start_selected()
+
+    def start_selected(self):
         self.service("start")
+        freeze(self.directory/"started", True)
 
     def handback_if_fenced(self):
         require(not os.path.lexists(self.directory / "writes-possible"), "repair forward")
         if not os.path.lexists(self.directory / "fencing"):
             return  # reserve() cancels before the first fence intent
         require((self.directory / "stopped").is_file(), "unproven stop; inspect before recovery")
-        self.each("inspect")
-        self.db.handback()
-        freeze(self.directory/"handback", True)
-        self.each("handback", reversed(HOSTS))
-        self.service("start")
+        # Once either service may have started, never replay database handback
+        # or require the released units to be fenced again.
+        if not (self.directory/"reverted").is_file():
+            self.each("inspect")
+            self.db.handback()
+            freeze(self.directory/"handback", True)
+            self.each("handback", reversed(HOSTS))
+            freeze(self.directory/"reverted", True)
+        if not (self.directory/"restarted").is_file():
+            self.service("start")
+            freeze(self.directory/"restarted", True)
         self.each("return")
         freeze(self.directory / "returned", True)
 
@@ -168,6 +182,16 @@ class Executor:
         with (root / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if any((root / name).exists() for name in ("finished", "returned", "cancelled")):
+                return
+            if os.path.lexists(root/"writes-possible"):
+                # A completed selection permits only the unfinished service
+                # start. Never replay enable, reselect data or clear a failure.
+                require((root/"selected").is_file() and not os.path.lexists(root/"started")
+                        and read(root/"selected") == read(root/"verified"), "repair forward")
+                self.start_selected()
+                target = read(root/"verified")
+                coordinated.check(root/"joint", self.plan, "controller", target, self.deadline)
+                self.follow_originals(root/"joint", target)
                 return
             if (root / "reserving").exists() or (root / "joint").exists():
                 # Never retry enable, or cancel an older operation lacking intent records.
@@ -205,8 +229,9 @@ class Fence:
         self.paths = [Path.home()/".config/systemd/user"/(u+".d")/"90-orrery-joint.conf" for u in self.units]
         self.condition = f"[Unit]\nConditionPathExists={directory}/never-start\n"
 
-    def stop(self):
+    def stop(self, check):
         for path in self.paths:
+            check()
             path.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
             with path.open("x") as stream:
                 stream.write(self.condition)
@@ -220,14 +245,18 @@ class Fence:
         systemctl("daemon-reload")
         # Stop writers first, then their database. Leave holder scopes alone.
         for unit in reversed(self.units):
+            check()
             systemctl("stop", unit)
         freeze(self.directory/"boot", Path("/proc/sys/kernel/random/boot_id").read_text())
         self.inspect()
 
-    def inspect(self):
+    def inspect(self, restarting=False):
         require(read(self.directory/"boot") == Path("/proc/sys/kernel/random/boot_id").read_text()
                 and not os.path.lexists(self.directory/"never-start"), "lost service fence")
         for unit, path in zip(self.units, self.paths):
+            if restarting and not os.path.lexists(path):
+                require(read(self.directory/("release-" + unit)) == self.condition, "missing release intent")
+                continue
             properties = dict(line.split("=", 1) for line in systemctl(
                 "show", "-p", "DropInPaths,ActiveState,MainPID", unit).splitlines())
             require(path.read_text() == self.condition and str(path) in properties["DropInPaths"].split()
@@ -236,11 +265,17 @@ class Fence:
                     f"cannot prove {unit} fenced")
 
     def start(self, check, verified):
-        self.inspect()
+        self.inspect(restarting=True)
         for unit, path in zip(self.units, self.paths):
             check()
-            path.unlink()
+            if os.path.lexists(path):
+                freeze(self.directory/("release-" + unit), self.condition)
+                require(path.read_text() == self.condition, "service fence changed")
+                path.unlink()
             systemctl("daemon-reload")
+            check()
+            # start is idempotent for an already running unit. Always verify
+            # PostgreSQL again before continuing to the dependent services.
             systemctl("start", unit)
             require(systemctl("is-active", unit) == "active", f"{unit} did not start")
             if unit == PG:
@@ -253,6 +288,11 @@ def attest(verb, op, guard=False):
     require(socket.gethostname() == HOSTS[-1], "wrong executor")
     name = key(op["rollout"])
     directory = STATE / name
+    if guard and verb == "cancelled":
+        ops = read(directory/"operations")
+        require(op == ops[-1] and read(directory/"cancelled") == ops and not os.path.lexists(directory/"fencing")
+                and not os.path.lexists(directory/"writes-possible"), "unconfirmed paired cancellation")
+        return
     with (directory/"dispatch").open() as stream:
         try:
             fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -262,8 +302,14 @@ def attest(verb, op, guard=False):
             raise ValueError("no active dispatch")
     unit = "orrery-joint-" + name + ".service"
     checking = guard and verb == "check" and active in ("fence", "start")
-    require(pid > 0 and (active == verb or checking) and op == expected and op in read(directory/"operations")
+    ops = read(directory/"operations")
+    paired_check = checking and expected == ops[0] and op == ops[-1]
+    require(pid > 0 and (active == verb or checking) and (op == expected or paired_check) and op in ops
             and systemctl("show", "-p", "MainPID", "--value", unit) == str(pid), "stale dispatch")
+    if checking and op["host"] == HOSTS[0]:
+        # The node has no watch of its own. Its per-unit guard must also
+        # check the controller's watch and permits during this dispatch.
+        fleet_step("check", ops[-1], STATE / ("host-" + name))
     if verb == "cancel":
         require(read(directory/"reserving") and not os.path.lexists(directory/"fencing")
                 and not os.path.lexists(directory/"writes-possible"), "unsafe cancellation")
@@ -279,6 +325,11 @@ def attest(verb, op, guard=False):
 
 def host_step(verb, op, guard=False):
     host = socket.gethostname()
+    if guard and verb == "cancelled":
+        require(host == HOSTS[0] and op["host"] == HOSTS[-1] and op["watch"]["host"] == host, "wrong watch")
+        subprocess.run([*SITE["SSH"], HOSTS[-1], COMMAND, "attest", verb, "guard"],
+                       input=json.dumps(op), text=True, check=True)
+        return
     require(host in HOSTS and op["host"] == host, "wrong site")
     if host == HOSTS[-1]:
         attest(verb, op, guard)
@@ -311,11 +362,11 @@ def host_step(verb, op, guard=False):
         if verb == "fence":
             require(read(local/"phase") == "reserved", "no active joint reservation")
             check()
-            fence.stop()
+            fence.stop(check)
         elif verb == "inspect":
             fence.inspect()
         elif verb == "start":
-            require(read(local/"phase") in ("committed", "reverted"), "no service release")
+            require(read(local/"phase") in ("committed", "reverted", "started"), "no service release")
             fence.start(check, lambda: database(STATE / key(op["rollout"])).verify_started())
             SITE["write"](local/"phase", "started")
         else:
@@ -327,7 +378,7 @@ def fleet_step(verb, op, local):
                 "handback": "reverted", "return": "returned", "finish": "finished"}
     require(verb in expected or verb == "check", "unknown joint action")
     if verb in ("finish", "return"):
-        require(read(local/"phase") == "started", "services have not started")
+        require(read(local/"phase") in ("started", expected[verb]), "services have not started")
     fleet = ["sudo", "-n", str(ETC/"orrery-fleet"), "--config", str(ETC/"fleet.json"),
              "--host", op["host"], "joint-" + verb]
     if verb != "reserve":
@@ -368,7 +419,7 @@ def main(action, *args):
         directory.mkdir(mode=0o700)
         freeze(directory/"operations", ops)
         unit = "orrery-joint-" + key(rollout)
-        subprocess.run(["systemd-run", "--user", "--unit=" + unit, "--property=Restart=on-abnormal",
+        subprocess.run(["systemd-run", "--user", "--unit=" + unit, "--property=Restart=on-failure",
                         "--property=RemainAfterExit=yes", COMMAND, "run", key(rollout)], check=True)
         print(unit)
         return

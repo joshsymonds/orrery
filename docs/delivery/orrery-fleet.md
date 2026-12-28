@@ -466,13 +466,16 @@ Do not submit again or substitute a directory.
    exchange before stopping services. Persistent unit conditions prevent automatic starts. Holders and spools
    stay in place. The two host receipts exclude ordinary switches. The controller requires the exact prepared
    peer and checks its live profile and phase before each transition. On reserve or snapshot failure
-   before `fencing`, the executor cancels both reservations in reverse order. Check `cancelled` and both
-   receipts. A missing reservation needs no release. A replacement executor can retry cancellation from
+   before `fencing`, the executor cancels the node then the controller. Each must confirm cancellation or
+   absence before the coordinator records the pair in `cancelled`. The watch requires that proof to disarm
+   on controller cancellation. A missing controller receipt still needs investigation at the watch deadline.
+   The independent service restarts on failure, including ordinary errors. It can retry cancellation from
    `reserving` only before fence intent. After fence intent without proof of stop, preserve exclusion
    and escalate for inspection. Before each host stop or start the executor refreshes both hosts' permits,
    holds and watch. The local guard repeats the check before stopping and before releasing each unit.
 2. [The copy](../../internal/store/postgres/cutover.py) requires a stopped source, compares every copied table
-   and binds the new image to its identity. Systems activate under the service fences. The temporary postmaster
+   and binds the new image to its identity. After copying, check both fences and refresh both hosts'
+   authority and the watch before activating each system. The temporary postmaster
    denies the writer on the actual socket. The executor proves this rejection and compares the complete serving
    image including the new tables, then rechecks the watch, authorizations, identities and fences.
 3. Before `writes-possible`, failure or process replacement may hand back under the original permits only with
@@ -480,12 +483,18 @@ Do not submit again or substitute a directory.
    restores the two pinned systems in reverse order and checks the original store on startup. Both
    `reverted` receipts retain exclusion through restart. Only after both starts may `joint-return` verify
    the prior package, profile and system, first on the node and then on the watched controller. Check
-   the `returned` record, original service executables and watch alert. Missing proof stops recovery.
+   the `returned` record, original service executables and watch alert. The paired `reverted` record lets
+   recovery resume a partial restart without repeating database handback. A missing unit fence requires
+   its matching durable release intent. Each restart rechecks authority, active units and the serving store.
+   Missing proof stops recovery.
 4. **From the durable writes-possible marker onward, repair forward only**, even on a lost enable answer.
    Commit both supervisors before releasing services. [Serving](../../internal/store/postgres/serving.py)
    atomically exchanges the fixed pgdata path for a symlink to the verified copy. Preserve
    `pgdata.before-SYSTEM` and the complete operation directory. Its `copy/pgdata` is now permanent storage.
    The normal PostgreSQL service must show the same image again before releasing the controller.
+   With `selected` matching `verified` and no `started`, replacement can finish the guarded service start
+   and paired probes. Ambiguous selection, changed data or an interrupted probe requires forward inspection.
+   Never replay enable or remove a marker to retry.
 5. [Paired probes](../../scripts/delivery/probes/coordinated.py) require the new revision, v8 registration, a
    fresh remote execution and retrieval, both original receipts, Releases, sessions and work. The independent
    service follows the original results. Both receipts must finish healthy, the watch disarm and `finished`

@@ -18,13 +18,13 @@ each machine before preparation and again immediately before installation. Refus
 existing joint helper. Preserve the directory, roots, receipts, operation state and backups. Keep the old
 closure rooted. Preserve all other files including source.json, rollout.json, the receiver, probes and Nix wrapper.
 The two independent pre-maintenance reads still found the original links and no standing joint helper.
-Preserve any separately staged d6d865ef3a roots. If either host has since installed that package, stop
+Preserve any separately staged d6d865ef3a and 65274d790 roots. If either host has installed either package, stop
 and return both inventories for a revised reversal plan and independent inspection.
 
 | Path in standing | Before | After |
 |---|---|---|
-| orrery-fleet | Link to `/nix/store/zmv4ddca0r3w4wz70x8wfl6bpis7psw3-orrery-fleet/libexec/orrery-fleet`, e99a55789eef861e86a89187b08c406764d86727f427ca71d9eae8656775ddb0 | Link to `$out/bin/orrery-fleet`, 08c737385098989feed0f7cb1a8792f225fdf5cdfb4f5b5ce9fff7ccaa91b265 |
-| orrery-joint | Absent in both directories | Link to `$out/bin/orrery-joint`, 15f2847aed9980e655281a0fa5de1d61d8c3185d523744377f5901eb1dc32eb1 |
+| orrery-fleet | Link to `/nix/store/zmv4ddca0r3w4wz70x8wfl6bpis7psw3-orrery-fleet/libexec/orrery-fleet`, e99a55789eef861e86a89187b08c406764d86727f427ca71d9eae8656775ddb0 | Link to `$out/bin/orrery-fleet`, 3fa5cedea5950aa8127191ec6ae05fd615e6226a131bc90a3f49fe449bb84951 |
+| orrery-joint | Absent in both directories | Link to `$out/bin/orrery-joint`, 82ffa69ff0f6ee415d761f13ae962f43691812bc35d44a632a013f0fb9df65cd |
 | fleet.json | 2fa7742fd6867de8d6e614f674bb26201fcb45e370b8317f02f3db9066a4154c | f0506079201bdff6662ef0a2f067277b43cb7907ff9280a66ce6f4fa85245cb6 |
 | orrery-site | 02da6861bb4db8d8aa2ee97e3f626cc61b9ac55a4a171ff20949cbdcb7d2a113 | unchanged |
 | orrery-probe | d24a7338bd4538ccceb6641bbc076490e8d182b061149f9ce065bcac1adafee3 | unchanged |
@@ -47,17 +47,18 @@ Use a private staging directory outside the tree. Do not upload through a build 
 ```sh
 git verify-commit HEAD
 out=$(nix-build --option post-build-hook '' --no-out-link .orrery/helpers/fleet/joint.nix)
-test "$out" = /nix/store/zhx29ikwcl02x9iw8bylxxqa810309js-orrery-joint
+test "$out" = /nix/store/kbc59dv2ghgiwpzb8s7q9ghdpm1f1c7z-orrery-joint
 nix-store --query --hash "$out"
+nix-hash --type sha256 --base32 "$out"
 nix-store --query --requisites "$out" | LC_ALL=C sort | sha256sum
 readlink "$out/bin/orrery-fleet"
 sha256sum "$out"/bin/*
 TMPDIR=/tmp scripts/in-devenv -c ".orrery/helpers/fleet/exercise-joint $out/bin"
 ```
 
-Expect NAR hash `sha256:1z1yx9d66zpi492sj5vgfxv7yvaqrgwcp407yvi2yinvkxl86n31`.
-The sorted closure path list has SHA-256 `b07f405a720704a09e13662666ccd0c4198145d9f6e9324f19f79dbb1a0a6b67`.
-The fleet link resolves to `/nix/store/6z7all1f39rw54rmddj0g789f78rp3jn-orrery-fleet/libexec/orrery-fleet`.
+Expect NAR hash `sha256:0w8mkv3krb1py55b06a3273lkiw56nn8rrwxr1ckln39qd9v4z9k`.
+The sorted closure path list has SHA-256 `5c39803257dafc9d50514f3708ba1d2038c049d23c0ea44480dec25030830acb`.
+The fleet link resolves to `/nix/store/41gfvniymw7fy0g49nq3l7f4lhdzxn1y-orrery-fleet/libexec/orrery-fleet`.
 Keep the verified closure rooted on both hosts via the existing approved maintenance route.
 The wrapper pins the reviewed probe and schema sources. Check their inputs against the final assembly,
 including changes.sql, baseline.sql, roles.sql, protocol and the service layout. Rebuild and review again
@@ -76,13 +77,17 @@ print(json.dumps(conf, indent=2))
 PY
 ```
 
-After installation compare all paths and identities again. On Vermissian repeat the unprivileged exercise
+After installation compare all paths and identities again. On each host rehash the actual output directory
+with `nix-hash` as above and check the fleet binary separately through the link. Verify the final package
+NAR directly on each selected host as well as its revision, service bindings, wire and schema. On Vermissian repeat the unprivileged exercise
 with `/etc/orrery-shipping` as the argument. It checks both hashes, runs the bundled Python sources in a
 private copy, runs real disposable PostgreSQL, and substitutes only the verified executable path into the
 existing two-host simulator. The simulator supplies its own systemd, Nix, SSH and permission answers.
 No Shipper participates. The process replacement, wrong-copy, writer denial, handback, post-commit refusal,
 watch and success cases must pass. Include failed second reservation, lost reply, failed snapshot,
-hold before stop or start, interrupted restart, denied return, premature predecessor and joint alert checks. This establishes component behavior. Verify both hosts' actual helper
+missing cancellation proof, lost watch during copy, hold inside the stop loop, interrupted restart on
+both sides of selection, denied return, premature predecessor and joint alert checks. This establishes
+component behavior. Verify both hosts' actual helper
 resolution, unattended read access, watch reachability and user manager bindings separately. In an isolated
 replica exercise the installed pair with its real guards, unit conditions, independent service, preserved
 holders, fixed PGDATA and socket. Verify that a restart cannot bypass the fence. Include the original and

@@ -265,6 +265,11 @@ func (h *host) advance(ctx context.Context, w *watchRecord) error {
 			got.Reason,
 		)
 		outcome, detail = got.Outcome, got.Reason
+		// A controller cancellation alone says nothing about its peer.
+		// Keep the original alert deadline until the coordinator confirms both.
+		if got.Joint != "" && outcome == outcomeRefused && !h.pairedCancellation(ctx, &got) {
+			outcome, detail = outcomeRunning, "paired cancellation unconfirmed"
+		}
 	}
 	// Waiting only applies to an outcome that the host settled. A silent host keeps its deadline.
 	waiting := false
@@ -287,6 +292,12 @@ func (h *host) advance(ctx context.Context, w *watchRecord) error {
 		waiting = now < w.Read+h.grace().Milliseconds()
 	}
 	return h.notify(ctx, w, waiting, outcome, detail, verb)
+}
+
+func (h *host) pairedCancellation(ctx context.Context, r *receipt) bool {
+	ctx, cancel := context.WithTimeout(ctx, h.lookLimit())
+	defer cancel()
+	return r.Joint == jointCancelled && len(h.JointGuard) > 0 && h.siteGuard(ctx, r.Operation, "joint-cancelled") == nil
 }
 
 // The controller has a durable incident before asking for its page. The

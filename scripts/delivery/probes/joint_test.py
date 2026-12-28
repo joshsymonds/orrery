@@ -83,10 +83,94 @@ class SupervisorTest(unittest.TestCase):
                     self.assertEqual(p.returncode, 0)
                 trace = (root/"trace").read_text().splitlines()
                 self.assertEqual([line for line in trace if line.endswith(" cancel")],
-                                 ["ultraviolet cancel", "vermissian cancel"])
+                                 ["vermissian cancel", "ultraviolet cancel"])
                 self.assertTrue((root/"cancelled").exists())
                 self.assertNotIn("vermissian fence", trace)
                 self.assertNotIn("original database", trace)
+
+    def test_interrupted_cancellation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            joint.freeze(root/"reserving", True)
+            ops = pair()
+            joint.freeze(root/"operations", ops)
+            executor = joint.Executor(root, ops, Mock())
+            calls = []
+            def fail_node(host, verb):
+                calls.append((host, verb))
+                if host == joint.HOSTS[0]:
+                    raise OSError("lost node reply")
+            executor.call = fail_node
+            with self.assertRaises(OSError):
+                executor.run()
+            self.assertEqual(calls, [("vermissian", "cancel")])
+            self.assertFalse((root/"cancelled").exists())
+            executor.call = Mock()
+            executor.run()
+            self.assertEqual(joint.read(root/"cancelled"), ops)
+            with patch.object(joint, "STATE", root.parent), patch.object(joint.socket, "gethostname", return_value="ultraviolet"), \
+                    patch.object(joint, "key", return_value=root.name):
+                joint.attest("cancelled", ops[-1], True)
+                with self.assertRaises(ValueError):
+                    joint.attest("cancelled", ops[0], True)
+                (root/"cancelled").unlink()
+                with self.assertRaises(FileNotFoundError):
+                    joint.attest("cancelled", ops[-1], True)
+            self.assertEqual([call.args for call in executor.call.call_args_list],
+                             [("vermissian", "cancel"), ("ultraviolet", "cancel")])
+
+    def test_lost_watch_during_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executor = joint.Executor(Path(tmp), pair(), Mock())
+            calls = []
+            def lost(host, verb):
+                calls.append(verb)
+                if host == "ultraviolet" and verb == "check":
+                    raise ValueError("lost watch")
+            executor.call = lost
+            with self.assertRaisesRegex(ValueError, "lost watch"):
+                executor.activate_fenced("copy")
+            self.assertNotIn("activate", calls)
+            executor.db.activate.assert_not_called()
+
+    def test_restart_policy(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(joint, "STATE", Path(tmp)), \
+                patch.object(joint.socket, "gethostname", return_value="ultraviolet"), \
+                patch.object(joint.json, "load", return_value=pair()), patch.object(joint.subprocess, "run") as run, \
+                patch("builtins.print"):
+            joint.main("submit")
+            self.assertIn("--property=Restart=on-failure", run.call_args.args[0])
+
+    def test_interrupted_unit_release(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)):
+            root = Path(tmp)
+            fence = joint.Fence("ultraviolet", root)
+            stopped, started = [], []
+            def manager(verb, *args):
+                if verb == "stop":
+                    stopped.append(args[-1])
+                if verb == "start":
+                    started.append(args[-1])
+                if verb == "is-active":
+                    return "active"
+                if verb == "show":
+                    path = fence.paths[fence.units.index(args[-1])]
+                    return f"DropInPaths={path}\nActiveState=inactive\nMainPID=0"
+            def check():
+                if stopped:
+                    raise ValueError("hold")
+            with patch.object(joint, "systemctl", manager), patch.object(joint, "has_condition",return_value=True):
+                with self.assertRaisesRegex(ValueError, "hold"):
+                    fence.stop(check)
+                self.assertEqual(stopped, [fence.units[-1]])
+                joint.freeze(root/"boot", Path("/proc/sys/kernel/random/boot_id").read_text())
+                with self.assertRaisesRegex(ValueError, "hold"):
+                    fence.start(Mock(), check)
+                self.assertEqual(started, [joint.PG])
+                verified = Mock()
+                fence.start(Mock(), verified)
+                verified.assert_called_once()
+                self.assertEqual(started[-len(fence.units):], fence.units)
 
     def test_uncertain_fence_and_lost_enable(self):
         for marker in ("fencing", "writes-possible"):
@@ -125,6 +209,12 @@ class SupervisorTest(unittest.TestCase):
                     self.assertTrue((root / "writes-possible").exists())
                     self.assertNotIn("original database", trace)
                     self.assertLess(trace.index("ultraviolet commit"), trace.index("enable"))
+                    if case == "lost enable":
+                        subprocess.run([sys.executable, "-B", __file__, tmp, "restart"], check=True)
+                        recovered = (root/"trace").read_text().splitlines()
+                        self.assertNotIn("original database", recovered)
+                        self.assertEqual(recovered.count("enable"), 1)
+                        self.assertTrue((root/"finished").exists())
                     if case == "success":
                         self.assertIn("controller new", trace)
                         self.assertIn("follow new", trace)
@@ -137,6 +227,10 @@ class SupervisorTest(unittest.TestCase):
                     if case == "restart failure":
                         self.assertNotIn("vermissian return", trace)
                         self.assertFalse((root/"returned").exists())
+                        subprocess.run([sys.executable, "-B", __file__, tmp, "restart"], check=True)
+                        recovered = (root/"trace").read_text().splitlines()
+                        self.assertEqual(recovered.count("original database"), 1)
+                        self.assertTrue((root/"returned").exists())
                     else:
                         self.assertLess(trace.index("ultraviolet start"), trace.index("vermissian return"))
                         self.assertIn("ultraviolet return", trace)
@@ -222,9 +316,29 @@ class SupervisorTest(unittest.TestCase):
                     held = False
                     checks.clear()
                     step("start")
-                    self.assertEqual(len(checks), len(units))
+                    self.assertEqual(len(checks), 2 * len(units))
                     db.return_value.verify_started.assert_called_once()
                 self.assertFalse(any(path.exists() for path in units.values()))
+
+    def test_node_stop_checks_controller_watch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ops = pair()
+            root = Path(tmp)/joint.key(ops[0]["rollout"])
+            root.mkdir()
+            joint.freeze(root/"operations", ops)
+            with (root/"dispatch").open("w") as stream, patch.object(joint, "STATE", Path(tmp)), \
+                    patch.object(joint.socket, "gethostname", return_value="ultraviolet"), \
+                    patch.object(joint, "systemctl", return_value=str(os.getpid())), \
+                    patch.object(joint, "fleet_step", side_effect=ValueError("watch lost")) as step:
+                joint.fcntl.flock(stream, joint.fcntl.LOCK_EX)
+                json.dump([os.getpid(), "fence", ops[0]], stream)
+                stream.flush()
+                with self.assertRaisesRegex(ValueError, "watch lost"):
+                    joint.attest("check", ops[0], True)
+                self.assertEqual(step.call_args.args[:2], ("check", ops[1]))
+                joint.attest("check", ops[1], True)
+                with self.assertRaisesRegex(ValueError, "stale dispatch"):
+                    joint.attest("fence", ops[1], True)
 
     def test_plan_drift(self):
         for key in ("rollout", "package", "watch", "after"):
