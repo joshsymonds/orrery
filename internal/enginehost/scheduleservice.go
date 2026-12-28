@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -570,7 +572,59 @@ func (s *Schedules) List(
 	if resp.Schedules, err = s.views(ctx, rows); err != nil {
 		return nil, err
 	}
+	if caller.page {
+		if err = s.pageCheckouts(ctx, resp.Schedules); err != nil {
+			return nil, scheduleError(err)
+		}
+	}
 	return connect.NewResponse(resp), nil
+}
+
+// A job saved while its host was away may have no stored primary. Use
+// the same passive checkout reports as the Shipper inventory for display
+// only. Access checks and launches still use the original schedule.
+func (s *Schedules) pageCheckouts(ctx context.Context, schedules []*orreryv1.Schedule) error {
+	pending := make(map[string][]*orreryv1.Schedule)
+	for _, job := range schedules {
+		host := s.host(job.Project.Host)
+		if host != s.cfg.Host && job.PrimaryDir == "" {
+			pending[host] = append(pending[host], job)
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	reports, err := s.cfg.Store.HostReports(ctx)
+	if err != nil {
+		return fmt.Errorf("read scheduled checkout reports: %w", err)
+	}
+	for _, report := range reports {
+		jobs := pending[report.Host]
+		var hb fleetv1.Heartbeat
+		if len(jobs) == 0 || proto.Unmarshal(report.Heartbeat, &hb) != nil {
+			continue
+		}
+		for _, job := range jobs {
+			job.PrimaryDir = reportedPrimary(hb.Checkouts, job.Project.Dir)
+		}
+	}
+	return nil
+}
+
+// Stop at the nearest checkout, including an independent nested repository.
+func reportedPrimary(checkouts map[string]string, dir string) string {
+	for at := dir; filepath.IsAbs(at); at = filepath.Dir(at) {
+		if root := checkouts[at]; filepath.IsAbs(root) {
+			if root != at {
+				return root
+			}
+			break
+		}
+		if filepath.Dir(at) == at {
+			break
+		}
+	}
+	return ""
 }
 
 // Get returns one schedule and a page of its runs.

@@ -148,14 +148,20 @@ func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func (r *reporter) watchEvent(ctx context.Context, event node.PaneEvent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.revision++
 	switch {
 	case event.Full:
+		previous := r.snapshots
 		r.snapshots = make(map[string]node.PaneSnapshot, len(event.Listing))
 		for _, snap := range event.Listing {
 			r.remember(snap)
 		}
+		// The watch periodically repeats the entire listing. A scan can
+		// take longer than that period even with no changes to the panes.
+		if !maps.Equal(previous, r.snapshots) {
+			r.revision++
+		}
 	case event.Pane != nil:
+		r.revision++
 		r.remember(*event.Pane)
 		r.paneReport(ctx, *event.Pane, event.Transition)
 	}
@@ -198,7 +204,7 @@ func (r *reporter) heartbeat(ctx context.Context, scan checkoutScan) {
 			r.cfg.Logger.WarnContext(ctx, "fleetagent: heartbeat not built", "error", err)
 			return
 		}
-		if ctx.Err() != nil || !r.rememberPaneRoots(hb) {
+		if ctx.Err() != nil || !r.rememberRoots(hb) {
 			return
 		}
 		r.mu.Lock()
@@ -275,6 +281,8 @@ func (r *reporter) hostReadings(ctx context.Context) (*fleetv1.HostReadings, str
 type checkoutScan struct {
 	folders   []string
 	checkouts map[string]string
+	// Pane paths already followed in this scan, including negative lookups.
+	paneDirs map[string]bool
 }
 
 // The single heartbeat worker owns the directory hints.
@@ -292,7 +300,7 @@ func (r *reporter) discoverCheckouts() checkoutScan {
 	}
 	node.VisitFolders(
 		r.cfg.Roots,
-		slices.Concat(r.hints.Dirs, r.hints.PaneRoots),
+		slices.Concat(r.hints.Dirs, r.hints.Independent, r.hints.PaneRoots),
 		func(dir, resolved, boundary string) {
 			checkout := r.indexCheckout(checkouts, resolved, boundary)
 			if dir != resolved && checkout != "" {
@@ -301,7 +309,7 @@ func (r *reporter) discoverCheckouts() checkoutScan {
 		},
 	)
 	r.preserveMissing(checkouts)
-	return checkoutScan{folders: folders, checkouts: checkouts}
+	return checkoutScan{folders: folders, checkouts: checkouts, paneDirs: make(map[string]bool)}
 }
 
 // buildHeartbeat returns the host's heartbeat: its panes, its folders and roots, its build and the protocol version. It
@@ -316,7 +324,11 @@ func (r *reporter) buildHeartbeat(ctx context.Context, scan checkoutScan) (*flee
 	r.mu.Unlock()
 	checkouts := scan.checkouts
 	for _, pane := range panes {
-		r.indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
+		dir := pane.GetPane().GetCwd()
+		if !scan.paneDirs[dir] {
+			r.indexCheckout(checkouts, dir, "")
+			scan.paneDirs[dir] = true
+		}
 	}
 	return &fleetv1.Heartbeat{
 		Checkouts: checkouts,

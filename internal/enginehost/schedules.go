@@ -34,6 +34,7 @@ const (
 
 // ScheduleStore is what Schedules keeps its records in. *store.Store satisfies it.
 type ScheduleStore interface {
+	HostReports(ctx context.Context) ([]store.HostReport, error)
 	CreateSchedule(ctx context.Context, row store.Schedule) (bool, error)
 	SaveSchedule(ctx context.Context, row store.Schedule) error
 	Schedule(ctx context.Context, id string) (store.Schedule, error)
