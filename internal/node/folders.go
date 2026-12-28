@@ -101,6 +101,55 @@ func checkFolder(root, dir string) (string, error) {
 	return resolved, nil
 }
 
+// VisitFolders calls visit for each existing directory admitted by CheckFolder,
+// passing its original path, resolved path and first admitting physical root.
+// Resolve the roots once for this batch only. A later heartbeat must see changes
+// to symlinks as well as directories that have appeared or disappeared.
+func VisitFolders(roots, dirs []string, visit func(dir, resolved, boundary string)) {
+	if len(dirs) == 0 {
+		return
+	}
+	order := make(map[string]int, len(roots))
+	for i, root := range roots {
+		if path, err := filepath.EvalSymlinks(root); err == nil {
+			if _, found := order[path]; !found {
+				order[path] = i
+			}
+		}
+	}
+	if len(order) == 0 {
+		return
+	}
+	for _, dir := range dirs {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			continue
+		}
+		boundary := admittingRoot(order, resolved)
+		if boundary != "" {
+			if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
+				visit(dir, resolved, boundary)
+			}
+		}
+	}
+}
+
+// Walk ancestors instead of testing every root against every path.
+func admittingRoot(order map[string]int, resolved string) string {
+	boundary, first := "", -1
+	for at := resolved; ; at = filepath.Dir(at) {
+		if i, ok := order[at]; ok && (first < 0 || i < first) {
+			boundary, first = at, i
+		}
+		if first == 0 || filepath.Dir(at) == at {
+			return boundary
+		}
+	}
+}
+
 // within reports whether path is root or lies under it. Both are absolute paths that are clean, as EvalSymlinks returns them.
 func within(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
