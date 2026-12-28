@@ -115,7 +115,7 @@ func declaredEdits(status, declared []string, selected bool, excluded *int64) ([
 		// A staged deletion can leave an ignored copy on disk. Only a separate
 		// untracked record makes a replacement visible, in either record order.
 		if _, seen := changed[name]; !seen || entry[:2] == "??" {
-			changed[name] = workspaceEdit{name: name, deleted: entry[:2] == "D "}
+			changed[name] = workspaceEdit{name: name, deleted: entry[:2] == "D " || entry[1] == 'D'}
 		}
 	}
 	edits := make([]workspaceEdit, 0, len(declared))

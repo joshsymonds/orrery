@@ -260,3 +260,45 @@ func TestVerifyRefusesHiddenChanges(t *testing.T) {
 	target.write("greeting", "hidden change")
 	wantError(t, "hidden edit", transport.Verify(t.Context(), target.repo, s, true), transport.ErrInvalid)
 }
+
+func TestSelectedDeletionBelowReplacementSymlink(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("old/file", "original")
+	f.write("other/file", "unselected")
+	f.commit("Directories")
+	if err := os.RemoveAll(filepath.Join(f.repo, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("other", filepath.Join(f.repo, "old")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := transport.Select(t.Context(), f.repo, f.head(), []string{"old/file"}, "", true, "")
+	if err != nil || s.Excluded != 1 || !slices.Equal(s.Edits, []transport.Edit{{Path: "old/file"}}) {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestWorkspaceHeadChecksWorktreeRoot(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	f.git("worktree", "add", "-q", "--detach", linked, "HEAD")
+	head, err := transport.WorkspaceHead(t.Context(), linked)
+	if err != nil || head != f.head() {
+		t.Fatalf("linked worktree: %q %v", head, err)
+	}
+	marker, err := os.ReadFile(filepath.Join(linked, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := t.TempDir()
+	if err := os.WriteFile(filepath.Join(copied, ".git"), marker, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.write("nested/file", "content")
+	for _, dir := range []string{copied, filepath.Join(f.repo, "nested"), "."} {
+		_, err := transport.WorkspaceHead(t.Context(), dir)
+		wantError(t, dir, err, transport.ErrInvalid)
+	}
+}

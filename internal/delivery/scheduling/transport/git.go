@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -44,6 +45,46 @@ func sourceRepository(dir string) repository {
 			!strings.HasPrefix(kv, "GIT_CONFIG_NOSYSTEM=")
 	})
 	return repository{dir: dir, env: append(env, neutral()...)}
+}
+
+// WorkspaceHead checks the worktree root and resolves HEAD without running
+// status. Only Select should inspect edits, after disabling content drivers.
+func WorkspaceHead(ctx context.Context, dir string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		return "", ErrInvalid
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace root: %w", err)
+	}
+	repo := sourceRepository(root)
+	out, err := repo.text(ctx, "rev-parse", "--is-inside-work-tree", "--show-cdup", "--absolute-git-dir")
+	if err != nil {
+		return "", err
+	}
+	admin, ok := strings.CutPrefix(out, "true\n\n")
+	if !ok || !ownsWorktree(admin, root) {
+		return "", ErrInvalid
+	}
+	return repo.text(ctx, "rev-parse", "--verify", "HEAD^{commit}")
+}
+
+// A linked worktree's admin directory must point back to this checkout.
+func ownsWorktree(admin, root string) bool {
+	name := filepath.Join(admin, "gitdir")
+	if _, err := os.Lstat(name); errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	data, err := os.ReadFile(filepath.Clean(name))
+	if err != nil {
+		return false
+	}
+	back := strings.TrimSuffix(string(data), "\n")
+	if !filepath.IsAbs(back) {
+		back = filepath.Join(admin, back)
+	}
+	path, err := filepath.EvalSymlinks(back)
+	return err == nil && path == filepath.Join(root, ".git")
 }
 
 // Git can run a clean driver during status, before the selected tree exists
