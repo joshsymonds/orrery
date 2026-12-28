@@ -283,6 +283,10 @@ func (c *Controller) transferSnapshot(ctx context.Context, j *job, target comman
 	if err = target.MkdirAll(ctx, work, dirMode); err != nil {
 		return fmt.Errorf("prepare source transfer: %w", err)
 	}
+	// Creating the remote directory may itself have waited on the node.
+	if err = c.ledger.CheckTransfer(ctx, j.Attempt.Host); err != nil {
+		return fmt.Errorf("send source pack: %w", err)
+	}
 	if err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode); err != nil {
 		return fmt.Errorf("transfer source pack: %w", err)
 	}
@@ -372,17 +376,26 @@ func (c *Controller) beforeProbe(
 	if f.Launch != "" || !f.Reservation.StartedAt.IsZero() {
 		return lostReceipt("Lost worker acknowledgment. Inspect possible effects."), nil
 	}
-	o, failure := readRecord[order](dir, orderFile)
-	if failure != nil {
-		return nil, failure
+	return c.authorizeProbe(ctx, dir, a, target, f)
+}
+
+func (c *Controller) authorizeProbe(
+	ctx context.Context,
+	dir string,
+	a *v1.CommandAttempt,
+	target commandTarget,
+	f *flight,
+) (*receipt, error) {
+	o, err := readRecord[order](dir, orderFile)
+	if err != nil {
+		return nil, err
 	}
-	wanted, failure := c.wanted(ctx, o)
-	if failure != nil {
-		return nil, failure
+	wanted, err := c.wanted(ctx, o)
+	if err != nil {
+		return nil, err
 	}
 	if !wanted {
-		// Hold a paused attempt. Withdrawal fences the worker separately.
-		return nil, errors.New("waiting for an active request")
+		return c.holdDispatch(ctx, dir, o, a, target, f)
 	}
 	err = c.verifyTarget(ctx, target, f.Target, "", true)
 	if err == nil {
@@ -394,6 +407,28 @@ func (c *Controller) beforeProbe(
 	return nil, markOnce(dir, "dispatch")
 }
 
+// A paused Design may resume. An active Design whose delivery authority
+// has lapsed must release the staged command, even before lane reconciliation.
+func (c *Controller) holdDispatch(
+	ctx context.Context,
+	dir string,
+	o *order,
+	a *v1.CommandAttempt,
+	target commandTarget,
+	f *flight,
+) (*receipt, error) {
+	if deliveryAttempt(a) {
+		s, err := c.snapshot(ctx, o.Design)
+		if err != nil {
+			return nil, err
+		}
+		if s.Execution == active {
+			return c.withdrawDispatch(ctx, dir, a, target, f, errors.New("delivery authority withdrawn"))
+		}
+	}
+	return nil, errors.New("waiting for an active request")
+}
+
 func (c *Controller) withdrawDispatch(
 	ctx context.Context,
 	dir string,
@@ -402,8 +437,14 @@ func (c *Controller) withdrawDispatch(
 	f *flight,
 	cause error,
 ) (*receipt, error) {
-	if _, failure := c.scheduledSpool(ctx, target, f); failure != nil {
+	answer, failure := c.scheduledSpool(ctx, target, f)
+	if failure != nil {
 		return nil, failure
+	}
+	// Permission governs new starts. A prior probe may have reached the
+	// worker while we were refreshing it. Follow that launch normally.
+	if answer.Acknowledged > 0 {
+		return c.observeScheduled(ctx, dir, f, a, answer)
 	}
 	// Race cancellation with any probe that was already in transit.
 	stopped, failure := target.send(ctx, f.control(cancelCommand))
@@ -635,7 +676,10 @@ func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTa
 	if err := c.verifyTarget(ctx, target, j.scheduledTarget(), root, true); err != nil {
 		return err
 	}
-	return c.checkScheduledGrant(j, j.Profile)
+	if err := c.checkScheduledGrant(j, j.Profile); err != nil {
+		return err
+	}
+	return errors.Join(c.ledger.CheckTransfer(ctx, j.Attempt.Host))
 }
 
 func validateAnswer(a *v1.CommandAttempt, answer *wire.CommandAnswer) error {

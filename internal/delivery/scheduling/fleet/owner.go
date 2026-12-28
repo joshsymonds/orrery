@@ -106,3 +106,18 @@ func (s *state) expirePolicies(now time.Time) bool {
 	}
 	return changed
 }
+
+// CheckTransfer checks owner availability before sending a pack or staging
+// private bindings. A grant may predate the owner's reservation.
+func (l *Ledger) CheckTransfer(ctx context.Context, host string) error {
+	return l.apply(ctx, func(s *state, now time.Time) error {
+		m := s.Hosts[host]
+		if m == nil {
+			return fmt.Errorf("%w: host %s", ErrUnknown, host)
+		}
+		if now.Before(m.Owner.ReservedUntil) {
+			return fmt.Errorf("%w: %s reserved %s", ErrFenced, host, m.reservedReason().Detail)
+		}
+		return nil
+	})
+}

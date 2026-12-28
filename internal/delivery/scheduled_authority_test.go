@@ -1,0 +1,172 @@
+package delivery
+
+import (
+	"context"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/fleettest"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+)
+
+func TestReservationDuringTransfer(t *testing.T) {
+	f := newCaptureFixture(t)
+	var reserved, staged atomic.Bool
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == reserveCommand && reserved.CompareAndSwap(false, true) {
+			snap, err := f.ledger.Active(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if err = f.ledger.ApplyPolicy(
+				ctx,
+				fleet.PolicyChange{
+					Host:     "builder",
+					Revision: snap.Hosts[0].Owner.Revision,
+					Message:  "reserve",
+					Action:   "reserve",
+					Until:    f.now().Add(time.Hour),
+				},
+			); err != nil {
+				t.Error(err)
+				return nil, err
+			}
+		}
+		if q.Operation == stageCommand {
+			staged.Store(true)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	f.planning(t)
+	if _, err := f.capture(
+		t.Context(),
+		f.Controller,
+		engineer,
+		"transfer",
+		&v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	s := f.advanceUntil(t, nil, func(s *state) bool {
+		return s.attempt("transfer").Ended != 0 && s.attempt("transfer").Placement.Cleaned
+	})
+	if !reserved.Load() || staged.Load() || s.attempt("transfer").Placement.Launches != 0 {
+		t.Fatal("reserved", reserved.Load(), "staged", staged.Load(), s.attempt("transfer"))
+	}
+}
+
+// The first read missed the launch. The second, immediately before cancellation,
+// sees the worker's durable acknowledgment.
+func TestReservationFindsAcknowledgedSpool(t *testing.T) {
+	f := newCaptureFixture(t)
+	var canceled atomic.Bool
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		switch q.Operation {
+		case reserveCommand:
+			return &wire.CommandAnswer{Staged: true, Fence: 1, Acknowledged: f.now().UnixMilli()}, nil
+		case cancelCommand:
+			canceled.Store(true)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	dir, o, fl, target, snap := f.authorityFlight(t)
+	change := fleet.PolicyChange{
+		Host:     "builder",
+		Revision: snap.Hosts[0].Owner.Revision,
+		Message:  "reserve",
+		Action:   "reserve",
+		Until:    f.now().Add(time.Hour),
+	}
+	if err := f.ledger.ApplyPolicy(ctx, change); err != nil {
+		t.Fatal(err)
+	}
+	cause := f.ledger.CheckStart(ctx, fl.Reservation.Ticket)
+	if cause == nil {
+		t.Fatal("reservation allowed a new start")
+	}
+	r, err := f.withdrawDispatch(ctx, dir, o.workerAttempt(fl), target, fl, cause)
+	if err != nil || r != nil || canceled.Load() || fl.Launch == "" {
+		t.Fatal("cancel", canceled.Load(), "launch", fl.Launch, r, err)
+	}
+}
+
+func (f *captureFixture) authorityFlight(t *testing.T) (string, *order, *flight, commandTarget, fleet.Snapshot) {
+	t.Helper()
+	ctx := t.Context()
+	q := &v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+	if _, err := f.capture(ctx, f.Controller, engineer, "run", q); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.advance(ctx, f.state(t)); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := f.ledger.Active(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.syncGrants(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.observeHost(ctx, "builder"); err != nil {
+		t.Fatal(err)
+	}
+	round, err := f.ledger.Schedule(ctx)
+	if err != nil || len(round.Admitted) != 1 {
+		t.Fatal(round, err)
+	}
+	dir := f.spool(f.state(t).attempt("run"))
+	o, err := readRecord[order](dir, orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fl, err := f.launchFlight(ctx, dir, o, nil, round.Admitted[0])
+	if err != nil || fl == nil {
+		t.Fatal(fl, err)
+	}
+	target, err := f.target("builder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, o, fl, target, snap
+}
+
+// Simulate recovery after the Shipper lost authority. The active Design
+// alone cannot authorize the staged delivery.
+func TestStagedDeliveryLosesAuthority(t *testing.T) {
+	f := newCaptureFixture(t)
+	var canceled atomic.Bool
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == cancelCommand {
+			canceled.Store(true)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	dir, o, fl, target, _ := f.authorityFlight(t)
+	s := f.state(t)
+	s.attempt("run").Origin = deliveryCommand
+	o.Origin = deliveryCommand
+	if err := persist(filepath.Join(dir, orderFile), o); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	a := o.workerAttempt(fl)
+	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	r, err := f.beforeProbe(ctx, dir, a, target, fl)
+	if err != nil || r == nil || r.Acknowledged != 0 || !canceled.Load() {
+		t.Fatal("canceled", canceled.Load(), r, err)
+	}
+}
