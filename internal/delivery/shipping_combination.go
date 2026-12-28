@@ -233,7 +233,7 @@ func (c *Controller) combinedAgreement(
 
 // combinedBase is what the sources are integrated on: the newest of what the
 // target has and what each source was built on. Without one that contains the
-// others, the target's own is kept, and the assembly explains the problem.
+// others, merge the accepted revisions onto the target and surface conflicts.
 func combinedBase(ctx context.Context, repository string, b *v1.ShippingBatch, designs []*state) (string, error) {
 	var bases []string
 	if b.Base != "" {

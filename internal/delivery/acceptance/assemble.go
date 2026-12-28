@@ -198,16 +198,18 @@ func (l *Ledger) admit(ctx context.Context, in Inputs, plan Plan, x examination)
 		if why := unmet(items); why != "" {
 			return fmt.Errorf("%w: source %s/%s: %s", ErrNotAccepted, o.pin.Design, o.pin.Candidate, why)
 		}
-		ok, err := workspace.Contains(ctx, x.subject.Repository, plan.Base, o.pin.Base)
-		if errors.Is(err, workspace.ErrRevision) {
-			return fmt.Errorf("%w: %w", ErrInput, err)
-		}
+		// A source can bring history the target has not integrated yet.
+		// Merge related tips and let the assembly surface any conflicts.
+		common, err := workspace.CommonBase(ctx, x.subject.Repository, plan.Base, o.pin.Revision)
 		if err != nil {
+			_, missing := workspace.Commit(ctx, x.subject.Repository, plan.Base)
+			if errors.Is(missing, workspace.ErrRevision) {
+				return fmt.Errorf("%w: %w", ErrInput, missing)
+			}
 			return fmt.Errorf("relate the target to a source: %w", err)
 		}
-		if !ok {
-			return fmt.Errorf("%w: the target %s does not hold %s, the base of %s", ErrStale, plan.Base, o.pin.Base,
-				o.pin.Candidate)
+		if common == "" {
+			return fmt.Errorf("%w: target %s and %s have unrelated histories", ErrStale, plan.Base, o.pin.Candidate)
 		}
 	}
 	return nil

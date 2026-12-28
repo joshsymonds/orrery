@@ -59,7 +59,11 @@ arrives after a source moved is history and counts for nothing.
 ## Assemble
 
 `Assemble` takes accepted sources in order, the target's current base and any interface checks specified by
-the frozen project policy for multiple sources. It merges in Git's object
+the frozen project policy for multiple sources. A source may bring a branch that the target has yet to merge.
+When their histories diverge, Git merges the accepted revisions onto the target. A file conflict goes to the
+combination Engineer. Unrelated histories have no common base and need a decision before assembly.
+
+Orrery merges in Git's object
 store, retains the result and checks it out in a worktree of its own. Source checkouts, branches and records
 are not touched. Commits are dated by their parents, so repeating an interrupted call finds the same
 revision. A plan repeated under its ID returns the first result. A different plan needs a new ID, so a

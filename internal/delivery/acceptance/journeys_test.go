@@ -118,8 +118,14 @@ func TestJourney2CombinationEarnsItsOwnAcceptance(t *testing.T) {
 func TestJourney4MovedBaseAndConflict(t *testing.T) {
 	t.Parallel()
 	p := newProject(t)
+	// Alpha started on an unpublished change included in beta. Main then
+	// advanced independently. The only conflict is the edit to emit.
+	base := p.base
+	p.base = p.change(base, map[string]string{"shared": "foundation\n"})
 	a := p.accepted("alpha", p.emitter())
-	b := p.accepted("beta", p.change(p.base, map[string]string{"guide": "new guide\n"}))
+	notes := p.change(p.base, map[string]string{"guide": "new guide\n"})
+	p.base = base
+	b := p.accepted("beta", notes)
 	unchanged := p.snapshot()
 	before := p.inspect(ref(a))
 	p.write("emit", "#!/bin/sh\necho name=one\necho note=changed\n")

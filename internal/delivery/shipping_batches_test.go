@@ -294,6 +294,34 @@ func TestCombinationOfDifferentBases(t *testing.T) {
 	}
 }
 
+// Main and a shared foundation advanced independently. The first source
+// started on the foundation, the other carries it as part of its change.
+func TestCombinationAcrossDivergedBases(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.policy["base"] = "refs/heads/main"
+	y.agree()
+	foundation := y.commit(y.base, map[string]string{"shared": "foundation\n"})
+	first := y.commit(foundation, map[string]string{"list": shippedList})
+	second := y.commit(foundation, map[string]string{"notes": "two notes\n"})
+	y.move()
+	main := y.git("rev-parse", "main")
+	y.design("list", first, func(d *v1.Design) {
+		d.Agreements[0].Base = foundation
+		d.Candidates[0].Submission.Base = foundation
+	})
+	y.design("notes", second, nil)
+	y.settle()
+	b := y.lane().Batches[0]
+	state := y.state(b.Id)
+	if len(b.Members) != 2 || len(state.Candidates) != 1 || state.agreement().Base != main {
+		t.Fatalf("expected joint assembly on %s, got %v", main, b)
+	}
+	for _, input := range []string{main, first, second} {
+		y.git("merge-base", "--is-ancestor", input, state.Candidates[0].Revision)
+	}
+}
+
 // The owner can take a batch apart. Its members then ship one at a time.
 func TestOwnerDissolvesBatch(t *testing.T) {
 	y := newYard(t)
