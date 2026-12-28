@@ -478,7 +478,7 @@ func (s *state) conclude(r *v1.Review, i *v1.Invocation, now time.Time) {
 		return
 	}
 	if i.Status == accepted && closureSatisfied(r, i.ReviewTask) {
-		s.recordApproval(r, now.UnixMilli())
+		r.Sealed, r.Conclusion = now.UnixMilli(), v1.Conclusion_CONCLUSION_ACCEPTED
 		for _, id := range r.Blockers {
 			f := s.finding(id)
 			f.Dispositions = append(
@@ -516,6 +516,16 @@ func closureSatisfied(r *v1.Review, t *v1.ReviewTask) bool {
 		!slices.ContainsFunc(t.Verdicts, func(v *v1.Verdict) bool { return v.Result != fixedClaim })
 }
 
+func priorApproval(lead *v1.Invocation) bool {
+	if lead == nil || lead.State != ended || lead.Stopped || lead.Fault != "" {
+		return false
+	}
+	if lead.ReviewTask == nil {
+		return lead.Status == accepted
+	}
+	return completeTask(lead) && (lead.Status == accepted || adjudicator(lead.ReviewTask.Stage))
+}
+
 func (c *Controller) progress(ctx context.Context, s *state, r *v1.Review) bool {
 	now := c.now()
 	switch {
@@ -525,8 +535,17 @@ func (c *Controller) progress(ctx context.Context, s *state, r *v1.Review) bool 
 		return false
 	case r.Stage == planning:
 		c.plan(ctx, s, r)
-	case r.Stage == awaitingVerification:
-		return s.finishVerification(r, now)
+	case r.Stage == "awaiting_verification":
+		// Older controllers parked an already approved Review here. Restore
+		// the decision without repeating its dispositions or running commands.
+		lead := s.invocation(r.Execution)
+		if !priorApproval(lead) {
+			s.incomplete(r, "missing prior Review approval", now)
+			break
+		}
+		r.Stage, r.Gap = lead.ReviewTask.GetStage(), ""
+		r.Sealed, r.Conclusion = now.UnixMilli(), v1.Conclusion_CONCLUSION_ACCEPTED
+		s.offer(s.candidate(r.Candidate))
 	case r.Stage == waitingChecks:
 		// Pre-upgrade waits resume the accountable decision without assuming acceptance.
 		s.finalTask(r, s.invocation(r.Execution).ReviewTask.Stage, now)

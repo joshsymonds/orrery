@@ -32,8 +32,9 @@ type verificationTarget struct {
 func (s *state) verificationView(
 	ctx context.Context, i *v1.Invocation, r *v1.InspectRequest,
 ) (*connect.Response[v1.InspectResponse], error) {
-	if i.GetRole() != engineer || !s.authorized(i) {
-		return nil, denied("compare verification from the active Engineer commission")
+	ownRelease := i.GetRole() == shipper && r.Id != "" && r.Id == i.Subject.Id
+	if !s.authorized(i) || (i.Role != engineer && !ownRelease) {
+		return nil, denied("compare from an active Engineer commission or the Shipper's own Candidate ID")
 	}
 	var report strings.Builder
 	target, err := s.verificationTarget(ctx, i, r.Id, &report)
@@ -75,10 +76,12 @@ func (s *state) verificationTarget(
 	ctx context.Context, i *v1.Invocation, id string, report *strings.Builder,
 ) (verificationTarget, error) {
 	t := verificationTarget{
-		host:       s.controller.placementHost(s),
-		blueprints: s.change(i.Subject.Id).Commission.Blueprints,
-		repo:       s.agreement().Repository,
-		inputs:     make(map[string]string),
+		host:   s.controller.placementHost(s),
+		repo:   s.agreement().Repository,
+		inputs: make(map[string]string),
+	}
+	if i.Role == engineer {
+		t.blueprints = s.change(i.Subject.Id).Commission.Blueprints
 	}
 	if id == "" {
 		t.subject, t.binding = i.Subject, s.captureEnvironment(i)
@@ -91,7 +94,14 @@ func (s *state) verificationTarget(
 			return t, denied("select an accessible Candidate or omit id for your checkout")
 		}
 		t.revision, t.binding = k.Revision, s.Environment.GetVersion()
-		s.verificationGates(report, k)
+		if i.Role == shipper {
+			for _, id := range k.Submission.Changes {
+				t.blueprints = append(t.blueprints, s.change(id).GetCommission().GetBlueprints()...)
+			}
+			slices.Sort(t.blueprints)
+			t.blueprints = slices.Compact(t.blueprints)
+		}
+		s.reviewSummary(report, k)
 		fmt.Fprintf(report, "Candidate %s", id)
 	}
 	if t.revision != "" {
@@ -100,7 +110,7 @@ func (s *state) verificationTarget(
 	return t, nil
 }
 
-func (s *state) verificationGates(report *strings.Builder, k *v1.Candidate) {
+func (s *state) reviewSummary(report *strings.Builder, k *v1.Candidate) {
 	if !s.current(k) {
 		fmt.Fprintf(report, "Historical submission from generation %d. ", k.Generation)
 	}
@@ -113,10 +123,6 @@ func (s *state) verificationGates(report *strings.Builder, k *v1.Candidate) {
 		}
 	}
 	fmt.Fprintf(report, "Independent Review %s. ", conclusion)
-	runningIDs, unresolved := s.verificationStatus(k)
-	if len(runningIDs) != 0 || unresolved != "" {
-		report.WriteString(verificationGap(runningIDs, unresolved) + ". ")
-	}
 }
 
 func (s *state) verificationHead(ctx context.Context, i *v1.Invocation) (string, string) {

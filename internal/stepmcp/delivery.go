@@ -241,13 +241,13 @@ func inspectParts(role string) []string {
 		parts := append(designParts(), "attempt", "batch", "environment")
 		if role == engineerRole || role == shipperRole {
 			// Their briefs name it.
-			parts = append(parts, "acceptance")
+			parts = append(parts, "acceptance", "verification")
 		}
 		if role == directorRole || role == shipperRole {
 			parts = append(parts, assurancePart)
 		}
 		if role == engineerRole {
-			return append(parts, "pressure", "verification")
+			return append(parts, "pressure")
 		}
 		if role == directorRole {
 			return append(parts, draftRole)

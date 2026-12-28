@@ -83,7 +83,7 @@ func TestCaptureWaitCrossesReturn(t *testing.T) {
 					Submission: &v1.Submission{Id: "first", Changes: []string{"render"}},
 				}}
 				a := s.attempt("probe")
-				a.Subject, a.Origin = subject(candidateKind, "first"), requiredCapture
+				a.Subject, a.Origin = subject(candidateKind, "first"), candidateCapture
 				wait := &v1.Signal{Event: "capture:probe", Detail: "need result"}
 				if err := s.wait(e, wait, false, &v1.ActResponse{Id: "yield"}); err != nil {
 					t.Fatal(err)

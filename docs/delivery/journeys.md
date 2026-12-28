@@ -77,9 +77,10 @@ Each row changes a cause in the journeys above. Assert both the durable account 
   checks that an unapproved edit still stops execution until the owner approves it.
 - `TestDeliveryReviewDuringVerification` returns blocked with a committed repair and partial
   evidence. One Director handoff survives restart without an automatic retry. After an explicit
-  retry on that commit, the fixture holds a Candidate check open across Discovery and Materiality. The Review waits with the operation ID visible. Releasing the check admits the
-  same Review to publication and fulfillment. `TestCandidateVerificationFailure` and
-  `TestCandidateVerificationSuperseded` exercise failed and outdated results at the controller.
+  retry on that commit, one command exits 124 and another stays open across Discovery and Materiality.
+  The Shipper receives the accepted Candidate, reads both outcomes and awaits the late receipt before
+  publishing. `TestCandidateVerificationFailure` and `TestCandidateVerificationSuperseded` exercise
+  failed and outdated results. `TestResumeReviewedCapture` recovers an approval parked before upgrade.
 
 ## Acceptance of the implementation
 

@@ -305,6 +305,14 @@ func (p *page) shipper(v view) {
 	p.blueprints(v.expected(c.GetSubmission().GetChanges()))
 	p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
 	p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
+	p.line("Evidence", "Weigh failures and pending work before publishing. Reuse applicable results and verify gaps.")
+	var attempts []string
+	for _, a := range v.d.Attempts {
+		if about(a.Subject, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id) {
+			attempts = append(attempts, facts(a.Id, a.Host, a.Status.GetPhase()))
+		}
+	}
+	p.list("Candidate command", attempts)
 	p.findings(v, c.GetSubmission().GetChanges())
 	p.constituents(c)
 	p.owed(v)
@@ -594,7 +602,7 @@ func (p *page) finish(v view) {
 		parts += ", acceptance"
 	}
 	if v.i.Role == Shipper {
-		parts += ", environment, attempt (id=capture ID)"
+		parts += ", environment, verification (id=Candidate), attempt (id=capture ID)"
 	}
 	if v.i.Role == Engineer {
 		parts += ", verification (checkout or id=Candidate), pressure and attempt (id=capture ID)"

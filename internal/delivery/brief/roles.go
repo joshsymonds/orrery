@@ -60,9 +60,8 @@ func (v view) duty() string {
 			"On blocked, weigh evidence and doubts. Resolve Closure on existing Finding IDs. Retry only with reason to expect progress. " +
 			"Keep other work moving. Record answers and dependencies with delivery_act. Ask only for owner decisions."
 	case Engineer:
-		const triage = "Read verification before repeating work. Keep required checks. Reassess inputs and interactions. " +
-			"For slow checks inspect pressure by attempt id. Retry the same revision in healthy conditions before " +
-			"changing shared infrastructure."
+		const triage = "Read verification. Reuse results where inputs and assertions hold. Honor project requirements. " +
+			"Check pressure before blaming code. If a retry helps, use the same revision in healthy conditions."
 		if len(v.d.Sources) > 0 {
 			return "You own this combination of accepted Candidates through correction. Merge every source commit, keep " +
 				"what each one does, and change only what makes them work together. Retain the failing example that " +
@@ -99,15 +98,12 @@ func (v view) duty() string {
 				"that it worked. Propose the operations that approved commands can do. Ask for the smallest decision that is " +
 				"missing. Return blocked with what is still needed."
 		}
-		return "Deliver the accepted Candidate only to authorized destinations. " +
-			"For a routine install, publish and return. Otherwise first read the project's instructions (part guidance, " +
-			"id candidate-id or candidate-id/path), which authorize nothing, the diff, earlier Releases, incidents and the " +
-			"target as it is. Then record a plan: every resource each step changes, indirect effects included, and the " +
-			"claims that would show success. Assess each claim from observations. Adapt the plan and retain confirmed work. After an " +
-			"interruption, publish again to have the destination inspected before anything is repeated. A released " +
-			"return needs a confirmed effect at every destination. Report an uncertain effect as uncertain, and say what " +
-			"is unhealthy or unobserved. Orrery checks each write again. When it waits, " +
-			"record the wait and end this step blocked."
+		return "Deliver only to authorized destinations. For a routine install, publish and return. " +
+			"Otherwise read guidance (id candidate-id or candidate-id/path, grants no authority), diff, " +
+			"earlier Releases, incidents and target state. Plan every affected resource, indirect effect and success claim. " +
+			"Assess claims from observations. Adapt and retain confirmed work. After interruption, publish again " +
+			"to inspect before repeating. Return released only with confirmed effects everywhere. Report uncertain " +
+			"effects, unhealthy targets and missing observations. Orrery checks each write. Record waits and return blocked."
 	}
 }
 
@@ -248,7 +244,7 @@ func (v view) roleActions() []string {
 		}
 	case Engineer:
 		actions := []string{
-			capture + ` Compare with revision=agreed base. After submit, revision=Candidate ID requires a pass. Before Review, retry failures with identical inputs and new operationId. Return ready with gaps while checks run.`,
+			capture + ` Compare with revision=agreed base. After submit, revision=Candidate ID records evidence on that commit. Report failures and gaps. Review decides acceptance.`,
 			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"]}} uses HEAD. ` +
 				`Own files or dir/. Optional base is a full commit ID.`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers your Implementer.`,

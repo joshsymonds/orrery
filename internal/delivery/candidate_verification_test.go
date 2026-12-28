@@ -4,7 +4,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -92,9 +91,8 @@ print(open("list").read().strip())`, socket}}
 	lead := s.invocation(r.Assignments[len(r.Assignments)-1])
 	lead.State, lead.Status, lead.Summary, lead.ReviewTask.Sealed = ended, done, "covered", 2
 	s.advance(r, f.now())
-	if r.Execution != lead.Id || r.Conclusion != 0 || s.reviewAccepted(k) || !strings.Contains(r.Gap, "slow") ||
-		f.progress(ctx, s, r) || len(s.Releases) != 0 {
-		t.Fatal("expected completed independent work waiting only for slow", r)
+	if r.Execution != lead.Id || !s.reviewAccepted(k) || r.Sealed == 0 || r.Gap != "" {
+		t.Fatal("pending command delayed acceptance", r)
 	}
 	if err = f.save(ctx, s); err != nil {
 		t.Fatal(err)
@@ -109,7 +107,7 @@ print(open("list").read().strip())`, socket}}
 	o := f.recorded(t, "slow")
 	if o.Revision != k.Revision || o.Evidence.Text != "frozen\n" || o.Evidence.Subject.Id != "first" ||
 		!s.reviewAccepted(s.candidate("first")) || len(s.Reviews) != 1 || s.lastReview(k).Execution != lead.Id {
-		t.Fatal("receipt did not complete the original Review", o, s.Reviews)
+		t.Fatal("receipt changed the original Review", o, s.Reviews)
 	}
 }
 
@@ -137,9 +135,9 @@ func TestCandidateVerificationFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch := s.change("render")
-	if s.reviewAccepted(k) || r.Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED || ch.Engineer == e.Id ||
-		!strings.Contains(r.Gap, "required") || ch.Revision != k.Revision {
-		t.Fatal("failed verification did not return to the Engineer", ch, r)
+	if !s.reviewAccepted(k) || ch.Engineer != e.Id || r.Gap != "" || ch.Candidate != k.Submission.Id ||
+		s.attempt("required").Status.Phase != failed || len(s.Candidates) != 1 {
+		t.Fatal("a failed command displaced an accepting Review or lost its evidence", ch, r)
 	}
 }
 
@@ -187,7 +185,7 @@ func TestCandidateVerificationSuperseded(t *testing.T) {
 	}
 	o := f.recorded(t, "late")
 	if o.GetExitCode() != 0 || o.Evidence.Subject.Id != "first" || o.Revision != k.Revision ||
-		s.reviewAccepted(k) || !strings.Contains(s.lastReview(k).Gap, "current") {
+		!s.reviewAccepted(k) || s.attempt("current").Ended != 0 {
 		t.Fatal("late receipt crossed Candidate identities", o, s.Reviews)
 	}
 	if err := f.follow(ctx, s, s.attempt("current")); err != nil {
@@ -199,8 +197,9 @@ func TestCandidateVerificationSuperseded(t *testing.T) {
 	if err := f.reviews(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if s.reviewAccepted(k) || s.lastReview(k).Stage != closure || s.change("render").Engineer == engineer {
-		t.Fatal("a changed environment inherited the pass", s.Reviews)
+	if !s.reviewAccepted(k) || s.lastReview(k).Stage != closure || s.change("render").Engineer != engineer ||
+		s.attempt("current").Manifest.Environment == s.Environment.Version {
+		t.Fatal("changed binding rewrote the evidence or the Review", s.Reviews)
 	}
 }
 
@@ -211,7 +210,7 @@ func TestCandidateVerificationScope(t *testing.T) {
 	check := &v1.Capture{Revision: "first", Async: true, Argv: []string{"true"}}
 	m := &v1.ActRequest{OperationId: "test", Action: &v1.ActRequest_Capture{Capture: check}}
 	if err := f.observe(ctx, s, s.invocation(reviewer), m, new(v1.ActResponse)); err == nil {
-		t.Fatal("Reviewer designated a required check")
+		t.Fatal("Reviewer ran an Engineer capture")
 	}
 	e := s.invocation(engineer)
 	s.Reviews = []*v1.Review{{Candidate: "first", Generation: s.Generation}}
@@ -241,17 +240,12 @@ func TestCandidateVerificationRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := f.state(t)
-	k := s.candidate("first")
 	first, retry := s.attempt("initial"), s.attempt("retry")
 	if first.Status.Phase != failed || retry.Status.Phase != passed {
 		t.Fatal(first, retry)
 	}
-	if _, gap := s.verificationStatus(k); gap != "" || retry.Previous != first.Id {
-		t.Fatalf("successful retry did not resolve %q, predecessor %q", gap, retry.Previous)
-	}
-	retry.Manifest.Environment = "another"
-	if _, gap := s.verificationStatus(k); gap == "" {
-		t.Fatal("different environment cleared failure")
+	if retry.Previous != first.Id || f.recorded(t, first.Id).GetExitCode() == 0 {
+		t.Fatal("lost retry history", first, retry)
 	}
 }
 
@@ -259,7 +253,7 @@ func TestCandidateVerificationRetry(t *testing.T) {
 // run on this Candidate with the same bindings is eligible for a retry.
 func TestVerificationRetryScope(t *testing.T) {
 	prior := &v1.CommandAttempt{
-		Id: "failed-check", Origin: requiredCapture, Subject: subject(candidateKind, "a"), Agreement: 1,
+		Id: "failed-check", Origin: candidateCapture, Subject: subject(candidateKind, "a"), Agreement: 1,
 		Host: "worker", Ended: 1, Observation: "failed-check", Status: &v1.ExecutionStatus{Phase: failed},
 		Manifest: &v1.InputManifest{Argv: []string{"check"}, Revision: "rev", Environment: "env"},
 	}
@@ -278,5 +272,37 @@ func TestVerificationRetryScope(t *testing.T) {
 		if id := s.verificationRetry(prior, prior.Manifest.Argv); id != "" {
 			t.Errorf("%s replaced %s", name, id)
 		}
+	}
+}
+
+// Prior releases persisted a completed verdict behind an unfinished command.
+func TestResumeReviewedCapture(t *testing.T) {
+	f := submittedChange(t)
+	s := f.state(t)
+	k := s.candidate("first")
+	e := s.invocation(engineer)
+	e.Status, e.State, e.Revision = ready, ended, k.Revision
+	s.engineered(e, f.now())
+	r := s.lastReview(k)
+	s.finalTask(r, closure, f.now())
+	lead := s.invocation(r.Execution)
+	lead.State, lead.Status, lead.Summary, lead.ReviewTask.Sealed = ended, accepted, "fixed", 1
+	r.Stage, r.Gap = "awaiting_verification", "Required verification outstanding: slow"
+	s.Attempts = append(s.Attempts, &v1.CommandAttempt{
+		Id: "slow", Subject: subject(candidateKind, "first"), Origin: "required verification",
+		Status: &v1.ExecutionStatus{Phase: running},
+	})
+	if err := f.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	c := f.restarted()
+	s = f.state(t)
+	if err := c.reviews(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	k = s.candidate("first")
+	r = s.lastReview(k)
+	if !s.reviewAccepted(k) || r.Execution != lead.Id || r.Gap != "" || r.Stage != closure || r.Sealed == 0 {
+		t.Fatal("upgrade lost the completed verdict", r)
 	}
 }

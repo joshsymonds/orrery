@@ -104,7 +104,11 @@ func (p *deliveryProject) accept(t *testing.T) {
 
 func (p *deliveryProject) ship(t *testing.T) *deliveryPeer {
 	t.Helper()
-	shipper := p.next(t, "Shipper", "accepted")
+	return p.publishAccepted(t, p.next(t, "Shipper", "accepted"))
+}
+
+func (p *deliveryProject) publishAccepted(t *testing.T, shipper *deliveryPeer) *deliveryPeer {
+	t.Helper()
 	if _, err := os.Stat(p.target); !os.IsNotExist(err) {
 		t.Fatal("published without Shipper")
 	}

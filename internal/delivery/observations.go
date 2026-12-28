@@ -14,7 +14,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// Evidence about accepted software must not register another required check.
+// A Director can observe a Candidate after Review accepts it.
 const acceptedCapture = "accepted Candidate"
 
 func (c *Controller) observe(
@@ -203,7 +203,7 @@ func (s *state) captureRevision(i *v1.Invocation, a *v1.Capture) (*v1.Candidate,
 	if k == nil {
 		return nil, baseCapture, err
 	}
-	return k, requiredCapture, nil
+	return k, candidateCapture, nil
 }
 
 func (s *state) canObserveRelease(i *v1.Invocation, a *v1.Capture) bool {

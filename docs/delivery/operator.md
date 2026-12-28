@@ -445,24 +445,18 @@ Use these facts to decide whether prior assertions still apply and what to check
 can explain a slowdown, but it cannot establish the cause of a failure or waive a check. A matching tree
 does not establish identical uncommitted inputs, dependencies or external state.
 
-To overlap Review with verification, the assembling Engineer submits a coherent commit with focused
-evidence, then starts each remaining required check before returning `ready`. For example, after
-submitting `fixed`, use a distinct operation ID for each
-`{"capture":{"revision":"fixed","async":true,"argv":["./project-check"]}}`.
-Use the project's actual commands. The Candidate ID selects a separate checkout of that exact commit.
-Workspace captures and agreed-base comparisons remain ordinary evidence. Submission runs no commands.
+The assembling Engineer submits a coherent commit with focused evidence. To check that frozen commit
+before returning `ready`, select the Candidate ID in a capture. For example,
+`{"capture":{"revision":"fixed","async":true,"argv":["./project-check"]}}` uses a separate checkout
+of Candidate `fixed`. Report failures, pending work and gaps. Use a fresh operation ID for a deliberate
+retry. Orrery keeps both receipts and links matching retries through `previous`.
 
-Name the gaps and focused results in the return. Independent Review starts on `ready`. If the Reviewer
-finishes first, inspect `work` for `awaiting_verification` and the outstanding IDs, then `attempt` by ID.
-All required captures must pass on the Candidate under the current environment binding.
-Before Review starts, retry a completed failure by repeating the same Candidate capture on the same host
-with a fresh operation ID. Orrery links the retry to the failed attempt in `previous` and keeps both
-receipts. Only a passing retry with matching inputs resolves the failure. Redacted or truncated
-arguments cannot establish a match. A concurrent run, a workspace experiment or a reported
-Observation cannot replace a receipt. For a stopped, uncertain, inapplicable or still failing check
-after Review, inspect the receipt and submit a new Candidate for correction or retry. Reassess changed inputs and interactions, cite earlier
-Observations where they still apply and start the checks still required. A late result stays with its
-original Candidate even if the replacement has the same commit. Publication requirements still apply.
+An accepting independent Review makes that Candidate **Accepted** immediately. Captures provide
+evidence. A timeout, a failure or a pending result cannot change the verdict or request a new Candidate.
+Late results stay with their original Candidate. The Shipper can read `verification` with its Candidate ID,
+page through older attempts with `cursor` and inspect `attempt` by operation ID. Assess failures and
+missing evidence before publishing. Reuse results whose inputs and assertions still apply, complete
+required release checks and investigate remaining uncertainty. Respect holds and publication authority.
 
 Only an original single Reviewer can use `consult` with a focused question. The specialist works read-only on
 that Candidate. The specialist can report disagreement in a Finding. The commissioning Reviewer

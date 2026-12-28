@@ -36,7 +36,7 @@ such as from a closed Design or to other destinations. Use the repository path e
 ## Ready and Coming
 
 A retained Candidate keeps the latest Review of its original generation. Each constituent Change must still
-point to that Candidate. Required verification can hold the Review open. After acceptance the controller can
+point to that Candidate. Review approval records acceptance immediately. The controller can then
 start the current project's local release checks. A pending or failed local check keeps the Candidate out of
 **Ready** without changing the Review conclusion.
 

@@ -688,6 +688,7 @@ func TestDeliveryReviewDuringVerification(t *testing.T) {
 		t.Fatalf("retry on %q, want %q", got, revision)
 	}
 	e.act(t, "submit", "submit", fields{"id": "fixed"})
+	e.act(t, "timeout", "capture", fields{"revision": "fixed", "argv": []string{"sh", "-c", "exit 124"}})
 	e.act(t, "slow", "capture", fields{"revision": "fixed", "async": true, "argv": []string{"./check"}})
 	guard, stop := waittest.Guard(t)
 	defer stop()
@@ -704,13 +705,35 @@ func TestDeliveryReviewDuringVerification(t *testing.T) {
 			r := s.Reviews[0]
 			return r.Stage == "awaiting_verification" || r.Sealed != 0
 		})
-		if r := state.Reviews[0]; r.Conclusion != 0 || !strings.Contains(r.Gap, "slow") || len(state.Releases) != 0 {
-			t.Fatal("Review bypassed pending verification", r)
+		if r := state.Reviews[0]; r.Conclusion != v1.Conclusion_CONCLUSION_ACCEPTED || r.Gap != "" {
+			t.Fatal("captures overruled independent Review", r)
+		}
+		shipper := p.next(t, "Shipper", "accepted")
+		for _, evidence := range []string{"timeout; ", "slow; "} {
+			if !strings.Contains(shipper.Prompt, evidence) {
+				t.Fatalf("missing Candidate evidence %q in Shipper brief", evidence)
+			}
+		}
+		read := func(part, id string, await bool) string {
+			return shipper.run(t, fields{
+				"tool":  "delivery_inspect",
+				"input": fields{"designId": "list", "part": part, "id": id, "await": await},
+			}, true)
+		}
+		shipper.run(t, fields{"tool": "delivery_inspect", "input": fields{
+			"designId": "list", "part": "verification", "id": "another-candidate",
+		}}, false)
+		report := read("verification", "fixed", false)
+		for _, fact := range []string{"exit=124", "slow", "no receipt", revision} {
+			if !strings.Contains(report, fact) {
+				t.Fatalf("Shipper lost %q in %s", fact, report)
+			}
 		}
 		conn.Close()
-		after := p.fulfill(t, p.ship(t))
+		read("attempt", "slow", true)
+		after := p.fulfill(t, p.publishAccepted(t, shipper))
 		if len(after.Reviews) != 1 || after.Reviews[0].Execution != judge.Session ||
-			observed(t, after, "slow").Revision != revision {
+			observed(t, after, "slow").Revision != revision || observed(t, after, "timeout").GetExitCode() != 124 {
 			t.Fatal("verification lost the independent Review or revision")
 		}
 	case <-guard:

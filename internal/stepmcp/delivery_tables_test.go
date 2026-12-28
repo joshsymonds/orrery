@@ -57,12 +57,12 @@ func roleTables() map[string]roleTable {
 		"delivery": {
 			actions: common + "capture request refreshGuidance audience confirm",
 			reads:   reads,
-			parts:   staffed + " acceptance assurance",
+			parts:   staffed + " acceptance assurance verification",
 		},
 		"Shipper": {
 			actions: common + "capture publish rollout request refreshGuidance plan assure audience transition confirm",
 			reads:   reads,
-			parts:   staffed + " acceptance assurance",
+			parts:   staffed + " acceptance assurance verification",
 		},
 		"Implementer": {actions: common + "capture", reads: reads, parts: staffed},
 		"Reviewer": {

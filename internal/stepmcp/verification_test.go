@@ -20,7 +20,8 @@ func TestEngineerInspectSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, part := range []string{"pressure", "verification"} {
-			if slices.Contains(inspect.Properties["part"].Enum, part) != (role == "Engineer") {
+			want := role == "Engineer" || role == "Shipper" && part == "verification"
+			if slices.Contains(inspect.Properties["part"].Enum, part) != want {
 				t.Errorf("incorrect %s access for %s", part, role)
 			}
 		}

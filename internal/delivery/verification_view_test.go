@@ -63,7 +63,7 @@ func TestVerificationInspect(t *testing.T) {
 		"exit=2", "focused", "cat list", k.Revision, "required", "exit=7")
 	frozen := verificationReport(t, c, "first")
 	expectVerification(t, frozen, "Candidate first", k.Revision, "list", "same revision",
-		"Required verification did not establish a pass: required", "Review", "Blueprints layout",
+		"required", "exit=7", "Review", "Blueprints layout",
 		"No exit tagged for selection")
 	if strings.Contains(frozen, head) || strings.Contains(frozen, "uncommitted") {
 		t.Fatal("comparison followed workspace after submission", frozen)
@@ -86,7 +86,7 @@ func TestVerificationScopeAndMissingEvidence(t *testing.T) {
 		Submission: &v1.Submission{Id: "outside", Changes: []string{"other"}}, Revision: f.base,
 	})
 	s.Attempts = append(s.Attempts,
-		&v1.CommandAttempt{Id: "hidden", Subject: subject(candidateKind, "outside"), Origin: requiredCapture},
+		&v1.CommandAttempt{Id: "hidden", Subject: subject(candidateKind, "outside"), Origin: candidateCapture},
 		&v1.CommandAttempt{Id: "incomplete", Subject: subject(changeKind, "render"), Origin: workspaceCapture,
 			Status: &v1.ExecutionStatus{Phase: running}, Manifest: &v1.InputManifest{Revision: f.base}},
 	)
@@ -143,7 +143,7 @@ func TestVerificationManifest(t *testing.T) {
 	}
 	frozen := verificationReport(t, f.restarted(), "first")
 	expectVerification(t, frozen, "same revision", "same tree", "binding changed from "+before,
-		"Required verification did not establish a pass: narrow")
+		"narrow", "exit=0")
 }
 
 func TestVerificationHistoryPages(t *testing.T) {
