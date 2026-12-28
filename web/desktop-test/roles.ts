@@ -57,6 +57,61 @@ async function shot(page: Page, name: string, width: number) {
   console.log("Captured", name, width);
 }
 
+async function draftAcrossReply(page: Page, pane: Locator, api: SyntheticService, id: string, observed?: string) {
+  const box = pane.locator(".dock-input textarea");
+  if (observed) await pane.locator(".reader").getByText("Review is still required.").waitFor();
+  await box.fill("lift");
+  const time = Math.floor(Date.now()/1000);
+  await api.items(id, [
+    {kind:"prompt", time, text:"What about the new hold?", prompt_id:"new-" + id},
+    {kind:"reply", time, text:"The new hold is for B."},
+  ]);
+  const reply = pane.locator(".reader").getByText("The new hold is for B.", {exact:true});
+  await reply.waitFor();
+  assert.ok(await reply.evaluate(node => {
+    const bounds = node.closest(".reader")!.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+  }));
+  assert.ok(!await pane.locator(".jump-latest").isVisible());
+  await box.press("End");
+  await box.pressSequentially(" that one");
+  const sent = page.waitForResponse("**/orrery.v1.Inbox/Send");
+  await box.press("Enter");
+  const response = await sent;
+  assert.ok(response.ok());
+  const {message} = response.request().postDataJSON();
+  console.log("Draft through visible B", {observed, say:message.say});
+  assert.deepEqual(message.say, {id, text:"lift that one", promptId:message.id,
+    ...(observed && {observedPromptId:observed})});
+}
+
+async function restoreDraft(page: Page, view: Locator, api: SyntheticService) {
+  const box = view.locator(".dock-input textarea");
+  // The previous successful send cleared the reference. A fresh draft
+  // starts from B. Navigate away to flush the edit before a renderer restart.
+  await box.fill("Check again");
+  await page.locator("[data-home] [role=tab]").click();
+  await view.locator('[data-key="session:release"]').click();
+  await page.reload({waitUntil:"domcontentloaded"});
+  assert.equal(await box.inputValue(), "Check again");
+  const time = Math.floor(Date.now()/1000);
+  await api.items("release", [
+    {kind:"prompt", time, text:"What about C?", prompt_id:"new-c"},
+    {kind:"reply", time, text:"Hold C."},
+  ]);
+  await view.locator(".reader").getByText("Hold C.", {exact:true}).waitFor();
+  await box.fill("Check again please");
+  const sent = page.waitForResponse("**/orrery.v1.Inbox/Send");
+  await box.press("Enter");
+  const response = await sent;
+  assert.ok(response.ok());
+  const {message} = response.request().postDataJSON();
+  assert.deepEqual(message.say, {id:"release", text:"Check again please", promptId:message.id,
+    observedPromptId:"new-release"});
+  console.log("Restored new draft", message.say);
+}
+
 async function backscroll(page: Page, panes: Locator, api: SyntheticService) {
   // A second client gets a new answer below our reading position.
   const time = Math.floor(Date.now()/1000);
@@ -68,8 +123,8 @@ async function backscroll(page: Page, panes: Locator, api: SyntheticService) {
   const reader = right.locator(".reader");
   const answer = reader.getByText("Holding A.", {exact:true});
   for (const pane of [panes.first(), right]) {
-    await pane.locator(".reader").getByText("Holding A.", {exact:true}).waitFor();
-    await pane.locator(".reader").evaluate(box => { box.scrollTop = 0; });
+    await pane.locator(".reader").getByText("Holding A.", {exact:true})
+      .evaluate(node => node.scrollIntoView({block:"center"}));
     await pane.locator(".jump-latest").waitFor();
   }
   await api.items("release", [
@@ -104,17 +159,30 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   const mapped = rows();
   const older = {host:"capture", dir:"/work/app.worktrees/demo"};
   mapped[0].started = time;
-  await api.seed([...mapped,
+  // The synthetic desktop service has no scheduler. Return the checkout
+  // from the request on both Create and List so the renderer routes the job.
+  const schedules: unknown[] = [];
+  await page.route("**/orrery.v1.Schedules/List", route => route.fulfill({json:{schedules}}));
+  await page.route("**/orrery.v1.Schedules/Create", route => {
+    const {id, title, prompt, project} = route.request().postDataJSON();
+    const at = new Date((time+3600)*1000).toISOString();
+    const schedule = {id, title, prompt, project, status:"scheduled", effective:{...project, harness:"codex"},
+      timing:{at}, nextRun:String(time+3600), nextRunText:at};
+    schedules.push(schedule);
+    return route.fulfill({json:{schedule}});
+  });
+  const inventory = [...mapped,
     {...mapped[0], id:"older", label:"Older checkout", host:older.host, project:older.dir, started:time-600},
+    {...mapped[0], id:"sub", label:"Subdirectory", host:older.host, project:"/work/app.worktrees/demo/src"},
     {...mapped[0], id:"other", label:"Independent repository", repositoryId:"other", host:older.host, project:"/work/app"},
-  ]);
+    {...mapped[0], id:"same", label:"Unrelated checkout", repositoryId:"same", host:older.host, project:"/elsewhere/atlas"},
+  ];
+  await api.seed(inventory);
   await view.locator('[data-key="session:work"]').click();
   await view.locator(".dt-placement").filter({hasText:"dock · Configured default"}).waitFor();
   await page.getByRole("button", {name:"New tab", exact:true}).click();
   await view.locator('[data-key="session:older"]').click();
   await view.locator(".dt-directory").filter({hasText:older.dir}).click();
-  // Inspect the real requests without starting work in the fixture.
-  await page.route("**/orrery.v1.Schedules/Create", route => route.abort());
   await project.locator(".proj-head .path").filter({hasText:older.dir}).waitFor();
   await shot(page,"mapped-project",1170);
   await project.getByText("Schedule work").click();
@@ -128,8 +196,19 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   assert.deepEqual(schedule.project, older);
   assert.ok(!schedule.creator && !schedule.overrides?.host && !schedule.overrides?.dir);
   console.log("Schedule project", schedule.project);
-  await form.getByRole("alert").waitFor();
-  await form.getByText("Close", {exact:true}).click();
+  await project.locator(".job-body").filter({hasText:"capture · default"}).waitFor();
+  const read = page.waitForResponse("**/orrery.v1.Schedules/List");
+  await api.seed(inventory);
+  assert.deepEqual((await (await read).json()).schedules[0].project, older);
+  await view.locator('.dir:has([data-key="session:release"]) [data-scheduled]').waitFor();
+  assert.equal(await view.locator('.dir:has([data-key="session:other"]) [data-scheduled]').count(), 0);
+  await project.locator(".proj-head .path").filter({hasText:older.dir}).waitFor();
+  for (const id of ["release", "work", "older", "sub"]) {
+    await project.locator(`[data-key="session:${id}"]`).waitFor();
+  }
+  assert.equal(await project.locator('[data-key="session:other"],[data-key="session:same"]').count(), 0);
+  assert.equal(await project.locator('.service-row[data-service="shipper"]').count(), 1);
+  await shot(page,"mapped-schedule",1170);
   await project.getByText("New session here").click();
   const startAt = {host:await form.getByLabel("Host").inputValue(), dir:await form.getByLabel("Folder").inputValue()};
   assert.deepEqual(startAt, older);
@@ -214,6 +293,8 @@ async function run() {
       await view.locator('[data-key="session:release"]').click();
       await shot(page,"shipper",360);
       await page.setViewportSize({width:1170,height:785});
+      await draftAcrossReply(page, view, local.api, "release", previous.get("release"));
+      await restoreDraft(page, view, local.api);
       const menu = async (name:string) => {
         await page.getByRole("button",{name:"Window menu"}).click();
         await page.getByRole("button",{name,exact:true}).click();
@@ -225,10 +306,11 @@ async function run() {
       await right.locator('[data-key="session:idle"]').click();
       await right.locator(".dt-role-status").filter({hasText:"Idle"}).waitFor();
       await shot(page,"split",1170);
+      await draftAcrossReply(page, right, local.api, "idle");
       await page.getByRole("button",{name:"Go back"}).click();
       await right.locator(".dt-role-status").filter({hasText:"In review"}).waitFor();
       assert.equal(await view.locator(".dt-head svg[data-service=shipper]").count(),2);
-      assert.equal((await local.api.calls("Inbox.Delivery")).length,demo.length);
+      assert.equal((await local.api.calls("Inbox.Delivery")).length,demo.length + 3);
       await backscroll(page, view.locator(".dt-pane"), local.api);
       await inbox.click();
       await mappedProject(page, view, local.api);

@@ -5,7 +5,7 @@ import { create, toJson } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 
 import { createClients } from "./client";
-import { send } from "./actions";
+import { observedPrompt, send } from "./actions";
 import { deviceStorageKey, type DeviceStorage } from "./device";
 import { rowsFrom } from "./rows";
 import { applyDelta } from "./conversation";
@@ -277,12 +277,12 @@ async function retryShipper(observed: boolean) {
   const draft = {pane:"mine", text};
   for (const history of [observed ? first : null, next]) {
     fake.refuseNext(new ConnectError("unavailable", Code.Unavailable));
-    await assert.rejects(send(clients, ship, text, "lift", draft, history), /unavailable/);
+    await assert.rejects(send(clients, ship, text, "lift", draft, observedPrompt(ship, history)), /unavailable/);
   }
   const reopened = connect();
   fake.attach(reopened.outbox);
-  await assert.rejects(send(reopened, {...ship, id:"other"}, text, "lift", draft, next), /changed/);
-  await send(reopened, ship, text, "lift", draft, next);
+  await assert.rejects(send(reopened, {...ship, id:"other"}, text, "lift", draft, observedPrompt(ship, next)), /changed/);
+  await send(reopened, ship, text, "lift", draft, observedPrompt(ship, next));
   assert.deepEqual(fake.messages.map(({body}) => body.case === "say" && toJson(SayRequestSchema, body.value)),
     Array(3).fill({id:"ship", promptId:"lift", text, ...(observed && {observedPromptId:"observed"})}));
 }

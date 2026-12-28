@@ -5,7 +5,7 @@ import { lastPathElement } from "../titleparts";
 import { parseQuestion } from "../question";
 import { waitsOnYou, type Row } from "../rows";
 import type { DesktopSession, AppInputs, ViewContext } from "./context";
-import { appId, durableSession, rowTarget, validEvent, version, type Command, type DesktopBridge,
+import { appId, durableSession, rowTarget, setPaneDraft, validEvent, version, type Command, type DesktopBridge,
   type HostEvent, type Pane, type Tab, type Target, type WindowState, type Workspace } from "./contracts";
 import accents from "./accents.json";
 import { defaultBackground, paneTint, saveTint, showBackground } from "./appearance";
@@ -83,7 +83,9 @@ function newPane(target: Target, original?: Pane): Pane {
   const id = uid();
   if (original) {
     saveTint(id, paneTint(original.id));
-    return {...original, id, draft:""};
+    const copy = {...original, id};
+    setPaneDraft(copy, "");
+    return copy;
   }
   const {tint, ...background} = defaultBackground();
   saveTint(id, tint);
@@ -240,7 +242,8 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
           if (inbox) {
             inbox.copy = copyKey(target, all, inbox.id);
             inbox.label = null;
-            inbox.panes[0] = {...inbox.panes[0], target, availability:"pending", draft:"", anchor:null};
+            inbox.panes[0] = {...inbox.panes[0], target, availability:"pending", anchor:null};
+            setPaneDraft(inbox.panes[0], "");
             w.selected = inbox.id;
             return;
           }

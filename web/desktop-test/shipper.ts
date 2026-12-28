@@ -2,7 +2,7 @@
 // projection, outbox and history as the Electron renderer. The fixture
 // supplies only the RPC origin, not a web server or a desktop profile.
 import assert from "node:assert/strict";
-import { send } from "../src/actions";
+import { observedPrompt, send } from "../src/actions";
 import { createClients, createTransport } from "../src/client";
 import { applyDelta, shownConversation, type Conversation } from "../src/conversation";
 import { seqStorageKey } from "../src/outbox";
@@ -79,7 +79,7 @@ async function run() {
           assertHold(answer.text);
         }
         baseline = turns.length;
-        await send(clients, row, text, promptId, undefined, shown);
+        await send(clients, row, text, promptId, undefined, observedPrompt(row, shown));
         continue;
       }
       // This isolated journey has one writer. A different or missing ID

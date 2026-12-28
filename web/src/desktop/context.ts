@@ -37,7 +37,7 @@ export interface ViewContext extends DesktopSession {
   onRename(row: Row, title: string, outcome: WriteOutcome<unknown>): void;
   onDelivery(event: Delivery, sent?: string): void;
   onReading(anchor: Pane["anchor"]): void;
-  onDraft(text: string): void;
+  onDraft(text: string, observed?: string): void;
   flushDraft?(): Promise<void>;
 }
 export const DesktopContext = createContext<ViewContext | null>(null);

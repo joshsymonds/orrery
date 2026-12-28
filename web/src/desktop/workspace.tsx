@@ -6,7 +6,7 @@ import { useStartedSessions } from "../started";
 import { waitsOnYou } from "../rows";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
-import { durableSession, rowTarget, type Pane, type Tab, type Target, type Workspace } from "./contracts";
+import { durableSession, rowTarget, setPaneDraft, type Pane, type Tab, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
 import { closePane, renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
@@ -107,7 +107,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
   const draw = (next: Workspace) => {
     latest.current = next;
     setLayout(JSON.stringify(next.windows, (key, value) =>
-      key === "draft" || key === "anchor" ? undefined : value));
+      key === "draft" || key === "draftPromptId" || key === "anchor" ? undefined : value));
   };
   const snapshot = latest.current;
   const textSize = useTextSize();
@@ -255,7 +255,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
           if (JSON.stringify(p.target) !== JSON.stringify(target)) {
             p.target = target;
             p.anchor = null;
-            p.draft = "";
+            setPaneDraft(p, "");
           }
           p.availability = "ready";
         });
@@ -343,11 +343,11 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
         onRename: (...args) => session.onRename?.(...args),
         onDelivery: (event, sent) => {
           session.onDelivery?.(event);
-          if (event.phase === "accepted") update(p => { if (p.draft === sent) p.draft = ""; });
+          if (event.phase === "accepted") update(p => { if (p.draft === sent) setPaneDraft(p, ""); });
         },
         onReading: anchor => update(p => { p.anchor = anchor; }, "anchor"),
         flushDraft: controls.flush,
-        onDraft: draft => update(p => { p.draft = draft; }, "draft"),
+        onDraft: (text, observed) => update(p => setPaneDraft(p, text, observed), "draft"),
       };
       views.push(view);
       const flex = tab.panes.length === 1 ? 1 : pane === tab.panes[0] ? tab.divider : 1 - tab.divider;

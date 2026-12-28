@@ -342,9 +342,9 @@ export function ReaderColumn({
               facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
               now={now}
               session={entry.kind === "session" ? { id: entry.id, says: clients.outbox.says } : undefined}
-              visibleReply={entry.serviceRole === "shipper" && entry.key === rowKey
-                ? () => reader.current?.visibleReply() ?? null : undefined}
-              send={(text, promptId, draft, visible) => actions.send(clients, entry, text, promptId, draft, visible)}
+              visiblePrompt={entry.serviceRole === "shipper" && entry.key === rowKey
+                ? () => actions.observedPrompt(entry, reader.current?.visibleReply()) : undefined}
+              send={(text, promptId, draft, observed) => actions.send(clients, entry, text, promptId, draft, observed)}
               host={entry.host}
               hostEntry={sight.get(entry.host)}
               pull={entry.kind === "pane" ? () => actions.pullQueued(clients, entry) : null}

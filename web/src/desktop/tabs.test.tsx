@@ -363,14 +363,15 @@ test("Saving a draft and scroll position leaves retained readers alone", async t
   const h = await historyFixture(t);
   const renders = h.seen.length;
   await act(async () => {
-    h.reader().onDraft("first");
-    h.reader().onDraft("second");
+    h.reader().onDraft("first", "seen");
+    h.reader().onDraft("second", "seen");
     h.reader().onReading({entry:"reply",offset:21});
     await flushBridge();
   });
   assert.equal(h.seen.length, renders);
   assert.equal(h.updates().length, 1, "one save for the whole burst");
   assert.equal(h.panes()[0].draft, "second");
+  assert.equal(h.panes()[0].draftPromptId, "seen");
   assert.deepEqual(h.panes()[0].anchor, {entry:"reply",offset:21});
 });
 
