@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 )
 
 const (
+	jointCancel   = "joint-cancel"
+	jointReturn   = "joint-return"
 	jointReserve  = "joint-reserve"
 	jointCheck    = "joint-check"
 	jointActivate = "joint-activate"
@@ -17,6 +20,9 @@ const (
 	jointFinish   = "joint-finish"
 	jointStatus   = "joint-status"
 
+	jointCancelled  = "cancelled"
+	jointReverted   = "reverted"
+	jointAbsent     = "absent"
 	jointReserved   = "reserved"
 	jointActivating = "activating"
 	jointActivated  = "activated"
@@ -60,6 +66,12 @@ func (h *host) joint(ctx context.Context, verb, id string, o operation) (any, er
 		return nil, err
 	}
 	defer commands.Close()
+	// An unrelated activation cannot create this reservation under the commands lock.
+	if verb == jointCancel {
+		if _, statErr := os.Lstat(h.record(operations, id)); os.IsNotExist(statErr) {
+			return jointAnswer{verdict{Outcome: outcomeReady}, operation{ID: id}, jointAbsent}, nil
+		}
+	}
 	lock, err := claim(h.lockPath(systemd, h.name))
 	if err != nil {
 		return nil, err
@@ -128,8 +140,12 @@ func (r *receipt) allowsJoint(verb string) bool {
 	switch verb {
 	case jointReserve:
 		return r.Joint == ""
+	case jointCancel:
+		return r.Joint == jointReserved
+	case jointReturn:
+		return r.Joint == jointReverted
 	case jointCheck:
-		return r.Joint == jointReserved || r.Joint == jointActivated || r.Joint == jointCommitted
+		return slices.Contains([]string{jointReserved, jointActivated, jointCommitted, jointReverted}, r.Joint)
 	case jointActivate:
 		return r.Joint == jointReserved || r.Joint == jointActivated
 	case jointHandback:
@@ -156,6 +172,16 @@ func (h *host) advanceJoint(ctx context.Context, r *receipt, verb string, lock *
 	switch verb {
 	case jointReserve:
 		r.Joint = jointReserved
+	case jointCancel:
+		r.Switch.settle(outcomeRefused, "reservation cancelled before activation")
+		r.Joint = jointCancelled
+	case jointReturn:
+		if r.Restoration != nil {
+			r.Restoration.settle(outcomeHealthy, "previous services running")
+		} else {
+			r.Switch.settle(outcomeRestored, "previous services running without activation")
+		}
+		r.Joint = jointReturned
 	case jointActivate:
 		if r.Joint == jointReserved {
 			return h.writeJoint(ctx, r, lock, false)
@@ -164,8 +190,7 @@ func (h *host) advanceJoint(ctx context.Context, r *receipt, verb string, lock *
 		if r.Joint != jointReserved {
 			return h.writeJoint(ctx, r, lock, true)
 		}
-		r.Switch.settle(outcomeRestored, "released before activation")
-		r.Joint = jointReturned
+		r.Joint = jointReverted
 	case jointCommit:
 		// The independent coordinator has verified the endpoint. It must
 		// commit every host before enabling any writer, even on recovery.
@@ -183,6 +208,11 @@ func (h *host) advanceJoint(ctx context.Context, r *receipt, verb string, lock *
 // handback, verified endpoint for commit and coordinated health for finish.
 func (h *host) guardJoint(ctx context.Context, r *receipt, verb string) error {
 	o := r.Operation
+	// Canceling writes no system state. The site must still prove the
+	// exact reservation is unfenced, even after expiry or a hold.
+	if verb == jointCancel {
+		return h.siteGuard(ctx, o, verb)
+	}
 	ctx, cancel := context.WithDeadline(ctx, time.UnixMilli(o.Deadline))
 	defer cancel()
 	if err := h.startable(r.Switch); err != nil {
@@ -207,6 +237,13 @@ func (h *host) guardJoint(ctx context.Context, r *receipt, verb string) error {
 	if checkErr := r.jointSystem(now, verb); checkErr != nil {
 		return checkErr
 	}
+	if guardErr := h.siteGuard(ctx, o, verb); guardErr != nil {
+		return guardErr
+	}
+	return h.startable(r.Switch)
+}
+
+func (h *host) siteGuard(ctx context.Context, o operation, verb string) error {
 	data, err := json.Marshal(o)
 	if err != nil {
 		return fmt.Errorf("encode guard operation: %w", err)
@@ -215,7 +252,7 @@ func (h *host) guardJoint(ctx context.Context, r *receipt, verb string) error {
 	if proof.code != 0 {
 		return refuse("joint site guard refused %s: %s", verb, brief(proof.both()))
 	}
-	return h.startable(r.Switch)
+	return nil
 }
 
 func (h *host) writeJoint(ctx context.Context, r *receipt, lock *os.File, back bool) error {
@@ -266,8 +303,7 @@ func (h *host) writeJoint(ctx context.Context, r *receipt, lock *os.File, back b
 	t.confirm()
 	r.Joint = jointActivated
 	if back {
-		t.settle(outcomeHealthy, "previous system selected under fence")
-		r.Joint = jointReturned
+		r.Joint = jointReverted
 	}
 	return h.store(r)
 }
@@ -276,6 +312,9 @@ func (h *host) writeJoint(ctx context.Context, r *receipt, lock *os.File, back b
 // system and matching joint receipt without claiming service health.
 func (h *host) jointPeers(ctx context.Context, r *receipt, verb string) error {
 	o := r.Operation
+	if h.Controller && r.Joint == jointReverted && len(o.After) == 0 {
+		return refuse("controller handback requires a joint predecessor")
+	}
 	r.Switch.After = nil
 	for _, ref := range o.After {
 		var peer receipt
@@ -303,9 +342,20 @@ func jointPrecedes(peer *receipt, verb, phase string) bool {
 	if verb == jointFinish {
 		return peer.jointHealthy()
 	}
+	if verb == jointReturn {
+		return peer.Joint == jointReturned && peer.Outcome == outcomeRestored && peer.Now.Healthy &&
+			peer.Now.at(peer.Operation.Previous) && peer.Now.runs(peer.PreviousPackage)
+	}
 	if peer.Outcome != outcomeRunning {
 		return false
 	}
+	if phase == jointReverted {
+		return peer.Joint == jointReverted && peer.Now.at(peer.Operation.Previous)
+	}
+	return fencedPrecedes(peer, verb, phase)
+}
+
+func fencedPrecedes(peer *receipt, verb, phase string) bool {
 	if verb == jointHandback && phase == jointReserved && peer.Joint == jointActivating {
 		// A predecessor can have stopped halfway before this host even began.
 		return peer.jointSystem(*peer.Now, verb) == nil
@@ -326,8 +376,9 @@ func jointPrecedes(peer *receipt, verb, phase string) bool {
 func (r *receipt) jointSystem(now observation, verb string) error {
 	o := r.Operation
 	switch r.Joint {
-	case "", jointReserved:
-		if !now.at(o.Previous) || verb == jointReserve && !now.runs(r.PreviousPackage) {
+	case "", jointReserved, jointReverted:
+		if !now.at(o.Previous) ||
+			slices.Contains([]string{jointReserve, jointReturn}, verb) && !now.runs(r.PreviousPackage) {
 			return refuse("previous system changed")
 		}
 	case jointActivating, jointReturning:
@@ -348,7 +399,9 @@ func (r *receipt) jointSystem(now observation, verb string) error {
 }
 
 func (r *receipt) jointReplay(verb string) bool {
-	return verb == jointReserve && r.Joint != "" || verb == jointHandback && r.Joint == jointReturned ||
+	return verb == jointReserve && r.Joint != "" ||
+		verb == jointHandback && (r.Joint == jointReverted || r.Joint == jointReturned) ||
+		verb == jointReturn && r.Joint == jointReturned ||
 		verb == jointFinish && r.Joint == jointFinished
 }
 

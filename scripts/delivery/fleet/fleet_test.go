@@ -543,7 +543,7 @@ func TestWatchInboxTransfer(t *testing.T) {
 				t.Fatalf("handoff: %+v, %v", answer, err)
 			}
 			before := w.Notification
-			if err = h.notify(t.Context(), w, false, outcomeFailed, "stopped"); err != nil ||
+			if err = h.notify(t.Context(), w, false, outcomeFailed, "stopped", "recover"); err != nil ||
 				w.Outcome != watchTransferred || w.Notification != before {
 				t.Fatalf("sent after handoff: %+v, %v", w, err)
 			}

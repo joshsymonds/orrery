@@ -436,7 +436,11 @@ func (h *host) describe(ctx context.Context, r *receipt) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	now.Healthy = now.runs(r.active().Package)
+	expected := r.active().Package
+	if r.Joint == jointReturned || r.Joint == jointReverted {
+		expected = r.PreviousPackage
+	}
+	now.Healthy = now.runs(expected)
 	r.Now = &now
 	return r, nil
 }
@@ -734,7 +738,8 @@ func (h *host) checkOthers(id string, reserving bool) error {
 		if other.Operation.ID == id {
 			continue
 		}
-		if other.Joint != "" && other.Joint != jointFinished && other.Joint != jointReturned {
+		if other.Joint != "" && other.Joint != jointFinished && other.Joint != jointReturned &&
+			other.Joint != jointCancelled {
 			return refuse("joint operation %s still owns this host", other.Operation.ID)
 		}
 		if id == "" {

@@ -243,6 +243,7 @@ func (h *host) advance(ctx context.Context, w *watchRecord) error {
 	w.Sending = false
 	q := w.Request
 	var outcome, detail string
+	verb := "status"
 	var got receipt
 	err := h.ask(ctx, q.Host, &got, "status", q.Operation)
 	switch {
@@ -251,6 +252,11 @@ func (h *host) advance(ctx context.Context, w *watchRecord) error {
 	case got.Operation.ID != q.Operation || got.Operation.Incident != q.Incident:
 		detail = got.Reason
 	default:
+		if got.Joint != "" {
+			verb = jointStatus
+		} else if got.Outcome != "" && got.Outcome != outcomeUnknown {
+			verb = commandRecover
+		}
 		w.Confirmed = fmt.Sprintf(
 			"%s at %s: %s %s",
 			q.Host,
@@ -280,7 +286,7 @@ func (h *host) advance(ctx context.Context, w *watchRecord) error {
 		}
 		waiting = now < w.Read+h.grace().Milliseconds()
 	}
-	return h.notify(ctx, w, waiting, outcome, detail)
+	return h.notify(ctx, w, waiting, outcome, detail, verb)
 }
 
 // The controller has a durable incident before asking for its page. The
@@ -345,7 +351,7 @@ func (h *host) beginSend(w *watchRecord) error {
 	return save(h.record(watches, id), w)
 }
 
-func (h *host) notify(ctx context.Context, w *watchRecord, waiting bool, outcome, detail string) error {
+func (h *host) notify(ctx context.Context, w *watchRecord, waiting bool, outcome, detail, verb string) error {
 	q := w.Request
 	// Announce the attempt before the final inbox check. A previous failure
 	// must neither mask a send in progress nor suppress the inbox between tries.
@@ -367,7 +373,7 @@ func (h *host) notify(ctx context.Context, w *watchRecord, waiting bool, outcome
 	if w.Notification != nil {
 		attempts = w.Notification.Attempts
 	}
-	sent := h.deliver(ctx, h.alert(w, outcome, detail))
+	sent := h.deliver(ctx, h.alert(w, outcome, detail, verb))
 	sent.Attempts += attempts
 	w.Notification = &sent
 	if sent.Delivered {
@@ -385,13 +391,16 @@ func (h *host) inbox(ctx context.Context, incident string) bool {
 	return do(ctx, call{argv: join(h.Inbox, incident)}).code == 0
 }
 
-func (h *host) alert(w *watchRecord, outcome, detail string) message {
+func (h *host) alert(w *watchRecord, outcome, detail, verb string) message {
 	q := w.Request
 	text := fmt.Sprintf("Orrery's switch on %s is %s. %s", q.Host, outcome, detail)
 	if outcome == outcomeUnknown {
 		text += " This does not show that a rollback is safe."
 	}
-	recovery, err := h.remote(q.Host, "recover", q.Operation)
+	if verb != commandRecover {
+		text += " Inspect the operation and consult the joint coordinator before recovery."
+	}
+	recovery, err := h.remote(q.Host, verb, q.Operation)
 	if err != nil {
 		recovery = []string{err.Error()}
 	}
