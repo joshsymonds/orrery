@@ -99,6 +99,11 @@ func newFleetSiteOf(t *testing.T, canary, controller string, other ...string) *f
 	if err != nil {
 		t.Fatal(err)
 	}
+	return newFleetSiteWithTool(t, tool, canary, controller, other...)
+}
+
+func newFleetSiteWithTool(t *testing.T, tool, canary, controller string, other ...string) *fleetSite {
+	t.Helper()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Fatal(err)

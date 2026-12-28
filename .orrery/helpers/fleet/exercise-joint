@@ -46,7 +46,8 @@ call = "s := newFleetSite(t)"
 if src.count(call) != 1:
     raise SystemExit("unexpected journey fixture")
 fixture = tmp/"installed_test.go"
-fixture.write_text(src.replace(call, call + "\n\ts.tool = " + json.dumps(sys.argv[2])))
+installed = f"s := newFleetSiteWithTool(t, {json.dumps(sys.argv[2])}, fleetCanary, fleetController)"
+fixture.write_text(src.replace(call, installed))
 (tmp/"overlay.json").write_text(json.dumps({"Replace": {str(original): str(fixture)}}))
 PY
 go test -overlay "$tmp/overlay.json" -count=1 -timeout=8m -v -run '^TestDeliveryFleetJoint$' ./internal/integration
