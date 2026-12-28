@@ -144,3 +144,44 @@ func TestShipChatDelegatedRetry(t *testing.T) {
 		t.Fatal("retried a second time", replay)
 	}
 }
+
+func TestShipChatLiteralValues(t *testing.T) {
+	f := shipFacts{targets: []shipTarget{
+		{Action: shipLift, ID: "list/demo."},
+		{Action: shipLift, ID: "list/demo"},
+		{Action: shipAnswer, ID: "list/site"},
+	}}
+	for _, tt := range []struct {
+		action, target, words string
+		allow                 bool
+	}{
+		{shipLift, "list/demo.", "lift list/demo.", true},
+		{shipLift, "list/demo", "lift list/demo.", false},
+		{shipLift, "list/demo.", "lift “list/demo.”", true},
+		{shipLift, "list/demo", "lift list/demo.extra", false},
+		{shipAnswer, "list/site", "Answer list/site use /srv/site", true},
+		{shipAnswer, "list/site", "Answer list/site use /srv/site?mode=preview", true},
+		{shipAnswer, "list/site", "Answer list/site or list/other", false},
+	} {
+		got, ok := f.resolve(shipChoice{Action: tt.action, Target: tt.target, Intent: tt.words}, tt.words, "[]")
+		if ok != tt.allow || ok && got.ID != tt.target {
+			t.Errorf("%q target %q got %v %v", tt.words, tt.target, got, ok)
+		}
+	}
+}
+
+func TestShipChatTruncatedLiteral(t *testing.T) {
+	f := shipFacts{targets: []shipTarget{{Action: shipLift, ID: "list/demo."}, {Action: shipLift, ID: "list/demo"}}}
+	choice := shipChoice{Action: shipLift, Target: "list/demo", Intent: "lift list/demo"}
+	if got, ok := f.resolve(choice, "lift list/demo.", "[]"); ok {
+		t.Fatal("shortened literal", got)
+	}
+}
+
+func TestShipChatQuotedIDOnly(t *testing.T) {
+	f := shipFacts{targets: []shipTarget{{Action: shipLift, ID: "list/demo"}}}
+	choice := shipChoice{Action: shipLift, Target: "list/demo", Intent: "“list/demo”"}
+	if got, ok := f.resolve(choice, choice.Intent, "[]"); ok {
+		t.Fatal("quoted ID alone", got)
+	}
+}

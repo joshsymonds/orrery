@@ -9,34 +9,64 @@ import (
 // instruction extracted from quoted material. A literal target can itself
 // be quoted. A separate question neither supplies nor cancels authority.
 func directInstruction(words, intent, target string) bool {
-	words, intent = strings.TrimSpace(words), strings.TrimSpace(intent)
-	if intent == "" || !strings.HasPrefix(words, intent) {
-		return false
+	_, ok := instructionClause(words, intent, target)
+	return ok
+}
+
+func instructionClause(words, intent, target string) (string, bool) {
+	intent = strings.TrimSpace(intent)
+	before, after, found := strings.Cut(strings.TrimSpace(words), intent)
+	if intent == "" || !found || !questionPrefix(before) || !questionSuffix(intent, after) {
+		return "", false
 	}
-	tail := strings.TrimSpace(strings.TrimPrefix(words, intent))
-	if tail != "" {
-		if !strings.HasSuffix(intent, ".") && !strings.HasPrefix(tail, ".") {
-			return false
-		}
-		tail = strings.TrimSpace(strings.TrimPrefix(tail, "."))
-		if tail != "" && !strings.HasSuffix(tail, "?") {
-			return false
-		}
+	// Retain adjacent punctuation even if omitted by the model. A period
+	// can be part of a literal address.
+	if strings.HasPrefix(after, ".") {
+		intent += "."
 	}
 	clause := unquoteTarget(intent, target)
-	if quotedTurn(clause) {
-		return false
+	// An isolated quotation of the target supplies no instruction.
+	if quotedTurn(clause) || clause != intent && strings.Trim(strings.TrimPrefix(clause, target), ".,!") == "" {
+		return "", false
 	}
-	for _, token := range strings.Fields(clause) {
+	tokens := strings.Fields(clause)
+	for j, token := range tokens {
+		// An enrolled name can itself be a reporting cue. Mask one
+		// whole literal only, leaving any surrounding report intact.
+		if target != "" && strings.EqualFold(strings.Trim(token, "(),.:;!"), target) {
+			tokens[j] = "_"
+			target = ""
+			continue
+		}
 		if strings.Contains(token, "?") && !answerData(token) {
-			return false
+			return "", false
 		}
 	}
-	return !reportedClause(clause)
+	return clause, !reportedClause(strings.Join(tokens, " "))
+}
+
+func questionPrefix(before string) bool {
+	if before == "" {
+		return true
+	}
+	prefix := strings.TrimSpace(before)
+	return prefix != before && strings.HasSuffix(prefix, "?") && !quotedTurn(prefix)
+}
+
+func questionSuffix(intent, after string) bool {
+	tail := strings.TrimSpace(after)
+	if tail == "" {
+		return true
+	}
+	if !strings.HasSuffix(intent, ".") && !strings.HasPrefix(tail, ".") {
+		return false
+	}
+	tail = strings.TrimSpace(strings.TrimPrefix(tail, "."))
+	return tail == "" || strings.HasSuffix(tail, "?")
 }
 
 func reportedClause(clause string) bool {
-	normalized := " " + strings.ToLower(strings.Join(strings.Fields(clause), " ")) + " "
+	normalized := " " + strings.ToLower(clause) + " "
 	for _, cue := range []string{" said ", " wrote ", " asked me to ", " example:", " example ", " or the other ", " told me to "} {
 		if strings.Contains(normalized, cue) {
 			return true
