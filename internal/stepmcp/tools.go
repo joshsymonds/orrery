@@ -102,8 +102,8 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 			Name: startStepTool,
 			Step: true,
 			Description: "Start a step: an agent working in a workspace. Returns the step id and next. host names " +
-				"the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
-				"unreachable host is refused. The end arrives as a step_end event.",
+				"the execution host. Otherwise use hosts.toml default, caller host or controller in that order. " +
+				"Unknown hosts are refused. The end arrives as a step_end event.",
 			InputSchema: startInput,
 			Handler:     startHandler(steps, clock),
 		},
@@ -427,21 +427,23 @@ const reasonCap = 200
 // read-only flag, worktree or check detail. The role, prompt bytes and prompt sections are omitted when the step has
 // none.
 type stepJSON struct {
-	ID             string              `json:"id"`
-	Agent          string              `json:"agent"`
-	End            string              `json:"end"`
-	Status         string              `json:"status"`
-	Stage          string              `json:"stage"`
-	Started        int64               `json:"started"`
-	Ended          int64               `json:"ended"`
-	Limited        bool                `json:"limited"`
-	LimitKind      string              `json:"limitKind"`
-	LimitResets    int64               `json:"limitResets"`
-	Reason         string              `json:"reason"`
-	Checks         []checkJSON         `json:"checks"`
-	Role           string              `json:"role,omitempty"`
-	PromptBytes    int64               `json:"promptBytes,omitempty"`
-	PromptSections []promptSectionJSON `json:"promptSections,omitempty"`
+	Host            string              `json:"host,omitempty"`
+	PlacementReason string              `json:"placementReason,omitempty"`
+	ID              string              `json:"id"`
+	Agent           string              `json:"agent"`
+	End             string              `json:"end"`
+	Status          string              `json:"status"`
+	Stage           string              `json:"stage"`
+	Started         int64               `json:"started"`
+	Ended           int64               `json:"ended"`
+	Limited         bool                `json:"limited"`
+	LimitKind       string              `json:"limitKind"`
+	LimitResets     int64               `json:"limitResets"`
+	Reason          string              `json:"reason"`
+	Checks          []checkJSON         `json:"checks"`
+	Role            string              `json:"role,omitempty"`
+	PromptBytes     int64               `json:"promptBytes,omitempty"`
+	PromptSections  []promptSectionJSON `json:"promptSections,omitempty"`
 }
 
 // checkJSON is one check of a step: its round, its name and whether it passed. A check's detail is not reported.
@@ -482,21 +484,23 @@ func stepFromProto(step *v1.Step) stepJSON {
 		sections = append(sections, promptSectionJSON{Name: section.GetName(), Bytes: section.GetBytes()})
 	}
 	return stepJSON{
-		ID:             step.GetId(),
-		Agent:          step.GetAgent(),
-		End:            step.GetEnd(),
-		Status:         step.GetStatus(),
-		Stage:          step.GetStage(),
-		Started:        step.GetStarted(),
-		Ended:          step.GetEnded(),
-		Limited:        step.GetLimited(),
-		LimitKind:      step.GetLimitKind(),
-		LimitResets:    step.GetLimitResets(),
-		Reason:         reasonLine(step.GetReason()),
-		Checks:         checks,
-		Role:           step.GetRole(),
-		PromptBytes:    step.GetPromptBytes(),
-		PromptSections: sections,
+		ID:              step.GetId(),
+		Host:            step.GetHost(),
+		PlacementReason: step.GetPlacementReason(),
+		Agent:           step.GetAgent(),
+		End:             step.GetEnd(),
+		Status:          step.GetStatus(),
+		Stage:           step.GetStage(),
+		Started:         step.GetStarted(),
+		Ended:           step.GetEnded(),
+		Limited:         step.GetLimited(),
+		LimitKind:       step.GetLimitKind(),
+		LimitResets:     step.GetLimitResets(),
+		Reason:          reasonLine(step.GetReason()),
+		Checks:          checks,
+		Role:            step.GetRole(),
+		PromptBytes:     step.GetPromptBytes(),
+		PromptSections:  sections,
 	}
 }
 

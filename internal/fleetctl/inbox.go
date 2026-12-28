@@ -21,6 +21,7 @@ const unknownResultMessage = "result for unknown or settled work"
 // returns. behind is whether the host's stored heartbeat reports a protocol other than ProtocolVersion, and Keeper.mu guards
 // it.
 type take struct {
+	done     <-chan struct{}
 	wake     chan struct{}
 	replaced chan struct{}
 	exited   chan struct{}
@@ -41,7 +42,8 @@ func (t *take) ended(ctx context.Context) bool {
 
 // Take streams the unsettled work of host to send, one Work to each message, until ctx ends, a later Take of host replaces it,
 // or send fails. Each pass sends every unsettled item of host's inbox, in id order, whether or not an earlier Take sent it: a
-// stored item, a host-work item that CallHost or Link stored, and a cancel of a host-work item. A send settles nothing, so an
+// stored item, a host-work item that CallHost or Link stored, and a cancel of a host-work item.
+// Calls pinned to a single Take have no stored payload and never cross to another Take. A send settles nothing, so an
 // item stays unsettled until a Result settles it, and the next Take of host sends it again. A call or a watch is sent by any Take,
 // and only the cancel that its asker's leaving queues withdraws it. A taken item that an unsettled cancel names is not sent: only
 // the cancel is.
@@ -93,6 +95,7 @@ func (k *Keeper) openTake(ctx context.Context, host string) (*take, bool, error)
 		return nil, false, err
 	}
 	open := &take{
+		done:     ctx.Done(),
 		wake:     make(chan struct{}, 1),
 		replaced: make(chan struct{}),
 		exited:   make(chan struct{}),
@@ -289,7 +292,18 @@ func (k *Keeper) sendQueued(
 		// Take to send them in order once the host catches up.
 		k.mu.Lock()
 		behind := open.behind
+		// An empty body is the durable id of a call pinned to one Take.
+		// Cancellation may still be in progress on a replacement stream.
+		if len(item.Work) == 0 {
+			if w := k.waiters[item.ID]; w != nil && w.stream == open {
+				item.Work = w.payload
+			}
+		}
 		k.mu.Unlock()
+		if len(item.Work) == 0 {
+			handled[item.ID] = true
+			continue
+		}
 		if open.ended(ctx) || behind {
 			return nil
 		}

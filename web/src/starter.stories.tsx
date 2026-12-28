@@ -19,7 +19,7 @@ function Opened({ project = false, sheet = false, empty = false, failed = false,
       },
     });
   })));
-  return <StarterView clients={clients} hosts={["halyard", "dock"]} sheet={sheet}
+  return <StarterView clients={clients} hosts={["halyard", "dock"]} defaultHost="halyard" sheet={sheet}
     folder={project ? "/home/user/client" : undefined} host={project ? "dock" : undefined}
     onStarted={() => {}} onClose={() => {}} />;
 }

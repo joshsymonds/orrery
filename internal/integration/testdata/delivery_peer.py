@@ -1,4 +1,5 @@
 """A Claude stream peer. The Go test chooses each tool call and return."""
+import contextlib
 import json
 import os
 import socket
@@ -15,36 +16,123 @@ def count(file):
     with open(os.path.join(os.path.dirname(sys.argv[1]), file), "a", encoding="utf-8") as log:
         print(os.environ.get("ORRERY_SESSION", "unattributed"), file=log)
 
-def mcp(server, call):
-    """Call one tool the way a provider does, over the session's own MCP server."""
-    frames = [
-        dict(jsonrpc="2.0", id=1, method="initialize", params=dict(
-            protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="peer", version="1"))),
-        dict(jsonrpc="2.0", method="notifications/initialized"),
-        dict(jsonrpc="2.0", id=2, method="tools/list"),
-        dict(jsonrpc="2.0", id=3, method="tools/call", params=dict(name=call["mcp"], arguments=call["input"])),
-    ]
-    with subprocess.Popen([server["command"], *server.get("args", ["mcp"])], env={**os.environ, **server.get("env", {})},
-                          text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as served:
-        replies = {}
-        for frame in frames:
-            print(json.dumps(frame), file=served.stdin, flush=True)
-            while "id" in frame and frame["id"] not in replies:
-                line = served.stdout.readline()
-                if not line:
-                    return dict(code=1, output="the MCP server ended early")
+def together(config, calls, sessions, control):
+    """Hold all three client requests inside the peer until each is in flight."""
+    import concurrent.futures
+    import select
+    import tempfile
+    import threading
+
+    ready = threading.Barrier(len(calls))
+    children = []
+    sockets = []
+    lock = threading.Lock()
+
+    def launch(*args, **kwargs):
+        with lock:
+            if ready.broken:
+                raise RuntimeError("batch cancelled")
+            child = subprocess.Popen(*args, **kwargs)
+            children.append(child)
+            return child
+
+    def forward():
+        with listener.accept()[0] as client, socket.socket(socket.AF_UNIX) as upstream:
+            with lock:
+                if ready.broken:
+                    return
+                sockets.extend([client, upstream])
+            prefix = b"POST /orrery.engine.v1.Delivery/Act "
+            if client.recv(len(prefix), socket.MSG_WAITALL) != prefix:
+                raise RuntimeError("expected a submission")
+            ready.wait()
+            upstream.setblocking(False)
+            upstream.connect(sessions)
+            upstream.setblocking(True)
+            upstream.sendall(prefix)
+            peers = {client: upstream, upstream: client}
+            while True:
+                for source in select.select(list(peers), [], [])[0]:
+                    data = source.recv(65536)
+                    if not data:
+                        return
+                    peers[source].sendall(data)
+
+    def submit(item):
+        if "mcp" in item:
+            with mcp({**config, "env": env}, launch) as send_tool:
+                return send_tool(item)
+        with launch([config["command"], "tool", item["tool"]], env=env, text=True,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
+            output, _ = run.communicate(json.dumps(item["input"]))
+            return dict(code=run.returncode, output=output)
+
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(sys.argv[1])) as root, socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(os.path.join(root, "sessions.sock"))
+        listener.listen()
+        env = {**os.environ, **config.get("env", {}), "ORRERY_SOCKET": os.path.join(root, "orreryd.sock")}
+        # A client may finish without connecting. Watch completions alongside
+        # the Go test's connection so its hang guard also cancels the batch.
+        wake, stop = socket.socketpair()
+        with wake, concurrent.futures.ThreadPoolExecutor(max_workers=2 * len(calls) + 1) as pool, stop:
+            watch = pool.submit(select.select, [control, wake], [], [])
+            submissions = [pool.submit(submit, item) for item in calls]
+            tasks = submissions + [pool.submit(forward) for _ in calls]
+            try:
+                for count, task in enumerate(concurrent.futures.as_completed([watch, *tasks]), 1):
+                    if task is watch:
+                        raise RuntimeError("peer disconnected")
+                    result = task.result()
+                    if result and result["code"]:
+                        return [result]
+                    if count == len(tasks):
+                        return [job.result() for job in submissions]
+            except Exception as err:
+                return [dict(code=1, output=str(err))]
+            finally:
+                with lock:
+                    ready.abort()
+                    listener.shutdown(socket.SHUT_RDWR)
+                    for conn in sockets:
+                        with contextlib.suppress(OSError):
+                            conn.shutdown(socket.SHUT_RDWR)
+                    for child in children:
+                        child.kill()
+
+@contextlib.contextmanager
+def mcp(server, launch=subprocess.Popen):
+    """Keep the session's advertised tools and connection for successive calls."""
+    with launch([server["command"], *server.get("args", ["mcp"])], env={**os.environ, **server.get("env", {})},
+                text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as served:
+        sequence = 0
+        def request(method, params):
+            nonlocal sequence
+            sequence += 1
+            print(json.dumps(dict(jsonrpc="2.0", id=sequence, method=method, params=params)), file=served.stdin, flush=True)
+            for line in served.stdout:
                 answer = json.loads(line)
-                replies[answer.get("id")] = answer
-        served.stdin.close()
-    schema = next(t["inputSchema"] for t in replies[2]["result"]["tools"] if t["name"] == call["mcp"])
-    for name, value in call["input"].items():
-        offered = schema["properties"].get(name, {}).get("enum")
-        if name not in schema["properties"] or offered and value not in offered:
-            return dict(code=1, output=f"{call['mcp']} does not offer {name}={value}")
-    if "error" in replies[3]:
-        return dict(code=1, output=json.dumps(replies[3]["error"]))
-    result = replies[3]["result"]
-    return dict(code=int(result.get("isError", False)), output="".join(c["text"] for c in result["content"]))
+                if answer.get("id") == sequence:
+                    return answer
+            raise RuntimeError("the MCP server ended early")
+
+        request("initialize", dict(protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="peer", version="1")))
+        print(json.dumps(dict(jsonrpc="2.0", method="notifications/initialized")), file=served.stdin, flush=True)
+        tools = request("tools/list", {})["result"]["tools"]
+
+        def invoke(call):
+            schema = next(t["inputSchema"] for t in tools if t["name"] == call["mcp"])
+            for name, value in call["input"].items():
+                offered = schema["properties"].get(name, {}).get("enum")
+                if name not in schema["properties"] or offered and value not in offered:
+                    return dict(code=1, output=f"{call['mcp']} does not offer {name}={value}")
+            answer = request("tools/call", dict(name=call["mcp"], arguments=call["input"]))
+            if "error" in answer:
+                return dict(code=1, output=json.dumps(answer["error"]))
+            result = answer["result"]
+            return dict(code=int(result.get("isError", False)), output="".join(c["text"] for c in result["content"]))
+
+        yield invoke
+
 
 reject_further = False
 count("launches")
@@ -65,7 +153,8 @@ for line in sys.stdin:
     config = (json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
               if "--mcp-config" in sys.argv else {"command": sys.argv[2]})
     send(type="system", subtype="init", agents=[option("--agent")] if "--agent" in sys.argv else [], tools=["StructuredOutput"])
-    with socket.socket(socket.AF_UNIX) as sock:
+    with socket.socket(socket.AF_UNIX) as sock, contextlib.ExitStack() as servers:
+        invoke = None
         sock.connect(sys.argv[1])
         stream = sock.makefile("r")
         def reply(data):
@@ -98,8 +187,14 @@ for line in sys.stdin:
                 break
             if "die" in call:
                 sys.exit(3)
+            if "parallel" in call:
+                results = together(config, call["parallel"], call["sessions"], sock)
+                reply(dict(code=int(any(r["code"] for r in results)), output=json.dumps(results)))
+                continue
             if "mcp" in call:
-                reply(mcp(config, call))
+                if invoke is None:
+                    invoke = servers.enter_context(mcp(config))
+                reply(invoke(call))
                 continue
             if "tool" in call:
                 args = [config["command"], "tool", call["tool"]]

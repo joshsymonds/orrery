@@ -25,6 +25,7 @@ type deliveryPeer struct {
 	Prompt     string `json:"prompt"`
 	Cwd        string `json:"cwd"`
 	Schema     fields `json:"schema"`
+	conn       net.Conn
 	in         *json.Decoder
 	out        *json.Encoder
 	generation int
@@ -114,7 +115,7 @@ func (p *deliveryProject) nextPacket(t *testing.T, role, cause string, limit int
 	select {
 	case c := <-p.requests:
 		t.Cleanup(func() { c.Close() })
-		peer := &deliveryPeer{in: json.NewDecoder(c), out: json.NewEncoder(c), generation: 1}
+		peer := &deliveryPeer{conn: c, in: json.NewDecoder(c), out: json.NewEncoder(c), generation: 1}
 		if err := peer.in.Decode(peer); err != nil {
 			t.Fatal(err)
 		}
@@ -170,13 +171,27 @@ func (d *deliveryPeer) run(t *testing.T, packet fields, pass bool) string {
 // try sends one packet and reports whether it succeeded.
 func (d *deliveryPeer) try(t *testing.T, packet fields) (string, bool) {
 	t.Helper()
+	if _, parallel := packet["parallel"]; parallel {
+		guard, stop := waittest.Guard(t)
+		defer stop()
+		done := make(chan struct{})
+		defer close(done)
+		go func() {
+			select {
+			case <-guard:
+				// Disconnecting also tells the peer to cancel the batch.
+				d.conn.Close()
+			case <-done:
+			}
+		}()
+	}
 	d.send(t, packet)
 	var r struct {
 		Code   int    `json:"code"`
 		Output string `json:"output"`
 	}
 	if err := d.in.Decode(&r); err != nil {
-		t.Fatal(err)
+		t.Fatalf("waiting for reply to %v: %v", packet, err)
 	}
 	return strings.TrimSpace(r.Output), r.Code == 0
 }

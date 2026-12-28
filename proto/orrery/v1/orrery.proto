@@ -7,9 +7,8 @@ service Sessions {
   // List returns every tracked session.
   rpc List(ListRequest) returns (ListResponse);
 
-  // ListHeadless returns the headless sessions of the last 14 days, each row's text derived when it is read. Every
-  // listed row is a conversation: a session of kind engine, whether the owner, a client or Talk started it. A row is
-  // never a step's session.
+  // ListHeadless returns service conversations and ordinary sessions active in the last 14 days.
+  // A service can be listed before its first message. Steps are omitted.
   rpc ListHeadless(ListHeadlessRequest) returns (ListHeadlessResponse);
 
   // WatchConversation streams the conversation of one headless session in the deltas Panes.WatchConversation sends:
@@ -157,18 +156,17 @@ message Session {
   ConversationContext context_figure = 19;
 }
 
-// ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
+// ListHeadlessRequest asks for the current conversation list.
 message ListHeadlessRequest {}
 
-// ListHeadlessResponse carries the headless sessions of the last 14 days.
+// ListHeadlessResponse carries service conversations and recent ordinary sessions.
 message ListHeadlessResponse {
-  // The sessions, in id order.
+  // Scheduler and project Shippers when available, then ordinary sessions in id order.
   repeated HeadlessSession sessions = 1;
 }
 
-// HeadlessSession is one headless session as the phone lists it: a row of kind engine with an event in the last 14
-// days, its label and summary derived when it is read. Every listed row is a conversation: a session of kind engine,
-// whether the owner, a client or Talk started it. A row is never a step's session.
+// HeadlessSession is a conversation in the list or the open conversation state.
+// Use id for watching and sending, including when the selected service has no history yet.
 message HeadlessSession {
   reserved 16, 20, 21, 22, 23, 24, 25, 26;
   reserved "designs", "code", "colour", "symbol", "place_column", "place_row", "description", "title_by_owner";
@@ -245,6 +243,27 @@ message HeadlessSession {
   string goal_summary = 30;
   repeated string goal_actions = 31;
   repeated string goal_history = 32;
+
+  // Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+  string service_role = 33;
+
+  // Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+  string repository_id = 34;
+
+  // Current operational summary, independent of the conversation's last reply.
+  string role_status = 35;
+
+  // Why this host was selected.
+  string placement_reason = 36;
+
+  // Scheduler only. Ordered policy labels, independent of network reachability.
+  repeated SchedulerHostStatus scheduler_hosts = 37;
+}
+
+// SchedulerHostStatus describes one host for eligible scheduled work.
+message SchedulerHostStatus {
+  string name = 1;
+  string status = 2;
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -414,15 +433,17 @@ message WatchRequest {
   int64 after = 1;
 }
 
-// WatchResponse is one stored event, typed by its kind. Exactly one of the typed event messages is set.
+// WatchResponse carries a stored event or a live update at the current cursor.
+// After replay, an empty EngineChanged with at=0 requests a directory refresh,
+// including when the live feed opens or reconnects. Handle it even at the same seq.
 message WatchResponse {
-  // The event's seq, the store's monotonic position.
+  // The store's monotonic position. Live updates can repeat the current position.
   int64 seq = 1;
 
   // The session the event is about, the pane's @orrery_id, or the headless session's id.
   string session_id = 2;
 
-  // When the event was stored, in unix seconds.
+  // When the event was stored in unix seconds, or zero for a live update.
   int64 at = 3;
 
   // The typed payload for this event's kind.
@@ -439,7 +460,7 @@ message WatchResponse {
     // A headless session row was inserted.
     EngineAdded engine_added = 7;
 
-    // One or more of a headless session's columns changed.
+    // Changed headless columns, or an empty directory refresh hint.
     EngineChanged engine_changed = 8;
 
     // A prompt was sent to a headless session.
@@ -524,7 +545,7 @@ message StartRequest {
   reserved 6, 8, 9, 10, 11, 12;
   reserved "about", "description", "code", "colour", "place_column", "place_row";
 
-  // The directory the session runs in: an existing absolute directory under serve's home directory, after symlinks resolve.
+  // Existing absolute directory admitted on the selected host after symlinks resolve.
   string dir = 1;
 
   // The first prompt.
@@ -536,8 +557,7 @@ message StartRequest {
   // A client-chosen session id, 32 lowercase hex digits. A start that names an existing session's id returns it and starts nothing.
   string id = 4;
 
-  // The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
-  // controller's.
+  // Empty selects the configured default, or the controller when unset. A named host is explicit.
   string host = 5;
 
   // The new conversation's title. Empty means none.
@@ -566,6 +586,10 @@ message SayRequest {
 
   // A client-chosen prompt id. A say whose prompt id the session already recorded sends nothing and succeeds. Empty means none.
   string prompt_id = 3;
+
+  // For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+  // Preserve it through retries. Empty or stale context cannot select an implicit target.
+  string observed_prompt_id = 5;
 }
 
 // SayResponse is the reply to a Say. It has no fields.
@@ -1155,6 +1179,9 @@ message Pane {
 
   // The pane's @orrery_conversation_summary option.
   string conversation_summary = 26;
+
+  // Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+  string repository_id = 27;
 }
 
 // ScreenRequest asks for the text of one pane. ansi false gives plain text, and true keeps the color escape
@@ -1635,6 +1662,9 @@ message HostStatusResponse {
 
   // The status of each host: the controller first, then each hosts.toml host in file order.
   repeated HostEntry hosts = 4;
+
+  // Configured default even when offline. Empty uses the controller.
+  string default_host = 5;
 }
 
 // HostStat is one stat of the host.

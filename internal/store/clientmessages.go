@@ -221,7 +221,10 @@ func (s *Store) ChangeClientMessage(ctx context.Context, id, state, code, reason
 		if err != nil {
 			return fmt.Errorf("change client message %s: %w", id, err)
 		}
-		return clientMessageNamed(rows, "change", id)
+		if err = clientMessageNamed(rows, "change", id); err != nil || state != "failed" {
+			return err
+		}
+		return finishFailedService(ctx, queries, id, at)
 	})
 }
 

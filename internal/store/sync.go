@@ -24,8 +24,7 @@ const (
 	EventSessionRemoved = "session_removed"
 )
 
-// EventRetention is how long the store keeps events: Prune deletes older events, except the newest, so the largest seq
-// the log has stored is never lost.
+// EventRetention is the age limit for ordinary events. See Prune for the exceptions.
 const EventRetention = 14 * 24 * time.Hour
 
 // pruneBatch is the most rows one write of the prune deletes from events or settled inbox items, and the most stale
@@ -171,10 +170,11 @@ func syncServer(ctx context.Context, queries *sqlcgen.Queries, host, server stri
 }
 
 // Prune is the retention prune, which orreryd's tidy runs on its timer. It deletes events older than EventRetention,
-// except the newest, and the inbox items settled before the same cutoff. It removes each engine session with no event
-// at or after the cutoff unless live or the origin of an open Design. It also removes the deleted sessions' unfinished
-// text and failure markers. An inbox item that no Result has settled is never pruned. The deletes run in batches of
-// pruneBatch rows (see prune).
+// except the newest event, service prompts and blocks, and the latest placement of each extant session.
+// It deletes inbox items settled before the same cutoff and removes each engine session with no event
+// at or after the cutoff unless live or the origin of an open Design. It also removes the deleted sessions'
+// unfinished text and failure markers. An inbox item that no Result has settled is never pruned.
+// The deletes run in batches of pruneBatch rows (see prune).
 func (s *Store) Prune(ctx context.Context, now time.Time) error {
 	return s.prune(ctx, now, pruneBatch, nil)
 }

@@ -36,6 +36,7 @@ type deliveryCall struct {
 // fail returns for the call's number, counted from 1. A held fake reports each Act on entered and answers it once
 // release closes.
 type deliveryFake struct {
+	enginev1connect.UnimplementedDeliveryHandler
 	mu      sync.Mutex
 	calls   []deliveryCall
 	fail    func(call int) error
@@ -579,6 +580,7 @@ func roleCalls(t *testing.T, parts []string) []roleCall {
 		"retryCheck":      `"check/fixed/0"`,
 		"retryReview":     `"fixed"`,
 		"retryChecks":     `{"candidates":["fixed"]}`,
+		"retryAttempt":    `"first"`,
 		"stopAttempt":     `"check/fixed/0"`,
 		"stopBatch":       `"batch-id"`,
 		"claim":           `{"failure":"incorrect output","anchor":"empty","reproduce":"./list"}`,

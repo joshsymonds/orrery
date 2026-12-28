@@ -124,6 +124,7 @@ internal fun ConversationView(
     now: () -> Long = { 0L },
     history: ConversationHistory? = null,
     images: ConversationImages? = null,
+    keys: List<String> = remember(entries) { entryKeys(entries) },
 ) {
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     val toggle: (String) -> Unit = { id ->
@@ -138,7 +139,6 @@ internal fun ConversationView(
     LaunchedEffect(followBottom) { onFollowing?.invoke(followBottom) }
     var landed by remember { mutableStateOf(false) }
     val markdownCache = remember { MarkdownCache() }
-    val keys = remember(entries) { entryKeys(entries) }
     val newerAt = remember(entries, seen) { firstNewerIndex(entries, seen) }
     val currentNewer by rememberUpdatedState(newerAt)
     val waitingRows = minOf(waiting.size, WAITING_SHOWN) + (if (waiting.size > WAITING_SHOWN) 1 else 0)

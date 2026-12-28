@@ -31,6 +31,7 @@ type PlacementInput struct {
 
 // SessionPlacement retains the checkpoint independently of the latest requested move.
 type SessionPlacement struct {
+	PlacementReason      string           `json:"-"`
 	Seq                  int64            `json:"-"`
 	State                string           `json:"-"`
 	StateReason          string           `json:"-"`
@@ -104,49 +105,67 @@ func (op SavePlacement) applyEngine(ctx context.Context, q *sqlcgen.Queries, now
 		return errors.New("stale placement cursor")
 	}
 	if op.Switch {
-		d := p.Desired
-		n, e := q.SwitchSession(
-			ctx,
-			sqlcgen.SwitchSessionParams{
-				ID:         p.ID,
-				Host:       d.Host,
-				Dir:        d.Dir,
-				Harness:    d.Harness,
-				Model:      d.Model,
-				Effort:     d.Effort,
-				KeepNative: d.Host == p.Source.Host && p.RequestHarness == "" && p.RequestModel == "",
-				SourceHost: p.Source.Host,
-				SourceDir:  p.Source.Dir,
-			},
-		)
-		if e != nil {
-			return fmt.Errorf("switch session: %w", e)
+		if failure := p.switchHost(ctx, q, now); failure != nil {
+			return failure
 		}
-		if n != 1 {
-			return errors.New("source changed or still active")
-		}
-		for _, input := range p.Queue {
-			msg := EnginePrompt{
-				ID:            p.ID,
-				Text:          input.Text,
-				PromptID:      input.PromptID,
-				WriteID:       input.WriteID,
-				Client:        input.Client,
-				OwnerVerified: input.OwnerVerified,
-				Sender:        PromptSenderOwner,
-			}
-			if writeErr := msg.applyEngine(ctx, q, now); writeErr != nil {
-				return writeErr
-			}
-			state := EnginePromptState{ID: p.ID, WriteID: msg.WriteID, State: PromptQueued}
-			if writeErr := state.applyEngine(ctx, q, now); writeErr != nil {
-				return writeErr
-			}
-		}
-		p.Queue = nil
-		p.Actual = d
 	}
 	return appendEnginePayload(ctx, q, p.ID, "session_placement", p, now)
+}
+
+func (p *SessionPlacement) switchHost(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
+	d := p.Desired
+	n, e := q.SwitchSession(
+		ctx,
+		sqlcgen.SwitchSessionParams{
+			ID:         p.ID,
+			Host:       d.Host,
+			Dir:        d.Dir,
+			Harness:    d.Harness,
+			Model:      d.Model,
+			Effort:     d.Effort,
+			KeepNative: d.Host == p.Source.Host && p.RequestHarness == "" && p.RequestModel == "",
+			SourceHost: p.Source.Host,
+			SourceDir:  p.Source.Dir,
+		},
+	)
+	if e != nil {
+		return fmt.Errorf("switch session: %w", e)
+	}
+	if n != 1 {
+		return errors.New("source changed or still active")
+	}
+	if err := setPlacementReason(ctx, q, p.ID, "Owner move"); err != nil {
+		return err
+	}
+	for _, input := range p.Queue {
+		msg := EnginePrompt{
+			ID:            p.ID,
+			Text:          input.Text,
+			PromptID:      input.PromptID,
+			WriteID:       input.WriteID,
+			Client:        input.Client,
+			OwnerVerified: input.OwnerVerified,
+			Sender:        PromptSenderOwner,
+		}
+		if writeErr := msg.applyEngine(ctx, q, now); writeErr != nil {
+			return writeErr
+		}
+		state := EnginePromptState{ID: p.ID, WriteID: msg.WriteID, State: PromptQueued}
+		if writeErr := state.applyEngine(ctx, q, now); writeErr != nil {
+			return writeErr
+		}
+	}
+	p.Queue = nil
+	p.Actual = d
+
+	return nil
+}
+
+func setPlacementReason(ctx context.Context, q *sqlcgen.Queries, id, reason string) error {
+	if err := q.SetPlacementReason(ctx, sqlcgen.SetPlacementReasonParams{SessionID: id, Reason: reason}); err != nil {
+		return fmt.Errorf("set placement reason for %s: %w", id, err)
+	}
+	return nil
 }
 
 // SessionHistory reads the caller's retained transcript in reverse sequence order.

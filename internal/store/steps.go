@@ -181,6 +181,7 @@ type StepRow struct {
 	LoopStageFrom   time.Time
 	Caller          string
 	Host            string
+	PlacementReason string
 	Role            string
 	PromptBytes     int64
 	PromptSections  []PromptSection
@@ -433,6 +434,7 @@ func toStepRow(row sqlcgen.StepDetail) (StepRow, error) {
 		LoopStageFrom:   unixTime(row.LoopStageFrom),
 		Caller:          row.Caller,
 		Host:            row.Host,
+		PlacementReason: row.PlacementReason,
 		Role:            row.Role,
 		PromptBytes:     row.PromptBytes,
 		PromptSections:  promptSections,

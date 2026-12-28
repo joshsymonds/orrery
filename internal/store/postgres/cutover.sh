@@ -99,6 +99,10 @@ done
 cmp -s "$target/old.rows" "$target/new.rows" ||
     refuse 'The copy differs from its source:' "$(diff "$target/old.rows" "$target/new.rows")"
 
+# Retain the exact verified image for an independent pre-write read at
+# the controller socket. Include controller_schema and all added tables.
+sql old -c 'SELECT system_identifier FROM pg_control_system()' > "$target/source-system"
+sql new -f "$here/fingerprint.sql" | sha256sum > "$target/image"
 sql new -c ANALYZE
 stop
 # Table names, row counts and digests. No content.

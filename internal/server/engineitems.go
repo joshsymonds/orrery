@@ -153,7 +153,7 @@ func blockedItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 }
 
 // withClientMessages sets the Message of each prompt item of items whose prompt id is the id of a client message of
-// kind say whose target is target, the client-message target of a session (as clientsend.SessionTarget builds it). A
+// kind say whose target is among the session targets of this conversation (as clientsend.SessionTarget builds them). A
 // session message uses its id as its prompt id, so the Message of such an item is its prompt id. Any other prompt, such
 // as a Control.Say prompt or a step brief, keeps an empty Message. The prompt ids are read in one store read (see
 // store.Reader.ClientMessagePrompts), and no read is made when no item is a prompt with an id. No other field of any
@@ -161,7 +161,7 @@ func blockedItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 func withClientMessages(
 	ctx context.Context,
 	reader *store.Reader,
-	target string,
+	targets []string,
 	items []*orreryv1.ConversationItem,
 ) error {
 	var ids []string
@@ -177,7 +177,7 @@ func withClientMessages(
 	if len(ids) == 0 {
 		return nil
 	}
-	messages, err := reader.ClientMessagePrompts(ctx, target, ids)
+	messages, err := reader.ClientMessagePrompts(ctx, targets, ids)
 	if err != nil {
 		return fmt.Errorf("read client messages: %w", err)
 	}

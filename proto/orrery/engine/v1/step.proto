@@ -209,6 +209,9 @@ message Step {
 
   // The model selected for this session, when known.
   string model = 36;
+
+  // Why this host was selected at launch.
+  string placement_reason = 37;
 }
 
 // StepPromptSection is one section of a step's prompt and the bytes it takes up.

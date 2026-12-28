@@ -12,7 +12,7 @@ public interface ListHeadlessResponseOrBuilder extends
 
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -21,7 +21,7 @@ public interface ListHeadlessResponseOrBuilder extends
       getSessionsList();
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
@@ -29,7 +29,7 @@ public interface ListHeadlessResponseOrBuilder extends
   io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession getSessions(int index);
   /**
    * <pre>
-   * The sessions, in id order.
+   * Scheduler and project Shippers when available, then ordinary sessions in id order.
    * </pre>
    *
    * <code>repeated .orrery.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>

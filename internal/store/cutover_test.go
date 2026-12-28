@@ -96,14 +96,19 @@ func schemaDigestOf(baseline, changes string) string {
 // predecessor stages a cluster with the schema of the release before deliveries, whose baseline edit changes further.
 func predecessor(t *testing.T, root, name string, edit func(baseline string) string) stagedCluster {
 	t.Helper()
-	sources := filepath.Join(root, name+"-sql")
-	if err := os.Mkdir(sources, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	baseline := without(t, readSchema(t, "baseline.sql"), "-- One row per Design.", "WHERE NOT closed;\n")
 	changes := without(t, readSchema(t, "changes.sql"), "-- A Design's record", "orrery_internal.guard_delivery();\n\n")
 	if edit != nil {
 		baseline = edit(baseline)
+	}
+	return stageSchema(t, root, name, baseline, changes)
+}
+
+func stageSchema(t *testing.T, root, name, baseline, changes string) stagedCluster {
+	t.Helper()
+	sources := filepath.Join(root, name+"-sql")
+	if err := os.Mkdir(sources, 0o700); err != nil {
+		t.Fatal(err)
 	}
 	for file, text := range map[string]string{
 		"baseline.sql": baseline, "changes.sql": changes,
@@ -369,4 +374,101 @@ func TestCutoverRefusals(t *testing.T) {
 	current := filepath.Join(root, "current")
 	mustPgRun(t, "bash", "postgres/provision.sh", current)
 	refuse("source on this schema", "already", filepath.Join(current, "pgdata"), filepath.Join(root, "again"))
+}
+
+// The scheduling upgrade preserves delivery receipts as well as active
+// conversations. Rehearse writing a role turn and restarting on the new side.
+func TestSchedulingCutoverKeepsRolesAndReceipts(t *testing.T) {
+	t.Parallel()
+	root := socketRoot(t)
+
+	baseline, changes := readSchema(t, "baseline.sql"), readSchema(t, "changes.sql")
+	// Use a read-only projection for the fixture's current reader. The
+	// source has neither the placement reasons table nor the fleet ledger.
+	previous := without(t, baseline, "-- The actual placement outlives", "CREATE VIEW placed_sessions AS\n")
+	previous = strings.Replace(
+		previous,
+		"SELECT sessions.*, CAST(COALESCE(r.reason, '') AS TEXT) AS placement_reason\nFROM sessions LEFT JOIN session_placement_reasons r ON r.session_id = sessions.id",
+		"CREATE VIEW placed_sessions AS SELECT sessions.*, ''::text AS placement_reason FROM sessions",
+		1,
+	)
+	prior := stageSchema(
+		t,
+		root,
+		"previous",
+		without(t, previous, "-- One row per record the whole fleet shares", ");\n"),
+		changes,
+	)
+	var before survivors
+	receipt := DeliveryRecord{ID: "project", Version: 1, Data: []byte("snapshot")}
+	prior.while(t, func() {
+		prior.setDigest(t, schemaDigestOf(baseline, changes))
+		seedSurvivors(t, prior)
+		before = readSurvivors(t, prior)
+		s, err := Open(t.Context(), prior.locator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.SaveDeliveryVersion(t.Context(), receipt, []byte("release receipt"), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		prior.setDigest(t, prior.digest)
+	})
+	original := treeDigest(t, prior.data)
+	stage := filepath.Join(root, "current")
+	mustPgRun(t, "bash", "postgres/cutover.sh", prior.data, stage)
+	if _, err := os.Stat(filepath.Join(stage, "verified")); err != nil {
+		t.Fatal(err)
+	}
+	current := stagedAt(t, stage)
+	current.while(t, func() {
+		if got := readSurvivors(t, current); !reflect.DeepEqual(before, got) {
+			t.Fatal("lost conversation, queued prompt, active step or receipt at cutover", got)
+		}
+		s, err := Open(t.Context(), current.locator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if err = s.WriteFleetParts(t.Context(), 1, []byte("active"), []byte("settled")); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.ApplyEngine(t.Context(), []EngineOp{
+			EngineAdd{ID: "role", Kind: KindService, State: "working"},
+			EnginePrompt{ID: "role", OwnerVerified: true, Sender: PromptSenderOwner, PromptID: "turn", Text: "Why?"},
+			ServiceReply{ID: "role", Message: "turn", Text: "Held", References: "project/hold"},
+		}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	current.while(t, func() {
+		s, err := Open(t.Context(), current.locator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		checkDelivery(t, s, receipt)
+		history, err := s.DeliveryHistory(t.Context(), receipt.ID, 1)
+		if err != nil || len(history) != 1 || string(history[0]) != "release receipt" {
+			t.Fatal(history, err)
+		}
+		a, b, active, settled, err := s.FleetParts(t.Context(), 0, 0)
+		if err != nil || a != 1 || b != 1 || string(active) != "active" || string(settled) != "settled" {
+			t.Fatal(a, b, err)
+		}
+		turns, err := s.ServiceTurns(t.Context(), "role")
+		want := []ServiceTurn{{ID: "turn", Owner: "Why?", Reply: "Held", References: "project/hold"}}
+		if err != nil || !slices.Equal(turns, want) {
+			t.Fatalf("recovered turns = %+v, err = %v, want %+v", turns, err, want)
+		}
+		if got := readSurvivors(t, current); !reflect.DeepEqual(before, got) {
+			t.Fatal("new service history changed holder recovery", got)
+		}
+	})
+	if treeDigest(t, prior.data) != original {
+		t.Fatal("upgrade mutated rollback source")
+	}
 }

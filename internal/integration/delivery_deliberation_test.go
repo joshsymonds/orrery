@@ -1,13 +1,30 @@
 package integration_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // Scripted peers exercise handoffs and authority. Their judgments are fixture data.
 func TestConversationDeliberation(t *testing.T) {
+	deliberate(t, "")
+}
+
+func TestDraftDefaultPlacement(t *testing.T) {
+	deliberate(t, "destination")
+}
+
+func TestDraftWorkspaceRecovery(t *testing.T) {
+	deliberate(t, testHost)
+}
+
+func deliberate(t *testing.T, selected string) {
+	t.Helper()
+	fleet := selected != ""
 	p := newDeliveryProject(t)
 	stepReadoptWrite(
 		t,
@@ -18,7 +35,17 @@ func TestConversationDeliberation(t *testing.T) {
 	p.git(t, "add", "README.md")
 	p.git(t, "commit", "-qm", "Describe installation")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	startDaemon := func() *orreryProcess { return p.startOrreryd(t, true) }
+	var addr, secret string
+	if fleet {
+		if selected == "destination" {
+			secret = p.destinationWithDefault(t, selected)
+		} else {
+			secret = p.destination(t)
+		}
+		startDaemon, addr = portableController(t, p, secret)
+	}
+	daemon := startDaemon()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const request = "I want to go to bed and wake up to a deployed list command."
 	const fact = "Installation is per host."
@@ -27,7 +54,21 @@ func TestConversationDeliberation(t *testing.T) {
 	const positive = "Sleep through two successful releases"
 	const negative = "Every release needs manual operator preparation"
 	const reuse = "check covers empty and populated output. After two unattended releases, check the installed ./list 3 in that same launch."
-	d := p.conversation(t, request)
+	var d *deliveryPeer
+	if !fleet {
+		d = p.conversation(t, request)
+	} else {
+		// Keep the requesting conversation on A so B can be offline during Discovery.
+		out := p.orrery(t, "session", "start", "--host", testHost, p.repo, request)
+		wantExit(t, out, 0)
+		d = p.startedConversation(t, strings.TrimSpace(out.stdout))
+		// The controller can read this checkout, but its node admits only p.root.
+		checkout := t.TempDir()
+		p.git(t, "clone", "--quiet", "--no-local", p.repo, checkout)
+		p.repo = checkout
+		p.git(t, "config", "--local", "orrery.environment", "host")
+		t.Logf("controller %s node root %s, checkout %s, initial host %s", testHost, p.root, p.repo, selected)
+	}
 	draft := p.proposal("list", "DRAFT", request)
 	draft["intent"] = "Director proposal: " + extra
 	if got := submitDesigns(t, d, draft); strings.Contains(got, "refusal") {
@@ -60,10 +101,22 @@ func TestConversationDeliberation(t *testing.T) {
 	if strings.Contains(receipt, "refusal") {
 		t.Fatal(receipt)
 	}
+	if fleet {
+		p.recoverDiscovery(t, addr, secret, selected)
+	}
 	// All six must be dispatched before a single handoff.
 	peers := map[string]*deliveryPeer{}
+	launches := map[string]struct{ dir, head string }{}
+	witness := func(r *deliveryPeer) *deliveryPeer {
+		t.Helper()
+		if fleet {
+			head := r.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
+			launches[r.Session] = struct{ dir, head string }{r.Cwd, head}
+		}
+		return r
+	}
 	for range 6 {
-		r := p.next(t, "Reviewer", "discovery")
+		r := witness(p.next(t, "Reviewer", "discovery"))
 		r.generation = 0
 		for _, scope := range []string{"steelman", "rigidity", "security", "performance", "test parsimony", "independent acceptance"} {
 			if strings.Contains(r.Prompt, "Independent read-only "+scope) {
@@ -108,7 +161,7 @@ func TestConversationDeliberation(t *testing.T) {
 	peers["rigidity"].act(t, "prep", "finding", fields{"text": negative})
 	a.act(t, "sleep", "finding", fields{"text": positive})
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = startDaemon()
 	if got := submitDesigns(t, d, review); got != receipt {
 		t.Fatal(got)
 	}
@@ -158,7 +211,7 @@ func TestConversationDeliberation(t *testing.T) {
 	if strings.Contains(result, "refusal") {
 		t.Fatal(result)
 	}
-	c := p.next(t, "Reviewer", "closure")
+	c := witness(p.next(t, "Reviewer", "closure"))
 	c.generation = 0
 	c.run(t, c.action("more", "finding", fields{"text": "another search"}), false)
 	c.finish(t, "blocked", "First installation still unclear")
@@ -203,18 +256,86 @@ func TestConversationDeliberation(t *testing.T) {
 		t.Fatal(text)
 	}
 	d.design, d.generation = "list", 1
-	d.act(t, "commission", "commission", orderedChange("render", "list"))
-	e := p.next(t, "Engineer", "commission")
-	if !strings.Contains(e.Prompt, reuse) || !strings.Contains(e.Prompt, negative) {
-		t.Fatal(e.Prompt)
-	}
-	e.commit(t, repairList)
-	e.act(t, "submit", "submit", fields{"id": "fixed"})
-	e.finish(t, "ready", "repaired")
-	for _, r := range wave(t, p, p.base) {
-		if !strings.Contains(r.Prompt, negative) || !strings.Contains(r.Prompt, positive) ||
-			!strings.Contains(r.Prompt, reuse) {
-			t.Fatal(r.Prompt)
+	// TestDeliveryPortableRescue covers Engineer and Review placement after a move.
+	if selected != testHost {
+		d.act(t, "commission", "commission", orderedChange("render", "list"))
+		e := witness(p.next(t, "Engineer", "commission"))
+		if !strings.Contains(e.Prompt, reuse) || !strings.Contains(e.Prompt, negative) {
+			t.Fatal(e.Prompt)
 		}
+		e.commit(t, repairList)
+		e.act(t, "submit", "submit", fields{"id": "fixed"})
+		e.finish(t, "ready", "repaired")
+		for _, r := range wave(t, p, p.base) {
+			witness(r)
+			if !strings.Contains(r.Prompt, negative) || !strings.Contains(r.Prompt, positive) ||
+				!strings.Contains(r.Prompt, reuse) {
+				t.Fatal(r.Prompt)
+			}
+		}
+	}
+
+	if fleet {
+		data, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := p.inspect(t, 0).Design
+		if len(s.Invocations) != len(launches) {
+			t.Fatalf("%d invocations for %d witnessed launches", len(s.Invocations), len(launches))
+		}
+		for _, i := range s.Invocations {
+			if i.Host != "destination" || strings.Count(string(data), i.Id) != 1 || i.Workspace == "" ||
+				i.Workspace == p.repo || launches[i.Id].dir != i.Workspace || launches[i.Id].head != i.Base {
+				t.Errorf("destination provider reported %v for %v", launches[i.Id], i)
+			}
+		}
+	}
+}
+
+func (p *deliveryProject) recoverDiscovery(t *testing.T, addr, secret, selected string) {
+	t.Helper()
+	waiting := p.until(t, func(s *v1.Design) bool {
+		return strings.Contains(s.Placement.GetStatus(), "waiting") || s.Placement.GetObservedHost() != "" ||
+			len(s.Invocations) > 0 && s.Invocations[0].State == "ended"
+	})
+	if waiting.Placement.Host != selected || len(waiting.Invocations) != 6 {
+		t.Fatal(waiting.Placement)
+	}
+	reason := "hosts.toml default"
+	if selected == testHost {
+		if !strings.Contains(waiting.Placement.Status, p.repo) || !strings.Contains(waiting.Placement.Status, "roots") {
+			t.Fatal(waiting.Placement, waiting.Invocations[0].Fault)
+		}
+		wantExit(t, p.orrery(t, "delivery", "move", "list", "--host", "destination"), 0)
+		reason = "Owner move"
+	} else if !strings.Contains(waiting.Placement.Status, "Reconnect") {
+		t.Fatal(waiting.Placement)
+	}
+	for _, i := range waiting.Invocations {
+		if i.State != "queued" {
+			t.Fatal(i)
+		}
+	}
+	node := portableNode(t, p, addr, secret)
+	t.Cleanup(func() { wantExit(t, node.stop(t), 0) })
+	s := p.until(t, func(s *v1.Design) bool {
+		for _, i := range s.Invocations {
+			if i.State == "queued" {
+				return false
+			}
+		}
+		return len(s.Invocations) == 6
+	})
+	if s.Placement.GetReason() != reason || s.Placement.GetObservedHost() != "destination" {
+		t.Errorf("placement %v", s.Placement)
+	}
+	for _, i := range s.Invocations {
+		if i.Host != "destination" || i.State != "running" {
+			t.Errorf("draft %s %s host=%q state=%s fault=%s", i.Id, i.ReviewTask.Scope, i.Host, i.State, i.Fault)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
 	}
 }

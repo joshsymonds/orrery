@@ -11,7 +11,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -35,7 +34,7 @@ func (s sessionsServer) Older(
 	if s.reader == nil {
 		return nil, listError(connect.CodeUnavailable, "store unavailable")
 	}
-	watch := &sessionWatch{reader: s.reader, steps: s.steps, id: req.Msg.GetId()}
+	watch := &sessionWatch{reader: s.reader, steps: s.steps, threads: s.threads, id: req.Msg.GetId()}
 	items, oldest, more, err := watch.older(ctx, req.Msg.GetBefore(), limit)
 	if err != nil {
 		return nil, err
@@ -54,30 +53,28 @@ func (w *sessionWatch) older(
 	before int64,
 	limit int,
 ) ([]*v1.ConversationItem, int64, bool, error) {
+	if err := w.prepareHistory(ctx); err != nil {
+		return nil, 0, false, err
+	}
 	if err := w.readPrompts(ctx); err != nil {
 		return nil, 0, false, err
 	}
 	var newest []keptItem
 	cursor := before
 	for {
-		page, err := w.reader.EngineEventsBefore(ctx, w.id, cursor, eventPageSize)
+		page, err := w.eventsBefore(ctx, cursor)
 		if err != nil {
-			return nil, 0, false, sessionReadError(err)
+			return nil, 0, false, err
 		}
 		if admitErr := w.admit(ctx, page.Kind); admitErr != nil {
 			return nil, 0, false, admitErr
 		}
-		for _, event := range page.Events {
-			shown, shownErr := w.newestShown(event)
-			if shownErr != nil {
-				return nil, 0, false, listError(connect.CodeInternal, "read sessions")
-			}
-			for _, item := range shown {
-				if len(newest) == limit {
-					return olderAnswer(ctx, w, newest, true)
-				}
-				newest = append(newest, keptItem{seq: event.Seq, item: item})
-			}
+		newest, err = w.appendOlder(newest, page.Events, limit)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		if len(newest) > limit {
+			return olderAnswer(ctx, w, newest[:limit], true)
 		}
 		if len(page.Events) < eventPageSize {
 			break
@@ -112,7 +109,7 @@ func olderAnswer(
 	more bool,
 ) ([]*v1.ConversationItem, int64, bool, error) {
 	items, oldest := olderItems(newest)
-	if err := withClientMessages(ctx, watch.reader, clientsend.SessionTarget(watch.id), items); err != nil {
+	if err := watch.markMessages(ctx, items); err != nil {
 		return nil, 0, false, sessionReadError(err)
 	}
 	return items, oldest, more, nil
@@ -180,4 +177,21 @@ func (s panesServer) older(
 	resp := &v1.OlderResponse{Items: conversationItems(page.Items), More: page.More}
 	resp.Oldest = page.Oldest
 	return connect.NewResponse(resp), nil
+}
+
+// Keep one item beyond the page to decide whether more history exists.
+func (w *sessionWatch) appendOlder(newest []keptItem, events []store.EngineEvent, limit int) ([]keptItem, error) {
+	for _, event := range events {
+		shown, err := w.newestShown(event)
+		if err != nil {
+			return nil, listError(connect.CodeInternal, "read sessions")
+		}
+		for _, item := range shown {
+			newest = append(newest, keptItem{seq: event.Seq, item: item})
+			if len(newest) > limit {
+				return newest, nil
+			}
+		}
+	}
+	return newest, nil
 }

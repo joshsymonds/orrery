@@ -100,6 +100,7 @@ func (m *Manager) InspectPlacement(ctx context.Context, id string) (store.Sessio
 	}
 	p.ID = id
 	p.State, p.StateReason = row.State, row.Reason
+	p.PlacementReason = row.PlacementReason
 	if place, e := m.resolveHost(row.Host); e == nil {
 		p.Reachable = hostReachable(place.host)
 	}

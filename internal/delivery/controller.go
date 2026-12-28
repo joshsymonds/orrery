@@ -13,6 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -49,38 +52,54 @@ const (
 type Controller struct {
 	// DirectorEvent delivers notices through the session manager, including after a move.
 	DirectorEvent func(context.Context, enginehost.DeliverRequest) error
-	commandWake   chan struct{}
+
+	// Scheduler chooses between feasible placements, set before Start. Without one the ledger's default applies.
+	Scheduler     Chooser
+	ShipperChat   Chooser
+	ThreadChanges func(int64, []string)
+	threadIndex   threadIndex
+	owning        sync.Mutex // serializes the owner's fleet operations
+	ledger        *fleet.Ledger
+
+	shared    *reuse.Store // nil when shared results are unavailable
+	fleetWake chan struct{}
+	flights   sync.Map // execution to its running driver
+	placing   placer
+
+	commandWake chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
 	// Integrator prepares the commits that a project publishes. New has it run the command of the agreed policy. Another
 	// one is set before Start.
 	Integrator Integrator
 	// Alerts is the owner's alert inbox, set before Start. Without it incidents show in the records only.
-	Alerts     Alerts
-	db         *store.Store
-	steps      *enginehost.Steps
-	root, host string
-	log        *slog.Logger
-	mu         sync.Mutex
-	profileMu  sync.Mutex // Serialize owner changes to the source default across Designs.
-	locks      map[string]*lock
-	snapshots  map[string]chan struct{} // under mu, only during snapshot admission or cleanup
-	directors  sync.Map                 // Open Design ID to owner conversation ID.
-	checking   sync.Map
-	lanes      sync.Map // lane ID to repository
-	shippable  sync.Map // Design ID to the digest of what its lane last read
-	artifacts  artifacts.Turns
-	underway   sync.Map // Rollouts whose activation or health check runs without the Design's gate
-	moves      sync.Map // Batch ID to the base that its lane was last told of
-	raised     sync.Map // Alert ID to whether the inbox is done with it, since this controller started
-	executions sync.Map // live execution id to Design id, never an authority cache
-	wake       chan struct{}
-	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery
-	retryScan  chan struct{}
-	intervals  clock.Clock
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	now        func() time.Time
+	Alerts        Alerts
+	db            *store.Store
+	steps         *enginehost.Steps
+	root, host    string
+	log           *slog.Logger
+	mu            sync.Mutex
+	sourceMu      sync.Mutex // Serialize source publication and recovery, including discovery.
+	profileMu     sync.Mutex // Serialize owner changes to the source default across Designs.
+	locks         map[string]*lock
+	snapshots     map[string]chan struct{} // under mu, only during snapshot admission or cleanup
+	directors     sync.Map                 // Open Design ID to owner conversation ID.
+	checking      sync.Map
+	lanes         sync.Map // lane ID to repository
+	shippable     sync.Map // Design ID to the digest of what its lane last read
+	artifacts     artifacts.Turns
+	underway      sync.Map // Rollouts whose activation or health check runs without the Design's gate
+	moves         sync.Map // Batch ID to the base that its lane was last told of
+	raised        sync.Map // Alert ID to whether the inbox is done with it, since this controller started
+	settledOrders sync.Map // immutable order charges by execution until the next retention sweep
+	executions    sync.Map // live execution id to Design id, never an authority cache
+	wake          chan struct{}
+	dirty         map[string]bool // Design IDs under mu, empty ID requests full recovery
+	retryScan     chan struct{}
+	intervals     clock.Clock
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	now           func() time.Time
 }
 
 type lock struct {
@@ -173,7 +192,11 @@ func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 		return nil, fmt.Errorf("read Design: %w", err)
 	}
 	record := &v1.DeliveryRecord{Design: &v1.Design{}}
-	if found {
+	if !found {
+		// Pin before the first draft or agreement. Loading an older Design with
+		// implicit controller placement must never relocate running work.
+		record.Design.Placement = c.initialPlacement()
+	} else {
 		if err = proto.Unmarshal(row.Data, record); err != nil {
 			return nil, fmt.Errorf("decode Design: %w", err)
 		}
@@ -245,7 +268,28 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		Data:    data,
 		Closed:  c.finished(s),
 	}
-	if err = c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
+	return c.commitSnapshot(ctx, s, row, history, outputs, record)
+}
+
+func (c *Controller) commitSnapshot(
+	ctx context.Context,
+	s *state,
+	row store.DeliveryRecord,
+	history []byte,
+	outputs map[string][]byte,
+	record *v1.DeliveryRecord,
+) error {
+	if s.publishProfile != nil {
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if err := c.stageSource(ctx, s, row, history); err != nil {
+			return fmt.Errorf("stage approved source: %w", err)
+		}
+	}
+	if err := c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
+		if s.publishProfile != nil {
+			err = errors.Join(err, c.recoverSource(context.WithoutCancel(ctx), s.publishProfile.Source))
+		}
 		return fmt.Errorf("commit Design: %w", err)
 	}
 	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil
@@ -255,14 +299,14 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	c.indexDirector(s)
 	s.cancelObsoleteNotice()
 	c.indexInvocations(ctx, s)
+	c.notifyDesign(s)
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	if s.Delivered == nil || s.publishProfile == nil {
 		c.wakeDesign(s.id)
 		c.wakeLane(s)
 	}
-	c.publishSource(ctx, s)
-	return nil
+	return c.publishSource(ctx, s)
 }
 
 func (s *state) afterClosure(m mutation) bool {
@@ -518,6 +562,12 @@ func New(
 		now:         intervals.Now,
 		intervals:   intervals,
 		retryScan:   make(chan struct{}, 1),
+		fleetWake:   make(chan struct{}, 1),
+		ledger:      fleet.New(ledgerStorage{db}, fleet.DefaultPolicy(), intervals.Now),
+		placing: placer{
+			verdicts: map[string]verdict{}, watch: newHostWatch(), probing: map[string]time.Time{},
+			silent: map[string]bool{}, debts: map[string]*debt{},
+		},
 	}
 	c.Integrator = agreedIntegrator{c}
 	return c
@@ -552,20 +602,32 @@ func (c *Controller) replay(
 	m mutation,
 	out proto.Message,
 ) error {
+	if control, ok := m.(*v1.ControlRequest); ok && control.GetEnvironment() != nil {
+		if failure := c.resumeSource(ctx, sourceKey(c.source(ctx, s))); failure != nil {
+			return failure
+		}
+	}
 	if err := proto.Unmarshal(receipt.Response, out); err != nil {
 		return fmt.Errorf("recover operation: %w", err)
 	}
 	act, ok := m.(*v1.ActRequest)
-	if !ok || act.GetCapture() == nil {
+	if !ok || act.GetCapture() == nil && act.GetRetryAttempt() == "" {
 		return nil
 	}
 	response, valid := out.(*v1.ActResponse)
 	if !valid {
 		return errors.New("expected a capture response")
 	}
+	if act.GetRetryAttempt() != "" {
+		response.Attempt = s.attempt(act.OperationId)
+		return nil
+	}
+	return c.replayCapture(ctx, s, act, response)
+}
+func (c *Controller) replayCapture(ctx context.Context, s *state, act *v1.ActRequest, response *v1.ActResponse) error {
 	if s.record.Consumers[act.OperationId] != "" {
 		a := s.attempt(s.record.Consumers[act.OperationId])
-		if a != nil && a.Ended == 0 && !act.GetCapture().Async && !exists(c.spool(a), "receipt") {
+		if a != nil && a.Ended == 0 && a.Schedule == nil && !act.GetCapture().Async && !exists(c.spool(a), "receipt") {
 			return stale("capture in progress; inspect attempt " + a.Id)
 		}
 		return c.captureAnswer(ctx, s, act, response)
@@ -661,13 +723,19 @@ func (c *Controller) inspect(
 	}
 }
 
-func (c *Controller) publishSource(ctx context.Context, s *state) {
-	if p := s.publishProfile; p != nil {
-		s.publishProfile = nil
-		if failure := persist(profilePath(c.root, p.Source), p.Public); failure != nil {
-			c.log.ErrorContext(ctx, "save approved source profile", "design", s.id, "error", failure)
-		}
+func (c *Controller) publishSource(ctx context.Context, s *state) error {
+	p := s.publishProfile
+	if p == nil {
+		return nil
 	}
+	defer c.wakeFleet()
+	if err := c.finishSource(p.Source, p.Public); err != nil {
+		c.log.ErrorContext(ctx, "save approved source profile", "design", s.id, "error", err)
+		return err
+	}
+	s.publishProfile = nil
+	c.wakeDesign("")
+	return nil
 }
 
 func (c *Controller) indexInvocations(ctx context.Context, s *state) {

@@ -93,6 +93,27 @@ CREATE TABLE sessions (
     effort TEXT NOT NULL DEFAULT '',
     native_thread TEXT NOT NULL DEFAULT ''
 );
+-- The actual placement outlives both the launch event and any pending move.
+CREATE TABLE session_placement_reasons (
+    session_id TEXT PRIMARY KEY,
+    reason TEXT NOT NULL
+);
+CREATE FUNCTION orrery_internal.delete_placement_reason() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    DELETE FROM session_placement_reasons WHERE session_id = OLD.id;
+    RETURN OLD;
+END
+$$;
+CREATE TRIGGER delete_placement_reason AFTER DELETE ON sessions
+    FOR EACH ROW WHEN (OLD.kind IN ('engine', 'step'))
+    EXECUTE FUNCTION orrery_internal.delete_placement_reason();
+
+CREATE VIEW placed_sessions AS
+SELECT sessions.*, CAST(COALESCE(r.reason, '') AS TEXT) AS placement_reason
+FROM sessions LEFT JOIN session_placement_reasons r ON r.session_id = sessions.id
+WHERE sessions.kind IN ('engine', 'step', 'service');
+
 CREATE TABLE events (
     seq BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('events'),
     session_id TEXT NOT NULL,
@@ -490,13 +511,15 @@ FROM steps;
 CREATE VIEW step_session_listings AS
 SELECT step_listings.*,
        CAST(COALESCE(sessions.harness, '') AS TEXT) AS harness,
-       CAST(COALESCE(sessions.model, '') AS TEXT) AS model
-FROM step_listings LEFT JOIN sessions ON sessions.id = step_listings.id AND sessions.kind = 'step';
+       CAST(COALESCE(sessions.model, '') AS TEXT) AS model,
+       CAST(COALESCE(sessions.placement_reason, '') AS TEXT) AS placement_reason
+FROM step_listings LEFT JOIN placed_sessions sessions ON sessions.id = step_listings.id AND sessions.kind = 'step';
 CREATE VIEW step_details AS
 SELECT steps.*,
        CAST(COALESCE(sessions.harness, '') AS TEXT) AS harness,
-       CAST(COALESCE(sessions.model, '') AS TEXT) AS model
-FROM steps LEFT JOIN sessions ON sessions.id = steps.id AND sessions.kind = 'step';
+       CAST(COALESCE(sessions.model, '') AS TEXT) AS model,
+       CAST(COALESCE(sessions.placement_reason, '') AS TEXT) AS placement_reason
+FROM steps LEFT JOIN placed_sessions sessions ON sessions.id = steps.id AND sessions.kind = 'step';
 -- One row per Design. data is the controller's serialized protobuf state.
 -- changes.sql guards the order of its versions and keeps a closed row closed.
 CREATE TABLE deliveries (
@@ -516,6 +539,13 @@ CREATE TABLE delivery_outputs (
     observation_id TEXT NOT NULL,
     body BYTEA NOT NULL,
     PRIMARY KEY (design_id, observation_id)
+);
+-- One row per record the whole fleet shares, such as its capacity ledger. A save
+-- follows the version it read. Designs refer to it and never contain it.
+CREATE TABLE scheduling_records (
+    key TEXT PRIMARY KEY CHECK (key <> ''),
+    version BIGINT NOT NULL CHECK (version > 0),
+    data BYTEA NOT NULL
 );
 CREATE INDEX deliveries_open ON deliveries (id) WHERE NOT closed;
 -- Fresh database seeds

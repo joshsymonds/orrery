@@ -7,7 +7,7 @@ export interface Convo {
 }
 
 export interface Project {
-  key: string;        // `${host}|${dir}`, or "nodir"
+  key: string;        // A mapped repository, fleet, host and directory, or nodir
   dir: string;        // the absolute project directory ("" for the nodir card)
   name: string;       // last path element ("~" for the home itself); "No directory"
   path: string;       // the shown path: the whole directory with home as ~ (e.g. "~/code/lighthouse"); "" for nodir
@@ -25,27 +25,32 @@ export interface TreeInput {
 
 const homeParents = ["home", "Users"];
 const worktreeSuffixes = [".worktrees", "-worktrees"];
+const fleetKey = "fleet";
 const noDirectoryKey = "nodir";
 const noDirectoryName = "No directory";
 
-type Place = ReturnType<typeof projectOf>;
+type Place = Pick<Project, "key" | "dir" | "name" | "path" | "host">;
 
 const noDirectoryPlace: Place = { key: noDirectoryKey, dir: "", name: noDirectoryName, path: "", host: "" };
 
-// projectOf places a directory: its project key, absolute directory, name and shown path, and the host it runs on,
-// the serving host's included. The key blanks the serving host, so a serving-host directory keeps its `|<dir>` key. A
-// `<repo>.worktrees/<x>` or `<repo>-worktrees/<x>` pair folds to `<repo>`, and home is shown as ~ under /home/<user> or
-// /Users/<user>.
-export function projectOf(dir: string, host: string, serving: string): { key: string; dir: string; name: string; path: string; host: string } {
+// Use the exact host and directory for schedule lookup. Preserve the legacy
+// blank prefix for the serving host.
+export function checkoutKey(dir: string, host: string, serving: string): string {
+  return `${host === serving ? "" : host}|${dir}`;
+}
+
+// Fold only for legacy grouping. A mapped checkout may be an independent repo
+// whose name happens to look like a worktree.
+export function projectOf(dir: string, host: string, serving: string, mode: "group" | "checkout" = "group"): Place {
   const parts = dir.split("/").filter((part) => part !== "");
   const homed = parts.length >= 2 && homeParents.includes(parts[0]);
   const head = homed ? parts.slice(0, 2) : [];
-  const folders = foldWorktrees(homed ? parts.slice(2) : parts);
-  const absolute = `/${[...head, ...folders].join("/")}`;
-  const keyHost = host === serving ? "" : host;
+  const rest = homed ? parts.slice(2) : parts;
+  const folders = mode === "checkout" ? rest : foldWorktrees(rest);
+  const absolute = mode === "checkout" ? dir : `/${[...head, ...folders].join("/")}`;
   const path = homed ? (folders.length === 0 ? "~" : `~/${folders.join("/")}`) : absolute;
   const name = folders.length === 0 ? (homed ? "~" : "/") : folders[folders.length - 1];
-  return { key: `${keyHost}|${absolute}`, dir: absolute, name, path, host };
+  return { key: checkoutKey(absolute, host, serving), dir: absolute, name, path, host };
 }
 
 // foldWorktrees replaces each `<repo>.worktrees/<x>` pair with `<repo>`. A worktree segment with no name after it stays.
@@ -72,29 +77,67 @@ function repoOf(name: string): string | null {
   return null;
 }
 
+function groupKey(row: Row, place: string): string {
+  if (row.repositoryId) return "repository:" + row.repositoryId;
+  return row.serviceRole === "shipper" ? row.key : place;
+}
+
 // buildTree groups the rows the view draws into projects by directory, and orders them. The inbox draws each row that is not
 // archived, one that serve reports ended behind its project's ended line; the Archived view draws each archived row in the
 // tree. Nothing moves for a state change: only starting, ending, archiving and unarchiving place a row.
 export function buildTree(input: TreeInput): Project[] {
   const inbox = input.view === "inbox";
   const projects = new Map<string, Project>();
+  // Only the service can join different checkouts. Keep the Shipper's display
+  // context stable regardless of listing order or the most recent message.
+  const shippers = new Map<string, Row>();
+  for (const row of input.rows) {
+    if (row.serviceRole === "shipper" && row.repositoryId) shippers.set(row.repositoryId, row);
+  }
   for (const row of input.rows) {
     if (row.archived === inbox) {
       continue;
     }
-    const place = row.project === "" ? noDirectoryPlace : projectOf(row.project, row.host, input.host);
-    let project = projects.get(place.key);
-    if (project === undefined) {
-      project = { ...place, convos: [], ended: [] };
-      projects.set(place.key, project);
+    const context = shippers.get(row.repositoryId ?? "") ?? row;
+    const place = row.serviceRole === "scheduler" ? { ...noDirectoryPlace, key: fleetKey, name: "Fleet" }
+      : context.project === "" ? noDirectoryPlace : projectOf(context.project, context.host, input.host, context.repositoryId ? "checkout" : "group");
+    const group = groupKey(row, place.key);
+    let project = projects.get(group);
+    if (!project) {
+      project = { ...place, key: group, convos: [], ended: [] };
+      projects.set(group, project);
     }
     (inbox && row.ended === true ? project.ended : project.convos).push({ key: row.key, row });
   }
   for (const project of projects.values()) {
-    project.convos.sort(byStarted);
+    project.convos.sort((a, b) =>
+      Number(b.row.serviceRole === "shipper") - Number(a.row.serviceRole === "shipper") || byStarted(a, b));
     project.ended.sort(byEndedAt);
   }
   return [...projects.values()].sort(byProjectName);
+}
+
+// Schedules are still addressed by host and directory. Map a schedule to
+// the repository card only if that checkout names a single group. Never
+// change a conversation route or merge two groups on a path match.
+export function scheduleRoutes(rows: readonly Row[], serving: string): ReadonlyMap<string, string> {
+  const routes = new Map<string, string>();
+  for (const row of rows) {
+    if (!row.project || row.serviceRole === "scheduler") continue;
+    const place = checkoutKey(row.project, row.host, serving);
+    const group = groupKey(row, row.repositoryId ? place : projectOf(row.project, row.host, serving).key);
+    routes.set(place, routes.has(place) && routes.get(place) !== group ? place : group);
+  }
+  return routes;
+}
+
+// For project actions prefer the open checkout, then the most recent
+// working checkout. The card keeps its stable repository route.
+export function projectCheckout(project: Project, serving: string, cursor: string): Project {
+  const work = [...project.convos, ...project.ended].filter(({row}) => !row.serviceRole && row.project);
+  const checkout = (work.find(item => item.key === cursor) ?? work[0])?.row;
+  if (!checkout?.repositoryId) return project;
+  return {...project, ...projectOf(checkout.project, checkout.host, serving, "checkout"), key:project.key};
 }
 
 // withProjects adds each project the tree does not hold yet, in the tree's order.
@@ -123,6 +166,7 @@ function byEndedAt(left: Convo, right: Convo): number {
 // byProjectName orders projects by name, lowercased, then path, host and key, with No directory last.
 function byProjectName(left: Project, right: Project): number {
   return (
+    Number(right.key === fleetKey) - Number(left.key === fleetKey) ||
     Number(left.key === noDirectoryKey) - Number(right.key === noDirectoryKey) ||
     compareText(left.name.toLowerCase(), right.name.toLowerCase()) ||
     compareText(left.path, right.path) ||

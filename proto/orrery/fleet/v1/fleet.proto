@@ -692,6 +692,10 @@ message ReportResponse {
   // Whether no reader takes the follow yet. The node pushes nothing more for the follow until its next cursor, and then
   // pushes from that cursor's replay_from.
   bool hold = 2;
+
+  // On a heartbeat, ordinary session directories on this node. Report checkout
+  // roots for admitted paths with the next heartbeat, independently of panes.
+  repeated string session_dirs = 3;
 }
 
 // Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running orrery
@@ -714,6 +718,10 @@ message Heartbeat {
 
   // The version of this protocol the host speaks.
   uint32 protocol = 7;
+
+  // Verified checkout roots on this host, mapped to their local common Git checkout.
+  // Used only for grouping, never as a controller repository or a grant.
+  map<string, string> checkouts = 9;
 }
 
 // Health is the health of a host as the host's agent sent it: its clock, the stats of its status command, its readings
@@ -1414,10 +1422,14 @@ enum CommandOperation {
   COMMAND_OPERATION_WAIT = 4;
   COMMAND_OPERATION_CANCEL = 5;
   COMMAND_OPERATION_CLEAN = 6;
+  COMMAND_OPERATION_SAMPLE = 7;
+  COMMAND_OPERATION_SNAPSHOT = 8;
 }
 
 // CommandWork addresses one durable spool. Only stage carries the job.
 message CommandWork {
+  orrery.engine.v1.Schedule snapshot = 6;
+  string comparison = 7;
   string execution = 1;
   CommandOperation operation = 2;
   CommandJob request = 3;
@@ -1426,6 +1438,10 @@ message CommandWork {
 }
 
 message CommandJob {
+  CommandSource source = 6;
+  string closure = 7;
+  repeated string outputs = 8;
+  string root_id = 9;
   orrery.engine.v1.CommandAttempt attempt = 1;
   repeated string argv = 2;
   bool prepare = 3;
@@ -1434,12 +1450,23 @@ message CommandJob {
 }
 
 message CommandAnswer {
+  CommandSample sample = 4;
+  CommandSource source = 5;
+  int64 acknowledged = 6;
+  int64 fence = 7;
   bool staged = 3;
   CommandReceipt receipt = 1;
   string root = 2;
 }
 
 message CommandReceipt {
+  int64 acknowledged = 9;
+  int64 fence = 10;
+  string boot = 11;
+  int64 prepared = 12;
+  repeated CommandArtifact artifacts = 13;
+  string closure = 14;
+  int64 cpu_nanos = 15;
   string execution = 1;
   CommandOutput result = 2;
   int64 ended = 3;
@@ -1462,4 +1489,49 @@ message CommandSetup {
   repeated string argv = 1;
   CommandOutput result = 2;
   int64 ended = 3;
+}
+
+message CommandArtifact {
+  string path = 1;
+  string digest = 2;
+  int64 size = 3;
+  bool executable = 4;
+}
+
+message CommandSource {
+  string revision = 1;
+  string base = 2;
+  string tree = 3;
+  repeated CommandEdit edits = 4;
+  string format = 5;
+  bool root = 6;
+  string pack = 7;
+  int64 size = 8;
+  string comparison = 9;
+  int64 excluded = 10;
+}
+
+message CommandEdit {
+  string path = 1;
+  string blob = 2;
+  string mode = 3;
+}
+
+message CommandSample {
+  string platform = 1;
+  string root = 2;
+  string boot = 3;
+  int64 busy_nanos = 4;
+  int64 memory = 5;
+  map<int64, CommandUse> placed = 6;
+  int64 rate = 7;
+  string heaviest = 8;
+  int64 available_storage_bytes = 9;
+  // Storage allocated to work and scratch directories, keyed by command execution.
+  map<string, int64> work_storage_bytes = 10;
+}
+
+message CommandUse {
+  int64 cpu_nanos = 1;
+  int64 memory = 2;
 }

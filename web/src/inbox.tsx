@@ -371,7 +371,8 @@ function Body({
   }
   return (
     <>
-      {projects.map((project) => (
+      {projects.map((project) => project.convos[0]?.row.serviceRole === "scheduler" ?
+        <Fragment key={project.key}>{renderConvo(project.convos[0], project)}</Fragment> : (
         <Dir
           key={project.key}
           project={project}

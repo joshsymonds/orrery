@@ -1280,12 +1280,16 @@ func startSessions(
 		opts.paneAgents = paneWaiters(remotes)
 		host.newCallerEvents(st, opts, logger)
 		haiku := newSessionHaiku(opts, logger)
+		folders := pageFolders(opts, hostName, getenv("HOME"), remotes)
 		host.manager = enginehost.NewManager(enginehost.Config{
+			ServiceSeen: func(ctx context.Context, id string) error { return host.delivery.ServiceSeen(ctx, id) },
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
 			Environ:     childEnviron,
 			HolderScope: opts.holderScope,
 			HostName:    opts.orrery,
+			Placement:   placement,
+			Folders:     folders,
 			StateDir:    stateDir,
 			Writer:      host.writer,
 			NativeUsage: host.nativeUsage,
@@ -1305,16 +1309,9 @@ func startSessions(
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
 		host.delivery.DirectorEvent = host.manager.Deliver
-		host.cron.Goals = &enginehost.Goals{
-			DB:       st,
-			Steps:    host.steps,
-			Manager:  host.manager,
-			StateDir: stateDir,
-			Wake:     host.cron.Changed,
-			Logger:   logger,
-		}
-		host.steps.Goals = host.cron.Goals
-		host.wireStore(st, opts.clientParts)
+		host.delivery.Scheduler, host.delivery.ShipperChat = haiku, haiku
+		host.wireGoals(st, stateDir, logger)
+		host.wireStore(st, opts.clientParts, opts.fleet)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
@@ -1326,7 +1323,7 @@ func startSessions(
 		host.startCron(ctx)
 		host.startSchedules(ctx, stateDir, enginehost.SchedulesConfig{
 			Store: st, Host: hostName, Clock: opts.intervals, Route: router, Logger: logger,
-			Admit: pageFolders(opts, hostName, getenv("HOME"), remotes).Admit,
+			Admit: folders.Admit,
 		})
 		sweepOnReady(ctx, opts, host.steps, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
@@ -1340,14 +1337,26 @@ func startSessions(
 	cfg := host.serveConfig(commands, steps, crons, hostName, opts.metricsHandlers)
 	if st != nil {
 		cfg.Rows = st
-		cfg.Delivery = host.delivery
-		cfg.Designs = host.delivery
+		cfg.Delivery, cfg.Designs = host.delivery, host.delivery
+		cfg.Threads, cfg.ServiceSay = host.delivery, host.delivery.ServiceSay
 		cfg.Runs = host.delivery
 		cfg.Goals = host.cron.Goals
 		cfg.Schedules = host.schedules
 		cfg.OwnerPeer = host.delivery.OwnerPeer
 	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
+}
+
+func (h *sessionHost) wireGoals(st *store.Store, stateDir string, logger *slog.Logger) {
+	h.cron.Goals = &enginehost.Goals{
+		DB:       st,
+		Steps:    h.steps,
+		Manager:  h.manager,
+		StateDir: stateDir,
+		Wake:     h.cron.Changed,
+		Logger:   logger,
+	}
+	h.steps.Goals = h.cron.Goals
 }
 
 // newDelivery returns the delivery controller over st, whose alerts reach the owner's inbox and devices.
@@ -1659,10 +1668,16 @@ func sessionState(
 // publishes each event write to, for the Changes service to relay, and gives the host the client inbox: the parts serve
 // built in clients, or, for a start that does not come through serve and so is given none, parts built over st with a receipt
 // renderer and no alert inbox.
-func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
+func (h *sessionHost) wireStore(st *store.Store, clients clientInbox, fleet *enginehost.Fleet) {
 	st.SetEngineLive(h.manager.RetainedSessions)
 	h.changes = enginehost.NewChangeFeed()
 	st.OnSessionEvents(h.changes.Publish)
+	if h.delivery != nil {
+		h.delivery.ThreadChanges = h.changes.Publish
+		if fleet != nil {
+			fleet.Checkouts = h.delivery.ReportCheckouts
+		}
+	}
 	h.paneSends = st
 	if clients.devices == nil {
 		clients = newClientInbox(st, clientinbox.SystemClock{}, make(clientinbox.Renderers))

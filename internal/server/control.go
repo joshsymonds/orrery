@@ -42,44 +42,56 @@ const controlStartRefused = "session directory must be an existing directory und
 // controlStartRefusedOnHost is the fixed message for a start on a host whose folder check refuses its directory.
 const controlStartRefusedOnHost = "session directory must be an existing directory under the host's root"
 
-// controlServer answers orrery.v1.Control by forwarding each call to engine. A nil engine answers unavailable. Start
-// forwards only a directory under home that resolveSessionDir admits on the controller's own host, and only a directory
-// that a check_folder Work of a hosts.toml host admits on that host. controller is the controller's orrery name, fleet
+// controlServer answers orrery.v1.Control by forwarding each call to engine. A nil engine answers unavailable.
+// controller is the controller's orrery name, fleet
 // is orreryd's Hosts client, which a start on a hosts.toml host goes through, or nil, and hosts holds the name of each
 // hosts.toml host. steps is the client that tells whether a session command names a step (see refuseStep), or nil.
 type controlServer struct {
-	engine     enginev1connect.EngineClient
-	timeout    time.Duration
-	home       string
-	steps      StepClient
-	controller string
-	fleet      fleetv1connect.HostsClient
-	hosts      map[string]struct{}
+	engine      enginev1connect.EngineClient
+	timeout     time.Duration
+	home        string
+	steps       StepClient
+	controller  string
+	defaultHost string
+	fleet       fleetv1connect.HostsClient
+	hosts       map[string]struct{}
 }
 
-// Start forwards a start to the engine and answers with the started session's id. The host the start names decides
-// where its directory is checked: startDir checks it under home for the controller's own host, and as a check_folder
-// Work of the host otherwise. The directory forwarded is the one that check resolves, with its symlinks resolved.
+// Start leaves keyed admission to the engine so replay needs no working
+// directory or reachable host. Even an unset default must agree with the daemon.
 func (c controlServer) Start(
 	ctx context.Context,
 	req *connect.Request[orreryv1.StartRequest],
 ) (*connect.Response[orreryv1.StartResponse], error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	dir, dirErr := c.startDir(ctx, req.Msg.GetHost(), req.Msg.GetDir())
-	if dirErr != nil {
-		return nil, dirErr
+	host, dir := req.Msg.GetHost(), req.Msg.GetDir()
+	pageDefault := host == ""
+	if pageDefault {
+		host = c.defaultHost
+	}
+	var pageDir string
+	if pageDefault || req.Msg.GetId() != "" {
+		pageDir, dir = dir, ""
+	} else {
+		var err error
+		dir, err = c.startDir(ctx, host, dir)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var id string
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		resp, err := engine.Start(ctx, connect.NewRequest(&enginev1.StartRequest{
-			Dir:     dir,
-			Prompt:  req.Msg.GetPrompt(),
-			Harness: req.Msg.GetHarness(),
-			Model:   req.Msg.GetModel(),
-			Id:      req.Msg.GetId(),
-			Client:  req.Header().Get(HeaderClient),
-			Host:    req.Msg.GetHost(),
+			Dir:         dir,
+			Prompt:      req.Msg.GetPrompt(),
+			Harness:     req.Msg.GetHarness(),
+			Model:       req.Msg.GetModel(),
+			Id:          req.Msg.GetId(),
+			Client:      req.Header().Get(HeaderClient),
+			Host:        host,
+			PageDefault: pageDefault,
+			PageDir:     pageDir,
 		}))
 		if err != nil {
 			return wrapEngine("start", err)
@@ -522,9 +534,7 @@ func translateError(err error) error {
 }
 
 // newControlHandler returns the path and handler that serve Control over engine, reading at most maxControlBody
-// bytes of each request. A zero timeout is defaultControlTimeout. Start forwards only directories under home that
-// resolveSessionDir admits on the controller, controller being its orrery name, and only directories that a
-// check_folder Work of one of hosts admits on that host, which fleet carries to the host.
+// bytes of each request. A zero timeout is defaultControlTimeout.
 func newControlHandler(
 	engine enginev1connect.EngineClient,
 	timeout time.Duration,
@@ -533,12 +543,13 @@ func newControlHandler(
 	controller string,
 	fleet fleetv1connect.HostsClient,
 	hosts []string,
+	defaultHost string,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
-	return orreryv1connect.NewControlHandler(
-		newControlServer(engine, timeout, home, steps, controller, fleet, hosts), options...,
-	)
+	service := newControlServer(engine, timeout, home, steps, controller, fleet, hosts)
+	service.defaultHost = defaultHost
+	return orreryv1connect.NewControlHandler(service, options...)
 }
 
 // newControlServer returns the Control service over engine and steps for home, each forward bounded by timeout, or by

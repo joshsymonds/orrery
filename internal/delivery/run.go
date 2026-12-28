@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,6 +50,9 @@ func (c *Controller) wakeDesign(id string) {
 func (c *Controller) Start(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
 	c.cancel = cancel
+	// Restore committed project grants before scheduling or resuming work.
+	c.recoverSources(ctx)
+	c.startFleet(ctx)
 	c.wg.Go(func() {
 		c.wakeDesign("")
 		c.resumeCommands(ctx)
@@ -91,6 +95,7 @@ func (c *Controller) Start(parent context.Context) {
 // Stop cancels recovery. The session manager releases in-flight writes when
 // it detaches its holders, so the caller waits only after closing sessions.
 func (c *Controller) Stop() {
+	c.threadIndex.close()
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -204,16 +209,17 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	owned := s.checkoutPaths(i)
 	repo := s.roleRepository(i)
 	start := enginehost.StepStart{
-		DeliveryID: i.Id,
-		Agent:      i.Profile,
-		Schema:     brief.Schema(returnRole(i)),
-		DoneValue:  brief.DoneValue(returnRole(i)),
-		Workspace:  repo,
-		Revision:   i.Base,
-		ReadOnly:   len(owned) == 0,
-		Owned:      owned,
-		Purpose:    i.Role + " " + i.Subject.Id,
-		Host:       c.placementHost(s),
+		DeliveryID:      i.Id,
+		Agent:           i.Profile,
+		Schema:          brief.Schema(returnRole(i)),
+		DoneValue:       brief.DoneValue(returnRole(i)),
+		Workspace:       repo,
+		Revision:        i.Base,
+		ReadOnly:        len(owned) == 0,
+		Owned:           owned,
+		Purpose:         i.Role + " " + i.Subject.Id,
+		Host:            c.placementHost(s),
+		PlacementReason: cmp.Or(s.Placement.GetReason(), "Design placement"),
 	}
 	shared := staticReviewer(i) && s.latestPreparation(i, i.EnvironmentVersion) == nil
 	if shared {
@@ -255,6 +261,13 @@ func (c *Controller) recordLaunch(
 	start enginehost.StepStart,
 	err error,
 ) error {
+	// A node can reject a workspace that the controller can read. Only
+	// retry a refusal before publication. A published step owns its outcome.
+	if s.Placement != nil && (errors.Is(err, enginehost.ErrBadDir) || errors.Is(err, enginehost.ErrHostUnreachable)) {
+		if _, lookup := c.db.Step(ctx, i.Id); errors.Is(lookup, store.ErrNoStep) {
+			return c.placementFailure(ctx, s, err)
+		}
+	}
 	if err != nil {
 		c.cleanRole(ctx, s, i)
 		i.State = ended

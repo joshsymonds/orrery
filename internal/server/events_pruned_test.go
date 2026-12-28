@@ -44,6 +44,7 @@ func TestListThenWatchAfterPrunedLogReceivesNextWrite(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 	w := openWatch(t, events, list.Msg.GetSeq())
+	w.wantRefresh(t, 4)
 	pane := store.Pane{ID: eventPane, Pane: "%1", Fields: store.Fields{State: "after-prune"}}
 	if err := s.SyncPane(t.Context(), "-L a", pane, later); err != nil {
 		t.Fatalf("SyncPane after prune: %v", err)
@@ -61,6 +62,7 @@ func TestWatchAfterPrunedLogLastSeqReceivesNextWrite(t *testing.T) {
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 4)
+	w.wantRefresh(t, 4)
 	pane := store.Pane{ID: eventPane, Pane: "%1", Fields: store.Fields{State: "after-prune"}}
 	if err := s.SyncPane(t.Context(), "-L a", pane, later); err != nil {
 		t.Fatalf("SyncPane after prune: %v", err)

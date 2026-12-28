@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/protocol"
 
 	"connectrpc.com/connect"
 
@@ -25,6 +28,7 @@ type changeHub struct {
 
 	mu     sync.Mutex
 	subs   map[*hubSubscriber]struct{}
+	live   bool               // the current call has delivered Opened and has not ended
 	cancel context.CancelFunc // cancels the open call, or nil when no subscriber holds one
 	last   <-chan struct{}    // closed once the goroutine of the most recent call has exited
 }
@@ -34,6 +38,8 @@ type changeHub struct {
 type hubSubscriber struct {
 	wake    chan struct{}
 	session string
+	shipper bool
+	roles   map[string]struct{}
 }
 
 // newChangeHub returns a hub over changes that arms its retry timer through newTimer, or through time.NewTimer when
@@ -58,17 +64,7 @@ func stdTimer(d time.Duration) (<-chan time.Time, func() bool) {
 	return timer.C, timer.Stop
 }
 
-// subscribe returns the wake channel of a new subscriber that wakes on every message, and the cancel that ends its
-// subscription. The wake channel holds one token once a message has arrived since the subscriber last took it, so no
-// wake is lost by a subscriber that is busy. The first subscriber opens the call on a context that keeps ctx's values
-// but not its cancellation, so the call outlives the subscriber's request and ends when the last subscriber leaves. A
-// nil changes returns a channel that is never signaled.
-func (h *changeHub) subscribe(ctx context.Context) (<-chan struct{}, func()) {
-	sub, cancel := h.open(ctx)
-	return sub.wake, cancel
-}
-
-// subscribeFiltered is subscribe for a subscriber that follows one session. The subscriber wakes on every message until
+// subscribeFiltered registers a subscriber that follows one session. The subscriber wakes on every message until
 // its follow names a session, and then only on the messages whose sessions include that session. follow may name a
 // session again. The opened message wakes the subscriber either way. A nil changes returns a channel that is never
 // signaled.
@@ -77,16 +73,38 @@ func (h *changeHub) subscribeFiltered(ctx context.Context) (<-chan struct{}, fun
 	return sub.wake, func(session string) { h.follow(sub, session) }, cancel
 }
 
-// open registers a new subscriber, and opens the call when no subscriber holds one, as subscribe documents. A nil
+// open registers a new subscriber, and opens the call when no subscriber holds one. A nil
 // changes registers nothing.
 func (h *changeHub) open(ctx context.Context) (*hubSubscriber, func()) {
-	sub := &hubSubscriber{wake: make(chan struct{}, 1)}
+	return h.register(ctx, &hubSubscriber{wake: make(chan struct{}, 1)})
+}
+
+// The public event log does not contain changes to shipping and scheduling
+// records. Keep coalesced refresh hints separate from the stored cursor.
+func (h *changeHub) eventSubscription(ctx context.Context) (*hubSubscriber, func()) {
+	return h.register(ctx, &hubSubscriber{wake: make(chan struct{}, 1), roles: map[string]struct{}{}})
+}
+
+func (h *changeHub) takeRoles(sub *hubSubscriber) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ids := slices.Sorted(maps.Keys(sub.roles))
+	clear(sub.roles)
+	return ids
+}
+
+func (h *changeHub) register(ctx context.Context, sub *hubSubscriber) (*hubSubscriber, func()) {
 	if h.changes == nil {
 		return sub, func() {}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.subs[sub] = struct{}{}
+	// A late joiner will not see the current call's Opened. Its initial
+	// replay drains this hint without another wake or store read.
+	if h.live && sub.roles != nil {
+		sub.refreshDirectory()
+	}
 	if h.cancel == nil {
 		callCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		done := make(chan struct{})
@@ -113,17 +131,28 @@ func (h *changeHub) unsubscribe(sub *hubSubscriber) {
 	if len(h.subs) == 0 && h.cancel != nil {
 		h.cancel()
 		h.cancel = nil
+		h.live = false
 	}
 }
 
 // signal wakes each subscriber that msg concerns, without blocking, so a subscriber whose token is already pending
 // takes no second one.
-func (h *changeHub) signal(msg *enginev1.ChangesWatchResponse) {
+func (h *changeHub) signal(ctx context.Context, msg *enginev1.ChangesWatchResponse) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// The previous call may still be draining after its last subscriber left.
+	if ctx.Err() != nil {
+		return
+	}
+	if msg.GetOpened() {
+		h.live = true
+	}
 	for sub := range h.subs {
 		if !sub.concerns(msg) {
 			continue
+		}
+		if sub.roles != nil {
+			sub.collectRoles(msg)
 		}
 		select {
 		case sub.wake <- struct{}{}:
@@ -136,7 +165,10 @@ func (h *changeHub) signal(msg *enginev1.ChangesWatchResponse) {
 // subscriber that follows no session, or one whose sessions include the session sub follows. The caller holds the
 // hub's mu.
 func (sub *hubSubscriber) concerns(msg *enginev1.ChangesWatchResponse) bool {
-	return msg.GetOpened() || sub.session == "" || slices.Contains(msg.GetSessions(), sub.session)
+	// A directory change may name a new member before Project has told
+	// the watch about it. Recheck Shipper membership on service hints.
+	return msg.GetOpened() || sub.session == "" || slices.Contains(msg.GetSessions(), sub.session) ||
+		sub.shipper && slices.ContainsFunc(msg.GetSessions(), protocol.ServiceThread)
 }
 
 // run keeps a call open until ctx ends. It first waits for prev, the goroutine of the call before it, to exit, so no
@@ -146,6 +178,9 @@ func (h *changeHub) run(ctx context.Context, prev <-chan struct{}, done chan<- s
 	<-prev
 	for ctx.Err() == nil {
 		h.watchCall(ctx)
+		h.mu.Lock()
+		h.live = false
+		h.mu.Unlock()
 		if ctx.Err() != nil {
 			return
 		}
@@ -165,7 +200,7 @@ func (h *changeHub) watchCall(ctx context.Context) {
 		return
 	}
 	for stream.Receive() {
-		h.signal(stream.Msg())
+		h.signal(ctx, stream.Msg())
 	}
 }
 
@@ -176,5 +211,22 @@ func (h *changeHub) pause(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 	case <-fired:
+	}
+}
+
+// One scheduler hint refreshes the entire directory, including changes
+// missed between List and registration or while the private feed was down.
+func (sub *hubSubscriber) refreshDirectory() {
+	sub.roles[protocol.ServiceID("scheduler")] = struct{}{}
+}
+
+func (sub *hubSubscriber) collectRoles(msg *enginev1.ChangesWatchResponse) {
+	if msg.GetOpened() {
+		sub.refreshDirectory()
+	}
+	for _, id := range msg.GetSessions() {
+		if protocol.ServiceThread(id) {
+			sub.roles[id] = struct{}{}
+		}
 	}
 }

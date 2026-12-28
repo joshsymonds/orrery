@@ -35,6 +35,7 @@ public  final class Pane extends
     questionHash_ = "";
     orreryId_ = "";
     conversationSummary_ = "";
+    repositoryId_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -1465,6 +1466,73 @@ public  final class Pane extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     conversationSummary_ = value.toStringUtf8();
+
+  }
+
+  public static final int REPOSITORY_ID_FIELD_NUMBER = 27;
+  private java.lang.String repositoryId_;
+  /**
+   * <pre>
+   * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+   * </pre>
+   *
+   * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+   * @return The repositoryId.
+   */
+  @java.lang.Override
+  public java.lang.String getRepositoryId() {
+    return repositoryId_;
+  }
+  /**
+   * <pre>
+   * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+   * </pre>
+   *
+   * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+   * @return The bytes for repositoryId.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRepositoryIdBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(repositoryId_);
+  }
+  /**
+   * <pre>
+   * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+   * </pre>
+   *
+   * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+   * @param value The repositoryId to set.
+   */
+  private void setRepositoryId(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    repositoryId_ = value;
+  }
+  /**
+   * <pre>
+   * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+   * </pre>
+   *
+   * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+   */
+  private void clearRepositoryId() {
+
+    repositoryId_ = getDefaultInstance().getRepositoryId();
+  }
+  /**
+   * <pre>
+   * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+   * </pre>
+   *
+   * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+   * @param value The bytes for repositoryId to set.
+   */
+  private void setRepositoryIdBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    repositoryId_ = value.toStringUtf8();
 
   }
 
@@ -3054,6 +3122,75 @@ public  final class Pane extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+     * </pre>
+     *
+     * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+     * @return The repositoryId.
+     */
+    @java.lang.Override
+    public java.lang.String getRepositoryId() {
+      return instance.getRepositoryId();
+    }
+    /**
+     * <pre>
+     * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+     * </pre>
+     *
+     * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+     * @return The bytes for repositoryId.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRepositoryIdBytes() {
+      return instance.getRepositoryIdBytes();
+    }
+    /**
+     * <pre>
+     * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+     * </pre>
+     *
+     * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+     * @param value The repositoryId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRepositoryId(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setRepositoryId(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+     * </pre>
+     *
+     * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRepositoryId() {
+      copyOnWrite();
+      instance.clearRepositoryId();
+      return this;
+    }
+    /**
+     * <pre>
+     * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+     * </pre>
+     *
+     * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+     * @param value The bytes for repositoryId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRepositoryIdBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setRepositoryIdBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Pane)
   }
   @java.lang.Override
@@ -3096,13 +3233,14 @@ public  final class Pane extends
             "held_",
             "unreachable_",
             "conversationSummary_",
+            "repositoryId_",
           };
           java.lang.String info =
-              "\u0000\u001a\u0000\u0000\u0001\u001a\u001a\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001b\u0000\u0000\u0001\u001b\u001b\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0004\u0005\u0004\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0208" +
               "\u000b\u0002\f\u0002\r\u0208\u000e\u0208\u000f\u0002\u0010\u0208\u0011\u0208\u0012" +
               "\u0208\u0013\u0002\u0014\u0002\u0015\u0208\u0016\u0007\u0017\u0007\u0018\u0007\u0019" +
-              "\u0007\u001a\u0208";
+              "\u0007\u001a\u0208\u001b\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

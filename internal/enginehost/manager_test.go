@@ -446,3 +446,52 @@ func TestCloseEndsEverySessionAndRefusesStart(t *testing.T) {
 	}
 	m.Close()
 }
+
+func TestSeenServiceThread(t *testing.T) {
+	t.Parallel()
+	m, path := newTestManager(t, fakeClaudePath(t))
+	id := protocol.ServiceID("scheduler")
+	if err := m.Seen(t.Context(), id); err != nil {
+		t.Fatal("empty service conversation", err)
+	}
+	if err := m.writer.Commit(
+		t.Context(),
+		id,
+		store.EngineAdd{ID: id, Kind: store.KindService, State: "done"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Seen(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, fields := range changedFields(t, historyOf(t, path, id)) {
+		if fields["seen"] == strconv.FormatInt(fixedClock().Unix(), 10) {
+			return
+		}
+	}
+	t.Fatal("missing service read marker")
+}
+
+func TestPriorServicePrefix(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	sink := new(fakeSink)
+	m, _ := newNoticeManager(t, fakeClaudePath(t), sink)
+	id := protocol.ServiceID("prior")
+	req := StartRequest{ID: id}
+	if _, err := m.Start(ctx, req); !errors.Is(err, ErrBadID) {
+		t.Fatalf("fresh reserved ID: %v", err)
+	}
+	if err := m.writer.Commit(ctx, id, store.EngineAdd{ID: id, State: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Start(ctx, req); err != nil || got != id {
+		t.Errorf("replay returned %q, %v", got, err)
+	}
+	if err := m.Seen(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := sink.seenCalls(); len(got) != 1 || got[0] != (sinkSeen{session: id, seen: fixedClock()}) {
+		t.Errorf("ordinary Seen notifications = %v", got)
+	}
+}

@@ -442,6 +442,29 @@ class MainActivityTest {
     }
 
     @Test
+    fun switchingShippersUsesTheSelectedThreadAndBackReturnsToTheInbox() {
+        server.respond(PANES_PATH, panesProto())
+        fun shipper(id: String, dir: String, repo: String, status: String) =
+            headlessSession(id, "Same label", "idle").toBuilder().setServiceRole("shipper")
+                .setHost("machine").setDir(dir).setRepositoryId(repo).setRoleStatus(status).build()
+        serveSessions(shipper(SESSION_ALPHA, "/a/project", "left", "Held"),
+            shipper(SESSION_BETA, "/b/project", "right", "Idle"))
+        val activity = launch()
+        awaitNode(hasTestTag("convo:session:$SESSION_ALPHA"))
+        composeRule.onNodeWithTag("convo:session:$SESSION_ALPHA").performClick()
+        awaitNode(hasText("/a/project · machine"))
+        composeRule.onNodeWithTag("switch-repo").performClick()
+        composeRule.onNodeWithTag("switch:$SESSION_BETA").performSemanticsAction(SemanticsActions.OnClick)
+        awaitNode(hasText("/b/project · machine"))
+        awaitNode(hasText("Idle"))
+        assertAbsent(hasText("Held"))
+        assertEquals("Shipper · /b/project · machine · Orrery", activity.get().title)
+        assertEquals(listOf(SESSION_ALPHA, SESSION_BETA), server.requests.filter { it.rawPath == WATCH_PATH }.map(::watchedId))
+        composeRule.onNodeWithTag("head-back").performClick()
+        awaitNode(hasTestTag("convo:session:$SESSION_ALPHA"))
+    }
+
+    @Test
     fun tappingAHeadlessRowOpensItsSession() {
         serveSessions(headlessSession(SESSION_ALPHA, "alpha-session"))
         launch()
@@ -455,7 +478,8 @@ class MainActivityTest {
 
     @Test
     fun startingFromTheStarterOpensTheSessionItStarts() {
-        serveSessions(headlessSession(SESSION_STARTED, "started-session"))
+        serveSessions(headlessSession(SESSION_STARTED, "started-session").toBuilder()
+            .setHost("other-host").setPlacementReason("Configured default").build())
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost("example-host").build())
         server.respond(START_PATH, StartResponse.newBuilder().setId(SESSION_STARTED).build())
         launch()
@@ -467,12 +491,13 @@ class MainActivityTest {
         composeRule.onNodeWithTag("start-submit").performSemanticsAction(SemanticsActions.OnClick)
 
         awaitNode(titled("started-session"))
+        awaitNode(hasText("other-host · Configured default"))
         assertTrue(server.requests.none { it.rawPath == PROPOSE_PATH })
         assertTrue(server.requests.any { it.rawPath == WATCH_PATH && watchedId(it) == SESSION_STARTED })
         val starts = server.requests.filter { it.rawPath == START_PATH }
         assertEquals(1, starts.size)
         val request = StartRequest.parseFrom(starts.single().body)
-        assertEquals("example-host", request.host)
+        assertEquals("", request.host)
         assertEquals("/home/user/alpha", request.dir)
         assertTrue(ID_FORM.matches(request.id))
     }

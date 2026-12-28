@@ -34,6 +34,7 @@ export const pagingQuery = "(min-width: 760px)";
 export interface ReaderHandle {
   page: (direction: "up" | "down" | "end") => boolean;
   followLatest: () => void;
+  visibleReply: () => Conversation | null;
 }
 
 export function JumpToLatest({ reader }: { reader: { current: ReaderHandle | null } }): JSX.Element {
@@ -370,10 +371,26 @@ export function Reader({
     }
     return () => sizes.disconnect();
   }, [visible, firstGroup, conversation, open, detailed, watching, asking, answered?.after, sending.length, find?.query, trouble.older, trouble.failing]);
+  // A loaded reply below the viewport cannot supply the referent for a
+  // Shipper instruction. Check this reader on the first edit.
+  const visibleReply = (): Conversation | null => {
+    const reader = root.current;
+    if (!reader || !conversation || !visible || document.hidden || reader.closest("[hidden], [inert]") ||
+        !pinned.current || pendingAnchor.current || searching) return null;
+    let index = conversation.items.length - 1;
+    while (index >= 0 && conversation.items[index].kind !== "reply") index--;
+    if (index < 0) return null;
+    const row = Array.from(anchorRows(reader)).find(node => node.dataset.entry === keys[index]);
+    const answer = row?.querySelector(".reply")?.getBoundingClientRect();
+    if (!answer || !answer.height || !answer.width) return null;
+    const bounds = reader.getBoundingClientRect();
+    return answer.bottom > Math.max(0, bounds.top) && answer.bottom <= Math.min(window.innerHeight, bounds.bottom) + endTolerance
+      ? conversation : null;
+  };
   // The page holds the handle while the reader is mounted. It is made again on each render, so page asks with the
   // older-items flag and callback that render drew, and null is passed before each new handle and once unmounted.
   useLayoutEffect(() => {
-    register?.({ page, followLatest });
+    register?.({ page, followLatest, visibleReply });
     return () => register?.(null);
   });
   useLayoutEffect(() => {
@@ -457,7 +474,7 @@ export function Reader({
     rows.push(
       <MemoItemRow
         key={keys[first]}
-        entry={desktop ? keys[first] : undefined}
+        entry={desktop || conversation.state?.session?.serviceRole === "shipper" ? keys[first] : undefined}
         item={items[first]}
         prose={prose}
         result={results.get(first)}

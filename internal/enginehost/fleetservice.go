@@ -29,6 +29,7 @@ import (
 // unavailable, and a nil Work refuses the Hosts Call, Send and Watch RPCs as unavailable. Logger logs a PaneSends read
 // that fails for a cause other than a busy or missing store; a nil Logger logs nothing.
 type Fleet struct {
+	Checkouts    func(context.Context, string, map[string]string) ([]string, error)
 	Subscription func(context.Context, string, *fleetv1.ProviderQuota) error
 	Router       Router
 	Reports      ReportSink
@@ -250,6 +251,12 @@ func (s *fleetService) Report(
 			return nil, refuse(connect.CodeNotFound, err.Error())
 		}
 		return nil, fmt.Errorf("report from %s: %w", host, err)
+	}
+	if hb := req.Msg.GetHeartbeat(); hb != nil && s.fleet.Checkouts != nil {
+		resp.SessionDirs, err = s.fleet.Checkouts(ctx, host, hb.Checkouts)
+		if err != nil {
+			return nil, fmt.Errorf("checkout directories for %s: %w", host, err)
+		}
 	}
 	return connect.NewResponse(resp), nil
 }

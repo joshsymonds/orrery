@@ -53,6 +53,7 @@ func exitCode(outcome string) int {
 
 // The loops that this helper starts for itself.
 const (
+	commandRecover   = "recover"
 	commandSupervise = "supervise"
 	commandWatch     = "watch-run"
 )
@@ -122,6 +123,8 @@ func (h *host) command(ctx context.Context, name, id string, stdin io.Reader) (a
 		return input(ctx, stdin, h.prepare)
 	case "exposure":
 		return input(ctx, stdin, h.exposure)
+	case jointReserve:
+		return input(ctx, stdin, h.reserveJoint)
 	case "switch":
 		return input(ctx, stdin, h.accept)
 	case "watch-inbox":
@@ -133,7 +136,7 @@ func (h *host) command(ctx context.Context, name, id string, stdin io.Reader) (a
 	case "observe":
 		now, err := h.observe(ctx)
 		return observed{verdict{Outcome: "observed"}, now}, err
-	case "recover":
+	case commandRecover:
 		return input(ctx, stdin, func(ctx context.Context, d *decision) (any, error) { return h.recover(ctx, id, d) })
 	default:
 		return h.byID(ctx, name, id)
@@ -149,6 +152,8 @@ func (h *host) byID(ctx context.Context, name, id string) (any, error) {
 		)
 	}
 	switch name {
+	case jointCancel, jointReturn, jointCheck, jointActivate, jointHandback, jointCommit, jointFinish, jointStatus:
+		return h.joint(ctx, name, id, operation{})
 	case "status":
 		return h.status(ctx, id)
 	case commandSupervise:

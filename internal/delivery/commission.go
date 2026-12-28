@@ -596,7 +596,7 @@ func (c *Controller) Control(
 	out := new(v1.ControlResponse)
 	err := c.write(ctx, owner, m, out, func(s *state) error {
 		draftControl := s.Draft != nil &&
-			(m.GetExecution() == withdrawn || s.invocation(m.GetStop()).GetReviewTask().GetDraft() != "")
+			(m.GetMoveHost() != "" || m.GetExecution() == withdrawn || s.invocation(m.GetStop()).GetReviewTask().GetDraft() != "")
 		if s.Generation != m.Generation || s.Generation == 0 && !draftControl {
 			return stale("unknown Design revision")
 		}

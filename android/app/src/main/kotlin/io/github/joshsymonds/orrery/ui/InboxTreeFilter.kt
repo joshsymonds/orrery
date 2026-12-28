@@ -48,4 +48,5 @@ private fun matches(words: List<String>, fields: List<String>): Boolean {
 }
 
 private fun rowFields(project: Project, convo: Convo): List<String> =
-    listOf(convo.pane.label, convo.pane.state, convo.pane.host, project.name, project.path)
+    listOf(convo.pane.label, convo.pane.state, convo.pane.host, project.name, project.path,
+        convo.pane.cwd, convo.pane.serviceRole, convo.pane.roleStatus, convo.pane.placementReason)

@@ -1,8 +1,12 @@
+import { create } from "@bufbuild/protobuf";
+import { HeadlessSessionSchema, PaneSchema } from "./gen/orrery/v1/orrery_pb";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildTree, projectOf, type Project, type View } from "./tree";
-import { type Row } from "./rows";
+import { buildTree, projectCheckout, projectOf, scheduleRoutes, type Project, type View } from "./tree";
+import { ScheduleSchema } from "./gen/orrery/v1/schedules_pb";
+import { scheduleProject } from "./schedules";
+import { rowsFrom, type Row } from "./rows";
 
 const serving = "halyard";
 
@@ -309,4 +313,71 @@ test("WaitsOnYou: an archived waiting conversation keeps its started place in th
     makeRow({ key: "rest", label: "rest", archiveId: "sess-r", state: "done", archived: true, started: 40, changed: 40, seen: 40 }),
   ];
   assert.deepEqual(labelsOf(treeOf(rows, "archived")[0]), ["rest", "waiting", "working"]);
+});
+
+test("Service conversations group by repository across checkouts, never by label or directory", () => {
+  const rows = [
+    { id: "talk", repositoryId: "one", dir: "/checkout/app/src", host: "remote", label: "Scheduler", started: 30n },
+    { id: "local", repositoryId: "one", dir: "/root/app/lib", host: serving, started: 25n },
+    { id: "branch", repositoryId: "one", dir: "/checkout/app.worktrees/change", host: "remote" },
+    { id: "other", repositoryId: "two", dir: "/root/app", label: "Shipper", started: 20n },
+    { id: "idle", repositoryId: "two", dir: "/root/app", serviceRole: "shipper", roleStatus: "Idle" },
+    { id: "held", repositoryId: "one", dir: "/root/app", serviceRole: "shipper", roleStatus: "Held" },
+    { id: "fleet", serviceRole: "scheduler", roleStatus: "dock available" },
+  ].map(fields => create(HeadlessSessionSchema, fields));
+  const projects = treeOf(rowsFrom([], [], rows));
+  assert.deepEqual(projects.map(project => project.convos.map(c => c.row.id)),
+    [["fleet"], ["held", "talk", "local", "branch"], ["idle", "other"]]);
+  assert.equal(projects[1].dir, "/root/app");
+  assert.equal(projects[1].convos[1].row.host, "remote");
+  const routes = scheduleRoutes(rowsFrom([], [], rows), serving);
+  for (const {id, dir, host} of rows.filter(r => r.repositoryId === "one" && !r.serviceRole)) {
+    const checkout = projectCheckout(projects[1], serving, "session:" + id);
+    assert.deepEqual([checkout.host, checkout.dir], [host, dir]);
+    const schedule = create(ScheduleSchema, {project:{host, dir}});
+    assert.equal(scheduleProject(schedule, serving, routes).key, projects[1].key);
+  }
+  assert.deepEqual(treeOf(rowsFrom([], [], rows.reverse())), projects);
+});
+
+test("Service conversations keep repository routes as unrelated rows come and go", () => {
+  const shipper = makeRow({key:"s", label:"Shipper", repositoryId:"one", serviceRole:"shipper"});
+  const talk = makeRow({key:"t", label:"Talk", repositoryId:"one"});
+  const local = makeRow({key:"p", label:"Local"});
+  const [project] = treeOf([talk, shipper]);
+  const dirKey = projectOf(shipper.project, shipper.host, serving).key;
+  assert.notEqual(project.key, dirKey);
+  assert.equal(scheduleRoutes([shipper], serving).get(dirKey), project.key);
+  assert.equal(scheduleRoutes([shipper, local], serving).get(dirKey), dirKey);
+  const distinct = treeOf([talk, shipper, local]);
+  assert.equal(distinct.length, 2);
+  assert.deepEqual(labelsOf(distinct.find(p => p.key === project.key)!), ["Shipper", "Talk"]);
+});
+
+test("A mapped terminal shares one card with its Shipper with or without engine work", () => {
+  const pane = create(PaneSchema, {id:"%2", host:"dock", cwd:"/work/app", claudeSession:"active", repositoryId:"opaque"});
+  const shipper = create(HeadlessSessionSchema, {id:"ship", serviceRole:"shipper", dir:"/repo", repositoryId:"opaque"});
+  const work = create(HeadlessSessionSchema, {id:"work", host:"dock", dir:pane.cwd, repositoryId:"opaque"});
+  for (const sessions of [[shipper], [work, shipper]]) {
+    const projects = treeOf(rowsFrom([pane], [], sessions));
+    assert.equal(projects.length, 1);
+    assert.equal(projects[0].convos[0].row.id, shipper.id);
+    assert.equal(projects[0].convos.length, sessions.length + 1);
+  }
+});
+
+test("Mapped checkout and schedule destinations stay exact for independent repositories named like worktrees", () => {
+  const rows = ["/work/app", "/work/app.worktrees/demo"].map((project, i) =>
+    makeRow({key:String(i), label:"Work", project, repositoryId:"repo" + i}));
+  const projects = treeOf(rows);
+  const routes = scheduleRoutes(rows, serving);
+  assert.equal(projects.length, 2);
+  for (const row of rows) {
+    const group = projects.find(p => p.convos[0].key === row.key)!;
+    const checkout = projectCheckout(group, serving, row.key);
+    const schedule = create(ScheduleSchema, {project:{host:row.host, dir:row.project}});
+    assert.equal(scheduleProject(schedule, serving, routes).key, group.key);
+    assert.equal(checkout.dir, row.project);
+    assert.equal(checkout.path, row.project);
+  }
 });

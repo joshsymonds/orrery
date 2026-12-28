@@ -1,6 +1,13 @@
 package io.github.joshsymonds.orrery.ui
 
 import android.content.Context
+import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem
+import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus
+import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
@@ -12,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.LlmAccounts
 import io.github.joshsymonds.orrery.api.LlmRoutes
@@ -37,6 +45,103 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w390dp-h804dp-mdpi")
 class WorkspaceCaptureTest {
     @get:Rule val rule = mainThreadComposeRule()
+    @Test @Config(qualifiers = "w320dp-h640dp-mdpi") fun roleSmall() = roles("320", 1.3f)
+    @Test @Config(qualifiers = "w360dp-h740dp-mdpi") fun roleMedium() = roles("360")
+    @Test @Config(qualifiers = "w412dp-h840dp-mdpi") fun roleWide() = roles("412")
+    @Test fun roleCompact() = roles("390")
+
+    private fun roles(width: String, scale: Float = 1f) {
+        FakeOrreryServer().use { server ->
+            val client = OrreryClient(server.baseUrl)
+            val book = WorkspaceBook(ApplicationProvider.getApplicationContext(), server.baseUrl)
+            book.resize(scale)
+            val state = PaneListState()
+            fun row(id: String, dir: String, repo: String, label: String, role: String = "", status: String = "") =
+                HeadlessSession.newBuilder().setId(id).setDir(dir).setRepositoryId(repo)
+                    .setHost(if (repo == "two") "gnomon" else "vermissian")
+                    .setLabel(label).setState("idle").setServiceRole(role).setRoleStatus(status)
+            val first = "/home/user/Personal/orrery"
+            val second = "/home/user/Personal/savecraft"
+            val held = "Held · Wait for review (project, list/demo). Ask me to lift this hold when ready."
+            val shipper = row("a", first, "one", "Service", "shipper", held).build()
+            val fleet = row("s", "", "", "Service", "scheduler", "Fleet · 3 hosts")
+            for ((name, policy) in listOf("Vermissian" to "Available", "Gnomon" to "Available", "Ultraviolet" to "Light work")) {
+                fleet.addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(name).setStatus(policy))
+            }
+            server.respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
+            server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.newBuilder()
+                .addSessions(fleet).addSessions(shipper).addSessions(row("b", second, "two", "Service", "shipper", "Release queue idle"))
+                .addSessions(row("c", first, "one", "Fleet scheduling"))
+                .addSessions(row("d", second, "two", "Research tools")).build())
+            val watch = server.live("/orrery.v1.Sessions/WatchConversation")
+            fun delta(seq: Long, status: String, dir: String = first) = SessionsWatchConversationResponse.newBuilder()
+                .setTranscript("a").setSeq(seq).setState(ConversationState.newBuilder()
+                    .setSession(shipper.toBuilder().setDir(dir).setRoleStatus(status)))
+            var shortWindow by mutableStateOf(false)
+            var selected by mutableStateOf<Destination?>(null)
+            rule.setContent {
+                OrreryTheme {
+                    Box(Modifier.fillMaxSize().background(T.Surface.page)) {
+                        Workspace(book, client, state, selected, { selected = it }, {}) {
+                            val current = selected
+                            if (current == null) PaneListScreen(client, { selected = it.destination }, {}, {}, state = state)
+                            else Box(if (shortWindow) Modifier.height(120.dp) else Modifier.fillMaxSize()) {
+                                SessionScreen(current.id, client, onBack = { selected = null })
+                            }
+                        }
+                    }
+                }
+            }
+            fun button(tag: String) = rule.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction()
+                .assertHeightIsAtLeast(T.Size.controlTouch)
+            rule.awaitUntil { rule.onAllNodesWithTag("convo:session:a").fetchSemanticsNodes().isNotEmpty() }
+            button("convo:session:s")
+            button("convo:session:a")
+            capture("roles-$width")
+            rule.onNodeWithTag("shipper-held", useUnmergedTree = true).assertIsDisplayed()
+            button("convo:session:a").performClick()
+            watch.push(delta(1, held).addItems(ConversationItem.newBuilder().setKind("reply")
+                .setText("Publication is held for review.")).build())
+            fun expectStatus(status: String) {
+                val header = hasAnyAncestor(hasTestTag("head")) and hasText(status)
+                rule.awaitUntil { rule.onAllNodes(header).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(header).assertIsDisplayed()
+            }
+            expectStatus(held)
+            button("head-back")
+            button("switch-repo")
+            rule.onNodeWithTag("composer").assertIsDisplayed()
+            rule.onNodeWithText("Publication is held for review.", substring = true, useUnmergedTree = true).assertIsDisplayed()
+            capture("shipper-$width")
+            val longPath = "/home/user/a/very/long/path/with/several/wrapping/segments/to/project"
+            watch.push(delta(2, "In review", longPath).build())
+            expectStatus("In review")
+            rule.onNodeWithText(held).assertDoesNotExist()
+            if (width == "390") {
+                // The space left to SessionScreen after a landscape keyboard opens.
+                rule.runOnIdle { shortWindow = true }
+                rule.onNodeWithText("Send").assertIsDisplayed().assertHeightIsAtLeast(T.Size.controlTouch)
+                rule.onNodeWithTag("composer").assertIsDisplayed()
+                rule.runOnIdle { shortWindow = false }
+            }
+            button("head-back").performClick()
+            rule.awaitUntil { rule.onAllNodesWithTag("convo:session:s").fetchSemanticsNodes().isNotEmpty() }
+            val policy = server.live("/orrery.v1.Sessions/WatchConversation")
+            button("convo:session:s").performClick()
+            policy.push(SessionsWatchConversationResponse.newBuilder().setTranscript("s").setSeq(1)
+                .setState(ConversationState.newBuilder().setSession(fleet)).build())
+            rule.awaitUntil { rule.onAllNodesWithText("Entire fleet").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Light work").assertIsDisplayed()
+            rule.onNodeWithTag("composer").assertIsDisplayed()
+            capture("scheduler-$width")
+            button("head-back").performClick()
+            rule.awaitUntil { rule.onAllNodesWithTag("convo:session:s").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasTestTag("convo:session:s")))
+                .performScrollToNode(hasTestTag("convo:session:b"))
+            button("convo:session:b")
+            rule.onNodeWithTag("shipper-idle", useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
 
     private fun capture(name: String, dialog: Boolean = false) {
         rule.waitForIdle()

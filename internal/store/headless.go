@@ -30,7 +30,8 @@ type HeadlessRow struct {
 	// RequestID is the request_id of the session's newest unrefused engine_request, or "" when there is none.
 	RequestID string
 	// Host is the orrery name of the host the session runs on, or "" when none is named.
-	Host string
+	Host            string
+	PlacementReason string
 	// Started is the unix seconds the session started, or 0 when none is stored.
 	Started int64
 	// ClaudeSession is the Claude session id the session runs under, or "" when none is stored.
@@ -80,7 +81,8 @@ func readHeadlessSessions(ctx context.Context, db *sql.DB, cutoff int64) ([]Head
 			Question: row.Question, Reason: row.Reason, Title: row.Title, Headline: row.Headline,
 			ConversationSummary: row.ConversationSummary, FirstPrompt: row.FirstPrompt, Reply: row.Reply,
 			NewestReply: row.NewestReply, RequestID: row.RequestID, Host: row.Host, Started: row.Started,
-			ClaudeSession: row.ClaudeSession, Harness: row.Harness, Model: row.Model, Effort: row.Effort,
+			PlacementReason: row.PlacementReason,
+			ClaudeSession:   row.ClaudeSession, Harness: row.Harness, Model: row.Model, Effort: row.Effort,
 		})
 	}
 	return headless, nil

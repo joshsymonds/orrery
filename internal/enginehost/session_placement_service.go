@@ -85,7 +85,7 @@ func locationWire(l store.SessionLocation) *v1.SessionLocation {
 
 func placementWire(p store.SessionPlacement) *v1.Placement {
 	return &v1.Placement{
-		Id:         p.ID,
+		Id: p.ID, PlacementReason: p.PlacementReason,
 		Operation:  p.Operation,
 		Generation: p.Generation,
 		Phase:      p.Phase,

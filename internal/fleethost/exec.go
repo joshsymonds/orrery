@@ -76,8 +76,15 @@ func (e *Exec) ReadFile(ctx context.Context, path string) ([]byte, error) {
 // ReadRooted reads the regular file name inside root on the host. A file that is not regular fails with an error matching
 // hostexec.ErrNotRegular.
 func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error) {
+	return e.ReadRootedBounded(ctx, root, name, 0)
+}
+
+// ReadRootedBounded asks the node to enforce the byte limit before sending
+// the file. A zero limit preserves ReadRooted's unlimited read.
+func (e *Exec) ReadRootedBounded(ctx context.Context, root, name string, limit uint32) ([]byte, error) {
 	spec := &fleetv1.FileSpec{
 		Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
+		MaxBytes:  limit,
 		Root:      root,
 		Name:      name,
 	}
@@ -329,4 +336,24 @@ func (e *Exec) RunCommand(ctx context.Context, q *fleetv1.CommandWork) (*fleetv1
 		return nil, e.host.missing("command")
 	}
 	return res.GetRunCommand(), nil
+}
+
+// TakeKeeper can restrict calls to the connection on which a caller
+// established the host identity.
+type TakeKeeper interface {
+	PinTake(context.Context, string) (context.Context, context.CancelFunc, error)
+}
+
+// PinTake ends the returned context on disconnect and prevents dispatch
+// on any successor connection, even if the host name is unchanged.
+func (e *Exec) PinTake(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	k, ok := e.host.cfg.Keeper.(TakeKeeper)
+	if !ok {
+		return nil, nil, errors.New("fleet keeper cannot pin connections")
+	}
+	bound, cancel, err := k.PinTake(ctx, e.host.cfg.Name)
+	if err != nil {
+		return nil, nil, e.host.opErr("pin connection", err)
+	}
+	return bound, cancel, nil
 }

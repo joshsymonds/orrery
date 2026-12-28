@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -72,10 +73,12 @@ type ServeConfig struct {
 	Runs     enginev1connect.CommandsHandler
 	Goals    *Goals
 	// OwnerPeer checks provenance for Design decisions without restricting ordinary prompts.
-	OwnerPeer func(context.Context) bool
-	Commands  Commands
-	Steps     StepCommands
-	Crons     CronCommands
+	OwnerPeer  func(context.Context) bool
+	Threads    enginev1connect.ServiceThreadsHandler
+	ServiceSay func(context.Context, store.ClientMessage, string) error
+	Commands   Commands
+	Steps      StepCommands
+	Crons      CronCommands
 	// Schedules serves the projects' schedules. Nil leaves the service out.
 	Schedules *Schedules
 	Changes   *ChangeFeed
@@ -132,6 +135,9 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	}
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
+	if cfg.Threads != nil {
+		mux.Handle(enginev1connect.NewServiceThreadsHandler(cfg.Threads, cfg.Options...))
+	}
 	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)
 	return mux
 }
@@ -386,13 +392,14 @@ func (s *service) Start(
 	id, err := s.commands.Start(ctx, StartRequest{
 		Goal:          req.Msg.Goal,
 		OwnerVerified: s.ownerPeer != nil && s.ownerPeer(ctx),
-		Dir:           req.Msg.GetDir(),
+		Dir:           cmp.Or(req.Msg.GetPageDir(), req.Msg.GetDir()),
+		PageFolder:    req.Msg.GetPageDir() != "",
 		Prompt:        req.Msg.GetPrompt(),
 		Harness:       req.Msg.GetHarness(),
 		Model:         req.Msg.GetModel(),
 		ID:            req.Msg.GetId(),
 		Client:        req.Msg.GetClient(),
-		Host:          req.Msg.GetHost(),
+		Host:          req.Msg.GetHost(), PageDefault: req.Msg.GetPageDefault(),
 	})
 	if err != nil {
 		return nil, commandError(err)
@@ -687,8 +694,12 @@ func commandError(err error) error {
 		errors.Is(err, session.ErrUnverifiedAnswer), errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost),
 		errors.Is(err, store.ErrBadTitle):
 		code = connect.CodeInvalidArgument
-	case errors.Is(err, ErrNotResumable), errors.Is(err, ErrUnknownPrompt), errors.Is(err, ErrQuestionNotOpen),
-		errors.Is(err, ErrPaneInMode), errors.Is(err, ErrDeliveryRefused):
+	case errors.Is(err, errStartPlacement),
+		errors.Is(err, ErrNotResumable),
+		errors.Is(err, ErrUnknownPrompt),
+		errors.Is(err, ErrQuestionNotOpen),
+		errors.Is(err, ErrPaneInMode),
+		errors.Is(err, ErrDeliveryRefused):
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, ErrNoPane):
 		code = connect.CodeNotFound

@@ -70,6 +70,9 @@ func (c *ClientCarrier) Queued(ctx context.Context, msg store.ClientMessage) (bo
 	if err != nil {
 		return false, err
 	}
+	if msg.Kind == store.ServiceSay {
+		return false, nil
+	}
 	host, err := c.hostOf(ctx, body)
 	if err != nil {
 		return false, err
@@ -94,6 +97,12 @@ func (c *ClientCarrier) Carry(ctx context.Context, msg store.ClientMessage) clie
 	}
 	switch kind := body.GetBody().(type) {
 	case *orreryv1.ClientMessage_Say:
+		if msg.Kind == store.ServiceSay {
+			if c.cfg.ServiceSay == nil {
+				return failure(connect.CodeUnavailable, "service conversations unavailable")
+			}
+			return carryOutcome(c.cfg.ServiceSay(ctx, msg, client))
+		}
 		return carryOutcome(c.say(ctx, msg.ID, client, kind.Say))
 	case *orreryv1.ClientMessage_Answer:
 		return carryOutcome(c.answer(ctx, kind.Answer))

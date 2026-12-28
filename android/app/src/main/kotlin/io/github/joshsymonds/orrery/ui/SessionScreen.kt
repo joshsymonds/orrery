@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +62,20 @@ private const val TAG = "SessionScreen"
 private const val RECONNECT_DELAY_MILLIS = 1_000L
 private const val CLOCK_TICK_MILLIS = 1_000L
 
+// Following the tail is an intention. A new reply can arrive before the list has
+// laid it out or scrolled to it. Match the drawn row, including after a window reset.
+private fun LazyListLayoutInfo.visibleAnswer(entries: List<ConvoEntry>, keys: List<String>): String {
+    val reply = entries.indexOfLast { it is ConvoEntry.Reply }
+    if (reply < 0) return ""
+    val row = visibleItemsInfo.firstOrNull { it.index == reply } ?: return ""
+    val end = viewportEndOffset - afterContentPadding
+    // Require the whole reply, or the final screenful for a reply taller than the window.
+    val bottom = row.offset + row.size
+    if (row.key != keys[reply] || row.size <= 0 || end <= 0 || bottom > end || bottom < minOf(row.size, end)) return ""
+    val prompt = entries.subList(0, reply).lastOrNull { it !is ConvoEntry.Day }
+    return (prompt as? ConvoEntry.Prompt)?.promptId.orEmpty()
+}
+
 /**
  * A headless session's screen: its conversation, streamed while the screen is started. Each delta is
  * folded into what the screen holds, and a failed stream reconnects after the seq it holds, so the
@@ -81,6 +97,7 @@ internal fun SessionScreen(
     client: OrreryClient,
     onBack: () -> Unit = {},
     reason: String = "",
+    onSwitch: (String) -> Unit = {},
     clock: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     val recent = LocalRecentConversations.current
@@ -178,7 +195,7 @@ internal fun SessionScreen(
     val held = history.current
     val conversation = held?.conversation
     val pane = held?.pane
-    ConversationWindowTitle(pane?.label.orEmpty())
+    ConversationWindowTitle(pane?.roleTitle ?: pane?.label.orEmpty())
     // The session's usage: read as the screen opens and again when its turn ends, and drawn by the head's title row.
     val usage = rememberSessionUsage(client, sessionId, pane?.state.orEmpty())
     // The host the screen's title row names.
@@ -188,13 +205,15 @@ internal fun SessionScreen(
     val presence = presenceOf(hosts, screenHost, nowSeconds, flagged = pane?.unreachable == true)
     val unsent = held?.let { unsentTexts(sentTexts, it.conversation.items, it.queued) }.orEmpty()
     val watching = held?.watchingCalls() == true
-    val folded = remember(conversation?.items, held?.queued, held?.unsent, watching) {
-        held?.let { foldConversation(it.shownItems(), now = nowSeconds, watching = watching) }.orEmpty()
+    val shownItems = remember(conversation?.items, held?.queued, held?.unsent) { held?.shownItems().orEmpty() }
+    val folded = remember(shownItems, watching) {
+        foldConversation(shownItems, now = nowSeconds, watching = watching)
     }
     val entries = remember(folded, held?.unfinished, unsent) {
         if (held == null || (held.unfinished.isEmpty() && unsent.isEmpty())) folded
         else folded + unfinishedEntries(held.unfinished) + unsent.map { message -> ConvoEntry.Sending(message.text) }
     }
+    val rowKeys = remember(entries) { entryKeys(entries) }
     val found = remember(entries, finding?.query) { transcriptMatches(entries, finding?.query.orEmpty(), searchCache) }
     val foundCurrent = finding?.let { if (found.isEmpty()) -1 else it.current.coerceIn(0, found.lastIndex) } ?: -1
     val ask = held?.request?.let { open -> pane?.let { sessionAsk(it, open) } }
@@ -217,7 +236,10 @@ internal fun SessionScreen(
         )
     }
     val draft = rememberDockDraft(sessionId)
-    val sender = remember(client, sessionId, draft) { SessionSender(client, sessionId, draft) }
+    val observedPromptId = draft.observedPromptId
+    val sender = remember(client, sessionId, draft, observedPromptId) {
+        SessionSender(client, sessionId, draft, observedPromptId)
+    }
     JoinKeptReplies(draft = draft, host = pane?.host.orEmpty().ifEmpty { servingHost }, kind = "session", id = sessionId)
 
     val headHidden = rememberHeadHidden()
@@ -254,7 +276,20 @@ internal fun SessionScreen(
             Text(refreshFailedText(it), modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two))
         }
         pane?.let { shown ->
-            AnimatedVisibility(
+            if (shown.roleTitle != null) {
+                BoxWithConstraints {
+                    // After IME padding, leave room for the dock's state, field and padding.
+                    // Collapse the two-row header when it would crowd out Send.
+                    val touch = OrreryTokens.Size.controlTouch
+                    val title = with(density) { OrreryTokens.Type.body.lineHeight.toDp() }
+                    val header = OrreryTokens.Space.thirtyTwo * 2 + title + touch
+                    if (maxHeight >= header + touch * 3) {
+                        ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch) {
+                            finding = FindSession(query = "")
+                        }
+                    }
+                }
+            } else AnimatedVisibility(
                 visible = !keyboardUp,
                 enter = expandVertically(Move.LAYOUT.spec(animated = true)) + fadeIn(Move.LAYOUT.spec(animated = true)),
                 exit = shrinkVertically(Move.LAYOUT.spec(animated = true)) + fadeOut(Move.LAYOUT.spec(animated = true)),
@@ -267,7 +302,10 @@ internal fun SessionScreen(
                         title = shown.label.ifEmpty { shown.command },
                         engine = engineLabel(shown),
                         context = conversation?.context,
-                        note = refreshFailure?.let(::refreshFailedText) ?: headNote,
+                        note = listOfNotNull(
+                            refreshFailure?.let(::refreshFailedText), headNote.takeIf(String::isNotEmpty),
+                            shown.startFailure.takeIf(String::isNotBlank),
+                        ).joinToString("\n"),
                         fold = fold,
                         onBack = onBack,
                         machine = machine,
@@ -284,6 +322,10 @@ internal fun SessionScreen(
                         nowSeconds = nowSeconds,
                         modifier = Modifier.fillMaxWidth().background(OrreryTokens.Surface.page),
                     )
+                    if (shown.placementReason.isNotBlank()) {
+                        Text(shown.placement(), Modifier.padding(horizontal = OrreryTokens.Space.twelve),
+                            color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                    }
                 }
             }
         }
@@ -295,6 +337,7 @@ internal fun SessionScreen(
                     if (held != null) {
                         ConversationView(
                             entries,
+                            keys = rowKeys,
                             images = ConversationImages(client, session = sessionId),
                             listState = listState,
                             endRequests = endRequests,
@@ -387,7 +430,11 @@ internal fun SessionScreen(
                 Dock(
                     facts = dockFactsOf(
                         kind = DockKind.SESSION,
-                        name = pane?.cwd.orEmpty().trimEnd('/').substringAfterLast('/'),
+                        name = when (pane?.serviceRole) {
+                            "scheduler" -> "Scheduler"
+                            "shipper" -> "Shipper"
+                            else -> pane?.cwd.orEmpty().trimEnd('/').substringAfterLast('/')
+                        },
                         pane = pane,
                         streamed = held,
                         reason = reason,
@@ -395,6 +442,11 @@ internal fun SessionScreen(
                     nowSeconds = nowSeconds,
                     client = client,
                     draft = draft,
+                    visiblePrompt = {
+                        if (pane?.serviceRole == "shipper" && atNewest && !listState.isScrollInProgress) {
+                            listState.layoutInfo.visibleAnswer(entries, rowKeys)
+                        } else ""
+                    },
                     send = { text -> sendDraft(text, null) },
                     sendWithId = { text, id -> sendDraft(text, id) },
                     sessionId = sessionId,

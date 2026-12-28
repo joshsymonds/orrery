@@ -115,14 +115,7 @@ ln -s "$2" "$4"
 	p.git(t, "add", ".")
 	p.git(t, "commit", "-qm", "Require activated destination check with ancestry")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	writeFile(
-		t,
-		filepath.Join(p.root, "config", "orrery", "hosts.toml"),
-		"name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n",
-		0o600,
-	)
-	secret := filepath.Join(p.root, "fleet")
-	writeFile(t, secret, "disposable fixture", 0o600)
+	secret := p.destination(t)
 	start, addr := portableController(t, p, secret)
 	daemon := start()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -306,4 +299,26 @@ func unusedAddress(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return addr
+}
+
+func (p *deliveryProject) destination(t *testing.T) string {
+	t.Helper()
+	return p.destinationWithDefault(t, "")
+}
+
+func (p *deliveryProject) destinationWithDefault(t *testing.T, name string) string {
+	t.Helper()
+	prefix := ""
+	if name != "" {
+		prefix = "default = \"" + name + "\"\n"
+	}
+	writeFile(
+		t,
+		filepath.Join(p.root, "config", "orrery", "hosts.toml"),
+		prefix+"name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n",
+		0o600,
+	)
+	secret := filepath.Join(p.root, "fleet")
+	writeFile(t, secret, "disposable fixture", 0o600)
+	return secret
 }

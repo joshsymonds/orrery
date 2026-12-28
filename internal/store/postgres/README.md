@@ -21,6 +21,10 @@ on every new physical connection, so a database only opens with the files that
 created it. sqlc reads `baseline.sql`, `../queries.sql` and `../queries/`
 and writes `../sqlcgen`.
 
+The new `session_placement_reasons` table and `placed_sessions` view require this
+cutover. Sessions copied from an older schema keep their existing host. Their
+reason stays empty until a successful move records a new one.
+
 ## Tests
 
 Use the repository dev shell from the root of the worktree. The disposable
@@ -77,6 +81,9 @@ needs its own decision about the old rows, so extend the script for that release
 To go back, stop the new release and start the old one on the old `pgdata`,
 which is unchanged. It holds nothing written after step 1, so keep it until the
 new controller is accepted, and repair forward once new work matters.
+
+The release that brings scheduling adds `scheduling_records`, so it needs this
+cutover too. The table starts empty, which means no enrolled hosts.
 
 The first cutover adds `deliveries`, `delivery_history` and `delivery_outputs` to the schema of v0.87.27, whose digest is
 `785c6c6cdb29269df91ccc2e5a614e7a7320233ca4f039b61a32499ef0bc1bee`. Read a

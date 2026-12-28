@@ -71,3 +71,9 @@ export const InboxRow: Stories = {
   open: () => line(rowOf("pane:halyard:%11"), { open: true }),
   "open-and-cursor": () => line(rowOf("pane:halyard:%11"), { cursor: true, open: true }),
 };
+
+export const ServiceRow: Stories = {
+  scheduler: () => line({...rows[0], serviceRole:"scheduler", label:"Scheduler", roleStatus:"Fleet",
+    schedulerHosts:[{name:"halyard",status:"Available"}, {name:"brine",status:"Reserved"}]}),
+  shipper: () => line({...rows[0], serviceRole:"shipper", label:"Shipper", roleStatus:"Held for review"}),
+};

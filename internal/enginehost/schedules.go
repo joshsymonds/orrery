@@ -37,12 +37,14 @@ type ScheduleStore interface {
 	CreateSchedule(ctx context.Context, row store.Schedule) (bool, error)
 	SaveSchedule(ctx context.Context, row store.Schedule) error
 	Schedule(ctx context.Context, id string) (store.Schedule, error)
-	ProjectSchedules(ctx context.Context, host, dir string) ([]store.Schedule, error)
+	ScheduleWorktreeDirs(ctx context.Context, host string) ([]string, error)
+	ProjectSchedules(ctx context.Context, host string, dirs []string) ([]store.Schedule, error)
 	AllSchedules(ctx context.Context) ([]store.Schedule, error)
 	RecentSchedules(ctx context.Context, recent int32) ([]store.Schedule, error)
 	ScheduleIndex(
 		ctx context.Context,
-		host, dir string,
+		host string,
+		dirs []string,
 		every bool,
 		skip int64,
 		limit int32,
@@ -58,6 +60,8 @@ type ScheduleStore interface {
 
 // ScheduleStarter starts the conversations of due runs. *Manager satisfies it.
 type ScheduleStarter interface {
+	ScheduleProjectDir(ctx context.Context, host, dir string) string
+	DefaultHost() string
 	Start(ctx context.Context, req StartRequest) (string, error)
 	ResolveSelection(selection schedule.Selection) (schedule.Selection, error)
 	SelectionResolver() func(schedule.Selection) (schedule.Selection, error)
@@ -336,10 +340,21 @@ func (s *Schedules) startable(
 }
 
 // launch starts the conversation of the run a works out, with its selection, and returns the run. The caller holds s.mu.
-func (s *Schedules) launch(ctx context.Context, state schedule.State, a scheduleAttempt) (store.ScheduleLaunch, error) {
+func (s *Schedules) launch(
+	ctx context.Context, state schedule.State, a scheduleAttempt,
+) (store.ScheduleLaunch, error) {
 	launch := a.launch
 	if a.launchErr != nil {
 		return launch, a.launchErr
+	}
+	reason := "Schedule project"
+	switch {
+	case state.Overrides.Host != "":
+		reason = "Schedule override"
+	case state.Creator != "":
+		reason = "Schedule creator"
+	case state.DefaultHost:
+		reason = "Schedule default"
 	}
 	selection := a.selection
 	launch.Run.Host, launch.Run.Dir = selection.Host, selection.Dir
@@ -348,7 +363,7 @@ func (s *Schedules) launch(ctx context.Context, state schedule.State, a schedule
 	_, err := s.cfg.Starter.Start(context.WithoutCancel(ctx), StartRequest{
 		ID: launch.Run.Session, Host: selection.Host, Dir: selection.Dir, Harness: selection.Harness,
 		Model: selection.Model, Effort: selection.Effort, Title: state.Title, Prompt: state.Prompt,
-		With: []store.EngineOp{launch},
+		PlacementReason: reason, With: []store.EngineOp{launch},
 	})
 	if err != nil {
 		return launch, fmt.Errorf("start conversation: %w", err)

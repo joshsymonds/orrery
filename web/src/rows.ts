@@ -5,7 +5,12 @@ import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/
 // orrery_id, which has no archive control.
 export type ArchiveKind = "session" | "headless" | "none";
 
-// One line of the list: a pane, or a headless session that names no pane.
+export function serviceName(role?: string) {
+  if (role === "scheduler") return "Scheduler";
+  if (role === "shipper") return "Shipper";
+}
+
+// One line of the list, including durable service conversations.
 export interface Row {
   key: string;
   // The pane's id (such as %3) for a pane row, the session's id for a session row.
@@ -24,6 +29,11 @@ export interface Row {
   // which carries no host.
   host: string;
   // A headless session's execution details, until its conversation stream updates them.
+  serviceRole?: string;
+  repositoryId?: string;
+  roleStatus?: string;
+  schedulerHosts?: readonly Pick<HeadlessSession["schedulerHosts"][number], "name" | "status">[];
+  placementReason?: string;
   harness?: string;
   model?: string;
   state: string;
@@ -110,6 +120,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       kind: "pane",
       label: pane.label,
       project: pane.cwd,
+      ...(pane.repositoryId && { repositoryId: pane.repositoryId }),
       host: pane.host,
       state: pane.state,
       summary: pane.summary,
@@ -165,13 +176,17 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
   }
   for (const session of headless) {
     const changed = Number(session.changed);
+    const name = serviceName(session.serviceRole);
     const seen = Number(session.seen);
     rows.push({
       key: `session:${session.id}`,
       id: session.id,
       archiveId: session.id,
       kind: "session",
-      label: session.label,
+      label: name ?? session.label,
+      ...(name && { serviceRole: session.serviceRole, roleStatus: session.roleStatus, schedulerHosts: session.schedulerHosts }),
+      ...(session.repositoryId && { repositoryId: session.repositoryId }),
+      ...(session.placementReason && { placementReason: session.placementReason }),
       project: session.dir,
       host: session.host,
       harness: session.harness,
@@ -187,7 +202,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       unseen: isUnseen(session.state, changed, seen),
       archived: session.archived,
       putOff: session.putOff,
-      archiveKind: "headless",
+      archiveKind: name ? "none" : "headless",
       ended: session.ended,
       endedAt: Number(session.endedAt),
       started: Number(session.started),

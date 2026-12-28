@@ -314,7 +314,7 @@ Arguments (`stepmcp.startArgs`). Required: `prompt` and `workspace` (`stepmcp.st
 - `doneValue`: the status the done return carries. Empty means `done` (`proto/orrery/engine/v1/step.proto: StartStepRequest.done_value`).
 - `readOnly`: a read-only step runs in a detached worktree removed when it ends (`proto/orrery/engine/v1/step.proto: StartStepRequest.read_only`).
 - `ownedPaths`: the repository-relative paths a writing step may change.
-- `host`: the host the step runs on, a `hosts.toml` host or the controller. Empty means the default `hosts.toml` names, else the controller (`stepmcp.startArgs.Host`).
+- `host`: the host the step runs on, a `hosts.toml` host or the controller. When empty, the step takes the configured default, caller host or controller in that order (`stepmcp.startArgs.Host`).
 - `purpose`: what the step is for, stored with it and carried on the step's `Step` message. Empty asks Haiku for one from the prompt, when a Haiku caller is configured. The answer is stored in the background once it arrives, and the start does not wait for it. A failed call or write is only logged, and the step keeps an empty purpose (`stepmcp.startArgs.Purpose`; `proto/orrery/engine/v1/step.proto: StartStepRequest.purpose`; `enginehost.Steps.Start`, `enginehost.Steps.askStepPurpose`).
 
 `schema` is a JSON object argument, not a string; the server sends its JSON text to `StartStep` (`stepmcp.schemaText`, `stepmcp.startHandler`). `prompt` and `workspace` must be non-empty (`stepmcp.startHandler`). `agent` and `schema` may be left out of the call. The service refuses an empty `agent` or `schema` unless the start selects a harness (`enginehost.checkStep`, `enginehost.checkStepStart`). With a harness, the service supplies both (`enginehost.stepAssignment`).
@@ -395,7 +395,7 @@ A refused call is a tool error whose text is the Connect error's text, such as `
 
 #### The step object
 
-`step_status` and `orrery tool step_status` return the same JSON object (`stepmcp.stepJSON`, `stepmcp.stepFromProto`, `stepmcp.statusHandler`). It is the step's state only: it has no return, workspace, revision, read-only flag, worktree or check detail. Its keys are exactly `id`, `agent`, `end`, `status`, `stage`, `started`, `ended`, `limited`, `limitKind`, `limitResets`, `reason`, `checks`, `role`, `promptBytes` and `promptSections`, the last three omitted when the step has none (`stepmcp.stepJSON`).
+`step_status` and `orrery tool step_status` return the same JSON object (`stepmcp.stepJSON`, `stepmcp.stepFromProto`, `stepmcp.statusHandler`). It is the step's state only: it has no return, workspace, revision, read-only flag, worktree or check detail. Its keys are exactly `id`, `agent`, `end`, `status`, `stage`, `started`, `ended`, `limited`, `limitKind`, `limitResets`, `reason`, `checks`, `host`, `placementReason`, `role`, `promptBytes` and `promptSections`, the last five omitted when the step has none (`stepmcp.stepJSON`).
 
 - `id`, `agent`, `end`, `status`: as the `Step` message defines them. `end` is empty while the step runs, and `status` is the done value the return carried, or the status the step ended with (`proto/orrery/engine/v1/step.proto: Step`; `stepmcp.stepFromProto`).
 - `stage`: the stage the step's loop is in (`proto/orrery/engine/v1/step.proto: Step.stage`).
@@ -405,7 +405,7 @@ A refused call is a tool error whose text is the Connect error's text, such as `
 - `promptBytes`, `promptSections`: the bytes of the prompt the session was sent, and its largest sections as `{name, bytes}` objects, largest first (`proto/orrery/engine/v1/step.proto: Step.prompt_sections`, `stepmcp.stepFromProto`).
 - `checks`: each `{round, name, ok}` from the rounds the return's checks ran in. A check's detail is read with [step_check](#step_check) (`stepmcp.checkJSON`, `stepmcp.stepFromProto`; `proto/orrery/engine/v1/step.proto: Step.checks`).
 
-The engine `Step` message has fields that the step object does not carry, so `step_status` does not report them: `workspace`, `revision`, `read_only`, `worktree`, `result`, `held`, `stage_started`, `host`, `harness`, `model`, `purpose`, `caller` and `summary` (`proto/orrery/engine/v1/step.proto: Step`; `stepmcp.stepJSON` names no field for them). The return's `result` is read by part with [step_result](#step_result). `StepStatus` still returns the full `Step`, `caller` included, for the web (`enginehost.stepService.StepStatus`; see [Steps](reference.md#steps)).
+The engine `Step` message has fields that the step object does not carry, so `step_status` does not report them: `workspace`, `revision`, `read_only`, `worktree`, `result`, `held`, `stage_started`, `harness`, `model`, `purpose`, `caller` and `summary` (`proto/orrery/engine/v1/step.proto: Step`; `stepmcp.stepJSON` names no field for them). The return's `result` is read by part with [step_result](#step_result). `StepStatus` still returns the full `Step`, `caller` included, for the web (`enginehost.stepService.StepStatus`; see [Steps](reference.md#steps)).
 
 ### Usage-limit hold
 

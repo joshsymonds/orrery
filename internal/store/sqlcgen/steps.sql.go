@@ -150,7 +150,7 @@ func (q *Queries) GetSessionClaude(ctx context.Context, id string) (string, erro
 }
 
 const getStep = `-- name: GetStep :one
-SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model FROM step_details WHERE id = $1
+SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model, placement_reason FROM step_details WHERE id = $1
 `
 
 func (q *Queries) GetStep(ctx context.Context, id string) (StepDetail, error) {
@@ -196,6 +196,7 @@ func (q *Queries) GetStep(ctx context.Context, id string) (StepDetail, error) {
 		&i.PromptSections,
 		&i.Harness,
 		&i.Model,
+		&i.PlacementReason,
 	)
 	return i, err
 }
@@ -410,7 +411,7 @@ func (q *Queries) InsertStep(ctx context.Context, arg InsertStepParams) error {
 }
 
 const listCallerStepListings = `-- name: ListCallerStepListings :many
-SELECT id, agent, workspace, revision, worktree, read_only, started, checks, status, end_value, reason, ended, purpose, loop_limited, loop_limit_kind, loop_limit_resets, loop_stage, loop_stage_from, caller, summary, host, harness, model FROM step_session_listings AS step_listings
+SELECT id, agent, workspace, revision, worktree, read_only, started, checks, status, end_value, reason, ended, purpose, loop_limited, loop_limit_kind, loop_limit_resets, loop_stage, loop_stage_from, caller, summary, host, harness, model, placement_reason FROM step_session_listings AS step_listings
 WHERE step_listings.caller = $1
   AND (step_listings.end_value = '' OR step_listings.id IN (
       SELECT recent.id FROM step_listings AS recent
@@ -453,6 +454,7 @@ func (q *Queries) ListCallerStepListings(ctx context.Context, caller string) ([]
 			&i.Host,
 			&i.Harness,
 			&i.Model,
+			&i.PlacementReason,
 		); err != nil {
 			return nil, err
 		}
@@ -606,7 +608,7 @@ func (q *Queries) ListKnownDirs(ctx context.Context) ([]string, error) {
 }
 
 const listOpenStepListings = `-- name: ListOpenStepListings :many
-SELECT id, agent, workspace, revision, worktree, read_only, started, checks, status, end_value, reason, ended, purpose, loop_limited, loop_limit_kind, loop_limit_resets, loop_stage, loop_stage_from, caller, summary, host, harness, model FROM step_session_listings WHERE end_value = '' ORDER BY started, id
+SELECT id, agent, workspace, revision, worktree, read_only, started, checks, status, end_value, reason, ended, purpose, loop_limited, loop_limit_kind, loop_limit_resets, loop_stage, loop_stage_from, caller, summary, host, harness, model, placement_reason FROM step_session_listings WHERE end_value = '' ORDER BY started, id
 `
 
 func (q *Queries) ListOpenStepListings(ctx context.Context) ([]StepSessionListing, error) {
@@ -642,6 +644,7 @@ func (q *Queries) ListOpenStepListings(ctx context.Context) ([]StepSessionListin
 			&i.Host,
 			&i.Harness,
 			&i.Model,
+			&i.PlacementReason,
 		); err != nil {
 			return nil, err
 		}
@@ -657,7 +660,7 @@ func (q *Queries) ListOpenStepListings(ctx context.Context) ([]StepSessionListin
 }
 
 const listOpenSteps = `-- name: ListOpenSteps :many
-SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model FROM step_details WHERE end_value = '' ORDER BY id
+SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model, placement_reason FROM step_details WHERE end_value = '' ORDER BY id
 `
 
 func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
@@ -709,6 +712,7 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
 			&i.PromptSections,
 			&i.Harness,
 			&i.Model,
+			&i.PlacementReason,
 		); err != nil {
 			return nil, err
 		}
@@ -775,7 +779,7 @@ func (q *Queries) ListOwedStepEnds(ctx context.Context) ([]ListOwedStepEndsRow, 
 }
 
 const listPendingCallerSteps = `-- name: ListPendingCallerSteps :many
-SELECT step_details.id, step_details.agent, step_details.prompt, step_details.output_schema, step_details.workspace, step_details.revision, step_details.worktree, step_details.done_value, step_details.read_only, step_details.owned, step_details.started, step_details.checks, step_details.result, step_details.status, step_details.end_value, step_details.reason, step_details.ended, step_details.loop_round, step_details.loop_owner_nudge, step_details.loop_held, step_details.loop_seq, step_details.loop_limited, step_details.loop_limit_kind, step_details.loop_limit_resets, step_details.checkout_head, step_details.checkout_hash, step_details.loop_stage, step_details.loop_stage_from, step_details.agents, step_details.caller, step_details.host, step_details.purpose, step_details.loop_failures, step_details.fault, step_details.role, step_details.prompt_bytes, step_details.prompt_sections, step_details.harness, step_details.model FROM step_details JOIN pending_steps ON pending_steps.id = step_details.id
+SELECT step_details.id, step_details.agent, step_details.prompt, step_details.output_schema, step_details.workspace, step_details.revision, step_details.worktree, step_details.done_value, step_details.read_only, step_details.owned, step_details.started, step_details.checks, step_details.result, step_details.status, step_details.end_value, step_details.reason, step_details.ended, step_details.loop_round, step_details.loop_owner_nudge, step_details.loop_held, step_details.loop_seq, step_details.loop_limited, step_details.loop_limit_kind, step_details.loop_limit_resets, step_details.checkout_head, step_details.checkout_hash, step_details.loop_stage, step_details.loop_stage_from, step_details.agents, step_details.caller, step_details.host, step_details.purpose, step_details.loop_failures, step_details.fault, step_details.role, step_details.prompt_bytes, step_details.prompt_sections, step_details.harness, step_details.model, step_details.placement_reason FROM step_details JOIN pending_steps ON pending_steps.id = step_details.id
 WHERE pending_steps.caller = $1 AND pending_steps.end_value <> ''
 ORDER BY pending_steps.ended, pending_steps.id
 `
@@ -829,6 +833,7 @@ func (q *Queries) ListPendingCallerSteps(ctx context.Context, caller string) ([]
 			&i.PromptSections,
 			&i.Harness,
 			&i.Model,
+			&i.PlacementReason,
 		); err != nil {
 			return nil, err
 		}

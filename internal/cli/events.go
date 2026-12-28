@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
@@ -173,6 +174,9 @@ func writeEvents(
 ) error {
 	for stream.Receive() {
 		msg := stream.Msg()
+		if directoryRefresh(msg) {
+			continue
+		}
 		if err := writeLine(out, msg); err != nil {
 			return err
 		}
@@ -205,4 +209,10 @@ func writeLine(out io.Writer, msg *orreryv1.WatchResponse) error {
 		return fmt.Errorf("orrery events: write: %w", err)
 	}
 	return nil
+}
+
+// A directory refresh at the replay cursor is for inbox clients. It
+// must neither produce an event line nor restart the retry window.
+func directoryRefresh(msg *orreryv1.WatchResponse) bool {
+	return msg.GetAt() == 0 && proto.Equal(msg.GetEngineChanged(), &orreryv1.EngineChanged{})
 }

@@ -57,9 +57,11 @@ func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Resul
 // Environment supplies the approved overrides after reduction. Private values
 // are removed before truncation and before any bytes leave the worker.
 type Environment struct {
-	Values   []string
-	Private  []string
-	Progress func(Result)
+	// Execution lets a surviving node reap children if their supervisor dies.
+	Execution string
+	Values    []string
+	Private   []string
+	Progress  func(Result)
 }
 
 // Run applies this checkout's environment to a command.
@@ -78,6 +80,9 @@ func execute(ctx context.Context, clk clock.Clock, dir string, argv []string, e 
 	}
 	unseen.Host = host
 	mark := newMark()
+	if e.Execution != "" {
+		mark = scheduledMark(e.Execution)
+	}
 	cmd, err := command(dir, argv, mark, e.Values...)
 	if err != nil {
 		return unseen, err
@@ -88,16 +93,34 @@ func execute(ctx context.Context, clk clock.Clock, dir string, argv []string, e 
 	}
 	defer out.Close()
 	cmd.Stdout, cmd.Stderr = childEnd, childEnd
+	var report *os.File
+	if e.Execution != "" {
+		report, err = wrapLaunch(cmd, e.Execution)
+		if err != nil {
+			return unseen, errors.Join(err, childEnd.Close())
+		}
+		defer report.Close()
+	}
 	waited, err := childproc.Start(cmd)
 	// The output ends only once no process holds the pipe's write end, this one included.
 	closeErr := childEnd.Close()
+	for _, file := range cmd.ExtraFiles {
+		closeErr = errors.Join(closeErr, file.Close())
+	}
 	if err != nil {
 		return unseen, fmt.Errorf("capture: start the command: %w", err)
 	}
 
 	written := followOutput(out, e)
-	seen, runErr := await(ctx, clk, waited, written.ended, processTree{root: cmd.Process.Pid, mark: mark})
+	tree := processTree{root: cmd.Process.Pid, mark: mark}
+	if report != nil {
+		tree = scheduledTree(e.Execution)
+	}
+	seen, runErr := await(ctx, clk, waited, written.ended, tree)
 	outErr := written.finish()
+	if failure := launchError(report, seen.exit); failure != nil {
+		return unseen, errors.Join(failure, runErr, outErr, closeErr)
+	}
 	got := written.text.result(e.Private...)
 	got.Truncated = got.Truncated || !seen.output
 	got.Host = host

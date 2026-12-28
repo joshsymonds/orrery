@@ -142,7 +142,7 @@ Start with durable, manually commissioned work, a queryable ledger, scoped execu
 Review and bounded publication. An ordinary conversation with one Engineer and no Assignments is a first-class case.
 Use the existing harness for sessions, steps, worktrees, notifications and recovery where its guarantees fit.
 
-The eventual workflow and scheduling system must discover outstanding authorized work from the same records. Fleet-wide
-placement, prioritization and autonomous dispatch come later. Do not build a generic controller framework, a persistent
+[Scheduling](delivery/fleet-scheduling.md) places explicitly commissioned processes using these records.
+It grants no authority to commission new work. Do not build a generic controller framework, a persistent
 task graph or a second source of truth in anticipation of them. Continuous compliance monitoring and automatic
 remediation after Delivered are outside this model.

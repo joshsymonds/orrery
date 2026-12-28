@@ -3,7 +3,9 @@ package stepmcp
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -14,6 +16,7 @@ import (
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
 	rolloutField    = "rollout"
+	audienceSource  = "source"
 	requestField    = "request"
 	resultField     = "result"
 	draftRole       = "deliberation"
@@ -79,6 +82,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"InspectRequest":       {designID, partField},
 		"Commission":           {"id"},
 		"Delegate":             {"id", "title", "brief"},
+		"Schedule":             {"cpus", "memoryMib"},
 		"Submission":           {"id"},
 		"Subject":              {"kind", "id"},
 		"Evidence":             {"text"},
@@ -102,7 +106,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"PlanStep":             {"id", "action", "resources"},
 		"ReleaseClaim":         {"id", "expected"},
 		"ReleaseAssessment":    {claimField, "standing", explanation},
-		"AudienceDecision":     {"source", "members"},
+		"AudienceDecision":     {audienceSource, "members"},
 		"AudienceMember":       {"target", "state"},
 		"TransitionProposal":   {"id", reasonField, "changes", "deadlineSeconds"},
 		"ProposedChange":       {"kind", "id", "action", "desired", "read"},
@@ -139,8 +143,10 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "publication":         "State whether publication is owed or the Design ends at acceptance. Omit to keep an earlier decision.",
 		proposal + "audience":            "Who must have the published outcome, in the owner's words, when publication is required.",
 
-		audience + "Decision.source":            "Membership evidence or reason for change",
+		audience + "Decision.source":            "Membership basis or change",
+		audience + "Decision.observed":          "Unix ms or now",
 		audience + "Decision.owner_instruction": "Current owner message verbatim, to change a resolved audience",
+		audience + "Member.destinations":        "Omit for target itself",
 	}
 }
 
@@ -157,27 +163,26 @@ func requestSchema(message proto.Message, role string) (json.RawMessage, error) 
 	}
 	// The actions repeat protocol messages and lists of strings. Point the
 	// copies at one definition. The unrestricted schema has every action, so
-	// one can define another's input. The action that would hold a definition
-	// can be absent for a role, so there the definitions stand apart.
+	// one can define another's input. Role tables share only the inputs
+	// present after filtering.
 	if properties, ok := schema["properties"].(map[string]any); delegated && ok {
 		for _, legacy := range []string{"publish", rolloutField, transitionField, planField, assureField} {
 			delete(properties, legacy)
 		}
 	}
 	if _, ok := message.(*v1.ActRequest); ok {
-		defs := map[string]any{"s": listSchema()}
+		defs := make(map[string]any)
+		if role != shipperRole {
+			defs["s"] = listSchema()
+		}
 		if role == "" {
 			shareCopies(schema, false)
-		} else {
-			repeated := map[string]any{"s": listSchema()}
-			for name, m := range map[string]proto.Message{"use": &v1.CommandUse{}, "probe": &v1.ProposedProbe{}} {
-				if repeated[name], err = messageSchema(m.ProtoReflect().Descriptor(), ""); err != nil {
-					return nil, err
-				}
-			}
-			shareDefinitions(schema, defs, repeated)
+		} else if shareErr := shareRoleDefinitions(schema, defs, role); shareErr != nil {
+			return nil, shareErr
 		}
-		schema["$defs"] = defs
+		if role != shipperRole {
+			schema["$defs"] = defs
+		}
 	}
 	text, err := json.Marshal(schema)
 	if err != nil {
@@ -263,6 +268,7 @@ func actionInputs(schema map[string]any, action, role string) {
 	if role == "" {
 		if action == captureField {
 			delete(fields, "readback")
+			delete(fields, "schedule")
 		}
 		return
 	}
@@ -305,6 +311,7 @@ func captureInputs(fields map[string]any, role string) {
 	if role == experimentRole {
 		delete(fields, "share")
 		delete(fields, "async")
+		delete(fields, "schedule")
 	}
 	if role != directorRole {
 		delete(fields, "destination")
@@ -408,7 +415,7 @@ func offered(role, name string) bool {
 		return reviewField(role, name)
 	}
 	switch name {
-	case captureField:
+	case captureField, "retryAttempt":
 		return !legacyReviewer(role)
 	case claimField, verdictField:
 		return false
@@ -435,6 +442,8 @@ func offered(role, name string) bool {
 // session without a role hint leaves out what only some roles decide, so that it stays small.
 func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 	switch field {
+	case "retryAttempt":
+		return role == "" || !offered(role, field)
 	case "checks", "retryCheck", "retryChecks", guidancePart: // delivery_guide carries the query on its own.
 		return true
 	case "confirm", planField, assureField, refreshField:
@@ -483,33 +492,70 @@ func listSchema() map[string]any {
 	return map[string]any{typeKey: arrayType, itemsKey: map[string]any{typeKey: stringType}}
 }
 
-// shareDefinitions moves the inputs that a role's actions have in common to defs. repeated holds those that are known by
-// their form, wherever they stand.
-func shareDefinitions(schema, defs, repeated map[string]any) {
-	for key, property := range schema {
-		nested, ok := property.(map[string]any)
+func shareRoleDefinitions(schema, defs map[string]any, role string) error {
+	var err error
+	repeated := map[string]any{"s": listSchema()}
+	for name, m := range map[string]proto.Message{"use": &v1.CommandUse{}, "probe": &v1.ProposedProbe{}} {
+		if repeated[name], err = messageSchema(m.ProtoReflect().Descriptor(), ""); err != nil {
+			return err
+		}
+	}
+	// The Shipper carries both publication and scheduling inputs. Named
+	// anchors make references shorter than even a scalar schema.
+	if role == shipperRole {
+		repeated["i"] = map[string]any{typeKey: "integer"}
+		repeated["b"] = map[string]any{typeKey: "boolean"}
+		repeated["a"] = map[string]any{typeKey: stringType}
+	}
+	shareDefinitions(schema, defs, repeated, role == shipperRole)
+	return nil
+}
+
+func sharedForm(key string, nested, repeated map[string]any) string {
+	name := ""
+	for form, one := range repeated {
+		if reflect.DeepEqual(nested, one) {
+			name = form
+		}
+	}
+	switch {
+	case name != "":
+	case key == subjectField:
+		name = key
+	case key == "observe" || key == findingField && nested["properties"] != nil:
+		name = evidenceField
+	}
+	return name
+}
+
+// For the Shipper, anchor the first use in place to save a definition and
+// a reference per shared input. Sort keys so the same fields always define
+// the anchors. Other roles refer to separate definitions in $defs.
+func shareDefinitions(schema, defs, repeated map[string]any, anchors bool) {
+	for _, key := range slices.Sorted(maps.Keys(schema)) {
+		nested, ok := schema[key].(map[string]any)
 		if !ok {
 			continue
 		}
-		name := ""
-		for form, one := range repeated {
-			if reflect.DeepEqual(nested, one) {
-				name = form
-			}
+		// The Shipper's brief already explains the audience source and destinations.
+		if anchors && (key == "destinations" || key == audienceSource) {
+			delete(nested, "description")
 		}
-		switch {
-		case name != "":
-		case key == subjectField:
-			name = key
-		case key == "observe" || key == findingField && nested["properties"] != nil:
-			name = evidenceField
+		name := definitionKey(sharedForm(key, nested, repeated))
+		if anchors && name != "" && defs[name] != nil {
+			schema[key] = map[string]any{refKey: "#" + name}
+			continue
 		}
 		if name != "s" {
-			shareDefinitions(nested, defs, repeated)
+			shareDefinitions(nested, defs, repeated, anchors)
 		}
 		if name != "" {
 			defs[name] = nested
-			schema[key] = map[string]any{refKey: "#/$defs/" + name}
+			if anchors {
+				nested["$anchor"] = name
+			} else {
+				schema[key] = map[string]any{refKey: "#/$defs/" + name}
+			}
 		}
 	}
 }
@@ -559,4 +605,19 @@ func verdictInputs(schema, fields map[string]any, role string) {
 	if role != materialityRole {
 		delete(fields, "sameAs")
 	}
+}
+
+// Short, distinct names keep the references in the tool prompt small.
+func definitionKey(name string) string {
+	switch name {
+	case subjectField:
+		return "t"
+	case evidenceField:
+		return "e"
+	case "probe":
+		return "p"
+	case "use":
+		return "u"
+	}
+	return name
 }

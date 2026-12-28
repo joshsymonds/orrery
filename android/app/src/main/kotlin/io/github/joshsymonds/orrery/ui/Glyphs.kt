@@ -45,6 +45,7 @@ enum class Glyph(val path: String, val filled: Boolean = false) {
     ANTIGRAVITY("M1 13C5 12 5 3 8 3s3 9 7 10M5 12q3-5 6 0"),
     MUSE("M2 7v2M5 4v8M8 1v14M11 4v8M14 7v2"),
     CLIPBOARD("M5.5 3.5H3v11h10v-11h-2.5M5.5 1.5h5v3h-5z"),
+    SHIPPER("M8 1l6 3.4v7.2L8 15l-6-3.4V4.4zM2 4.4L8 8l6-3.6M8 8v7M5 2.7l6 3.5v2.5"),
     SEARCH("M7 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM10 10l3.5 3.5"),
     BELL("M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 13.5a1.5 1.5 0 0 0 3 0"),
     GEAR(

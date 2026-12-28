@@ -71,7 +71,7 @@ import type { StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
-import { buildTree, type Convo, type Project, projectOf, withProjects } from "./tree";
+import { buildTree, type Convo, type Project, projectCheckout, projectOf, scheduleRoutes, withProjects } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree } from "./treefilter";
 import { UsageDetail, UsageStrip, usageGroups } from "./desktop/usage";
 import { snapshotView, UsageBand } from "./usageband";
@@ -207,6 +207,7 @@ interface AppProps {
   // and onRetry loads the rows again.
   listFailed?: boolean;
   onRetry?: () => void;
+  onRoleChange?: () => void;
   now: number;
   clients: Clients;
   seenClock?: SeenClock;
@@ -236,6 +237,7 @@ function LiveApp({
   answered = true,
   listFailed = false,
   onRetry,
+  onRoleChange,
   now,
   clients,
   seenClock,
@@ -383,8 +385,12 @@ function LiveApp({
   const cursorOlder = useRef<() => void>(() => {});
   const pinnedOlder = useRef<() => void>(() => {});
   const handler = useRef<(event: KeyboardEvent) => void>();
-  // The changed time each row had when its seen write succeeded. A row reads as seen until its changed time moves past it.
-  const [seenWritten, setSeenWritten] = useState<Map<string, number>>(() => new Map());
+  // A service can reply again in the same second. Its successful read covers only
+  // this list's row. A late success for a replaced row must not overwrite a newer read.
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
+  // Ordinary rows stay read until their changed time advances.
+  const [seenWritten, setSeenWritten] = useState<Map<string, number | WeakRef<Row>>>(() => new Map());
   const [seenError, setSeenError] = useState("");
   // The answer's life for the middle conversation's own question, and the note its Ask's last call left.
   const [askState, setAskState] = useState<AskState>({ phase: "idle" });
@@ -503,19 +509,20 @@ function LiveApp({
   const serving = host?.host ?? "";
   const book = useSchedules(clients.schedules, inventoryRows, activeView);
   const { schedules } = book;
-  const scheduleCounts = useMemo(() => countSchedules(schedules, serving), [schedules, serving]);
+  const routes = useMemo(() => scheduleRoutes(inventoryRows, serving), [inventoryRows, serving]);
+  const scheduleCounts = useMemo(() => countSchedules(schedules, serving, routes), [schedules, serving, routes]);
   // A project with work still to start keeps its place after its last conversation leaves the list, and one whose schedules
   // are over is found under Archived.
   const railTree = useMemo(() => withProjects(
     buildTree({ rows: shownRows, host: serving, view: "inbox" }),
-    schedules.filter(pendingSchedule).map((schedule) => scheduleProject(schedule, serving)),
-  ), [shownRows, serving, schedules]);
+    schedules.filter(pendingSchedule).map((schedule) => scheduleProject(schedule, serving, routes)),
+  ), [shownRows, serving, schedules, routes]);
   const tree = useMemo(
     () => (view === "inbox" ? railTree : withProjects(
       buildTree({ rows: shownRows, host: serving, view }),
-      schedules.filter((schedule) => !pendingSchedule(schedule)).map((schedule) => scheduleProject(schedule, serving)),
+      schedules.filter((schedule) => !pendingSchedule(schedule)).map((schedule) => scheduleProject(schedule, serving, routes)),
     )),
-    [railTree, shownRows, serving, view, schedules],
+    [railTree, shownRows, serving, view, schedules, routes],
   );
   const counts = countsOf(tree);
   // Each project's waiting number over the whole tree, before the chips and the search narrow it: a folded card says it.
@@ -540,9 +547,17 @@ function LiveApp({
   // would subscribe to a conversation and mark it seen before it was opened.
   const inboxHome = desktop?.pane.target.kind === "inbox" && !cursor.key;
   const index = inboxHome || cursor.cleared ? -1 : resolveIndex(flat, cursor);
-  const cursorRow = restoredRow && cursor.key === restoredRow.key
+  const listedCursor = restoredRow && cursor.key === restoredRow.key
     ? rows.find(row => row.key === restoredRow.key) ?? restoredRow
     : index >= 0 ? flat[index] : null;
+  const watched = stream?.key === listedCursor?.key ? stream?.conversation.state?.session : undefined;
+  const cursorRow = useMemo(() => {
+    // A keyed Start can recover a prior attempt elsewhere. Until the list
+    // catches up, only the matching stream can supply its actual placement.
+    if (!listedCursor || listedCursor.host || listedCursor.archiveKind !== "headless" ||
+        watched?.id !== listedCursor.id || !watched.host) return listedCursor;
+    return markOffline([{...listedCursor, host:watched.host, project:watched.dir}], sight, now)[0];
+  }, [listedCursor, watched, sight, now]);
   // cursorRow is the row the cursor rests on, whose conversation the reader column draws. Its stream is kept under its key,
   // so a stream never shows under another row.
   const cursorKey = cursorRow?.key ?? "";
@@ -622,6 +637,7 @@ function LiveApp({
       return undefined;
     }
     setTroubles((previous) => withoutKey(previous, cursorKey));
+    let lastStatus = JSON.stringify([cursorRow.roleStatus, cursorRow.schedulerHosts]);
     const followed = follow(
       clients,
       { kind: cursorRow.kind, id: cursorRow.id, host: cursorRow.host },
@@ -633,6 +649,15 @@ function LiveApp({
              (state.session && state.session.id !== restoredRow.archiveId))) {
           onTargetChanged();
           return;
+        }
+        // A queue or policy update can arrive without a transcript item.
+        // Refresh the shared list once per change, including in a retained tab.
+        if (cursorRow.serviceRole && state?.session?.id === cursorRow.id) {
+          const status = JSON.stringify([state.session.roleStatus, state.session.schedulerHosts]);
+          if (status !== lastStatus) {
+            lastStatus = status;
+            onRoleChange?.();
+          }
         }
         const first = latestStream.current?.key !== cursorKey;
         latestStream.current = { key: cursorKey, conversation };
@@ -746,7 +771,11 @@ function LiveApp({
   const writeSeen = (row: Row) =>
     seenWrite(
       () => actions.markSeen(clients, row),
-      () => setSeenWritten((previous) => new Map(previous).set(row.key, row.changed)),
+      () => {
+        if (row.serviceRole && (!row.unseen || !latestRows.current.includes(row))) return;
+        const mark = row.serviceRole ? new WeakRef(row) : row.changed;
+        setSeenWritten((previous) => new Map(previous).set(row.key, mark));
+      },
     );
 
   // Only a successful local archive closes a reader. Check the live selection
@@ -1413,6 +1442,14 @@ function LiveApp({
     if (!holds(tree)) {
       return;
     }
+    if (desktop?.pane.target.kind === "inbox" && desktop.openConversation) {
+      const row = shownRows.find(candidate => candidate.key === key);
+      if (row?.serviceRole) {
+        backToInbox();
+        desktop.openConversation(row);
+        return;
+      }
+    }
     if (!holds(projects)) {
       setNarrowBy("");
       setSearchText(null);
@@ -1643,7 +1680,7 @@ function LiveApp({
   // project's page. More's Open in a new window opens the row's address in a new window, in the view the page shows, as the
   // row's own More does.
   const headOf = (row: Row, conversation: Conversation | null, middle = false): ColumnHead => {
-    const strip = stripHost(row, host);
+    const strip = row.serviceRole || (!row.host && row.kind === "session" && row.archiveKind === "headless") ? null : stripHost(row, host);
     return {
       host: strip,
       entry: strip === null ? undefined : sight.get(strip.host),
@@ -1661,7 +1698,7 @@ function LiveApp({
           window.open(formatAddress({ view, entry: shownEntry(row) }), "_blank");
         },
         markSeen: () => void writeSeen(row),
-        schedule: row.project !== "" ? () => scheduleFrom(row) : undefined,
+        schedule: !row.serviceRole && row.project !== "" ? () => scheduleFrom(row) : undefined,
         rename: desktop && renameable(row) ? () => setRenaming({ row, note: "", saving: false }) : undefined,
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
         pin: !desktop && middle && wide && pinned === null ? () => {
@@ -1765,9 +1802,9 @@ function LiveApp({
   // projectSection draws the page of the project under key, as the tree holds it. A key the tree holds no project of
   // draws the line that says so, with a Back of its own, since the list is hidden under 760px while the page draws.
   const projectSection = (key: string) => {
-    const project = tree.find((candidate) => candidate.key === key) ??
-      schedules.map((schedule) => scheduleProject(schedule, serving)).find((candidate) => candidate.key === key);
-    if (project === undefined) {
+    const group = tree.find((candidate) => candidate.key === key) ??
+      schedules.map((schedule) => scheduleProject(schedule, serving, routes)).find((candidate) => candidate.key === key);
+    if (group === undefined) {
       return (
         <section class="read" aria-label="project">
           <div class="head">
@@ -1777,6 +1814,7 @@ function LiveApp({
         </section>
       );
     }
+    const project = projectCheckout(group, serving, desktop?.history.projectSource ?? cursorKey);
     return (
       <ProjectPage
         project={project}
@@ -1795,7 +1833,7 @@ function LiveApp({
       >
         <Scheduled
           client={clients.schedules}
-          schedules={schedulesOf(schedules, key, serving)}
+          schedules={schedulesOf(schedules, key, serving, routes)}
           book={book}
           now={now}
           open={openSchedule}
@@ -1824,7 +1862,7 @@ function LiveApp({
   // renderConvo draws a conversation of the tree: its row, and in the Archived view what runs for it. The thing held now marks
   // its conversation and carries the move; the thing being let go still marks its conversation, as leave, until its tab and
   // necks have faded.
-  const renderConvo = (convo: Convo) => {
+  const renderConvo = (convo: Convo, project: Project) => {
     const fading = drawn.tree !== null && drawn.tree.convo === convo.key;
     const existing = desktop && openConversationTab(desktop.window, rowTarget(convo.row));
     return (
@@ -1836,6 +1874,7 @@ function LiveApp({
             row={row}
             now={now}
             cursor={row.key === cursorKey}
+            showHost={row.host !== project.host}
             tabAccent={existing?.tab.accent}
             moving={markedRows.has(row.key)}
             more={rowMore(row)}
@@ -2375,7 +2414,7 @@ function LiveApp({
             book.take(schedule);
             setScheduling(null);
             setOpenSchedule(schedule.id);
-            openProject(scheduleProject(schedule, serving).key);
+            openProject(scheduleProject(schedule, serving, routes).key);
           }}
           onClose={() => setScheduling(null)}
         />
@@ -2384,12 +2423,13 @@ function LiveApp({
         <Starter
           clients={clients}
           hosts={liveHosts(host, now)}
+          defaultHost={host?.defaultHost || host?.host || ""}
           folder={starter.folder}
           host={starter.host}
           sheet={!wide}
-          onStarted={(session, machine, directory) => {
+          onStarted={(session) => {
             setStarter(null);
-            (onSessionStarted ?? local.add)(startedSession(session, machine, directory, now));
+            (onSessionStarted ?? local.add)(startedSession(session, now));
             if (!desktop) {
               setView("inbox");
               setNarrowBy("");
@@ -2404,10 +2444,10 @@ function LiveApp({
   );
 }
 
-// readAsSeen clears a row's unseen mark once its seen write succeeded, until its changed time moves past the one it had.
-function readAsSeen(row: Row, written: Map<string, number>): Row {
-  const writtenAt = written.get(row.key);
-  return row.unseen && writtenAt !== undefined && row.changed <= writtenAt ? { ...row, unseen: false } : row;
+function readAsSeen(row: Row, written: ReadonlyMap<string, number | WeakRef<Row>>): Row {
+  const mark = written.get(row.key);
+  const covered = typeof mark === "number" ? row.changed <= mark : row === mark?.deref();
+  return row.unseen && covered ? { ...row, unseen: false } : row;
 }
 
 // HeldParts is what a held card or sheet draws, as a render drew it: the thing, its title, its pill, and its body.
@@ -2601,6 +2641,7 @@ function keepEntries<T extends { key: string }>(previous: T[], latest: T[], adde
 // row on a host that is live, or not listed, is given as it is.
 export function markOffline(rows: Row[], sight: HostSight, now: number): Row[] {
   return rows.map((row) => {
+    if (row.serviceRole) return row;
     const entry = sight.get(row.host);
     return hostOffline(entry, now) ? { ...row, unreachable: true, heard: heardWords(entry, now) } : row;
   });

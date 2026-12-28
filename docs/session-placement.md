@@ -1,4 +1,17 @@
-# Moving an ordinary headless session
+# Placing an ordinary headless session
+
+An explicit host wins. Otherwise a new conversation uses the controller's `hosts.toml`
+default or, if unset, the controller. A new remote default must admit the requested
+directory. Restore the host or directory and retry with the same request ID, or choose
+a host explicitly. Existing sessions and their replies retain their recorded host.
+
+A standalone step uses its explicit host, configured default, caller host or controller
+in that order. A schedule created by an owner without a creator, project host or host
+override records the configured default for its runs at creation. The project still
+determines who can manage the schedule. Creator locality, explicit destinations and
+existing schedules keep their selections.
+
+## Moving a session
 
 Use the owner's private controller socket. These verbs return JSON.
 

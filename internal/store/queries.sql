@@ -42,6 +42,8 @@ SELECT seq, session_id, kind, at, payload, write_id, answered FROM events WHERE 
 DELETE FROM events WHERE events.seq IN (
     SELECT pruned.seq FROM events AS pruned
     WHERE pruned.at < sqlc.arg(cutoff) AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+    AND NOT (pruned.kind IN ('engine_prompt', 'engine_block')
+        AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id AND kind = 'service'))
     AND NOT (pruned.kind = 'session_placement' AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id)
         AND NOT EXISTS (SELECT 1 FROM events AS later WHERE later.session_id = pruned.session_id
             AND later.kind = pruned.kind AND later.seq > pruned.seq))
@@ -167,19 +169,25 @@ WHERE events.session_id = sqlc.arg(id)
 ORDER BY events.seq DESC
 LIMIT sqlc.arg(items)::bigint;
 
+-- name: GetPlacedSession :one
+SELECT * FROM placed_sessions WHERE id = $1;
+
 -- name: ListEngineSessions :many
-SELECT * FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id;
+SELECT * FROM placed_sessions WHERE kind IN ('engine','step') ORDER BY id;
+
+-- name: GetPlacedEngineSession :one
+SELECT * FROM placed_sessions WHERE id = $1 AND kind IN ('engine','step');
 
 -- name: ListHeadlessSessions :many
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
-    sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
+    sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started, sessions.placement_reason,
     sessions.claude_session, sessions.harness, sessions.model, sessions.effort,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
     sessions.latest_request_id AS request_id, goals.data AS goal_data
-FROM sessions LEFT JOIN goals ON goals.session_id = sessions.id
+FROM placed_sessions sessions LEFT JOIN goals ON goals.session_id = sessions.id
 WHERE sessions.kind = 'engine'
   AND EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
 ORDER BY sessions.id;
@@ -187,11 +195,15 @@ ORDER BY sessions.id;
 -- name: UpdateEngineSession :execrows
 UPDATE sessions
 SET state = $1, changed = $2, seen = $3, question = $4, claude_session = $5, reason = $6, held = $7, model = $8, native_thread = $9
-WHERE id = $10 AND kind IN ('engine', 'step');
+WHERE id = $10 AND kind IN ('engine', 'step', 'service');
 
 -- name: SetSessionLatestReply :exec
 UPDATE sessions
 SET latest_reply = sqlc.arg(latest_reply),
+    -- A service can answer again in the same second as the last read.
+    -- Keep the reply unread in the second-resolution public projection.
+    seen = CASE WHEN kind = 'service' AND seen = CAST(sqlc.arg(at) AS BIGINT)::text
+                THEN (CAST(sqlc.arg(at) AS BIGINT) - 1)::text ELSE seen END,
     newest_reply_at = GREATEST(newest_reply_at, CAST(sqlc.arg(at) AS BIGINT))
 WHERE id = sqlc.arg(id);
 
