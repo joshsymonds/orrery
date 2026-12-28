@@ -22,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 const (
@@ -197,14 +198,21 @@ func (w *watch) run(ctx context.Context, events orreryv1connect.EventsClient, af
 	w.err = stream.Err()
 }
 
-// next returns the next message, failing the test when the stream ends first. It has no deadline of its own.
+// next returns the next message, failing the test when the stream ends first. Only the package deadline guards the wait.
 func (w *watch) next(t *testing.T) *orreryv1.WatchResponse {
 	t.Helper()
-	msg, ok := <-w.msgs
-	if !ok {
-		t.Fatalf("stream ended before the next message: %v", w.err)
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case msg, ok := <-w.msgs:
+		if !ok {
+			t.Fatalf("stream ended before the next message: %v", w.err)
+		}
+		return msg
+	case <-guard:
+		t.Fatal("stalled waiting for the next Watch message")
+		return nil
 	}
-	return msg
 }
 
 // finish waits for the stream to end without sending another message, and returns the error it ended with.
@@ -256,15 +264,7 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 	}
 	id := protocol.ServiceID("scheduler")
 	feed.Publish(0, []string{id, id})
-	select {
-	case hint := <-w.msgs:
-		if hint.GetSessionId() != id || hint.GetSeq() != msg.Seq || hint.GetAt() != 0 ||
-			!proto.Equal(hint.GetEngineChanged(), &orreryv1.EngineChanged{}) {
-			t.Fatal("missing cursor-preserving refresh", hint)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("quiet role refresh lost")
-	}
+	w.wantRefresh(t, msg.Seq)
 	writeState(t, s, replayCount+2)
 	if next := w.next(t); next.Seq != msg.Seq+1 || next.GetSessionChanged() == nil {
 		t.Fatal("refresh consumed or duplicated an event", next)
