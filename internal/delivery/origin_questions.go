@@ -98,3 +98,13 @@ func (c *Controller) completedDirectorPrompts(ctx context.Context, id string) (m
 	}
 	return completed, nil
 }
+
+// An answer can arrive between saving a reminder and sending it.
+func (s *state) retireReminder(actor *v1.Invocation, question *v1.Signal) {
+	if s.DirectorSession == "" || actor.GetId() != s.DirectorSession {
+		return
+	}
+	if n, _ := s.originQuestionNotice(question); n != nil && n.DeliveredTo == "" {
+		n.Acknowledged = true
+	}
+}

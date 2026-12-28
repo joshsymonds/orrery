@@ -62,16 +62,25 @@ func deliverOriginNotice(t *testing.T, c *Controller, s *state, detail string) s
 	var id string
 	c.DirectorEvent = func(ctx context.Context, r enginehost.DeliverRequest) error {
 		if id != "" || r.ID != s.DirectorSession || !strings.Contains(r.Text, detail) {
-			t.Fatal("expected one actionable notice", r)
+			t.Error("expected one actionable notice", r)
 		}
 		id = r.PromptID
 		return c.db.ApplyEngine(ctx, []store.EngineOp{
 			store.EnginePrompt{ID: r.ID, WriteID: id, PromptID: id, Sender: store.PromptSenderEvent, Text: r.Text},
 		}, c.now())
 	}
-	if err := c.deliver(t.Context(), s); err != nil || id == "" {
+	if err := c.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.deliver(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	c.Wait()
+	current, err := c.load(t.Context(), s.id)
+	if err != nil || id == "" {
 		t.Fatal("missing prompt", err)
 	}
+	*s = *current
 	return id
 }
 
@@ -190,10 +199,11 @@ func TestOriginQuestionAnswerBeforeReminder(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.DirectorEvent = func(context.Context, enginehost.DeliverRequest) error {
-		t.Fatal("woke the Director for an answered question")
+		t.Error("woke the Director for an answered question")
 		return nil
 	}
 	if err := c.deliver(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
+	c.Wait()
 }

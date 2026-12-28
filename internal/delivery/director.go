@@ -76,7 +76,7 @@ func (c *Controller) startDirectorNotice(
 	ctx, cancel := context.WithCancel(parent)
 	gate, id, generation := s.gate, s.id, s.Generation
 	gate.notifying = cancel
-	gate.noticeGeneration = generation
+	gate.noticeID = notice
 	c.wg.Go(func() {
 		defer cancel()
 		err := c.DirectorEvent(ctx, req)
@@ -86,7 +86,13 @@ func (c *Controller) startDirectorNotice(
 		gate.Lock()
 		defer gate.Unlock()
 		gate.notifying = nil
-		if ctx.Err() != nil || errors.Is(err, enginehost.ErrSessionBusy) || errors.Is(err, enginehost.ErrCallerQuiet) ||
+		if ctx.Err() != nil {
+			if parent.Err() == nil {
+				c.wakeDesign(id)
+			}
+			return
+		}
+		if errors.Is(err, enginehost.ErrSessionBusy) || errors.Is(err, enginehost.ErrCallerQuiet) ||
 			errors.Is(err, enginehost.ErrCallerStopped) {
 			return
 		}
@@ -122,4 +128,19 @@ func (c *Controller) recordDirectorNotice(
 	}
 	c.wakeDesign(id)
 	return nil
+}
+
+// A pause, amendment, answer or closure can race a remote session resume.
+func (s *state) cancelObsoleteNotice() {
+	if s.gate.notifying == nil {
+		return
+	}
+	if s.authorized(s.invocation(s.DirectorSession)) {
+		for _, n := range s.Notices {
+			if n.Id == s.gate.noticeID && n.SupersededBy == 0 && !n.Acknowledged {
+				return
+			}
+		}
+	}
+	s.gate.notifying()
 }

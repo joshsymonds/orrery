@@ -85,9 +85,9 @@ type Controller struct {
 type lock struct {
 	// At most one conversation wake per Design is in flight. It never holds
 	// the gate while waiting for a remote session to resume.
-	notifying        context.CancelFunc
-	noticeGeneration int64
-	stopTimer        func() bool
+	notifying context.CancelFunc
+	noticeID  string
+	stopTimer func() bool
 	sync.Mutex
 	changed chan struct{}
 
@@ -251,10 +251,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
-	if s.gate.notifying != nil &&
-		(s.gate.noticeGeneration != s.Generation || !s.authorized(s.invocation(s.DirectorSession))) {
-		s.gate.notifying()
-	}
+	s.cancelObsoleteNotice()
 	c.indexInvocations(ctx, s)
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})

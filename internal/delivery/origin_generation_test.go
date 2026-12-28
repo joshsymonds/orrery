@@ -60,6 +60,7 @@ func TestOriginAmendmentWaits(t *testing.T) {
 	if len(index.Waits) != 0 || len(index.Notices) != 1 || index.Notices[0].Cause != "amendment" {
 		t.Error("obsolete work in index", index.Waits, index.Notices)
 	}
+	s.gate = &lock{}
 	var sent []string
 	c.DirectorEvent = func(_ context.Context, r enginehost.DeliverRequest) error {
 		sent = append(sent, r.Text)
@@ -68,6 +69,7 @@ func TestOriginAmendmentWaits(t *testing.T) {
 	if err := c.deliver(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
+	c.Wait()
 	if len(sent) != 1 || !strings.Contains(sent[0], "amendment") {
 		t.Error("expected only the amendment", sent)
 	}

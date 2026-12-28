@@ -168,12 +168,7 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 		return denied("select an outstanding question addressed to you")
 	}
 	answer.QuestionId = selected.Reason.QuestionId
-	if s.DirectorSession != "" && actor.GetId() == s.DirectorSession {
-		// An answer can arrive between saving a reminder and sending it.
-		if n, _ := s.originQuestionNotice(selected.Reason); n != nil && n.DeliveredTo == "" {
-			n.Acknowledged = true
-		}
-	}
+	s.retireReminder(actor, selected.Reason)
 	s.Signals = append(s.Signals, answer)
 	s.match(selected, answer)
 	return nil
