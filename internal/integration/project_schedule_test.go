@@ -399,6 +399,15 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 		}
 		return false
 	})
+	// An ordinary conversation in the selected checkout can read the saved
+	// schedule even before the owner retries.
+	out := p.orrery(t, "session", "start", "--host", "destination", linked, "Read the schedule")
+	wantExit(t, out, 0)
+	reader := p.startedConversation(t, strings.TrimSpace(out.stdout))
+	if got := reader.schedules(t, "schedule_get", fields{"id": req.Id}); got.ID != req.Id || got.RunCount != 0 {
+		t.Errorf("remote conversation got %+v before retry", got)
+	}
+	reader.send(t, fields{"prose": "Read"})
 	for i, request := range []*orreryv1.SchedulesCreateRequest{req, checkoutSchedule(checkout), checkoutSchedule(child)} {
 		p.scheduleCheckout(t, driver, page, request)
 		p.noOtherConversation(t, int64(i+1))
@@ -407,7 +416,8 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 		project := &orreryv1.ScheduleProject{Host: "destination", Dir: dir}
 		listed, err := page.List(t.Context(), guardedRequest(&orreryv1.SchedulesListRequest{Project: project}))
 		if err != nil || !proto.Equal(listed.Msg.Project, project) || len(listed.Msg.Schedules) != 1 ||
-			id != "" && (listed.Msg.Schedules[0].Id != id || !proto.Equal(listed.Msg.Schedules[0].Project, req.Project)) {
+			id != "" &&
+				(listed.Msg.Schedules[0].Id != id || !proto.Equal(listed.Msg.Schedules[0].Project, req.Project)) {
 			t.Errorf("list of %s: %v, %v", dir, listed, err)
 		}
 	}
@@ -448,7 +458,8 @@ func (p *deliveryProject) scheduleCheckout(
 	if made != nil && !proto.Equal(made.Msg.Schedule, s) {
 		t.Errorf("Create returned %v, saved %v", made.Msg.Schedule, s)
 	}
-	if !proto.Equal(s.Project, project) || s.Effective.Host != project.Host || s.Effective.Dir != checkout || s.Version != 1 {
+	if !proto.Equal(s.Project, project) || s.Effective.Host != project.Host || s.Effective.Dir != checkout ||
+		s.Version != 1 {
 		t.Errorf("saved %v, want original schedule in %v", s, project)
 	}
 	advance(t, driver, time.Hour)

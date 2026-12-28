@@ -700,12 +700,19 @@ func TestScheduleCheckoutReach(t *testing.T) {
 		_, err := callWith(ctx, page, &orreryv1.SchedulesCreateRequest{Id: chosenID, Project: project}, rig.Create)
 		wantScheduleCode(t, "unrelated ID collision", err, connect.CodeInvalidArgument)
 	}
+	rig.fire("2027-01-04T10:00:00Z")
+	rig.wantStarts(1, "overridden run")
+	run := rig.starter.starts[0]
+	if run.Dir != other {
+		t.Fatalf("override launched in %s, want %s", run.Dir, other)
+	}
+	rig.verified[run.ID] = true
 	for _, dir := range []string{linked, other} {
 		req := &orreryv1.SchedulesCreateRequest{
 			Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: dir},
 			Title:   "Read", Prompt: cachePrompt, Timing: recurring("0 10 * * *"),
 		}
-		made, err := callWith(ctx, map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
+		made, err := callWith(ctx, page, req, rig.Create)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -723,21 +730,20 @@ func TestScheduleCheckoutReach(t *testing.T) {
 				wantScheduleCode(t, id+" reading "+dir, err, connect.CodeNotFound)
 			}
 		}
-		// Losing the registration cannot change a previous owner's receipt or
-		// leave the former worktree with access to the primary.
 		if dir == linked {
-			for _, session := range []string{"topic", "main"} {
+			for _, session := range []string{"topic", "main", run.ID} {
 				skip := int64(1)
 				list, listErr := as(ctx, session, &orreryv1.SchedulesListRequest{IndexOffset: &skip}, rig.List)
 				if listErr != nil || list.GetIndexTotal() != 2 || len(list.GetSchedules()) != 1 {
 					t.Errorf("%s paged index over both checkouts: %v, %v", session, list, listErr)
 				}
 			}
+			// Unlinking ends shared access but preserves each saved receipt.
 			stepGitTestRun(t, repo, "worktree", "remove", linked)
 			checkSaved("main", false)
 			checkSaved("topic", true)
 			req.Id = row.Id
-			retry, e := callWith(ctx, map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
+			retry, e := callWith(ctx, page, req, rig.Create)
 			if e != nil || retry.GetSchedule().GetEffective().GetDir() != linked {
 				t.Errorf("replay after unlink: %v, %v", retry, e)
 			}
