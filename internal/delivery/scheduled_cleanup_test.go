@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
@@ -96,12 +98,20 @@ func TestScheduledClosure(t *testing.T) {
 	if err := holder.PrepareDir(tmp); err != nil {
 		t.Fatal(err)
 	}
-	const script = `#!/bin/sh
-echo "$2 $ORRERY_CAPTURE" >> calls
+	script := `#!/bin/sh
+[ "$ORRERY_CAPTURE" = "scheduled-` + j.Attempt.Execution + `" ] || exit 1
 case "$1 $2" in
--r*) exit 0;;
-"--query --requisites") shift 2; printf '%s\n' "$@";;
-"--query --hash") shift 2; for item do echo hash; done;;
+"-r "*) echo "root $2" >> calls;;
+"--query --requisites")
+  shift 2
+  echo requisites >> calls
+  printf 'input %s\n' "$@" >> calls
+  for item do echo "$item"; echo shared; done;;
+"--query --hash")
+  shift 2
+  echo hash >> calls
+  printf 'path %s\n' "$@" >> calls
+  printf 'hash-%s\n' "$@";;
 *) exit 1;;
 esac
 `
@@ -119,8 +129,13 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	suffix := " scheduled-" + j.Attempt.Execution + "\n"
-	if string(data) != "a"+suffix+"b"+suffix+"--requisites"+suffix+"--hash"+suffix || r.Closure == "" {
-		t.Fatalf("expected one marked realization per path and marked queries, got %s", data)
+	calls := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	slices.Sort(calls)
+	want := []string{"hash", "input a", "input b", "path a", "path b", "path shared", "requisites", "root a", "root b"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("nix-store calls = %q, want %q", calls, want)
+	}
+	if want := digestOf([]string{"a\nb\nshared\n", "hash-a\nhash-b\nhash-shared\n"}); r.Closure != want {
+		t.Fatalf("closure = %q, want %q", r.Closure, want)
 	}
 }
