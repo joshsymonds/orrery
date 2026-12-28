@@ -24,8 +24,17 @@ func (f *captureFixture) queueVerification(t *testing.T, s *state, id string, se
 	return out.Attempt
 }
 
-func TestVerificationRetryConcurrent(t *testing.T) {
+// Each case loads a fresh copy of the submitted Design. Attempts stay in
+// that copy and write their orders under independent execution IDs.
+func TestVerificationRetry(t *testing.T) {
 	f := submittedChange(t)
+	t.Run("concurrent", f.concurrentVerification)
+	t.Run("order", f.retryOrder)
+	t.Run("timeout", f.retryTimeout)
+	t.Run("explicit", f.explicitRetry)
+}
+
+func (f *captureFixture) concurrentVerification(t *testing.T) {
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
 	first := f.queueVerification(t, s, "initial", 0)
@@ -48,8 +57,7 @@ func TestVerificationRetryConcurrent(t *testing.T) {
 	}
 }
 
-func TestVerificationRetryOrder(t *testing.T) {
-	f := submittedChange(t)
+func (f *captureFixture) retryOrder(t *testing.T) {
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
 	first := f.queueVerification(t, s, "initial", 0)
@@ -74,7 +82,7 @@ func TestVerificationRetryOrder(t *testing.T) {
 	}
 }
 
-func TestVerificationRetryTimeout(t *testing.T) {
+func (f *captureFixture) retryTimeout(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		initial, repeat int64
@@ -85,7 +93,6 @@ func TestVerificationRetryTimeout(t *testing.T) {
 		{"changed limit", 0, 3601, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := submittedChange(t)
 			s := f.state(t)
 			s.Environment = f.source(t.Context(), s)
 			first := f.queueVerification(t, s, "initial", tc.initial)
@@ -105,8 +112,7 @@ func TestVerificationRetryTimeout(t *testing.T) {
 	}
 }
 
-func TestVerificationExplicitRetry(t *testing.T) {
-	f := submittedChange(t)
+func (f *captureFixture) explicitRetry(t *testing.T) {
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
 	e := s.invocation(engineer)
@@ -161,14 +167,17 @@ func checkVerificationMismatches(t *testing.T, first, retry *v1.CommandAttempt) 
 		"resources":       func(a *v1.CommandAttempt) { a.Schedule.Cpus++ },
 		"isolation":       func(a *v1.CommandAttempt) { a.Schedule.Isolation = "other" },
 		"host":            func(a *v1.CommandAttempt) { a.Host = "other" },
-		"manifest":        func(a *v1.CommandAttempt) { a.Manifest.Identity = "other" },
+		"revision":        func(a *v1.CommandAttempt) { a.Manifest.Revision = "other" },
+		"directory":       func(a *v1.CommandAttempt) { a.Manifest.Directory = "other" },
+		"environment":     func(a *v1.CommandAttempt) { a.Manifest.Environment = "other" },
+		"arguments":       func(a *v1.CommandAttempt) { a.Manifest.Argv = []string{"other"} },
 		"uncertain":       func(a *v1.CommandAttempt) { a.Status.Phase = uncertain },
 		"stopped":         func(a *v1.CommandAttempt) { a.Status.Phase = "stopped" },
 		"missing receipt": func(a *v1.CommandAttempt) { a.Observation = "" },
 	} {
 		prior := proto.CloneOf(first)
 		change(prior)
-		if verificationFailure(prior) && sameVerification(prior, retry) && proto.Equal(prior.Manifest, retry.Manifest) {
+		if verificationFailure(prior) && sameVerification(prior, retry) {
 			t.Errorf("%s matched a different failure", name)
 		}
 	}

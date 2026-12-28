@@ -297,14 +297,21 @@ func inputsOf(o *order, closure string) reuse.Inputs {
 // claim decides once whether a request runs, joins a live run or receives a finished result. The question is durable
 // before the store hears it, so a crash in between leaves a subscription that can be repeated or given up.
 func (c *Controller) claim(ctx context.Context, dir, consumer string, o *order) (reuse.Decision, error) {
-	if d, err := readRecord[reuse.Decision](dir, claimFile); err == nil {
-		return *d, nil
+	saved, err := readRecord[reuse.Decision](dir, claimFile)
+	if err == nil {
+		return *saved, nil
+	}
+	// A saved claim may be unreadable even when its file exists. Only
+	// the store can reconstruct that decision without risking a second run.
+	store := c.results()
+	if store == nil {
+		return reuse.Decision{}, fmt.Errorf("cannot recover claim while shared results are unavailable: %w", err)
 	}
 	asked, err := c.question(ctx, dir, consumer, o)
 	if err != nil {
 		return reuse.Decision{}, err
 	}
-	d, err := c.shared.Claim(ctx, *asked)
+	d, err := store.Claim(ctx, *asked)
 	if errors.Is(err, reuse.ErrCapacity) || errors.Is(err, reuse.ErrDamaged) {
 		// The run needs no store, and the ledger knows whether it was started before.
 		d, err = reuse.Decision{Kind: reuse.Run, Attempt: o.Request.ID, Reason: "shared results are unavailable"}, nil
