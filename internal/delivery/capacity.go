@@ -57,22 +57,38 @@ func measure(fsys fs.FS, root string) (hostSample, error) {
 	if err != nil {
 		return hostSample{}, err
 	}
-	passed := time.Since(begin)
+	return glanceSample(first, second, time.Since(begin)), nil
+}
+
+func glanceSample(first, second fullSample, passed time.Duration) hostSample {
 	out := second.hostSample
-	placed := time.Duration(0)
+	var placed, observed, most time.Duration
 	for fence, use := range second.Placed {
-		if before, ok := first.Placed[fence]; ok {
-			placed += use.CPU - before.CPU
+		placed += max(use.CPU-first.Placed[fence].CPU, 0)
+	}
+	for pid, p := range second.processes {
+		before := first.processes[pid]
+		if p.fence != 0 || before.fence != 0 {
+			continue
+		}
+		// A parent can inherit a finished worker's CPU in its waited-child counters.
+		grew := max(p.own-before.own, 0)
+		observed += grew
+		if grew > most {
+			most, out.Heaviest = grew, p.name
 		}
 	}
-	out.Rate = perMille(second.Busy-first.Busy-placed, passed)
-	most := time.Duration(0)
-	for name, use := range second.others {
-		if grew := use - first.others[name]; grew > most {
-			most, out.Heaviest = grew, name
+	other := second.Busy - first.Busy - placed
+	for fence := range first.Placed {
+		if _, running := second.Placed[fence]; !running {
+			// The worker's final burst is still in Busy. Count only directly observed
+			// outside work until hostWatch can reconcile the interval with its receipt.
+			other = min(other, observed)
+			break
 		}
 	}
-	return out, nil
+	out.Rate = perMille(other, passed)
+	return out
 }
 
 func perMille(use, over time.Duration) int64 {
@@ -85,20 +101,20 @@ func perMille(use, over time.Duration) int64 {
 type fullSample struct {
 	hostSample
 
-	others map[string]time.Duration
+	processes map[int]hostProcess
 }
 
 type hostProcess struct {
 	pid, parent int
 	name        string
-	cpu         time.Duration
+	own, cpu    time.Duration // own processor time and total including waited children
 	memory      int64
 	// fence names the attempt whose worker this process is, or descends from. Zero is none.
 	fence int64
 }
 
 func sampleHost(fsys fs.FS, root string) (fullSample, error) {
-	out := fullSample{others: map[string]time.Duration{}}
+	var out fullSample
 	out.Placed = map[int64]placedUse{}
 	var err error
 	if out.Busy, err = busyTime(fsys); err != nil {
@@ -107,9 +123,9 @@ func sampleHost(fsys fs.FS, root string) (fullSample, error) {
 	if out.Memory, err = usedMemory(fsys); err != nil {
 		return out, err
 	}
-	for _, p := range hostProcesses(fsys, root) {
+	out.processes = hostProcesses(fsys, root)
+	for _, p := range out.processes {
 		if p.fence == 0 {
-			out.others[p.name] += p.cpu
 			continue
 		}
 		use := out.Placed[p.fence]
@@ -175,7 +191,7 @@ const kibibyte = 1024
 
 // hostProcesses lists what runs, each with the attempt it belongs to. A worker adopts its orphaned descendants, so the
 // parents lead to it. A process that ends while it is read is left out.
-func hostProcesses(fsys fs.FS, root string) []hostProcess {
+func hostProcesses(fsys fs.FS, root string) map[int]hostProcess {
 	entries, err := fs.ReadDir(fsys, "proc")
 	if err != nil {
 		return nil
@@ -190,7 +206,7 @@ func hostProcesses(fsys fs.FS, root string) []hostProcess {
 			all[pid] = p
 		}
 	}
-	out := make([]hostProcess, 0, len(all))
+	out := make(map[int]hostProcess, len(all))
 	for _, p := range all {
 		one := *p
 		for at, steps := p, 0; at != nil && steps < len(all); at, steps = all[at.parent], steps+1 {
@@ -200,7 +216,7 @@ func hostProcesses(fsys fs.FS, root string) []hostProcess {
 				break
 			}
 		}
-		out = append(out, one)
+		out[p.pid] = one
 	}
 	return out
 }
@@ -239,7 +255,7 @@ func readHostProcess(fsys fs.FS, pid int, root string) *hostProcess {
 	// The fields after the name begin with the state. The last four times are the process's own and those of the
 	// children it waited for, so time a child used is not lost when the child ends.
 	fields := strings.Fields(text[shut+1:])
-	const parent, user, waited, resident = 1, 11, 14, 21
+	const parent, user, system, waited, resident = 1, 11, 12, 14, 21
 	if len(fields) <= resident {
 		return nil
 	}
@@ -247,12 +263,16 @@ func readHostProcess(fsys fs.FS, pid int, root string) *hostProcess {
 	if p.parent, err = strconv.Atoi(fields[parent]); err != nil {
 		return nil
 	}
-	for _, field := range fields[user : waited+1] {
+	for i := user; i <= waited; i++ {
+		field := fields[i]
 		n, parseErr := strconv.ParseInt(field, 10, 64)
 		if parseErr != nil {
 			return nil
 		}
 		p.cpu += ticks(n)
+		if i == system {
+			p.own = p.cpu
+		}
 	}
 	if pages, parseErr := strconv.ParseInt(fields[resident], 10, 64); parseErr == nil {
 		p.memory = pages * int64(os.Getpagesize())
@@ -390,6 +410,12 @@ func (s *hostSample) observeStorage(snap fleet.Snapshot, o *fleet.Observation) {
 		use.Storage = s.WorkStorage[r.Ticket.Request]
 		o.Usage[r.Ticket.Fence] = use
 		managed += use.Storage
+	}
+	// Zero also signals an incomplete walk. Keep the full hold even after
+	// the ledger releases the readable commands and their separate charges.
+	if s.AvailableStorage == 0 {
+		o.Unmanaged.Storage = capacity
+		return
 	}
 	o.Unmanaged.Storage = max(total-managed, capacity-s.AvailableStorage-managed)
 }

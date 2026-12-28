@@ -141,3 +141,26 @@ func TestHostWatchKeepsMeasuredInterference(t *testing.T) {
 		}
 	}
 }
+
+func TestHostWatchWorkerExitsDuringGlance(t *testing.T) {
+	t.Parallel()
+	const burst = 100 * time.Millisecond
+	for _, external := range []time.Duration{0, burst} {
+		w, start := newHostWatch(), time.Now()
+		first := fullSample{hostSample: hostSample{Busy: time.Hour, Placed: using(time.Second)}}
+		second := fullSample{
+			hostSample: hostSample{Busy: first.Busy + burst + external},
+			processes:  map[int]hostProcess{2: {name: "compiler", own: external, cpu: external}},
+		}
+		w.add("h", first.hostSample, start, []int64{1})
+		now := glanceSample(first, second, glance)
+		want := perMille(external, glance)
+		if got := w.add("h", now, start.Add(glance), []int64{1}); got != want {
+			t.Errorf("before receipt with %s external CPU got %d milliCPU, want %d", external, got, want)
+		}
+		w.finish("h", 1, time.Second+burst)
+		if got := w.add("h", now, start.Add(2*glance), []int64{1}); got != want {
+			t.Errorf("after receipt with %s external CPU got %d milliCPU, want %d", external, got, want)
+		}
+	}
+}

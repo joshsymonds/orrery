@@ -99,7 +99,6 @@ type enrolled struct {
 type fleetChange struct {
 	ID        string    `json:"id"`
 	Enroll    *enrolled `json:"enroll,omitempty"`
-	Storage   int64     `json:"storage,omitempty"`
 	Remove    bool      `json:"remove,omitempty"`
 	Drain     string    `json:"drain,omitempty"`
 	Resume    string    `json:"resume,omitempty"`
@@ -340,7 +339,6 @@ func (c *Controller) prepareEnrollment(ctx context.Context, r roster, h *v1.Flee
 		return fmt.Errorf("encode host: %w", err)
 	}
 	p.Enroll = &enrolled{Target: target, Host: data}
-	p.Storage = sample.AvailableStorage
 	// Validate before removing a prior membership, using the ledger's own rules.
 	if err = fleet.New(new(fleet.Memory), fleet.DefaultPolicy(), c.now).SetHost(ctx, p.host(h)); err != nil {
 		return fmt.Errorf("validate %s: %w", h.Name, err)
@@ -351,9 +349,9 @@ func (c *Controller) prepareEnrollment(ctx context.Context, r roster, h *v1.Flee
 func (p *fleetChange) host(h *v1.FleetHost) fleet.Host {
 	host := ledgerHost(h, p.Enroll.Target)
 	if h.StorageMib == 0 {
-		// Unoffered storage is available only for setup.
+		// Use the enrollment limit for setup. Each observation bounds it by current disk space.
 		host.SetupOnly = true
-		host.Capacity.Storage = p.Storage
+		host.Capacity.Storage = mostUnits * mebibyte
 	}
 	return host
 }
