@@ -282,14 +282,14 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 		return 0, fmt.Errorf("read fleet: %w", err)
 	}
 	c.closeSettled(ctx, snap)
+	if failure := c.syncGrants(ctx, snap); failure != nil {
+		return 0, failure
+	}
 	if len(snap.Queue)+len(snap.Live) == 0 {
 		// What an earlier round said about work that has left the queue must not explain its return.
 		c.ask(ctx, nil)
 		c.publishRound(fleet.Round{}, snap)
 		return 0, nil
-	}
-	if failure := c.syncGrants(ctx, snap); failure != nil {
-		return 0, failure
 	}
 	snap, err = c.ledger.Active(ctx)
 	if err != nil {

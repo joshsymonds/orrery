@@ -179,3 +179,42 @@ func TestRecoveredDispatchNeedsLiveConsumer(t *testing.T) {
 	cancelAttempt(s.attempt("second"), stopped)
 	check(false)
 }
+
+func TestIdleFleetGrants(t *testing.T) {
+	f, s, _ := pendingRevocation(t)
+	ctx := t.Context()
+	h := fleet.Host{ID: "worker", Platform: "linux", Capacity: resources(1, 1, 0, nil)}
+	if err := f.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int64) {
+		t.Helper()
+		if _, err := f.placeRound(ctx); err != nil {
+			t.Fatal(err)
+		}
+		view, err := f.fleetView(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := view.Hosts[0].Projects; got != want {
+			t.Errorf("idle host reports %d projects, want %d", got, want)
+		}
+	}
+	check(1)
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+}
+
+func TestScheduleDuration(t *testing.T) {
+	t.Parallel()
+	q := &v1.Schedule{Cpus: 1, MemoryMib: 1, Seconds: int64((time.Duration(1<<63-1) - cleanupTime) / time.Second)}
+	if err := checkSchedule(q); err != nil {
+		t.Fatal(err)
+	}
+	q.Seconds++
+	if checkSchedule(q) == nil {
+		t.Fatal("accepted a limit that overflows with cleanup")
+	}
+}

@@ -203,7 +203,7 @@ func (s *state) refusals(p Policy, m *member, q Request, need Resources, now tim
 
 // admit moves a queued request into a new reservation. The caller has checked refusals.
 func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) *holding {
-	need := s.demand(e.Request)
+	need := s.demand(e.Request, m)
 	s.Fence++
 	s.Epoch++
 	r := &holding{

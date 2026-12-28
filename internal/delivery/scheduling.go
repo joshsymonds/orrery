@@ -18,7 +18,7 @@ import (
 const (
 	// These bounds keep every amount, time and price within the numbers that hold them.
 	mostUnits   = 1 << 32
-	mostSeconds = 366 * 24 * 3600
+	mostSeconds = int64((math.MaxInt64 - cleanupTime) / time.Second)
 	// mostMillis is the end of the year 9999, after which a time has no text form.
 	mostMillis = 253_402_300_799_999
 	mostFresh  = int64(math.MaxInt64 / time.Second)
@@ -33,9 +33,11 @@ func checkSchedule(n *v1.Schedule) error {
 		return invalid("schedule needs cpus and memoryMib of at least 1")
 	case n.MaxMicros < 0 || n.StorageMib < 0 || n.Seconds < 0 || n.Deadline < 0:
 		return invalid("schedule maxMicros, storageMib, seconds and deadline cannot be negative")
-	case n.Cpus > mostUnits || n.MemoryMib > mostUnits || n.StorageMib > mostUnits || n.Seconds > mostSeconds ||
+	case n.Cpus > mostUnits || n.MemoryMib > mostUnits || n.StorageMib > mostUnits ||
 		n.Deadline > mostMillis:
-		return invalid("schedule asks for more than any host has or can be paid for; seconds is at most a year")
+		return invalid("schedule asks for more than any host has or can be paid for")
+	case n.Seconds > mostSeconds:
+		return invalid("schedule seconds plus cleanup exceeds the supported duration")
 	case slices.ContainsFunc(n.External, func(value string) bool { return !externalDigest.MatchString(value) }):
 		return invalid("external inputs need sha256: followed by the lowercase content digest")
 	case slices.Contains(n.Devices, ""):

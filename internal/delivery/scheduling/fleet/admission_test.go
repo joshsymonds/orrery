@@ -88,3 +88,38 @@ func TestStartAfterRateCut(t *testing.T) {
 		t.Fatal("old rate exceeds new budget")
 	}
 }
+
+func TestAdmissionReasonsKeepSuitableHost(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	for _, id := range []string{"a", "b", "c", "d"} {
+		h := hostB()
+		h.ID, h.Projects = id, nil
+		y.join(h)
+	}
+	q := job("waiting", size(1, 12, 0))
+	q.Capabilities, q.Isolation = []string{"builder"}, "sandbox"
+	h := hostA()
+	h.ID, h.Capabilities, h.Isolation = "z", q.Capabilities, []string{q.Isolation}
+	y.join(h)
+	y.must(y.Drain(t.Context(), h.ID, time.Time{}))
+	y.enqueue(q)
+
+	check := func(want fleet.ReasonCode) {
+		t.Helper()
+		d := decision(t, y.round(), q.ID)
+		if d.Action != fleet.ActionWait || len(d.Reasons) == 0 {
+			t.Fatalf("expected bounded wait explanation, got %+v", d)
+		}
+		if r := d.Reasons[0]; r.Host != h.ID || r.Code != want {
+			t.Errorf("want %s on %s first, got %v", want, h.ID, codes(d.Reasons))
+		}
+		if r := d.Reasons[len(d.Reasons)-1]; r.Host != "" || r.Code != "omitted" || r.Detail == "" {
+			t.Errorf("missing omission count, got %+v", r)
+		}
+	}
+	check(fleet.ReasonDraining)
+	y.must(y.Resume(t.Context(), h.ID))
+	y.report(fleet.Observation{Host: h.ID, Boot: "z-boot-1", Unmanaged: h.Capacity})
+	check(fleet.ReasonCapacity)
+}

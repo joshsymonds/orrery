@@ -80,3 +80,20 @@ func TestForecastUsesSelectedHostsDeadlineEstimate(t *testing.T) {
 		t.Fatalf("wait metrics = %+v", m)
 	}
 }
+
+func TestForecastLongLimitWithTransfer(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	h := hostB()
+	h.BytesPerSecond = 1
+	y.join(h)
+	limit := time.Duration(1<<63-1) - time.Minute
+	q := job("long", h.Capacity, lasting(0, limit))
+	q.Priority = 1
+	q.Inputs = []fleet.Input{{Digest: "missing", Bytes: 120}}
+	y.enqueue(q, job("later", h.Capacity))
+	r := y.round()
+	if d := decision(t, r, "later"); !d.Earliest.Equal(r.At.Add(limit)) {
+		t.Fatalf("transfer wrapped forecast: %+v", d)
+	}
+}

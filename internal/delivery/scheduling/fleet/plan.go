@@ -81,6 +81,8 @@ func (ln *lane) fitsAt(use []int64, quiet bool, at time.Time, protect bool) bool
 
 // seat is one request on one lane it may use.
 type seat struct {
+	need     Resources
+	use      []int64
 	lane     int
 	host     string
 	est      estimate
@@ -96,8 +98,6 @@ type seat struct {
 // job is a queued request prepared for planning.
 type job struct {
 	e        *entry
-	need     Resources
-	use      []int64
 	occupies time.Duration
 	waited   time.Duration
 	aged     bool
@@ -218,10 +218,9 @@ func (pl *planner) vector(r Resources) []int64 {
 func (pl *planner) prepare(e *entry) *job {
 	q := e.Request
 	j := &job{
-		e: e, need: pl.s.demand(q), occupies: q.Limit + q.Cleanup, blocked: true,
+		e: e, occupies: q.Limit + q.Cleanup, blocked: true,
 		waited: max(0, pl.now.Sub(q.Submitted)), priority: q.Priority,
 	}
-	j.use = pl.vector(j.need)
 	j.aged = pl.p.StarveAfter > 0 && j.waited >= pl.p.StarveAfter
 	if pl.p.AgeStep > 0 {
 		steps := int64(j.waited / pl.p.AgeStep)
@@ -232,15 +231,16 @@ func (pl *planner) prepare(e *entry) *job {
 		}
 	}
 	for i, ln := range pl.lanes {
-		if len(pl.s.unfit(ln.m, q, j.need, pl.now)) > 0 {
+		need := pl.s.demand(q, ln.m)
+		if len(pl.s.unfit(ln.m, q, need, pl.now)) > 0 {
 			continue
 		}
 		j.blocked = false
-		if pl.s.PlacementOff || len(pl.s.unready(pl.p, ln.m, q, j.need, pl.now)) > 0 ||
+		if pl.s.PlacementOff || len(pl.s.unready(pl.p, ln.m, q, need, pl.now)) > 0 ||
 			e.declines(ln.m.Host.ID, pl.now) {
 			continue
 		}
-		j.seats = append(j.seats, pl.seat(j, i))
+		j.seats = append(j.seats, pl.seat(j, i, need))
 	}
 	fastest := q.Limit // no estimate exceeds it
 	for _, st := range j.seats {
@@ -266,16 +266,17 @@ func (e *entry) declines(host string, now time.Time) bool {
 	return now.Before(e.DeclinedUntil) && slices.Contains(e.Declined, host)
 }
 
-func (pl *planner) seat(j *job, i int) seat {
+func (pl *planner) seat(j *job, i int, need Resources) seat {
 	h, q := pl.lanes[i].m.Host, j.e.Request
 	st := seat{
-		lane: i, host: h.ID, est: pl.s.predict(q, pl.lanes[i].m), ceiling: ceiling(h, q, j.need),
-		moving: pl.lanes[i].m.missing(q), headroom: h.Capacity.MilliCPU - j.need.MilliCPU,
+		need: need, use: pl.vector(need),
+		lane: i, host: h.ID, est: pl.s.predict(q, pl.lanes[i].m), ceiling: ceiling(h, q, need),
+		moving: pl.lanes[i].m.missing(q), headroom: h.Capacity.MilliCPU - need.MilliCPU,
 	}
 	st.risk = ceilDiv(h.InterruptPPM*int64(st.est.expected/time.Second), secondsPerHour)
 	st.late = !q.Deadline.IsZero() && pl.now.Add(st.est.high).After(q.Deadline)
 	for kind, n := range h.Capacity.Devices {
-		if n > 0 && j.need.Devices[kind] == 0 {
+		if n > 0 && need.Devices[kind] == 0 {
 			st.scarce++
 		}
 	}
@@ -408,7 +409,7 @@ func (pl *planner) affords(j *job, st seat, h *start) bool {
 // open reports whether a job can start on a seat now without delaying protected work.
 func (pl *planner) open(j *job, st seat) bool {
 	ln := pl.lanes[st.lane]
-	return pl.affords(j, st, pl.protected) && ln.fits(j.use, j.e.Request.Quiet, pl.now, pl.now.Add(j.occupies))
+	return pl.affords(j, st, pl.protected) && ln.fits(st.use, j.e.Request.Quiet, pl.now, pl.now.Add(j.occupies))
 }
 
 func (pl *planner) take(j *job, st seat) {
@@ -439,7 +440,7 @@ func (pl *planner) occupy(j *job, st seat) {
 			start:  pl.now,
 			end:    pl.now.Add(st.est.expected),
 			latest: pl.now.Add(j.occupies),
-			use:    j.use,
+			use:    st.use,
 			quiet:  j.e.Request.Quiet,
 		},
 	)
@@ -458,7 +459,7 @@ func (pl *planner) hold(j *job) *lane {
 		return nil
 	}
 	ln := pl.lanes[st.lane]
-	ln.push(span{start: at, end: at.Add(j.occupies), use: j.use, quiet: j.e.Request.Quiet, held: true})
+	ln.push(span{start: at, end: at.Add(j.occupies), use: st.use, quiet: j.e.Request.Quiet, held: true})
 	pl.protected = &start{job: j, seat: st, until: at}
 	const headStart = 3
 	pl.cur.score[headStart] += int64(at.Sub(pl.now) / time.Second)
@@ -488,7 +489,7 @@ func (pl *planner) earliest(j *job) (time.Time, seat, bool) {
 			if expires := ln.m.Host.ExpiresAt; !expires.IsZero() && end.After(expires) {
 				break
 			}
-			if ln.fits(j.use, j.e.Request.Quiet, at, end) {
+			if ln.fits(st.use, j.e.Request.Quiet, at, end) {
 				when, where, found = at, st, true
 				break
 			}
@@ -581,7 +582,7 @@ func (pl *planner) forecast(waiting []*job) map[string]forecast {
 	for _, j := range waiting[:min(len(waiting), estimated)] {
 		if at, st, ok := pl.earliest(j); ok {
 			ln := pl.lanes[st.lane]
-			ln.push(span{start: at, end: at.Add(st.est.expected), use: j.use, quiet: j.e.Request.Quiet})
+			ln.push(span{start: at, end: at.Add(st.est.expected), use: st.use, quiet: j.e.Request.Quiet})
 			ln.left -= st.ceiling
 			pl.budget[j.e.Request.Budget] -= st.ceiling
 			out[j.id()] = forecast{at: at, host: st.host, high: st.est.high}
@@ -597,13 +598,13 @@ type forecast struct {
 }
 
 // heldFrom names the waiter whose budget or capacity prevents a backfill.
-func (pl *planner) heldFrom(j *job, ln *lane) (string, time.Time) {
+func (pl *planner) heldFrom(j *job, ln *lane, need Resources) (string, time.Time) {
 	h := pl.protected
 	if h == nil || h.job == j {
 		return "", time.Time{}
 	}
 	if pl.lanes[h.seat.lane] == ln && h.until.Before(pl.now.Add(j.occupies)) &&
-		!ln.fitsAt(j.use, j.e.Request.Quiet, h.until, true) {
+		!ln.fitsAt(pl.vector(need), j.e.Request.Quiet, h.until, true) {
 		return h.job.id(), h.until
 	}
 	if h.seat.ceiling > 0 {

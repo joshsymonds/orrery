@@ -31,7 +31,7 @@ func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
 		}
 		for _, st := range starts {
 			// The planner uses the same rules. This check is what makes an overbooked admission impossible.
-			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.job.need, now)) == 0 {
+			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.seat.need, now)) == 0 {
 				st.job.e.BackfillByHost = nil
 				h := s.admit(l.policy, st.job.e, m, now, why)
 				h.BackfillUntil = st.until
@@ -127,16 +127,47 @@ func (pl *planner) reasons(j *job) []Reason {
 	var out []Reason
 	for _, ln := range pl.lanes {
 		h := ln.m.Host.ID
-		out = append(out, pl.s.refusals(pl.p, ln.m, j.e.Request, j.need, pl.now)...)
+		need := pl.s.demand(j.e.Request, ln.m)
+		out = append(out, pl.s.refusals(pl.p, ln.m, j.e.Request, need, pl.now)...)
 		if j.e.declines(h, pl.now) {
 			out = append(out, Reason{Code: ReasonDeclined, Host: h, Detail: j.e.DeclinedWhy})
 		}
-		if by, at := pl.heldFrom(j, ln); by != "" {
+		if by, at := pl.heldFrom(j, ln, need); by != "" {
 			out = append(out, Reason{Code: ReasonHeld, Host: h,
 				Detail: fmt.Sprintf("would delay %s, expected to start %s", by, at.Format(time.RFC3339))})
 		}
 	}
-	return out[:min(len(out), reasonsKept)]
+	if len(out) <= reasonsKept {
+		return out
+	}
+	return pl.summarizeReasons(j, out)
+}
+
+// summarizeReasons favors hosts that could run the request without changing enrollment,
+// budget or the request itself. Within each group show one blocker per host before extras.
+func (pl *planner) summarizeReasons(j *job, reasons []Reason) []Reason {
+	type group struct {
+		first, extra []Reason
+	}
+	var suitable, other group
+	var current *group
+	for i, r := range reasons {
+		if i == 0 || reasons[i-1].Host != r.Host {
+			current = &other
+			m := pl.s.Hosts[r.Host]
+			if !j.blocked && len(pl.s.unfit(m, j.e.Request, pl.s.demand(j.e.Request, m), pl.now)) == 0 {
+				current = &suitable
+			}
+			current.first = append(current.first, r)
+		} else {
+			current.extra = append(current.extra, r)
+		}
+	}
+	out := make([]Reason, 0, reasonsKept)
+	for _, batch := range [][]Reason{suitable.first, suitable.extra, other.first, other.extra} {
+		out = append(out, batch[:min(len(batch), reasonsKept-1-len(out))]...)
+	}
+	return append(out, Reason{Code: "omitted", Detail: fmt.Sprintf("%d more reasons", len(reasons)-len(out))})
 }
 
 // nextWake is the first future time at which the result can change without an event.

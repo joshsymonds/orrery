@@ -100,8 +100,8 @@ func (pl *planner) metrics(v *variant) Metrics {
 		if f, ok := expected[j.id()]; ok {
 			wait, high = f.at.Sub(pl.now), f.high
 		}
-		out.TotalWait += wait
-		if by := j.e.Request.Deadline; !by.IsZero() && pl.now.Add(wait+high).After(by) {
+		out.TotalWait = addDuration(out.TotalWait, wait)
+		if by := j.e.Request.Deadline; !by.IsZero() && pl.now.Add(wait).Add(high).After(by) {
 			out.Late++
 		}
 	}
@@ -124,14 +124,17 @@ func (pl *planner) alternatives(ranked *variant, first []*job) []*variant {
 		return order
 	}
 	work := func(j *job) float64 {
-		return float64(j.need.share(pl.lanes[j.seats[0].lane].m.Host.Capacity)) * j.seats[0].est.expected.Seconds()
+		st := j.seats[0]
+		return float64(st.need.share(pl.lanes[st.lane].m.Host.Capacity)) * st.est.expected.Seconds()
 	}
 	found := []*variant{
 		ranked,
 		// Smallest work first starts more of it.
 		pl.variant(within(func(a, b *job) int { return cmp.Compare(work(a), work(b)) }), false),
 		// Scarce devices first keeps them from idling behind ordinary work.
-		pl.variant(within(func(a, b *job) int { return cmp.Compare(len(b.need.Devices), len(a.need.Devices)) }), false),
+		pl.variant(within(func(a, b *job) int {
+			return cmp.Compare(len(b.e.Request.Need.Devices), len(a.e.Request.Need.Devices))
+		}), false),
 		// Unpriced hosts only spends nothing.
 		pl.variant(first, true),
 	}
@@ -255,7 +258,7 @@ func (pl *planner) contender(j *job) Contender {
 		Priority: j.priority,
 		Waited:   j.waited,
 		Deadline: q.Deadline,
-		Need:     j.need,
+		Need:     j.seats[0].need,
 		Quiet:    q.Quiet,
 		Expected: est.expected,
 		High:     est.high,
@@ -337,7 +340,7 @@ func (s *state) chooseStart(policy Policy, p Placement, now time.Time, why strin
 	if e == nil || m == nil {
 		return Reservation{}, fmt.Errorf("%w: %s on %s", ErrStale, p.Request, p.Host)
 	}
-	if reasons := s.refusals(policy, m, e.Request, s.demand(e.Request), now); len(reasons) > 0 {
+	if reasons := s.refusals(policy, m, e.Request, s.demand(e.Request, m), now); len(reasons) > 0 {
 		return Reservation{}, fmt.Errorf("%w: %s can no longer start on %s: %s %s",
 			ErrStale, p.Request, p.Host, reasons[0].Code, reasons[0].Detail)
 	}
@@ -380,13 +383,12 @@ func (s *state) decline(o *Offer, chosen Option, p Policy, now time.Time, why st
 		}
 		e.BackfillByHost = nil
 		e.Declined, e.DeclinedUntil, e.DeclinedWhy = nil, time.Time{}, ""
-		need := s.demand(e.Request)
 		for _, other := range o.Options {
 			for _, st := range other.Start {
 				// Where the chosen starts already occupy the host, the choice
 				// was an ordering. Let release make the host available immediately.
 				if st.Request == id && !slices.Contains(e.Declined, st.Host) &&
-					len(s.crowded(s.Hosts[st.Host], e.Request, need)) == 0 {
+					len(s.crowded(s.Hosts[st.Host], e.Request, s.demand(e.Request, s.Hosts[st.Host]))) == 0 {
 					e.DeclinedUntil, e.DeclinedWhy = until, why
 					e.Declined = append(e.Declined, st.Host)
 				}
