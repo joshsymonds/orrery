@@ -127,14 +127,7 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 			record = workspaceRecord(record.GetDesign())
 		}
 		next[row.ID] = threadRecord{saved.Version, record, saved.Closed}
-		if _, known := idx.workspaces[row.ID]; !known {
-			if roots := c.workspaceRoots(record.Design); len(roots) > 0 {
-				if idx.workspaces == nil {
-					idx.workspaces = make(map[string]map[projectLocation]string)
-				}
-				idx.workspaces[row.ID] = roots
-			}
-		}
+		idx.seedWorkspaces(c, row.ID, record.Design)
 	}
 	idx.records = next
 	return next, nil
@@ -201,9 +194,9 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		return d, nil
 	}
 	if id == "" {
-		schedules, err := c.db.PendingScheduleProjects(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("index scheduled checkouts: %w", err)
+		schedules, scheduleErr := c.db.PendingScheduleProjects(ctx)
+		if scheduleErr != nil {
+			return nil, fmt.Errorf("index scheduled checkouts: %w", scheduleErr)
 		}
 		for _, schedule := range schedules {
 			d.addAddress(c.location(schedule.ProjectHost, schedule.ProjectDir))
@@ -586,28 +579,15 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 	}
 	idx.Unlock()
 
-	changed := !maps.Equal(previous, roots)
-	var before, after threadDirectory
-	if changed {
-		before.roots = make(map[projectLocation]projectLocation)
-		after.roots = make(map[projectLocation]projectLocation)
-		before.indexCheckouts(host, previous)
-		after.indexCheckouts(host, roots)
-	}
+	changed, before, after := checkoutChange(host, previous, roots)
 	var dirs, wakes []string
 	for len(rows) > 0 {
 		loc := projectLocation{host, rows[0].Dir}
 		dirs = append(dirs, loc.dir)
 		refresh := changed && before.root(loc) != after.root(loc)
 		if refresh {
-			// Refresh the directory even without a transcript event.
 			wakes = append(wakes, after.root(loc).threadID())
-			// A virtual reader on the original directory has no session
-			// row yet. Include that address when discovery exposed it.
-			prior := before.root(loc).threadID()
-			if _, visible := discovered[prior]; visible || len(previous) > 0 {
-				wakes = append(wakes, prior)
-			}
+			wakes = appendPrior(wakes, discovered, before.root(loc), len(previous) > 0)
 		}
 		for len(rows) > 0 && rows[0].Dir == loc.dir {
 			if refresh {
@@ -645,4 +625,36 @@ func (c *Controller) ServiceSeen(ctx context.Context, id string) error {
 		return fmt.Errorf("mark Shipper history seen: %w", err)
 	}
 	return nil
+}
+
+func (idx *threadIndex) seedWorkspaces(c *Controller, id string, design *v1.Design) {
+	if _, known := idx.workspaces[id]; !known {
+		if roots := c.workspaceRoots(design); len(roots) > 0 {
+			if idx.workspaces == nil {
+				idx.workspaces = make(map[string]map[projectLocation]string)
+			}
+			idx.workspaces[id] = roots
+		}
+	}
+}
+
+func checkoutChange(host string, previous, roots map[string]string) (bool, threadDirectory, threadDirectory) {
+	changed := !maps.Equal(previous, roots)
+	var before, after threadDirectory
+	if changed {
+		before.roots = make(map[projectLocation]projectLocation)
+		after.roots = make(map[projectLocation]projectLocation)
+		before.indexCheckouts(host, previous)
+		after.indexCheckouts(host, roots)
+	}
+	return changed, before, after
+}
+
+// A virtual reader on the original directory has no session row yet.
+func appendPrior(ids []string, discovered map[string]projectLocation, prior projectLocation, reported bool) []string {
+	id := prior.threadID()
+	if _, visible := discovered[id]; visible || reported {
+		return append(ids, id)
+	}
+	return ids
 }

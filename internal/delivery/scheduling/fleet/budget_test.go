@@ -15,6 +15,7 @@ func TestProbeRespectsUnansweredBudget(t *testing.T) {
 			name = "host"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			y := newYard(t)
 			ctx := t.Context()
 			h := hostB()

@@ -51,8 +51,13 @@ func TestScheduleProjectRequiresServingNode(t *testing.T) {
 	linked := repo + "-worktrees/topic"
 	stepGitTestRun(t, repo, "worktree", "add", "--detach", linked, "HEAD")
 	m := Manager{files: hostexec.Map{otherHost: hostexec.NewLocal()}, hosts: map[string]holderhost.Host{
-		otherHost: scheduleNode{newReadyHost(false)},
+		otherHost: scheduleNode{newReadyHost(true)},
 	}}
+
+	if got := m.ScheduleProjectDir(t.Context(), otherHost, linked); got != repo {
+		t.Fatalf("compatible node did not share registered project: %s", got)
+	}
+	m.hosts[otherHost] = scheduleNode{newReadyHost(false)}
 	if got := m.ScheduleProjectDir(t.Context(), otherHost, linked); got != linked {
 		t.Errorf("used a node without an open compatible Take: %q", got)
 	}
@@ -151,7 +156,7 @@ type slowScheduleHost struct {
 }
 
 func (slowScheduleHost) ScheduleWorktreeDirs(context.Context, string) ([]string, error) {
-	var dirs []string
+	dirs := make([]string, 0, 25)
 	for i := range 25 {
 		dirs = append(dirs, alphaDir+".worktrees/topic"+strconv.Itoa(i))
 	}

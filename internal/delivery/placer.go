@@ -89,43 +89,47 @@ func (c *Controller) startFleet(ctx context.Context) {
 		if err := c.loadDebts(); err != nil {
 			c.log.WarnContext(ctx, "find owed cleanups", "error", err)
 		}
-		// Retention is due even while there is nothing to place.
-		tidying := time.NewTicker(tidyEvery)
-		defer tidying.Stop()
-		var sweep <-chan struct{}
-		defer func() {
-			if sweep != nil {
-				<-sweep
-			}
-		}()
-		var tidied time.Time
-		for {
-			next, err := c.placeRound(ctx)
-			if ctx.Err() != nil {
-				return
-			}
-			if err != nil {
-				c.log.WarnContext(ctx, "place scheduled work", "error", err)
-				next = retryAfter
-			}
-			if !c.now().Before(tidied.Add(tidyEvery)) {
-				sweep = c.startRetention(ctx, sweep)
-				tidied = c.now()
-			}
-			next = sooner(next, c.collectDebts(ctx))
-			var timer <-chan time.Time
-			if next > 0 {
-				timer = c.intervals.After(next)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-c.fleetWake:
-			case <-timer:
-			case <-tidying.C:
-			}
-		}
+		c.placeUntilStopped(ctx)
 	})
+}
+
+func (c *Controller) placeUntilStopped(ctx context.Context) {
+	// Retention is due even while there is nothing to place.
+	tidying := time.NewTicker(tidyEvery)
+	defer tidying.Stop()
+	var sweep <-chan struct{}
+	defer func() {
+		if sweep != nil {
+			<-sweep
+		}
+	}()
+	var tidied time.Time
+	for {
+		next, err := c.placeRound(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			c.log.WarnContext(ctx, "place scheduled work", "error", err)
+			next = retryAfter
+		}
+		if !c.now().Before(tidied.Add(tidyEvery)) {
+			sweep = c.startRetention(ctx, sweep)
+			tidied = c.now()
+		}
+		next = sooner(next, c.collectDebts(ctx))
+		var timer <-chan time.Time
+		if next > 0 {
+			timer = c.intervals.After(next)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.fleetWake:
+		case <-timer:
+		case <-tidying.C:
+		}
+	}
 }
 
 // resumeWatch goes on judging quiet runs from the samples that were taken before they started.
@@ -574,12 +578,7 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 	if c.rebooting(snap, host, now.Boot) {
 		return fmt.Errorf("%w of %s", errPreviousBoot, host)
 	}
-	var live []int64
-	for _, r := range snap.Live {
-		if r.Host == host && r.Phase != fleet.Reserved {
-			live = append(live, r.Ticket.Fence)
-		}
-	}
+	live := liveFences(snap, host)
 	c.placing.Lock()
 	runs := c.placing.watch.runs(host, now, sampled)
 	rate := c.placing.watch.add(host, now, sampled, live)
@@ -787,4 +786,14 @@ func (c *Controller) choose(ctx context.Context, offer *fleet.Offer) error {
 		return fmt.Errorf("apply choice: %w", err)
 	}
 	return nil
+}
+
+func liveFences(snap fleet.Snapshot, host string) []int64 {
+	var live []int64
+	for _, r := range snap.Live {
+		if r.Host == host && r.Phase != fleet.Reserved {
+			live = append(live, r.Ticket.Fence)
+		}
+	}
+	return live
 }

@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-
-	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // discardable is the lock reason of a worktree that holds nothing to keep: one whose checkout has not finished, or one
@@ -178,7 +176,7 @@ func (p place) linked() (string, bool) {
 	if err != nil || !info.IsDir() {
 		return "", false
 	}
-	admin, _, err := registrationAt(context.Background(), hostexec.NewLocal(), p.dir, p.common)
+	admin, _, err := registrationAt(localGitPath, p.dir, p.common)
 	return admin, err == nil
 }
 
@@ -279,7 +277,7 @@ func ProjectRoot(root string) string {
 	if !info.Mode().IsRegular() {
 		return root
 	}
-	_, common, err := registrationAt(context.Background(), hostexec.NewLocal(), root, "")
+	_, common, err := registrationAt(localGitPath, root, "")
 	if err != nil {
 		return root
 	}

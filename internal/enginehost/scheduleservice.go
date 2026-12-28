@@ -504,8 +504,8 @@ func (s *Schedules) projectDirs(ctx context.Context, scope project) ([]string, e
 		})
 	}
 	group.Wait()
-	if err := probe.Err(); err != nil {
-		return nil, scheduleError(err)
+	if probeErr := probe.Err(); probeErr != nil {
+		return nil, scheduleError(probeErr)
 	}
 	dirs := []string{scope.dir}
 	for i, ok := range include {
