@@ -36,10 +36,12 @@ type changeHub struct {
 // hubSubscriber is one subscriber of a changeHub. session is the session it follows, or empty while it follows every
 // message. The hub's mu guards session.
 type hubSubscriber struct {
-	wake    chan struct{}
-	session string
-	shipper bool
-	roles   map[string]struct{}
+	refreshProject bool
+	wake           chan struct{}
+	session        string
+	members        []string
+	during         map[string]bool
+	roles          map[string]struct{}
 }
 
 // newChangeHub returns a hub over changes that arms its retry timer through newTimer, or through time.NewTimer when
@@ -151,6 +153,12 @@ func (h *changeHub) signal(ctx context.Context, msg *enginev1.ChangesWatchRespon
 		if !sub.concerns(msg) {
 			continue
 		}
+		// Directory changes carry both the affected ordinary ID and a
+		// Shipper ID, even if coalesced with a transcript append.
+		if sub.session != "" &&
+			(msg.GetOpened() || msg.GetSeq() == 0 || slices.ContainsFunc(msg.GetSessions(), protocol.ServiceThread)) {
+			sub.refreshProject = true
+		}
 		if sub.roles != nil {
 			sub.collectRoles(msg)
 		}
@@ -165,10 +173,49 @@ func (h *changeHub) signal(ctx context.Context, msg *enginev1.ChangesWatchRespon
 // subscriber that follows no session, or one whose sessions include the session sub follows. The caller holds the
 // hub's mu.
 func (sub *hubSubscriber) concerns(msg *enginev1.ChangesWatchResponse) bool {
-	// A directory change may name a new member before Project has told
-	// the watch about it. Recheck Shipper membership on service hints.
-	return msg.GetOpened() || sub.session == "" || slices.Contains(msg.GetSessions(), sub.session) ||
-		sub.shipper && slices.ContainsFunc(msg.GetSessions(), protocol.ServiceThread)
+	if msg.GetOpened() || sub.session == "" {
+		return true
+	}
+	for _, id := range msg.GetSessions() {
+		if id == sub.session || slices.Contains(sub.members, id) {
+			return true
+		}
+		if sub.during != nil && protocol.ServiceThread(id) {
+			sub.during[id] = true
+		}
+	}
+	return false
+}
+
+func (h *changeHub) takeProjectRefresh(sub *hubSubscriber) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	refresh := sub.refreshProject
+	sub.refreshProject = false
+	return refresh
+}
+
+// Keep hints racing the projection until we know which histories it joined.
+// A newly joined member may have changed after its events were read.
+func (h *changeHub) trackMembers(sub *hubSubscriber, w *sessionWatch) func() {
+	h.mu.Lock()
+	sub.during = make(map[string]bool)
+	h.mu.Unlock()
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		sub.members = w.historyIDs
+		for _, id := range sub.members {
+			if sub.during[id] {
+				select {
+				case sub.wake <- struct{}{}:
+				default:
+				}
+				break
+			}
+		}
+		sub.during = nil
+	}
 }
 
 // run keeps a call open until ctx ends. It first waits for prev, the goroutine of the call before it, to exit, so no

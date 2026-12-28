@@ -55,6 +55,8 @@ type threadIndex struct {
 	records    map[string]threadRecord
 	discovered map[string]projectLocation
 	changes    sync.Map
+	addresses  map[string]projectLocation
+	workspaces map[string]map[projectLocation]string
 	checkouts  map[string]map[string]string // last reported checkout roots by host
 	timers     map[string]roleTimer
 	stopped    bool
@@ -125,6 +127,14 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 			record = workspaceRecord(record.GetDesign())
 		}
 		next[row.ID] = threadRecord{saved.Version, record, saved.Closed}
+		if _, known := idx.workspaces[row.ID]; !known {
+			if roots := c.workspaceRoots(record.Design); len(roots) > 0 {
+				if idx.workspaces == nil {
+					idx.workspaces = make(map[string]map[projectLocation]string)
+				}
+				idx.workspaces[row.ID] = roots
+			}
+		}
 	}
 	idx.records = next
 	return next, nil
@@ -148,15 +158,6 @@ func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
 }
 
 func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly bool) (*threadDirectory, error) {
-	d := &threadDirectory{
-		projects:     map[string]*projectView{},
-		aliases:      map[string]projectLocation{},
-		roots:        map[projectLocation]projectLocation{},
-		rows:         map[string]store.ConversationProject{},
-		repositories: map[string]string{},
-		panes:        map[string]string{},
-		resolved:     map[projectLocation]projectLocation{},
-	}
 	// An ordinary conversation can predate the reservation of role IDs.
 	// Its stored kind determines whether a targeted read needs host roots.
 	shipperID := id != schedulerID() && protocol.ServiceThread(id)
@@ -173,15 +174,28 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 			rows,
 			func(r store.ConversationProject) bool { return r.ID == id && r.Kind == store.KindEngine },
 		)
-	if ordinary || id != schedulerID() {
-		sources, err := c.threadSources(ctx)
-		if err != nil {
-			return nil, err
-		}
-		d.indexSources(c, sources)
-		if failure := d.indexHosts(ctx, c, id == ""); failure != nil {
-			return nil, failure
-		}
+	if id == schedulerID() && !ordinary {
+		d := &threadDirectory{rows: map[string]store.ConversationProject{}}
+		d.indexRows(c, rows)
+		return d, nil
+	}
+	c.threadIndex.remember(c, rows)
+	sources, err := c.threadSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d := &threadDirectory{
+		projects:     map[string]*projectView{},
+		aliases:      map[string]projectLocation{},
+		roots:        map[projectLocation]projectLocation{},
+		rows:         map[string]store.ConversationProject{},
+		repositories: map[string]string{},
+		panes:        map[string]string{},
+		resolved:     map[projectLocation]projectLocation{},
+	}
+	d.indexSources(c, sources)
+	if failure := d.indexHosts(ctx, c, id == ""); failure != nil {
+		return nil, failure
 	}
 	if panesOnly {
 		return d, nil
@@ -242,6 +256,7 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 		}
 		if report.Host != c.host && report.Host != "" {
 			d.indexCheckouts(report.Host, hb.Checkouts)
+			c.threadIndex.seedCheckouts(report.Host, hb.Checkouts)
 		}
 		if panes {
 			for _, entry := range hb.Panes {
@@ -321,11 +336,7 @@ func (p *projectView) status(c *Controller) string {
 	return c.shipperStatus(l, p.designs)
 }
 
-func (c *Controller) roleRow(d *threadDirectory, id string) *public.HeadlessSession {
-	r := d.rows[id]
-	if p := d.shipper(id); p != nil && p.latest.ID != "" && r.State != "working" {
-		r = p.latest
-	}
+func (c *Controller) roleRow(id string, r store.ConversationProject) *public.HeadlessSession {
 	stamp := func(text string) int64 {
 		unix, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {
@@ -357,6 +368,10 @@ func (c *Controller) Project(
 ) (*connect.Response[v1.ProjectResponse], error) {
 	id := req.Msg.Id
 	d, err := c.projectDirectory(ctx, id, req.Msg.PanesOnly)
+	if err != nil && id == "" && !req.Msg.PanesOnly {
+		// A damaged shipping record cannot hide the fleet conversation.
+		d, err = c.projectDirectory(ctx, schedulerID(), false)
+	}
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, "service status unavailable")
 	}
@@ -365,7 +380,7 @@ func (c *Controller) Project(
 		return connect.NewResponse(&v1.ProjectResponse{PaneRepositories: d.panes}), nil
 	}
 	if id == "" || id == schedulerID() {
-		row := c.roleRow(d, schedulerID())
+		row := c.roleRow(schedulerID(), d.rows[schedulerID()])
 		row.Label, row.Headline, row.ServiceRole = "Scheduler", "Scheduler", "scheduler"
 		summary, hosts, readErr := c.schedulerStatus(ctx)
 		if readErr != nil {
@@ -378,25 +393,30 @@ func (c *Controller) Project(
 		}
 		out.Threads = append(out.Threads, row)
 	}
-	var keys []string
 	if id == "" {
-		keys = slices.Sorted(maps.Keys(d.projects))
+		for _, key := range slices.Sorted(maps.Keys(d.projects)) {
+			out.Threads = append(out.Threads, c.shipperRow(d, key, d.projects[key]))
+		}
 	} else if p := d.shipper(id); p != nil {
 		out.HistoryIds = p.historyIDs(id)
-		keys = []string{id}
-	}
-	for _, key := range keys {
-		p := d.shipper(key)
-		row := c.roleRow(d, key)
-		row.Label, row.Headline, row.ServiceRole = shipper, shipper, "shipper"
-		row.Dir, row.RepositoryId = p.location.dir, p.location.key()
-		if p.location.host != "" {
-			row.Host = p.location.host
-		}
-		row.RoleStatus = p.status(c)
-		out.Threads = append(out.Threads, row)
+		out.Threads = append(out.Threads, c.shipperRow(d, id, p))
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (c *Controller) shipperRow(d *threadDirectory, id string, p *projectView) *public.HeadlessSession {
+	r := d.rows[id]
+	if p.latest.ID != "" && r.State != "working" {
+		r = p.latest
+	}
+	row := c.roleRow(id, r)
+	row.Label, row.Headline, row.ServiceRole = shipper, shipper, "shipper"
+	row.Dir, row.RepositoryId = p.location.dir, p.location.key()
+	if p.location.host != "" {
+		row.Host = p.location.host
+	}
+	row.RoleStatus = p.status(c)
+	return row
 }
 
 // The display key follows the physical checkout. The exact path in the
@@ -512,9 +532,6 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 		return
 	}
 	loc := localProject(repo)
-	if r.closed && d.projects[loc.threadID()] == nil {
-		return
-	}
 	for _, inv := range design.Invocations {
 		if inv.Workspace != "" {
 			at := c.location(inv.Host, inv.Workspace)
@@ -530,6 +547,18 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 				d.aliases[at.threadID()] = at
 			}
 		}
+	}
+}
+
+// The first heartbeat after restart can remove the mapping a watch just read.
+func (idx *threadIndex) seedCheckouts(host string, roots map[string]string) {
+	idx.Lock()
+	defer idx.Unlock()
+	if idx.checkouts == nil {
+		idx.checkouts = make(map[string]map[string]string)
+	}
+	if _, ok := idx.checkouts[host]; !ok {
+		idx.checkouts[host] = roots
 	}
 }
 
@@ -550,7 +579,11 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 		idx.checkouts = make(map[string]map[string]string)
 	}
 	previous := idx.checkouts[host]
-	idx.checkouts[host] = roots
+	discovered := idx.discovered
+	idx.checkouts[host] = maps.Clone(roots)
+	for _, row := range rows {
+		idx.rememberAddress(row.ID, projectLocation{host, row.Dir})
+	}
 	idx.Unlock()
 
 	changed := !maps.Equal(previous, roots)
@@ -569,6 +602,12 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 		if refresh {
 			// Refresh the directory even without a transcript event.
 			wakes = append(wakes, after.root(loc).threadID())
+			// A virtual reader on the original directory has no session
+			// row yet. Include that address when discovery exposed it.
+			prior := before.root(loc).threadID()
+			if _, visible := discovered[prior]; visible || len(previous) > 0 {
+				wakes = append(wakes, prior)
+			}
 		}
 		for len(rows) > 0 && rows[0].Dir == loc.dir {
 			if refresh {
@@ -578,7 +617,8 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 		}
 	}
 	if len(wakes) != 0 && c.ThreadChanges != nil {
-		c.ThreadChanges(0, wakes)
+		slices.Sort(wakes)
+		c.ThreadChanges(0, slices.Compact(wakes))
 	}
 	return dirs, nil
 }

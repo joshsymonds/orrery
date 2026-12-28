@@ -1,9 +1,12 @@
 package delivery
 
 import (
+	"path/filepath"
+	"slices"
 	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // A Design's internal progress is not a repository status change. Compare
@@ -18,20 +21,106 @@ func (c *Controller) notifyDesign(s *state) {
 	facts := c.shipFacts(l, []*state{s})
 	fields := append([]string{repo, s.Execution.String()}, facts.rows...)
 	// Learning a workspace joins histories even when the queue is unchanged.
-	for _, inv := range s.Invocations {
-		if inv.Workspace != "" {
-			fields = append(fields, inv.Host, inv.Workspace)
-		}
-	}
+	roots := c.workspaceRoots(s.Design)
 	for _, instruction := range s.Instructions {
 		if instruction.Withdraw != "" {
 			fields = append(fields, instruction.Withdraw)
 		}
 	}
 	digest := digestID(fields...)
+	ids := c.threadIndex.workspaceChanges(s.id, roots)
 	if prior, ok := c.threadIndex.changes.Swap(s.id, digest); !ok || prior != digest {
-		c.notifyShipper(repo)
+		if repo != "" {
+			ids = append(ids, localProject(repo).threadID())
+		}
 	}
+	if len(ids) > 0 {
+		slices.Sort(ids)
+		c.ThreadChanges(0, slices.Compact(ids))
+	}
+}
+
+func (c *Controller) workspaceRoots(d *v1.Design) map[projectLocation]string {
+	var roots map[projectLocation]string
+	if len(d.GetAgreements()) == 0 {
+		return nil
+	}
+	repo := d.Agreements[len(d.Agreements)-1].Repository
+	for _, inv := range d.Invocations {
+		if inv.Workspace != "" && repo != "" {
+			if roots == nil {
+				roots = make(map[projectLocation]string)
+			}
+			roots[c.location(inv.Host, inv.Workspace)] = repo
+		}
+	}
+	return roots
+}
+
+// Register before reading the source versions so a concurrent commit either
+// appears in the projection or wakes the reader. Only remember addresses,
+// never use these hints to resolve membership or authorize a turn.
+func (idx *threadIndex) remember(c *Controller, rows []store.ConversationProject) {
+	idx.Lock()
+	defer idx.Unlock()
+	for _, row := range rows {
+		if row.Dir != "" {
+			idx.rememberAddress(row.ID, c.location(row.Host, row.Dir))
+		}
+	}
+}
+
+func (idx *threadIndex) rememberAddress(id string, loc projectLocation) {
+	if idx.addresses == nil {
+		idx.addresses = make(map[string]projectLocation)
+	}
+	idx.addresses[id] = loc
+}
+
+func (idx *threadIndex) workspaceChanges(id string, roots map[projectLocation]string) []string {
+	idx.Lock()
+	defer idx.Unlock()
+	prev := idx.workspaces[id]
+	if len(prev) == 0 && len(roots) == 0 {
+		return nil
+	}
+	if idx.workspaces == nil {
+		idx.workspaces = make(map[string]map[projectLocation]string)
+	}
+	idx.workspaces[id] = roots
+	var ids []string
+	for at, repo := range roots {
+		if prev[at] != repo {
+			ids = idx.appendAffected(ids, at, repo)
+		}
+	}
+	for at, repo := range prev {
+		if roots[at] != repo {
+			ids = idx.appendAffected(ids, at, repo)
+		}
+	}
+	return ids
+}
+
+func (idx *threadIndex) appendAffected(ids []string, at projectLocation, repo string) []string {
+	ids = append(ids, at.threadID(), localProject(repo).threadID())
+	for session, loc := range idx.addresses {
+		if loc.host == at.host && withinWorkspace(loc.dir, at.dir) {
+			ids = append(ids, session, loc.threadID())
+		}
+	}
+	return ids
+}
+
+func withinWorkspace(dir, root string) bool {
+	for dir != root {
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+	return true
 }
 
 type roleTimer struct {
