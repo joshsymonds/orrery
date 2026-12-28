@@ -341,9 +341,11 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
             ? closePane(t,pane.id) : t);
         }) : undefined,
         onRename: (...args) => session.onRename?.(...args),
-        onDelivery: (event, sent) => {
+        onDelivery: (event, sent, observed) => {
           session.onDelivery?.(event);
-          if (event.phase === "accepted") update(p => { if (p.draft === sent) setPaneDraft(p, ""); });
+          if (event.phase === "accepted") update(p => {
+            if (p.draft === sent && p.draftPromptId === observed) setPaneDraft(p, "");
+          });
         },
         onReading: anchor => update(p => { p.anchor = anchor; }, "anchor"),
         flushDraft: controls.flush,

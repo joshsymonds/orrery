@@ -232,7 +232,7 @@ export function Dock(props: {
   const [focused, setFocused] = useState(false);
   const inFlight = useRef(false);
   const retryable = useRef<SentText | null>(null);
-  const accepted = useRef(new Map<string, string>());
+  const accepted = useRef(new Map<string, { text: string; reference?: string }>());
   function forgetRetry() {
     if (!retryable.current) return;
     session?.says.forget(retryable.current.promptId);
@@ -408,12 +408,13 @@ export function Dock(props: {
       return;
     }
     const reference = observed.current;
+    const unchanged = () => draft.current === sent && observed.current === reference;
     flash();
     inFlight.current = true;
     let retry: SayDraft | undefined;
     if (session && desktop) {
       const [digest] = await Promise.all([draftDigest(sent), desktop.flushDraft?.(), restoring.current]);
-      if (!mounted.current || draft.current !== sent) {
+      if (!mounted.current || !unchanged()) {
         inFlight.current = false;
         return;
       }
@@ -422,7 +423,7 @@ export function Dock(props: {
       retry = { pane: "", text: sent };
     }
     if (retryable.current?.text !== sent) forgetRetry();
-    const checking = [...accepted.current].find(([, text]) => text === sent)?.[0];
+    const checking = [...accepted.current].find(([, say]) => say.text === sent && say.reference === reference)?.[0];
     const promptId = retryable.current?.promptId ?? checking ?? newPromptId();
     if (!checking) retryable.current = { text: sent, promptId };
     setError("");
@@ -434,11 +435,11 @@ export function Dock(props: {
     }
     try {
       const outcome = await send(sent, promptId, retry, reference);
-      desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent);
+      desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent, reference);
       retryable.current = null;
       setWaitsCleared(pendingKey(pending));
       // Text typed while the send was in flight stays in the box.
-      setText((current) => (current === sent ? "" : current));
+      if (unchanged()) setText("");
       if (outcome.queued && host !== undefined) {
         setNote(dockLines.sendQueued(host));
       }
@@ -469,7 +470,7 @@ export function Dock(props: {
     if (settled === undefined) {
       return;
     }
-    if (session) accepted.current.set(promptId, original);
+    if (session) accepted.current.set(promptId, { text: original, reference });
     void settled(promptId).then((receipt) => {
       accepted.current.delete(promptId);
       if (receipt.state === ReceiptState.DELIVERED) {
@@ -483,7 +484,7 @@ export function Dock(props: {
       session?.says.forget(promptId);
       onUnsent?.(promptId);
       setLocal((current) => current.filter((entry) => entry.promptId !== promptId));
-      if (!session || draft.current !== original) append([original], reference);
+      if (!session || draft.current !== original || observed.current !== reference) append([original], reference);
       setNote("");
       setError(dockLines.sendRefused);
     });
