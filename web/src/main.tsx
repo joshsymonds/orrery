@@ -68,24 +68,26 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 // coalesced makes the call that runs run, one at a time. A call while a run is in flight starts none. A queued call
 // marks one more run, which starts when the one in flight ends, however many queued calls landed meanwhile; any other
 // call is dropped. Nothing runs once stopped holds.
-function coalesced(run: () => Promise<void>, stopped: () => boolean): (queued: boolean) => void {
-  let flying = false;
+// A foreground desktop read can supersede the current request. Polls
+// and events then share the new read, even if the old one never finishes.
+function coalesced(run: () => Promise<void>, stopped: () => boolean) {
+  let flying: Promise<void> | undefined;
   let again = false;
-  const go = (queued: boolean): void => {
+  const go = (queued: boolean, supersede = false): void => {
     if (stopped()) {
       return;
     }
-    if (flying) {
+    if (flying && !supersede) {
       again ||= queued;
       return;
     }
-    flying = true;
-    void run().finally(() => {
-      flying = false;
-      if (again) {
-        again = false;
-        go(true);
-      }
+    again = false;
+    const request = run();
+    flying = request;
+    void request.finally(() => {
+      if (request !== flying) return;
+      flying = undefined;
+      if (again) go(true);
     });
   };
   return go;
@@ -363,10 +365,7 @@ export function start(
   };
   const runRows = coalesced(readRows, isStopped);
   // Browser reloads queue behind an in-flight read. Desktop reloads can overtake it.
-  const reloadRows = () => {
-    if (desktop && !stopped) void readRows();
-    else runRows(true);
-  };
+  const reloadRows = () => runRows(true, !!desktop);
   // pollRows asks for a rows load that is dropped while one is in flight, as a tick's is: the load in flight is as new
   // as the tick, and the next tick polls again.
   const pollRows = () => runRows(false);

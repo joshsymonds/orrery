@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 
 import { createClients, createTransport } from "./client";
 import { start as startPage } from "./main";
+import { fixture } from "./desktop/fixture";
 import { mockTimers } from "./testclock";
 import { turn, until } from "./testwait";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -1342,6 +1343,25 @@ test("A quiet Shipper refreshes on an equal-sequence event and recovers a missed
       await until(t.signal, () => server.watches.length === 2 && status() === "In review", "reconnected status");
       assert.equal(server.watches[1].after, watch.after);
     } finally {
+      stop();
+    }
+  }));
+
+test("Desktop polls share a held initial inventory read", t =>
+  withPage(t.signal, async (root, start) => {
+    mockTimers(t, ["setInterval"]);
+    const server = fakeServer("api");
+    let release!: () => void;
+    server.gate = new Promise<void>(resolve => { release = resolve; });
+    const { bridge } = fixture();
+    const stop = start(root, clientsFor(server), 5000, retryMs, window, undefined, { bridge });
+    try {
+      await until(t.signal, () => server.panesCalls === 1, "initial inventory", { step: turn });
+      t.mock.timers.tick(5000);
+      await act(turn);
+      assert.equal(server.panesCalls, 1);
+    } finally {
+      release();
       stop();
     }
   }));
