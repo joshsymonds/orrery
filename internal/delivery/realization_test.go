@@ -2,12 +2,12 @@ package delivery
 
 import (
 	"errors"
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )

@@ -91,7 +91,14 @@ func TestExpiredRemoteRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	retry := &v1.ActRequest{OperationId: "retry", Action: &v1.ActRequest_RetryAttempt{RetryAttempt: a.Id}}
-	if err = f.retryAttempt(t.Context(), s, s.invocation(engineer), retry, new(v1.ActResponse)); err == nil || s.attempt("retry") != nil {
+	if err = f.retryAttempt(
+		t.Context(),
+		s,
+		s.invocation(engineer),
+		retry,
+		new(v1.ActResponse),
+	); err == nil ||
+		s.attempt("retry") != nil {
 		t.Fatal("accepted missing source", err)
 	}
 }

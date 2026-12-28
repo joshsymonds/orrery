@@ -42,7 +42,12 @@ func TestLeaseStartsInsideWindow(t *testing.T) {
 func TestReassignedTransfer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := &Controller{root: t.TempDir(), fleetWake: make(chan struct{}, 1)}
-		r := fleet.Reservation{Ticket: fleet.Ticket{Request: "job", Fence: 1}, Host: "a", Phase: fleet.Reserved, Request: fleet.Request{ID: "job"}}
+		r := fleet.Reservation{
+			Ticket:  fleet.Ticket{Request: "job", Fence: 1},
+			Host:    "a",
+			Phase:   fleet.Reserved,
+			Request: fleet.Request{ID: "job"},
+		}
 		dir := c.flightDir(r.Request.ID)
 		if err := os.MkdirAll(dir, dirMode); err != nil {
 			t.Fatal(err)
