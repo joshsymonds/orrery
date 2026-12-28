@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { buildTree, projectCheckout, projectOf, scheduleRoutes, type Project, type View } from "./tree";
+import { ScheduleSchema } from "./gen/orrery/v1/schedules_pb";
+import { scheduleProject } from "./schedules";
 import { rowsFrom, type Row } from "./rows";
 
 const serving = "halyard";
@@ -355,5 +357,21 @@ test("A mapped terminal shares one card with its Shipper with or without engine 
     assert.equal(projects.length, 1);
     assert.equal(projects[0].convos[0].row.id, shipper.id);
     assert.equal(projects[0].convos.length, sessions.length + 1);
+  }
+});
+
+test("Mapped checkout and schedule destinations stay exact for independent repositories named like worktrees", () => {
+  const rows = ["/work/app", "/work/app.worktrees/demo"].map((project, i) =>
+    makeRow({key:String(i), label:"Work", project, repositoryId:"repo" + i}));
+  const projects = treeOf(rows);
+  const routes = scheduleRoutes(rows, serving);
+  assert.equal(projects.length, 2);
+  for (const row of rows) {
+    const group = projects.find(p => p.convos[0].key === row.key)!;
+    const checkout = projectCheckout(group, serving, row.key);
+    const schedule = create(ScheduleSchema, {project:{host:row.host, dir:row.project}});
+    assert.equal(scheduleProject(schedule, serving, routes).key, group.key);
+    assert.equal(checkout.dir, row.project);
+    assert.equal(checkout.path, row.project);
   }
 });

@@ -33,7 +33,7 @@ export interface ViewContext extends DesktopSession {
   onArchived?: (row: Row) => void;
   openConversation?: (row: Row) => void;
   usageSlot?: HTMLElement | null;
-  history: Pick<History, "back" | "forward"> & Required<Pick<AppInputs, "address" | "onAddress">>;
+  history: { projectSource?: string } & Pick<History, "back" | "forward"> & Required<Pick<AppInputs, "address" | "onAddress">>;
   onRename(row: Row, title: string, outcome: WriteOutcome<unknown>): void;
   onDelivery(event: Delivery, sent?: string): void;
   onReading(anchor: Pane["anchor"]): void;

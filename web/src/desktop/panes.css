@@ -7,6 +7,8 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .desktop-tint { position: absolute; inset: 0; overflow: hidden; }
 .desktop-tint { background: var(--o-surface-page); pointer-events: none; }
 .desktop-content { position:relative; min-height:0; flex: 1; overflow: auto; }
+/* Keep project actions inside the pane, above the native tab strip. */
+.desktop-content .starter-scrim { position: absolute; }
 .desktop-surface .read.held { background: transparent; }
 
 

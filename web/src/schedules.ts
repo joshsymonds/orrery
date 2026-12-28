@@ -6,7 +6,7 @@ import type { Client } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { Schedule, Schedules } from "./gen/orrery/v1/schedules_pb";
-import { type Project, projectOf } from "./tree";
+import { checkoutKey, type Project, projectOf } from "./tree";
 
 export type ScheduleClient = Client<typeof Schedules>;
 
@@ -75,8 +75,11 @@ export function useSchedules(client: ScheduleClient, beat: unknown, active: bool
 
 // scheduleProject is the project a schedule belongs to, keyed as the tree keys it and holding no conversation.
 export function scheduleProject({ project }: Schedule, serving: string, routes?: ReadonlyMap<string, string>): Project {
-  const place = projectOf(project?.dir ?? "", project?.host || serving, serving);
-  return { ...place, key: routes?.get(place.key) ?? place.key, convos: [], ended: [] };
+  const dir = project?.dir ?? "";
+  const host = project?.host || serving;
+  const key = routes?.get(checkoutKey(dir, host, serving));
+  const place = projectOf(dir, host, serving, key ? "checkout" : "group");
+  return { ...place, key: key ?? place.key, convos: [], ended: [] };
 }
 
 // pending is whether a schedule can still start a conversation by itself, now or once it is resumed.

@@ -254,7 +254,10 @@ test("listen: calls each listener with each receipt taken, and a stopped listene
   assert.deepEqual(heardAgain, ["message-4", "message-5"]);
 });
 
-test("Shipper freezes the last completed prompt through a lost send, new answers and a fresh outbox", async () => {
+test("Shipper keeps the observed prompt through a lost send, new answers and a fresh outbox", () => retryShipper(true));
+test("Shipper keeps an absent reference on retry after seeing another answer", () => retryShipper(false));
+
+async function retryShipper(observed: boolean) {
   const storage = memoryStorage();
   storage.setItem(deviceStorageKey, "web");
   const fake = new FakeInbox(answering);
@@ -272,7 +275,7 @@ test("Shipper freezes the last completed prompt through a lost send, new answers
   }));
   const text = "lift that one";
   const draft = {pane:"mine", text};
-  for (const history of [first, next]) {
+  for (const history of [observed ? first : null, next]) {
     fake.refuseNext(new ConnectError("unavailable", Code.Unavailable));
     await assert.rejects(send(clients, ship, text, "lift", draft, history), /unavailable/);
   }
@@ -281,5 +284,5 @@ test("Shipper freezes the last completed prompt through a lost send, new answers
   await assert.rejects(send(reopened, {...ship, id:"other"}, text, "lift", draft, next), /changed/);
   await send(reopened, ship, text, "lift", draft, next);
   assert.deepEqual(fake.messages.map(({body}) => body.case === "say" && toJson(SayRequestSchema, body.value)),
-    Array(3).fill({id:"ship", promptId:"lift", text, observedPromptId:"observed"}));
-});
+    Array(3).fill({id:"ship", promptId:"lift", text, ...(observed && {observedPromptId:"observed"})}));
+}
