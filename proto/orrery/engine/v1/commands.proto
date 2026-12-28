@@ -14,6 +14,15 @@ message RunCommandRequest {
   string directory = 4;
   bool cancel = 5;
   bool await = 6;
+  Schedule schedule = 7;
+  bool reuse = 8;
+  string design_id = 9;
+  int64 generation = 10;
+  string revision = 11;
+  repeated string blueprints = 12;
+  bool readback = 13;
+  string release = 14;
+  string destination = 15;
 }
 
 message RunCommandResponse {
@@ -26,6 +35,9 @@ message RunCommandResponse {
   bool redacted = 7;
   string limitation = 8;
   string execution = 9;
+  ProcessPlacement placement = 10;
+  CommandAttempt attempt = 11;
+  Observation observation = 12;
 }
 
 // Private worker input. Never included in a Commands service response.

@@ -29,6 +29,15 @@ type RunCommandRequest struct {
 	Directory     string                 `protobuf:"bytes,4,opt,name=directory,proto3" json:"directory,omitempty"`
 	Cancel        bool                   `protobuf:"varint,5,opt,name=cancel,proto3" json:"cancel,omitempty"`
 	Await         bool                   `protobuf:"varint,6,opt,name=await,proto3" json:"await,omitempty"`
+	Schedule      *Schedule              `protobuf:"bytes,7,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	Reuse         bool                   `protobuf:"varint,8,opt,name=reuse,proto3" json:"reuse,omitempty"`
+	DesignId      string                 `protobuf:"bytes,9,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
+	Generation    int64                  `protobuf:"varint,10,opt,name=generation,proto3" json:"generation,omitempty"`
+	Revision      string                 `protobuf:"bytes,11,opt,name=revision,proto3" json:"revision,omitempty"`
+	Blueprints    []string               `protobuf:"bytes,12,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	Readback      bool                   `protobuf:"varint,13,opt,name=readback,proto3" json:"readback,omitempty"`
+	Release       string                 `protobuf:"bytes,14,opt,name=release,proto3" json:"release,omitempty"`
+	Destination   string                 `protobuf:"bytes,15,opt,name=destination,proto3" json:"destination,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -105,6 +114,69 @@ func (x *RunCommandRequest) GetAwait() bool {
 	return false
 }
 
+func (x *RunCommandRequest) GetSchedule() *Schedule {
+	if x != nil {
+		return x.Schedule
+	}
+	return nil
+}
+
+func (x *RunCommandRequest) GetReuse() bool {
+	if x != nil {
+		return x.Reuse
+	}
+	return false
+}
+
+func (x *RunCommandRequest) GetDesignId() string {
+	if x != nil {
+		return x.DesignId
+	}
+	return ""
+}
+
+func (x *RunCommandRequest) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *RunCommandRequest) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *RunCommandRequest) GetBlueprints() []string {
+	if x != nil {
+		return x.Blueprints
+	}
+	return nil
+}
+
+func (x *RunCommandRequest) GetReadback() bool {
+	if x != nil {
+		return x.Readback
+	}
+	return false
+}
+
+func (x *RunCommandRequest) GetRelease() string {
+	if x != nil {
+		return x.Release
+	}
+	return ""
+}
+
+func (x *RunCommandRequest) GetDestination() string {
+	if x != nil {
+		return x.Destination
+	}
+	return ""
+}
+
 type RunCommandResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	OperationId   string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
@@ -116,6 +188,9 @@ type RunCommandResponse struct {
 	Redacted      bool                   `protobuf:"varint,7,opt,name=redacted,proto3" json:"redacted,omitempty"`
 	Limitation    string                 `protobuf:"bytes,8,opt,name=limitation,proto3" json:"limitation,omitempty"`
 	Execution     string                 `protobuf:"bytes,9,opt,name=execution,proto3" json:"execution,omitempty"`
+	Placement     *ProcessPlacement      `protobuf:"bytes,10,opt,name=placement,proto3" json:"placement,omitempty"`
+	Attempt       *CommandAttempt        `protobuf:"bytes,11,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	Observation   *Observation           `protobuf:"bytes,12,opt,name=observation,proto3" json:"observation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -211,6 +286,27 @@ func (x *RunCommandResponse) GetExecution() string {
 		return x.Execution
 	}
 	return ""
+}
+
+func (x *RunCommandResponse) GetPlacement() *ProcessPlacement {
+	if x != nil {
+		return x.Placement
+	}
+	return nil
+}
+
+func (x *RunCommandResponse) GetAttempt() *CommandAttempt {
+	if x != nil {
+		return x.Attempt
+	}
+	return nil
+}
+
+func (x *RunCommandResponse) GetObservation() *Observation {
+	if x != nil {
+		return x.Observation
+	}
+	return nil
 }
 
 // Private worker input. Never included in a Commands service response.
@@ -346,14 +442,28 @@ var File_orrery_engine_v1_commands_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1forrery/engine/v1/commands.proto\x12\x10orrery.engine.v1\x1a\x1forrery/engine/v1/delivery.proto\"\xaa\x01\n" +
+	"\x1forrery/engine/v1/commands.proto\x12\x10orrery.engine.v1\x1a\x1forrery/engine/v1/delivery.proto\"\xc9\x03\n" +
 	"\x11RunCommandRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
 	"\x04argv\x18\x03 \x03(\tR\x04argv\x12\x1c\n" +
 	"\tdirectory\x18\x04 \x01(\tR\tdirectory\x12\x16\n" +
 	"\x06cancel\x18\x05 \x01(\bR\x06cancel\x12\x14\n" +
-	"\x05await\x18\x06 \x01(\bR\x05await\"\xa1\x02\n" +
+	"\x05await\x18\x06 \x01(\bR\x05await\x126\n" +
+	"\bschedule\x18\a \x01(\v2\x1a.orrery.engine.v1.ScheduleR\bschedule\x12\x14\n" +
+	"\x05reuse\x18\b \x01(\bR\x05reuse\x12\x1b\n" +
+	"\tdesign_id\x18\t \x01(\tR\bdesignId\x12\x1e\n" +
+	"\n" +
+	"generation\x18\n" +
+	" \x01(\x03R\n" +
+	"generation\x12\x1a\n" +
+	"\brevision\x18\v \x01(\tR\brevision\x12\x1e\n" +
+	"\n" +
+	"blueprints\x18\f \x03(\tR\n" +
+	"blueprints\x12\x1a\n" +
+	"\breadback\x18\r \x01(\bR\breadback\x12\x18\n" +
+	"\arelease\x18\x0e \x01(\tR\arelease\x12 \n" +
+	"\vdestination\x18\x0f \x01(\tR\vdestination\"\xe0\x03\n" +
 	"\x12RunCommandResponse\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x14\n" +
@@ -365,7 +475,11 @@ const file_orrery_engine_v1_commands_proto_rawDesc = "" +
 	"\n" +
 	"limitation\x18\b \x01(\tR\n" +
 	"limitation\x12\x1c\n" +
-	"\texecution\x18\t \x01(\tR\texecutionB\f\n" +
+	"\texecution\x18\t \x01(\tR\texecution\x12@\n" +
+	"\tplacement\x18\n" +
+	" \x01(\v2\".orrery.engine.v1.ProcessPlacementR\tplacement\x12:\n" +
+	"\aattempt\x18\v \x01(\v2 .orrery.engine.v1.CommandAttemptR\aattempt\x12?\n" +
+	"\vobservation\x18\f \x01(\v2\x1d.orrery.engine.v1.ObservationR\vobservationB\f\n" +
 	"\n" +
 	"_exit_code\"\xa5\x04\n" +
 	"\x0eCommandProfile\x12<\n" +
@@ -417,22 +531,30 @@ var file_orrery_engine_v1_commands_proto_goTypes = []any{
 	nil,                        // 5: orrery.engine.v1.CommandProfile.FilesEntry
 	nil,                        // 6: orrery.engine.v1.CommandProfile.TrustedEntry
 	nil,                        // 7: orrery.engine.v1.ApprovedInputs.InputsEntry
-	(*ProjectEnvironment)(nil), // 8: orrery.engine.v1.ProjectEnvironment
+	(*Schedule)(nil),           // 8: orrery.engine.v1.Schedule
+	(*ProcessPlacement)(nil),   // 9: orrery.engine.v1.ProcessPlacement
+	(*CommandAttempt)(nil),     // 10: orrery.engine.v1.CommandAttempt
+	(*Observation)(nil),        // 11: orrery.engine.v1.Observation
+	(*ProjectEnvironment)(nil), // 12: orrery.engine.v1.ProjectEnvironment
 }
 var file_orrery_engine_v1_commands_proto_depIdxs = []int32{
-	8, // 0: orrery.engine.v1.CommandProfile.public:type_name -> orrery.engine.v1.ProjectEnvironment
-	4, // 1: orrery.engine.v1.CommandProfile.values:type_name -> orrery.engine.v1.CommandProfile.ValuesEntry
-	5, // 2: orrery.engine.v1.CommandProfile.files:type_name -> orrery.engine.v1.CommandProfile.FilesEntry
-	6, // 3: orrery.engine.v1.CommandProfile.trusted:type_name -> orrery.engine.v1.CommandProfile.TrustedEntry
-	3, // 4: orrery.engine.v1.CommandProfile.approved:type_name -> orrery.engine.v1.ApprovedInputs
-	7, // 5: orrery.engine.v1.ApprovedInputs.inputs:type_name -> orrery.engine.v1.ApprovedInputs.InputsEntry
-	0, // 6: orrery.engine.v1.Commands.RunCommand:input_type -> orrery.engine.v1.RunCommandRequest
-	1, // 7: orrery.engine.v1.Commands.RunCommand:output_type -> orrery.engine.v1.RunCommandResponse
-	7, // [7:8] is the sub-list for method output_type
-	6, // [6:7] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	8,  // 0: orrery.engine.v1.RunCommandRequest.schedule:type_name -> orrery.engine.v1.Schedule
+	9,  // 1: orrery.engine.v1.RunCommandResponse.placement:type_name -> orrery.engine.v1.ProcessPlacement
+	10, // 2: orrery.engine.v1.RunCommandResponse.attempt:type_name -> orrery.engine.v1.CommandAttempt
+	11, // 3: orrery.engine.v1.RunCommandResponse.observation:type_name -> orrery.engine.v1.Observation
+	12, // 4: orrery.engine.v1.CommandProfile.public:type_name -> orrery.engine.v1.ProjectEnvironment
+	4,  // 5: orrery.engine.v1.CommandProfile.values:type_name -> orrery.engine.v1.CommandProfile.ValuesEntry
+	5,  // 6: orrery.engine.v1.CommandProfile.files:type_name -> orrery.engine.v1.CommandProfile.FilesEntry
+	6,  // 7: orrery.engine.v1.CommandProfile.trusted:type_name -> orrery.engine.v1.CommandProfile.TrustedEntry
+	3,  // 8: orrery.engine.v1.CommandProfile.approved:type_name -> orrery.engine.v1.ApprovedInputs
+	7,  // 9: orrery.engine.v1.ApprovedInputs.inputs:type_name -> orrery.engine.v1.ApprovedInputs.InputsEntry
+	0,  // 10: orrery.engine.v1.Commands.RunCommand:input_type -> orrery.engine.v1.RunCommandRequest
+	1,  // 11: orrery.engine.v1.Commands.RunCommand:output_type -> orrery.engine.v1.RunCommandResponse
+	11, // [11:12] is the sub-list for method output_type
+	10, // [10:11] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_commands_proto_init() }
