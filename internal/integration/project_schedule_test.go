@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -328,10 +330,11 @@ func (p *deliveryProject) desk(t *testing.T) *bufio.Reader {
 }
 
 // page starts serve and returns its Schedules client, which stands in for the project's page.
-func (p *deliveryProject) page(t *testing.T) orreryv1connect.SchedulesClient {
+func (p *deliveryProject) page(t *testing.T, extra ...string) orreryv1connect.SchedulesClient {
 	t.Helper()
-	serve := startBinary(t, "orrery", withoutEnv(p.env, clock.Env), "-L", p.server, "--socket", p.socket,
-		"serve", "--listen", loopbackListen(t), "--push-host", servePushHost, "--allow-login", exampleLogin)
+	args := []string{"-L", p.server, "--socket", p.socket,
+		"serve", "--listen", loopbackListen(t), "--push-host", servePushHost, "--allow-login", exampleLogin}
+	serve := startBinary(t, "orrery", withoutEnv(p.env, clock.Env), slices.Concat(args, extra)...)
 	base := "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
 	return orreryv1connect.NewSchedulesClient(&http.Client{}, base)
@@ -355,4 +358,89 @@ func (p *deliveryProject) probe(t *testing.T, driver *clock.Driver, page orreryv
 		t.Fatalf("a run other than the probe started: %+v", run)
 	}
 	run.send(t, fields{"prose": "Probed"})
+}
+
+// The page names the selected checkout on B. Its name looks like a linked
+// worktree of app, but these are two independent Git repositories.
+func TestRemoteScheduleCheckout(t *testing.T) {
+	p, driver := scheduledProject(t)
+	main := filepath.Join(p.root, "destination", "work", "app")
+	checkout := main + ".worktrees/demo"
+	p.git(t, "init", "-q", main)
+	p.git(t, "init", "-q", checkout)
+	linked := main + "-worktrees/topic"
+	p.git(t, "-C", main, "commit", "--allow-empty", "-qm", "Main")
+	p.git(t, "-C", main, "worktree", "add", "--detach", linked, "HEAD")
+	child := filepath.Join(linked, "src")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	secret := p.destination(t)
+	start, addr := portableController(t, p, secret)
+	daemon := start()
+	followWallClock(t, driver, daemon)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	node := portableNode(t, p, addr, secret)
+	defer func() { wantExit(t, node.stop(t), 0) }()
+	waittest.Until(t, node.done, "destination heartbeat", func() bool {
+		for _, r := range p.hostReports(t) {
+			if r.Host == "destination" {
+				return true
+			}
+		}
+		return false
+	})
+	page := p.page(t, "--fleet-secret", secret)
+	for i, dir := range []string{checkout, child} {
+		p.scheduleCheckout(t, driver, page, dir)
+		p.noOtherConversation(t, int64(i+1))
+	}
+	for dir, n := range map[string]int{main: 0, filepath.Join(main, "src"): 1} {
+		project := &orreryv1.ScheduleProject{Host: "destination", Dir: dir}
+		listed, err := page.List(t.Context(), guardedRequest(&orreryv1.SchedulesListRequest{Project: project}))
+		if err != nil || len(listed.Msg.Schedules) != n {
+			t.Errorf("list of %s: %v, %v", dir, listed, err)
+		}
+	}
+}
+
+func (p *deliveryProject) scheduleCheckout(
+	t *testing.T,
+	driver *clock.Driver,
+	page orreryv1connect.SchedulesClient,
+	checkout string,
+) {
+	t.Helper()
+	ctx := t.Context()
+	project := &orreryv1.ScheduleProject{Host: "destination", Dir: checkout}
+	made, err := page.Create(ctx, guardedRequest(&orreryv1.SchedulesCreateRequest{
+		Project: project,
+		Title:   "Inspect demo",
+		Prompt:  experimentPrompt,
+		Timing:  &orreryv1.ScheduleTiming{After: "1h"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := made.Msg.Schedule.Id
+	got, err := page.Get(ctx, guardedRequest(&orreryv1.SchedulesGetRequest{Id: id}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*orreryv1.Schedule{made.Msg.Schedule, got.Msg.Schedule} {
+		if s.Project.Host != project.Host || s.Project.Dir != checkout || s.Effective.Host != project.Host ||
+			s.Effective.Dir != checkout {
+			t.Errorf("project %v, runs in %v, want %v", s.Project, s.Effective, project)
+		}
+	}
+	advance(t, driver, time.Hour)
+	run := p.goalPeer(t)
+	if run.Cwd != checkout || !strings.Contains(run.Prompt, experimentPrompt) {
+		t.Errorf("run %s launched in %s, want %s with scheduled prompt", run.Session, run.Cwd, checkout)
+	}
+	witness, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
+	if err != nil || !slices.Contains(strings.Fields(string(witness)), run.Session) {
+		t.Errorf("missing destination launch %s: %s, %v", run.Session, witness, err)
+	}
+	run.send(t, fields{"prose": "Inspected"})
 }

@@ -276,6 +276,7 @@ func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
 	rig.outside[testHostName+":"+betaDir] = true
 	const worktree, gammaDir = "dddddddddddddddddddddddddddddddd", "/home/me/gamma"
 	rig.outside[testHostName+":"+gammaDir] = true
+	rig.starter.linked = map[string]string{betaDir + ".worktrees/x": betaDir, gammaDir + ".worktrees/topic": gammaDir}
 	if err := rig.st.ApplyEngine(t.Context(), []store.EngineOp{store.EngineAdd{
 		ID: worktree, Dir: gammaDir + ".worktrees/topic", State: "idle", Kind: store.KindEngine, Host: testHostName,
 	}}, time.Unix(1, 0)); err != nil {
@@ -645,4 +646,66 @@ func TestStartAbandonsStalledFolder(t *testing.T) {
 	if err := m.Stop(t.Context(), chosenID); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Only a genuine linked worktree shares the primary's schedule permissions.
+// Even then, selecting a checkout on the page selects the actual run directory.
+func TestScheduleCheckoutReach(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	ctx := t.Context()
+	repo := stepGitTestRepo(t)
+	linked, other := repo+".worktrees/topic", repo+".worktrees/demo"
+	stepGitTestRun(t, repo, "worktree", "add", "--detach", linked, "HEAD")
+	stepGitTestRun(t, repo, "init", "-q", other)
+	checkouts := map[string]string{"main": repo, "topic": linked, "demo": other}
+	sessions := make([]store.EngineOp, 0, len(checkouts))
+	for id, dir := range checkouts {
+		sessions = append(
+			sessions,
+			store.EngineAdd{ID: id, Dir: dir, Host: testHostName, Kind: store.KindEngine, State: "idle"},
+		)
+		rig.verified[id] = true
+	}
+	if err := rig.st.ApplyEngine(ctx, sessions, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{linked, other} {
+		req := &orreryv1.SchedulesCreateRequest{
+			Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: dir},
+			Title:   "Read", Prompt: cachePrompt, Timing: recurring("0 10 * * *"),
+		}
+		made, err := callWith(ctx, map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := rig.get(made.Schedule.Id).Schedule
+		if row.Project.Dir != dir || row.Effective.Dir != dir {
+			t.Errorf("selected %s, read back %v", dir, row)
+		}
+		for id := range checkouts {
+			_, err = as(ctx, id, &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
+			if (dir == other) == (id == "demo") {
+				if err != nil {
+					t.Errorf("%s cannot reach %s: %v", id, dir, err)
+				}
+			} else {
+				wantScheduleCode(t, id+" reading "+dir, err, connect.CodeNotFound)
+			}
+		}
+		// Losing the registration cannot change a previous owner's receipt or
+		// leave the former worktree with access to the primary.
+		if dir == linked {
+			stepGitTestRun(t, repo, "worktree", "remove", linked)
+			req.Id = row.Id
+			retry, e := callWith(ctx, map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
+			if e != nil || retry.GetSchedule().GetEffective().GetDir() != linked {
+				t.Errorf("replay after unlink: %v, %v", retry, e)
+			}
+			_, e = as(ctx, "topic", &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
+			wantScheduleCode(t, "unlinked checkout", e, connect.CodeNotFound)
+		}
+	}
+	_, err := as(ctx, "demo", &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: repo}}, rig.List)
+	wantScheduleCode(t, "demo listing main", err, connect.CodePermissionDenied)
 }
