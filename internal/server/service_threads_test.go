@@ -9,14 +9,10 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-
-	"connectrpc.com/connect"
-
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-func TestDiscoverServiceThreadsWithoutRecentSessions(t *testing.T) {
+func TestDiscoverShippersOnlyForActiveProjects(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "private")
 	db := openHeadlessStore(t, path)
@@ -44,12 +40,30 @@ func TestDiscoverServiceThreadsWithoutRecentSessions(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	client := orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)
-	res, err := client.ListHeadless(t.Context(), connect.NewRequest(&v1.ListHeadlessRequest{}))
-	if err != nil {
+	if rows := listHeadlessRows(t, client); len(rows) != 1 || rows[0].ServiceRole != "scheduler" {
+		t.Fatalf("stale conversation left a project in the inbox: %v", rows)
+	}
+	now := time.Now()
+	applyHeadless(t, db, now,
+		store.EngineAdd{ID: headlessAlphaID, Dir: project, Host: "local", State: "done"},
+		store.EngineAdd{ID: headlessBetaID, Dir: t.TempDir(), Host: "local", State: "stopped"},
+	)
+	rows := listHeadlessRows(t, client)
+	if len(rows) != 4 || rows[1].ServiceRole != "shipper" || rows[1].Dir != project ||
+		rows[1].RepositoryId != rows[2].RepositoryId || !rows[3].Ended {
+		t.Fatalf("want one Shipper beside the open conversation: %v", rows)
+	}
+	if err := db.ArchiveRow(t.Context(), archiveKindHeadless, headlessAlphaID, now); err != nil {
 		t.Fatal(err)
 	}
-	rows := res.Msg.Sessions
-	if len(rows) != 2 || rows[0].Label != "Scheduler" || rows[1].Label != "Shipper" || rows[1].Dir != project {
-		t.Fatalf("want fleet Scheduler and unconfigured project Shipper without reviving stale session, got %v", rows)
+	hidden := listHeadlessRows(t, client)
+	if len(hidden) != 3 || !hidden[1].Archived || hidden[1].RepositoryId != rows[1].RepositoryId {
+		t.Fatalf("archived conversation should keep its identity without listing a Shipper: %v", hidden)
+	}
+	if err := db.UnarchiveRow(t.Context(), archiveKindHeadless, headlessAlphaID, now); err != nil {
+		t.Fatal(err)
+	}
+	if restored := listHeadlessRows(t, client); len(restored) != 4 || restored[1].Id != rows[1].Id {
+		t.Fatalf("unarchiving should restore the same Shipper: %v", restored)
 	}
 }

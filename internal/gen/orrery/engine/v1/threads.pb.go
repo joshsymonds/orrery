@@ -27,9 +27,11 @@ type ProjectRequest struct {
 	// Limit a conversation refresh to this session, or empty for discovery.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Return just the project keys for reported panes.
-	PanesOnly     bool `protobuf:"varint,2,opt,name=panes_only,json=panesOnly,proto3" json:"panes_only,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PanesOnly bool `protobuf:"varint,2,opt,name=panes_only,json=panesOnly,proto3" json:"panes_only,omitempty"`
+	// Ordinary conversations still open in the inbox, after archive and closure rules.
+	ActiveSessionIds []string `protobuf:"bytes,3,rep,name=active_session_ids,json=activeSessionIds,proto3" json:"active_session_ids,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ProjectRequest) Reset() {
@@ -74,6 +76,13 @@ func (x *ProjectRequest) GetPanesOnly() bool {
 		return x.PanesOnly
 	}
 	return false
+}
+
+func (x *ProjectRequest) GetActiveSessionIds() []string {
+	if x != nil {
+		return x.ActiveSessionIds
+	}
+	return nil
 }
 
 type ProjectResponse struct {
@@ -152,11 +161,12 @@ var File_orrery_engine_v1_threads_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_threads_proto_rawDesc = "" +
 	"\n" +
-	"\x1eorrery/engine/v1/threads.proto\x12\x10orrery.engine.v1\x1a\x16orrery/v1/orrery.proto\"?\n" +
+	"\x1eorrery/engine/v1/threads.proto\x12\x10orrery.engine.v1\x1a\x16orrery/v1/orrery.proto\"m\n" +
 	"\x0eProjectRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
-	"panes_only\x18\x02 \x01(\bR\tpanesOnly\"\xad\x03\n" +
+	"panes_only\x18\x02 \x01(\bR\tpanesOnly\x12,\n" +
+	"\x12active_session_ids\x18\x03 \x03(\tR\x10activeSessionIds\"\xad\x03\n" +
 	"\x0fProjectResponse\x124\n" +
 	"\athreads\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\athreads\x12W\n" +
 	"\frepositories\x18\x02 \x03(\v23.orrery.engine.v1.ProjectResponse.RepositoriesEntryR\frepositories\x12d\n" +

@@ -48,7 +48,7 @@ func TestThreadRepositoryIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	query := connect.NewRequest(&v1.ProjectRequest{})
+	query := connect.NewRequest(&v1.ProjectRequest{ActiveSessionIds: []string{"linked", "clone"}})
 	a, err := y.Project(ctx, query)
 	if err != nil {
 		t.Fatal(err)
@@ -303,6 +303,9 @@ func TestThreadOwnerAndRecovery(t *testing.T) {
 	}
 	y.Controller = y.restarted()
 	_, again, _ := threadClients(t, y, true)
+	if rows := again.list(t); len(rows) != 1 || rows[0].ServiceRole != "scheduler" {
+		t.Fatalf("saved Shipper history kept an inactive project listed: %v", rows)
+	}
 	delta := nextThread(t, again.open(t, id))
 	if len(delta.Items) != 2 || delta.Items[0].Message != "one" || delta.Items[1].Text != items[1].Text ||
 		delta.State.Session.Id != id {

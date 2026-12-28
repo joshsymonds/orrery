@@ -76,6 +76,7 @@ type projectView struct {
 	designs     []*state
 	members     []string // original receipt targets of materialized Shippers
 	latest      store.ConversationProject
+	listed      bool // An open pane or a pending schedule also puts this project in the inbox.
 }
 
 type threadDirectory struct {
@@ -203,7 +204,7 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 			return nil, fmt.Errorf("index scheduled checkouts: %w", scheduleErr)
 		}
 		for _, schedule := range schedules {
-			d.addAddress(c.location(schedule.ProjectHost, schedule.ProjectDir))
+			d.addAddress(c.location(schedule.ProjectHost, schedule.ProjectDir)).listed = true
 		}
 	}
 	d.indexRows(c, rows)
@@ -261,6 +262,7 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 					continue
 				}
 				p := d.addAddress(c.location(report.Host, dir))
+				p.listed = true
 				d.panes[report.Host+"\x00"+dir] = p.location.key()
 			}
 		}
@@ -390,7 +392,7 @@ func (c *Controller) Project(
 		out.Threads = append(out.Threads, row)
 	}
 	if id == "" {
-		for _, key := range slices.Sorted(maps.Keys(d.projects)) {
+		for _, key := range d.activeProjects(req.Msg.ActiveSessionIds) {
 			out.Threads = append(out.Threads, c.shipperRow(d, key, d.projects[key]))
 		}
 	} else if p := d.shipper(id); p != nil {
@@ -398,6 +400,24 @@ func (c *Controller) Project(
 		out.Threads = append(out.Threads, c.shipperRow(d, id, p))
 	}
 	return connect.NewResponse(out), nil
+}
+
+// Keep all addresses for history and direct reads. A saved Shipper or
+// an idle queue alone must not create a project in the inbox.
+func (d *threadDirectory) activeProjects(sessions []string) []string {
+	active := make(map[string]bool, len(sessions))
+	for _, id := range sessions {
+		active[d.repositories[id]] = true
+	}
+	var keys []string
+	for key, p := range d.projects {
+		if p.listed || len(p.designs) > 0 || active[p.location.key()] ||
+			slices.ContainsFunc(p.lane.GetBatches(), unfinished) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 func (c *Controller) shipperRow(d *threadDirectory, id string, p *projectView) *public.HeadlessSession {

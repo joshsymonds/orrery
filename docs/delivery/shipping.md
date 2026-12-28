@@ -20,6 +20,12 @@ still judges fulfillment alone.
 
 ## Talking to the Shipper
 
+The inbox shows a Shipper while the project has an open, unarchived
+conversation, a reported terminal pane, a pending schedule, an open Design
+or an unfinished release batch. An idle queue or saved Shipper history alone
+does not keep the project in the inbox. When the project becomes active again,
+the same Shipper and conversation history return.
+
 Open the purple Shipper row for the project. An empty thread has no holder.
 Reading it shows the controller’s current queue without enrolling the project,
 starting a model or waking a Release. A configured idle queue has no pending

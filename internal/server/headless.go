@@ -86,18 +86,31 @@ func (s sessionsServer) ListHeadless(
 		sessions = append(sessions, session)
 	}
 	if s.threads != nil {
-		projection, readErr := s.threads.Project(ctx, connect.NewRequest(&enginev1.ProjectRequest{}))
-		if readErr == nil {
-			for _, session := range sessions {
-				session.RepositoryId = projection.Msg.Repositories[session.Id]
-			}
-			for _, thread := range projection.Msg.Threads {
-				thread.Summary = cutRunes(thread.Summary, summaryRunes)
-			}
-			sessions = append(projection.Msg.Threads, sessions...)
-		}
+		sessions = s.withServiceThreads(ctx, sessions)
 	}
 	return connect.NewResponse(&orreryv1.ListHeadlessResponse{Sessions: sessions}), nil
+}
+
+func (s sessionsServer) withServiceThreads(
+	ctx context.Context, sessions []*orreryv1.HeadlessSession,
+) []*orreryv1.HeadlessSession {
+	req := &enginev1.ProjectRequest{}
+	for _, session := range sessions {
+		if !session.Archived && !session.Ended {
+			req.ActiveSessionIds = append(req.ActiveSessionIds, session.Id)
+		}
+	}
+	projection, err := s.threads.Project(ctx, connect.NewRequest(req))
+	if err != nil {
+		return sessions
+	}
+	for _, session := range sessions {
+		session.RepositoryId = projection.Msg.Repositories[session.Id]
+	}
+	for _, thread := range projection.Msg.Threads {
+		thread.Summary = cutRunes(thread.Summary, summaryRunes)
+	}
+	return append(projection.Msg.Threads, sessions...)
 }
 
 // headlessMessage converts one headless row to its proto message. It fails when changed or seen does not parse.

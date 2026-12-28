@@ -14,6 +14,8 @@ message ProjectRequest {
   string id = 1;
   // Return just the project keys for reported panes.
   bool panes_only = 2;
+  // Ordinary conversations still open in the inbox, after archive and closure rules.
+  repeated string active_session_ids = 3;
 }
 
 message ProjectResponse {
