@@ -304,6 +304,18 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 		}
 		calls = append(calls, call)
 	}
+	// The MCP client can reject a call before either CLI gets a reply.
+	input, ok := calls[1]["input"].(fields)
+	if !ok {
+		t.Fatal("missing MCP input")
+	}
+	input["unadvertised"] = true
+	if got := e.run(t, fields{"parallel": calls, "sessions": p.sessions}, false); !strings.Contains(
+		got, "delivery_act does not offer unadvertised=True",
+	) {
+		t.Fatalf("missing MCP rejection: %s", got)
+	}
+	delete(input, "unadvertised")
 	e.run(t, fields{"parallel": calls, "sessions": p.sessions}, true)
 	conn := takeHeld(t, held)
 	joined := func(want int) {

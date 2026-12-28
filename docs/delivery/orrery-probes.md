@@ -287,3 +287,16 @@ These journeys use a stand-in that enforces the supervisor's contract. `TestRoll
 [supervisor](orrery-fleet.md#what-was-measured) and a Release. Everywhere both hosts are process trees on one machine,
 so they report the same machine name, and `sh` stands in for `ssh`. A run between real machines is still owed before the
 first unattended rollout. `just check-changed` runs these journeys when the probe changed.
+
+## Paired v7 and v8 probe
+
+The [coordinated library](../../scripts/delivery/probes/coordinated.py) uses separate records for each selected
+worker. It snapshots the v7 pair and retrieves its command before shutdown. After the [serving endpoint check](orrery-fleet.md#coordinated-protocol-and-schema-change)
+it requires v8 registration, the selected processes and revision, a fresh typed command, and retrieval of both
+original results. It compares releases, sessions, holders and outstanding commands with the original snapshot.
+The standing executor must run the follow phase independently for outstanding results. A coordinated record
+cannot satisfy an ordinary supervised promotion. These checks have only been exercised with a simulated pair.
+
+New command evidence retains the full first terminal CLI response. Replay and retrieval must agree with it.
+An older record containing only selected fields cannot establish that comparison. Keep the original evidence
+and use a fresh authorized operation for new checks.

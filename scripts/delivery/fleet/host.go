@@ -54,6 +54,8 @@ type settings struct {
 	Launch []string `json:"launch"`
 	// Authority answers now, with exit 0, whether a switch may be written. Without it no switch runs.
 	Authority []string `json:"authority"`
+	// JointGuard is installed only with the independent coordinator and site fence.
+	JointGuard []string `json:"jointGuard,omitempty"`
 	// Storage prints the identity of the store's schema, which decides whether an earlier system can open it.
 	Storage  []string  `json:"storage"`
 	Services []service `json:"services"`

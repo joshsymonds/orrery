@@ -16,7 +16,7 @@ def count(file):
     with open(os.path.join(os.path.dirname(sys.argv[1]), file), "a", encoding="utf-8") as log:
         print(os.environ.get("ORRERY_SESSION", "unattributed"), file=log)
 
-def together(config, calls, sessions):
+def together(config, calls, sessions, control):
     """Hold all three client requests inside the peer until each is in flight."""
     import concurrent.futures
     import select
@@ -24,14 +24,31 @@ def together(config, calls, sessions):
     import threading
 
     ready = threading.Barrier(len(calls))
+    children = []
+    sockets = []
+    lock = threading.Lock()
+
+    def launch(*args, **kwargs):
+        with lock:
+            if ready.broken:
+                raise RuntimeError("batch cancelled")
+            child = subprocess.Popen(*args, **kwargs)
+            children.append(child)
+            return child
+
     def forward():
         with listener.accept()[0] as client, socket.socket(socket.AF_UNIX) as upstream:
-            upstream.connect(sessions)
+            with lock:
+                if ready.broken:
+                    return
+                sockets.extend([client, upstream])
             prefix = b"POST /orrery.engine.v1.Delivery/Act "
             if client.recv(len(prefix), socket.MSG_WAITALL) != prefix:
-                ready.abort()
                 raise RuntimeError("expected a submission")
             ready.wait()
+            upstream.setblocking(False)
+            upstream.connect(sessions)
+            upstream.setblocking(True)
             upstream.sendall(prefix)
             peers = {client: upstream, upstream: client}
             while True:
@@ -43,29 +60,50 @@ def together(config, calls, sessions):
 
     def submit(item):
         if "mcp" in item:
-            with mcp({**config, "env": env}) as send_tool:
+            with mcp({**config, "env": env}, launch) as send_tool:
                 return send_tool(item)
-        run = subprocess.run([config["command"], "tool", item["tool"]], env=env,
-                             input=json.dumps(item["input"]), text=True,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
-        return dict(code=run.returncode, output=run.stdout)
+        with launch([config["command"], "tool", item["tool"]], env=env, text=True,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
+            output, _ = run.communicate(json.dumps(item["input"]))
+            return dict(code=run.returncode, output=output)
 
     with tempfile.TemporaryDirectory(dir=os.path.dirname(sys.argv[1])) as root, socket.socket(socket.AF_UNIX) as listener:
         listener.bind(os.path.join(root, "sessions.sock"))
         listener.listen()
         env = {**os.environ, **config.get("env", {}), "ORRERY_SOCKET": os.path.join(root, "orreryd.sock")}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2 * len(calls)) as pool:
-            relays = [pool.submit(forward) for _ in calls]
-            results = list(pool.map(submit, calls))
-            for relay in relays:
-                relay.result()
-            return results
+        # A client may finish without connecting. Watch completions alongside
+        # the Go test's connection so its hang guard also cancels the batch.
+        wake, stop = socket.socketpair()
+        with wake, concurrent.futures.ThreadPoolExecutor(max_workers=2 * len(calls) + 1) as pool, stop:
+            watch = pool.submit(select.select, [control, wake], [], [])
+            submissions = [pool.submit(submit, item) for item in calls]
+            tasks = submissions + [pool.submit(forward) for _ in calls]
+            try:
+                for count, task in enumerate(concurrent.futures.as_completed([watch, *tasks]), 1):
+                    if task is watch:
+                        raise RuntimeError("peer disconnected")
+                    result = task.result()
+                    if result and result["code"]:
+                        return [result]
+                    if count == len(tasks):
+                        return [job.result() for job in submissions]
+            except Exception as err:
+                return [dict(code=1, output=str(err))]
+            finally:
+                with lock:
+                    ready.abort()
+                    listener.shutdown(socket.SHUT_RDWR)
+                    for conn in sockets:
+                        with contextlib.suppress(OSError):
+                            conn.shutdown(socket.SHUT_RDWR)
+                    for child in children:
+                        child.kill()
 
 @contextlib.contextmanager
-def mcp(server):
+def mcp(server, launch=subprocess.Popen):
     """Keep the session's advertised tools and connection for successive calls."""
-    with subprocess.Popen([server["command"], *server.get("args", ["mcp"])], env={**os.environ, **server.get("env", {})},
-                          text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as served:
+    with launch([server["command"], *server.get("args", ["mcp"])], env={**os.environ, **server.get("env", {})},
+                text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as served:
         sequence = 0
         def request(method, params):
             nonlocal sequence
@@ -145,7 +183,7 @@ for line in sys.stdin:
             if "die" in call:
                 sys.exit(3)
             if "parallel" in call:
-                results = together(config, call["parallel"], call["sessions"])
+                results = together(config, call["parallel"], call["sessions"], sock)
                 reply(dict(code=int(any(r["code"] for r in results)), output=json.dumps(results)))
                 continue
             if "mcp" in call:

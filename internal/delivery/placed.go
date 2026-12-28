@@ -110,6 +110,9 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 		case <-time.After(refresh):
 		}
 	}
+	if j.releasePack != nil {
+		j.releasePack()
+	}
 	if exists(dir, "receipt") {
 		return j.savedNodeReceipt(dir)
 	}
@@ -135,7 +138,7 @@ func (j *job) savedNodeReceipt(dir string) (*receipt, error) {
 // The node starts a staged job on the first wait. Recheck after transfer
 // and on reconnect. Cancellation still collects any existing receipt.
 func (c *Controller) checkStagedDelivery(ctx context.Context, j *job, dir string) error {
-	s, err := c.snapshot(ctx, j.Design)
+	s, err := c.load(ctx, j.Design)
 	if err != nil {
 		return err
 	}

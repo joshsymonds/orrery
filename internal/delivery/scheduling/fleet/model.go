@@ -141,11 +141,12 @@ type Interference struct {
 
 // Reservation is capacity held for one admission, and afterwards the account of that physical execution.
 type Reservation struct {
-	Ticket  Ticket  `json:"ticket"`
-	Request Request `json:"request"`
-	Host    string  `json:"host"`
-	Boot    string  `json:"boot"`
-	Phase   Phase   `json:"phase"`
+	OriginalBudget string  `json:"originalBudget,omitempty"`
+	Ticket         Ticket  `json:"ticket"`
+	Request        Request `json:"request"`
+	Host           string  `json:"host"`
+	Boot           string  `json:"boot"`
+	Phase          Phase   `json:"phase"`
 	// Held is the admitted demand. A measured memory or storage peak above it is charged instead.
 	Held       Resources `json:"held"`
 	Peak       Resources `json:"peak"`

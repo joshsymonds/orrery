@@ -103,7 +103,13 @@ func (c *Controller) receiveOutputs(ctx context.Context, dir string, o *order, f
 	root := filepath.Join(answer.Root, "commands", o.Request.ID, "work", outputsDir)
 	return copyArtifacts(ctx, tmp, dir, root, o, target, r)
 }
+
 func copyArtifacts(ctx context.Context, tmp, dir, root string, o *order, target commandTarget, r *receipt) error {
+	// Before the physical receipt, a previous copy is provisional. Retrying
+	// must fit in the same space, even after a failed shared upload.
+	if err := discardOutputs(dir); err != nil {
+		return err
+	}
 	var err error
 	for i, a := range r.Artifacts {
 		if o.Outputs[i] != a.Path || !localPath(a.Digest) {
@@ -130,11 +136,10 @@ func copyArtifacts(ctx context.Context, tmp, dir, root string, o *order, target 
 			return fmt.Errorf("save artifact: %w", err)
 		}
 	}
-	dest := filepath.Join(dir, outputsDir)
-	if err = os.RemoveAll(dest); err == nil {
-		err = os.Rename(tmp, dest)
+	if err = os.Rename(tmp, filepath.Join(dir, outputsDir)); err != nil {
+		return fmt.Errorf("publish outputs: %w", err)
 	}
-	return errors.Join(err)
+	return nil
 }
 
 // Activation has already realized and rooted each path for the lifetime of

@@ -435,3 +435,67 @@ wrong package revision. This tests planning and host authority only. It never di
   The changed units come from `dry-activate`, which does not see units of the user's manager.
 - **An activation can hang.** Nothing ends it. The watch reports it at its deadline.
 - **A broken baseline cannot be overridden.** Repair it or switch by hand.
+
+## Coordinated protocol and schema change
+
+**Hold publication until the installed route is proven.** The ordinary canary exchanges work with the
+previous controller. It cannot promote a v8 node against v7. The [standing pair](../../.orrery/helpers/fleet/joint.md)
+is a separate, opt-in transition for Vermissian and Ultraviolet. It cannot cover an additional online member.
+Verify the exact approved audience, accepted assembly, permits, holds, installed helpers and independent
+recovery with the Director before publication. No member may be silently omitted.
+
+Native Shipper distributes and prepares the accepted package and both systems as usual. Preserve the previous
+systems, package, durable work, socket and controller data. Arm the independent watch on Vermissian for the
+Ultraviolet operation and incident with a deadline later than the switch. Supply the two ordinary operation
+objects as one JSON array, workstation first. Use identical rollout and package fields, distinct prepared
+systems, and live permits covering the copy, checks and any authorized return. Omit empty optional fields.
+The controller names the node operation in `after` and the armed `watch`. Do not include `restore` or
+`supervised`. Only the installed joint policy may authorize the fenced return. The ordinary restoration
+rules remain in force for ordinary operations.
+
+On an authorized release, the entry point is `/etc/orrery-shipping/orrery-joint submit` on Ultraviolet as the
+project user, with that array on stdin. It freezes the request under
+`~/.local/state/orrery-shipping/joint/SHA256(rollout)` and starts a separate user service. The same key names
+`orrery-joint-KEY.service`. After a lost answer read this unit, directory, each host's `joint-status ID`,
+ordinary `status ID`, `observe`, watch status and independent inbox. A ready joint-status reports the last
+durable phase only. A watch alert on a known joint receipt points to this command. When identity is
+uncertain, inspect status and the coordinator journal first. Ordinary `recover` rejects joint receipts.
+Do not submit again or substitute a directory.
+
+1. [The executor](../../scripts/delivery/probes/joint.py) reserves each prepared system and proves the v7
+   exchange before stopping services. Persistent unit conditions prevent automatic starts. Holders and spools
+   stay in place. The two host receipts exclude ordinary switches. The controller requires the exact prepared
+   peer and checks its live profile and phase before each transition. On reserve or snapshot failure
+   before `fencing`, the executor cancels the node then the controller. Each must confirm cancellation or
+   absence before the coordinator records the pair in `cancelled`. The watch requires that proof to disarm
+   on controller cancellation. A missing controller receipt still needs investigation at the watch deadline.
+   The independent service restarts on failure, including ordinary errors. It can retry cancellation from
+   `reserving` only before fence intent. After fence intent without proof of stop, preserve exclusion
+   and escalate for inspection. Before each host stop or start the executor refreshes both hosts' permits,
+   holds and watch. The local guard repeats the check before stopping and before releasing each unit.
+2. [The copy](../../internal/store/postgres/cutover.py) requires a stopped source, compares every copied table
+   and binds the new image to its identity. After copying, check both fences and refresh both hosts'
+   authority and the watch before activating each system. The temporary postmaster
+   denies the writer on the actual socket. The executor proves this rejection and compares the complete serving
+   image including the new tables, then rechecks the watch, authorizations, identities and fences.
+3. Before `writes-possible`, failure or process replacement may hand back under the original permits only with
+   uninterrupted fences, a clean unchanged source and known host state. It stops its own staged postmaster,
+   restores the two pinned systems in reverse order and checks the original store on startup. Both
+   `reverted` receipts retain exclusion through restart. Only after both starts may `joint-return` verify
+   the prior package, profile and system, first on the node and then on the watched controller. Check
+   the `returned` record, original service executables and watch alert. The paired `reverted` record lets
+   recovery resume a partial restart without repeating database handback. A missing unit fence requires
+   its matching durable release intent. Each restart rechecks authority, active units and the serving store.
+   Missing proof stops recovery.
+4. **From the durable writes-possible marker onward, repair forward only**, even on a lost enable answer.
+   Commit both supervisors before releasing services. [Serving](../../internal/store/postgres/serving.py)
+   atomically exchanges the fixed pgdata path for a symlink to the verified copy. Preserve
+   `pgdata.before-SYSTEM` and the complete operation directory. Its `copy/pgdata` is now permanent storage.
+   The normal PostgreSQL service must show the same image again before releasing the controller.
+   With `selected` matching `verified` and no `started`, replacement can finish the guarded service start
+   and paired probes. Ambiguous selection, changed data or an interrupted probe requires forward inspection.
+   Never replay enable or remove a marker to retry.
+5. [Paired probes](../../scripts/delivery/probes/coordinated.py) require the new revision, v8 registration, a
+   fresh remote execution and retrieval, both original receipts, Releases, sessions and work. The independent
+   service follows the original results. Both receipts must finish healthy, the watch disarm and `finished`
+   exist. Reconcile partial results and incidents with the Director. No timeout authorizes another write.

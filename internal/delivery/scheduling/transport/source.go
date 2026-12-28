@@ -46,11 +46,16 @@ func Select(
 	if head != revision {
 		return Source{}, fmt.Errorf("%w: the worktree is at %s, not %q", ErrInvalid, head, revision)
 	}
-	var excluded int64
-	if failure := checkDeclared(ctx, repo, declared, selected, &excluded); failure != nil {
-		return Source{}, failure
+	repo, err = repo.withoutFilters(ctx)
+	if err != nil {
+		return Source{}, err
 	}
-	src, err := snapshot(ctx, repo, revision, declared, pack, comparison)
+	var excluded int64
+	edits, err := checkDeclared(ctx, repo, declared, selected, &excluded)
+	if err != nil {
+		return Source{}, err
+	}
+	src, err := snapshot(ctx, repo, revision, edits, pack, comparison)
 	src.Excluded = excluded
 	return src, err
 }
@@ -60,28 +65,43 @@ func SnapshotCommit(ctx context.Context, repo, revision, pack string) (Source, e
 	return snapshot(ctx, sourceRepository(repo), revision, nil, pack, "")
 }
 
+type workspaceEdit struct {
+	name    string
+	deleted bool
+}
+
 // checkDeclared refuses a declaration that differs from the uncommitted changes in either direction.
-func checkDeclared(ctx context.Context, repo repository, declared []string, selected bool, excluded *int64) error {
+func checkDeclared(
+	ctx context.Context,
+	repo repository,
+	declared []string,
+	selected bool,
+	excluded *int64,
+) ([]workspaceEdit, error) {
 	for i, name := range declared {
 		if !localPath(name) || slices.Contains(declared[:i], name) {
-			return fmt.Errorf("%w: declared edit %q", ErrInvalid, name)
+			return nil, fmt.Errorf("%w: declared edit %q", ErrInvalid, name)
 		}
 	}
 	hidden, err := repo.hiddenPaths(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, name := range hidden {
 		if !selected || slices.Contains(declared, name) {
-			return fmt.Errorf("%w: git is told to ignore changes to %q", ErrUndeclared, name)
+			return nil, fmt.Errorf("%w: git is told to ignore changes to %q", ErrUndeclared, name)
 		}
 	}
 	status, err := repo.records(ctx,
 		"status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=none")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	changed := make([]string, 0, len(status))
+	return declaredEdits(status, declared, selected, excluded)
+}
+
+func declaredEdits(status, declared []string, selected bool, excluded *int64) ([]workspaceEdit, error) {
+	changed := make(map[string]workspaceEdit, len(declared))
 	for _, entry := range status {
 		const prefix = 3
 		name := entry[prefix:]
@@ -90,23 +110,30 @@ func checkDeclared(ctx context.Context, repo repository, declared []string, sele
 				*excluded++
 				continue
 			}
-			return fmt.Errorf("%w: %q", ErrUndeclared, name)
+			return nil, fmt.Errorf("%w: %q", ErrUndeclared, name)
 		}
-		changed = append(changed, name)
+		// A staged deletion can leave an ignored copy on disk. Only a separate
+		// untracked record makes a replacement visible, in either record order.
+		if _, seen := changed[name]; !seen || entry[:2] == "??" {
+			changed[name] = workspaceEdit{name: name, deleted: entry[:2] == "D "}
+		}
 	}
+	edits := make([]workspaceEdit, 0, len(declared))
 	for _, name := range declared {
-		if !slices.Contains(changed, name) {
-			return fmt.Errorf("%w: declared edit %q is ignored or unchanged", ErrInvalid, name)
+		edit, ok := changed[name]
+		if !ok {
+			return nil, fmt.Errorf("%w: declared edit %q is ignored or unchanged", ErrInvalid, name)
 		}
+		edits = append(edits, edit)
 	}
-	return nil
+	return edits, nil
 }
 
 func snapshot(
 	ctx context.Context,
 	repo repository,
 	revision string,
-	declared []string,
+	declared []workspaceEdit,
 	pack, comparison string,
 ) (Source, error) {
 	s := Source{Revision: revision, Comparison: comparison}
@@ -153,13 +180,14 @@ func snapshot(
 }
 
 // editedTree returns the tree of revision with the declared paths as the worktree has them now.
-func editedTree(ctx context.Context, repo repository, revision string, declared []string) (string, error) {
+func editedTree(ctx context.Context, repo repository, revision string, declared []workspaceEdit) (string, error) {
 	if _, err := repo.text(ctx, "read-tree", revision); err != nil {
 		return "", err
 	}
 	var removed, added bytes.Buffer
-	for _, name := range declared {
-		id, mode, err := storeEdit(ctx, repo, name)
+	for _, edit := range declared {
+		name := edit.name
+		id, mode, err := storeEdit(ctx, repo, edit)
 		if err != nil {
 			return "", err
 		}
@@ -179,7 +207,11 @@ func editedTree(ctx context.Context, repo repository, revision string, declared 
 
 // storeEdit stores one declared path as git add would. An empty ID removes the old index entry.
 // A replacement directory has its own declared children. A replacement file hides the old children.
-func storeEdit(ctx context.Context, repo repository, name string) (id, mode string, err error) {
+func storeEdit(ctx context.Context, repo repository, edit workspaceEdit) (id, mode string, err error) {
+	if edit.deleted {
+		return "", "", nil
+	}
+	name := edit.name
 	root, err := os.OpenRoot(repo.dir)
 	if err != nil {
 		return "", "", fmt.Errorf("edit root: %w", err)

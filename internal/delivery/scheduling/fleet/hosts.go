@@ -45,6 +45,11 @@ func (l *Ledger) SetHost(ctx context.Context, h Host) error {
 			s.Hosts[h.ID] = m
 		}
 		if !reflect.DeepEqual(m.Host, h) {
+			// Storage use is relative to the capacity at measurement. Until
+			// the next sample preserve contact, but promise no checkout space.
+			if m.Host.Capacity.Storage != h.Capacity.Storage && !m.SeenAt.IsZero() {
+				m.Unmanaged.Storage = h.Capacity.Storage
+			}
 			m.Host = h
 			s.Epoch++
 		}

@@ -38,7 +38,7 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	answer := &fleet.CommandAnswer{Root: root}
 	switch q.Operation {
 	case sampleCommand:
-		return answer, nodeSample(root, answer)
+		return answer, nodeSample(root, answer, q)
 	case snapshotCommand:
 		return answer, nodeSnapshot(ctx, dir, q, answer)
 	case reserveCommand:

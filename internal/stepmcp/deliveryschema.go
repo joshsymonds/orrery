@@ -144,7 +144,7 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "audience":            "Who must have the published outcome, in the owner's words, when publication is required.",
 
 		audience + "Decision.source":            "Membership basis or change",
-		audience + "Decision.observed":          "Unix ms, default now",
+		audience + "Decision.observed":          "Unix ms or now",
 		audience + "Decision.owner_instruction": "Current owner message verbatim, to change a resolved audience",
 		audience + "Member.destinations":        "Omit for target itself",
 	}

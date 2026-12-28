@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -70,31 +71,43 @@ func TestRemoteSnapshotLostReply(t *testing.T) {
 }
 
 func TestRemoteSnapshotControllerLoss(t *testing.T) {
-	f := newCaptureFixture(t)
+	repo := t.TempDir()
+	roleGit(t, repo, "init", "-q", "-b", "main")
+	roleGit(t, repo, "-c", "user.name=Test", "-c", "user.email=a@b.test", "commit", "--allow-empty", "-m", "base")
 	stateDir := t.TempDir()
-	snapshot := func(id string) {
+	snapshot := func(id string) string {
 		t.Helper()
-		_, err := NodeCommand(t.Context(), stateDir, "", &wire.CommandWork{
-			Execution: id, Operation: snapshotCommand, Directory: f.repo, Snapshot: &v1.Schedule{},
+		answer, err := NodeCommand(t.Context(), stateDir, "", &wire.CommandWork{
+			Execution: id, Operation: snapshotCommand, Directory: repo, Snapshot: &v1.Schedule{},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
+		return filepath.Join(answer.Root, "commands", id)
 	}
-	snapshot("lost")
-	packs := snapshotPacks(t, stateDir)
-	if len(packs) != 1 {
-		t.Fatalf("packs %v", packs)
+	lost := snapshot("lost")
+	if packs := snapshotPacks(t, stateDir); !slices.Equal(packs, []string{filepath.Join(lost, packFile)}) {
+		t.Fatalf("lost snapshot packs %v", packs)
 	}
-	dir := filepath.Dir(packs[0])
 	old := time.Now().Add(-24 * time.Hour)
-	if err := os.Chtimes(dir, old, old); err != nil {
+	if err := os.Chtimes(lost, old, old); err != nil {
 		t.Fatal(err)
 	}
-	snapshot("live")
-	snapshot("retry")
-	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) || len(snapshotPacks(t, stateDir)) != 2 {
-		t.Fatalf("expected only live and retry packs, got %v", snapshotPacks(t, stateDir))
+	live := filepath.Join(filepath.Dir(lost), "live")
+	if err := os.Mkdir(live, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	livePack := filepath.Join(live, packFile)
+	if err := os.WriteFile(livePack, []byte("live"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	retry := snapshot("retry")
+	if _, err := os.Stat(lost); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected lost directory to expire, got %v", err)
+	}
+	want := []string{livePack, filepath.Join(retry, packFile)}
+	if packs := snapshotPacks(t, stateDir); !slices.Equal(packs, want) {
+		t.Fatalf("packs %v, want %v", packs, want)
 	}
 }
 

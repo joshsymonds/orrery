@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +39,7 @@ const (
 // order is one physical run, independent of the Design that asked for it. Others can wait for it after that request
 // is cancelled.
 type order struct {
+	StartBy     int64                 `json:"startBy,omitempty"`
 	Schedule    *v1.Schedule          `json:"schedule"`
 	Origin      string                `json:"origin"`
 	Remote      bool                  `json:"remote"`
@@ -192,26 +192,50 @@ func (c *Controller) drive(ctx context.Context, r fleet.Reservation, poke <-chan
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	switch {
-	case r.Phase == fleet.Reserved:
-		if f, err = c.launchFlight(ctx, dir, o, f, r); err != nil || f == nil {
+	var release func()
+	if needsPackBeforeGrant(dir, f, r) {
+		release, err = beginPackWrite(ctx, r.Host, o.Source.Size, poke)
+		if err != nil || release == nil {
 			return err
 		}
-	case f == nil || f.Reservation.Ticket != r.Ticket:
-		return errors.New("the record of where this run went is missing; interrupt the host once its work is gone")
-	case f.Reservation.LaunchedAt.IsZero():
-		if failure := c.begin(dir, f, r); failure != nil {
-			return failure
-		}
+		defer release()
+	}
+	f, err = c.resumeFlight(ctx, dir, o, f, r)
+	if err != nil || f == nil {
+		return err
 	}
 	if f.Reservation.Phase == fleet.Cleaning && exists(dir, receiptFile) {
 		return c.vacate(ctx, dir, o, f)
 	}
-	result, err := c.watchScheduled(ctx, dir, o, f, poke)
+	result, err := c.watchScheduled(ctx, dir, o, f, poke, release)
 	if err != nil || result == nil {
 		return err
 	}
 	return c.land(ctx, dir, o, f, result)
+}
+
+// Reserve before starting the worker clock. Either record can show a grant
+// on retry. Then stageRemote checks the spool first and transferSnapshot
+// takes capacity only if the node still needs the pack.
+func needsPackBeforeGrant(dir string, f *flight, r fleet.Reservation) bool {
+	if r.Phase != fleet.Reserved || f != nil && f.Reservation.Ticket == r.Ticket && !f.Reservation.LaunchedAt.IsZero() {
+		return false
+	}
+	return !exists(dir, "staged") && !dispatched(dir) && !exists(dir, cancelFile)
+}
+
+func (c *Controller) resumeFlight(
+	ctx context.Context, dir string, o *order, f *flight, r fleet.Reservation,
+) (*flight, error) {
+	switch {
+	case r.Phase == fleet.Reserved:
+		return c.launchFlight(ctx, dir, o, f, r)
+	case f == nil || f.Reservation.Ticket != r.Ticket:
+		return nil, errors.New("the record of where this run went is missing; interrupt the host once its work is gone")
+	case f.Reservation.LaunchedAt.IsZero():
+		return f, c.begin(dir, f, r)
+	}
+	return f, nil
 }
 
 // launchFlight records the exact job, then asks the ledger for the right to start it. It returns nil when the ledger
@@ -239,39 +263,100 @@ func (c *Controller) launchFlight(
 			return nil, err
 		}
 	}
+	return c.grantFlight(ctx, dir, o, f, id.Boot)
+}
+
+// grantFlight chooses a live consumer under the same lock as detach. Persist
+// that choice before the grant so recovery never assigns an existing charge
+// to whoever happens to be waiting later.
+func (c *Controller) grantFlight(ctx context.Context, dir string, o *order, f *flight, boot string) (*flight, error) {
 	c.placing.accounts.Lock()
 	defer c.placing.accounts.Unlock()
-	wanted, err := c.wanted(ctx, o)
+	r := f.Reservation
+	bearer, err := c.launchBearer(ctx, o)
 	if err != nil {
 		return nil, err
 	}
-	if !wanted {
+	if bearer == "" {
 		_, err = c.withdrawRun(ctx, r.Request.ID)
 		c.wakeConsumers(r.Request)
 		return nil, err
 	}
-	grant, err := c.ledger.Launch(ctx, r.Ticket, id.Boot)
+	budget, err := c.bearerBudget(ctx, bearer, r.Request, o.Request.Budget)
+	if err != nil {
+		return nil, err
+	}
+	if f.Bearer != bearer {
+		// A lost grant reply can leave the driver retrying a stale reservation.
+		current, ok, failure := c.ledger.Lookup(ctx, r.Request.ID)
+		if failure != nil {
+			return nil, fmt.Errorf("read fleet: %w", failure)
+		}
+		if !ok || current.Ticket != r.Ticket || current.Phase == fleet.Released || current.Phase == fleet.Interrupted {
+			return nil, nil //nolint:nilnil // no longer admitted
+		}
+		if current.Phase != fleet.Reserved {
+			return f, c.track(dir, f, current)
+		}
+		f.Bearer = bearer
+		if saveErr := persist(filepath.Join(dir, flightFile), f); saveErr != nil {
+			return nil, saveErr
+		}
+	}
+	grant, err := c.ledger.LaunchFor(ctx, r.Ticket, boot, budget)
 	if errors.As(err, new(*fleet.IneligibleError)) || errors.Is(err, fleet.ErrFenced) {
-		return nil, nil //nolint:nilnil // no longer admitted // the ledger queued it again or withdrew it
+		return nil, nil //nolint:nilnil // the ledger queued it again or withdrew it
 	}
 	if err != nil {
 		return nil, fmt.Errorf("launch: %w", err)
 	}
-	return f, c.beginLocked(dir, f, grant.Reservation)
+	return f, c.track(dir, f, grant.Reservation)
 }
 
-// begin records a granted start. Whoever waits first answers for it, since the request that asked first may be gone.
+func (c *Controller) launchBearer(ctx context.Context, o *order) (string, error) {
+	consumers := []string{o.consumer()}
+	if exists(c.flightDir(o.Request.ID), sharedFile) {
+		consumers = c.subscribers(o.Request.ID)
+	}
+	for _, consumer := range consumers {
+		wanted, err := c.liveDemand(ctx, "", []string{consumer})
+		if err != nil {
+			return "", err
+		}
+		if wanted {
+			return consumer, nil
+		}
+	}
+	return "", nil
+}
+
+// queueRun refreshes only the producer's budget. A subscriber can take
+// over at launch, including when the run was requeued under its own budget.
+func (c *Controller) bearerBudget(
+	ctx context.Context,
+	bearer string,
+	q fleet.Request,
+	producer string,
+) (string, error) {
+	design, _, _ := strings.Cut(bearer, "/")
+	budget := budgetOf(q.Project, design)
+	if q.Budget == producer && design == q.Design {
+		return budget, nil
+	}
+	policy, err := c.policyOf(q.Project)
+	if err != nil {
+		return "", err
+	}
+	if err = c.ledger.SetBudget(ctx, budget, policy.GetBudgetMicros()); err != nil {
+		return "", fmt.Errorf("refresh bearer budget: %w", err)
+	}
+	return budget, nil
+}
+
+// begin recovers a grant whose flight record still shows the reservation.
 func (c *Controller) begin(dir string, f *flight, r fleet.Reservation) error {
 	c.placing.accounts.Lock()
 	defer c.placing.accounts.Unlock()
-	return c.beginLocked(dir, f, r)
-}
-
-// beginLocked settles the bearer under the same lock as the launch decision and detach.
-func (c *Controller) beginLocked(dir string, f *flight, r fleet.Reservation) error {
-	if waiting := c.subscribers(r.Request.ID); len(waiting) > 0 && !slices.Contains(waiting, f.Bearer) {
-		f.Bearer = waiting[0]
-	}
 	return c.track(dir, f, r)
 }
 
@@ -306,10 +391,15 @@ func (c *Controller) track(dir string, f *flight, r fleet.Reservation) error {
 		return err
 	}
 	c.wakeConsumers(r.Request)
-	c.wakeSharers([]string{f.Bearer})
+	if f.Bearer != "" {
+		c.wakeSharers([]string{f.Bearer})
+	}
 	if exists(dir, sharedFile) && exists(dir, receiptFile) {
-		// The store no longer lists who waited for a run that has ended.
-		c.wakeDesign("")
+		if store := c.results(); store != nil {
+			c.wakeSharers(store.WaitingConsumers(r.Request.ID))
+		} else {
+			c.wakeSharers(c.claimants(r.Request.ID))
+		}
 	}
 	return nil
 }

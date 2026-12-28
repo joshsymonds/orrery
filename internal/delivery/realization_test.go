@@ -51,11 +51,11 @@ func TestScheduledRealization(t *testing.T) {
 	// Reuse one live claim to vary each input independently. Commit the
 	// contradictory command through the real completion path last.
 	for name, change := range map[string]func(*order, *receipt){
-		"binding":   func(_ *order, r *receipt) { r.Manifest.Environment = "different" },
-		"directory": func(_ *order, r *receipt) { r.Manifest.Directory = "other" },
-		"timeout":   func(_ *order, r *receipt) { r.Manifest.TimeoutSeconds++ },
-		"memory":    func(o *order, _ *receipt) { o.Request.Need.Memory++ },
-		"closure":   func(_ *order, r *receipt) { r.Manifest.Inputs["closure"] = "different" },
+		"binding":      func(_ *order, r *receipt) { r.Manifest.Environment = "different" },
+		"directory":    func(_ *order, r *receipt) { r.Manifest.Directory = "other" },
+		"timeout":      func(_ *order, r *receipt) { r.Manifest.TimeoutSeconds++ },
+		"order memory": func(o *order, _ *receipt) { o.Request.Need.Memory++ },
+		"closure":      func(_ *order, r *receipt) { r.Manifest.Inputs["closure"] = "different" },
 	} {
 		o, fl, r := physicalResult(t, f, a)
 		change(o, r)
@@ -66,6 +66,11 @@ func TestScheduledRealization(t *testing.T) {
 	o, fl, r := physicalResult(t, f, a)
 	if !f.shared.Matches(a.Execution, realizedInputs(o, fl, r)) {
 		t.Fatal("valid realization refused")
+	}
+	mismatched := *fl
+	mismatched.Reservation.Request.Need.Memory++
+	if f.shared.Matches(a.Execution, realizedInputs(o, &mismatched, r)) {
+		t.Error("accepted inconsistent reservation memory")
 	}
 	r.Manifest.Argv = []string{"false"}
 	if err := f.shareResult(ctx, dir, o, fl, r); err != nil {

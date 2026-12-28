@@ -28,7 +28,9 @@ Check for newer Releases, concurrent work and holds on resumption.
 Keep contributor worktrees intact. Preserve [local checks](../CONTRIBUTING.md)
 and existing evidence where applicable. A changed assembly or signed integration commit needs
 acceptance of that exact revision. Identify [schema cutovers](../internal/store/postgres/README.md#cut-over-to-a-new-schema)
-before publishing. They require separate handling.
+before publishing. For the combined v7 to v8 and scheduling schema change, stop before publication unless the
+[standing coordinated executor and recovery capabilities](../docs/delivery/orrery-fleet.md#coordinated-protocol-and-schema-change)
+are established. The ordinary sequence below cannot promote that pair.
 
 1. Inspect the [source helper](../docs/delivery/orrery-source.md) or use the site's signing
    tools directly. Publish the accepted signed commit and tag atomically with the expected

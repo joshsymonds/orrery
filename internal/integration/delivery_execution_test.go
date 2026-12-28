@@ -125,17 +125,25 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 		t,
 		fields{"operationId": "remote-worker", "enroll": fields{"name": "destination", "cpus": 4, "memoryMib": 8192}},
 	)
+	// Reuse the Engineer's open MCP connection for both denials.
+	actMCP := func(id, action string, value any) {
+		t.Helper()
+		call := e.action(id, action, value)
+		call["mcp"] = call["tool"]
+		delete(call, "tool")
+		actResponse(t, e.run(t, call, true))
+	}
 	// The destination creates its command spool before any binding transfer.
 	spool := filepath.Join(p.root, "destination", "orrery", "delivery", "commands")
 	for _, id := range []string{"without-project", "without-grant"} {
 		approve("profile-"+id, "destination", id != "without-project", id != "without-grant")
-		e.schedule(t, id, p.launching(id, cmd), need)
+		actMCP(id, "capture", fields{"argv": p.launching(id, cmd), "async": true, "schedule": need})
 		p.placementReason(t, id, "not trusted")
-		e.act(t, "stop-"+id, "stopAttempt", id)
+		actMCP("stop-"+id, "stopAttempt", id)
 		if a := e.scheduledRead(
 			t,
 			id,
-			false,
+			true,
 			true,
 		).Attempt; a.Status.Phase != "stopped" || a.Placement.Launches != 0 ||
 			p.launchesOf(t, id) != 0 {

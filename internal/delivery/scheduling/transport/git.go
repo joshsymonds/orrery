@@ -17,8 +17,9 @@ import (
 
 // repository runs git in one directory with a fixed environment.
 type repository struct {
-	dir string
-	env []string
+	dir     string
+	env     []string
+	options []string
 }
 
 // neutral returns the settings every git here runs with. No setting may run a program, hide a change, replace an object
@@ -45,6 +46,28 @@ func sourceRepository(dir string) repository {
 	return repository{dir: dir, env: append(env, neutral()...)}
 }
 
+// Git can run a clean driver during status, before the selected tree exists
+// for checkPortable. Disable configured drivers while retaining ignore rules
+// and built-in conversions for files that can travel.
+func (r repository) withoutFilters(ctx context.Context) (repository, error) {
+	keys, err := r.records(ctx, "config", "--null", "--name-only", "--list")
+	if err != nil {
+		return r, err
+	}
+	for _, key := range keys {
+		if !strings.HasPrefix(key, "filter.") {
+			continue
+		}
+		switch {
+		case strings.HasSuffix(key, ".required"):
+			r.options = append(r.options, "-c", key+"=false")
+		case strings.HasSuffix(key, ".clean"), strings.HasSuffix(key, ".process"), strings.HasSuffix(key, ".smudge"):
+			r.options = append(r.options, "-c", key+"=")
+		}
+	}
+	return r, nil
+}
+
 // realizedRepository works in a target's workspace, where no setting of the host may change what is checked out.
 func realizedRepository(dir string) repository {
 	env := append(capture.HostEnvironment(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
@@ -59,7 +82,7 @@ func (r repository) with(env ...string) repository {
 // pipe runs git between in and out.
 func (r repository) pipe(ctx context.Context, in io.Reader, out io.Writer, args ...string) error {
 	//nolint:gosec // git runs without a shell, and callers put names behind -- or --end-of-options
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", r.dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", slices.Concat([]string{"-C", r.dir}, r.options, args)...)
 	cmd.Env = r.env
 	cmd.Stdin, cmd.Stdout = in, out
 	var stderr bytes.Buffer

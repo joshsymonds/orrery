@@ -68,6 +68,7 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 	o.Repeatable = n.Repeatable
 	o.Schedule = n
 	o.Origin = a.Origin
+	o.StartBy = a.GetGuard().GetStartBy()
 	if i := s.invocation(a.Actor); i != nil && i.Host != "" && i.Host != c.host && a.Origin == workspaceCapture {
 		o.Remote = true
 	}
@@ -420,16 +421,28 @@ func (c *Controller) liveDemand(ctx context.Context, skip string, consumers []st
 		}
 		name, _, _ := strings.Cut(rest, "/")
 		a := s.attempt(name)
-		if s.Execution == active && a != nil && a.Schedule != nil && a.Cancel == "" && a.Ended == 0 &&
-			a.Agreement == s.Generation && consumerOf(id, a) == consumer && !s.obsolete(a) {
-			// Placement can outlive a Release hold, replacement or withdrawal.
-			if deliveryAttempt(a) && c.authorizeDelivery(ctx, s, a) != nil {
-				continue
-			}
+		if !s.demands(a, consumer) {
+			continue
+		}
+		if !deliveryAttempt(a) {
+			return true, nil
+		}
+		// Release authority includes the project lane and controller-ordered receipts.
+		current, err := c.load(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		cmd := current.attempt(name)
+		if current.demands(cmd, consumer) && c.authorizeDelivery(ctx, current, cmd, "") == nil {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func (s *state) demands(a *v1.CommandAttempt, consumer string) bool {
+	return s.Execution == active && a != nil && a.Schedule != nil && a.Cancel == "" && a.Ended == 0 &&
+		a.Agreement == s.Generation && consumerOf(s.id, a) == consumer && !s.obsolete(a)
 }
 
 func (c *Controller) wanted(ctx context.Context, o *order) (bool, error) {
@@ -934,7 +947,10 @@ func sharedReceipt(a *v1.CommandAttempt, o *order, got reuse.Receipt, replace st
 
 // replaceable decides whether another run is safe and within bounds.
 func (o *order) replaceable(r *receipt) bool {
-	return o.Round+1 < mostRuns && (r.Replace == replaceNever || r.Replace == replaceLost && o.Repeatable)
+	// A lost write may already have taken effect. The Shipper must inspect
+	// the target and decide whether to issue a new command.
+	retryLost := r.Replace == replaceLost && o.Repeatable && o.Origin != deliveryCommand
+	return o.Round+1 < mostRuns && (r.Replace == replaceNever || retryLost)
 }
 
 func (c *Controller) replaceRun(ctx context.Context, s *state, a *v1.CommandAttempt, o *order, r *receipt) error {
@@ -1004,10 +1020,24 @@ func (c *Controller) runPrivately(ctx context.Context, s *state, a *v1.CommandAt
 		// What the shared run cost is known once it is gone.
 		return nil
 	}
+	next := o.after(a, f)
+	if f != nil && f.bears(a) {
+		next.Round++
+		if next.Round >= mostRuns {
+			return c.record(
+				ctx,
+				s,
+				a,
+				lostReceipt(
+					"The shared result is unavailable and the request has exhausted its attempts. Inspect before retrying.",
+				),
+			)
+		}
+	}
 	if _, err = c.leaveShared(ctx, s, a); err != nil {
 		return err
 	}
-	if failure := c.copyOrder(ctx, s, a, o.after(a, f)); failure != nil {
+	if failure := c.copyOrder(ctx, s, a, next); failure != nil {
 		return failure
 	}
 	if failure := mark(c.spool(a), privateFileMark); failure != nil {

@@ -1,0 +1,140 @@
+"""Only disposable clusters, with the fixture standing in for the stopped unit."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from cutover import handoff, prepare, verify_endpoint
+from serving import Serving
+
+HERE = Path(__file__).resolve().parent
+
+
+class ServingTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
+        self.env.update(PGHOST=temp.name, PGUSER="orrery_owner", PGDATABASE="orrery", LC_ALL="C")
+        self.source = self.root / "state/pgdata"
+        self.locator = self.source.parent / "store.postgres"
+        self.directory = self.root / "operation"
+        self.directory.mkdir(mode=0o700)
+        self.marker = self.directory / "writes-possible"
+        self.run_pg("bash", HERE / "provision.sh", self.source.parent)
+        self.locator.write_text(json.dumps(dict(Socket=temp.name, Database="orrery",
+                                                Reader="orrery_reader", Writer="orrery_writer")))
+        self.target = self.directory / "copy/pgdata"
+        self.addCleanup(self.cleanup_clusters)
+        self.start(self.source)
+        self.sql("DROP TABLE scheduling_records; UPDATE orrery_internal.controller_schema SET digest=repeat('0',64)")
+        self.old = self.recover().source_store()
+        self.stop(self.source)
+        self.recover().stopped()
+        self.copy = prepare(self.locator, self.source, self.target.parent, self.old["system"])
+
+    def run_pg(self, *args):
+        return subprocess.check_output(args, env=self.env, text=True, stderr=subprocess.STDOUT).strip()
+
+    def sql(self, statement, role="orrery_owner"):
+        return self.run_pg("psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", role, "-c", statement)
+
+    def start(self, data):
+        self.run_pg("pg_ctl", "-D", data, "-w", "-l", self.root / "log", "start", "-o", "-k " + str(self.root))
+
+    def stop(self, data):
+        self.run_pg("pg_ctl", "-D", data, "-w", "-m", "fast", "stop")
+
+    def cleanup_clusters(self):
+        for data in (self.source, self.target, self.root / "wrong/pgdata"):
+            if (data / "postmaster.pid").exists():
+                self.stop(data)
+
+    def recover(self):
+        return Serving(self.directory, self.locator, self.source)
+
+    def test_enable(self):
+        inode = self.source.stat().st_ino
+        self.recover().activate(self.copy.target)
+        with self.assertRaises(subprocess.CalledProcessError) as refused:
+            self.sql("SELECT 1", "orrery_writer")
+        self.assertIn("pg_hba.conf rejects", refused.exception.output)
+        self.assertEqual(self.sql("SELECT 1", "orrery_reader"), "1")
+        with self.assertRaises(ValueError):
+            self.recover().enable()
+        self.recover().verify_fence()
+
+        def enable():
+            with self.assertRaises(ValueError):
+                self.recover().handback()
+            with patch("serving.exchange", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+                self.recover().enable()
+            self.assertEqual(self.source.stat().st_ino, inode)
+            with self.assertRaises(ValueError):
+                self.recover().handback()
+            self.recover().enable()
+
+        identity = handoff(self.marker, lambda: verify_endpoint(self.locator, self.copy), enable, self.fail)
+        self.recover().enable()  # lost reply
+        self.assertEqual(self.source.resolve(), self.target)
+        self.assertTrue(any(p.lstat().st_ino == inode for p in self.source.parent.iterdir()))
+        (self.directory/"verified").write_text(json.dumps(identity))
+        self.start(self.source)
+        self.recover().verify_started()
+        self.assertEqual(self.sql("SELECT system_identifier FROM pg_control_system()"), identity["system"])
+        self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
+        with self.assertRaises(ValueError):
+            self.recover().handback()
+
+    def test_handback(self):
+        wrong = self.root / "wrong/pgdata"
+        self.run_pg("bash", HERE / "provision.sh", wrong.parent)
+        with self.assertRaises(ValueError):
+            self.recover().activate(wrong)
+        self.recover().activate(self.target)
+        original = self.locator.read_bytes()
+        self.locator.write_bytes(original + b" ")
+        with self.assertRaises(ValueError):
+            self.recover().handback()
+        self.locator.write_bytes(original)
+        moved = self.source.with_name("original")
+        self.source.rename(moved)
+        self.source.symlink_to(moved)
+        with self.assertRaises(ValueError):
+            self.recover().handback()
+        self.source.unlink()
+        moved.rename(self.source)
+        self.sql("SET session_replication_role=replica; UPDATE pending_notice_ids SET high=17")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            handoff(self.marker, lambda: verify_endpoint(self.locator, self.copy), self.fail, self.recover().handback)
+        self.recover().handback()
+        self.start(self.source)
+        self.recover().verify_started()
+        self.assertEqual(self.sql("SELECT system_identifier FROM pg_control_system()"), self.old["system"])
+        self.stop(self.source)
+        with self.assertRaisesRegex(ValueError, "control changed"):
+            self.recover().handback()
+
+    def test_substitution(self):
+        self.recover().activate(self.target)
+        self.stop(self.target)
+        wrong = self.root / "wrong/pgdata"
+        self.run_pg("bash", HERE / "provision.sh", wrong.parent)
+        self.start(wrong)
+        for check in (self.recover().verify_fence, self.recover().handback):
+            with self.assertRaises(ValueError):
+                check()
+            self.assertEqual(self.sql("SELECT 1"), "1")
+        self.stop(wrong)
+        self.start(self.target)  # same data, new postmaster without the fence
+        with self.assertRaises(ValueError):
+            self.recover().handback()
+        self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
+
+
+if __name__ == "__main__":
+    unittest.main()

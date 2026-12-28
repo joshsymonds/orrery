@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
@@ -35,12 +36,16 @@ func TestObservedStorage(t *testing.T) {
 		} else if err := os.RemoveAll(work); err != nil {
 			return nil, err
 		}
-		a, err := NodeCommand(ctx, root, scope, q)
-		if err == nil && a.Sample != nil {
-			// External CPU and memory load must not decide admission.
-			a.Sample.BusyNanos, a.Sample.Rate, a.Sample.Memory = 0, 0, 0
+		a, err := idleNode(ctx, root, scope, q)
+		if err != nil || a.Sample == nil {
+			return a, err
 		}
-		return a, err
+		var sample hostSample
+		if err := sample.measureStorage(a.Root); err != nil {
+			return nil, err
+		}
+		a.Sample.AvailableStorageBytes, a.Sample.WorkStorageBytes = sample.AvailableStorage, sample.WorkStorage
+		return a, nil
 	}
 	f.scheduledHost(
 		t,
@@ -114,7 +119,7 @@ func TestObservedStorageHeadroom(t *testing.T) {
 		Hosts: []fleet.HostStatus{{Host: h}},
 		Live:  []fleet.Reservation{{Host: h.ID, Ticket: fleet.Ticket{Request: "run", Fence: 1}}},
 	}
-	for available, want := range map[int64]int64{10: 1, 2: 3, 0: 5} {
+	for available, want := range map[int64]int64{10: 1, 2: 3, 1: 4, 0: 8} {
 		s := hostSample{
 			AvailableStorage: available * mebibyte,
 			WorkStorage:      map[string]int64{"run": 3 * mebibyte, "other": mebibyte},
@@ -189,5 +194,25 @@ func TestObservedStorageUnreadableCheckout(t *testing.T) {
 	}
 	if after.Sample.AvailableStorageBytes <= 0 || after.Sample.WorkStorageBytes["other"] <= 0 {
 		t.Fatalf("storage after cleanup: %v", after.Sample)
+	}
+}
+
+func TestGlanceExcludesReapedWorker(t *testing.T) {
+	t.Parallel()
+	first := fullSample{
+		hostSample: hostSample{Placed: using(time.Second), Busy: time.Second},
+		processes:  map[int]hostProcess{1: {own: ticks(5)}},
+	}
+	second, err := sampleHost(fstest.MapFS{
+		"proc/stat":    {Data: []byte("cpu 120 0 0 0 0\n")},
+		"proc/meminfo": {Data: []byte("MemTotal: 1024 kB\n")},
+		// The parent spent ten more ticks itself and waited for a worker that spent 110.
+		"proc/1/stat": {Data: []byte("1 (parent) S 0 0 0 0 0 0 0 0 0 0 10 5 100 10 0 0 0 0 0 0 0\n")},
+	}, "/worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := glanceSample(first, second, glance); got.Rate != 500 || got.Heaviest != "parent" {
+		t.Errorf("parent alone should contribute 500 milliCPU, got %+v", got)
 	}
 }

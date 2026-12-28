@@ -69,6 +69,30 @@ func TestUncertainWriteStopsTheStoreUntilItRereadsTheDisk(t *testing.T) {
 	yes(t, f.claim(request("a")).Replayed, "the write had in fact landed")
 }
 
+func TestUncertainCompletionPreservesJoinedReceipt(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory modes")
+	}
+	f := newFixture(t)
+	launch := f.claim(request("a"))
+	equal(t, reuse.Run, launch.Kind)
+	equal(t, reuse.Join, f.claim(request("b")).Kind)
+	result := f.passed(launch, inputs())
+	result.Evidence.Text = "only evidence for this attempt"
+
+	attempts := filepath.Join(f.dir, "attempts")
+	isNil(t, os.Chmod(attempts, 0o300))
+	_, err := f.store.Complete(t.Context(), result)
+	isNil(t, os.Chmod(attempts, 0o700))
+	isErr(t, err, reuse.ErrUncertain)
+
+	f.restart()
+	r := f.receipt("b")
+	equal(t, reuse.Passed, r.Outcome)
+	equal(t, result.Evidence.Text, r.Evidence.Text)
+}
+
 func TestClosedStoreRefuses(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

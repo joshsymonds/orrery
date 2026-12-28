@@ -94,7 +94,8 @@ func TestEveryMaterialInputInvalidatesIndependently(t *testing.T) {
 		"argument split":    func(i *reuse.Inputs) { i.Command = []string{"go", "test ./..."} },
 		"argument boundary": func(i *reuse.Inputs) { i.Command = []string{"got", "est", "./..."} },
 		"argument order":    func(i *reuse.Inputs) { i.Command = []string{"test", "go", "./..."} },
-		"argument bytes":    func(i *reuse.Inputs) { i.Command = []string{"go", "test", "./...", "\xff"} },
+		"argument byte ff":  func(i *reuse.Inputs) { i.Command = []string{"go", "test", "./...", "\xff"} },
+		"argument byte fe":  func(i *reuse.Inputs) { i.Command = []string{"go", "test", "./...", "\xfe"} },
 		"closure":           func(i *reuse.Inputs) { i.Closure = digest("other closure") },
 		"platform":          func(i *reuse.Inputs) { i.Platform = "aarch64-linux" },
 		"binding version":   func(i *reuse.Inputs) { i.Bindings = map[string]string{"TEST_REGION": "v2"} },
@@ -179,10 +180,14 @@ func TestIneligibleWorkRunsAloneAndIsNeverOffered(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
+			var first reuse.Decision
 			for _, consumer := range []string{"first", "second"} {
 				r := request(consumer)
 				change(&r)
 				d := f.claim(r)
+				if consumer == "first" {
+					first = d
+				}
 				equal(t, reuse.Run, d.Kind)
 				equal(t, r.Attempt, d.Attempt)
 				empty(t, d.Key)
@@ -190,9 +195,7 @@ func TestIneligibleWorkRunsAloneAndIsNeverOffered(t *testing.T) {
 			}
 			count(t, f.live(), 2, "independent executions")
 			equal(t, reuse.Run, f.claim(request("eligible")).Kind, "it joins nothing private")
-			for _, l := range f.live()[:2] {
-				f.complete(f.passed(reuse.Decision{Attempt: l.Attempt, Launch: l.Launch}, reuse.Inputs{}))
-			}
+			f.complete(f.passed(first, reuse.Inputs{}))
 			equal(t, reuse.Passed, f.receipt("first").Outcome, "its own consumer still reads it")
 			r := request("third")
 			change(&r)
@@ -446,4 +449,35 @@ func TestDrainKeepsSubscribersAndAdmitsNoMore(t *testing.T) {
 	equal(t, reuse.Passed, f.receipt("a").Outcome)
 	_, err = f.store.Drain(t.Context(), "nothing")
 	isErr(t, err, reuse.ErrUnknown)
+}
+
+func TestClaimsAcrossSubscriberLimitShareAttempt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	launch := f.claim(request("first"))
+	equal(t, reuse.Run, launch.Kind)
+	seed := make([]reuse.Request, 4094)
+	for i := range seed {
+		seed[i] = request(fmt.Sprint("seed-", i))
+	}
+	reuse.SeedJoins(t, f.store, launch.Attempt, seed)
+	for _, name := range []string{"4096", "4097"} {
+		d := f.claim(request(name))
+		equal(t, reuse.Join, d.Kind, name)
+		equal(t, launch.Attempt, d.Attempt)
+	}
+	f.restart()
+	live := f.live()
+	count(t, live, 1)
+	count(t, live[0].Consumers, 4097)
+	again := f.claim(request("4097"))
+	yes(t, again.Replayed)
+	equal(t, reuse.Join, again.Kind)
+	equal(t, launch.Attempt, again.Attempt)
+
+	f.complete(f.passed(launch, inputs()))
+	equal(t, launch.Attempt, f.receipt("4097").Attempt)
+	hit := f.claim(request("later"))
+	equal(t, reuse.Hit, hit.Kind)
+	equal(t, launch.Attempt, hit.Attempt)
 }

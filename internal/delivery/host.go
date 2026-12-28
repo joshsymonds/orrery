@@ -48,6 +48,8 @@ type job struct {
 	Argv       []string           `json:"argv"`
 	Artifact   string             `json:"artifact"`
 	Prepare    bool               `json:"prepare"`
+	// releasePack returns controller memory as soon as staging ends.
+	releasePack func()
 	// runs counts the commands of a recovery in this process.
 	runs int
 }

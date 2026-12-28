@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
@@ -191,18 +192,26 @@ func checkProbeRefresh(t *testing.T, rotate bool) {
 }
 
 func TestDispatchCancelWhilePackBusy(t *testing.T) {
-	packTransfer <- struct{}{}
-	defer func() { <-packTransfer }()
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := new(
-		Controller,
-	).transferSnapshot(ctx, dispatchJob(), commandTarget{}, t.TempDir()); !errors.Is(
-		err,
-		context.Canceled,
-	) {
-		t.Fatal(err)
-	}
+	// After a spool miss, even a retry with no pre-grant reservation must
+	// wait for outbound capacity before opening the (absent) source pack.
+	c := &Controller{root: t.TempDir()}
+	work := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		release, err := beginPackWrite(t.Context(), "other", packWindow, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- c.transferSnapshot(ctx, dispatchJob(), commandTarget{}, work) }()
+		synctest.Wait()
+		cancel()
+		if err = <-done; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestDispatchStaleControl(t *testing.T) {
@@ -283,6 +292,18 @@ func TestQuietGrantRecovery(t *testing.T) {
 		o, err := readRecord[order](dir, orderFile)
 		if err != nil {
 			t.Fatal(err)
+		}
+		// A saturated controller must not consume the worker's runtime.
+		release, err := beginPackWrite(ctx, "other", packWindow, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		poke := make(chan struct{}, 1)
+		poke <- struct{}{}
+		err = f.drive(ctx, round.Admitted[0], poke)
+		release()
+		if err != nil || exists(dir, flightFile) {
+			t.Fatal("granted before transfer capacity became available", err)
 		}
 		run, err := f.launchFlight(ctx, dir, o, nil, round.Admitted[0])
 		if err != nil || run == nil {

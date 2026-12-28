@@ -554,3 +554,37 @@ func TestOnlyRelevantHostsCanDelayPlanning(t *testing.T) {
 		t.Fatal("waited for an undersized host")
 	}
 }
+
+func TestMeasuredPeaksAcrossHosts(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	a, b := hostA(), hostB()
+	a.Capacity.Storage, b.Capacity.Storage = 8*gib, 16*gib
+	y.join(a, b)
+	pair := func(prefix string) fleet.Round {
+		for _, h := range []fleet.Host{a, b} {
+			q := job(prefix+h.ID, size(1, 1, 0))
+			q.Workload, q.Hosts = "suite", []string{h.ID}
+			y.enqueue(q)
+		}
+		return y.round()
+	}
+	first := pair("past-")
+	for _, h := range []fleet.Host{a, b} {
+		r := admitted(t, first, "past-"+h.ID)
+		y.launch(r)
+		done := y.receipt(r, time.Minute)
+		done.Peak = h.Capacity
+		_, err := y.Finish(t.Context(), done)
+		y.must(err)
+		_, err = y.Release(t.Context(), r.Ticket)
+		y.must(err)
+	}
+	repeat := pair("repeat-")
+	for _, h := range []fleet.Host{a, b} {
+		held := admitted(t, repeat, "repeat-"+h.ID).Held
+		if held.Memory != h.Capacity.Memory || held.Storage != h.Capacity.Storage {
+			t.Errorf("%s held %+v, want its own measured memory and storage", h.ID, held)
+		}
+	}
+}

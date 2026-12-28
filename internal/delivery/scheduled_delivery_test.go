@@ -134,37 +134,42 @@ func TestScheduledDeliveryReplay(t *testing.T) {
 	s := f.state(t)
 	a, b := s.attempt("first"), s.attempt("second")
 	dir := f.spool(a)
-	o, err := readRecord[order](dir, orderFile)
+	o, fl, r := physicalResult(t, f, a)
+	consumer, err := readRecord[order](f.spool(b), orderFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	fl := &flight{}
-	fl.Target.Host = "local"
-	if err = persist(filepath.Join(dir, flightFile), fl); err != nil {
-		t.Fatal(err)
-	}
 	asked := publishPassed(t, f, a)
-	if _, err = f.resultFor(ctx, s, b, o); !errors.Is(err, reuse.ErrPending) {
+	if _, err = f.resultFor(ctx, s, b, consumer); !errors.Is(err, reuse.ErrPending) {
 		t.Errorf("unconfirmed success: %v", err)
 	}
 	o.Outputs = []string{"report"}
 	if err = os.Mkdir(filepath.Join(dir, outputsDir), dirMode); err != nil {
 		t.Fatal(err)
 	}
-	r := &receipt{Artifacts: []*wire.CommandArtifact{{Path: "report"}}}
+	r.Artifacts = []*wire.CommandArtifact{{Path: "report"}}
 	if err = f.keepEvidence(ctx, dir, o, fl, r); err != nil {
 		t.Fatal(err)
 	}
 	if r.Result.ExitCode != capture.NoExit || exists(dir, outputsDir) {
 		t.Errorf("revoked outputs survived: %+v", r)
 	}
-	if _, failure := f.resultFor(ctx, s, b, o); !errors.Is(failure, reuse.ErrDamaged) {
+	if _, failure := f.resultFor(ctx, s, b, consumer); !errors.Is(failure, reuse.ErrDamaged) {
 		t.Errorf("shared success survived uncertain replay: %v", failure)
 	}
 	asked.Attempt, asked.Consumer = "third", s.id+"/third/third"
 	if d, failure := f.shared.Claim(ctx, *asked); failure != nil || d.Kind != reuse.Run {
 		t.Errorf("new claim after uncertain replay: %+v %v", d, failure)
+	}
+
+	// With only the exit restored, the same evidence must satisfy the join.
+	r.Result.ExitCode = 0
+	if err = persist(filepath.Join(dir, receiptFile), r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.resultFor(ctx, s, b, consumer); err != nil {
+		t.Fatalf("matching success refused: %v", err)
 	}
 }
 
@@ -256,5 +261,73 @@ func TestScheduledDeliveryOutputOrder(t *testing.T) {
 	}
 	if got, err = f.resultFor(ctx, s, a, o); err != nil || got.Result.ExitCode != capture.NoExit {
 		t.Fatal("replay after cleanup lost the refusal", got, err)
+	}
+}
+
+func TestSharedCompletionTargetsConsumers(t *testing.T) {
+	f := claimedPair(t)
+	f.recoverClaims(t)
+	s := f.state(t)
+	a := s.attempt("first")
+	o, fl, r := physicalResult(t, f, a)
+	fl.Launch = "started"
+	if err := persist(filepath.Join(f.spool(a), flightFile), fl); err != nil {
+		t.Fatal(err)
+	}
+	asked, err := readRecord[reuse.Request](f.spool(a), sharedFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked.Consumer, asked.Attempt = "second-design/other/other", "other"
+	if d, err := f.shared.Claim(t.Context(), *asked); err != nil || d.Kind != reuse.Join {
+		t.Fatal(d, err)
+	}
+	publishPassed(t, f, a)
+	dir := f.spool(a)
+	if err := persist(filepath.Join(dir, receiptFile), r); err != nil {
+		t.Fatal(err)
+	}
+	f.dirty = nil
+	fl.Bearer = o.consumer()
+	if err := f.track(dir, fl, fl.Reservation); err != nil {
+		t.Fatal(err)
+	}
+	if !f.dirty[s.id] || !f.dirty["second-design"] || len(f.dirty) != 2 {
+		t.Fatalf("woke %v", f.dirty)
+	}
+}
+
+func TestPrivateRetryPreservesSharedRound(t *testing.T) {
+	f := claimedPair(t)
+	f.recoverClaims(t)
+	s := f.state(t)
+	a, b := s.attempt("first"), s.attempt("second")
+	o, err := readRecord[order](f.spool(b), orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, fl, _ := physicalResult(t, f, a)
+	fl.Bearer, fl.Launch, fl.Closed = o.consumer(), "shared", true
+	fl.Reservation.LaunchedAt = f.now()
+	if err = persist(filepath.Join(f.spool(a), flightFile), fl); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.runPrivately(t.Context(), s, b, o); err != nil {
+		t.Fatal(err)
+	}
+	next, err := readRecord[order](f.spool(b), orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Prior != 1 || next.Round != 1 {
+		t.Fatalf("shared launches %d, rounds %d", next.Prior, next.Round)
+	}
+	next.Repeatable = true
+	if !next.replaceable(&receipt{Replace: replaceLost}) {
+		t.Fatal("third attempt refused")
+	}
+	next.Round++
+	if next.replaceable(&receipt{Replace: replaceLost}) {
+		t.Fatal("fourth attempt allowed")
 	}
 }

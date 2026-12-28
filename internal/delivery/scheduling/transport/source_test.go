@@ -104,6 +104,14 @@ func TestSnapshotRefusesWhatWasNotDeclaredOrCannotTravel(t *testing.T) {
 	f.commit("Filtered")
 	head = f.head()
 	wantError(t, "filtered content", snapshot(), transport.ErrNonportable)
+	f.git("config", "filter.orrery-test-filter.clean", "tee .git/filtered")
+	f.write("large.bin", "edited pointer\n")
+	wantError(t, "filtered edit", snapshot("large.bin"), transport.ErrNonportable)
+	if _, err := os.Stat(filepath.Join(f.repo, ".git", "filtered")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("source conversion ran before rejection: %v", err)
+	}
+	f.git("config", "--unset", "filter.orrery-test-filter.clean")
+	f.git("restore", "large.bin")
 	f.git("rm", "-q", ".gitattributes", "large.bin")
 	f.git("update-index", "--add", "--cacheinfo", "160000,"+head+",module")
 	f.git("commit", "-q", "-m", "Submodule")
@@ -112,6 +120,39 @@ func TestSnapshotRefusesWhatWasNotDeclaredOrCannotTravel(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantError(t, "submodule", snapshot(), transport.ErrNonportable)
+}
+
+func TestSnapshotKeepsDeletionWithIgnoredLocalCopy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("settings.local", "default\n")
+	f.commit("Track defaults")
+	f.write(".gitignore", "settings.local\n")
+	f.git("rm", "--cached", "settings.local")
+	f.write("settings.local", "local value\n")
+
+	selectedTree := f.git("write-tree")
+	f.git("add", ".gitignore")
+	fullTree := f.git("write-tree")
+	pack := func() string { return filepath.Join(t.TempDir(), "pack") }
+	full, err := transport.Snapshot(t.Context(), f.repo, f.head(), []string{".gitignore", "settings.local"}, pack())
+	if err != nil || full.Tree != fullTree {
+		t.Errorf("full tree %q, want %q, err %v", full.Tree, fullTree, err)
+	}
+	selected, err := transport.Select(t.Context(), f.repo, f.head(), []string{"settings.local"}, pack(), true, "")
+	if err != nil || selected.Tree != selectedTree || selected.Excluded != 1 {
+		t.Errorf("selected %+v, want tree %q and one exclusion, err %v", selected, selectedTree, err)
+	}
+
+	// A visible untracked replacement at the same path is a workspace edit.
+	f.git("restore", "--staged", "--worktree", ".gitignore")
+	f.git("add", "settings.local")
+	replacedTree := f.git("write-tree")
+	f.git("rm", "--cached", "settings.local")
+	replaced, err := transport.Snapshot(t.Context(), f.repo, f.head(), []string{"settings.local"}, pack())
+	if err != nil || replaced.Tree != replacedTree {
+		t.Errorf("replacement tree %q, want %q, err %v", replaced.Tree, replacedTree, err)
+	}
 }
 
 func TestShipsExactlyTheApprovedSource(t *testing.T) {

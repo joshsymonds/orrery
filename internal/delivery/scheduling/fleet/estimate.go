@@ -3,6 +3,7 @@ package fleet
 import (
 	"cmp"
 	"maps"
+	"math"
 	"slices"
 	"time"
 )
@@ -38,20 +39,38 @@ func (s *state) measure(r *Reservation) {
 	}
 }
 
-// demand is what to reserve for a request: its declared need, or the measured memory and storage peak if higher. A peak
-// can include memory that the run did not need, such as cached files. The host that finished the run had room for it, so
-// a peak never asks for more than that host offers.
-func (s *state) demand(q Request) Resources {
+// demand uses measured peaks from this host when available. Combining peaks
+// from differently sized hosts can exceed every host that ran the workload.
+// Keep the cross-host estimate for a host without measurements.
+func (s *state) demand(q Request, m *member) Resources {
 	need := q.Need
 	need.Storage = max(need.Storage, q.SetupStorage)
+	var here, anywhere Resources
+	local := false
 	for _, x := range s.Samples[q.Workload] {
 		peak := x.Peak
-		if m := s.Hosts[x.Host]; m != nil {
-			peak = combine(peak, m.Host.Capacity.minus(m.Host.Protected), func(a, b int64) int64 { return min(a, b) })
+		if h := s.Hosts[x.Host]; h != nil {
+			peak.Memory = min(peak.Memory, h.Host.Capacity.Memory-h.Host.Protected.Memory)
+			peak.Storage = min(peak.Storage, h.Host.Capacity.Storage-h.Host.Protected.Storage)
 		}
-		need = need.most(Resources{Memory: peak.Memory, Storage: peak.Storage})
+		dest := &anywhere
+		if x.Host == m.Host.ID {
+			local = true
+			dest = &here
+		}
+		dest.Memory = max(dest.Memory, peak.Memory)
+		dest.Storage = max(dest.Storage, peak.Storage)
 	}
+	if local {
+		anywhere = here
+	}
+	need.Memory = max(need.Memory, anywhere.Memory)
+	need.Storage = max(need.Storage, anywhere.Storage)
 	return need
+}
+
+func addDuration(a, b time.Duration) time.Duration {
+	return min(a, math.MaxInt64-b) + b
 }
 
 // predict uses measurements from the host itself when there are any, then those from any host, then the requester's
@@ -78,15 +97,15 @@ func (s *state) predict(q Request, m *member) estimate {
 		if len(took) >= confident {
 			slowest := took[len(took)-1]
 			const margin = 4
-			e.high = slowest + slowest/margin
+			e.high = addDuration(slowest, slowest/margin)
 		}
 	}
 	if e.expected <= 0 {
 		e.expected = q.Limit
 	}
 	move := s.transferTime(q, m)
-	e.expected = min(e.expected+move, q.Limit)
-	e.high = min(max(e.high+move, e.expected), q.Limit)
+	e.expected = min(addDuration(e.expected, move), q.Limit)
+	e.high = min(max(addDuration(e.high, move), e.expected), q.Limit)
 	return e
 }
 
@@ -104,7 +123,11 @@ func (s *state) transferTime(q Request, m *member) time.Duration {
 	if rate <= 0 {
 		return 0
 	}
-	return time.Duration(float64(m.missing(q)) / float64(rate) * float64(time.Second))
+	nanos := float64(m.missing(q)) / float64(rate) * float64(time.Second)
+	if nanos >= math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return time.Duration(nanos)
 }
 
 // missing is how many input bytes the host lacks. Cached is sorted.

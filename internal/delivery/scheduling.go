@@ -18,7 +18,7 @@ import (
 const (
 	// These bounds keep every amount, time and price within the numbers that hold them.
 	mostUnits   = 1 << 32
-	mostSeconds = 366 * 24 * 3600
+	mostSeconds = int64((math.MaxInt64 - cleanupTime) / time.Second)
 	// mostMillis is the end of the year 9999, after which a time has no text form.
 	mostMillis = 253_402_300_799_999
 	mostFresh  = int64(math.MaxInt64 / time.Second)
@@ -33,9 +33,11 @@ func checkSchedule(n *v1.Schedule) error {
 		return invalid("schedule needs cpus and memoryMib of at least 1")
 	case n.MaxMicros < 0 || n.StorageMib < 0 || n.Seconds < 0 || n.Deadline < 0:
 		return invalid("schedule maxMicros, storageMib, seconds and deadline cannot be negative")
-	case n.Cpus > mostUnits || n.MemoryMib > mostUnits || n.StorageMib > mostUnits || n.Seconds > mostSeconds ||
+	case n.Cpus > mostUnits || n.MemoryMib > mostUnits || n.StorageMib > mostUnits ||
 		n.Deadline > mostMillis:
-		return invalid("schedule asks for more than any host has or can be paid for; seconds is at most a year")
+		return invalid("schedule asks for more than any host has or can be paid for")
+	case n.Seconds > mostSeconds:
+		return invalid("schedule seconds plus cleanup exceeds the supported duration")
 	case slices.ContainsFunc(n.External, func(value string) bool { return !externalDigest.MatchString(value) }):
 		return invalid("external inputs need sha256: followed by the lowercase content digest")
 	case slices.Contains(n.Devices, ""):
@@ -53,6 +55,8 @@ func validateScheduledCapture(i *v1.Invocation, a *v1.CommandAttempt, q *v1.Capt
 		return denied("only synchronous experimental captures are available during Review")
 	case q.Release != "" || q.Share || q.Host != "":
 		return invalid("schedule separately from installed captures, share and manual host selection")
+	case i.Role == shipper && !deliveryAttempt(a):
+		return denied("use an unscheduled workspace probe for file rollout")
 	case deliveryAttempt(a) && n.Reuse:
 		return invalid("live delivery requires fresh execution")
 	case isCandidateCapture(a) && n.Reuse:
@@ -127,6 +131,10 @@ func (s *state) scheduledAuthority(i *v1.Invocation, a *v1.CommandAttempt) bool 
 		actor != nil && actor.Role == i.Role && proto.Equal(actor.Subject, i.Subject)
 }
 
+func (s *state) fileProbe(a *v1.CommandAttempt) bool {
+	return a.Origin == workspaceCapture && s.invocation(a.Actor).GetRole() == shipper
+}
+
 // retryAttempt starts an independent run of the same pinned inputs. It is an
 // explicit decision, so the actor has already seen the earlier outcome.
 func (c *Controller) retryAttempt(
@@ -140,6 +148,9 @@ func (c *Controller) retryAttempt(
 	if prior == nil || prior.Schedule == nil || i.ReviewTask != nil || prior.Agreement != s.Generation ||
 		!s.scheduledAuthority(i, prior) {
 		return denied("choose a scheduled capture within your commission")
+	}
+	if s.fileProbe(prior) {
+		return denied("use an unscheduled workspace probe for file rollout")
 	}
 	if isCandidateCapture(prior) {
 		if _, err := s.captureCandidate(i, prior.Subject.Id); err != nil {

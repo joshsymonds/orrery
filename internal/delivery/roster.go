@@ -80,6 +80,8 @@ type roster struct {
 	Reuse bool `json:"reuse"`
 	// Operations holds the fingerprint of each completed or pending owner operation.
 	Operations map[string][]byte `json:"operations"`
+	// Pending holds the sampled inputs until the ledger and roster agree.
+	Pending *fleetChange `json:"pending,omitempty"`
 	// Interrupts pins an unfinished owner operation to its original boot across crashes.
 	Interrupts map[string]string `json:"interrupts,omitempty"`
 	// Closures holds the verified dependency closure of each approved environment, by its inputs and platform.
@@ -94,7 +96,40 @@ type enrolled struct {
 	Host   json.RawMessage  `json:"host"`
 }
 
+type fleetChange struct {
+	ID        string    `json:"id"`
+	Enroll    *enrolled `json:"enroll,omitempty"`
+	Remove    bool      `json:"remove,omitempty"`
+	Drain     string    `json:"drain,omitempty"`
+	Resume    string    `json:"resume,omitempty"`
+	Placement *bool     `json:"placement,omitempty"`
+	Reuse     *bool     `json:"reuse,omitempty"`
+}
+
+// Recover before serving readers too. A restart may have left a ledger host
+// without its target, and the original caller may never retry.
 func (c *Controller) roster(ctx context.Context) (roster, int64, error) {
+	r, v, err := c.readRoster(ctx)
+	if err != nil || r.Pending == nil {
+		return r, v, err
+	}
+	c.owning.Lock()
+	defer c.owning.Unlock()
+	return c.recoverRoster(ctx)
+}
+
+func (c *Controller) recoverRoster(ctx context.Context) (roster, int64, error) {
+	r, v, err := c.readRoster(ctx)
+	if err != nil || r.Pending == nil {
+		return r, v, err
+	}
+	if failure := c.finishFleet(ctx, r.Pending); failure != nil {
+		return roster{}, 0, failure
+	}
+	return c.readRoster(ctx)
+}
+
+func (c *Controller) readRoster(ctx context.Context) (roster, int64, error) {
 	r := roster{
 		Hosts: map[string]enrolled{}, Operations: map[string][]byte{}, Closures: map[string]string{},
 		Realized: map[string][]string{},
@@ -111,8 +146,21 @@ func (c *Controller) roster(ctx context.Context) (roster, int64, error) {
 
 // changeRoster repeats change on the newest record until it is saved.
 func (c *Controller) changeRoster(ctx context.Context, change func(*roster) error) error {
+	return c.updateRoster(ctx, c.roster, change)
+}
+
+func (c *Controller) writeOwner(ctx context.Context, change func(*roster) error) error {
+	return c.updateRoster(ctx, c.readRoster, change)
+}
+
+// Owner operations use readRoster because they already hold owning.
+func (c *Controller) updateRoster(
+	ctx context.Context,
+	read func(context.Context) (roster, int64, error),
+	change func(*roster) error,
+) error {
 	for {
-		r, version, err := c.roster(ctx)
+		r, version, err := read(ctx)
 		if err != nil {
 			return err
 		}
@@ -145,9 +193,7 @@ func (c *Controller) Fleet(
 		if !validID(r.Msg.OperationId) {
 			return nil, invalid("supply a stable operation identifier")
 		}
-		c.owning.Lock()
 		err := c.changeFleet(ctx, r.Msg)
-		c.owning.Unlock()
 		if err != nil {
 			return nil, err
 		}
@@ -163,12 +209,14 @@ func (c *Controller) Fleet(
 
 // changeFleet carries out one owner operation once. Every effect can be repeated after a crash before its receipt.
 func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error {
+	c.owning.Lock()
+	defer c.owning.Unlock()
 	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("encode fleet operation: %w", err)
 	}
 	sum := sha256.Sum256(raw)
-	r, _, err := c.roster(ctx)
+	r, _, err := c.recoverRoster(ctx)
 	if err != nil {
 		return err
 	}
@@ -183,33 +231,77 @@ func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error 
 	}
 	// The ledger can commit even if the subsequent roster receipt fails.
 	defer c.notifyScheduler()
-	record := func(*roster) {}
+	if action, ok := m.Action.(*v1.FleetRequest_Interrupt); ok {
+		if err = c.interruptHost(ctx, action.Interrupt, m.OperationId, sum[:]); err != nil {
+			return fleetRefusal(err)
+		}
+		return c.writeOwner(ctx, func(r *roster) error { delete(r.Interrupts, m.OperationId); return nil })
+	}
+	pending := &fleetChange{ID: m.OperationId}
 	switch action := m.Action.(type) {
 	case *v1.FleetRequest_Enroll:
-		record, err = c.enroll(ctx, r, action.Enroll)
+		err = c.prepareEnrollment(ctx, r, action.Enroll, pending)
 	case *v1.FleetRequest_Drain:
-		err = c.drainHost(ctx, r, action.Drain, true)
+		pending.Drain = action.Drain
+		err = c.checkDrain(ctx, r, action.Drain, true)
 	case *v1.FleetRequest_Resume:
-		err = c.drainHost(ctx, r, action.Resume, false)
-	case *v1.FleetRequest_Interrupt:
-		err = c.interruptHost(ctx, action.Interrupt, m.OperationId, sum[:])
+		pending.Resume = action.Resume
+		err = c.checkDrain(ctx, r, action.Resume, false)
 	case *v1.FleetRequest_Enable:
-		if action.Enable.Placement != nil {
-			err = c.ledger.SetPlacement(ctx, action.Enable.GetPlacement())
-		}
-		record = func(r *roster) {
-			if action.Enable.Reuse != nil {
-				r.Reuse = action.Enable.GetReuse()
-			}
-		}
+		pending.Placement, pending.Reuse = action.Enable.Placement, action.Enable.Reuse
 	}
 	if err != nil {
 		return fleetRefusal(err)
 	}
-	return c.changeRoster(ctx, func(r *roster) error {
-		record(r)
-		delete(r.Interrupts, m.OperationId)
-		r.Operations[m.OperationId] = sum[:]
+	if failure := c.writeOwner(ctx, func(r *roster) error {
+		r.Operations[pending.ID] = sum[:]
+		r.Pending = pending
+		return nil
+	}); failure != nil {
+		return failure
+	}
+	return c.finishFleet(ctx, pending)
+}
+
+// The owner lock orders operations. Finish the prepared change before any
+// later decision so a retry can only read its receipt.
+func (c *Controller) finishFleet(ctx context.Context, p *fleetChange) error {
+	var err error
+	switch {
+	case p.Enroll != nil:
+		err = c.installEnrollment(ctx, p)
+	case p.Drain != "":
+		err = c.ledger.Drain(ctx, p.Drain, time.Time{})
+	case p.Resume != "":
+		err = c.ledger.Resume(ctx, p.Resume)
+	case p.Placement != nil:
+		err = c.ledger.SetPlacement(ctx, *p.Placement)
+	}
+	if err != nil {
+		// A definite refusal made no ledger change. A lost reply must retain the intent.
+		if errors.Is(err, fleet.ErrBusy) || errors.Is(err, fleet.ErrInvalid) || errors.Is(err, fleet.ErrUnknown) {
+			if failure := c.writeOwner(ctx, func(r *roster) error {
+				delete(r.Operations, p.ID)
+				r.Pending = nil
+				return nil
+			}); failure != nil {
+				return failure
+			}
+		}
+		return fleetRefusal(err)
+	}
+	return c.writeOwner(ctx, func(r *roster) error {
+		if p.Enroll != nil {
+			name := p.Enroll.Target.Host
+			if prior, ok := r.Hosts[name]; ok && prior.Target.Root != p.Enroll.Target.Root {
+				delete(r.Realized, name)
+			}
+			r.Hosts[name] = *p.Enroll
+		}
+		if p.Reuse != nil {
+			r.Reuse = *p.Reuse
+		}
+		r.Pending = nil
 		return nil
 	})
 }
@@ -226,52 +318,64 @@ func fleetRefusal(err error) error {
 	return err
 }
 
-// enroll identifies the host through its configured command node, and grants no project anything.
-func (c *Controller) enroll(ctx context.Context, r roster, h *v1.FleetHost) (func(*roster), error) {
+// prepareEnrollment identifies the host through its configured command node, and grants no project anything.
+func (c *Controller) prepareEnrollment(ctx context.Context, r roster, h *v1.FleetHost, p *fleetChange) error {
 	if err := c.checkHost(h); err != nil {
-		return nil, err
+		return err
 	}
 	sample, err := c.sample(ctx, h.Name)
 	if err != nil {
-		return nil, refuse(connect.CodeUnavailable, "enroll "+h.Name+": "+err.Error())
+		return refuse(connect.CodeUnavailable, "enroll "+h.Name+": "+err.Error())
 	}
 	target := transport.Target{Host: h.Name, Root: sample.Root, Boot: sample.Boot, Platform: sample.Platform}
 	if target.Root == "" {
-		return nil, refuse(connect.CodeUnavailable, "the command reached another host than "+h.Name)
+		return refuse(connect.CodeUnavailable, "the command reached another host than "+h.Name)
 	}
 	if h.Expires > 0 {
 		target.Expires = time.UnixMilli(h.Expires).UTC()
 	}
 	prior, known := r.Hosts[h.Name]
-	rebuilt := known && prior.Target.Root != target.Root
-	if rebuilt {
-		// Work on the old root could never be found again.
-		if failure := c.ledger.RemoveHost(ctx, h.Name); failure != nil {
-			return nil, fmt.Errorf("replace %s: %w", h.Name, failure)
-		}
-	}
-	host := ledgerHost(h, target)
-	if h.StorageMib == 0 {
-		// Without an explicit offer the disk may support setup, but no
-		// user-requested storage. Samples reduce this as the disk fills.
-		host.SetupOnly = true
-		host.Capacity.Storage = sample.AvailableStorage
-	}
-	if failure := c.setHost(ctx, host); failure != nil {
-		return nil, fmt.Errorf("enroll %s: %w", h.Name, failure)
-	}
-	own := proto.CloneOf(h)
-
-	data, err := protojson.Marshal(own)
+	p.Remove = known && prior.Target.Root != target.Root
+	data, err := protojson.Marshal(h)
 	if err != nil {
-		return nil, fmt.Errorf("encode host: %w", err)
+		return fmt.Errorf("encode host: %w", err)
 	}
-	return func(r *roster) {
-		r.Hosts[h.Name] = enrolled{Target: target, Host: data}
-		if rebuilt {
-			delete(r.Realized, h.Name)
+	p.Enroll = &enrolled{Target: target, Host: data}
+	// Validate before removing a prior membership, using the ledger's own rules.
+	if err = fleet.New(new(fleet.Memory), fleet.DefaultPolicy(), c.now).SetHost(ctx, p.host(h)); err != nil {
+		return fmt.Errorf("validate %s: %w", h.Name, err)
+	}
+	return nil
+}
+
+func (p *fleetChange) host(h *v1.FleetHost) fleet.Host {
+	host := ledgerHost(h, p.Enroll.Target)
+	if h.StorageMib == 0 {
+		// Use the enrollment limit for setup. Each observation bounds it by current disk space.
+		host.SetupOnly = true
+		host.Capacity.Storage = mostUnits * mebibyte
+	}
+	return host
+}
+
+func (c *Controller) installEnrollment(ctx context.Context, p *fleetChange) error {
+	h := new(v1.FleetHost)
+	if err := protojson.Unmarshal(p.Enroll.Host, h); err != nil {
+		return fmt.Errorf("read pending host: %w", err)
+	}
+	if p.Remove {
+		if err := c.ledger.RemoveHost(ctx, h.Name); err != nil {
+			return fmt.Errorf("replace %s: %w", h.Name, err)
 		}
-	}, nil
+		// Never remove the new membership if SetHost commits but loses its reply.
+		if err := c.writeOwner(ctx, func(r *roster) error { r.Pending.Remove = false; return nil }); err != nil {
+			return err
+		}
+	}
+	if err := c.setHost(ctx, p.host(h)); err != nil {
+		return fmt.Errorf("enroll %s: %w", h.Name, err)
+	}
+	return nil
 }
 
 // setHost replaces what the owner said about a host, and keeps what was measured.
@@ -381,26 +485,18 @@ func resources(cpus, memory, storage int64, devices []string) fleet.Resources {
 	return out
 }
 
-// drainHost stops new work in the ledger first, so an unreachable host is drained too.  Resuming needs its answer.
-func (c *Controller) drainHost(ctx context.Context, r roster, name string, draining bool) error {
+// checkDrain needs a live identity only for resuming.
+func (c *Controller) checkDrain(ctx context.Context, r roster, name string, draining bool) error {
 	h, ok := r.Hosts[name]
 	if !ok {
 		return fmt.Errorf("%w: host %s", fleet.ErrUnknown, name)
 	}
-	contact, cancel := context.WithTimeout(ctx, contactLimit)
-	defer cancel()
 	if draining {
-		if err := c.ledger.Drain(ctx, name, time.Time{}); err != nil {
-			return fmt.Errorf("drain %s: %w", name, err)
-		}
 		return nil
 	}
-	sample, err := c.sample(contact, name)
+	sample, err := c.sample(ctx, name)
 	if err != nil || sample.Root != h.Target.Root {
 		return fmt.Errorf("%w: identify %s before resuming", transport.ErrTarget, name)
-	}
-	if failure := c.ledger.Resume(ctx, name); failure != nil {
-		return fmt.Errorf("resume %s: %w", name, failure)
 	}
 	return nil
 }
@@ -409,7 +505,7 @@ func (c *Controller) drainHost(ctx context.Context, r roster, name string, drain
 // never extend the owner's confirmation of loss to a replacement boot.
 func (c *Controller) interruptHost(ctx context.Context, name, id string, sum []byte) error {
 	var boot string
-	err := c.changeRoster(ctx, func(r *roster) error {
+	err := c.writeOwner(ctx, func(r *roster) error {
 		if known, ok := r.Operations[id]; ok {
 			if !bytes.Equal(known, sum) {
 				return refuse(
@@ -445,13 +541,16 @@ func (c *Controller) interruptHost(ctx context.Context, name, id string, sum []b
 }
 
 func (c *Controller) fleetView(ctx context.Context) (*v1.FleetResponse, error) {
+	// Keep the target and capacity from the same owner decision.
+	c.owning.Lock()
+	defer c.owning.Unlock()
+	r, _, err := c.recoverRoster(ctx)
+	if err != nil {
+		return nil, err
+	}
 	snap, err := c.ledger.Active(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read fleet: %w", err)
-	}
-	r, _, err := c.roster(ctx)
-	if err != nil {
-		return nil, err
 	}
 	on := !snap.PlacementOff
 	out := &v1.FleetResponse{

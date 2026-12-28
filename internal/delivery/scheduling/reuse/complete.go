@@ -285,6 +285,10 @@ func (s *Store) commit(ctx context.Context, r *Result, result *settled, staging 
 	}
 	if err = s.install(next, staging); err == nil {
 		err = s.save(next)
+		if errors.Is(err, ErrUncertain) {
+			// The record may reference content the index cannot see yet. Reopen collects after reindexing.
+			return "", err
+		}
 	}
 	if err != nil {
 		return "", errors.Join(err, s.collect())

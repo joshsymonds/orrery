@@ -35,14 +35,28 @@ type debt struct {
 
 // loadDebts finds the cleanups that an earlier controller had to leave.
 func (c *Controller) loadDebts() error {
-	found, err := filepath.Glob(filepath.Join(c.root, "commands", "*", owedFile))
+	root := filepath.Join(c.root, "commands")
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("list owed cleanups: %w", err)
 	}
-	for _, path := range found {
-		f, readErr := readRecord[flight](filepath.Dir(path), flightFile)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		if !exists(dir, owedFile) {
+			continue
+		}
+		f, readErr := readRecord[flight](dir, flightFile)
+		if readErr == nil && f.Reservation.Request.ID != entry.Name() {
+			readErr = fmt.Errorf("cleanup in %s belongs to another request", dir)
+		}
 		if readErr != nil {
-			err = errors.Join(err, readErr)
+			err = errors.Join(err, fmt.Errorf("load cleanup %s: %w", entry.Name(), readErr))
 			continue
 		}
 		c.owe(f)
@@ -53,6 +67,9 @@ func (c *Controller) loadDebts() error {
 func (c *Controller) owe(f *flight) {
 	c.placing.Lock()
 	defer c.placing.Unlock()
+	if c.placing.debts[f.Reservation.Request.ID] != nil {
+		return
+	}
 	c.placing.debts[f.Reservation.Request.ID] = &debt{host: f.Target.Host, pause: retryAfter, next: c.now()}
 }
 
@@ -117,6 +134,12 @@ func (c *Controller) collectDebt(ctx context.Context, execution string) (bool, e
 	if !f.Closed {
 		return false, errors.New("the account of the run is still open")
 	}
+	if f.Reservation.Request.ID != execution {
+		return false, fmt.Errorf("cleanup in %s belongs to another request", dir)
+	}
+	if failure := c.recoverDebt(ctx, dir, f); failure != nil {
+		return false, failure
+	}
 	host := f.Target.Host
 	member, err := c.member(ctx, host)
 	if err != nil {
@@ -125,7 +148,12 @@ func (c *Controller) collectDebt(ctx context.Context, execution string) (bool, e
 	if member.Target.Root != f.Target.Root {
 		return true, fmt.Errorf("%w: %s was rebuilt", transport.ErrTarget, host)
 	}
+	launch := f.Launch
 	if failure := c.cleanupScheduled(ctx, f, true); failure != nil {
+		// Stop can confirm a launch even when removing the workspace fails.
+		if launch != f.Launch {
+			return false, errors.Join(failure, c.track(dir, f, f.Reservation))
+		}
 		return false, failure
 	}
 	f.Cleaned = true
@@ -137,4 +165,23 @@ func (c *Controller) collectDebt(ctx context.Context, execution string) (bool, e
 	}
 	c.wakeSharers([]string{f.Bearer})
 	return true, nil
+}
+
+// recoverDebt also runs on retries in the same controller. Its placing loop
+// can already have cached the original closure before the host replied.
+func (c *Controller) recoverDebt(ctx context.Context, dir string, f *flight) error {
+	if f.Reservation.Phase != fleet.Interrupted || f.Launch != "" {
+		return nil
+	}
+	r, ok, err := c.ledger.Lookup(ctx, f.Reservation.Request.ID)
+	if err != nil {
+		return fmt.Errorf("look up interrupted run: %w", err)
+	}
+	if !ok {
+		return nil
+	}
+	if r.Ticket != f.Reservation.Ticket {
+		return fmt.Errorf("%w: cleanup for another reservation", fleet.ErrFenced)
+	}
+	return c.recoverStart(dir, f, r)
 }

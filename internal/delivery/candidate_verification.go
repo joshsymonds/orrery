@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -69,11 +70,22 @@ func retryHostMatches(prior, next *v1.CommandAttempt) bool {
 		next.Schedule != nil && next.Host == "" && next.Started == 0 && next.Ended == 0
 }
 
+// Match writeOrder's timeout resolution even before the retry has an order.
+func verificationSchedule(a *v1.CommandAttempt) *v1.Schedule {
+	if a.Schedule == nil || a.Schedule.Seconds != 0 {
+		return a.Schedule
+	}
+	n := proto.CloneOf(a.Schedule)
+	n.Seconds = cmp.Or(a.Manifest.GetTimeoutSeconds(), int64(defaultSeconds))
+	return n
+}
+
 func sameVerification(a, b *v1.CommandAttempt) bool {
 	m, n := a.Manifest, b.Manifest
 	return isCandidateCapture(a) && isCandidateCapture(b) && proto.Equal(a.Subject, b.Subject) &&
 		a.Agreement == b.Agreement && retryHostMatches(a, b) && slices.Equal(a.Blueprints, b.Blueprints) &&
-		proto.Equal(a.Schedule, b.Schedule) && a.Placement.GetComparison() == b.Placement.GetComparison() &&
+		proto.Equal(verificationSchedule(a), verificationSchedule(b)) &&
+		a.Placement.GetComparison() == b.Placement.GetComparison() &&
 		m.GetRevision() == n.GetRevision() && m.GetDirectory() == n.GetDirectory() &&
 		m.GetEnvironment() == n.GetEnvironment() && slices.Equal(m.GetArgv(), n.GetArgv())
 }

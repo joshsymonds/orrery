@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -286,8 +288,21 @@ func TestScheduledPacking(t *testing.T) {
 			})
 			quiet := waiting.attempt("quiet")
 			if quiet.Started != 0 || quiet.Placement.NextWake == 0 ||
-				!strings.Contains(quiet.Placement.Reason, "alpha (quiet") {
+				!strings.Contains(quiet.Placement.Reason, "alpha") {
 				t.Fatal(quiet)
+			}
+			// Both hosts are occupied. Recheck the structured refusal while
+			// the probes still hold them, since beta also reports quiet.
+			round, err := f.ledger.Schedule(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(round.Decisions, func(d fleet.Decision) bool {
+				return d.Request == quiet.Execution && slices.ContainsFunc(d.Reasons, func(r fleet.Reason) bool {
+					return r.Host == "alpha" && r.Code == fleet.ReasonQuiet
+				})
+			}) {
+				t.Fatalf("missing quiet refusal on alpha: %+v", round.Decisions)
 			}
 			close(release)
 			done := f.advanceUntil(t, nil, allCleaned)

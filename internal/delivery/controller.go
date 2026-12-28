@@ -73,31 +73,32 @@ type Controller struct {
 	// one is set before Start.
 	Integrator Integrator
 	// Alerts is the owner's alert inbox, set before Start. Without it incidents show in the records only.
-	Alerts     Alerts
-	db         *store.Store
-	steps      *enginehost.Steps
-	root, host string
-	log        *slog.Logger
-	mu         sync.Mutex
-	sourceMu   sync.Mutex // Serialize source publication and recovery, including discovery.
-	profileMu  sync.Mutex // Serialize owner changes to the source default across Designs.
-	locks      map[string]*lock
-	snapshots  map[string]chan struct{} // under mu, only during snapshot admission or cleanup
-	checking   sync.Map
-	lanes      sync.Map // lane ID to repository
-	shippable  sync.Map // Design ID to the digest of what its lane last read
-	artifacts  artifacts.Turns
-	underway   sync.Map // Rollouts whose activation or health check runs without the Design's gate
-	moves      sync.Map // Batch ID to the base that its lane was last told of
-	raised     sync.Map // Alert ID to whether the inbox is done with it, since this controller started
-	executions sync.Map // live execution id to Design id, never an authority cache
-	wake       chan struct{}
-	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery
-	retryScan  chan struct{}
-	intervals  clock.Clock
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	now        func() time.Time
+	Alerts        Alerts
+	db            *store.Store
+	steps         *enginehost.Steps
+	root, host    string
+	log           *slog.Logger
+	mu            sync.Mutex
+	sourceMu      sync.Mutex // Serialize source publication and recovery, including discovery.
+	profileMu     sync.Mutex // Serialize owner changes to the source default across Designs.
+	locks         map[string]*lock
+	snapshots     map[string]chan struct{} // under mu, only during snapshot admission or cleanup
+	checking      sync.Map
+	lanes         sync.Map // lane ID to repository
+	shippable     sync.Map // Design ID to the digest of what its lane last read
+	artifacts     artifacts.Turns
+	underway      sync.Map // Rollouts whose activation or health check runs without the Design's gate
+	moves         sync.Map // Batch ID to the base that its lane was last told of
+	raised        sync.Map // Alert ID to whether the inbox is done with it, since this controller started
+	settledOrders sync.Map // immutable order charges by execution until the next retention sweep
+	executions    sync.Map // live execution id to Design id, never an authority cache
+	wake          chan struct{}
+	dirty         map[string]bool // Design IDs under mu, empty ID requests full recovery
+	retryScan     chan struct{}
+	intervals     clock.Clock
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	now           func() time.Time
 }
 
 type lock struct {

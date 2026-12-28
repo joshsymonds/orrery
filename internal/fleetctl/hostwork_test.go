@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // sessionsWork returns the Work of a sessions host-work kind, without an id. A CallHost of it waits without a bound.
@@ -165,44 +166,88 @@ func TestCallForConversationImage(t *testing.T) {
 func TestPinnedHostWork(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
-	cancel, works, done := startOpenTake(t, rig.keeper)
-	defer cancel()
+	marker := queueMarker(t, rig.keeper, paneHost, "0000")
+	works, done := runTake(t.Context(), rig.keeper)
+	if got := awaitPinned(t, works, "opening marker"); got.GetId() != marker {
+		t.Fatalf("first Work = %v, want marker %s", got, marker)
+	}
+	reportFrom(t, rig.keeper, resultReport(marker))
 	ctx, stop, err := rig.keeper.PinTake(t.Context(), paneHost)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
 	answers := startCallHost(ctx, rig.keeper, fileWork())
-	sent := <-works
+	sent := awaitPinned(t, works, "pinned transfer")
 	if sent.GetFile() == nil {
 		t.Fatal(sent)
 	}
-	// Replace the open stream without first going offline. A second Take
-	// must not inherit the unsettled file, even before cancellation runs.
+	// Inspect the live call before cancellation can settle its inbox item.
+	items, err := rig.store.UnsettledWork(t.Context(), paneHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || itemID(items[0]) != sent.GetId() || len(items[0].Work) != 0 {
+		t.Fatalf("unsettled = %v, want only id %s with no stored payload", items, sent.GetId())
+	}
+
+	ready, changed := rig.keeper.Ready(paneHost)
+	if !ready {
+		t.Fatal("original Take is not ready")
+	}
+	// Both streams use the live test context. Only replacement can end the first.
 	next, finish := runTake(t.Context(), rig.keeper)
-	endTake(t, cancel, done)
+	if err := awaitPinned(t, done, "original Take to exit on replacement"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+		t.Fatal("readiness changed during replacement")
+	default:
+	}
+	if answer := awaitPinned(t, answers, "lost transfer"); answer.err == nil {
+		t.Fatal("lost transfer reported success")
+	}
+	cancel := awaitPinned(t, next, "transfer cancellation")
+	if cancel.GetCancel().GetWork() != sent.GetId() {
+		t.Fatalf("replacement got %v, want cancellation of %s", cancel, sent.GetId())
+	}
+	reportFrom(t, rig.keeper, resultReport(cancel.GetId()))
+
+	// Keep the old pin but remove cancellation as a reason to reject the call.
+	stale, release := context.WithCancel(context.WithoutCancel(ctx))
+	defer release()
+	rejected := startCallHost(stale, rig.keeper, sessionsWork())
+	if answer := awaitPinned(t, rejected, "stale pin rejection"); answer.err == nil {
+		t.Fatal("accepted a new call authorized on the old Take")
+	}
 	ordinary := startCallHost(t.Context(), rig.keeper, sessionsWork())
-	for {
-		select {
-		case err := <-finish:
-			t.Fatal("replacement ended", err)
-		case got := <-next:
-			if got.GetFile() != nil {
-				t.Fatal("replayed transfer to replacement", got)
-			}
-			reportFrom(t, rig.keeper, resultReport(got.GetId()))
-			if got.GetSessions() != nil {
-				if answer := <-ordinary; answer.err != nil {
-					t.Fatal(answer.err)
-				}
-				if answer := <-answers; answer.err == nil {
-					t.Fatal("lost transfer reported success")
-				}
-				if _, err := rig.keeper.CallHost(ctx, paneHost, sessionsWork()); err == nil {
-					t.Fatal("accepted a new call authorized on the old Take")
-				}
-				return
-			}
-		}
+	got := awaitPinned(t, next, "ordinary successor call")
+	if got.GetSessions() == nil {
+		t.Fatalf("replacement got %v, want sessions", got)
+	}
+	reportFrom(t, rig.keeper, resultReport(got.GetId()))
+	answer := awaitPinned(t, ordinary, "ordinary result")
+	if answer.err != nil || answer.result.GetId() != got.GetId() || !answer.result.GetOk() {
+		t.Fatalf("ordinary CallHost = %v, %v", answer.result, answer.err)
+	}
+	select {
+	case err := <-finish:
+		t.Fatal("replacement ended", err)
+	default:
+	}
+}
+
+func awaitPinned[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case value := <-ch:
+		return value
+	case <-guard:
+		t.Fatalf("waiting for %s", what)
+		var zero T
+		return zero
 	}
 }

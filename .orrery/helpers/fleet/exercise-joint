@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# From the reviewed tree, as an unprivileged user on Vermissian. No live host commands.
+set -euo pipefail
+umask 022
+export TMPDIR=/tmp
+bin=${1:?give the absolute bin directory of the reviewed or installed pair}
+test "${bin:0:1}" = /
+sha256sum -c <<SUM
+3fa5cedea5950aa8127191ec6ae05fd615e6226a131bc90a3f49fe449bb84951  $bin/orrery-fleet
+82ffa69ff0f6ee415d761f13ae962f43691812bc35d44a632a013f0fb9df65cd  $bin/orrery-joint
+SUM
+tmp=$(mktemp -d /tmp/joint.XXXXXXXX)
+trap 'rm -r -- "$tmp"' EXIT
+# Run the installed Python sources with only the tests supplied by this tree.
+# The immutable wrapper names its interpreter, PostgreSQL and source closure.
+source=/nix/store/y6nvsdc0dg3wgdr7cj418bbd1mad8bjk-source
+py=/nix/store/xahxrjs30p3mw0a42bqg9ikgkikskw8m-python3-3.14.8/bin/python3
+pg=/nix/store/vq4kynp3jwqh97z58bqbz0hyamhqayyp-postgresql-18.6/bin
+cp -r "$source" "$tmp/site"
+chmod -R u+w "$tmp/site"
+for d in scripts/delivery/probes internal/store/postgres; do
+    cp "$d"/*_test.py "$tmp/site/$d/"
+done
+(
+    cd "$tmp/site"
+    export PATH="$pg:$PATH"
+    "$py" -EB scripts/delivery/probes/joint_test.py -v
+    "$py" -EB scripts/delivery/probes/coordinated_test.py -v
+    "$py" -EB internal/store/postgres/serving_test.py -v
+)
+# Substitute only the tool path in the existing two-host simulator. It
+# supplies its own config, user home, store, service manager and SSH.
+"$py" -I -B - "$tmp" "$bin/orrery-fleet" <<'PY'
+import json
+from pathlib import Path
+import sys
+tmp = Path(sys.argv[1])
+original = Path("internal/integration/delivery_fleet_joint_test.go").absolute()
+src = original.read_text()
+call = "s := newFleetSite(t)"
+if src.count(call) != 1:
+    raise SystemExit("unexpected journey fixture")
+fixture = tmp/"installed_test.go"
+fixture.write_text(src.replace(call, call + "\n\ts.tool = " + json.dumps(sys.argv[2])))
+(tmp/"overlay.json").write_text(json.dumps({"Replace": {str(original): str(fixture)}}))
+PY
+go test -overlay "$tmp/overlay.json" -count=1 -timeout=8m -v -run '^TestDeliveryFleetJoint$' ./internal/integration

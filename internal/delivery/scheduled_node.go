@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
@@ -76,6 +78,7 @@ func (c *Controller) watchScheduled(
 	o *order,
 	f *flight,
 	poke <-chan struct{},
+	release func(),
 ) (*receipt, error) {
 	r := f.Reservation
 	target, err := c.target(r.Host)
@@ -85,32 +88,18 @@ func (c *Controller) watchScheduled(
 	if result, failure := prepareDispatch(dir, o, f); result != nil || failure != nil {
 		return result, failure
 	}
-	a := &v1.CommandAttempt{
-		Execution: o.Request.ID,
-		Host:      r.Host,
-		Origin:    o.Origin,
-		Schedule:  o.Schedule,
-		Placement: &v1.ProcessPlacement{Boot: r.Boot, Fence: r.Ticket.Fence, Host: r.Host},
-		Deadline:  r.LaunchedAt.Add(o.Request.Limit).UnixMilli(),
-		Manifest: &v1.InputManifest{
-			Revision:       o.Source.Revision,
-			Tree:           o.Source.Tree,
-			Environment:    o.Environment,
-			Platform:       o.Request.Platform,
-			Directory:      ".",
-			TimeoutSeconds: int64(o.Request.Limit / time.Second),
-		},
-	}
+	a := o.workerAttempt(f)
 	j := &job{
-		Root:       c.root,
-		Repo:       o.Repository,
-		Attempt:    a,
-		Argv:       o.Argv,
-		Source:     &o.Source,
-		Outputs:    o.Outputs,
-		RootID:     f.Target.Root,
-		Closure:    o.Closure,
-		Disposable: true,
+		releasePack: release,
+		Root:        c.root,
+		Repo:        o.Repository,
+		Attempt:     a,
+		Argv:        o.Argv,
+		Source:      &o.Source,
+		Outputs:     o.Outputs,
+		RootID:      f.Target.Root,
+		Closure:     o.Closure,
+		Disposable:  true,
 	}
 	waiting, cancel, err := c.pinTarget(ctx, r.Host, target)
 	if err != nil {
@@ -134,6 +123,30 @@ func (c *Controller) watchScheduled(
 		}
 	}
 	return result, nil
+}
+
+func (o *order) workerAttempt(f *flight) *v1.CommandAttempt {
+	r := f.Reservation
+	a := &v1.CommandAttempt{
+		Execution: o.Request.ID,
+		Host:      r.Host,
+		Origin:    o.Origin,
+		Schedule:  o.Schedule,
+		Placement: &v1.ProcessPlacement{Boot: r.Boot, Fence: r.Ticket.Fence, Host: r.Host},
+		Deadline:  r.LaunchedAt.Add(o.Request.Limit).UnixMilli(),
+		Manifest: &v1.InputManifest{
+			Revision:       o.Source.Revision,
+			Tree:           o.Source.Tree,
+			Environment:    o.Environment,
+			Platform:       o.Request.Platform,
+			Directory:      ".",
+			TimeoutSeconds: int64(o.Request.Limit / time.Second),
+		},
+	}
+	if o.StartBy != 0 {
+		a.Guard = &v1.CommandGuard{StartBy: o.StartBy}
+	}
+	return a
 }
 
 func (f *flight) matchesOrder(o *order) bool {
@@ -174,25 +187,90 @@ func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
 	return nil
 }
 
-// Host.WriteFile owns a complete byte slice until it returns. Bound that
-// allocation across concurrent flights, including backpressure from the node.
-var packTransfer = make(chan struct{}, 1) //nolint:gochecknoglobals // process-wide pack limit
+// Share a controller window before the ledger starts the worker clock.
+// A larger pack can still travel, alone. Do not queue a small independent
+// write behind a waiter that needs more space than is currently free.
+const packWindow = 64 * mebibyte
+
+var packWrites = struct { //nolint:gochecknoglobals // one outbound window across all Designs
+	sync.Mutex
+	hosts   map[string]bool
+	used    int64
+	changed chan struct{}
+}{hosts: make(map[string]bool)}
+
+func beginPackWrite(ctx context.Context, host string, size int64, poke <-chan struct{}) (func(), error) {
+	weight := min(max(size, 1), packWindow)
+	w := &packWrites
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, errors.Join(err)
+		}
+		w.Lock()
+		if !w.hosts[host] && weight <= packWindow-w.used {
+			w.hosts[host] = true
+			w.used += weight
+			w.Unlock()
+			return sync.OnceFunc(func() {
+				w.Lock()
+				defer w.Unlock()
+				delete(w.hosts, host)
+				w.used -= weight
+				if w.changed != nil {
+					close(w.changed)
+					w.changed = nil
+				}
+			}), nil
+		}
+		if w.changed == nil {
+			w.changed = make(chan struct{})
+		}
+		wait := w.changed
+		w.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err())
+		case <-poke:
+			return nil, nil //nolint:nilnil // the driver must re-read this reservation
+		}
+	}
+}
+
+func readPack(dir string, src *transport.Source) ([]byte, error) {
+	file, err := os.OpenInRoot(dir, packFile)
+	if err != nil {
+		return nil, fmt.Errorf("open source pack: %w", err)
+	}
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil || !st.Mode().IsRegular() || src.Size <= 0 || st.Size() != src.Size {
+		return nil, transport.ErrInvalid
+	}
+	data := make([]byte, src.Size)
+	if _, err = io.ReadFull(file, data); err != nil || digestBytes(data) != src.Pack {
+		return nil, transport.ErrInvalid
+	}
+	return data, nil
+}
 
 func (c *Controller) transferSnapshot(ctx context.Context, j *job, target commandTarget, work string) error {
 	j.Dir = filepath.Join(work, "checkout")
 	j.Repo = j.Dir
-	select {
-	case packTransfer <- struct{}{}:
-		defer func() { <-packTransfer }()
-	case <-ctx.Done():
-		return errors.Join(ctx.Err())
+	// A resumed caller without an existing reservation must still account
+	// for the buffer. Normal dispatch already reserved it before the grant.
+	if j.releasePack == nil {
+		release, err := beginPackWrite(ctx, j.Attempt.Host, j.Source.Size, nil)
+		if err != nil {
+			return err
+		}
+		defer release()
+	} else {
+		defer j.releasePack()
 	}
-	if err := ctx.Err(); err != nil {
-		return errors.Join(err)
-	}
-	data, err := os.ReadFile(filepath.Join(c.spool(j.Attempt), packFile))
-	if err != nil || digestBytes(data) != j.Source.Pack {
-		return errors.New("invalid source pack")
+	data, err := readPack(c.spool(j.Attempt), j.Source)
+	if err != nil {
+		return err
 	}
 	root := filepath.Join(work, "../../..")
 	if work != filepath.Join(root, "commands", j.Attempt.Execution, "work") {
@@ -202,10 +280,10 @@ func (c *Controller) transferSnapshot(ctx context.Context, j *job, target comman
 		return failure
 	}
 	start := time.Now()
-	if err = target.MkdirAll(ctx, work, dirMode); err == nil {
-		err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode)
+	if err = target.MkdirAll(ctx, work, dirMode); err != nil {
+		return fmt.Errorf("prepare source transfer: %w", err)
 	}
-	if err != nil {
+	if err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode); err != nil {
 		return fmt.Errorf("transfer source pack: %w", err)
 	}
 	c.rate(ctx, j.Attempt.Host, j.Source.Size, time.Since(start))
@@ -528,7 +606,10 @@ func (c *Controller) verifyTarget(
 	}
 	contact, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
-	answer, err := target.send(contact, &wire.CommandWork{Operation: sampleCommand, Execution: rand.Text()})
+	answer, err := target.send(
+		contact,
+		&wire.CommandWork{Operation: sampleCommand, Execution: rand.Text(), Directory: identityOnly},
+	)
 	if err != nil {
 		return fmt.Errorf("verify scheduled target: %w", err)
 	}
