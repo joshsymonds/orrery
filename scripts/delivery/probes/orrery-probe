@@ -363,10 +363,12 @@ class Look:
                 return claim(name, FAIL, f"{want['package']} has hash {found}, not {want['hash']}")
         return claim(name, PASS)
 
-    def registration(self, replaced=True):
-        """What the controller itself last heard from the canary. It compares the pairing with the one that worked."""
-        now, hosts = self.hosts()
-        name, host = f"registration {self.canary}", hosts.get(self.canary, {})
+    def registrations(self, replaced=True):
+        """What the controller itself last heard from the canary."""
+        return [self.registration_for(self.canary, replaced, *self.hosts())]
+
+    def registration_for(self, node, replaced, now, hosts):
+        name, host = f"registration {node}", hosts.get(node, {})
         heard, build, spoken = int(host.get("heard", 0)), host.get("build", ""), host.get("protocol", 0)
         seen = dict(heard=heard, build=build, protocol=spoken)
         if now - heard > HEARD_WITHIN:
@@ -375,7 +377,7 @@ class Look:
             return claim(name, PASS, registration=seen)
         before = self.fact("baseline", name)["registration"]
         restored = self.phase == "canary-restored"
-        if build != (before["build"] if restored else self.plan["hosts"][self.canary]["revision"]):
+        if build != (before["build"] if restored else self.plan["hosts"][node]["revision"]):
             return claim(name, UNKNOWN, f"the host is still registered with build {build!r}", registration=seen)
         worked = before["protocol"]
         if spoken != worked and self.phase != "controller":
@@ -587,7 +589,7 @@ echo untracked >untracked
     def exchange(self, replaced):
         """Exercise the canary only once it is the intended one, and check afterwards that it still is."""
         processes = self.guard(f"process {self.canary}", lambda: self.processes(self.canary, replaced))
-        registration = self.guard(f"registration {self.canary}", lambda: [self.registration(replaced)])
+        registration = self.guard(f"registration {self.canary}", lambda: self.registrations(replaced))
         claims = processes + registration
         if any(c["outcome"] != PASS for c in claims):
             return claims
@@ -636,7 +638,7 @@ echo untracked >untracked
             add("controller", self.still_controlling)
         if self.phase == "snapshot":
             add(f"process {self.canary}", self.unchanged_canary)
-            add(f"registration {self.canary}", lambda: [self.registration()])
+            add(f"registration {self.canary}", self.registrations)
         if self.phase == "controller" or controller:
             add("controller", lambda: self.processes(self.controller))
         if self.phase in ("canary", "controller") or self.phase in SWITCHED:

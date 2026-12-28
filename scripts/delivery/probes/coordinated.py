@@ -15,31 +15,41 @@ class JointLook(probe["Look"]):
         # The old pair was exercised at the time of the snapshot.
         return super().fact("snapshot" if phase == "baseline" else phase, name)
 
-    def registration(self, replaced=True):
+    def registrations(self, replaced=True):
+        # Both nodes must be present in the same controller response.
+        now, hosts = self.hosts()
+        results = [self.registration_for(node, replaced, now, hosts) for node in (self.controller, self.canary)]
         # Keep the ordinary revision and freshness checks. The controller
         # phase permits a protocol change, so explicitly require the new pair.
-        result = super().registration(replaced)
         expected = 8 if replaced else 7
-        if result["outcome"] == PASS and result["registration"]["protocol"] != expected:
-            result.update(outcome=FAIL, detail=f"expected fleet protocol {expected}")
-        return result
+        for result in results:
+            if result["outcome"] == PASS and result["registration"]["protocol"] != expected:
+                result.update(outcome=FAIL, detail=f"expected fleet protocol {expected}")
+        return results
 
     def claims(self):
         after = self.phase != "snapshot"
-        seen = self.sql(probe["STORE"])
-        expected = self.attempt["store"]
-        if seen != expected:
-            return [claim("store", FAIL, "unexpected serving store", store=seen)]
-        out = [claim("store", PASS, store=seen)]
+
+        def store():
+            seen = self.sql(probe["STORE"])
+            if seen != self.attempt["store"]:
+                return [claim("store", FAIL, "unexpected serving store", store=seen)]
+            return [claim("store", PASS, store=seen)]
+
+        out = self.guard("store", store)
+        if out[0]["outcome"] != PASS:
+            return out
         if self.phase != "follow":
-            out += [self.package(host) for host in self.plan["hosts"]]
-            out += self.processes(self.controller, replaced=after)
+            for host in self.plan["hosts"]:
+                out += self.guard(f"package {host}", lambda h=host: [self.package(h)])
+            out += self.guard("controller", lambda: self.processes(self.controller, replaced=after))
             if any(c["outcome"] != PASS for c in out):
                 return out
             out += self.exchange(replaced=after)
-            out += self.receipts()
-            out.append(self.releases())
-        out += [self.executions(), self.sessions()]
+            out += self.guard("receipts", self.receipts)
+            out += self.guard("releases", lambda: [self.releases()])
+        out += self.guard("commands", lambda: [self.executions()])
+        out += self.guard("sessions", lambda: [self.sessions()])
         return out
 
 
@@ -56,6 +66,13 @@ def check(directory, plan, phase, store, deadline):
         record = probe["Record"](directory, joint, host)
         with record.lock:
             phases = record.data["phases"]
+            # Older passes checked only the worker. Never reuse them or
+            # overwrite their command evidence with a fresh attempt.
+            registration = f"registration {plan['controller']}"
+            for prior in ("snapshot", "controller"):
+                for saved in phases.get(prior, []):
+                    if saved["verdict"] == PASS and not any(c["name"] == registration for c in saved["claims"]):
+                        raise ValueError(f"{host} {prior} lacks {registration} evidence")
             if predecessor and (not phases.get(predecessor) or phases[predecessor][-1]["verdict"] != PASS):
                 raise ValueError(f"{host} has no passing {predecessor}")
             if phase == "follow" and phases["controller"][-1]["store"] != store:
@@ -67,12 +84,13 @@ def check(directory, plan, phase, store, deadline):
                     raise ValueError("operation changed store")
             else:
                 attempt = record.begin(phase, plan["operation"], deadline, rests, store=store)
-            while attempt["verdict"] == "unknown" and time.time() < min(deadline, attempt["deadline"]):
+            until = min(deadline, attempt["deadline"])
+            while attempt["verdict"] == "unknown" and time.time() < until:
                 probe["observe"](JointLook(record, phase, attempt))
                 record.save()
                 if attempt["verdict"] == "unknown":
-                    time.sleep(plan.get("retrySeconds", 2))
-            if attempt["verdict"] != PASS or time.time() >= min(deadline, attempt["deadline"]):
+                    time.sleep(max(0, min(plan.get("retrySeconds", 2), until - time.time())))
+            if attempt["verdict"] != PASS or time.time() >= until:
                 raise ValueError(f"{host} did not pass {phase}: {probe['explain'](attempt)}")
 
 
