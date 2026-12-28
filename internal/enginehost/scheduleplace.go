@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect"
@@ -150,4 +151,54 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 		return "", outside(cmp.Or(result.GetDetail(), "the host refused it"))
 	}
 	return result.GetFolder(), nil
+}
+
+// ScheduleProjectDir preserves the old grouping of linked worktrees and their
+// corresponding subdirectories only when this host confirms both Git links.
+// A name alone, a copied .git file or an unavailable node grants no access.
+func (m *Manager) ScheduleProjectDir(ctx context.Context, host, dir string) string {
+	candidate := schedule.ProjectDir(dir)
+	if candidate == dir || m.files == nil {
+		return dir
+	}
+	files, err := m.files.Host(host)
+	if err != nil {
+		return dir
+	}
+	if h := m.hosts[host]; h != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = whileReachable(ctx, h)
+		defer cancel()
+		if ctx.Err() != nil {
+			return dir
+		}
+	}
+	// The nearest marker decides, including an independent nested checkout.
+	for at, primary := dir, candidate; ; at, primary = filepath.Dir(at), filepath.Dir(primary) {
+		data, readErr := files.ReadRooted(ctx, at, ".git")
+		if errors.Is(readErr, fs.ErrNotExist) && filepath.Base(at) == filepath.Base(primary) && at != filepath.Dir(at) {
+			continue
+		}
+		admin, ok := gitLink(at, data, "gitdir: ")
+		if readErr != nil || !ok || filepath.Dir(admin) != filepath.Join(primary, ".git", "worktrees") {
+			return dir
+		}
+		back, backErr := files.ReadRooted(ctx, admin, "gitdir")
+		marker, ok := gitLink(admin, back, "")
+		if backErr != nil || !ok || marker != filepath.Join(at, ".git") {
+			return dir
+		}
+		return candidate
+	}
+}
+
+func gitLink(base string, data []byte, prefix string) (string, bool) {
+	path, ok := strings.CutPrefix(strings.TrimSuffix(string(data), "\n"), prefix)
+	if !ok || path == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(base, path)
+	}
+	return filepath.Clean(path), true
 }

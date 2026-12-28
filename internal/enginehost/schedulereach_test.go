@@ -276,6 +276,7 @@ func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
 	rig.outside[testHostName+":"+betaDir] = true
 	const worktree, gammaDir = "dddddddddddddddddddddddddddddddd", "/home/me/gamma"
 	rig.outside[testHostName+":"+gammaDir] = true
+	rig.starter.linked = map[string]string{betaDir + ".worktrees/x": betaDir, gammaDir + ".worktrees/topic": gammaDir}
 	if err := rig.st.ApplyEngine(t.Context(), []store.EngineOp{store.EngineAdd{
 		ID: worktree, Dir: gammaDir + ".worktrees/topic", State: "idle", Kind: store.KindEngine, Host: testHostName,
 	}}, time.Unix(1, 0)); err != nil {

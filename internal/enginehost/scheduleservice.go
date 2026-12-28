@@ -31,7 +31,7 @@ const (
 
 var errScheduleCancelled = errors.New("the schedule is cancelled; create a new one instead")
 
-// project is a project's identity: its host and its directory, folded by schedule.ProjectDir.
+// project is a project's identity: its host and its directory, grouping verified linked worktrees.
 type project struct {
 	host, dir string
 }
@@ -73,7 +73,7 @@ func (s *Schedules) caller(ctx context.Context, header http.Header) (scheduleCal
 				"orrery cannot tell which project this tmux pane is in; use the project's page or a shell outside tmux",
 			)
 		}
-		return scheduleCaller{project: project{s.host(from.Host), schedule.ProjectDir(dir)}}, nil
+		return scheduleCaller{project: s.projectAt(ctx, from.Host, dir)}, nil
 	}
 	host := hostrelay.VerifiedSessionHost(ctx, header, from.Session)
 	if host == "" {
@@ -105,17 +105,17 @@ func (s *Schedules) projectOf(ctx context.Context, row store.EngineRow) (project
 	if found {
 		return project{by.ProjectHost, by.ProjectDir}, nil
 	}
-	return s.placeOf(row), nil
+	return s.projectAt(ctx, row.Host, row.Dir), nil
 }
 
-// placeOf returns the project whose folder a conversation runs in.
-func (s *Schedules) placeOf(row store.EngineRow) project {
-	return project{s.host(row.Host), schedule.ProjectDir(row.Dir)}
+func (s *Schedules) projectAt(ctx context.Context, host, dir string) project {
+	host = s.host(host)
+	return project{host, s.cfg.Starter.ScheduleProjectDir(ctx, host, filepath.Clean(dir))}
 }
 
 // named returns the project that a request names, and false when it names none. A directory without a host is on the
 // caller's host. A project the caller does not reach is refused.
-func (s *Schedules) named(caller scheduleCaller, wire *orreryv1.ScheduleProject) (project, bool, error) {
+func (s *Schedules) named(ctx context.Context, caller scheduleCaller, wire *orreryv1.ScheduleProject) (project, bool, error) {
 	if wire.GetDir() == "" {
 		if wire.GetHost() != "" {
 			return project{}, false, refuse(connect.CodeInvalidArgument, "project.dir: name the project's directory")
@@ -125,10 +125,7 @@ func (s *Schedules) named(caller scheduleCaller, wire *orreryv1.ScheduleProject)
 	if !filepath.IsAbs(wire.GetDir()) {
 		return project{}, false, refuse(connect.CodeInvalidArgument, "project.dir: must be an absolute path")
 	}
-	p := project{
-		cmp.Or(wire.GetHost(), caller.project.host, s.cfg.Host),
-		schedule.ProjectDir(filepath.Clean(wire.GetDir())),
-	}
+	p := s.projectAt(ctx, cmp.Or(wire.GetHost(), caller.project.host), wire.GetDir())
 	if !caller.reaches(p) {
 		return project{}, false, refuse(
 			connect.CodePermissionDenied,
@@ -166,14 +163,21 @@ func (s *Schedules) Create(
 	}
 	// The page may schedule in the very folder a conversation runs in. One in the project's folder inherits the project's.
 	running := project{inherited.Host, inherited.Dir}
-	if schedule.ProjectDir(inherited.Dir) == where.dir {
+	if inherited.Dir != "" && s.projectAt(ctx, inherited.Host, inherited.Dir).dir == where.dir {
 		inherited.Dir = ""
+	}
+	var checkout string
+	if caller.page && msg.GetProject().GetHost() != "" {
+		if dir := filepath.Clean(msg.GetProject().GetDir()); dir != where.dir {
+			checkout = dir
+		}
 	}
 	now := s.cfg.Clock.Now()
 	state := schedule.State{
 		Prompt:      msg.GetPrompt(),
 		Status:      schedule.Scheduled,
 		Creator:     creator,
+		Checkout:    checkout,
 		Inherited:   inherited,
 		DefaultHost: defaultHost != "",
 		Updated:     now.Unix(),
@@ -245,7 +249,7 @@ func (s *Schedules) saved(
 		}
 		return row, scheduleError(err)
 	}
-	where, found, err := s.named(caller, wire)
+	where, found, err := s.named(ctx, caller, wire)
 	if err != nil {
 		return row, err
 	}
@@ -298,7 +302,7 @@ func (s *Schedules) runDefault(caller scheduleCaller, msg *orreryv1.SchedulesCre
 func (s *Schedules) origin(
 	ctx context.Context, caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest, defaultHost string,
 ) (where project, inherited schedule.Selection, creator string, err error) {
-	where, found, err := s.named(caller, msg.GetProject())
+	where, found, err := s.named(ctx, caller, msg.GetProject())
 	if err != nil {
 		return where, inherited, "", err
 	}
@@ -342,7 +346,7 @@ func (s *Schedules) inherit(
 	if err != nil {
 		return where, schedule.Selection{}, err
 	}
-	place := s.placeOf(row)
+	place := s.projectAt(ctx, row.Host, row.Dir)
 	where = cmp.Or(where, own)
 	// The page names the project it shows the conversation under, which is the place it runs in.
 	if where != own && where != place || !caller.reaches(own) {
@@ -417,7 +421,7 @@ func (s *Schedules) List(
 	if err != nil {
 		return nil, err
 	}
-	where, found, err := s.named(caller, req.Msg.GetProject())
+	where, found, err := s.named(ctx, caller, req.Msg.GetProject())
 	if err != nil {
 		return nil, err
 	}
@@ -818,13 +822,14 @@ func scheduleWire(
 		effective = resolved
 	}
 	inherited := state.Inherited
-	inherited.Dir = cmp.Or(inherited.Dir, row.ProjectDir)
+	projectDir := cmp.Or(state.Checkout, row.ProjectDir)
+	inherited.Dir = cmp.Or(inherited.Dir, projectDir)
 	timing := &orreryv1.ScheduleTiming{Cron: state.Timing.Cron, TimeZone: state.Timing.Zone}
 	if state.Timing.Cron == "" {
 		timing.At = state.Timing.Stamp(time.Unix(state.Timing.At, 0))
 	}
 	wire := &orreryv1.Schedule{
-		Id: row.ID, Project: &orreryv1.ScheduleProject{Host: row.ProjectHost, Dir: row.ProjectDir},
+		Id: row.ID, Project: &orreryv1.ScheduleProject{Host: row.ProjectHost, Dir: projectDir},
 		Title: state.Title, Prompt: state.Prompt, Timing: timing, Status: state.Status, NextRun: row.Due,
 		Creator: state.Creator, Inherited: selectionWire(inherited), Overrides: overridesWire(state.Overrides),
 		Effective: selectionWire(effective), Problem: state.Problem, ProblemSince: state.ProblemSince,
