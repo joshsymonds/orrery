@@ -13,7 +13,7 @@ import (
 
 // Only controller-rendered facts and receipts are shown as queue state.
 type shipFacts struct {
-	holds   int
+	holdIDs []string
 	rows    []string
 	targets []shipTarget
 	pending []string
@@ -84,7 +84,7 @@ func (c *Controller) shipHolds(l *lane, designs []*state) shipFacts {
 			continue
 		}
 		skip[i.Id] = true
-		facts.holds++
+		facts.holdIDs = append(facts.holdIDs, i.Id)
 		scope := cmp.Or(i.Design, "repository")
 		if i.Change != "" {
 			scope += " Change " + i.Change
@@ -275,10 +275,10 @@ func (f *shipFacts) status(status, target string) (string, string, error) {
 		refs = slices.DeleteFunc(refs, func(t shipTarget) bool { return t.ID != target })
 	}
 	// A hold that requires owner controls still counts towards ambiguity.
-	if target == "" && f.holds > 1 {
+	if target == "" && len(f.holdIDs) > 1 {
 		refs = slices.DeleteFunc(refs, func(t shipTarget) bool { return t.Action == shipLift })
 	}
-	if target != "" && len(refs) == 1 && (len(f.targets) > 1 || f.holds > 1) {
+	if target != "" && len(refs) == 1 && (len(f.targets) > 1 || len(f.holdIDs) > 1) {
 		status = "Regarding " + refs[0].ID + "\n" + status
 	}
 	data, failure := json.Marshal(refs)

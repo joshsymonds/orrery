@@ -48,7 +48,7 @@ func (f *shipFacts) address(action, words string) (string, bool) {
 		id := strings.Trim(word, "(),:;!")
 		// Periods are legal at either end of an ID. Prefer the literal
 		// spelling over treating a final period as sentence punctuation.
-		if strings.HasSuffix(id, ".") &&
+		if strings.HasSuffix(id, ".") && !slices.Contains(f.holdIDs, id) &&
 			!slices.ContainsFunc(f.targets, func(t shipTarget) bool { return t.ID == id }) {
 			id = strings.TrimSuffix(id, ".")
 		}
