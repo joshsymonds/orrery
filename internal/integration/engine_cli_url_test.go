@@ -186,7 +186,8 @@ func TestEngineCLIURLUsageLines(t *testing.T) {
 	for _, line := range []string{
 		"session [--url URL] VERB ...",
 		"session start [--host HOST] [--harness claude|codex|antigravity|muse] [--model MODEL] DIR PROMPT",
-		"defaults to the controller",
+		"Without --host, use the hosts.toml default, or the controller",
+		"if no default is set. DIR must exist on the selected host.",
 	} {
 		if !strings.Contains(out.stderr, line) {
 			t.Errorf("usage text does not list %q: %q", line, out.stderr)
