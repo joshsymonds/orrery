@@ -31,6 +31,8 @@ type Store struct {
 	liveMu     sync.Mutex
 	engineLive func() []string
 
+	deliveryOrigins atomic.Pointer[func(context.Context, *Store) (map[string]bool, error)]
+
 	// observer is the CallObserver WithCallObserver set, nil when none is set. runWrite reports each write to it. The
 	// read pool reports its calls through its own report.
 	observer CallObserver
@@ -51,6 +53,16 @@ func (s *Store) SetEngineLive(live func() []string) {
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
 	s.engineLive = live
+}
+
+// SetDeliveryOrigins gives Prune the sessions that open Designs still need. It
+// calls origins before each batch of stale session deletes. A nil function clears the hook.
+func (s *Store) SetDeliveryOrigins(origins func(context.Context, *Store) (map[string]bool, error)) {
+	if origins == nil {
+		s.deliveryOrigins.Store(nil)
+		return
+	}
+	s.deliveryOrigins.Store(&origins)
 }
 
 // engineLiveIDs calls the function set by SetEngineLive, outside the lock, and returns its ids. It returns a

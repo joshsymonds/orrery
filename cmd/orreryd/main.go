@@ -939,6 +939,8 @@ func startTidy(
 		close(done)
 		return done
 	}
+	// Tidy also runs without the session service.
+	st.SetDeliveryOrigins(delivery.OpenDesignOrigins)
 	go func() {
 		defer close(done)
 		if clients != nil {

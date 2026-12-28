@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -171,8 +172,9 @@ func syncServer(ctx context.Context, queries *sqlcgen.Queries, host, server stri
 
 // Prune is the retention prune, which orreryd's tidy runs on its timer. It deletes events older than EventRetention,
 // except the newest, and the inbox items settled before the same cutoff. It removes each engine session with no event
-// at or after the cutoff and no live id, with its unfinished text and failure markers. An inbox item that no Result has
-// settled is never pruned. The deletes run in batches of pruneBatch rows (see prune).
+// at or after the cutoff unless live or the origin of an open Design. It also removes the deleted sessions' unfinished
+// text and failure markers. An inbox item that no Result has settled is never pruned. The deletes run in batches of
+// pruneBatch rows (see prune).
 func (s *Store) Prune(ctx context.Context, now time.Time) error {
 	return s.prune(ctx, now, pruneBatch, nil)
 }
@@ -221,8 +223,8 @@ func (s *Store) pruneBatches(ctx context.Context, batch int64, del func(*sqlcgen
 	}
 }
 
-// pruneStaleEngine removes each engine session with no event at or after cutoff and no live id, with its engine_text
-// rows. The candidates are read once, on the read pool, and afterCandidates runs after that read. The candidates are
+// pruneStaleEngine finds engine sessions with no event at or after cutoff and no live id.
+// The candidates are read once, on the read pool, and afterCandidates runs after that read. The candidates are
 // then deleted batch by batch, each batch in its own write (deleteStaleEngine). A prune that finds no candidate makes
 // no write for them.
 func (s *Store) pruneStaleEngine(ctx context.Context, cutoff int64, batch int, afterCandidates func()) error {
@@ -258,6 +260,16 @@ func (s *Store) deleteStaleEngineBatches(ctx context.Context, cutoff int64, cand
 // live ids are read for this batch, before its write, so a session that became live after the candidate read is kept,
 // and one that gained an event is kept by the statements' own check.
 func (s *Store) deleteStaleEngine(ctx context.Context, cutoff int64, ids []string) error {
+	if origins := s.deliveryOrigins.Load(); origins != nil {
+		keep, err := (*origins)(ctx, s)
+		if err != nil {
+			return fmt.Errorf("read open Design origins: %w", err)
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool { return keep[id] })
+		if len(ids) == 0 {
+			return nil
+		}
+	}
 	idsJSON, err := json.Marshal(ids)
 	if err != nil {
 		return fmt.Errorf("encode stale engine sessions: %w", err)
