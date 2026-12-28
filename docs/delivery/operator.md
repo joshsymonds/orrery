@@ -15,7 +15,7 @@ and calls `delivery_submit`. Ask about the result in the same conversation. The 
 |---|---|
 | `DESIGN_DECISION_DRAFT` | Save a proposal. An existing agreement and its execution stay in force. A first draft has no agreement or work authority. |
 | `DESIGN_DECISION_AGREE` | Record an agreed revision with implementation authority withheld. |
-| `DESIGN_DECISION_START` | Record an agreement with implementation authority. First authorization queues a Director to commission Changes. A prior explicit pause on authorized work survives amendment. |
+| `DESIGN_DECISION_START` | Record an agreement with implementation authority. This conversation commissions Changes with `delivery_act`. A prior explicit pause on authorized work survives amendment. |
 
 The controller checks the caller, the source and text of the latest owner message, the revision and prior
 use of that message for this Design. **The Director judges the meaning of the message**, including which
@@ -59,13 +59,26 @@ original receipt, including after restart. Inspect current state before amending
 one decision per Design. A later message can authorize another decision. Quote the latest full message in
 `ownerInstruction`. A message predating support for verified prompts cannot be used for a new submission.
 
-A commissioned Director can use the same tool for its own Design following an owner message sent by
+The conversation that submits the first agreement directs that Design across restarts, harness changes
+and host moves. Read the index to check `directorSession`. Engineer questions, Review escalations and
+acceptance notices arrive here. Use `delivery_director_inspect` for full Director reads. With `delivery_act`,
+name the Design, its generation and a distinct operation ID for each decision.
+
+To move an older Design back to its originating conversation, the owner can use the following command
+after the commissioned Director's turn ends. Substitute the current generation and original session ID.
+This preserves work, Review and open waits. It leaves a paused Design paused.
+
+```sh
+echo '{"operationId":"return-list","designId":"list","generation":1,"directorSession":"SESSION_ID"}' | orrery delivery control
+```
+
+A commissioned Director can use the same submission tool for its own Design following an owner message sent by
 `delivery tell`. Other commissioned roles and ordinary steps cannot submit. Upgrade the controller and
 node together for remote conversations. The node verifies the session and the controller keeps the
 repository, model profiles and execution on its own host.
 
 For large records, use `delivery_inspect` with a part and an ID. To read a question, use `work`
-and the event as the ID. Record the answer with `delivery_act`. If a Director finishes a question
+and the event as the ID. Record the answer with `delivery_act`. If a commissioned Director finishes a question
 without answering or recording a dependency, Orrery hands it to a fresh Director. A second missing
 answer raises an owner notice. The original question stays open until answered.
 

@@ -443,7 +443,8 @@ can stop at 64 KiB and its summary at 200 files.
 In an ordinary held conversation `stepmcp.WithDesigns` adds `delivery_submit`, `delivery_guide` and `delivery_inspect` to
 the full table shared by MCP and `orrery tool`. The first uses the `Designs` service's `SubmitDesigns` RPC and the other
 two its `ReadDesign`. `delivery_guide` reads or proposes a project's [delivery guide](delivery/shipping-guidance.md)
-without a Design. The step server omits all three. See the [operator guide](delivery/operator.md#from-a-conversation)
+without a Design. `stepmcp.WithDirector` adds `delivery_act` and `delivery_director_inspect` using the
+Director schemas for Delivery Act and Inspect. The ordinary step server omits all five. See the [operator guide](delivery/operator.md#from-a-conversation)
 for the decision and receipt contract. The controller verifies the session independently of the table.
 
 For [Design Review](delivery/operator.md#optional-design-review), Discovery uses `finding` on the
