@@ -156,3 +156,54 @@ func TestSharedLaunchRechecksSpentAndCommitted(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestSharedBackfillReplansForWaitingBearer(t *testing.T) {
+	for _, budget := range []int64{660, 690} {
+		t.Run(strconv.FormatInt(budget, 10), func(t *testing.T) {
+			y := newYard(t)
+			ctx := t.Context()
+			h := hostB()
+			h.MicrosPerHour = 3600
+			y.join(h)
+			y.must(y.SetBudget(ctx, "other", 300))
+			y.must(y.SetBudget(ctx, "origin", 30))
+			y.must(y.SetBudget(ctx, "subscriber", budget))
+			prior := job("running", size(2, 4, 0), lasting(10*time.Minute, 10*time.Minute))
+			prior.Design, prior.Budget = "other", "other"
+			y.enqueue(prior)
+			running := admitted(t, y.round(), prior.ID)
+			y.launch(running)
+
+			head := job("head", h.Capacity, lasting(10*time.Minute, 10*time.Minute))
+			head.Design, head.Budget, head.Cleanup = "subscriber", "subscriber", time.Minute
+			shared := job("shared", prior.Need, lasting(time.Minute, time.Minute))
+			shared.Design, shared.Budget = "origin", "origin"
+			y.enqueue(head, shared)
+			r := admitted(t, y.round(), shared.ID)
+			// The origin detaches before grant. Only the subscriber can pay now.
+			_, err := y.LaunchFor(ctx, r.Ticket, r.Boot, head.Budget)
+			var denied *fleet.IneligibleError
+			if !errors.As(err, &denied) || len(denied.Reasons) != 1 || denied.Reasons[0].Code != fleet.ReasonHeld {
+				t.Fatal("expected replan under subscriber budget, got", err)
+			}
+			y.enqueue(shared)
+			next := y.round()
+			if budget == 660 {
+				wantPlaced(t, next, map[string]string{})
+			} else {
+				retry := admitted(t, next, shared.ID)
+				if retry.Request.Budget != head.Budget {
+					t.Fatal(retry)
+				}
+				y.launch(retry)
+				y.pass(time.Minute)
+				y.finish(retry, time.Minute)
+			}
+			y.pass(epoch().Add(prior.Limit).Sub(y.clock.now()))
+			y.finish(running, prior.Limit)
+			if got := admitted(t, y.round(), head.ID); got.CeilingMicros != 660 {
+				t.Fatal(got)
+			}
+		})
+	}
+}

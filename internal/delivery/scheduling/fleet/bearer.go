@@ -51,9 +51,7 @@ func (l *Ledger) LaunchFor(ctx context.Context, t Ticket, boot, budgetID string)
 			return result{grant: Grant{Reservation: r.Reservation}}, nil
 		}
 		m := s.Hosts[r.Host]
-		if r.transferBudget(budgetID) {
-			s.Epoch++
-		}
+		replan := s.transferBudget(r, budgetID)
 		reasons := s.refusals(l.policy, m, r.Request, r.Held, now)
 		if r.delaysHead(now) {
 			reasons = append(
@@ -68,6 +66,12 @@ func (l *Ledger) LaunchFor(ctx context.Context, t Ticket, boot, budgetID string)
 			reasons = append(
 				reasons,
 				Reason{Code: ReasonLaunchBy, Host: r.Host, Detail: "admission was not used in time"},
+			)
+		}
+		if len(reasons) == 0 && replan {
+			reasons = append(
+				reasons,
+				Reason{Code: ReasonHeld, Host: r.Host, Detail: "payer changed with work waiting on its budget"},
 			)
 		}
 		if len(reasons) > 0 {
@@ -89,7 +93,8 @@ func (l *Ledger) LaunchFor(ctx context.Context, t Ticket, boot, budgetID string)
 
 // Keep the new budget even on refusal. Otherwise the planner can keep
 // admitting the same unaffordable run against the producer's allowance.
-func (r *holding) transferBudget(id string) bool {
+// Return whether the planner must reconsider queued work under the new payer.
+func (s *state) transferBudget(r *holding, id string) bool {
 	if id == "" || id == r.Request.Budget || r.Request.Budget == "" {
 		return false
 	}
@@ -99,5 +104,16 @@ func (r *holding) transferBudget(id string) bool {
 		r.Entry.OriginalBudget = ""
 	}
 	r.Request.Budget = id
-	return true
+	s.Epoch++
+
+	// A paid transfer can consume a protected waiter's allowance even on another host.
+	if r.CeilingMicros == 0 {
+		return false
+	}
+	for _, e := range s.Queue {
+		if e.Request.Budget == id {
+			return true
+		}
+	}
+	return false
 }
