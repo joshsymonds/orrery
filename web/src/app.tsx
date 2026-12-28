@@ -386,7 +386,9 @@ function LiveApp({
   const pinnedOlder = useRef<() => void>(() => {});
   const handler = useRef<(event: KeyboardEvent) => void>();
   // A service can reply again in the same second. Its successful read covers only
-  // this list's row. Don't retain the old snapshot after a refresh.
+  // this list's row. A late success for a replaced row must not overwrite a newer read.
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
   // Ordinary rows stay read until their changed time advances.
   const [seenWritten, setSeenWritten] = useState<Map<string, number | WeakRef<Row>>>(() => new Map());
   const [seenError, setSeenError] = useState("");
@@ -770,7 +772,7 @@ function LiveApp({
     seenWrite(
       () => actions.markSeen(clients, row),
       () => {
-        if (row.serviceRole && !row.unseen) return;
+        if (row.serviceRole && (!row.unseen || !latestRows.current.includes(row))) return;
         const mark = row.serviceRole ? new WeakRef(row) : row.changed;
         setSeenWritten((previous) => new Map(previous).set(row.key, mark));
       },
