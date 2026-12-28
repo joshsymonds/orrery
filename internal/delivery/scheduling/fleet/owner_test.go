@@ -49,7 +49,10 @@ func TestOwnerReservationRecovers(t *testing.T) {
 			t.Fatal(live)
 		}
 		y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
-		y.pass(3*time.Hour - time.Millisecond)
+		y.clock.advance(until.Sub(y.clock.now()) - time.Millisecond)
+		for _, o := range y.seen {
+			y.report(o)
+		}
 		r := y.round()
 		reasons := codes(decision(t, r, "waiting").Reasons)
 		if !r.NextWake.Equal(until) || len(r.Admitted) != 0 || !slices.Contains(reasons, "a:reserved") ||
