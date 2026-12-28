@@ -1,4 +1,4 @@
-"""Standing two-host executor. Run by the project account outside the Shipper."""
+"""Standing coordinated executor. Run by the project account outside the Shipper."""
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -34,15 +34,20 @@ def key(rollout):
 
 
 def plan_for(ops):
-    node, controller = ops
-    require(tuple(o["host"] for o in ops) == HOSTS and node["rollout"] == controller["rollout"]
-            and node["package"] == controller["package"] and not node.get("after")
-            and controller.get("after") == [dict(host=node["host"], operation=node["id"])]
-            and controller.get("watch", {}).get("host") == node["host"] and controller["watch"].get("id")
+    require(len(ops) >= 2, "expected a watched controller and its nodes")
+    *nodes, controller = ops
+    hosts = tuple(o["host"] for o in ops)
+    refs = [dict(host=o["host"], operation=o["id"]) for o in nodes]
+    require((hosts[0], hosts[-1]) == HOSTS and len(set(hosts)) == len(hosts)
+            and set(hosts) <= SITE["inventory"]()["hosts"].keys()
+            and all(o["rollout"] == controller["rollout"] and o["package"] == controller["package"]
+                    and not o.get("after") for o in nodes)
+            and controller.get("after") == refs
+            and controller.get("watch", {}).get("host") == hosts[0] and controller["watch"].get("id")
             and all(not o.get("restore") and not o.get("supervised") and o["previous"] != o["desired"] for o in ops),
-            "expected prepared node and watched controller for one rollout")
-    pkg = node["package"]
-    return SITE["expectations"](node["rollout"], pkg["revision"], pkg["path"], pkg["narHash"], *HOSTS)
+            "expected prepared nodes and watched controller for one rollout")
+    pkg = controller["package"]
+    return SITE["expectations"](controller["rollout"], pkg["revision"], pkg["path"], pkg["narHash"], *hosts)
 
 
 def read(path):
@@ -69,11 +74,12 @@ class Executor:
     def __init__(self, directory, ops, database):
         self.directory, self.ops, self.db = directory, ops, database
         self.plan = plan_for(ops)
+        self.hosts = tuple(o["host"] for o in ops)
         self.deadline = min(min(o["deadline"], o["permit"]["expires"]) for o in ops) / 1000
         self.source_data = Path(self.plan["store"]).parent / "pgdata"
 
     def call(self, host, verb):
-        op = self.ops[HOSTS.index(host)]
+        op = self.ops[self.hosts.index(host)]
         shell = self.plan["hosts"][host].get("shell", [])
         with (self.directory/"dispatch").open("a+") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -82,8 +88,8 @@ class Executor:
             stream.flush()
             subprocess.run([*shell, COMMAND, "host", verb], input=json.dumps(op), text=True, check=True)
 
-    def each(self, verb, hosts=HOSTS):
-        for host in hosts:
+    def each(self, verb, hosts=None):
+        for host in self.hosts if hosts is None else hosts:
             self.call(host, verb)
 
     @contextmanager
@@ -109,7 +115,7 @@ class Executor:
         freeze(self.directory / "cancelled", self.ops)
 
     def service(self, verb):
-        for host in HOSTS:
+        for host in self.hosts:
             self.each("check")
             if verb == "fence":
                 freeze(self.directory / "fencing", True)
@@ -183,7 +189,7 @@ class Executor:
             self.each("inspect")
             self.db.handback()
             freeze(self.directory/"handback", True)
-            self.each("handback", reversed(HOSTS))
+            self.each("handback", reversed(self.hosts))
             freeze(self.directory/"reverted", True)
         if not (self.directory/"restarted").is_file():
             self.service("start")
@@ -317,10 +323,10 @@ def attest(verb, op, guard=False):
     unit = "orrery-joint-" + name + ".service"
     checking = guard and verb == "check" and active in ("fence", "start")
     ops = read(directory/"operations")
-    paired_check = checking and expected == ops[0] and op == ops[-1]
+    paired_check = checking and expected in ops[:-1] and op == ops[-1]
     require(pid > 0 and (active == verb or checking) and (op == expected or paired_check) and op in ops
             and systemctl("show", "-p", "MainPID", "--value", unit) == str(pid), "stale dispatch")
-    if checking and op["host"] == HOSTS[0]:
+    if checking and op in ops[:-1]:
         # The node has no watch of its own. Its per-unit guard must also
         # check the controller's watch and permits during this dispatch.
         fleet_step("check", ops[-1], STATE / ("host-" + name))
@@ -344,7 +350,7 @@ def host_step(verb, op, guard=False):
         subprocess.run([*SITE["SSH"], HOSTS[-1], COMMAND, "attest", verb, "guard"],
                        input=json.dumps(op), text=True, check=True)
         return
-    require(host in HOSTS and op["host"] == host, "wrong site")
+    require(host in SITE["inventory"]()["hosts"] and op["host"] == host, "wrong site")
     if host == HOSTS[-1]:
         attest(verb, op, guard)
     else:

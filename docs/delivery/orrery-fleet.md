@@ -440,16 +440,19 @@ wrong package revision. This tests planning and host authority only. It never di
 
 **Hold publication until the installed route is proven.** The ordinary canary exchanges work with the
 previous controller. It cannot promote a v8 node against v7. The [standing pair](../../.orrery/helpers/fleet/joint.md)
-is a separate, opt-in transition for Vermissian and Ultraviolet. It cannot cover an additional online member.
+coordinates selected node services with Ultraviolet. Vermissian remains the independent watch.
+Include any other selected node between Vermissian and Ultraviolet, with the same verified installation,
+guard and recovery prerequisites. This does not select additional destinations or replace a desktop.
 Verify the exact approved audience, accepted assembly, permits, holds, installed helpers and independent
 recovery with the Director before publication. No member may be silently omitted.
 
-Native Shipper distributes and prepares the accepted package and both systems as usual. Preserve the previous
+Native Shipper distributes and prepares the accepted package and all selected systems as usual. Preserve the previous
 systems, package, durable work, socket and controller data. Arm the independent watch on Vermissian for the
-Ultraviolet operation and incident with a deadline later than the switch. Supply the two ordinary operation
-objects as one JSON array, workstation first. Use identical rollout and package fields, distinct prepared
+Ultraviolet operation and incident with a deadline later than the switch. Supply one ordinary operation
+per service host as a JSON array, watch host first and controller last. Use identical rollout and package fields, distinct prepared
 systems, and live permits covering the copy, checks and any authorized return. Omit empty optional fields.
-The controller names the node operation in `after` and the armed `watch`. Do not include `restore` or
+The controller names every node operation in array order in `after` and the armed `watch`.
+Node operations omit `after`. Do not include `restore` or
 `supervised`. Only the installed joint policy may authorize the fenced return. The ordinary restoration
 rules remain in force for ordinary operations.
 
@@ -464,17 +467,17 @@ Do not submit again or substitute a directory.
 
 1. [The executor](../../scripts/delivery/probes/joint.py) reserves each prepared system and proves the v7
    exchange before stopping services. Persistent unit conditions prevent automatic starts. Holders and spools
-   stay in place. The two host receipts exclude ordinary switches. The controller requires the exact prepared
-   peer and checks its live profile and phase before each transition. On reserve or snapshot failure
-   before `fencing`, the executor cancels the node then the controller. Each must confirm cancellation or
-   absence before the coordinator records the pair in `cancelled`. The watch requires that proof to disarm
+   stay in place. The host receipts exclude ordinary switches. The controller requires every prepared
+   peer and checks each live profile and phase before each transition. On reserve or snapshot failure
+   before `fencing`, the executor cancels the nodes then the controller. Each must confirm cancellation or
+   absence before the coordinator records the array in `cancelled`. The watch requires that proof to disarm
    on controller cancellation. A missing controller receipt still needs investigation at the watch deadline.
    The independent service restarts on failure, including ordinary errors. It can retry cancellation from
    `reserving` only before fence intent. After fence intent without proof of stop, preserve exclusion
-   and escalate for inspection. Before each host stop or start the executor refreshes both hosts' permits,
+   and escalate for inspection. Before each host stop or start the executor refreshes all selected hosts' permits,
    holds and watch. The local guard repeats the check before stopping and before releasing each unit.
 2. [The copy](../../internal/store/postgres/cutover.py) requires a stopped source, compares every copied table
-   and binds the new image to its identity. After copying, check both fences and refresh both hosts'
+   and binds the new image to its identity. After copying, check every fence and refresh all selected hosts'
    authority and the watch before activating each system. The temporary postmaster
    denies the writer on the actual socket. The executor proves this rejection and compares the complete serving
    image including the new tables, then rechecks the watch, authorizations, identities and fences.

@@ -340,6 +340,24 @@ class SupervisorTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "stale dispatch"):
                     joint.attest("fence", ops[1], True)
 
+    def test_additional_selected_service(self):
+        watch, controller = pair()
+        other = dict(watch, host="gnomon", id="other-node")
+        ops = [watch, other, controller]
+        with self.assertRaises(ValueError):
+            joint.plan_for(ops)
+        controller["after"].append(dict(host=other["host"], operation=other["id"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            executor = joint.Executor(Path(tmp), ops, Mock())
+            nodes = joint.coordinated.probe["canaries"](executor.plan)
+            self.assertEqual(nodes, ["vermissian", "gnomon"])
+            with patch.object(joint.subprocess, "run") as dispatch:
+                executor.each("reserve")
+                self.assertEqual([json.loads(c.kwargs["input"]) for c in dispatch.call_args_list], ops)
+        other["rollout"] = "different"
+        with self.assertRaises(ValueError):
+            joint.plan_for(ops)
+
     def test_plan_drift(self):
         for key in ("rollout", "package", "watch", "after"):
             ops = pair()
