@@ -9,6 +9,8 @@ import { act } from "preact/test-utils";
 
 import { createClients, createTransport } from "./client";
 import { start as startPage } from "./main";
+import { fixture } from "./desktop/fixture";
+import { newTab } from "./desktop/tabs";
 import { mockTimers } from "./testclock";
 import { turn, until } from "./testwait";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -1342,6 +1344,72 @@ test("A quiet Shipper refreshes on an equal-sequence event and recovers a missed
       await until(t.signal, () => server.watches.length === 2 && status() === "In review", "reconnected status");
       assert.equal(server.watches[1].after, watch.after);
     } finally {
+      stop();
+    }
+  }));
+
+test("Desktop polls share a held initial inventory read", t =>
+  withPage(t.signal, async (root, start) => {
+    mockTimers(t, ["setInterval"]);
+    const server = fakeServer("api");
+    let release!: () => void;
+    server.gate = new Promise<void>(resolve => { release = resolve; });
+    const { bridge } = fixture();
+    const stop = start(root, clientsFor(server), 5000, retryMs, window, undefined, { bridge });
+    try {
+      await until(t.signal, () => server.panesCalls === 1, "initial inventory", { step: turn });
+      t.mock.timers.tick(5000);
+      await act(turn);
+      assert.equal(server.panesCalls, 1);
+    } finally {
+      release();
+      stop();
+    }
+  }));
+
+test("Desktop live changes refresh after foregrounding over a stalled poll", t =>
+  withPage(t.signal, async (root, start) => {
+    mockTimers(t, ["setInterval", "setTimeout"]);
+    const server = fakeServer("api", true);
+    server.gate = Promise.resolve();
+    const ship = { ...headlessSession("ship", "app"), serviceRole: "shipper", repositoryId: "opaque", roleStatus: "Idle" };
+    server.headless = [ship];
+    const { bridge, state } = fixture();
+    const home = newTab({ kind: "inbox" }, []);
+    state.windows[0].tabs = [home];
+    state.windows[0].selected = home.id;
+    const stop = start(root, clientsFor(server), 5000, retryMs, window, undefined, { bridge });
+    const status = () => root.querySelector(".service-status")?.textContent;
+    let release = () => {};
+    try {
+      await until(t.signal, () => server.watches.length === 1 && status() === "Idle", "initial desktop Shipper", { step: turn });
+      release = holdLists(server);
+      t.mock.timers.tick(5000);
+      await until(t.signal, () => server.panesInFlight === 1, "held desktop poll", { step: turn });
+      server.gate = Promise.resolve();
+      ship.roleStatus = "Held";
+      for (const value of ["hidden", "visible"]) {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+      await until(t.signal, () => server.watches.length === 2 && status() === "Held", "foreground inventory", { step: turn });
+      const watch = server.watches[1];
+      ship.roleStatus = "In review";
+      enqueue(watch, 0, { seq: String(watch.after), sessionId: ship.id, engineChanged: {} });
+      await act(turn);
+      t.mock.timers.tick(100);
+      await act(turn);
+      assert.equal(status(), "In review");
+      ship.roleStatus = "Released";
+      t.mock.timers.tick(5000);
+      await act(turn);
+      assert.equal(status(), "Released");
+      assert.equal(server.panesInFlight, 1);
+      release();
+      await act(turn);
+      assert.equal(status(), "Released");
+    } finally {
+      release();
       stop();
     }
   }));

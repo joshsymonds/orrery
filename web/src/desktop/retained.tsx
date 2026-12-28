@@ -26,34 +26,51 @@ export function renderRetained(view: ViewContext, app: AppInputs, Page: LivePage
   return <Retained view={view} app={app} Page={Page} focus={focus} />;
 }
 
-// After a mapping change the list may show only the canonical Shipper.
-// A pending draft can still belong to an earlier ID. Verify that exact ID
-// with the service before restoring its composer, outside the Inbox list.
-function useDraftShipper(clients: AppInputs["clients"], id: string | undefined, pending: boolean) {
-  const [verified, setVerified] = useState<Row>();
+// Only the canonical Shipper may still be listed. Verify a saved address
+// before mounting its composer. Hand the reader the same watch, including
+// its first snapshot, so no second reset or gap is needed.
+function useUnlistedShipper(clients: AppInputs["clients"], id?: string) {
+  const [verified, setVerified] = useState<{
+    source: AppInputs["clients"]; clients: AppInputs["clients"]; row: Row;
+  }>();
   const [attempt, retry] = useState(0);
-  // Once verified, keep the live reader mounted through the answer, even
-  // when acceptance clears the draft. Never reuse it for another target.
-  const row = verified?.id === id ? verified : undefined;
   useLayoutEffect(() => {
-    if (!row) setVerified(undefined);
-    if (!id || !pending || row) return;
+    setVerified(undefined);
+    if (!id) return;
     const controller = new AbortController();
     const { signal } = controller;
     const check = async () => {
-      for await (const delta of clients.sessions.watchConversation({id}, {signal})) {
-        const session = delta.state?.session;
-        if (!signal.aborted && session?.id === id && session.serviceRole === "shipper") {
-          setVerified(rowsFrom([], [], [session])[0]);
-        }
+      const stream = clients.sessions.watchConversation({ id }, { signal })[Symbol.asyncIterator]();
+      const first = await stream.next();
+      const session = !first.done && first.value.state?.session;
+      if (signal.aborted || !session || session.id !== id || session.serviceRole !== "shipper") {
+        controller.abort();
+        await stream.return?.();
         return;
       }
+      let claimed = false;
+      const watchConversation: typeof clients.sessions.watchConversation = async function* (request, options) {
+        if (claimed || request.id !== id || request.after) {
+          yield* clients.sessions.watchConversation(request, options);
+          return;
+        }
+        claimed = true;
+        options?.signal?.addEventListener("abort", () => controller.abort(), { once: true });
+        try {
+          yield first.value;
+          yield* { [Symbol.asyncIterator]: () => stream };
+        } finally {
+          controller.abort();
+        }
+      };
+      setVerified({ source: clients, row: rowsFrom([], [], [session])[0],
+        clients: { ...clients, sessions: { ...clients.sessions, watchConversation } } });
     };
-    // Leave the saved draft and Try again available on a failed lookup.
-    void check().catch(() => {}).finally(() => controller.abort());
+    void check().catch(() => controller.abort());
     return () => controller.abort();
-  }, [clients, id, pending, row, attempt]);
-  return { row, retry: () => retry(n => n + 1) };
+  }, [clients, id, attempt]);
+  const restored = verified?.source === clients && verified.row.id === id ? verified : undefined;
+  return { restored, retry: () => retry(n => n + 1) };
 }
 
 // Keep the live App in the same keyed subtree across selection changes.
@@ -70,13 +87,28 @@ function Retained({ view, app, Page, focus }: {
   latest.current = app;
   const [invalid, invalidate] = useState<AppInputs["rows"]>();
   const unlisted = resolution.availability === "missing" && target.kind === "session" ? target.session : undefined;
-  const draft = useDraftShipper(app.clients, unlisted, !!pane.draft && pane.draftPromptId !== undefined);
-  const row = invalid === app.rows ? null : resolution.availability === "ready" ? resolution.row : draft.row;
+  // A mapping change retires a Shipper from the list while its original
+  // address and conversation watch remain valid. Keep that reader mounted.
+  const listed = resolution.availability === "ready" ? resolution.row : undefined;
+  const previous = useRef<{ clients: AppInputs["clients"]; row: Row }>();
+  const retained = previous.current?.clients === app.clients && previous.current.row.id === unlisted
+    ? previous.current.row : undefined;
+  const { restored, retry } = useUnlistedShipper(app.clients, retained ? undefined : unlisted);
+  const clients = restored?.clients ?? app.clients;
+  const row = invalid === app.rows ? null : listed ?? retained ?? restored?.row;
+  useLayoutEffect(() => {
+    previous.current = row?.serviceRole === "shipper" && listed ? { clients: app.clients, row }
+      : retained && row ? previous.current : undefined;
+  });
   useLayoutEffect(() => {
     if (!row && (target.kind === "session" || target.kind === "pane")) {
       focus.update(selectedOwner(view), durableSession(target) ?? JSON.stringify(target), null, undefined, false);
     }
   });
+  const unlistedRow = !listed && row ? row : undefined;
+  useLayoutEffect(() => {
+    if (unlistedRow) return view.registerUnlisted?.(pane.id, unlistedRow);
+  }, [view.registerUnlisted, pane.id, unlistedRow]);
   // Availability and the current live address are observations. Never let
   // yesterday's availability authorize a composer or rewrite its saved key.
   const live: ViewContext = row
@@ -93,10 +125,10 @@ function Retained({ view, app, Page, focus }: {
   // tears down the old stream. Reapply all current inputs on selection.
   const identity = JSON.stringify([tab.copy, pane.id, durableSession(target), row?.key]);
   const page = (
-    <PanePage key={identity} visible={visible} clients={app.clients} Page={Page} focus={focus}>
+    <PanePage key={identity} visible={visible} clients={clients} Page={Page} focus={focus}>
       <DesktopContext.Provider value={live}>
         <Page
-          {...app} focus={focus} onTargetChanged={() => {
+          {...app} clients={clients} focus={focus} onTargetChanged={() => {
             invalidate(latest.current.rows);
             latest.current.onRetry?.();
           }} address={address} onAddress={active ? view.history.onAddress : undefined}
@@ -110,7 +142,7 @@ function Retained({ view, app, Page, focus }: {
       {row || target.kind === "inbox" ? page :
         <section role="status">
           {resolution.availability === "pending" ? "Looking for conversation…" : "Conversation unavailable"}
-          <button type="button" onClick={() => { draft.retry(); app.onRetry?.(); }}>Try again</button>
+          <button type="button" onClick={() => { retry(); app.onRetry?.(); }}>Try again</button>
           {pane.draft && <textarea readOnly value={pane.draft} aria-label="Saved draft" />}
         </section>}
     </div>

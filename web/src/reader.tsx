@@ -376,7 +376,7 @@ export function Reader({
   const visibleReply = (): Conversation | null => {
     const reader = root.current;
     if (!reader || !conversation || !visible || document.hidden || reader.closest("[hidden], [inert]") ||
-        !pinned.current || pendingAnchor.current || searching) return null;
+        pendingAnchor.current) return null;
     let index = conversation.items.length - 1;
     while (index >= 0 && conversation.items[index].kind !== "reply") index--;
     if (index < 0) return null;
@@ -384,6 +384,7 @@ export function Reader({
     const answer = row?.querySelector(".reply")?.getBoundingClientRect();
     if (!answer || !answer.height || !answer.width) return null;
     const bounds = reader.getBoundingClientRect();
+    if ((searching || !pinned.current) && answer.top < Math.max(0, bounds.top)) return null;
     return answer.bottom > Math.max(0, bounds.top) && answer.bottom <= Math.min(window.innerHeight, bounds.bottom) + endTolerance
       ? conversation : null;
   };

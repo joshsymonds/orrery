@@ -1,11 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { HeadlessSessionSchema, HostStatusResponseSchema } from "../gen/orrery/v1/orrery_pb";
+import { HeadlessSessionSchema, HostStatusResponseSchema, SessionsWatchConversationResponseSchema } from "../gen/orrery/v1/orrery_pb";
 import { rowsFrom } from "../rows";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { InboxRow } from "../inboxrow";
+import { until } from "../testwait";
 import * as nav from "../testnavigation";
 import { assertNone, installTestDom, removeTestDom } from "../testdom";
 import { rowTarget, type Workspace } from "./contracts";
@@ -876,4 +877,54 @@ test("Opening the Shipper from a project leaves the Inbox on its list", async t 
   assert.ok(root.querySelector(".dt-view:not([hidden]) .dt-head [data-service=shipper]"));
   await click("[data-home] [role=tab]");
   assert.equal(root.querySelector(".dt-view:not([hidden]) .panes")?.getAttribute("data-inbox"), "list");
+});
+
+test("A restored Shipper keeps its tab identity and exact history in a split and duplicate", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null, root); removeTestDom(dom); });
+  const { app, state, bridge } = fixture();
+  const tab = newTab({ kind: "session", session: "a" }, []);
+  Object.assign(tab.panes[0], { draft: "lift that one", draftPromptId: "why" });
+  Object.assign(state.windows[0], { tabs: [tab], selected: tab.id });
+  const ship = { serviceRole: "shipper", repositoryId: "mapped", dir: "/src/api", host: "dock" };
+  app.rows = rowsFrom([], [], [create(HeadlessSessionSchema, { ...ship, id: "canonical" })]);
+  const requested: unknown[] = [];
+  app.clients.sessions.watchConversation = async function* ({ id }, options) {
+    requested.push(id);
+    const signal = options!.signal!;
+    yield create(SessionsWatchConversationResponseSchema, {
+      transcript: id, seq: 1n, state: { session: { ...ship, id } },
+      items: [{ kind: "prompt", promptId: "why", text: "Why held?" }, { kind: "reply", text: "Waiting for review." }],
+    });
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  await act(async () => {
+    render(renderWorkspace({ ...app, answered: true }, { bridge }), root);
+    await flushBridge();
+  });
+  const selected = () => root.querySelector<HTMLElement>("[role=tab][aria-selected=true]")!;
+  const check = async (count: number) => {
+    await until(t.signal, () => root.querySelectorAll(".dt-view:not([hidden]) .reader .reply").length === (count === 1 ? 1 : 2),
+      "restored history in each visible pane", { step: () => act(flushBridge) });
+    const panes = root.querySelectorAll(".dt-view:not([hidden]) .dt-pane");
+    const pane = panes[panes.length - 1];
+    assert.match(pane.textContent!, /Waiting for review/);
+    assert.equal(pane.querySelector("textarea")?.value, count === 1 ? "lift that one" : "");
+    assert.deepEqual(requested, Array(count).fill("a"));
+    assert.match(selected().getAttribute("aria-label")!, /^Shipper( · 2)? — \/src\/api · dock$/);
+    assert.ok(selected().querySelector("svg[data-service=shipper]"));
+    assert.deepEqual(app.rows.map(row => row.id), ["canonical"]);
+  };
+  await act(flushBridge);
+  await check(1);
+  for (const action of ["Split conversation", "Duplicate tab"]) {
+    await act(() => { selected().dispatchEvent(new Event("contextmenu", { bubbles: true })); });
+    await act(async () => {
+      [...root.querySelectorAll("button")].find(button => button.textContent === action)!.click();
+      await flushBridge();
+    });
+    await check(action === "Split conversation" ? 2 : 4);
+  }
 });

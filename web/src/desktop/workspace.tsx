@@ -1,9 +1,9 @@
 import { strip, syncTabs } from "./sync";
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "../app";
 import { useStartedSessions } from "../started";
-import { waitsOnYou } from "../rows";
+import { type Row, waitsOnYou } from "../rows";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
 import { durableSession, rowTarget, setPaneDraft, type Pane, type Tab, type Target, type Workspace } from "./contracts";
@@ -186,7 +186,19 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
     root.current?.querySelectorAll(".dt-bar [aria-selected=true] > span, .dt-view:not([hidden]) .desktop-content")
       .forEach(node => node.animate?.([{opacity:0},{opacity:1}], {duration:100, easing:"ease-out"}));
   }, [current]);
-  const title = selected ? tabTitle(selected, app, describe(selected,app.rows).title) + " · Orrery" : "Orrery";
+  // Only tab descriptions see verified aliases. The Inbox and restore lookup
+  // must still use the service inventory, even when several panes share an ID.
+  const [aliases, setAliases] = useState(() => new Map<string, Row>());
+  const registerUnlisted = useCallback((pane: string, row: Row) => {
+    setAliases(previous => new Map(previous).set(pane, row));
+    return () => setAliases(previous => {
+      const next = new Map(previous);
+      next.delete(pane);
+      return next;
+    });
+  }, []);
+  const tabRows = aliases.size ? [...app.rows, ...aliases.values()] : app.rows;
+  const title = selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows).title) + " · Orrery" : "Orrery";
   useLayoutEffect(() => {
     if (!w) return;
     document.title = title;
@@ -302,7 +314,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
       const retained = <App {...inputs} />;
       const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
       const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local,
-        usageSlot, editHome, sidebar: sidebars.has(pane.id),
+        registerUnlisted, usageSlot, editHome, sidebar: sidebars.has(pane.id),
         toggleSidebar: () => setSidebars(prev => {
           const next = new Set(prev);
           if (!next.delete(pane.id)) next.add(pane.id);
@@ -341,9 +353,11 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
             ? closePane(t,pane.id) : t);
         }) : undefined,
         onRename: (...args) => session.onRename?.(...args),
-        onDelivery: (event, sent) => {
+        onDelivery: (event, sent, observed) => {
           session.onDelivery?.(event);
-          if (event.phase === "accepted") update(p => { if (p.draft === sent) setPaneDraft(p, ""); });
+          if (event.phase === "accepted") update(p => {
+            if (p.draft === sent && p.draftPromptId === observed) setPaneDraft(p, "");
+          });
         },
         onReading: anchor => update(p => { p.anchor = anchor; }, "anchor"),
         flushDraft: controls.flush,
@@ -373,7 +387,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
       <div class="dt-usage" ref={setUsageSlot} />
       {warning}
       <div class="dt-stage">{content}</div>
-      {renderTabStrip({...session,app,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
+      {renderTabStrip({...session,app,tabRows,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
     </div>
   </TabActions.Provider>;
 }

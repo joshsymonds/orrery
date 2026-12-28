@@ -1657,3 +1657,47 @@ test("A prompt confirms an unanswered Say only by its message id", async () => {
     },
   );
 });
+
+test("Identical Shipper follow-ups about different replies get distinct message IDs", async () => {
+  const sent: unknown[] = [];
+  let visible = "A";
+  await withDock({
+    session: { id: "ship", says: pendingSays(null) },
+    visiblePrompt: () => visible,
+    newPromptId: () => "p" + sent.length,
+    settled: () => new Promise(() => {}),
+    send: async (text, id, _, reference) => {
+      sent.push([id, reference, text]);
+      return { ...accepted, id };
+    },
+  }, async box => {
+    for (const target of ["A", "B"]) {
+      visible = target;
+      await type(box, "lift that one");
+      visible = "B";
+      await press(box, "Enter");
+      await settle();
+      assert.equal(box.value, "");
+    }
+    assert.deepEqual(sent, [["p0", "A", "lift that one"], ["p1", "B", "lift that one"]]);
+  });
+});
+
+test("Late Shipper acceptance preserves a matching draft about a new reply", async () => {
+  let visible = "A";
+  let accept!: () => void;
+  await withDock({
+    session: { id: "ship", says: pendingSays(null) },
+    visiblePrompt: () => visible,
+    send: () => new Promise(resolve => { accept = () => resolve(accepted); }),
+  }, async box => {
+    await type(box, "lift that one");
+    await press(box, "Enter");
+    visible = "B";
+    await type(box, "");
+    await type(box, "lift that one");
+    accept();
+    await settle();
+    assert.equal(box.value, "lift that one");
+  });
+});

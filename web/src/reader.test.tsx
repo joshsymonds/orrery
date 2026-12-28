@@ -3104,3 +3104,26 @@ test("a standalone Claude activity label keeps the unread boundary and never rep
     assert.equal(container.querySelectorAll(".call.running").length, 2);
   });
 });
+
+test("A visible latest Shipper reply still identifies the exchange above an unanswered prompt", async () => {
+  const props = readerProps([
+    ...heldItems(1, 4),
+    item({ kind: "prompt", promptId: "why", text: "Why held?" }),
+    item({ kind: "reply", text: "Waiting for review." }),
+    item({ kind: "prompt", promptId: "other", text: "Any news?" }),
+  ]);
+  props.conversation!.state = create(ConversationStateSchema, { session: { id: "ship", serviceRole: "shipper" } });
+  let handle!: ReaderHandle;
+  props.register = value => { if (value) handle = value; };
+  await withScrollingReader(props, async container => {
+    const reader = readerOf(container);
+    const answer = rowWith(container, "Waiting for review.").querySelector<HTMLElement>(".reply")!;
+    reader.getBoundingClientRect = () => new window.DOMRect(0, 0, 500, viewportPixels);
+    answer.getBoundingClientRect = () => new window.DOMRect(10, 160, 300, 80);
+    reader.scrollTop -= 50;
+    await act(() => { reader.dispatchEvent(new Event("scroll")); });
+    assert.equal(handle.visibleReply(), props.conversation);
+    answer.getBoundingClientRect = () => new window.DOMRect(10, 320, 300, 80);
+    assert.equal(handle.visibleReply(), null);
+  });
+});

@@ -300,6 +300,7 @@ function tabDirection(e: KeyboardEvent) {
 export const textSizes = { min:14, default:18, max:24 };
 
 export interface StripProps extends DesktopSession {
+  tabRows?: Row[];
   app: AppInputs;
   window: WindowState;
   revision: number;
@@ -311,7 +312,7 @@ export interface StripProps extends DesktopSession {
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
 const dragType = "application/x-orrery-tab";
-export function DesktopTabs({ app, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
+export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
   const groups = tabGroups(w);
   const ownsKeys = views.some(view => view.owner);
   useLayoutEffect(() => {
@@ -415,7 +416,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
     bar.current?.querySelector("input")?.focus();
     return () => document.removeEventListener("pointerdown", outside);
   }, [popup]);
-  const info = new Map(w.tabs.map(t => [t.id, describe(t,app.rows)]));
+  const info = new Map(w.tabs.map(t => [t.id, describe(t,tabRows)]));
   const names = new Map<string,Set<string>>();
   for (const {label,directory} of info.values()) {
     if (!names.has(label)) names.set(label,new Set());
@@ -543,7 +544,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
             current.selectedPane = right.id;
             current.divider = .5;
           })}>Split conversation</button>}
-        {view && labels({view, title: describe(menu, app.rows).title})}
+        {view && labels({view, title: describe(menu, tabRows).title})}
         {windows.filter(win => win.id !== w.id).map((win, i) =>
           <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}
         <button onClick={() => { show(""); void controls.move(menu.id); }}>Move to new window</button>
@@ -567,7 +568,7 @@ export function DesktopTabs({ app, window: w, controls, windows, views, navigati
       <strong>{popup === "all" ? "Open tabs" : "Recently closed"}</strong>
       <input type="search" aria-label="Search tabs and projects" placeholder="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
       {choices.map(t => {
-        const {label,directory} = describe(t,app.rows);
+        const {label,directory} = describe(t,tabRows);
         return matches(label+" "+directory) && <button key={t.id} onClick={() => edit(win => {
           if (popup === "recent") reopen(win,t.id);
           else if (win.tabs.some(tab => tab.id === t.id)) win.selected = t.id;

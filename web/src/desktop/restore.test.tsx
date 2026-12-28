@@ -10,6 +10,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { createWorkspaceStore } from "../../../desktop/state";
 import { App } from "../app";
+import { observedPrompt } from "../actions";
 import { applyDelta } from "../conversation";
 import { findMatches } from "../find";
 import { Reader, type ReaderHandle } from "../reader";
@@ -401,7 +402,9 @@ test("A restored Shipper draft uses the original target and prompt after a mappi
     return create(InboxSendResponseSchema, { receipt: { id:message?.id, state:ReceiptState.DELIVERED } });
   };
   for (const id of ["canonical", row.id]) {
+    const requested: unknown[] = [];
     app.clients.sessions.watchConversation = async function* (request, options) {
+      requested.push(request.id);
       const signal = options!.signal!;
       yield create(SessionsWatchConversationResponseSchema, {
         transcript: request.id, seq: 1n, state:{session:{id, serviceRole:"shipper", repositoryId:"mapped"}},
@@ -411,6 +414,7 @@ test("A restored Shipper draft uses the original target and prompt after a mappi
     };
     await draw(0);
     await act(turn);
+    assert.deepEqual(requested, tabs.map(() => "a"));
     if (id !== row.id) {
       assert.equal(root.querySelectorAll(".dock-input").length, 0);
       act(() => render(null, root));
@@ -478,4 +482,115 @@ test("DesktopRestore retries an unanswered Say from its saved pane without anoth
   await restart(0);
   await send();
   assert.notDeepEqual(messages[3], messages[0]);
+});
+
+test("An open Shipper keeps its watch and reply when only the canonical ID is listed", async t => {
+  const { app, tabs, draw, root, input } = fixture(t);
+  tabs.splice(1);
+  tabs[0].panes[0].draft = "";
+  const shipper = { ...row, serviceRole: "shipper", archiveKind: "none" as const };
+  app.rows = [shipper];
+  const watches: string[] = [];
+  app.clients.sessions.watchConversation = async function* ({id}, options) {
+    watches.push(id!);
+    yield create(SessionsWatchConversationResponseSchema, {
+      transcript: id, seq: 1n, state: { session: { id, serviceRole: "shipper" } },
+      items: [{ kind: "reply", text: "Still held." }],
+    });
+    const signal = options!.signal!;
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  await draw(0);
+  await act(turn);
+  const box = input();
+  assert.ok(box);
+  app.rows = [{ ...shipper, id: "canonical", archiveId: "canonical", key: "session:canonical" }];
+  await draw(0);
+  await act(turn);
+  assert.match(root.textContent!, /Still held/);
+  assert.equal(input() === box, true);
+  assert.deepEqual(watches, ["a"]);
+});
+
+test("A saved unlisted Shipper without a draft uses one exact watch through the next reply", async t => {
+  const { app, tabs, draw, root, input } = fixture(t);
+  tabs.splice(1);
+  tabs[0].panes[0].draft = "";
+  app.rows = [];
+  const watches: AbortSignal[] = [];
+  let reply!: () => void;
+  const next = new Promise<void>(resolve => { reply = resolve; });
+  app.clients.sessions.watchConversation = async function* ({id}, options) {
+    const signal = options!.signal!;
+    watches.push(signal);
+    yield create(SessionsWatchConversationResponseSchema, {
+      transcript: id, seq: 1n, state: { session: { id, serviceRole: "shipper" } },
+      items: [{ kind: "prompt", text: "Why held?" }],
+    });
+    await next;
+    yield create(SessionsWatchConversationResponseSchema, {
+      transcript: id, seq: 2n, items: [{ kind: "reply", text: "Waiting for review." }],
+    });
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  await draw(0);
+  await act(turn);
+  assert.ok(input());
+  assert.match(root.textContent!, /Why held/);
+  await act(async () => { reply(); await turn(); });
+  assert.match(root.textContent!, /Waiting for review/);
+  assert.equal(watches.length, 1);
+  assert.equal(watches[0].aborted, false);
+  act(() => render(null, root));
+  assert.ok(watches[0].aborted);
+});
+
+test("Restoring the same words about another Shipper answer leaves the old request behind", async t => {
+  const { app, tabs, root, input, draw } = fixture(t);
+  tabs.splice(1);
+  const pane = tabs[0].panes[0];
+  window.localStorage.setItem("orrery.device", "desktop");
+  app.rows = [{ ...row, serviceRole: "shipper" }];
+  const sent: unknown[] = [];
+  for (const observed of ["A", "B"]) {
+    pane.draftPromptId = observed;
+    const clients = createClients(createRouterTransport(() => {}));
+    clients.sessions.watchConversation = app.clients.sessions.watchConversation;
+    clients.inbox.send = async ({ message }) => {
+      const say = message?.body?.case === "say" && message.body.value;
+      sent.push(say && say.observedPromptId);
+      throw new Error("lost reply");
+    };
+    app.clients = clients;
+    await draw(0);
+    const count = sent.length;
+    await act(async () => {
+      input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await until(t.signal, () => sent.length > count, "Shipper request", { step: () => act(turn) });
+    act(() => render(null, root));
+  }
+  assert.deepEqual(sent, ["A", "B"]);
+});
+
+test("Find keeps a visible Shipper answer eligible for a follow-up and excludes an offscreen match", async t => {
+  const { root, view } = fixture(t);
+  const conversation = applyDelta(null, create(SessionsWatchConversationResponseSchema, {
+    transcript: "a", seq: 1n, state: { session: { id: "a", serviceRole: "shipper" } },
+    items: [{ kind: "prompt", promptId: "why", text: "Why held?" },
+      { kind: "reply", text: "Waiting for review." }],
+  }));
+  const find = { query: "review", matches: findMatches(conversation.items, "review"), current: 0 };
+  let handle!: ReaderHandle;
+  await act(() => render(<Reader desktop={view(0, 0)} conversation={conversation} seenAt={1000} open={false}
+    find={find} register={value => { if (value) handle = value; }} />, root));
+  const reader = root.querySelector<HTMLElement>(".reader")!;
+  const answer = reader.querySelector<HTMLElement>(".reply")!;
+  assert.equal(answer.querySelector("mark")?.textContent, "review");
+  reader.getBoundingClientRect = () => new window.DOMRect(0, 0, 500, 300);
+  answer.getBoundingClientRect = () => new window.DOMRect(10, 100, 300, 80);
+  const reference = () => observedPrompt({ ...row, serviceRole: "shipper" }, handle.visibleReply());
+  assert.equal(reference(), "why");
+  answer.getBoundingClientRect = () => new window.DOMRect(10, -100, 300, 80);
+  assert.equal(reference(), "");
 });

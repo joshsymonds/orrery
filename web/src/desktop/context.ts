@@ -35,7 +35,8 @@ export interface ViewContext extends DesktopSession {
   usageSlot?: HTMLElement | null;
   history: { projectSource?: string } & Pick<History, "back" | "forward"> & Required<Pick<AppInputs, "address" | "onAddress">>;
   onRename(row: Row, title: string, outcome: WriteOutcome<unknown>): void;
-  onDelivery(event: Delivery, sent?: string): void;
+  onDelivery(event: Delivery, sent?: string, observed?: string): void;
+  registerUnlisted?: (pane: string, row: Row) => () => void;
   onReading(anchor: Pane["anchor"]): void;
   onDraft(text: string, observed?: string): void;
   flushDraft?(): Promise<void>;
