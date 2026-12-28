@@ -380,7 +380,8 @@ func TestJointPredecessor(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.all = map[string]settings{"peer": {Reach: []string{"sh", "-c", `printf %s "$0"`, string(data)}}}
+		const status = `test "$5 $6 $7" = "peer status peer-op" && printf %s "$0"`
+		h.all = map[string]settings{"peer": {Reach: []string{"sh", "-c", status, string(data)}}}
 		if err := h.jointPeers(t.Context(), r, verb); (err == nil) != want {
 			t.Errorf("%s with peer %s: %v", verb, peer.Joint, err)
 		}
