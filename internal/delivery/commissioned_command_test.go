@@ -78,12 +78,12 @@ func TestCommissionedCommandEvidence(t *testing.T) {
 	f, ctx, actor := commissionedEngineer(t)
 	body := strings.Repeat("sample ", 40)
 	q := &v1.RunCommandRequest{
-		DesignId: "example", Generation: 1, OperationId: "measure",
-		Argv:       []string{"sh", "-c", `printf %s "$1"; exit 7`, "sh", body, "--token", "private-example"},
-		Blueprints: []string{"rendering"}, Revision: f.base,
+		OperationId: "measure",
+		Argv:        []string{"sh", "-c", `printf %s "$1"; exit 7`, "sh", body, "--token", "private-example"},
+		Blueprints:  []string{"rendering"}, Revision: f.base,
 	}
 	submit := commissionedRequest(actor, q)
-	start, err := f.commissionedCommand(ctx, submit)
+	start, err := f.RunCommand(ctx, submit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,9 +96,9 @@ func TestCommissionedCommandEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := commissionedRequest(actor, &v1.RunCommandRequest{
-		DesignId: q.DesignId, OperationId: q.OperationId, Await: true,
+		OperationId: q.OperationId, Await: true,
 	})
-	end, err := f.commissionedCommand(ctx, read)
+	end, err := f.RunCommand(ctx, read)
 	f.Wait()
 	if err != nil {
 		t.Fatal(err)
@@ -113,14 +113,15 @@ func TestCommissionedCommandEvidence(t *testing.T) {
 		t.Fatal(got)
 	}
 	restarted := f.restarted()
+	q.Await = true
 	for _, req := range []*connect.Request[v1.RunCommandRequest]{read, submit} {
-		again, failure := restarted.commissionedCommand(ctx, req)
+		again, failure := restarted.RunCommand(ctx, req)
 		if failure != nil || !proto.Equal(again.Msg, got) {
 			t.Fatal(again, failure)
 		}
 	}
 	q.Argv = []string{"false"}
-	if _, err = restarted.commissionedCommand(ctx, submit); connect.CodeOf(err) != connect.CodeAlreadyExists {
+	if _, err = restarted.RunCommand(ctx, submit); connect.CodeOf(err) != connect.CodeAlreadyExists {
 		t.Fatal("changed submission", err)
 	}
 }
@@ -131,17 +132,17 @@ func TestCommissionedCommandCancellation(t *testing.T) {
 		DesignId: "example", Generation: 1, OperationId: strings.Repeat("c", 128), Argv: []string{"true"},
 	}
 	submit := commissionedRequest(actor, q)
-	if _, err := f.commissionedCommand(ctx, submit); err != nil {
+	if _, err := f.RunCommand(ctx, submit); err != nil {
 		t.Fatal(err)
 	}
 	cancel := commissionedRequest(actor, &v1.RunCommandRequest{
 		DesignId: q.DesignId, Generation: 1, OperationId: q.OperationId, Cancel: true,
 	})
-	if _, err := f.commissionedCommand(t.Context(), cancel); connect.CodeOf(err) != connect.CodePermissionDenied {
+	if _, err := f.RunCommand(t.Context(), cancel); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatal("unauthenticated stop", err)
 	}
 	for range 2 {
-		stop, err := f.commissionedCommand(ctx, cancel)
+		stop, err := f.RunCommand(ctx, cancel)
 		if err != nil || stop.Msg.Attempt.GetCancel() != stopped || stop.Msg.Phase != "canceling" {
 			t.Fatal(stop, err)
 		}
@@ -155,7 +156,7 @@ func TestCommissionedCommandCancellation(t *testing.T) {
 	}
 	f.Wait()
 	cancel.Msg.Await = true
-	result, err := f.restarted().commissionedCommand(ctx, cancel)
+	result, err := f.restarted().RunCommand(ctx, cancel)
 	if err != nil || result.Msg.Phase != stopped || result.Msg.Attempt.Ended == 0 ||
 		!strings.Contains(result.Msg.Limitation, stopped) {
 		t.Fatal(result, err)
@@ -173,7 +174,7 @@ func TestCommissionedCommandSchedule(t *testing.T) {
 		DesignId: "example", Generation: 1, OperationId: "placed", Argv: []string{"true"},
 		Schedule: &v1.Schedule{Cpus: 2, MemoryMib: 512, Reuse: true},
 	}
-	start, err := f.commissionedCommand(ctx, commissionedRequest(actor, q))
+	start, err := f.RunCommand(ctx, commissionedRequest(actor, q))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,14 +187,14 @@ func TestCommissionedCommandSchedule(t *testing.T) {
 	stop := commissionedRequest(actor, &v1.RunCommandRequest{
 		DesignId: q.DesignId, Generation: 1, OperationId: q.OperationId, Cancel: true,
 	})
-	if _, err = f.commissionedCommand(ctx, stop); err != nil {
+	if _, err = f.RunCommand(ctx, stop); err != nil {
 		t.Fatal(err)
 	}
 	if err = f.advance(ctx, f.state(t)); err != nil {
 		t.Fatal(err)
 	}
 	read := commissionedRequest(actor, &v1.RunCommandRequest{DesignId: q.DesignId, OperationId: q.OperationId})
-	end, err := f.commissionedCommand(ctx, read)
+	end, err := f.RunCommand(ctx, read)
 	if err != nil || end.Msg.Phase != stopped || end.Msg.Limitation != neverDispatched ||
 		end.Msg.ExitCode != nil || end.Msg.Observation != nil {
 		t.Fatal(end, err)
@@ -205,7 +206,7 @@ func TestCommissionedCommandGuards(t *testing.T) {
 	q := &v1.RunCommandRequest{DesignId: "example", Generation: 1, OperationId: "guarded", Argv: []string{"true"}}
 	deny := func(ctx context.Context, req *v1.RunCommandRequest, want connect.Code) {
 		t.Helper()
-		if _, err := f.commissionedCommand(ctx, commissionedRequest(actor, req)); connect.CodeOf(err) != want {
+		if _, err := f.RunCommand(ctx, commissionedRequest(actor, req)); connect.CodeOf(err) != want {
 			t.Errorf("%v got %v, want %v", req, err, want)
 		}
 	}
@@ -238,7 +239,7 @@ func TestCommissionedCommandGuards(t *testing.T) {
 	if len(f.state(t).Attempts) != 0 {
 		t.Fatal("refused command created an attempt")
 	}
-	if _, err := f.commissionedCommand(ctx, commissionedRequest(actor, q)); err != nil {
+	if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); err != nil {
 		t.Fatal(err)
 	}
 	read := &v1.RunCommandRequest{DesignId: q.DesignId, OperationId: q.OperationId}
@@ -256,7 +257,7 @@ func TestCommissionedCommandGuards(t *testing.T) {
 		req := commissionedRequest(other.Engineer, &v1.RunCommandRequest{
 			DesignId: q.DesignId, Generation: 1, OperationId: q.OperationId, Cancel: cancel,
 		})
-		if _, err := f.commissionedCommand(otherCtx, req); connect.CodeOf(err) != connect.CodePermissionDenied {
+		if _, err := f.RunCommand(otherCtx, req); connect.CodeOf(err) != connect.CodePermissionDenied {
 			t.Fatal("unrelated Change", req, err)
 		}
 	}
@@ -285,11 +286,11 @@ func TestCommissionedCommandReview(t *testing.T) {
 	ctx := commandPeer(t, f.Controller, actor)
 	q := &v1.RunCommandRequest{DesignId: "example", Generation: 1, OperationId: "probe", Argv: []string{"true"}}
 	r := commissionedRequest(actor, q)
-	if _, err := f.commissionedCommand(ctx, r); connect.CodeOf(err) != connect.CodePermissionDenied {
+	if _, err := f.RunCommand(ctx, r); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatal("asynchronous experiment", err)
 	}
 	q.Await = true
-	result, err := f.commissionedCommand(ctx, r)
+	result, err := f.RunCommand(ctx, r)
 	if err != nil || result.Msg.Phase != passed || result.Msg.ExitCode == nil ||
 		result.Msg.Observation.GetId() != q.OperationId {
 		t.Fatal(result, err)
@@ -302,7 +303,7 @@ func TestCommissionedCommandReview(t *testing.T) {
 	}
 	for _, op := range []string{"probe", "another"} {
 		q.OperationId = op
-		if _, err = f.commissionedCommand(ctx, r); connect.CodeOf(err) != connect.CodePermissionDenied {
+		if _, err = f.RunCommand(ctx, r); connect.CodeOf(err) != connect.CodePermissionDenied {
 			t.Fatal("static Review", op, err)
 		}
 	}
@@ -324,7 +325,7 @@ func TestCommissionedCommandDirector(t *testing.T) {
 		DesignId: s.id, Generation: 1, OperationId: "installed",
 		Argv: []string{"app", "--version"}, Release: "fixed", Destination: "app",
 	}
-	start, err := f.commissionedCommand(ctx, commissionedRequest(s.DirectorSession, q))
+	start, err := f.RunCommand(ctx, commissionedRequest(s.DirectorSession, q))
 	if err != nil || start.Msg.Attempt.GetOrigin() != installedCapture ||
 		!proto.Equal(start.Msg.Attempt.Subject, subject(releaseKind, q.Release)) {
 		t.Fatal(start, err)

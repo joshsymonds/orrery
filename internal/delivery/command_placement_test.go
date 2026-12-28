@@ -202,6 +202,10 @@ func TestFleetCommandPlacement(t *testing.T) {
 	) {
 		t.Fatal("retained snapshot", err)
 	}
+	q.Host = ""
+	if _, err = c.runCommand(ctx, "actor", "controller", sub, q); err == nil {
+		t.Fatal("replayed explicit remote placement as a local command")
+	}
 	version := rand.Text()
 	env := &v1.ProjectEnvironment{
 		Version:    version,
@@ -537,4 +541,14 @@ func TestConcurrentTransferObserver(t *testing.T) {
 			t.Fatal(e)
 		}
 	})
+}
+
+func TestDefaultSessionHost(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	q := &v1.RunCommandRequest{OperationId: "default", Argv: []string{"pwd"}, Await: true}
+	dir := t.TempDir()
+	got, err := c.runCommand(t.Context(), "actor", "local", dir, q)
+	if err != nil || got.Host != "local" || got.Output != dir+"\n" {
+		t.Fatalf("default host: %v, %v", got, err)
+	}
 }

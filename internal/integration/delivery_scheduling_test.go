@@ -48,6 +48,16 @@ func (p *deliveryProject) recording(name string) string {
 	return fmt.Sprintf("echo started >>%q", filepath.Join(p.root, "launch-"+name))
 }
 
+func (d *deliveryPeer) runMCPCommand(t *testing.T, input fields) *v1.RunCommandResponse {
+	t.Helper()
+	raw := d.run(t, fields{"mcp": "run_command", "input": input}, true)
+	var result v1.RunCommandResponse
+	if err := protojson.Unmarshal([]byte(raw), &result); err != nil {
+		t.Fatal(err)
+	}
+	return &result
+}
+
 // gateway holds every command that connects to it until the test releases it.
 func (p *deliveryProject) gateway(t *testing.T) (string, <-chan net.Conn) {
 	t.Helper()
@@ -120,11 +130,8 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 	d.send(t, fields{"prose": "Commissioned"})
 	p.returned(t, d.Session)
 	work := fields{"argv": p.launching("engineer", hold+"; ./list; ./list 4; exit 3"), "async": true, "schedule": need}
-	call := e.action("by-engineer", "capture", work)
-	call["mcp"] = call["tool"]
-	delete(call, "tool")
-	firstResponse := e.run(t, call, true)
-	if actResponse(t, firstResponse).Attempt.Execution != e.act(t, "by-engineer", "capture", work).Attempt.Execution {
+	submitted := e.runMCPCommand(t, fields{"operationId": "by-engineer", "argv": work["argv"], "schedule": need})
+	if submitted.Execution == "" || submitted.Execution != e.act(t, "by-engineer", "capture", work).Attempt.Execution {
 		t.Fatal("different replay")
 	}
 	e.run(t, e.action("by-engineer", "capture", fields{"argv": []string{"false"}, "schedule": need}), false)
@@ -309,19 +316,16 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 	e.schedule(t, "warm", argv, fresh)
 	takeHeld(t, held).Close()
 	warm := read("warm", "ci", true)
-	policy["reusable"] = []fields{{"argv": argv, "freshSeconds": 3600}}
-	configure("deterministic", "ci")
 	p.fleet(t, fields{"operationId": "share-on", "enable": fields{"reuse": true}})
-	ids := []string{"one", "two", "three"}
-	calls := make([]fields, 0, len(ids))
-	for n, id := range ids {
-		call := e.action(id, "capture", fields{"argv": argv, "schedule": share})
-		if n == 1 {
-			call["mcp"] = call["tool"]
-			delete(call, "tool")
+	request := func(surface, id string, reuse bool) fields {
+		input := fields{"operationId": id, "argv": argv, "schedule": fresh}
+		if reuse {
+			input["reuse"] = true
 		}
-		calls = append(calls, call)
+		return fields{surface: "run_command", "input": input}
 	}
+	ids := []string{"one", "two", "three"}
+	calls := []fields{request("tool", ids[0], true), request("mcp", ids[1], true), request("tool", ids[2], true)}
 	// The MCP client can reject a call before either CLI gets a reply.
 	input, ok := calls[1]["input"].(fields)
 	if !ok {
@@ -329,7 +333,7 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 	}
 	input["unadvertised"] = true
 	if got := e.run(t, fields{"parallel": calls, "sessions": p.sessions}, false); !strings.Contains(
-		got, "delivery_act does not offer unadvertised=True",
+		got, "run_command does not offer unadvertised=True",
 	) {
 		t.Fatalf("missing MCP rejection: %s", got)
 	}
@@ -388,7 +392,7 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 	if paid <= 0 || started != 1 || p.launchesOf(t, "baseline") != 2 {
 		t.Fatalf("cost %d, receipts %d, launches %d", paid, started, p.launchesOf(t, "baseline"))
 	}
-	e.schedule(t, "later", argv, share)
+	e.run(t, request("mcp", "later", true), true)
 	// A miss would wait at the gate forever if we immediately awaited its result.
 	p.until(t, func(s *v1.Design) bool {
 		for _, a := range s.Attempts {
@@ -409,7 +413,7 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 		a.Placement.Launches != 0 || a.Placement.CostMicros != 0 {
 		t.Error(a)
 	}
-	e.schedule(t, "fresh", argv, fresh)
+	e.run(t, request("tool", "fresh", false), true)
 	retry := e.act(t, "again", "retryAttempt", "later")
 	if retry.Attempt == nil ||
 		e.act(t, "again", "retryAttempt", "later").Attempt.GetExecution() != retry.Attempt.Execution {

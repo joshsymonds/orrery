@@ -37,7 +37,7 @@ const (
 
 // newOrder pins the inputs of a request in a new private directory, before the Design or the ledger names it.
 func (c *Controller) newOrder(
-	s *state, a *v1.CommandAttempt, argv []string, source func(pack string) (transport.Source, error),
+	s *state, a *v1.CommandAttempt, host string, argv []string, source func(pack string) (transport.Source, error),
 ) error {
 	a.Execution = rand.Text()
 	dir := c.spool(a)
@@ -49,6 +49,9 @@ func (c *Controller) newOrder(
 		return err
 	}
 	o := &order{Design: s.id, Attempt: a.Id, Repository: s.agreement().Repository, Argv: argv, Source: src}
+	if host != "" {
+		o.Request.Hosts = []string{host}
+	}
 	return c.writeOrder(s, a, o)
 }
 
@@ -246,7 +249,7 @@ func (c *Controller) placeCapture(ctx context.Context, s *state, a *v1.CommandAt
 	}
 	if s.version == version && !proto.Equal(before, a) {
 		c.updateBatches(s)
-		return c.save(ctx, s)
+		return c.savePlacement(ctx, s)
 	}
 	return nil
 }
@@ -391,6 +394,9 @@ func (c *Controller) holdReason(ctx context.Context, s *state, o *order) (string
 	}
 	names := make([]string, 0, len(policy.Hosts))
 	for _, grant := range policy.Hosts {
+		if len(o.Request.Hosts) > 0 && !slices.Contains(o.Request.Hosts, grant.Host) {
+			continue
+		}
 		if _, ok := r.Hosts[grant.Host]; ok {
 			return "", nil
 		}
@@ -439,7 +445,7 @@ func (c *Controller) liveDemand(ctx context.Context, skip string, consumers []st
 		s := seen[id]
 		if s == nil {
 			var err error
-			if s, err = c.snapshot(ctx, id); err != nil {
+			if s, err = c.placementOwner(ctx, id); err != nil {
 				return false, err
 			}
 			seen[id] = s
@@ -1240,7 +1246,7 @@ func (c *Controller) withdrawn(ctx context.Context, s *state, a *v1.CommandAttem
 	c.history(s, a.Actor, a.Id, "capture completed", why, a.Subject)
 	s.captureCompleted(a)
 	c.updateBatches(s)
-	return c.save(ctx, s)
+	return c.savePlacement(ctx, s)
 }
 
 // collectedMark says that this Design holds everything the request was given.

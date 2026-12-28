@@ -125,7 +125,8 @@ func (c *Controller) gate(id string) *lock {
 }
 
 type state struct {
-	controller *Controller
+	sessionPlan *sessionPlan
+	controller  *Controller
 	*v1.Design
 	record         *v1.DeliveryRecord
 	version        int64

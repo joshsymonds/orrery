@@ -1,14 +1,16 @@
 # Scheduling a durable process
 
-A Director or Worker can request placement on a capture it is already authorized to make.
-This choice applies to that process alone. Omitting `schedule` keeps [ordinary execution](durable-execution.md)
-and [manual placement](placement.md). No session is moved. An installed Release observation, guarded
-effect, manual host selection or direct `share` request cannot also request Scheduling.
+Use `run_command` for direct and scheduled execution. For a quick command, omit `schedule`.
+The current session host or commission placement applies unless you name a `host`.
+For resource-intensive or long-running work, request CPU and memory so the Scheduler can
+reserve capacity. A host alongside a schedule pins the reservation to that eligible host.
+Neither choice moves the session. Installed Release observations, guarded effects and
+direct `share` requests keep their existing execution rules.
 
 ## Talk to the Scheduler
 
 Open the fleet Scheduler conversation to read enrolled hosts and the number of active and
-waiting captures. A host label describes scheduling policy. A fresh sample alone does
+waiting commands. A host label describes scheduling policy. A fresh sample alone does
 not establish that a particular request has permission or fits. Opening the conversation
 does not sample machines or start a model.
 
@@ -24,7 +26,7 @@ Ask to end the reservation early or remove a standing preference separately. Exp
 automatic across controller restarts, including when no conversation is open. Neither
 cancellation nor expiry lifts an operator drain.
 
-Only captures that request Scheduling participate. The conversation cannot commission a
+Only commands that request Scheduling participate. The conversation cannot commission a
 capture, authorize access, move a session or change sharing, budgets or a manual host.
 A trusted message records one decision and absolute expiry before applying it to the
 observed host policy. Retrying the message cannot extend it or cancel a replacement.
@@ -75,8 +77,7 @@ and two already enrolled hosts, an approval could be
     "scheduling": {
       "hosts": [{"host": "a"}, {"host": "b"}],
       "budgetMicros": 0,
-      "outputs": [{"argv": ["./bench"], "paths": ["report.json"]}],
-      "reusable": [{"argv": ["./lint"], "freshSeconds": 600}]
+      "outputs": [{"argv": ["./bench"], "paths": ["report.json"]}]
     }
   }
 }
@@ -91,36 +92,40 @@ approve a command or host that cannot be trusted with the inputs.
 
 ## Request and read
 
-Use these objects with the role's MCP tools or as stdin to `orrery tool delivery_act` and
-`orrery tool delivery_inspect`. The first returns a durable attempt. Inspect without `await`
-to see current placement. Await can return a prerequisite that needs attention.
-The example uses a worker workspace. A conversation Director sets `revision` in the capture to
-a current accepted Candidate ID and reads attempts with `delivery_director_inspect`.
+Run these calls through MCP or as JSON on stdin to `orrery tool run_command`.
+A session can use an existing project environment and its scheduling grants without a Design.
+Run from the configured Git workspace root. A remote checkout needs a recorded mapping
+to that project on the controller. Ordinary sessions receive no private Delivery bindings.
+Use `quiet` to isolate measurements and request a fresh run for timing or external effects.
 
 ```json
-{"designId":"example","generation":1,"operationId":"measure","capture":{"argv":["./bench"],"schedule":{"cpus":4,"memoryMib":8192,"quiet":true}}}
-{"designId":"example","part":"attempt","id":"measure","await":true}
+{"operationId":"measure","argv":["./bench"],"schedule":{"cpus":4,"memoryMib":8192,"quiet":true}}
+{"operationId":"measure","await":true}
 ```
 
-A surviving authorized reader can recover by operation ID after session loss. Repeat a
-submission unchanged to recover its receipt. Different content under that ID is refused.
-To withdraw an active consumer or explicitly retry an ended one, use separate actions.
+The first call submits the work. Continue independently, inspect with the operation ID alone,
+or add `await` to wait for a result or a prerequisite that needs attention. Add `cancel`
+to withdraw your request. The same submission recovers the original operation, even if
+the session has moved. Use another ID to request another run.
+
+Orrery identifies an Engineer's commission from the session and records an Observation
+against it. A conversation directing a Design includes both `designId` and `generation`
+on every evidence call and can set `revision` to an accepted Candidate ID.
+Here an Engineer allows reuse and then waits for the result.
 
 ```json
-{"designId":"example","generation":1,"operationId":"withdraw","stopAttempt":"measure"}
-{"designId":"example","generation":1,"operationId":"measure-again","retryAttempt":"measure"}
+{"operationId":"unit","argv":["./test"],"schedule":{"cpus":2,"memoryMib":4096},"reuse":true}
+{"operationId":"unit","await":true}
 ```
 
-Retry starts fresh on the pinned source, subject to current approvals and retained inputs.
-Use a new capture to change placement terms or return to ordinary execution.
+Delivery's `retryAttempt` action can still request a fresh run of retained pinned inputs.
 The full schedule takes `cpus`, `memoryMib`, optional `storageMib`, `devices`, `capabilities`,
 `isolation`, `platform` (defaults to the controller OS/architecture), `quiet`, `maxMicros`,
-`priority`, `deadline` (Unix milliseconds), `seconds` (default 3600), `repeatable`, `reuse`
+`priority`, `deadline` (Unix milliseconds), `seconds` (default 3600), `repeatable`
 and the input selectors below. The Shipper's MCP tool and role CLI both accept
 the full request. For delegated delivery, commands and readbacks use the accepted
 commit and run fresh. Omit edits and reuse. The controller rechecks the delivery
-mandate before dispatch. Sessions without a role hint omit
-Scheduling from the advertised table.
+mandate before dispatch. Static Review cannot execute commands.
 
 For a workspace, list every uncommitted change in `edits`. For a deliberately narrower
 request set `selected:true` to send HEAD with just the listed edits. Omit edits in that
@@ -178,12 +183,15 @@ Fresh requests use independent checkouts and launches. Realized immutable depend
 may already exist. Output collection requires the exact approved argv and relative paths
 to regular files. A fresh benchmark can produce a report without permission to share.
 Look in `placement.outputs` on the controller for the consumer's private copy.
-Use `reuse:true` only for project-approved deterministic commands with declared inputs,
-no external effects and no need for a new health check or sample. Sharing is off by
-default. The first realization can establish a closure for later matching. Host tools
+Each new request is fresh by default. Set `reuse:true` when an equivalent result suffices,
+such as for deterministic tests, builds and analysis with known inputs. The Scheduler can
+join live work, serve a verified successful result, or start a new execution. Commands
+need no registration. Leave reuse off for external effects, live probes, independent
+reproduction and measurements. New fleets support opted-in reuse by default. A saved
+fleet switch still applies. The first realization can establish a closure for later matching. Host tools
 with unknown identity run privately. Matching includes source and edits, activation,
 closure, command, platform, bindings, external identities, isolation, outputs and limits.
-A zero freshness interval permits joins only. Incomplete, failed, damaged or uncertain
+Host pins must also match. Incomplete, failed, damaged or uncertain
 results cannot supply a completed hit. Access and artifacts are checked at delivery.
 Inspect the original execution and end time alongside the consumer's own receipt.
 

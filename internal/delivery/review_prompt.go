@@ -129,7 +129,7 @@ func stageInstructions(t *v1.ReviewTask) string {
 	case verification:
 		return `Answer only the requested question from source. Trace reachability and safeguards. Use "verdict":{"finding":"id","result":"confirmed","evidence":"source and reasoning"}. Results confirmed, refuted, observe or gap. Request observation only if runtime behavior decides the question. Give a minimal probe and distinguishing outcomes. Materiality judges the answer. Return done or blocked.`
 	case experiment:
-		return `Use only delivery_act "capture":{"argv":["./tool","arg"]} on this Candidate. Run sequentially. Consolidate compatible questions, reuse builds, isolate trials, and keep temporary probes disposable. No broad suite. Return one "verdict":{"finding":"id","result":"observed","evidence":"capture-operation-id"} per question. A capture may answer multiple questions. Use gap with explanation when unmeasurable. Return done or blocked. Report observations only.`
+		return `Use only run_command {"operationId":"probe","argv":["./tool","arg"],"await":true} on this Candidate. Run sequentially. Consolidate compatible questions, reuse builds, isolate trials, and keep temporary probes disposable. No broad suite. Return one "verdict":{"finding":"id","result":"observed","evidence":"capture-operation-id"} per question. A capture may answer multiple questions. Use gap with explanation when unmeasurable. Return done or blocked. Report observations only.`
 	case assessment:
 		return `Resolve the assigned questions using traces, measurements and earlier evidence. No further investigations.` + routingGuide
 	case convergence:

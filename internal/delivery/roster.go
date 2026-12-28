@@ -132,6 +132,8 @@ func (c *Controller) recoverRoster(ctx context.Context) (roster, int64, error) {
 
 func (c *Controller) readRoster(ctx context.Context) (roster, int64, error) {
 	r := roster{
+		// A persisted switch, including an explicit disable, overrides this default.
+		Reuse: true,
 		Hosts: map[string]enrolled{}, Operations: map[string][]byte{}, Closures: map[string]string{},
 		Realized: map[string][]string{},
 	}

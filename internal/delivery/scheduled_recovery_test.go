@@ -40,7 +40,6 @@ func claimedPair(t *testing.T) *captureFixture {
 		t.Fatal(err)
 	}
 	if err = f.changeRoster(ctx, func(r *roster) error {
-		r.Reuse = true
 		r.Hosts["local"] = enrolled{}
 		r.Closures[closureKey(p.activation(), runtime.GOOS+"/"+runtime.GOARCH)] = digestOf("closure")
 		return nil
@@ -152,7 +151,7 @@ func TestInterruptedPreparationLeavesNoEdits(t *testing.T) {
 	t.Parallel()
 	c := New(nil, nil, t.TempDir(), "local", nil, nil)
 	held := fleet.Snapshot{Queue: []fleet.Queued{{Request: fleet.Request{ID: "live"}}}}
-	for _, id := range []string{"lost", "live"} {
+	for _, id := range []string{"lost", "live", "unclaimed"} {
 		dir := c.flightDir(id)
 		if err := os.MkdirAll(filepath.Join(dir, ".reuse-unfinished"), dirMode); err != nil {
 			t.Fatal(err)
@@ -164,6 +163,12 @@ func TestInterruptedPreparationLeavesNoEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A session can stop between writing its order and recording its interest.
+	path := filepath.Join(c.flightDir("unclaimed"), orderFile)
+	orphan := &order{Design: "@run-interrupted", Request: fleet.Request{ID: "unclaimed"}}
+	if err := persist(path, orphan); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	for _, at := range []time.Time{now, now.Add(ledgerHistory + time.Hour)} {
 		c.now = func() time.Time { return at }
@@ -172,7 +177,8 @@ func TestInterruptedPreparationLeavesNoEdits(t *testing.T) {
 		}
 	}
 	for _, name := range []string{packFile, transport.SnapshotPrefix + "scratch", ".reuse-unfinished"} {
-		if exists(c.flightDir("lost"), name) || !exists(c.flightDir("live"), name) {
+		if exists(c.flightDir("lost"), name) || exists(c.flightDir("unclaimed"), name) ||
+			!exists(c.flightDir("live"), name) {
 			t.Error(name)
 		}
 	}

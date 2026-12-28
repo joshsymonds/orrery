@@ -115,11 +115,11 @@ Existing commands and retry batches remain inspectable by ID. On upgrade the con
 retires queued Candidate checks and cancels previously dispatched checks by execution ID.
 Historical receipts retain their original subject. A missing receipt remains uncertain.
 
-Use role `capture` to run a project command with the approved environment. Workspace captures record
+Use `run_command` with the Design ID and generation for a commissioned project command. Workspace captures record
 actual HEAD and dirty limitations. An Engineer can set `revision` to the agreed base for comparison.
 After submission and before returning ready, the assembler can instead set `revision` to the
-Candidate ID for a check required for acceptance. Set `async` to return after durable submission
-and allow independent Review to overlap those checks. See the [operator guide](operator.md). Inspect or await the operation ID with `delivery_inspect`.
+Candidate ID for a check required for acceptance. Omit `await` to return after durable submission
+and allow independent Review to overlap those checks. See the [operator guide](operator.md). Read the operation by ID with `run_command`.
 A cursor counts Unicode characters of the bounded redacted output. A live preview can lag.
 Fresh runs are the default. For ordinary captures, only explicitly shareable base comparisons under an approved `share`
 profile can join equivalent active work in the same scope. Each consumer retains its operation ID.
@@ -127,8 +127,8 @@ The linked attempt names one physical execution and Observation. Access is check
 
 The versioned manifest records revision, tree, relative directory, arguments, platform, binding
 version, available dependency identities, store paths and execution limits. Mutable tools, external
-effects and dirty inputs limit equivalence. Completed-result lookup requires opt-in [Scheduling](fleet-scheduling.md) and separate
-approval for deterministic reuse.
+effects and dirty inputs limit equivalence. To accept an equivalent result, request [Scheduling](fleet-scheduling.md) and set `reuse:true`.
+The Scheduler verifies the inputs and current access before sharing a result.
 
 ## Recovery
 

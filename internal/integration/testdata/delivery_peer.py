@@ -42,7 +42,7 @@ def together(config, calls, sessions, control):
                 if ready.broken:
                     return
                 sockets.extend([client, upstream])
-            prefix = b"POST /orrery.engine.v1.Delivery/Act "
+            prefix = b"POST /orrery.engine.v1.Commands/RunCommand "
             if client.recv(len(prefix), socket.MSG_WAITALL) != prefix:
                 raise RuntimeError("expected a submission")
             ready.wait()

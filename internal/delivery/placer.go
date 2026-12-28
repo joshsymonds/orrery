@@ -304,7 +304,11 @@ func (c *Controller) abandoned(ctx context.Context, dir string, designs map[stri
 	}
 	s := designs[o.Design]
 	if s == nil {
-		if s, err = c.snapshot(ctx, o.Design); err != nil {
+		if s, err = c.placementOwner(ctx, o.Design); err != nil {
+			// A session may have stopped after writing the order but before saving its plan.
+			if isPlan(o.Design) && errors.Is(err, os.ErrNotExist) {
+				return len(c.subscribers(o.Request.ID)) == 0, nil
+			}
 			return false, err
 		}
 		designs[o.Design] = s

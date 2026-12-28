@@ -65,7 +65,7 @@ func TestRosterRecoveryOwnerOrder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !view.Enabled.GetPlacement() || view.Enabled.GetReuse() != (tc.name == "switch") {
+			if !view.Enabled.GetPlacement() || !view.Enabled.GetReuse() {
 				t.Errorf("stale switches: %v", view)
 			}
 			conflict := proto.CloneOf(tc.last)

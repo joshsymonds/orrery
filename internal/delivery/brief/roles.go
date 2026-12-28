@@ -1,6 +1,7 @@
 package brief
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -309,7 +310,11 @@ func (v view) command() string {
 	const start = `run_command {"operationId":"new-id","argv":`
 	switch v.i.Role {
 	case Director:
-		return start + `["target","arg"],"release":"id","destination":"target","blueprints":["id"],"await":true} ` +
+		return `run_command {"operationId":"new-id","designId":` + quote(
+			v.agreement.GetDesignId(),
+		) + `,"generation":` + fmt.Sprint(
+			v.i.GetGeneration(),
+		) + `,"argv":["target","arg"],"release":"id","destination":"target","blueprints":["id"],"await":true} ` +
 			"exercises an authorized publication. For a clean checkout use revision=accepted Candidate ID instead."
 	case Engineer, Implementer:
 		example := start + `["./check"]} runs here. For heavy or long work add "schedule":{"cpus":2,"memoryMib":2048}.` +

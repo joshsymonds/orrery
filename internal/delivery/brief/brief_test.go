@@ -311,6 +311,9 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 					if err := protojson.Unmarshal(raw, q); err != nil || q.OperationId == "" || len(q.Argv) == 0 {
 						t.Errorf("incomplete run_command %s: %v", raw, err)
 					}
+					if i.Role == "Director" && (q.DesignId != "list" || q.Generation != i.Generation) {
+						t.Errorf("missing Director scope %v", q)
+					}
 					if i.Role == "Engineer" || i.Role == "Implementer" {
 						if q.Await || q.Revision != "" {
 							t.Errorf("expected an asynchronous workspace example, got %v", q)

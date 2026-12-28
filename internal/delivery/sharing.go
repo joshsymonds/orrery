@@ -236,6 +236,9 @@ func isolationOf(r fleet.Request) string {
 	capabilities := slices.Clone(r.Capabilities)
 	slices.Sort(capabilities)
 	text := freshWorkspace + ", host requirements " + digestOf([]any{r.Isolation, capabilities})
+	if len(r.Hosts) > 0 {
+		text += ", placement " + digestOf(r.Hosts)
+	}
 	if r.Quiet {
 		text += ", quiet host"
 	}

@@ -125,6 +125,8 @@ func (c *Controller) scan(ctx context.Context) error {
 
 func (c *Controller) reconcile(ctx context.Context, id string) error {
 	switch {
+	case isPlan(id):
+		return c.resumePlan(ctx, id)
 	case strings.HasPrefix(id, lanePrefix):
 		return c.ship(ctx, id)
 	case reserved(id):
@@ -987,6 +989,11 @@ func (c *Controller) drain(ctx context.Context) error {
 	c.dirty = nil
 	c.mu.Unlock()
 	if ids[""] {
+		for id := range ids {
+			if isPlan(id) {
+				c.schedule(ctx, id)
+			}
+		}
 		return c.scan(ctx)
 	}
 	for id := range ids {

@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -23,6 +24,12 @@ func (c *Controller) RunCommand(
 	r *connect.Request[v1.RunCommandRequest],
 ) (*connect.Response[v1.RunCommandResponse], error) {
 	actor := r.Header().Get(protocol.HeaderSession)
+	if protocol.DeliverySession(actor) || r.Msg.DesignId != "" {
+		if err := normalizeCommand(r.Msg); err != nil {
+			return nil, err
+		}
+		return c.commissionedCommand(ctx, r)
+	}
 	source, dir, err := c.commandSource(ctx, r, actor)
 	if err != nil {
 		return nil, err
@@ -39,12 +46,20 @@ func (c *Controller) runCommand(
 	actor, source, dir string,
 	q *v1.RunCommandRequest,
 ) (*v1.RunCommandResponse, error) {
-	if q.OperationId == "" || q.Cancel && len(q.Argv) > 0 {
-		return nil, invalid("supply a command ID and one operation")
+	if err := normalizeCommand(q); err != nil {
+		return nil, err
+	}
+	if q.Generation != 0 || q.Revision != "" || len(q.Blueprints) > 0 || q.Release != "" || q.Destination != "" ||
+		q.Readback {
+		return nil, invalid("supply the Design for a commissioned command")
 	}
 	id := fmt.Sprintf("run-%x", sha256.Sum256([]byte(actor+"\x00"+q.OperationId)))
 	gate := c.gate(id)
 	gate.Lock()
+	if q.Schedule != nil || exists(filepath.Join(c.root, "commands", id), planFile) {
+		gate.Unlock()
+		return c.scheduleSession(ctx, id, actor, source, dir, q)
+	}
 	j, err := c.commandRequest(actor, source, dir, id, q)
 	gate.Unlock()
 	if err != nil {
@@ -117,10 +132,11 @@ func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunComm
 		}
 		return &j, nil
 	}
-	if len(q.Argv) == 0 || q.Argv[0] == "" || q.Host == "" || !filepath.IsAbs(dir) {
-		return nil, invalid("unknown ID or missing host, working directory or command")
+	host := cmp.Or(q.Host, source, c.host)
+	if len(q.Argv) == 0 || q.Argv[0] == "" || !filepath.IsAbs(dir) {
+		return nil, invalid("unknown ID or missing working directory or command")
 	}
-	if _, err := c.target(q.Host); err != nil {
+	if _, err := c.target(host); err != nil {
 		return nil, invalid("select a configured command host")
 	}
 	if err := holder.PrepareDir(spool); err != nil {
@@ -134,7 +150,7 @@ func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunComm
 		Argv:       q.Argv,
 		Attempt: &v1.CommandAttempt{
 			Id:        q.OperationId,
-			Host:      q.Host,
+			Host:      host,
 			Actor:     actor,
 			Origin:    ordinary,
 			Execution: id,
@@ -190,6 +206,12 @@ func (c *Controller) finishCommand(ctx context.Context, dir, id string) error {
 
 func (c *Controller) resumeCommand(ctx context.Context, id string) {
 	dir := filepath.Join(c.root, "commands", id)
+	if exists(dir, planFile) {
+		if !exists(dir, "settled") {
+			c.schedule(ctx, "@"+id)
+		}
+		return
+	}
 	if !exists(dir, "request") || exists(dir, "receipt") {
 		return
 	}
@@ -221,9 +243,7 @@ func (c *Controller) commandSource(
 	if actor == "" {
 		return c.host, r.Msg.Directory, c.authorize(ctx, "")
 	}
-	if protocol.DeliverySession(actor) {
-		return "", "", denied("use the commissioned capture operation")
-	}
+
 	if _, err := c.conversation(ctx, r.Header()); err != nil {
 		return "", "", err
 	}
@@ -234,11 +254,12 @@ func (c *Controller) commandSource(
 	if r.Msg.Directory != "" && !filepath.IsLocal(r.Msg.Directory) {
 		return "", "", invalid("select a relative session subdirectory")
 	}
-	return row.Host, filepath.Join(row.Dir, r.Msg.Directory), nil
+	return cmp.Or(row.Host, c.host), filepath.Join(row.Dir, r.Msg.Directory), nil
 }
 
 func (j *job) matchesCommand(q *v1.RunCommandRequest, actor, id string) bool {
 	a := j.Attempt
 	return a.GetActor() == actor && a.GetId() == q.OperationId && a.GetExecution() == id &&
-		(q.Host == "" || q.Host == a.Host) && (len(q.Argv) == 0 || slices.Equal(q.Argv, j.Argv) && q.Directory == j.RequestDir)
+		(len(q.Argv) == 0 || cmp.Or(q.Host, j.SourceHost) == a.Host &&
+			slices.Equal(q.Argv, j.Argv) && q.Directory == j.RequestDir)
 }

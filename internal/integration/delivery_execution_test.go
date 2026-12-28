@@ -145,26 +145,15 @@ echo "$SELECTED $NAMED"`,
 		fields{"operationId": "remote-worker", "enroll": fields{"name": "destination", "cpus": 4, "memoryMib": 8192}},
 	)
 	// Reuse the Engineer's open MCP connection for both denials.
-	actMCP := func(id, action string, value any) {
-		t.Helper()
-		call := e.action(id, action, value)
-		call["mcp"] = call["tool"]
-		delete(call, "tool")
-		actResponse(t, e.run(t, call, true))
-	}
 	// The destination creates its command spool before any binding transfer.
 	spool := filepath.Join(p.root, "destination", "orrery", "delivery", "commands")
 	for _, id := range []string{"without-project", "without-grant"} {
 		approve("profile-"+id, "destination", id != "without-project", id != "without-grant")
-		actMCP(id, "capture", fields{"argv": p.launching(id, cmd), "async": true, "schedule": need})
+		e.runMCPCommand(t, fields{"operationId": id, "argv": p.launching(id, cmd), "schedule": need})
 		p.placementReason(t, id, "not trusted")
-		actMCP("stop-"+id, "stopAttempt", id)
-		if a := e.scheduledRead(
-			t,
-			id,
-			true,
-			true,
-		).Attempt; a.Status.Phase != "stopped" || a.Placement.Launches != 0 ||
+		e.runMCPCommand(t, fields{"operationId": id, "cancel": true})
+		a := e.runMCPCommand(t, fields{"operationId": id, "await": true}).Attempt
+		if a == nil || a.Status.Phase != "stopped" || a.Placement.Launches != 0 ||
 			p.launchesOf(t, id) != 0 {
 			t.Fatal(a)
 		}

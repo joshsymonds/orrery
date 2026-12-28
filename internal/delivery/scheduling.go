@@ -52,8 +52,8 @@ func validateScheduledCapture(i *v1.Invocation, a *v1.CommandAttempt, q *v1.Capt
 	switch {
 	case i.ReviewTask != nil || i.Role == reviewer:
 		return denied("only synchronous experimental captures are available during Review")
-	case q.Release != "" || q.Share || q.Host != "":
-		return invalid("schedule separately from installed captures, share and manual host selection")
+	case q.Release != "" || q.Share:
+		return invalid("schedule separately from installed captures and share")
 	case i.Role == shipper && !deliveryAttempt(a):
 		return denied("use an unscheduled workspace probe for file rollout")
 	case deliveryAttempt(a) && n.Reuse:
@@ -77,10 +77,15 @@ func (c *Controller) scheduleCapture(
 	if err := validateScheduledCapture(i, a, q); err != nil {
 		return err
 	}
+	if q.Host != "" {
+		if _, err := (grants{c}).host(projectOf(s.Environment), q.Host); err != nil {
+			return denied("select a host granted for scheduling")
+		}
+	}
 	a.Schedule = n
 	a.Manifest.Environment = s.Environment.GetVersion()
 	c.newScheduled(s, i, a.Id, a)
-	return c.newOrder(s, a, q.Argv, func(pack string) (transport.Source, error) {
+	return c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
 		var comparison string
 		if n.IncludeBase {
 			comparison = s.agreement().Base

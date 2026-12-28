@@ -221,7 +221,7 @@ func markCollected(dir string) error {
 }
 
 func (c *Controller) endedConsumers(ctx context.Context, design string) (map[string]bool, error) {
-	s, err := c.snapshot(ctx, design)
+	s, err := c.placementOwner(ctx, design)
 	if err != nil {
 		return nil, err
 	}

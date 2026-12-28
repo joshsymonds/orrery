@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -17,17 +18,26 @@ func (c *Controller) commissionedCommand(
 	r *connect.Request[v1.RunCommandRequest],
 ) (*connect.Response[v1.RunCommandResponse], error) {
 	q := r.Msg
+	actor := r.Header().Get(protocol.HeaderSession)
+	if q.DesignId == "" && q.Generation == 0 && protocol.DeliverySession(actor) {
+		if err := c.authorizeRole(ctx, r.Header(), actor); err != nil {
+			return nil, err
+		}
+		id, gen, err := c.commandCommission(ctx, actor)
+		if err != nil {
+			return nil, err
+		}
+		q = proto.CloneOf(q)
+		q.DesignId, q.Generation = id, gen
+	}
 	if !validID(q.DesignId) || !validID(q.OperationId) {
 		return nil, invalid("supply stable Design and operation identifiers")
 	}
 	if q.Directory != "" {
 		return nil, invalid("omit directory; the commission selects the working directory")
 	}
-	if len(q.Argv) != 0 && (q.Cancel || q.Argv[0] == "") {
-		return nil, invalid("supply an executable or cancel by operation ID without arguments")
-	}
 	if q.Cancel || len(q.Argv) != 0 {
-		act := connect.NewRequest(commissionedAction(q, r.Header().Get(protocol.HeaderSession)))
+		act := connect.NewRequest(commissionedAction(q, actor))
 		maps.Copy(act.Header(), r.Header())
 		if _, err := c.Act(ctx, act); err != nil {
 			return nil, err
@@ -71,10 +81,36 @@ func commissionedAction(q *v1.RunCommandRequest, actor string) *v1.ActRequest {
 		m.Action = &v1.ActRequest_StopAttempt{StopAttempt: q.OperationId}
 		return m
 	}
+	// Waiting is a read option, independent of submission identity. The experimental
+	// Reviewer alone must run synchronously under its existing commission.
 	m.Action = &v1.ActRequest_Capture{Capture: &v1.Capture{
-		Argv: q.Argv, Host: q.Host, Schedule: q.Schedule, Async: !q.Await,
-		Revision: q.Revision, Blueprints: q.Blueprints, Readback: q.Readback,
-		Release: q.Release, Destination: q.Destination,
+		Argv:        q.Argv,
+		Host:        q.Host,
+		Schedule:    q.Schedule,
+		Async:       !q.Await || protocol.DeliveryRoleHint(actor) != experiment,
+		Revision:    q.Revision,
+		Blueprints:  q.Blueprints,
+		Readback:    q.Readback,
+		Release:     q.Release,
+		Destination: q.Destination,
 	}}
 	return m
+}
+
+// Resolve the session even during recovery, before the invocation index is warm.
+// Act and Inspect still check the current assignment on each request.
+func (c *Controller) commandCommission(ctx context.Context, actor string) (string, int64, error) {
+	if _, indexed := c.executions.Load(actor); !indexed && !c.Allowed(ctx, actor) {
+		return "", 0, denied("use the active commission")
+	}
+	value, _ := c.executions.Load(actor)
+	id, ok := value.(string)
+	if !ok {
+		return "", 0, denied("use the active commission")
+	}
+	s, err := c.snapshot(ctx, id)
+	if err != nil {
+		return "", 0, err
+	}
+	return id, s.invocation(actor).GetGeneration(), nil
 }

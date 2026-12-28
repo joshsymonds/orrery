@@ -194,16 +194,11 @@ func (s *state) recordedArgs(a *v1.CommandAttempt) []string {
 }
 
 func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt, r *receipt) error {
-	if r.Manifest != nil {
-		a.Manifest = r.Manifest
-	}
-	a.Ended = r.Ended
-	if a.Ended == 0 {
-		a.Ended = c.now().UnixMilli()
-	}
-	if a.Cancel != "" {
-		r.Result.ExitCode = capture.NoExit
-		r.Limit = "Command " + a.Cancel + ". " + r.Limit
+	endAttempt(a, r, c.now().UnixMilli())
+	if p := s.sessionPlan; p != nil {
+		p.Receipt = r
+		assess(a.Status, outcome(a, r), r.Limit, a.Id, a.Ended)
+		return c.savePlacement(ctx, s)
 	}
 	sources := c.setupObservations(s, a, r)
 
@@ -438,5 +433,19 @@ func (s *state) resumeAfterChecks() {
 			}) {
 			s.offer(k)
 		}
+	}
+}
+
+func endAttempt(a *v1.CommandAttempt, r *receipt, now int64) {
+	if r.Manifest != nil {
+		a.Manifest = r.Manifest
+	}
+	a.Ended = r.Ended
+	if a.Ended == 0 {
+		a.Ended = now
+	}
+	if a.Cancel != "" {
+		r.Result.ExitCode = capture.NoExit
+		r.Limit = "Command " + a.Cancel + ". " + r.Limit
 	}
 }

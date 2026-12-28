@@ -315,6 +315,10 @@ func (c *Controller) captureHost(s *state, i *v1.Invocation, a *v1.Capture) (str
 		}
 		return c.host, nil
 	}
+	if a.Schedule != nil {
+		// A reservation is admitted against the live scheduling grants.
+		return "", nil
+	}
 	return c.commandHost(s, i, a.Host)
 }
 
