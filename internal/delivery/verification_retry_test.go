@@ -160,14 +160,17 @@ func checkVerificationMismatches(t *testing.T, first, retry *v1.CommandAttempt) 
 		"resources":       func(a *v1.CommandAttempt) { a.Schedule.Cpus++ },
 		"isolation":       func(a *v1.CommandAttempt) { a.Schedule.Isolation = "other" },
 		"host":            func(a *v1.CommandAttempt) { a.Host = "other" },
-		"manifest":        func(a *v1.CommandAttempt) { a.Manifest.Identity = "other" },
+		"revision":        func(a *v1.CommandAttempt) { a.Manifest.Revision = "other" },
+		"directory":       func(a *v1.CommandAttempt) { a.Manifest.Directory = "other" },
+		"environment":     func(a *v1.CommandAttempt) { a.Manifest.Environment = "other" },
+		"arguments":       func(a *v1.CommandAttempt) { a.Manifest.Argv = []string{"other"} },
 		"uncertain":       func(a *v1.CommandAttempt) { a.Status.Phase = uncertain },
 		"stopped":         func(a *v1.CommandAttempt) { a.Status.Phase = "stopped" },
 		"missing receipt": func(a *v1.CommandAttempt) { a.Observation = "" },
 	} {
 		prior := proto.CloneOf(first)
 		change(prior)
-		if verificationFailure(prior) && sameVerification(prior, retry) && proto.Equal(prior.Manifest, retry.Manifest) {
+		if verificationFailure(prior) && sameVerification(prior, retry) {
 			t.Errorf("%s matched a different failure", name)
 		}
 	}
