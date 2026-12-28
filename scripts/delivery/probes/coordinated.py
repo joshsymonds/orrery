@@ -29,6 +29,7 @@ class JointLook(probe["Look"]):
 
     def claims(self):
         after = self.phase != "snapshot"
+
         def store():
             seen = self.sql(probe["STORE"])
             if seen != self.attempt["store"]:
@@ -65,6 +66,13 @@ def check(directory, plan, phase, store, deadline):
         record = probe["Record"](directory, joint, host)
         with record.lock:
             phases = record.data["phases"]
+            # Older passes checked only the worker. Never reuse them or
+            # overwrite their command evidence with a fresh attempt.
+            registration = f"registration {plan['controller']}"
+            for prior in ("snapshot", "controller"):
+                for saved in phases.get(prior, []):
+                    if saved["verdict"] == PASS and not any(c["name"] == registration for c in saved["claims"]):
+                        raise ValueError(f"{host} {prior} lacks {registration} evidence")
             if predecessor and (not phases.get(predecessor) or phases[predecessor][-1]["verdict"] != PASS):
                 raise ValueError(f"{host} has no passing {predecessor}")
             if phase == "follow" and phases["controller"][-1]["store"] != store:

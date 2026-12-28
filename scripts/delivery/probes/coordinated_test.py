@@ -49,6 +49,18 @@ class PairTest(unittest.TestCase):
                     self.assertEqual(operation.handback_if_fenced.called, failure == "wrong database")
                     self.assertEqual(operation.enable.called, failure != "wrong database")
 
+    def test_old_snapshot_cannot_authorize_switch(self):
+        plan = dict(operation="op", controller="control", canary="node", hosts={"node": {}, "control": {}})
+        with tempfile.TemporaryDirectory() as root:
+            deadline = time.time() + 5
+            record = coordinated.probe["Record"](root, dict(plan, coordinated=True), "node")
+            with record.lock:
+                attempt = record.begin("snapshot", "op", deadline, {}, store={})
+                attempt.update(verdict=PASS, claims=[claim("registration node", PASS)])
+                record.save()
+            with self.assertRaisesRegex(ValueError, "registration control"):
+                check(root, plan, "snapshot", {}, deadline)
+
     def test_receipts(self):
         plan = dict(operation="op", controller="control", canary="node", hosts={
             h: dict(revision="new", package="/package") for h in ("node", "control")})
