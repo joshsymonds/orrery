@@ -51,7 +51,7 @@ func nodeSample(root string, out *wire.CommandAnswer, request *wire.CommandWork)
 		if err != nil {
 			return err
 		}
-		if err = s.measureStorage(root); err != nil {
+		if err = s.sampleStorage(root); err != nil {
 			return fmt.Errorf("measure command storage: %w", err)
 		}
 	}
@@ -60,9 +60,17 @@ func nodeSample(root string, out *wire.CommandAnswer, request *wire.CommandWork)
 		return errors.New("unknown host identity")
 	}
 	out.Sample = &wire.CommandSample{
-		Platform: s.Platform, Root: s.Root, Boot: s.Boot, BusyNanos: int64(s.Busy),
-		AvailableStorageBytes: s.AvailableStorage, WorkStorageBytes: s.WorkStorage,
-		Memory: s.Memory, Rate: s.Rate, Heaviest: s.Heaviest, Placed: make(map[int64]*wire.CommandUse),
+		Platform:              s.Platform,
+		Root:                  s.Root,
+		Boot:                  s.Boot,
+		BusyNanos:             int64(s.Busy),
+		StorageCpuNanos:       int64(s.StorageCPU),
+		AvailableStorageBytes: s.AvailableStorage,
+		WorkStorageBytes:      s.WorkStorage,
+		Memory:                s.Memory,
+		Rate:                  s.Rate,
+		Heaviest:              s.Heaviest,
+		Placed:                make(map[int64]*wire.CommandUse),
 	}
 	for fence, use := range s.Placed {
 		out.Sample.Placed[fence] = &wire.CommandUse{CpuNanos: int64(use.CPU), Memory: use.Memory}
@@ -87,9 +95,17 @@ func (c *Controller) sample(ctx context.Context, name string) (hostSample, error
 		return sample, transport.ErrTarget
 	}
 	sample = hostSample{
-		Platform: s.Platform, Root: s.Root, Boot: s.Boot, Busy: time.Duration(s.BusyNanos),
-		AvailableStorage: s.AvailableStorageBytes, WorkStorage: s.WorkStorageBytes,
-		Memory: s.Memory, Rate: s.Rate, Heaviest: s.Heaviest, Placed: make(map[int64]placedUse),
+		Platform:         s.Platform,
+		Root:             s.Root,
+		Boot:             s.Boot,
+		Busy:             time.Duration(s.BusyNanos),
+		StorageCPU:       time.Duration(s.StorageCpuNanos),
+		AvailableStorage: s.AvailableStorageBytes,
+		WorkStorage:      s.WorkStorageBytes,
+		Memory:           s.Memory,
+		Rate:             s.Rate,
+		Heaviest:         s.Heaviest,
+		Placed:           make(map[int64]placedUse),
 	}
 	for fence, use := range s.Placed {
 		sample.Placed[fence] = placedUse{CPU: time.Duration(use.CpuNanos), Memory: use.Memory}

@@ -1529,6 +1529,8 @@ message CommandSample {
   int64 available_storage_bytes = 9;
   // Storage allocated to work and scratch directories, keyed by command execution.
   map<string, int64> work_storage_bytes = 10;
+  // CPU used by the storage walk after the busy counter was read.
+  int64 storage_cpu_nanos = 11;
 }
 
 message CommandUse {

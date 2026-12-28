@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -214,5 +215,29 @@ func TestGlanceExcludesReapedWorker(t *testing.T) {
 	}
 	if got := glanceSample(first, second, glance); got.Rate != 500 || got.Heaviest != "parent" {
 		t.Errorf("parent alone should contribute 500 milliCPU, got %+v", got)
+	}
+}
+
+func TestStorageProbeIsNotInterference(t *testing.T) {
+	t.Parallel()
+	var first hostSample
+	if err := json.Unmarshal(
+		[]byte(`{"boot":"one","storageCPU":1500000000,"placed":{"1":{"cpu":1000000000}}}`),
+		&first,
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []time.Duration{0, 2 * time.Second} {
+		w := newHostWatch()
+		at := time.Unix(1, 0)
+		w.add("a", first, at, []int64{1})
+		now := hostSample{
+			Boot:   "one",
+			Busy:   2500*time.Millisecond + extra,
+			Placed: map[int64]placedUse{1: {CPU: 2 * time.Second}},
+		}
+		if got := w.add("a", now, at.Add(4*time.Second), []int64{1}); (got > 250) != (extra > 0) {
+			t.Errorf("external CPU %s, reported %d milliCPU", extra, got)
+		}
 	}
 }

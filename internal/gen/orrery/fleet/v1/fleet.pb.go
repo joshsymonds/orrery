@@ -6644,8 +6644,10 @@ type CommandSample struct {
 	AvailableStorageBytes int64                  `protobuf:"varint,9,opt,name=available_storage_bytes,json=availableStorageBytes,proto3" json:"available_storage_bytes,omitempty"`
 	// Storage allocated to work and scratch directories, keyed by command execution.
 	WorkStorageBytes map[string]int64 `protobuf:"bytes,10,rep,name=work_storage_bytes,json=workStorageBytes,proto3" json:"work_storage_bytes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// CPU used by the storage walk after the busy counter was read.
+	StorageCpuNanos int64 `protobuf:"varint,11,opt,name=storage_cpu_nanos,json=storageCpuNanos,proto3" json:"storage_cpu_nanos,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CommandSample) Reset() {
@@ -6746,6 +6748,13 @@ func (x *CommandSample) GetWorkStorageBytes() map[string]int64 {
 		return x.WorkStorageBytes
 	}
 	return nil
+}
+
+func (x *CommandSample) GetStorageCpuNanos() int64 {
+	if x != nil {
+		return x.StorageCpuNanos
+	}
+	return 0
 }
 
 type CommandUse struct {
@@ -7315,7 +7324,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\vCommandEdit\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04blob\x18\x02 \x01(\tR\x04blob\x12\x12\n" +
-	"\x04mode\x18\x03 \x01(\tR\x04mode\"\xb7\x04\n" +
+	"\x04mode\x18\x03 \x01(\tR\x04mode\"\xe3\x04\n" +
 	"\rCommandSample\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x12\n" +
 	"\x04root\x18\x02 \x01(\tR\x04root\x12\x12\n" +
@@ -7328,7 +7337,8 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\bheaviest\x18\b \x01(\tR\bheaviest\x126\n" +
 	"\x17available_storage_bytes\x18\t \x01(\x03R\x15availableStorageBytes\x12b\n" +
 	"\x12work_storage_bytes\x18\n" +
-	" \x03(\v24.orrery.fleet.v1.CommandSample.WorkStorageBytesEntryR\x10workStorageBytes\x1aV\n" +
+	" \x03(\v24.orrery.fleet.v1.CommandSample.WorkStorageBytesEntryR\x10workStorageBytes\x12*\n" +
+	"\x11storage_cpu_nanos\x18\v \x01(\x03R\x0fstorageCpuNanos\x1aV\n" +
 	"\vPlacedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x03R\x03key\x121\n" +
 	"\x05value\x18\x02 \x01(\v2\x1b.orrery.fleet.v1.CommandUseR\x05value:\x028\x01\x1aC\n" +

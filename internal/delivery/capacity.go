@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -22,8 +23,9 @@ type hostSample struct {
 	Root     string `json:"root"`
 	Boot     string `json:"boot"`
 	// Busy is the processor time of the whole host, and Memory what is not available now.
-	Busy   time.Duration `json:"busy"`
-	Memory int64         `json:"memory"`
+	StorageCPU time.Duration `json:"storageCPU,omitempty"`
+	Busy       time.Duration `json:"busy"`
+	Memory     int64         `json:"memory"`
 	// Storage is measured in bytes. Only CPU counters are needed for comparisons across samples.
 	AvailableStorage int64            `json:"-"`
 	WorkStorage      map[string]int64 `json:"-"`
@@ -287,6 +289,20 @@ func readHostProcess(fsys fs.FS, pid int, root string) *hostProcess {
 		}
 	}
 	return p
+}
+
+// Only charge this walk, never other work concurrent in the node process.
+// Its CPU appears in the interval starting at the Busy sample just taken.
+func (s *hostSample) sampleStorage(root string) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var start, end syscall.Rusage
+	first := syscall.Getrusage(syscall.RUSAGE_THREAD, &start)
+	err := s.measureStorage(root)
+	if first == nil && syscall.Getrusage(syscall.RUSAGE_THREAD, &end) == nil {
+		s.StorageCPU = time.Duration(end.Utime.Nano() + end.Stime.Nano() - start.Utime.Nano() - start.Stime.Nano())
+	}
+	return err
 }
 
 // measureStorage includes transferred packs before there is a worker, and files left until cleanup.

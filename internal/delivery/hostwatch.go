@@ -72,7 +72,10 @@ func (w hostWatch) add(host string, now hostSample, at time.Time, live []int64) 
 	maps.DeleteFunc(settled, func(fence int64, _ bool) bool { return !slices.Contains(live, fence) })
 	live = slices.DeleteFunc(slices.Clone(live), func(fence int64) bool { return settled[fence] })
 	if same && !accounted(before.Host, now, w.ended[host], live) {
-		if passed >= forget {
+		if passed < forget {
+			before.Host.StorageCPU += now.StorageCPU
+			w.samples[host] = before
+		} else {
 			w.replace(host, now, at)
 		}
 		return now.Rate
@@ -141,7 +144,7 @@ func unmanaged(before, now hostSample, ended map[int64]time.Duration, passed tim
 	for fence, placed := range now.Placed {
 		use[fence] = placed.CPU
 	}
-	other := now.Busy - before.Busy - ownUse
+	other := now.Busy - before.Busy - ownUse - before.StorageCPU
 	for fence, spent := range use {
 		other -= max(spent-before.Placed[fence].CPU, 0)
 	}
