@@ -78,7 +78,8 @@ export interface SchedulesFake {
   onRun?: (run: ScheduleRun, schedule: Schedule) => void;
 }
 
-export function schedulesServe(initial: readonly Schedule[] = [], runs: Readonly<Record<string, ScheduleRun[]>> = {}): SchedulesFake {
+export function schedulesServe(initial: readonly Schedule[] = [], runs: Readonly<Record<string, ScheduleRun[]>> = {},
+  primaries: Readonly<Record<string, string>> = {}): SchedulesFake {
   let held = initial.map((schedule) => clone(ScheduleSchema, schedule));
   const history = new Map(Object.entries(runs).map(([id, list]) => [id, [...list]]));
   const failures = new Map<string, { error: ConnectError; landed: boolean }>();
@@ -126,7 +127,8 @@ export function schedulesServe(initial: readonly Schedule[] = [], runs: Readonly
         list: serve("list", ({ project }) => ({
           project,
           schedules: held.filter((schedule) => project === undefined ||
-            (project.dir === schedule.project?.dir && project.host === schedule.project.host)).map((schedule) => clone(ScheduleSchema, schedule)),
+            (project.dir === (primaries[schedule.id] ?? schedule.project?.dir) && project.host === schedule.project?.host))
+            .map((schedule) => clone(ScheduleSchema, schedule)),
         })),
         get: serve("get", ({ id, runsBefore }) => ({
           ...answer(find(id)),

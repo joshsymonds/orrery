@@ -244,3 +244,19 @@ test("a saved checkout address still opens its schedule after repository discove
     await shows("section.project .job .t", "Still here");
   }, { view: "inbox", entry: { kind: "project", key: "brine|" + here } });
 });
+
+test("a fresh page puts a verified sibling schedule on its remote Shipper after the only pane closes", async (t) => {
+  const host = "brine";
+  const project = "/work/app";
+  const shipper = row("Shipper", { host, project, serviceRole: "shipper", repositoryId: "remote" });
+  const schedules = ["topic", "independent"].map(id =>
+    makeSchedule({ id, project: { host, dir: project + ".worktrees/" + id } }));
+  await withApp(t, [shipper], { schedules, schedulePrimaries: { topic: project } }, async ({ root, shows, press, schedules: service }) => {
+    await shows('.dir[aria-label="independent"] [data-scheduled]');
+    assert.equal(service.calls.filter(call => call.method === "list").length, 2, "one global and one shared scope read");
+    assertNone(root.querySelector('.dir[aria-label="topic"]'), "the linked checkout has no separate card");
+    await press('.dir[aria-label="app"] [data-scheduled]');
+    await shows("section.project .job .t", "topic");
+    assert.deepEqual([...root.querySelectorAll("section.project .job .t")].map(node => node.textContent), ["topic"]);
+  });
+});
