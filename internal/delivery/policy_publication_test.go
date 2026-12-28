@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -38,17 +37,16 @@ func pendingRevocation(t *testing.T) (*captureFixture, *state, string) {
 
 func TestPolicyPublicationFailure(t *testing.T) {
 	f, s, key := pendingRevocation(t)
-	dir := filepath.Dir(profilePath(f.root, key))
-	if err := os.Chmod(dir, 0o500); err != nil {
+	// Block staging before grant withdrawal even when the process can bypass permissions.
+	journal := profilePath(f.root, publicationPrefix+key)
+	if err := os.Mkdir(journal, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := os.Chmod(dir, 0o700); err != nil {
-			t.Error(err)
-		}
-	})
 	if err := f.save(t.Context(), s); err == nil {
 		t.Error("acknowledged revocation despite failed publication")
+	}
+	if err := os.Remove(journal); err != nil {
+		t.Fatal(err)
 	}
 	if f.state(t).Environment.Recipe.Scheduling == nil {
 		t.Fatal("committed revocation without fencing the previous grant")
