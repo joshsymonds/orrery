@@ -46,6 +46,9 @@ func TestRetryPackSweep(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || exists(f.spool(a), orderFile) {
 		t.Fatalf("copied a retry without its remote commit: %v", err)
 	}
+	if exists(f.spool(a), ".") {
+		t.Fatal("refused retry left a command spool")
+	}
 
 	// Once the controller has the same commit, the missing pack can be rebuilt.
 	f.shell(t, "git fetch -q ./remote HEAD")

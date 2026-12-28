@@ -542,7 +542,7 @@ func (c *Controller) copyOrder(ctx context.Context, s *state, a *v1.CommandAttem
 	err := os.Link(filepath.Join(from, packFile), filepath.Join(dir, packFile))
 	if errors.Is(err, os.ErrNotExist) {
 		if failure := o.missingPack(ctx); failure != nil {
-			return failure
+			return errors.Join(failure, os.Remove(dir))
 		}
 	} else if err != nil {
 		return fmt.Errorf("keep the pinned source: %w", err)
