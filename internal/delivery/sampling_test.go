@@ -294,6 +294,10 @@ func TestResumeWithoutUnrecordedStorageWalk(t *testing.T) {
 		}
 	}
 	if walks.Load() != 0 || identities.Load() != 1 {
-		t.Fatalf("drain/resume made %d unrecorded storage walks and %d identity probes", walks.Load(), identities.Load())
+		t.Fatalf(
+			"drain/resume made %d unrecorded storage walks and %d identity probes",
+			walks.Load(),
+			identities.Load(),
+		)
 	}
 }

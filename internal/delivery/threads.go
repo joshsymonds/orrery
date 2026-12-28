@@ -576,11 +576,7 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 	// replacement commits, even if the new map is empty. Invalidate the
 	// host once, including virtual Shippers on a now absent checkout.
 	if !reported {
-		for id, loc := range discovered {
-			if loc.host == host {
-				wakes = append(wakes, id)
-			}
-		}
+		wakes = discoveredOnHost(discovered, host)
 	}
 	for len(rows) > 0 {
 		loc := projectLocation{host, rows[0].Dir}
@@ -656,6 +652,16 @@ func appendPrior(ids []string, discovered map[string]projectLocation, prior proj
 	id := prior.threadID()
 	if _, visible := discovered[id]; visible || reported {
 		return append(ids, id)
+	}
+	return ids
+}
+
+func discoveredOnHost(discovered map[string]projectLocation, host string) []string {
+	var ids []string
+	for id, loc := range discovered {
+		if loc.host == host {
+			ids = append(ids, id)
+		}
 	}
 	return ids
 }

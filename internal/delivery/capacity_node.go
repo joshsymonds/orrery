@@ -86,7 +86,10 @@ func (c *Controller) sample(ctx context.Context, name, selector string) (hostSam
 	}
 	contact, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
-	answer, err := target.send(contact, &wire.CommandWork{Operation: sampleCommand, Execution: rand.Text(), Directory: selector})
+	answer, err := target.send(
+		contact,
+		&wire.CommandWork{Operation: sampleCommand, Execution: rand.Text(), Directory: selector},
+	)
 	if err != nil {
 		return sample, fmt.Errorf("read capacity: %w", err)
 	}
