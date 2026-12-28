@@ -240,9 +240,8 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 				if dir == "" {
 					continue
 				}
-				p := d.resolve(c.location(report.Host, dir))
-				d.add(p)
-				d.panes[report.Host+"\x00"+dir] = p.key()
+				p := d.addAddress(c.location(report.Host, dir))
+				d.panes[report.Host+"\x00"+dir] = p.location.key()
 			}
 		}
 	}
@@ -315,12 +314,8 @@ func (p *projectView) status(c *Controller) string {
 
 func (c *Controller) roleRow(d *threadDirectory, id string) *public.HeadlessSession {
 	r := d.rows[id]
-	if p := d.shipper(id); p != nil && p.latest.ID != "" {
-		// Order by the last completed reply. An interrupted turn must not
-		// displace the reference the owner actually saw.
-		if r.State != "working" {
-			r = p.latest
-		}
+	if p := d.shipper(id); p != nil && p.latest.ID != "" && r.State != "working" {
+		r = p.latest
 	}
 	stamp := func(text string) int64 {
 		unix, err := strconv.ParseInt(text, 10, 64)
@@ -470,6 +465,8 @@ func (d *threadDirectory) indexRows(c *Controller, rows []store.ConversationProj
 			if row.ID != schedulerID() && loc.threadID() == row.ID {
 				p := d.addAddress(loc)
 				p.members = append(p.members, row.ID)
+				// An interrupted prompt must not displace the last completed
+				// reply when evaluating the owner's reference on recovery.
 				if row.ReplySeq > p.latest.ReplySeq {
 					p.latest = row
 				}
@@ -514,8 +511,14 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 			at := c.location(inv.Host, inv.Workspace)
 			if existing, ok := d.roots[at]; ok && existing != loc {
 				d.roots[at] = at
-			} else {
-				d.roots[at] = loc
+				delete(d.aliases, at.threadID())
+				continue
+			}
+			d.roots[at] = loc
+			// The owner may have opened the reported root between discovery
+			// and association, without sending from that address.
+			if at.host != "" {
+				d.aliases[at.threadID()] = at
 			}
 		}
 	}

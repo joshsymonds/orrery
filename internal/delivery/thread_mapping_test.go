@@ -84,7 +84,8 @@ func TestThreadEarlySend(t *testing.T) {
 	check := func(c threadClient, id string, n int) {
 		t.Helper()
 		d := nextThread(t, c.open(t, id))
-		if len(d.Items) != n || d.Items[0].PromptId != "early" || d.Items[1].Text != history[1].Text {
+		if d.GetState().GetSession().GetId() != id || len(d.Items) != n ||
+			d.Items[0].PromptId != "early" || d.Items[0].Message != "early" || d.Items[1].Text != history[1].Text {
 			t.Fatal(d)
 		}
 	}
@@ -93,6 +94,17 @@ func TestThreadEarlySend(t *testing.T) {
 	mapRemoteThread(t, y)
 	oneProject(t, web, localProject(y.repo), 3)
 	check(phone, id, 2)
+	// A reader opened on B before discovery sees the mapped status live.
+	for {
+		d := nextThread(t, stream)
+		row := d.GetState().GetSession()
+		if row.GetRepositoryId() == localProject(y.repo).key() {
+			if row.Id != early || !strings.Contains(row.RoleStatus, "Wait for demo") {
+				t.Fatal(d)
+			}
+			break
+		}
+	}
 	stream.Close()
 	sender.Close()
 	y.Controller = y.restarted()
@@ -101,6 +113,7 @@ func TestThreadEarlySend(t *testing.T) {
 	oneProject(t, android, localProject(y.repo), 3)
 	check(desktop, id, 2)
 	check(android, early, 2)
+	check(android, root, 2)
 	if err := desktop.say(ctx, early, "early", "lift that one", 1); err != nil {
 		t.Fatal(err)
 	}
