@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -373,5 +374,25 @@ func TestJointStagedMandateRecovery(t *testing.T) {
 	round, err := y.ledger.Schedule(ctx)
 	if err != nil || len(round.Admitted) != 1 || round.Admitted[0].Request.ID != next.ID {
 		t.Fatal(round, err)
+	}
+}
+
+func TestReservationUnconfirmedProbe(t *testing.T) {
+	f := newCaptureFixture(t)
+	f.scheduledHost(
+		t,
+		fleettest.Options{RunCommand: idleNode},
+		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
+	)
+	ctx := t.Context()
+	_, _, fl, _, _ := f.authorityFlight(t)
+	if err := f.ledger.BeginProbe(ctx, fl.Reservation.Ticket); err != nil {
+		t.Fatal(err)
+	}
+	f.Scheduler = scriptedScheduling(bookBuilder)
+	reply, err := f.schedulerTurn(ctx, "reserve", "Give me builder for three hours", "[]")
+	if err != nil || !strings.Contains(reply, "not reserved") || !strings.Contains(reply, "builder") ||
+		!schedulerSnapshot(t, f.Controller).PolicyDeadline.IsZero() {
+		t.Fatal("unconfirmed worker start", reply, err)
 	}
 }

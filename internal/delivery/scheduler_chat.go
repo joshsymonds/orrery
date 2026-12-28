@@ -307,6 +307,8 @@ func (c *Controller) schedulerTurn(ctx context.Context, messageID, ownerText, hi
 	if d.Change != nil {
 		err = c.ledger.ApplyPolicy(ctx, *d.Change)
 		switch {
+		case errors.Is(err, fleet.ErrBusy):
+			d.Reply = d.Change.Host + " is not reserved. A worker start is still unconfirmed. Retry once the host confirms a start or cancellation."
 		case errors.Is(err, fleet.ErrStale), errors.Is(err, fleet.ErrUnknown):
 			d.Reply = "The host or its policy changed, or the reservation ended. I didn't apply this request again."
 		case err != nil:
