@@ -87,6 +87,7 @@ type reporter struct {
 	// the tmux server and transcript of each pane, which the heartbeat adds to the pane's Panes.List answer.
 	snapshots   map[string]node.PaneSnapshot
 	sessionDirs []string
+	dirsUnsaved bool
 }
 
 // newReporter returns the reporter of cfg. A nil cfg.Logger discards what the reporter logs.
@@ -99,9 +100,10 @@ func newReporter(cfg Config) *reporter {
 	}
 	client := &http.Client{Transport: handlerTransport{handler: cfg.Panes.Handler()}}
 	return &reporter{
-		cfg:       cfg,
-		panes:     orreryv1connect.NewPanesClient(client, panesBase),
-		snapshots: make(map[string]node.PaneSnapshot),
+		cfg:         cfg,
+		panes:       orreryv1connect.NewPanesClient(client, panesBase),
+		snapshots:   make(map[string]node.PaneSnapshot),
+		sessionDirs: loadSessionDirs(cfg),
 	}
 }
 
@@ -343,7 +345,7 @@ func (r *reporter) send(ctx context.Context, kind string, req *fleetv1.ReportReq
 		return
 	}
 	if req.GetHeartbeat() != nil {
-		r.sessionDirs = resp.Msg.SessionDirs
+		r.rememberSessionDirs(resp.Msg.SessionDirs)
 	}
 }
 

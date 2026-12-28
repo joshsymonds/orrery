@@ -15,14 +15,17 @@ import (
 
 type emptyCheckoutPanes struct{ orreryv1connect.PanesClient }
 
-func (emptyCheckoutPanes) List(context.Context, *connect.Request[v1.PanesListRequest]) (*connect.Response[v1.PanesListResponse], error) {
+func (emptyCheckoutPanes) List(
+	context.Context,
+	*connect.Request[v1.PanesListRequest],
+) (*connect.Response[v1.PanesListResponse], error) {
 	return connect.NewResponse(&v1.PanesListResponse{}), nil
 }
 
-func checkoutDir(t testing.TB, path string) string {
-	t.Helper()
+func checkoutDir(tb testing.TB, path string) string {
+	tb.Helper()
 	if err := os.MkdirAll(path, 0o700); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return path
 }

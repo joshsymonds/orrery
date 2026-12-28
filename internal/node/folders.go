@@ -130,7 +130,7 @@ func VisitFolders(roots, dirs []string, visit func(dir, resolved, boundary strin
 		}
 		boundary := admittingRoot(order, resolved)
 		if boundary != "" {
-			if info, err := os.Stat(resolved); err == nil && info.IsDir() {
+			if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
 				visit(dir, resolved, boundary)
 			}
 		}
