@@ -86,7 +86,7 @@ func (s *Schedules) caller(ctx context.Context, header http.Header) (scheduleCal
 	if err != nil || row.Kind != store.KindEngine || s.host(row.Host) != host {
 		return scheduleCaller{}, refuse(connect.CodePermissionDenied, "use a running conversation on its own host")
 	}
-	own, err := s.projectOf(ctx, row)
+	own, err := s.projectOf(ctx, row.ID, s.projectAt(ctx, row.Host, row.Dir))
 	if err != nil {
 		return scheduleCaller{}, err
 	}
@@ -97,15 +97,15 @@ func (s *Schedules) host(name string) string { return cmp.Or(name, s.cfg.Host) }
 
 // projectOf returns the project of a conversation. One that a schedule started belongs to that schedule's project, wherever
 // an override runs it. Any other belongs to the place it runs in.
-func (s *Schedules) projectOf(ctx context.Context, row store.EngineRow) (project, error) {
-	by, found, err := s.cfg.Store.ScheduleOfRun(ctx, row.ID)
+func (s *Schedules) projectOf(ctx context.Context, session string, place project) (project, error) {
+	by, found, err := s.cfg.Store.ScheduleOfRun(ctx, session)
 	if err != nil {
 		return project{}, scheduleError(err)
 	}
 	if found {
 		return project{by.ProjectHost, by.ProjectDir}, nil
 	}
-	return s.projectAt(ctx, row.Host, row.Dir), nil
+	return place, nil
 }
 
 func (s *Schedules) projectAt(ctx context.Context, host, dir string) project {
@@ -115,7 +115,11 @@ func (s *Schedules) projectAt(ctx context.Context, host, dir string) project {
 
 // named returns the project that a request names, and false when it names none. A directory without a host is on the
 // caller's host. A project the caller does not reach is refused.
-func (s *Schedules) named(ctx context.Context, caller scheduleCaller, wire *orreryv1.ScheduleProject) (project, bool, error) {
+func (s *Schedules) named(
+	ctx context.Context,
+	caller scheduleCaller,
+	wire *orreryv1.ScheduleProject,
+) (project, bool, error) {
 	if wire.GetDir() == "" {
 		if wire.GetHost() != "" {
 			return project{}, false, refuse(connect.CodeInvalidArgument, "project.dir: name the project's directory")
@@ -125,7 +129,12 @@ func (s *Schedules) named(ctx context.Context, caller scheduleCaller, wire *orre
 	if !filepath.IsAbs(wire.GetDir()) {
 		return project{}, false, refuse(connect.CodeInvalidArgument, "project.dir: must be an absolute path")
 	}
-	p := s.projectAt(ctx, cmp.Or(wire.GetHost(), caller.project.host), wire.GetDir())
+	// A conversation cannot ask another host or unrelated project to
+	// inspect its files. Only a possible alias needs verification.
+	p := project{cmp.Or(wire.GetHost(), caller.project.host, s.cfg.Host), filepath.Clean(wire.GetDir())}
+	if caller.owner || p.host == caller.project.host && schedule.ProjectDir(p.dir) == caller.project.dir {
+		p = s.projectAt(ctx, p.host, p.dir)
+	}
 	if !caller.reaches(p) {
 		return project{}, false, refuse(
 			connect.CodePermissionDenied,
@@ -133,6 +142,17 @@ func (s *Schedules) named(ctx context.Context, caller scheduleCaller, wire *orre
 		)
 	}
 	return p, true, nil
+}
+
+// A project action selects the checkout shown on the page. Its path can
+// differ from the permission scope shared with a verified primary worktree.
+func (c scheduleCaller) checkout(wire *orreryv1.ScheduleProject, scope project) string {
+	if c.page && wire.GetHost() != "" {
+		if dir := filepath.Clean(wire.GetDir()); dir != scope.dir {
+			return dir
+		}
+	}
+	return ""
 }
 
 // Create saves a new schedule.
@@ -157,27 +177,17 @@ func (s *Schedules) Create(
 		return nil, err
 	}
 	defaultHost := s.runDefault(caller, msg)
-	where, inherited, creator, err := s.origin(ctx, caller, msg, defaultHost)
+	creator := cmp.Or(caller.session, msg.GetCreator())
+	where, inherited, running, err := s.origin(ctx, caller, msg, defaultHost, creator)
 	if err != nil {
 		return nil, err
-	}
-	// The page may schedule in the very folder a conversation runs in. One in the project's folder inherits the project's.
-	running := project{inherited.Host, inherited.Dir}
-	if inherited.Dir != "" && s.projectAt(ctx, inherited.Host, inherited.Dir).dir == where.dir {
-		inherited.Dir = ""
-	}
-	var checkout string
-	if caller.page && msg.GetProject().GetHost() != "" {
-		if dir := filepath.Clean(msg.GetProject().GetDir()); dir != where.dir {
-			checkout = dir
-		}
 	}
 	now := s.cfg.Clock.Now()
 	state := schedule.State{
 		Prompt:      msg.GetPrompt(),
 		Status:      schedule.Scheduled,
 		Creator:     creator,
-		Checkout:    checkout,
+		Checkout:    caller.checkout(msg.GetProject(), where),
 		Inherited:   inherited,
 		DefaultHost: defaultHost != "",
 		Updated:     now.Unix(),
@@ -249,6 +259,18 @@ func (s *Schedules) saved(
 		}
 		return row, scheduleError(err)
 	}
+	// An exact owner retry does not depend on a worktree still being
+	// registered or even reachable. Conversation reach is always checked.
+	if caller.owner && wire.GetHost() == row.ProjectHost && wire.GetDir() != row.ProjectDir &&
+		filepath.IsAbs(wire.GetDir()) {
+		state, decodeErr := decodeSchedule(row)
+		if decodeErr != nil {
+			return row, scheduleError(decodeErr)
+		}
+		if filepath.Clean(wire.GetDir()) == cmp.Or(state.Checkout, row.ProjectDir) {
+			return row, nil
+		}
+	}
 	where, found, err := s.named(ctx, caller, wire)
 	if err != nil {
 		return row, err
@@ -297,65 +319,79 @@ func (s *Schedules) runDefault(caller scheduleCaller, msg *orreryv1.SchedulesCre
 	return ""
 }
 
-// origin returns the project of a new schedule, the selection it inherits, and the conversation it takes that from. The
-// selection's Dir is the folder that conversation runs in.
+// origin returns the project of a new schedule, the selection it inherits, and the creator's actual place
+// for page admission. Without a creator every page selection needs admission.
 func (s *Schedules) origin(
-	ctx context.Context, caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest, defaultHost string,
-) (where project, inherited schedule.Selection, creator string, err error) {
+	ctx context.Context, caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest, defaultHost, creator string,
+) (where project, inherited schedule.Selection, running project, err error) {
 	where, found, err := s.named(ctx, caller, msg.GetProject())
 	if err != nil {
-		return where, inherited, "", err
+		return where, inherited, running, err
 	}
-	creator = cmp.Or(caller.session, msg.GetCreator())
 	if msg.GetCreator() != "" && msg.GetCreator() != creator {
-		return where, inherited, "", refuse(connect.CodePermissionDenied, "creator: a conversation is its own creator")
+		return where, inherited, running, refuse(
+			connect.CodePermissionDenied,
+			"creator: a conversation is its own creator",
+		)
 	}
 	if creator == "" {
 		if !found {
-			return where, inherited, "", refuse(connect.CodeInvalidArgument, "name a project or a creator conversation")
+			return where, inherited, running, refuse(
+				connect.CodeInvalidArgument,
+				"name a project or a creator conversation",
+			)
 		}
 		// The default is settled now, so that the schedule keeps what it showed when it was made.
 		host := cmp.Or(defaultHost, where.host)
 		inherited, err = s.cfg.Starter.ResolveSelection(schedule.Selection{Host: host, Dir: where.dir})
 		if err != nil {
-			return where, inherited, "", scheduleError(err)
+			return where, inherited, running, scheduleError(err)
 		}
 		inherited.Dir = ""
-		return where, inherited, "", nil
+		return where, inherited, running, nil
 	}
 	if !found {
 		where = project{}
 	}
-	where, inherited, err = s.inherit(ctx, caller, where, creator)
-	return where, inherited, creator, err
+	return s.inherit(ctx, caller, where, creator)
 }
 
 // inherit returns the project of a schedule that creator makes and the selection it takes from that conversation. where is
 // the project the request names, or the zero project.
 func (s *Schedules) inherit(
 	ctx context.Context, caller scheduleCaller, where project, creator string,
-) (project, schedule.Selection, error) {
+) (project, schedule.Selection, project, error) {
 	row, err := s.cfg.Store.EngineSession(ctx, creator)
 	if errors.Is(err, store.ErrNoEngineSession) || err == nil && row.Kind != store.KindEngine {
-		return where, schedule.Selection{}, refuse(connect.CodeInvalidArgument, "creator: no such conversation")
+		return where, schedule.Selection{}, project{}, refuse(
+			connect.CodeInvalidArgument,
+			"creator: no such conversation",
+		)
 	}
 	if err != nil {
-		return where, schedule.Selection{}, scheduleError(err)
-	}
-	own, err := s.projectOf(ctx, row)
-	if err != nil {
-		return where, schedule.Selection{}, err
+		return where, schedule.Selection{}, project{}, scheduleError(err)
 	}
 	place := s.projectAt(ctx, row.Host, row.Dir)
+	own, err := s.projectOf(ctx, row.ID, place)
+	if err != nil {
+		return where, schedule.Selection{}, project{}, err
+	}
 	where = cmp.Or(where, own)
 	// The page names the project it shows the conversation under, which is the place it runs in.
 	if where != own && where != place || !caller.reaches(own) {
-		return where, schedule.Selection{}, refuse(connect.CodeInvalidArgument, "creator: belongs to another project")
+		return where, schedule.Selection{}, project{}, refuse(
+			connect.CodeInvalidArgument,
+			"creator: belongs to another project",
+		)
+	}
+	dir := row.Dir
+	if place == where {
+		dir = ""
 	}
 	return where, schedule.Selection{
-		Host: place.host, Dir: row.Dir, Harness: cmp.Or(row.Harness, roles.HarnessClaude), Model: row.Model,
+		Host: place.host, Dir: dir, Harness: cmp.Or(row.Harness, roles.HarnessClaude), Model: row.Model,
 		Effort: row.Effort,
-	}, nil
+	}, project{place.host, row.Dir}, nil
 }
 
 // cleanPrompt refuses a prompt that is blank.
@@ -428,7 +464,8 @@ func (s *Schedules) List(
 	resp := &orreryv1.SchedulesListResponse{}
 	var rows []store.Schedule
 	if found {
-		resp.Project = &orreryv1.ScheduleProject{Host: where.host, Dir: where.dir}
+		dir := cmp.Or(caller.checkout(req.Msg.GetProject(), where), where.dir)
+		resp.Project = &orreryv1.ScheduleProject{Host: where.host, Dir: dir}
 	}
 	switch {
 	case req.Msg.IndexOffset != nil:

@@ -173,6 +173,10 @@ func (m *Manager) ScheduleProjectDir(ctx context.Context, host, dir string) stri
 			return dir
 		}
 	}
+	return verifiedScheduleDir(ctx, files, dir, candidate)
+}
+
+func verifiedScheduleDir(ctx context.Context, files hostexec.Files, dir, candidate string) string {
 	// The nearest marker decides, including an independent nested checkout.
 	for at, primary := dir, candidate; ; at, primary = filepath.Dir(at), filepath.Dir(primary) {
 		data, readErr := files.ReadRooted(ctx, at, ".git")

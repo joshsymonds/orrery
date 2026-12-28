@@ -660,7 +660,10 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	stepGitTestRun(t, repo, "init", "-q", other)
 	var sessions []store.EngineOp
 	for id, dir := range map[string]string{"main": repo, "topic": linked, "demo": other} {
-		sessions = append(sessions, store.EngineAdd{ID: id, Dir: dir, Host: testHostName, Kind: store.KindEngine, State: "idle"})
+		sessions = append(
+			sessions,
+			store.EngineAdd{ID: id, Dir: dir, Host: testHostName, Kind: store.KindEngine, State: "idle"},
+		)
 		rig.verified[id] = true
 	}
 	if err := rig.st.ApplyEngine(ctx, sessions, time.Unix(1, 0)); err != nil {

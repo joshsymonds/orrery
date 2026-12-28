@@ -404,12 +404,20 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 	}
 }
 
-func (p *deliveryProject) scheduleCheckout(t *testing.T, driver *clock.Driver, page orreryv1connect.SchedulesClient, checkout string) {
+func (p *deliveryProject) scheduleCheckout(
+	t *testing.T,
+	driver *clock.Driver,
+	page orreryv1connect.SchedulesClient,
+	checkout string,
+) {
 	t.Helper()
 	ctx := t.Context()
 	project := &orreryv1.ScheduleProject{Host: "destination", Dir: checkout}
 	made, err := page.Create(ctx, guardedRequest(&orreryv1.SchedulesCreateRequest{
-		Project: project, Title: "Inspect demo", Prompt: experimentPrompt, Timing: &orreryv1.ScheduleTiming{After: "1h"},
+		Project: project,
+		Title:   "Inspect demo",
+		Prompt:  experimentPrompt,
+		Timing:  &orreryv1.ScheduleTiming{After: "1h"},
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -420,7 +428,8 @@ func (p *deliveryProject) scheduleCheckout(t *testing.T, driver *clock.Driver, p
 		t.Fatal(err)
 	}
 	for _, s := range []*orreryv1.Schedule{made.Msg.Schedule, got.Msg.Schedule} {
-		if s.Project.Host != project.Host || s.Project.Dir != checkout || s.Effective.Host != project.Host || s.Effective.Dir != checkout {
+		if s.Project.Host != project.Host || s.Project.Dir != checkout || s.Effective.Host != project.Host ||
+			s.Effective.Dir != checkout {
 			t.Errorf("project %v, runs in %v, want %v", s.Project, s.Effective, project)
 		}
 	}

@@ -2773,6 +2773,12 @@ default model. `effective` is what the next run uses. The project says which sch
 effective host and directory say where a run executes. Runs use the project's directory unless `dir` is overridden,
 as it must be when the override host keeps the project at another path.
 
+A page schedule keeps the selected host and checkout directory, including a subdirectory of a linked worktree.
+Sharing a Shipper across hosts does not share schedule access. On one host, `app.worktrees/topic` and
+`app-worktrees/topic` share schedule access with `app` only when Git's worktree registration points both ways.
+The same applies to corresponding subdirectories. When the link cannot be verified, the checkout stays separate.
+Existing schedules keep their stored project and run selection.
+
 Orrery does not see which harness and model a conversation in a tmux pane runs. A schedule made from one has no creator
 and must name both, or it is refused.
 
