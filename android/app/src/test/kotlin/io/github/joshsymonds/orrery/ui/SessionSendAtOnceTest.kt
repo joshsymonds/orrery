@@ -11,10 +11,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import com.connectrpc.Code
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
@@ -280,6 +283,71 @@ class SessionSendAtOnceTest {
         }
     }
 
+    private fun shipper(status: String): ConversationState {
+        val base = stateOf("idle")
+        return base.toBuilder().setSession(base.session.toBuilder().setServiceRole("shipper").setRoleStatus(status)).build()
+    }
+
+    private fun prompt(id: String) = ConversationItem.newBuilder().setKind("prompt").setPromptId(id).setText("Why $id?")
+    private fun reply(id: String) = ConversationItem.newBuilder().setKind("reply").setText("Held for $id")
+
+    @Test
+    fun backscrollCannotReferToAnOffscreenShipperAnswer() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            inbox.replySends { if (inbox.sent.size == 1) Reply.Drop else sentReply(it) }
+            val watch = server.live(WATCH_PATH)
+            setScreen(clientOn(server))
+            val first = delta(1, shipper("One hold")).toBuilder().addItems(prompt("A")).addItems(reply("A"))
+            repeat(24) { first.addItems(prompt("older-$it")).addItems(reply("older-$it")) }
+            watch.push(first.build())
+            composeRule.awaitExactlyOne(hasText("Held for older-23", substring = true))
+            composeRule.onNodeWithTag("conversation-list").performScrollToIndex(0)
+            composeRule.awaitExactlyOne(hasText("↓ Jump to latest"))
+            watch.push(delta(2, shipper("Two holds")).toBuilder().addItems(prompt("B")).addItems(reply("B")).build())
+            composeRule.awaitExactlyOne(hasText("Two holds"))
+            composeRule.onNodeWithText("Held for A", substring = true).assertIsDisplayed()
+            composeRule.awaitNone(hasText("Held for B", substring = true))
+            setDraft("lift that one")
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitExactlyOne(hasText(DockLines.sendUnknown))
+            assertEquals("", inbox.sent.single().say.observedPromptId)
+
+            composeRule.onNodeWithText("↓ Jump to latest").performClick()
+            composeRule.awaitExactlyOne(hasText("Held for B", substring = true))
+            composeRule.onNodeWithText("Held for B", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitUntil("retry settled") { editField().text.isEmpty() }
+            assertEquals(2, inbox.sent.size)
+            assertEquals(inbox.sent.first(), inbox.sent.last())
+
+            setDraft("lift that one")
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitUntil("fresh send settled") { editField().text.isEmpty() }
+            assertEquals(3, inbox.sent.size)
+            assertEquals("B", inbox.sent.last().say.observedPromptId)
+        }
+    }
+
+    @Test
+    fun aNewReplyCannotRetargetAnAlreadyStartedDraft() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            inbox.replySends { sentReply(it) }
+            val watch = server.live(WATCH_PATH)
+            setScreen(clientOn(server))
+            watch.push(delta(1, shipper("One hold")).toBuilder().addItems(prompt("A")).addItems(reply("A")).build())
+            composeRule.awaitExactlyOne(hasText("Held for A", substring = true))
+            setDraft("lift")
+            watch.push(delta(2, shipper("Two holds")).toBuilder().addItems(prompt("B")).addItems(reply("B")).build())
+            composeRule.awaitExactlyOne(hasText("Held for B", substring = true))
+            setDraft("lift that one")
+            composeRule.onNodeWithText("Send").performClick()
+            composeRule.awaitUntil("send settled") { editField().text.isEmpty() }
+            assertEquals("A", inbox.sent.single().say.observedPromptId)
+        }
+    }
+
     @Test
     fun aRepeatAfterADroppedSendCarriesTheFirstId() {
         FakeOrreryServer().use { server ->
@@ -287,12 +355,8 @@ class SessionSendAtOnceTest {
             // The first send is read and dropped, with no answer; each later one is answered as sent.
             inbox.replySends { message -> if (inbox.sent.size == 1) Reply.Drop else sentReply(message) }
             val watch = server.live(WATCH_PATH)
-            fun prompt(id: String) = ConversationItem.newBuilder().setKind("prompt").setPromptId(id).setText("Why $id?")
-            fun reply(id: String) = ConversationItem.newBuilder().setKind("reply").setText("Held for $id")
-            val base = stateOf("idle")
-            val role = base.toBuilder().setSession(base.session.toBuilder().setServiceRole("shipper")).build()
             setScreen(clientOn(server))
-            watch.push(delta(1, role).toBuilder().addItems(prompt("before")).addItems(reply("before"))
+            watch.push(delta(1, shipper("One hold")).toBuilder().addItems(prompt("before")).addItems(reply("before"))
                 .addItems(prompt("later")).build())
             composeRule.awaitExactlyOne(hasText("Shipper"))
 
