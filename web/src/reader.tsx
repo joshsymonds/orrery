@@ -377,7 +377,8 @@ export function Reader({
     const reader = root.current;
     if (!reader || !conversation || !visible || document.hidden || reader.closest("[hidden], [inert]") ||
         !pinned.current || pendingAnchor.current || searching) return null;
-    const index = conversation.items.findLastIndex(item => item.kind === "reply");
+    let index = conversation.items.length - 1;
+    while (index >= 0 && conversation.items[index].kind !== "reply") index--;
     if (index < 0) return null;
     const row = Array.from(anchorRows(reader)).find(node => node.dataset.entry === keys[index]);
     const answer = row?.querySelector(".reply")?.getBoundingClientRect();
