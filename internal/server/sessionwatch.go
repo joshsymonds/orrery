@@ -15,7 +15,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -70,9 +69,13 @@ func (s sessionsServer) runWatch(
 	watch *sessionWatch,
 	stream *connect.ServerStream[orreryv1.SessionsWatchConversationResponse],
 ) error {
-	wake, follow, cancel := s.changes.subscribeFiltered(ctx)
+	sub, cancel := s.changes.register(ctx, &hubSubscriber{
+		wake:    make(chan struct{}, 1),
+		session: watch.id,
+		shipper: watch.threads != nil && protocol.ServiceThread(watch.id) &&
+			watch.id != protocol.ServiceID("scheduler"),
+	})
 	defer cancel()
-	follow(watch.id)
 	run := &sessionRun{server: s, watch: watch, stream: stream}
 	defer run.stopTimers()
 	if err := run.step(ctx); err != nil {
@@ -84,7 +87,7 @@ func (s sessionsServer) runWatch(
 			return fmt.Errorf("watch conversation: %w", ctx.Err())
 		case <-s.shutdown:
 			return shutdownError()
-		case <-wake:
+		case <-sub.wake:
 			if err := run.step(ctx); err != nil {
 				return err
 			}
@@ -198,8 +201,10 @@ func stopArmed(stop func() bool) {
 
 // sessionWatch is one WatchConversation call: the session it watches and the position its stream has reached.
 type sessionWatch struct {
-	threads enginev1connect.ServiceThreadsClient
-	reader  *store.Reader
+	service    *orreryv1.HeadlessSession
+	historyIDs []string
+	threads    enginev1connect.ServiceThreadsClient
+	reader     *store.Reader
 	// home is the home directory the session's Claude transcript is found under (see transcriptPath).
 	home string
 	// steps is asked about a step session. stepAdmitted is set once StepStatus has found the step.
@@ -266,8 +271,8 @@ type sessionWatch struct {
 // message, a read with new items, a changed state, or a changed unfinished or queued set. Otherwise the caller sends
 // nothing for the read. A reset carries the seq of its oldest item.
 func (w *sessionWatch) step(ctx context.Context) (*orreryv1.SessionsWatchConversationResponse, bool, error) {
+	items, oldest, history, err := w.read(ctx)
 	first := w.sent == nil
-	items, oldest, history, err := w.read(ctx, first)
 	if err != nil {
 		return nil, false, err
 	}
@@ -618,16 +623,17 @@ type keptItem struct {
 // limit items when the client asked for a reset, and the items above its seq otherwise. Later reads scan from the seq
 // the stream has reached and keep every item they read. Each read also reads the prompt states (see readPrompts), and
 // it keeps no item that withholds reports. The items it returns carry their client messages (see withClientMessages).
-func (w *sessionWatch) read(
-	ctx context.Context,
-	first bool,
-) ([]*orreryv1.ConversationItem, int64, store.EngineHistory, error) {
+func (w *sessionWatch) read(ctx context.Context) ([]*orreryv1.ConversationItem, int64, store.EngineHistory, error) {
 	if w.reader == nil {
 		return nil, 0, store.EngineHistory{}, listError(connect.CodeUnavailable, "store unavailable")
+	}
+	if err := w.prepareHistory(ctx); err != nil {
+		return nil, 0, store.EngineHistory{}, err
 	}
 	if err := w.readPrompts(ctx); err != nil {
 		return nil, 0, store.EngineHistory{}, err
 	}
+	first := w.sent == nil
 	reset := first && w.after == 0
 	after := w.seq
 	if first {
@@ -635,12 +641,9 @@ func (w *sessionWatch) read(
 	}
 	var kept []keptItem
 	for {
-		page, err := w.reader.EngineHistory(ctx, w.id, after, eventPageSize)
-		if w.emptyThread(err) {
-			return nil, 0, store.EngineHistory{Kind: store.KindService}, nil
-		}
+		page, err := w.history(ctx, after)
 		if err != nil {
-			return nil, 0, store.EngineHistory{}, sessionReadError(err)
+			return nil, 0, store.EngineHistory{}, err
 		}
 		if admitErr := w.admit(ctx, page.Kind); admitErr != nil {
 			return nil, 0, store.EngineHistory{}, admitErr
@@ -671,7 +674,7 @@ func (w *sessionWatch) finishRead(
 	page store.EngineHistory,
 ) ([]*orreryv1.ConversationItem, int64, store.EngineHistory, error) {
 	items, oldest := keptItems(kept, reset)
-	if err := withClientMessages(ctx, w.reader, clientsend.SessionTarget(w.id), items); err != nil {
+	if err := w.markMessages(ctx, items); err != nil {
 		return nil, 0, store.EngineHistory{}, sessionReadError(err)
 	}
 	return items, oldest, page, nil
@@ -1070,30 +1073,30 @@ func (w *sessionWatch) project(ctx context.Context, state *orreryv1.Conversation
 	if w.threads == nil || kind == store.KindStep {
 		return nil
 	}
-	result, err := w.threads.Project(ctx, connect.NewRequest(&enginev1.ProjectRequest{Id: w.id}))
-	if kind == store.KindEngine {
-		if err == nil {
-			state.Session.RepositoryId = result.Msg.Repositories[w.id]
-		} else {
-			// Only a successful projection can remove a known mapping.
-			state.Session.RepositoryId = w.sent.GetSession().GetRepositoryId()
+	if kind == store.KindService {
+		row := w.service
+		if row == nil {
+			var err error
+			row, _, err = w.serviceProjection(ctx)
+			if err != nil {
+				return err
+			}
 		}
+		state.Session = proto.CloneOf(row)
+		state.Session.Summary = ""
+		state.Session.NewestReply = 0
 		return nil
 	}
-	if err != nil {
-		return listError(connect.CodeUnavailable, "service status unavailable")
+	result, err := w.threads.Project(ctx, connect.NewRequest(&enginev1.ProjectRequest{Id: w.id}))
+	if err == nil {
+		state.Session.RepositoryId = result.Msg.Repositories[w.id]
+	} else {
+		// Only a successful projection can remove a known mapping.
+		state.Session.RepositoryId = w.sent.GetSession().GetRepositoryId()
 	}
-	for _, row := range result.Msg.Threads {
-		if row.Id == w.id {
-			state.Session = proto.CloneOf(row)
-			state.Session.Summary = ""
-			state.Session.NewestReply = 0
-			return nil
-		}
-	}
-	return sessionNotFound()
+	return nil
 }
 
 func (w *sessionWatch) emptyThread(err error) bool {
-	return errors.Is(err, store.ErrNoEngineSession) && protocol.ServiceThread(w.id) && w.threads != nil
+	return errors.Is(err, store.ErrNoEngineSession) && w.service != nil
 }

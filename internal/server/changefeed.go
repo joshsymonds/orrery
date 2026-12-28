@@ -38,6 +38,7 @@ type changeHub struct {
 type hubSubscriber struct {
 	wake    chan struct{}
 	session string
+	shipper bool
 	roles   map[string]struct{}
 }
 
@@ -164,7 +165,10 @@ func (h *changeHub) signal(ctx context.Context, msg *enginev1.ChangesWatchRespon
 // subscriber that follows no session, or one whose sessions include the session sub follows. The caller holds the
 // hub's mu.
 func (sub *hubSubscriber) concerns(msg *enginev1.ChangesWatchResponse) bool {
-	return msg.GetOpened() || sub.session == "" || slices.Contains(msg.GetSessions(), sub.session)
+	// A directory change may name a new member before Project has told
+	// the watch about it. Recheck Shipper membership on service hints.
+	return msg.GetOpened() || sub.session == "" || slices.Contains(msg.GetSessions(), sub.session) ||
+		sub.shipper && slices.ContainsFunc(msg.GetSessions(), protocol.ServiceThread)
 }
 
 // run keeps a call open until ctx ends. It first waits for prev, the goroutine of the call before it, to exit, so no
