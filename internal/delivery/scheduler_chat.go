@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -236,7 +237,8 @@ func (i schedulerIntent) resolve(key string, s fleet.Snapshot) (*fleet.PolicyCha
 		}
 		change := &fleet.PolicyChange{Host: i.Host, Action: i.Action, Revision: h.Owner.Revision, Message: key}
 		if i.Action == reserveHost {
-			if i.Seconds <= 0 || i.Seconds > mostFresh {
+			const mostReservationSeconds = int64(math.MaxInt64 / time.Second)
+			if i.Seconds <= 0 || i.Seconds > mostReservationSeconds {
 				return nil, "How long should I reserve the host? No change was made."
 			}
 			change.Until = s.At.Add(time.Duration(i.Seconds) * time.Second).UTC()

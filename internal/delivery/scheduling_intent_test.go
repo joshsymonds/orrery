@@ -90,6 +90,15 @@ func TestOutputPathSet(t *testing.T) {
 	}
 }
 
+func TestLegacyReusableCommandsIgnored(t *testing.T) {
+	p := &v1.SchedulingPolicy{Reusable: []*v1.ReusableCommand{
+		{Argv: []string{"true"}}, {Argv: []string{"true"}}, {FreshSeconds: -1},
+	}}
+	if err := checkPolicy(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestJoinLaunchTerms(t *testing.T) {
 	f := claimedPair(t)
 	ctx := t.Context()

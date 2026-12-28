@@ -76,7 +76,7 @@ func (l ledgerStorage) SaveFleetParts(ctx context.Context, version int64, active
 // roster is what the owner enrolled and enabled. The ledger holds capacity, and this holds how to reach each host.
 type roster struct {
 	Hosts map[string]enrolled `json:"hosts"`
-	// Reuse permits sharing across requests, for commands a project approved.
+	// Reuse permits sharing across eligible requests that opt in.
 	Reuse bool `json:"reuse"`
 	// Operations holds the fingerprint of each completed or pending owner operation.
 	Operations map[string][]byte `json:"operations"`

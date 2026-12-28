@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
@@ -104,17 +102,12 @@ func (p sharing) Approve(ctx context.Context, r reuse.Request) (reuse.Grant, err
 	if err != nil {
 		return reuse.Grant{}, err
 	}
-	command := reusable(policy, r.Inputs.Command)
-	if !fleetRoster.Reuse || command == nil {
+	if !fleetRoster.Reuse || len(policy.GetHosts()) == 0 {
 		return reuse.Grant{}, nil
 	}
-	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(command)
-	if err != nil {
-		return reuse.Grant{}, fmt.Errorf("encode sharing policy: %w", err)
-	}
+	// Keep new claims separate from results recorded under per-command freshness terms.
 	return reuse.Grant{
-		Approved: true, Boundary: r.Inputs.Repository, Version: fmt.Sprintf("%x", sha256.Sum256(raw)),
-		MaxAge: time.Duration(command.FreshSeconds) * time.Second,
+		Approved: true, Boundary: r.Inputs.Repository, Version: "opt-in/1", MaxAge: keepResults,
 	}, nil
 }
 
@@ -135,8 +128,7 @@ func (p sharing) compatibleLaunch(o *order, a reuse.Access) bool {
 	return true
 }
 
-// Authorize keeps private work with its own Design and shared work within the project, as long as the project still
-// approves the exact command that ran.
+// Authorize keeps private work with its own Design and rechecks project access on every shared read.
 func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	if a.Boundary == "" {
 		if a.Principal != a.Origin {
@@ -158,12 +150,11 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	if err != nil {
 		return err
 	}
-	if !p.compatibleLaunch(o, a) {
+	if o.Request.Project != a.Boundary || !o.Schedule.GetReuse() || !p.compatibleLaunch(o, a) {
 		return reuse.ErrDenied
 	}
-	if !p.c.stillGranted(o, a.Attempt) || reusable(policy, o.Argv) == nil ||
-		!sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
-		return fmt.Errorf("%w: the project no longer approves sharing this command", reuse.ErrDenied)
+	if !p.c.stillGranted(o, a.Attempt) || !sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
+		return fmt.Errorf("%w: the project no longer grants access to this result", reuse.ErrDenied)
 	}
 	return nil
 }
@@ -188,15 +179,6 @@ func (c *Controller) stillGranted(o *order, id string) bool {
 	var current v1.ProjectEnvironment
 	return grant.Bindings && readPrivate(profilePath(c.root, o.Request.Project), &current) == nil &&
 		current.Version == o.Environment
-}
-
-func reusable(policy *v1.SchedulingPolicy, argv []string) *v1.ReusableCommand {
-	for _, command := range policy.GetReusable() {
-		if slices.Equal(command.Argv, argv) {
-			return command
-		}
-	}
-	return nil
 }
 
 func sameOutputs(a, b []string) bool {
@@ -340,21 +322,17 @@ func (c *Controller) question(ctx context.Context, dir, consumer string, o *orde
 	if err != nil {
 		return nil, err
 	}
-	policy, err := c.policyOf(o.Request.Project)
-	if err != nil {
-		return nil, err
-	}
-	class := reuse.Unclassified
-	if reusable(policy, o.Argv) != nil {
-		class = reuse.Deterministic
-	}
 	o.Closure = r.Closures[closureKey(o.Activation, o.Request.Platform)]
 	if failure := persist(filepath.Join(dir, orderFile), o); failure != nil {
 		return nil, failure
 	}
 	asked = &reuse.Request{
 		Consumer: consumer, Principal: principalOf(o.Request.Project, o.Design), Attempt: o.Request.ID,
-		Mode: reuse.Share, Class: class, Inputs: inputsOf(o, o.Closure),
+		Inputs: inputsOf(o, o.Closure),
+	}
+	// Opting in declares deterministic work. The store still requires every input to be pinned.
+	if o.Schedule.GetReuse() {
+		asked.Mode, asked.Class = reuse.Share, reuse.Deterministic
 	}
 	return asked, persist(filepath.Join(dir, sharedFile), asked)
 }

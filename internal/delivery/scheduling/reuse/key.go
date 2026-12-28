@@ -176,7 +176,7 @@ func ineligible(r *Request) string {
 
 func (g Grant) refusal() string {
 	if !g.Approved {
-		return "project policy does not approve sharing it"
+		return "sharing is disabled for this request"
 	}
 	if !named(g.Boundary) || !named(g.Version) {
 		return "project policy names no trust boundary and version"

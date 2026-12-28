@@ -128,6 +128,51 @@ func TestScheduledDeliveryHit(t *testing.T) {
 	}
 }
 
+func TestScheduledReuseControls(t *testing.T) {
+	f := claimedPair(t)
+	f.recoverClaims(t)
+	ctx, s := t.Context(), f.state(t)
+	a := s.attempt("first")
+	o, _, r := physicalResult(t, f, a)
+	asked := publishPassed(t, f, a)
+	if err := f.writeReceipt(f.spool(a), r); err != nil {
+		t.Fatal(err)
+	}
+
+	// A legacy join-only declaration cannot restrict an opted-in hit.
+	policy := s.Environment.Recipe.Scheduling
+	policy.Reusable = []*v1.ReusableCommand{{Argv: o.Argv}}
+	path := profilePath(f.root, o.Request.Project)
+	if err := persist(path, s.Environment); err != nil {
+		t.Fatal(err)
+	}
+	asked.Consumer, asked.Attempt = s.id+"/third/third", "third"
+	if d, err := f.shared.Claim(ctx, *asked); err != nil || d.Kind != reuse.Hit {
+		t.Fatal(d, err)
+	}
+	reader := reuse.Reader{Consumer: asked.Consumer, Principal: asked.Principal}
+	if err := f.changeRoster(ctx, func(r *roster) error {
+		r.Reuse = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	asked.Consumer, asked.Attempt = s.id+"/fourth/fourth", "fourth"
+	if d, err := f.shared.Claim(ctx, *asked); err != nil || d.Kind != reuse.Run || d.Key != "" {
+		t.Fatalf("sharing disabled: %+v %v", d, err)
+	}
+	if _, err := f.shared.Receipt(ctx, reader); err != nil {
+		t.Fatal("disabling new sharing lost an existing subscription", err)
+	}
+	policy.Hosts = nil
+	if err := persist(path, s.Environment); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.shared.Receipt(ctx, reader); !errors.Is(err, reuse.ErrDenied) {
+		t.Fatal("revoked host still served a result", err)
+	}
+}
+
 func TestScheduledDeliveryReplay(t *testing.T) {
 	f := claimedPair(t)
 	f.recoverClaims(t)

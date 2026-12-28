@@ -21,7 +21,6 @@ const (
 	mostSeconds = int64((math.MaxInt64 - cleanupTime) / time.Second)
 	// mostMillis is the end of the year 9999, after which a time has no text form.
 	mostMillis = 253_402_300_799_999
-	mostFresh  = int64(math.MaxInt64 / time.Second)
 )
 
 var externalDigest = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
@@ -212,19 +211,9 @@ func checkPolicy(p *v1.SchedulingPolicy) error {
 		}
 		seen[grant.Host] = true
 	}
-	seen = map[string]bool{}
-	for _, command := range p.Reusable {
-		key := digestOf(command.Argv)
-		if seen[key] {
-			return errors.New("duplicate reusable command")
-		}
-		seen[key] = true
-		if len(command.Argv) == 0 || command.FreshSeconds < 0 || command.FreshSeconds > mostFresh {
-			return errors.New("a reusable command needs arguments, a valid freshness bound")
-		}
-	}
 	return checkOutputs(p)
 }
+
 func checkOutputs(p *v1.SchedulingPolicy) error {
 	seen := map[string]bool{}
 	for _, command := range p.Outputs {

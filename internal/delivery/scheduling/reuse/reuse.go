@@ -50,7 +50,7 @@ const (
 	Share
 )
 
-// Class is what the project declares about a process. Only Deterministic work can be shared.
+// Class is what the caller declares about a process. Only Deterministic work can be shared.
 type Class int
 
 // Unclassified is the zero value, so work that nobody declared stays private.
