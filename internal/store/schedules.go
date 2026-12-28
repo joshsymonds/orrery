@@ -118,11 +118,21 @@ func (s *Store) Schedule(ctx context.Context, id string) (Schedule, error) {
 	return scheduleOf(row), nil
 }
 
-// ProjectSchedules returns the schedules of the project dir on host, newest created first.
-func (s *Store) ProjectSchedules(ctx context.Context, host, dir string) ([]Schedule, error) {
-	rows, err := sqlcgen.New(s.read).ListSchedules(ctx, sqlcgen.ListSchedulesParams{ProjectHost: host, ProjectDir: dir})
+// ScheduleWorktreeDirs returns distinct stored paths that may need worktree
+// verification. A match here alone grants no access.
+func (s *Store) ScheduleWorktreeDirs(ctx context.Context, host string) ([]string, error) {
+	dirs, err := sqlcgen.New(s.read).ScheduleWorktreeDirs(ctx, host)
 	if err != nil {
-		return nil, fmt.Errorf("list schedules of %s on %s: %w", dir, host, err)
+		return nil, fmt.Errorf("list schedule worktree directories on %s: %w", host, err)
+	}
+	return dirs, nil
+}
+
+// ProjectSchedules lists one project's verified directories together, newest created first.
+func (s *Store) ProjectSchedules(ctx context.Context, host string, dirs []string) ([]Schedule, error) {
+	rows, err := sqlcgen.New(s.read).ListSchedules(ctx, sqlcgen.ListSchedulesParams{ProjectHost: host, Dirs: dirs})
+	if err != nil {
+		return nil, fmt.Errorf("list project schedules on %s: %w", host, err)
 	}
 	return mapInOrder(rows, scheduleOf), nil
 }
@@ -258,19 +268,20 @@ func (s *Store) RecentSchedules(ctx context.Context, recent int32) ([]Schedule, 
 // needs no schedule bodies and lets the caller narrow its page by byte size.
 func (s *Store) ScheduleIndex(
 	ctx context.Context,
-	host, dir string,
+	host string,
+	dirs []string,
 	every bool,
 	skip int64,
 	limit int32,
 ) ([]Schedule, int64, error) {
 	q := sqlcgen.New(s.read)
-	total, err := q.ScheduleCount(ctx, sqlcgen.ScheduleCountParams{EveryProject: every, Host: host, Dir: dir})
+	total, err := q.ScheduleCount(ctx, sqlcgen.ScheduleCountParams{EveryProject: every, Host: host, Dirs: dirs})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count schedules: %w", err)
 	}
 	rows, err := q.ScheduleIndex(
 		ctx,
-		sqlcgen.ScheduleIndexParams{EveryProject: every, Host: host, Dir: dir, Skipped: skip, PageSize: limit},
+		sqlcgen.ScheduleIndexParams{EveryProject: every, Host: host, Dirs: dirs, Skipped: skip, PageSize: limit},
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("index schedules: %w", err)

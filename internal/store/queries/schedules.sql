@@ -9,8 +9,13 @@ WHERE id = sqlc.arg(id) AND version = sqlc.arg(version);
 -- name: GetSchedule :one
 SELECT * FROM project_schedules WHERE id = $1;
 
+-- name: ScheduleWorktreeDirs :many
+SELECT DISTINCT project_dir FROM project_schedules
+WHERE project_host = $1 AND project_dir LIKE '%worktrees/%';
+
 -- name: ListSchedules :many
-SELECT * FROM project_schedules WHERE project_host = $1 AND project_dir = $2 ORDER BY created DESC, id;
+SELECT * FROM project_schedules WHERE project_host = $1 AND project_dir = ANY(sqlc.arg(dirs)::text[])
+ORDER BY created DESC, id;
 
 -- name: ListAllSchedules :many
 SELECT * FROM project_schedules ORDER BY created DESC, id;
@@ -24,13 +29,13 @@ ORDER BY created DESC, id;
 
 -- name: ScheduleIndex :many
 SELECT * FROM project_schedules
-WHERE sqlc.arg(every_project)::boolean OR (project_host = sqlc.arg(host) AND project_dir = sqlc.arg(dir))
+WHERE sqlc.arg(every_project)::boolean OR (project_host = sqlc.arg(host) AND project_dir = ANY(sqlc.arg(dirs)::text[]))
 ORDER BY orrery_internal.schedule_ended(data), created DESC, id
 LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(skipped)::bigint;
 
 -- name: ScheduleCount :one
 SELECT count(*) FROM project_schedules
-WHERE sqlc.arg(every_project)::boolean OR (project_host = sqlc.arg(host) AND project_dir = sqlc.arg(dir));
+WHERE sqlc.arg(every_project)::boolean OR (project_host = sqlc.arg(host) AND project_dir = ANY(sqlc.arg(dirs)::text[]));
 
 -- name: PlannedSchedules :many
 SELECT * FROM project_schedules WHERE due > 0 ORDER BY due, id;

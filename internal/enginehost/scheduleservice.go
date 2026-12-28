@@ -103,7 +103,7 @@ func (s *Schedules) projectOf(ctx context.Context, session string, place project
 		return project{}, scheduleError(err)
 	}
 	if found {
-		return project{by.ProjectHost, by.ProjectDir}, nil
+		return s.projectAt(ctx, by.ProjectHost, by.ProjectDir), nil
 	}
 	return place, nil
 }
@@ -111,6 +111,13 @@ func (s *Schedules) projectOf(ctx context.Context, session string, place project
 func (s *Schedules) projectAt(ctx context.Context, host, dir string) project {
 	host = s.host(host)
 	return project{host, s.cfg.Starter.ScheduleProjectDir(ctx, host, filepath.Clean(dir))}
+}
+
+// includes checks a stored or requested directory against an already resolved
+// project. Only inspect a possible worktree of this project on the same host.
+func (s *Schedules) includes(ctx context.Context, scope project, host, dir string) bool {
+	return host == scope.host && (dir == scope.dir ||
+		schedule.ProjectDir(dir) == scope.dir && s.projectAt(ctx, host, dir) == scope)
 }
 
 // named returns the project that a request names, and false when it names none. A directory without a host is on the
@@ -129,19 +136,18 @@ func (s *Schedules) named(
 	if !filepath.IsAbs(wire.GetDir()) {
 		return project{}, false, refuse(connect.CodeInvalidArgument, "project.dir: must be an absolute path")
 	}
-	// A conversation cannot ask another host or unrelated project to
-	// inspect its files. Only a possible alias needs verification.
-	p := project{cmp.Or(wire.GetHost(), caller.project.host, s.cfg.Host), filepath.Clean(wire.GetDir())}
-	if caller.owner || p.host == caller.project.host && schedule.ProjectDir(p.dir) == caller.project.dir {
-		p = s.projectAt(ctx, p.host, p.dir)
+	host := cmp.Or(wire.GetHost(), caller.project.host, s.cfg.Host)
+	dir := filepath.Clean(wire.GetDir())
+	if caller.owner {
+		return s.projectAt(ctx, host, dir), true, nil
 	}
-	if !caller.reaches(p) {
+	if !s.includes(ctx, caller.project, host, dir) {
 		return project{}, false, refuse(
 			connect.CodePermissionDenied,
 			"a conversation reaches only its own project's schedules",
 		)
 	}
-	return p, true, nil
+	return caller.project, true, nil
 }
 
 // A project action selects the checkout shown on the page. Its path can
@@ -261,8 +267,7 @@ func (s *Schedules) saved(
 	}
 	// An exact owner retry does not depend on a worktree still being
 	// registered or even reachable. Conversation reach is always checked.
-	if caller.owner && wire.GetHost() == row.ProjectHost && wire.GetDir() != row.ProjectDir &&
-		filepath.IsAbs(wire.GetDir()) {
+	if caller.owner && wire.GetHost() == row.ProjectHost && filepath.IsAbs(wire.GetDir()) {
 		state, decodeErr := decodeSchedule(row)
 		if decodeErr != nil {
 			return row, scheduleError(decodeErr)
@@ -275,7 +280,7 @@ func (s *Schedules) saved(
 	if err != nil {
 		return row, err
 	}
-	if own := (project{row.ProjectHost, row.ProjectDir}); !caller.reaches(own) || found && where != own {
+	if found && !s.includes(ctx, where, row.ProjectHost, row.ProjectDir) {
 		return row, refuse(connect.CodeInvalidArgument, "id: already used")
 	}
 	return row, nil
@@ -449,6 +454,23 @@ func (s *Schedules) reselect(
 	return true, nil
 }
 
+// projectDirs includes schedules saved before the host could verify a
+// worktree. Resolve distinct candidates before counting or paging, without
+// rewriting their original projects or loading unrelated schedule bodies.
+func (s *Schedules) projectDirs(ctx context.Context, scope project) ([]string, error) {
+	candidates, err := s.cfg.Store.ScheduleWorktreeDirs(ctx, scope.host)
+	if err != nil {
+		return nil, scheduleError(err)
+	}
+	dirs := []string{scope.dir}
+	for _, dir := range candidates {
+		if dir != scope.dir && s.includes(ctx, scope, scope.host, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs, nil
+}
+
 // List returns the schedules the caller asked for and reaches.
 func (s *Schedules) List(
 	ctx context.Context, req *connect.Request[orreryv1.SchedulesListRequest],
@@ -463,7 +485,12 @@ func (s *Schedules) List(
 	}
 	resp := &orreryv1.SchedulesListResponse{}
 	var rows []store.Schedule
+	var dirs []string
 	if found {
+		dirs, err = s.projectDirs(ctx, where)
+		if err != nil {
+			return nil, err
+		}
 		dir := cmp.Or(caller.checkout(req.Msg.GetProject(), where), where.dir)
 		resp.Project = &orreryv1.ScheduleProject{Host: where.host, Dir: dir}
 	}
@@ -479,14 +506,14 @@ func (s *Schedules) List(
 		rows, total, err = s.cfg.Store.ScheduleIndex(
 			ctx,
 			where.host,
-			where.dir,
+			dirs,
 			!found,
 			req.Msg.GetIndexOffset(),
 			scheduleRecentEnded,
 		)
 		resp.IndexTotal = &total
 	case found:
-		rows, err = s.cfg.Store.ProjectSchedules(ctx, where.host, where.dir)
+		rows, err = s.cfg.Store.ProjectSchedules(ctx, where.host, dirs)
 	case req.Msg.TrimEnded:
 		rows, err = s.cfg.Store.RecentSchedules(ctx, scheduleRecentEnded)
 	default:
@@ -544,7 +571,7 @@ func (s *Schedules) reached(
 	if err != nil {
 		return caller, row, scheduleError(err)
 	}
-	if !caller.reaches(project{row.ProjectHost, row.ProjectDir}) {
+	if !caller.owner && !s.includes(ctx, caller.project, row.ProjectHost, row.ProjectDir) {
 		return caller, store.Schedule{}, scheduleError(store.ErrNoSchedule)
 	}
 	return caller, row, nil
