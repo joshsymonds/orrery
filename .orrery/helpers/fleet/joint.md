@@ -27,7 +27,7 @@ stop and return both inventories for a revised reversal plan and independent ins
 | Path in standing | Before | After |
 |---|---|---|
 | orrery-fleet | Link to `$previous/bin/orrery-fleet`, 3fa5cedea5950aa8127191ec6ae05fd615e6226a131bc90a3f49fe449bb84951 | Link to `$out/bin/orrery-fleet`, a4c26ec2fa3f411442ad9a83b1cb65da842e697816fc83239f2e8db01ecbde8e |
-| orrery-joint | Link to `$previous/bin/orrery-joint`, 82ffa69ff0f6ee415d761f13ae962f43691812bc35d44a632a013f0fb9df65cd | Link to `$out/bin/orrery-joint`, 871354d836e0674b0bffaf105af15d06201fc5b420b02c7df4484ad22d48772f |
+| orrery-joint | Link to `$previous/bin/orrery-joint`, 82ffa69ff0f6ee415d761f13ae962f43691812bc35d44a632a013f0fb9df65cd | Link to `$out/bin/orrery-joint`, 83ecd4606c82bc35aa78741a8e97ce5cad8e286b97ac4f3bedfe25e15c6dd917 |
 | fleet.json | f0506079201bdff6662ef0a2f067277b43cb7907ff9280a66ce6f4fa85245cb6 | unchanged |
 | orrery-site | 02da6861bb4db8d8aa2ee97e3f626cc61b9ac55a4a171ff20949cbdcb7d2a113 | unchanged |
 | orrery-probe | d24a7338bd4538ccceb6641bbc076490e8d182b061149f9ce065bcac1adafee3 | unchanged |
@@ -49,7 +49,7 @@ Use a private staging directory outside the tree. Do not upload through a build 
 ```sh
 git verify-commit HEAD
 out=$(nix-build --option post-build-hook '' --no-out-link .orrery/helpers/fleet/joint.nix)
-test "$out" = /nix/store/fj1lmnc23lf0nksf1lw0fpq6jllqg4pb-orrery-joint
+test "$out" = /nix/store/xhh682q9b8lln91y53lid84g9qzzfylj-orrery-joint
 nix-store --query --hash "$out"
 nix-hash --type sha256 --base32 "$out"
 nix-store --query --requisites "$out" | LC_ALL=C sort | sha256sum
@@ -58,12 +58,12 @@ sha256sum "$out"/bin/*
 TMPDIR=/tmp scripts/in-devenv -c ".orrery/helpers/fleet/exercise-joint $out/bin"
 ```
 
-Expect NAR hash `sha256:0y4ij610d4gz38mmp2x2g6kzbksxb3baccxic0zpc7p2nar8gj90`.
-The sorted closure path list has SHA-256 `d915962903be127fe92f78f085828d0fdbf0701172536ab771d0b9bbdf763a9b`.
+Expect NAR hash `sha256:0b2wjjvci5cms645d1gihi4ckb7rcy3fd6k89dcjvj4y1n5hs2x6`.
+The sorted closure path list has SHA-256 `760a0f48733e3a6fa59d8948c6bc0dcf7c3fddc40e3b1defdefac3f28e0893dc`.
 The fleet link resolves to `/nix/store/4claq4g256z5iqn5k2x3g9h0j3r4fqq0-orrery-fleet/libexec/orrery-fleet`.
 Keep the verified closure rooted on both hosts via the existing approved maintenance route.
 The wrapper pins the probe and schema sources at
-`/nix/store/k3ly9xf0qxcl2p1f4blywphqlmihrqv2-source`. Check their inputs against the final assembly,
+`/nix/store/hcbyr7sixdcpkrj8qpfd9wx6zpsdzk3l-source`. Check their inputs against the final assembly,
 including changes.sql, baseline.sql, roles.sql, protocol and the service layout. The additive storage CPU
 sample keeps protocol v8 with fingerprint
 `84c79a00b2c7d7732fc9585f319e4ff8c2cd6f3a5bf37dc2237939b7ff0ccd4e`. Rebuild and review again
@@ -78,7 +78,7 @@ with `/etc/orrery-shipping` as the argument. It checks both hashes, runs the bun
 private copy, runs real disposable PostgreSQL, and substitutes only the verified executable path into the
 existing two-host simulator. The simulator supplies its own systemd, Nix, SSH and permission answers.
 No Shipper participates. The process replacement, wrong-copy, writer denial, handback, post-commit refusal,
-watch and success cases must pass. Include failed second reservation, lost reply, failed snapshot,
+watch and success cases must pass. A stalled serving image read must leave enough permit time for handback. Include failed second reservation, lost reply, failed snapshot,
 missing cancellation proof, lost watch during copy, hold inside the stop loop, interrupted restart on
 both sides of selection, denied return, premature predecessor and joint alert checks. Require executor
 loss with temporary PostgreSQL gone immediately before and after the writes marker. Confirm return to

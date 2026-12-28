@@ -7,13 +7,13 @@ bin=${1:?give the absolute bin directory of the reviewed or installed pair}
 test "${bin:0:1}" = /
 sha256sum -c <<SUM
 a4c26ec2fa3f411442ad9a83b1cb65da842e697816fc83239f2e8db01ecbde8e  $bin/orrery-fleet
-871354d836e0674b0bffaf105af15d06201fc5b420b02c7df4484ad22d48772f  $bin/orrery-joint
+83ecd4606c82bc35aa78741a8e97ce5cad8e286b97ac4f3bedfe25e15c6dd917  $bin/orrery-joint
 SUM
 tmp=$(mktemp -d /tmp/joint.XXXXXXXX)
 trap 'rm -r -- "$tmp"' EXIT
 # Run the installed Python sources with only the tests supplied by this tree.
 # The immutable wrapper names its interpreter, PostgreSQL and source closure.
-source=/nix/store/k3ly9xf0qxcl2p1f4blywphqlmihrqv2-source
+source=/nix/store/hcbyr7sixdcpkrj8qpfd9wx6zpsdzk3l-source
 py=/nix/store/xahxrjs30p3mw0a42bqg9ikgkikskw8m-python3-3.14.8/bin/python3
 pg=/nix/store/vq4kynp3jwqh97z58bqbz0hyamhqayyp-postgresql-18.6/bin
 # Exercise the exact controller schema and recovery code from this tree.
