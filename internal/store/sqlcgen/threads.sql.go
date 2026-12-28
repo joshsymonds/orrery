@@ -155,6 +155,40 @@ func (q *Queries) HostConversationDirs(ctx context.Context, host string) ([]Host
 	return items, nil
 }
 
+const pendingScheduleProjects = `-- name: PendingScheduleProjects :many
+SELECT DISTINCT project_host, project_dir FROM project_schedules
+WHERE project_dir <> '' AND NOT orrery_internal.schedule_ended(data)
+ORDER BY project_host, project_dir
+`
+
+type PendingScheduleProjectsRow struct {
+	ProjectHost string
+	ProjectDir  string
+}
+
+func (q *Queries) PendingScheduleProjects(ctx context.Context) ([]PendingScheduleProjectsRow, error) {
+	rows, err := q.db.QueryContext(ctx, pendingScheduleProjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingScheduleProjectsRow
+	for rows.Next() {
+		var i PendingScheduleProjectsRow
+		if err := rows.Scan(&i.ProjectHost, &i.ProjectDir); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const serviceHistory = `-- name: ServiceHistory :many
 SELECT e.kind, e.payload, COALESCE(d.data, ''::bytea)::bytea AS refs
 FROM (

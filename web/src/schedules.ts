@@ -6,7 +6,7 @@ import type { Client } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { Schedule, Schedules } from "./gen/orrery/v1/schedules_pb";
-import { checkoutKey, type Project, projectOf } from "./tree";
+import { checkoutKey, type Project, projectOf, type ScheduleRoutes } from "./tree";
 
 export type ScheduleClient = Client<typeof Schedules>;
 
@@ -74,10 +74,19 @@ export function useSchedules(client: ScheduleClient, beat: unknown, active: bool
 }
 
 // scheduleProject is the project a schedule belongs to, keyed as the tree keys it and holding no conversation.
-export function scheduleProject({ project }: Schedule, serving: string, routes?: ReadonlyMap<string, string>): Project {
+export function scheduleProject({ project }: Schedule, serving: string, routes?: ScheduleRoutes): Project {
   const dir = project?.dir ?? "";
   const host = project?.host || serving;
-  const key = routes?.get(checkoutKey(dir, host, serving));
+  let key = routes?.get(checkoutKey(dir, host, serving));
+  // The only pane at a subdirectory can disappear on reconnect. Use the
+  // nearest Shipper on this host, stopping at ambiguous checkout boundaries.
+  for (let end = dir.lastIndexOf("/"); !key && routes?.roots && end > 0; end = dir.lastIndexOf("/", end - 1)) {
+    const parent = checkoutKey(dir.slice(0, end), host, serving);
+    if (!routes.roots.has(parent)) continue;
+    const group = routes.get(parent);
+    if (group !== parent) key = group;
+    break;
+  }
   const place = projectOf(dir, host, serving, "checkout");
   return { ...place, key: key ?? place.key, convos: [], ended: [] };
 }
@@ -89,7 +98,7 @@ export function pending(schedule: Schedule): boolean {
 
 // schedulesOf is the schedules of the project under key: the pending ones, soonest first and those with no next run last,
 // then the finished, latest changed first.
-export function schedulesOf(all: readonly Schedule[], key: string, serving: string, routes?: ReadonlyMap<string, string>): { pending: Schedule[]; finished: Schedule[] } {
+export function schedulesOf(all: readonly Schedule[], key: string, serving: string, routes?: ScheduleRoutes): { pending: Schedule[]; finished: Schedule[] } {
   const own = all.filter((schedule) => scheduleProject(schedule, serving, routes).key === key);
   const next = ({ nextRun }: Schedule) => Number(nextRun) || Number.MAX_SAFE_INTEGER;
   return {
@@ -105,7 +114,7 @@ export interface ScheduleCount {
   finished: number;
 }
 
-export function countSchedules(all: readonly Schedule[], serving: string, routes?: ReadonlyMap<string, string>): ReadonlyMap<string, ScheduleCount> {
+export function countSchedules(all: readonly Schedule[], serving: string, routes?: ScheduleRoutes): ReadonlyMap<string, ScheduleCount> {
   const counts = new Map<string, ScheduleCount>();
   for (const schedule of all) {
     const { key } = scheduleProject(schedule, serving, routes);

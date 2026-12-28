@@ -404,3 +404,13 @@ test("A server-cleaned schedule path finds its checkout even when the listed dir
   const routes = scheduleRoutes([work], serving);
   assert.equal(scheduleProject(schedule, serving, routes).key, treeOf([work])[0].key);
 });
+
+test("remote schedule beneath a listed Shipper remains on its card after the pane closes", () => {
+  const rows = ["/work/app", "/work/app.worktrees/demo"].map((project, i) =>
+    makeRow({ key: String(i), label: "Shipper", host: "dock", serviceRole: "shipper", project, repositoryId: "repo" + i }));
+  const routes = scheduleRoutes(rows, serving);
+  for (const row of rows) {
+    const schedule = create(ScheduleSchema, { project: { host: row.host, dir: row.project + "/src" } });
+    assert.equal(scheduleProject(schedule, serving, routes).key, treeOf([row])[0].key);
+  }
+});

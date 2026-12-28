@@ -141,3 +141,12 @@ func (r ServiceSeen) applyEngine(ctx context.Context, q *sqlcgen.Queries, now ti
 	}
 	return err
 }
+
+// PendingScheduleProjects includes idle checkouts without a conversation yet.
+func (s *Store) PendingScheduleProjects(ctx context.Context) ([]sqlcgen.PendingScheduleProjectsRow, error) {
+	rows, err := sqlcgen.New(s.read).PendingScheduleProjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read schedule projects: %w", err)
+	}
+	return rows, nil
+}

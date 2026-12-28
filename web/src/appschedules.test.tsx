@@ -38,7 +38,7 @@ interface Mounted {
 
 // withApp mounts App fresh, with no address, over the rows and slices: nothing is remembered from an earlier page.
 // The host brine is configured and offline.
-async function withApp(t: TestContext, rows: Row[], slices: Partial<Slices>, check: (mounted: Mounted) => Promise<void>): Promise<void> {
+async function withApp(t: TestContext, rows: Row[], slices: Partial<Slices>, check: (mounted: Mounted) => Promise<void>, address?: Address): Promise<void> {
   const window = installTestDom();
   const root = document.createElement("div");
   document.body.append(root);
@@ -58,7 +58,7 @@ async function withApp(t: TestContext, rows: Row[], slices: Partial<Slices>, che
   const reports: Address[] = [];
   try {
     await act(() => render(
-      <App rows={rows} now={now} clients={clients} onAddress={(address) => reports.push(address)}
+      <App address={address} rows={rows} now={now} clients={clients} onAddress={(address) => reports.push(address)}
         host={host} />, root));
     await check({
       root, schedules, reports, shows,
@@ -235,4 +235,12 @@ test("Opening the card from an older remote conversation keeps that working chec
     await press("button.proj");
     assert.equal((await shows(".proj-head .path")).textContent, "/remote/lighthouse");
   });
+});
+
+test("a saved checkout address still opens its schedule after repository discovery", async (t) => {
+  const work = row("talk", { host: "brine", repositoryId: "mapped" });
+  const schedule = makeSchedule({ id: "pending", title: "Still here", project: { host: work.host, dir: here } });
+  await withApp(t, [work], { schedules: [schedule] }, async ({ shows }) => {
+    await shows("section.project .job .t", "Still here");
+  }, { view: "inbox", entry: { kind: "project", key: "brine|" + here } });
 });

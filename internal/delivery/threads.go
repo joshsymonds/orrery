@@ -186,6 +186,15 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 	if panesOnly {
 		return d, nil
 	}
+	if id == "" {
+		schedules, err := c.db.PendingScheduleProjects(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("index scheduled checkouts: %w", err)
+		}
+		for _, schedule := range schedules {
+			d.addAddress(c.location(schedule.ProjectHost, schedule.ProjectDir))
+		}
+	}
 	d.indexRows(c, rows)
 	return c.discoverShippers(ctx, d, id, shipperID && !ordinary)
 }

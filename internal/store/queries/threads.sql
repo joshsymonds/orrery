@@ -25,3 +25,8 @@ ORDER BY e.seq;
 
 -- name: ServiceSources :many
 SELECT id, version, closed FROM deliveries WHERE position('/' in id) = 0 OR (NOT closed AND id LIKE 'shipping/%') ORDER BY id;
+
+-- name: PendingScheduleProjects :many
+SELECT DISTINCT project_host, project_dir FROM project_schedules
+WHERE project_dir <> '' AND NOT orrery_internal.schedule_ended(data)
+ORDER BY project_host, project_dir;

@@ -566,7 +566,7 @@ function LiveApp({
   const pageDrawn = wide || rowOpened;
   // The project whose page is open, while a page is drawn. The project page takes the page area, so the
   // conversation does not draw while it is shown.
-  const shownProject = pageDrawn ? projectKey : null;
+  const shownProject = pageDrawn && projectKey !== null ? routes.get(projectKey) ?? projectKey : null;
   // The collapsed inbox's rail draws a tile per project of the inbox, whatever the view, and the tile of the project that
   // holds the open page is current. The flyout is drawn only while the inbox is collapsed, on a project the rail draws.
   const flyoutProject = collapsed && flyout !== null ? railTree.find((project) => project.key === flyout.key) : undefined;

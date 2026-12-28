@@ -119,18 +119,22 @@ export function buildTree(input: TreeInput): Project[] {
   return [...projects.values()].sort(byProjectName);
 }
 
+export type ScheduleRoutes = ReadonlyMap<string, string> & { readonly roots?: ReadonlySet<string> };
+
 // Schedules are still addressed by host and directory. Map a schedule to
 // the repository card only if that checkout names a single group. Never
 // change a conversation route or merge two groups on a path match.
-export function scheduleRoutes(rows: readonly Row[], serving: string): ReadonlyMap<string, string> {
+export function scheduleRoutes(rows: readonly Row[], serving: string): ScheduleRoutes {
+  const roots = new Set<string>();
   const routes = new Map<string, string>();
   for (const row of rows) {
     if (!row.project || row.serviceRole === "scheduler") continue;
     const place = checkoutKey(row.project, row.host, serving);
     const group = groupKey(row, row.repositoryId ? place : projectOf(row.project, row.host, serving).key);
+    if (row.serviceRole === "shipper" && row.repositoryId) roots.add(place);
     routes.set(place, routes.has(place) && routes.get(place) !== group ? place : group);
   }
-  return routes;
+  return Object.assign(routes, { roots });
 }
 
 // For project actions prefer the open checkout, then the most recent
