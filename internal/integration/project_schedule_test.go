@@ -368,6 +368,7 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 	secret := p.destination(t)
 	start, addr := portableController(t, p, secret)
 	daemon := start()
+	followWallClock(t, driver, daemon)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	node := portableNode(t, p, addr, secret)
 	defer func() { wantExit(t, node.stop(t), 0) }()
