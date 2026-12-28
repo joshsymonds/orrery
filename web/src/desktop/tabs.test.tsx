@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { InboxRow } from "../inboxrow";
+import * as nav from "../testnavigation";
 import { assertNone, installTestDom, removeTestDom } from "../testdom";
 import { rowTarget, type Workspace } from "./contracts";
 import { fixture } from "./fixture";
@@ -760,6 +761,46 @@ test("Service conversations retain Inbox, project status and ordered fleet polic
     [{kind:"inbox"}, {kind:"session", session:"ship"}]);
   assert.ok(root.querySelector("[role=tab][aria-selected=true] [data-service=shipper]"));
   assert.equal(root.querySelector("[role=tab][aria-selected=true]")?.getAttribute("aria-label"), "Shipper — /src/api · dock");
+});
+
+test("A same-second Shipper reply returns to the mounted Inbox count and new filter", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null, root); removeTestDom(dom); });
+  const { app, state, bridge } = fixture();
+  const at = BigInt(app.now);
+  const listing = (seen: bigint) => rowsFrom([], [], [
+    create(HeadlessSessionSchema, { id: "ship", serviceRole: "shipper", repositoryId: "one", dir: "/api",
+      state: "idle", changed: at, seen }),
+    create(HeadlessSessionSchema, { id: "work", repositoryId: "one", dir: "/api", state: "idle", changed: at, seen: at }),
+  ]);
+  const initial = listing(at - 1n);
+  const tab = newTab(rowTarget(initial[0]), []);
+  Object.assign(state.windows[0], { tabs: [tab], selected: tab.id });
+  const draw = (rows: typeof initial) => act(async () => {
+    render(renderWorkspace({ ...app, rows, answered: true }, { bridge }), root);
+    await flushBridge();
+  });
+  const count = () => root.querySelector(".inbox-attn .fchip.new b")?.textContent;
+  const unseen = () => !!root.querySelector(".inbox-rows [data-service=shipper][data-unseen]");
+  await draw(initial);
+  await nav.control(".dt-head button.more");
+  await nav.menuItem("Show Inbox sidebar");
+  assert.equal(count(), "1");
+  assert.ok(unseen());
+  await nav.markSeen();
+  await draw(initial);
+  assert.equal(count(), undefined, "the successful read clears the count before a refresh");
+  assert.ok(!unseen());
+
+  // The next list may already include the new reply, with no intervening seen list.
+  await draw(listing(at - 1n));
+  assert.equal(count(), "1", "the server reports a new reply at the same changed time");
+  assert.ok(unseen());
+  await nav.control(".inbox-attn .fchip.new");
+  assert.deepEqual([...root.querySelectorAll(".inbox-rows [data-row]")].map(el => el.getAttribute("data-key")),
+    ["session:ship"]);
 });
 
 test("Opening the Shipper from a project leaves the Inbox on its list", async t => {
