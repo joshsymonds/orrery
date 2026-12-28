@@ -231,3 +231,42 @@ func checkStagedDeliveryRevocation(t *testing.T, duringSample bool) {
 		t.Fatal("canceled", canceled.Load(), r, err)
 	}
 }
+
+func TestReservationAfterProbeCheck(t *testing.T) {
+	f := newCaptureFixture(t)
+	var probes atomic.Int32
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == probeCommand {
+			probes.Add(1)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	dir, o, fl, target, snap := f.authorityFlight(t)
+	a := o.workerAttempt(fl)
+	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if r, err := f.beforeProbe(ctx, dir, a, target, fl); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	change := fleet.PolicyChange{
+		Host:     "builder",
+		Revision: snap.Hosts[0].Owner.Revision,
+		Message:  "reserve",
+		Action:   "reserve",
+		Until:    f.now().Add(3 * time.Hour),
+	}
+	if err := f.ledger.ApplyPolicy(ctx, change); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.sendScheduled(ctx, dir, a, target, fl)
+	if err != nil || r == nil || r.Replace != replaceNever || r.Acknowledged != 0 {
+		t.Fatal(r, err)
+	}
+	if probes.Load() != 0 {
+		t.Fatal("probe sent during reservation")
+	}
+}

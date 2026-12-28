@@ -336,18 +336,7 @@ func (c *Controller) followScheduled(ctx context.Context, dir string, j *job, ta
 		if result, failure := c.beforeProbe(ctx, dir, a, target, f); result != nil || failure != nil {
 			return result, failure
 		}
-		op := probeCommand
-		if f.Launch != "" {
-			op = waitCommand
-		}
-		if exists(dir, cancelFile) {
-			op = cancelCommand
-		}
-		answer, sendErr := target.send(ctx, f.control(op))
-		if sendErr != nil {
-			return nil, fmt.Errorf("observe scheduled command: %w", sendErr)
-		}
-		result, failure := c.observeScheduled(ctx, dir, f, a, answer)
+		result, failure := c.sendScheduled(ctx, dir, a, target, f)
 		if result != nil || failure != nil {
 			return result, failure
 		}
@@ -357,6 +346,34 @@ func (c *Controller) followScheduled(ctx context.Context, dir string, j *job, ta
 		case <-time.After(refresh):
 		}
 	}
+}
+
+// Only a probe can initiate a new launch. Commit the ticket after the
+// dispatch marker, immediately before the RPC, so an intervening reservation
+// can still prevent the send. Never delay a stop or a wait on a policy edit.
+func (c *Controller) sendScheduled(
+	ctx context.Context,
+	dir string,
+	a *v1.CommandAttempt,
+	target commandTarget,
+	f *flight,
+) (*receipt, error) {
+	op := probeCommand
+	switch {
+	case exists(dir, cancelFile):
+		op = cancelCommand
+	case f.Launch != "":
+		op = waitCommand
+	default:
+		if err := c.ledger.BeginProbe(ctx, f.Reservation.Ticket); err != nil {
+			return c.withdrawDispatch(ctx, dir, a, target, f, err)
+		}
+	}
+	answer, err := target.send(ctx, f.control(op))
+	if err != nil {
+		return nil, fmt.Errorf("observe scheduled command: %w", err)
+	}
+	return c.observeScheduled(ctx, dir, f, a, answer)
 }
 
 // An interrupted dispatch might have reached the worker. Read its durable
@@ -414,7 +431,7 @@ func (c *Controller) authorizeProbe(
 	if permissionErr != nil {
 		return c.withdrawDispatch(ctx, dir, a, target, f, permissionErr)
 	}
-	err = c.ledger.BeginProbe(ctx, f.Reservation.Ticket)
+	err = c.ledger.CheckStart(ctx, f.Reservation.Ticket)
 	if err != nil {
 		return c.withdrawDispatch(ctx, dir, a, target, f, err)
 	}
