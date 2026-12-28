@@ -151,6 +151,27 @@ class Executor:
         self.service("start")
         freeze(self.directory/"started", True)
 
+    def resume_committed(self):
+        root = self.directory
+        require(not os.path.lexists(root/"started") and (root/"verified").is_file(), "repair forward")
+        target = read(root/"verified")
+        if os.path.lexists(root/"selected"):
+            require(read(root/"selected") == target, "repair forward")
+            self.start_selected()
+        else:
+            # A replacement may complete the original decision only while
+            # selection has not begun and both service fences remain intact.
+            require((root/"fencing").is_file() and (root/"stopped").is_file()
+                    and time.time() < self.deadline, "repair forward")
+            self.each("inspect")
+            self.each("check")
+            self.db.recover_fenced()
+            self.recheck_watch_and_permits()
+            require(time.time() < self.deadline, "expired during recovery")
+            self.enable()
+        coordinated.check(root/"joint", self.plan, "controller", target, self.deadline)
+        self.follow_originals(root/"joint", target)
+
     def handback_if_fenced(self):
         require(not os.path.lexists(self.directory / "writes-possible"), "repair forward")
         if not os.path.lexists(self.directory / "fencing"):
@@ -184,17 +205,10 @@ class Executor:
             if any((root / name).exists() for name in ("finished", "returned", "cancelled")):
                 return
             if os.path.lexists(root/"writes-possible"):
-                # A completed selection permits only the unfinished service
-                # start. Never replay enable, reselect data or clear a failure.
-                require((root/"selected").is_file() and not os.path.lexists(root/"started")
-                        and read(root/"selected") == read(root/"verified"), "repair forward")
-                self.start_selected()
-                target = read(root/"verified")
-                coordinated.check(root/"joint", self.plan, "controller", target, self.deadline)
-                self.follow_originals(root/"joint", target)
+                self.resume_committed()
                 return
             if (root / "reserving").exists() or (root / "joint").exists():
-                # Never retry enable, or cancel an older operation lacking intent records.
+                # Never cancel an older operation lacking intent records.
                 if (root / "reserving").is_file() and not os.path.lexists(root / "fencing"):
                     self.cancel()
                 else:

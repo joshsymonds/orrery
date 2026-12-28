@@ -480,7 +480,9 @@ Do not submit again or substitute a directory.
    image including the new tables, then rechecks the watch, authorizations, identities and fences.
 3. Before `writes-possible`, failure or process replacement may hand back under the original permits only with
    uninterrupted fences, a clean unchanged source and known host state. It stops its own staged postmaster,
-   restores the two pinned systems in reverse order and checks the original store on startup. Both
+   restores the two pinned systems in reverse order and checks the original store on startup.
+   If the independent service died and took its temporary postmaster with it, require the same
+   staged directory and cluster, intact writer fence, clean shutdown, and no PID, socket or socket lock. Both
    `reverted` receipts retain exclusion through restart. Only after both starts may `joint-return` verify
    the prior package, profile and system, first on the node and then on the watched controller. Check
    the `returned` record, original service executables and watch alert. The paired `reverted` record lets
@@ -492,9 +494,13 @@ Do not submit again or substitute a directory.
    atomically exchanges the fixed pgdata path for a symlink to the verified copy. Preserve
    `pgdata.before-SYSTEM` and the complete operation directory. Its `copy/pgdata` is now permanent storage.
    The normal PostgreSQL service must show the same image again before releasing the controller.
+   Before selection begins, a replacement executor checks both unit fences, permits and watch.
+   It requires the original stopped source and the recorded temporary cluster. After a clean loss
+   as above it restarts only that cluster with the writer rejection in force. It verifies the live
+   rejection and complete image again and refreshes both hosts' checks before continuing the commit.
    With `selected` matching `verified` and no `started`, replacement can finish the guarded service start
    and paired probes. Ambiguous selection, changed data or an interrupted probe requires forward inspection.
-   Never replay enable or remove a marker to retry.
+   Never manually replay enable or remove a marker to retry.
 5. [Paired probes](../../scripts/delivery/probes/coordinated.py) require the new revision, v8 registration, a
    fresh remote execution and retrieval, both original receipts, Releases, sessions and work. The independent
    service follows the original results. Both receipts must finish healthy, the watch disarm and `finished`

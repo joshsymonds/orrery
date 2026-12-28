@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -56,6 +57,98 @@ class ServingTest(unittest.TestCase):
 
     def recover(self):
         return Serving(self.directory, self.locator, self.source)
+
+    def lose_executor(self, committed):
+        sys.path.insert(0, str(HERE.parents[2] / "scripts/delivery/probes"))
+        self.addCleanup(sys.path.pop, 0)
+        import joint
+        from joint_test import pair
+
+        root = self.directory
+        ops = pair()
+        (root / "joint").mkdir()
+        joint.freeze(root / "fencing", True)
+        joint.freeze(root / "stopped", self.old)
+        child = os.fork()
+        if not child:
+            try:
+                executor = joint.Executor(root, ops, self.recover())
+                executor.call = lambda host, verb: None
+
+                def stage():
+                    executor.db.activate(self.target)
+                    identity = verify_endpoint(self.locator, self.copy)
+                    executor.record_verified(identity)
+                    if not committed:
+                        os._exit(7)
+                    return identity
+
+                handoff(self.marker, stage, lambda: os._exit(7), self.fail)
+            finally:
+                os._exit(1)
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), 7)
+        self.assertEqual(self.marker.exists(), committed)
+        self.assertFalse((root / "selected").exists())
+        # The service manager cleans up the executor's temporary postmaster.
+        self.stop(self.target)
+        self.assertFalse((self.root / ".s.PGSQL.5432").exists())
+        executor = joint.Executor(root, ops, self.recover())
+        self.calls = []
+
+        def dispatch(host, verb):
+            self.calls.append((host, verb))
+            if verb == "commit":
+                executor.db.verify_fence()
+            if verb == "start" and host == joint.HOSTS[-1]:
+                self.start(self.source)
+                executor.db.verify_started()
+
+        executor.call = dispatch
+        return executor
+
+    def test_loss_before_marker(self):
+        executor = self.lose_executor(False)
+        lock = self.root / ".s.PGSQL.5432.lock"
+        lock.touch()
+        with self.assertRaisesRegex(ValueError, "occupied"):
+            executor.run()
+        lock.unlink()
+        executor.run()
+        self.assertTrue((self.directory / "returned").exists())
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(self.source.is_symlink())
+        self.assertEqual(self.sql("SELECT system_identifier FROM pg_control_system()"), self.old["system"])
+        self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
+
+    def test_loss_after_marker(self):
+        inode = self.source.stat().st_ino
+        executor = self.lose_executor(True)
+        with self.assertRaisesRegex(ValueError, "forward recovery"):
+            executor.db.handback()
+        with patch.object(executor, "call", side_effect=ValueError("lost fence")):
+            with self.assertRaisesRegex(ValueError, "lost fence"):
+                executor.run()
+        self.assertFalse((self.target / "postmaster.pid").exists())
+        with patch("coordinated.check") as checks:
+            executor.run()
+        self.assertEqual([c.args[2] for c in checks.call_args_list], ["controller", "follow"])
+        self.assertTrue((self.directory / "finished").exists())
+        self.assertEqual([v for _, v in self.calls if v in ("commit", "start", "handback")],
+                         ["commit", "commit", "start", "start"])
+        self.assertEqual(self.source.resolve(), self.target)
+        old, = self.source.parent.glob("pgdata.before-*")
+        self.assertEqual(old.stat().st_ino, inode)
+        self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
+
+    def test_loss_with_changed_image(self):
+        executor = self.lose_executor(True)
+        self.start(self.target)
+        self.sql("SET session_replication_role=replica; UPDATE pending_notice_ids SET high=17")
+        self.stop(self.target)
+        with self.assertRaisesRegex(ValueError, "differs"):
+            executor.run()
+        self.assertFalse(self.source.is_symlink())
+        self.assertFalse(any(v in ("commit", "start", "handback") for _, v in self.calls))
 
     def test_enable(self):
         inode = self.source.stat().st_ino

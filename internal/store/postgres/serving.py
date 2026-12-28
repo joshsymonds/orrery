@@ -3,8 +3,8 @@
 The executor fences systemd and controller restarts, verifies the image and
 owns writes-possible. The unit keeps its fixed -D argument and all its other
 settings. After enable the operation's copy is permanent serving storage.
-Recover with the original three paths. Losing a postmaster before its
-identity or shutdown is recorded leaves an ambiguous fence. Fail closed.
+Recover with the original three paths. A missing temporary postmaster
+requires a known identity, clean shutdown and an unoccupied endpoint.
 """
 import ctypes
 import hashlib
@@ -167,10 +167,14 @@ class Serving:
             stream.write(HBA)
             stream.flush()
             os.fsync(stream.fileno())
-        self._save(state, phase="starting", target=identity(target), system=system)
+        self._save(state, phase="starting", target=identity(target), system=system,
+                   image=(target.parent / "image").read_text().split()[0])
+        self._start_fenced(state)
+
+    def _start_fenced(self, state):
         options = shlex.join(["-k", self.socket, "-p", "5432", "-c", "listen_addresses=",
                               "-c", f"hba_file={self.hba}"])
-        self._run("pg_ctl", "-D", target, "-w", "-l", self.directory / "fenced.log", "start", "-o", options)
+        self._run("pg_ctl", "-D", self.target, "-w", "-l", self.directory / "fenced.log", "start", "-o", options)
         self._save(state, phase="running", postmaster=self._fence(state))
 
     def _fence(self, state):
@@ -202,18 +206,28 @@ class Serving:
         self._check_source(state, self.selection)
         self._save(state, phase=phase, shutdown=digest)
 
+    def _lost_postmaster(self, state):
+        if os.path.lexists(self.target / "postmaster.pid"):
+            return False
+        self._idle()
+        if (self.target.resolve(strict=True) != self.target or identity(self.target) != state["target"]
+                or self.hba.is_symlink() or self.hba.read_text() != HBA):
+            raise ValueError("changed target or writer fence")
+        self._control(self.target, state["system"])
+        return True
+
     def handback(self):
         self._before_writes()
         state = self._load("stopped", "running", "returned")
-        if state["phase"] == "running":
+        if state["phase"] == "running" and not self._lost_postmaster(state):
             self._stop(state, "returned")
         self._idle()
         self._before_writes()
         self._check_source(state, self.selection)
-        if state["phase"] == "stopped":
+        if state["phase"] != "returned":
             self._save(state, phase="returned")
 
-    def enable(self):
+    def _commit_marker(self):
         try:
             marker = self.marker.lstat()
         except FileNotFoundError:
@@ -225,6 +239,28 @@ class Serving:
         with self.marker.open("rb") as stream:
             os.fsync(stream.fileno())
         sync_directory(self.directory)
+
+    def _verify_image(self, state, original):
+        from cutover import Copy, verify_endpoint
+        copy = Copy(original, bytes.fromhex(state["control"]), self.target, state["image"], self.location)
+        expected = json.loads((self.directory / "verified").read_text())
+        if verify_endpoint(self.locator, copy) != expected:
+            raise ValueError("service did not open the verified image")
+
+    def recover_fenced(self):
+        """Recover only before selection, with both service fences still held."""
+        self._commit_marker()
+        state = self._load("running")
+        if state["store"] != json.loads((self.directory / "stopped").read_text()):
+            raise ValueError("unexpected stopped source")
+        if self._lost_postmaster(state):
+            self._start_fenced(state)
+        self.verify_fence()
+        self._verify_image(state, self.source)
+        self.verify_fence()
+
+    def enable(self):
+        self._commit_marker()
         state = json.loads(self.record.read_text())
         if state["phase"] == "running":
             self._stop(state, "selecting")
@@ -256,14 +292,11 @@ class Serving:
         if os.path.lexists(self.marker):
             if state["phase"] != "selecting" or identity(self.target) != state["target"]:
                 raise ValueError("unconfirmed serving copy")
-            from cutover import Copy, verify_endpoint
             previous = self.selection.with_name("pgdata.before-" + state["system"])
             self._check_source(state, previous)
-            image = (self.target.parent / "image").read_text().split()[0]
-            copy = Copy(previous, bytes.fromhex(state["control"]), self.target, image, self.location)
-            expected = json.loads((self.directory / "verified").read_text())
-            if self.selection.readlink() != self.target or verify_endpoint(self.locator, copy) != expected:
-                raise ValueError("service did not open the verified image")
+            if self.selection.readlink() != self.target:
+                raise ValueError("unexpected persistent selection")
+            self._verify_image(state, previous)
         else:
             if state["phase"] != "returned" or identity(self.selection) != state["selection"]:
                 raise ValueError("unconfirmed handback")
