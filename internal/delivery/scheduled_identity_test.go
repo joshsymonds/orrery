@@ -37,7 +37,18 @@ func TestScheduledRecoveryWithoutCapacity(t *testing.T) {
 // Refuse full samples after enrollment and require real fenced controls.
 func TestScheduledRecoverAndStopWithoutScan(t *testing.T) {
 	f := newCaptureFixture(t)
-	var enrolled, stopped, cleaned atomic.Bool
+	var enrolled, waited, stopped, cleaned atomic.Bool
+	var originalRoot string
+	checkControl := func(q *wire.CommandWork) {
+		t.Helper()
+		a := q.Request.GetAttempt()
+		p := a.GetPlacement()
+		if q.Execution != "run" || q.Request.GetRootId() != originalRoot ||
+			a.GetExecution() != "run" || a.GetHost() != "builder" ||
+			p.GetHost() != "builder" || p.GetBoot() != "original" || p.GetFence() != 7 {
+			t.Errorf("%v lost original placement (root %q): %v", q.Operation, originalRoot, q)
+		}
+	}
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		if !enrolled.Load() {
 			return idleNode(ctx, root, scope, q)
@@ -47,11 +58,16 @@ func TestScheduledRecoverAndStopWithoutScan(t *testing.T) {
 			if q.Directory != identityOnly {
 				return nil, errors.New("capacity unavailable")
 			}
+		case waitCommand:
+			checkControl(q)
+			waited.Store(true)
 		case cancelCommand:
+			checkControl(q)
 			stopped.Store(true)
 		case cleanCommand:
+			checkControl(q)
 			cleaned.Store(true)
-		case reserveCommand, waitCommand:
+		case reserveCommand:
 		default:
 			return nil, errors.New("unexpected launch")
 		}
@@ -67,6 +83,7 @@ func TestScheduledRecoverAndStopWithoutScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	originalRoot = member.Target.Root
 	enrolled.Store(true)
 	answer, err := target.send(ctx, &wire.CommandWork{Operation: reserveCommand, Execution: "run"})
 	if err != nil {
@@ -93,7 +110,7 @@ func TestScheduledRecoverAndStopWithoutScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := f.followScheduled(ctx, dir, j, target)
-	if err != nil || result == nil || result.Ended != 124 || result.Acknowledged != 123 {
+	if err != nil || !waited.Load() || result == nil || result.Ended != 124 || result.Acknowledged != 123 {
 		t.Fatal(result, err)
 	}
 	if err = f.cleanupScheduled(ctx, flight, true); err != nil || !stopped.Load() || !cleaned.Load() {
