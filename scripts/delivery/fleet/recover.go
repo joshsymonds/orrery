@@ -38,6 +38,12 @@ func (h *host) recover(ctx context.Context, id string, d *decision) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	if r.Joint != "" {
+		return nil, refuse("joint operation requires the coordinator")
+	}
+	if checkErr := h.noJoint(); checkErr != nil {
+		return nil, checkErr
+	}
 	if d == nil || slices.ContainsFunc(r.Decisions, func(known decision) bool { return known.ID == d.ID }) {
 		return h.resume(ctx, r)
 	}

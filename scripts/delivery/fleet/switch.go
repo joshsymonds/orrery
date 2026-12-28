@@ -163,6 +163,7 @@ type receipt struct {
 	verdict
 
 	Operation       operation   `json:"operation"`
+	Joint           string      `json:"joint,omitempty"`
 	Digest          string      `json:"digest"`
 	PreviousPackage string      `json:"previousPackage"`
 	Switch          *transition `json:"switch"`
@@ -274,6 +275,12 @@ func (h *host) accept(ctx context.Context, o operation) (any, error) {
 	found, err := load(h.record(operations, o.ID), known)
 	if err != nil {
 		return nil, err
+	}
+	if known.Joint != "" {
+		return nil, refuse("joint operation requires the coordinator")
+	}
+	if checkErr := h.noJoint(); checkErr != nil {
+		return nil, checkErr
 	}
 	if found && known.Digest == sum {
 		return h.resume(ctx, known)
@@ -463,6 +470,9 @@ func (h *host) supervise(ctx context.Context, id string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if r.Joint != "" {
+		return nil, refuse("joint operation requires the coordinator")
+	}
 	if r.active().Phase == phaseSettled {
 		return r, nil
 	}
@@ -635,7 +645,7 @@ func (h *host) expected(ctx context.Context, t *transition) (present bool, err e
 	return now.at(t.To), nil
 }
 
-func (h *host) activate(ctx context.Context, r *receipt, t *transition, lock *os.File) error {
+func (h *host) switchSystem(ctx context.Context, t *transition, lock *os.File) {
 	// Nothing cancels an activation halfway. It holds the lock itself, so it is noticed if this process dies.
 	ctx = context.WithoutCancel(ctx)
 	files := []*os.File{lock}
@@ -644,6 +654,11 @@ func (h *host) activate(ctx context.Context, r *receipt, t *transition, lock *os
 		done = do(ctx, call{argv: []string{activation(t.To), "switch"}, files: files})
 	}
 	t.Exit, t.Output = &done.code, brief(done.both())
+}
+
+func (h *host) activate(ctx context.Context, r *receipt, t *transition, lock *os.File) error {
+	ctx = context.WithoutCancel(ctx)
+	h.switchSystem(ctx, t, lock)
 	now, err := h.observe(ctx)
 	if err != nil {
 		return err
@@ -652,12 +667,12 @@ func (h *host) activate(ctx context.Context, r *receipt, t *transition, lock *os
 	case now.at(t.To):
 		t.confirm()
 	case now.at(t.From):
-		t.settle(outcomeFailed, fmt.Sprintf("the activation exited with %d and changed nothing", done.code))
+		t.settle(outcomeFailed, fmt.Sprintf("the activation exited with %d and changed nothing", *t.Exit))
 	default:
 		t.settle(
 			outcomeUncertain,
 			fmt.Sprintf("the activation exited with %d: the profile is %s and the running system is %s",
-				done.code, now.Profile, now.System),
+				*t.Exit, now.Profile, now.System),
 		)
 	}
 	return h.store(r)
@@ -701,6 +716,12 @@ func (h *host) authorize(ctx context.Context, r *receipt, t *transition) error {
 
 // settledOthers keeps one outstanding write per host across Releases, including one that a restart left behind.
 func (h *host) settledOthers(id string) error {
+	return h.checkOthers(id, false)
+}
+
+func (h *host) noJoint() error { return h.checkOthers("", false) }
+
+func (h *host) checkOthers(id string, reserving bool) error {
 	names, err := filepath.Glob(h.record(operations, "*"))
 	if err != nil {
 		return fmt.Errorf("find other operations: %w", err)
@@ -713,7 +734,16 @@ func (h *host) settledOthers(id string) error {
 		if other.Operation.ID == id {
 			continue
 		}
+		if other.Joint != "" && other.Joint != jointFinished && other.Joint != jointReturned {
+			return refuse("joint operation %s still owns this host", other.Operation.ID)
+		}
+		if id == "" {
+			continue
+		}
 		t := other.active()
+		if reserving && t.Phase != phaseSettled {
+			return refuse("operation %s has not settled", other.Operation.ID)
+		}
 		if t.Outcome == outcomeUncertain || t.Phase == phaseIntent || t.Phase == phaseActivated {
 			return refuse("the operation %s on %s is not settled. Recover it first", other.Operation.ID, h.name)
 		}

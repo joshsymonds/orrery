@@ -122,6 +122,8 @@ func (h *host) command(ctx context.Context, name, id string, stdin io.Reader) (a
 		return input(ctx, stdin, h.prepare)
 	case "exposure":
 		return input(ctx, stdin, h.exposure)
+	case jointReserve:
+		return input(ctx, stdin, h.reserveJoint)
 	case "switch":
 		return input(ctx, stdin, h.accept)
 	case "watch-inbox":
@@ -149,6 +151,8 @@ func (h *host) byID(ctx context.Context, name, id string) (any, error) {
 		)
 	}
 	switch name {
+	case jointCheck, jointActivate, jointHandback, jointCommit, jointFinish, jointStatus:
+		return h.joint(ctx, name, id, operation{})
 	case "status":
 		return h.status(ctx, id)
 	case commandSupervise:
