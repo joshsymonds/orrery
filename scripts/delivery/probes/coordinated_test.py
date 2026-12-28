@@ -35,8 +35,9 @@ class PairTest(unittest.TestCase):
                     if failure == "after enable":
                         checks.side_effect = [None, ValueError(failure)]
 
+                    deadline = time.time() + 5
                     def run():
-                        coordinated.coordinate(executor, {"store": "/unused"}, directory, time.time() + 5)
+                        coordinated.coordinate(executor, {"store": "/unused"}, directory, deadline)
 
                     if failure:
                         with self.assertRaisesRegex(ValueError, failure):
@@ -45,6 +46,7 @@ class PairTest(unittest.TestCase):
                         run()
                         operation.follow_originals.assert_called_once_with(directory / "joint", target)
                     pg["prepare"].assert_called_once()
+                    self.assertEqual(pg["verify_endpoint"].call_args.kwargs.get("deadline"), deadline)
                     operation.recheck_watch_and_permits.assert_called_once()
                     self.assertEqual(operation.handback_if_fenced.called, failure == "wrong database")
                     self.assertEqual(operation.enable.called, failure != "wrong database")

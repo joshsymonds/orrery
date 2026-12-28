@@ -113,7 +113,7 @@ def coordinate(executor, plan, directory, deadline):
             copy = pg["prepare"](locator, operation.source_data, directory / "copy", operation.source_store["system"])
             operation.activate_fenced(copy.target)
             operation.recheck_watch_and_permits()
-            target = pg["verify_endpoint"](locator, copy)
+            target = pg["verify_endpoint"](locator, copy, deadline=deadline)
             if time.time() >= deadline:
                 raise TimeoutError("cutover expired before enabling writes")
             operation.record_verified(target)
