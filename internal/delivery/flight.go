@@ -192,6 +192,14 @@ func (c *Controller) drive(ctx context.Context, r fleet.Reservation, poke <-chan
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	var release func()
+	if !exists(dir, "staged") && !dispatched(dir) && !exists(dir, cancelFile) {
+		release, err = beginPackWrite(ctx, r.Host, o.Source.Size, poke)
+		if err != nil || release == nil {
+			return err
+		}
+		defer release()
+	}
 	switch {
 	case r.Phase == fleet.Reserved:
 		if f, err = c.launchFlight(ctx, dir, o, f, r); err != nil || f == nil {
@@ -207,7 +215,7 @@ func (c *Controller) drive(ctx context.Context, r fleet.Reservation, poke <-chan
 	if f.Reservation.Phase == fleet.Cleaning && exists(dir, receiptFile) {
 		return c.vacate(ctx, dir, o, f)
 	}
-	result, err := c.watchScheduled(ctx, dir, o, f, poke)
+	result, err := c.watchScheduled(ctx, dir, o, f, poke, release)
 	if err != nil || result == nil {
 		return err
 	}

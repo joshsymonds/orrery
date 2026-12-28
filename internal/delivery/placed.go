@@ -110,6 +110,9 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 		case <-time.After(refresh):
 		}
 	}
+	if j.releasePack != nil {
+		j.releasePack()
+	}
 	if exists(dir, "receipt") {
 		return j.savedNodeReceipt(dir)
 	}

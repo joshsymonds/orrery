@@ -153,7 +153,7 @@ func TestScheduledRemotePackWindow(t *testing.T) {
 
 func TestScheduledPackWriteWaitCancelled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		finish, err := beginPackWrite(t.Context(), "busy")
+		finish, err := beginPackWrite(t.Context(), "busy", 1, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +162,7 @@ func TestScheduledPackWriteWaitCancelled(t *testing.T) {
 		defer cancel()
 		done := make(chan error, 1)
 		go func() {
-			release, failure := beginPackWrite(ctx, "busy")
+			release, failure := beginPackWrite(ctx, "busy", 1, nil)
 			if release != nil {
 				release()
 			}
@@ -171,6 +171,36 @@ func TestScheduledPackWriteWaitCancelled(t *testing.T) {
 		synctest.Wait()
 		cancel()
 		if err = <-done; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	})
+}
+
+// Model the advertised lengths without allocating hundreds of MiB in the test.
+func TestScheduledPackMemory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const size = 64 * mebibyte
+		finish, err := beginPackWrite(t.Context(), "slow", size, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			release, failure := beginPackWrite(t.Context(), "other", size, nil)
+			if release != nil {
+				release()
+			}
+			done <- failure
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+			finish()
+			t.Fatal("two full transfer windows admitted")
+		default:
+		}
+		finish()
+		if err = <-done; err != nil {
 			t.Fatal(err)
 		}
 	})

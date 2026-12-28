@@ -284,6 +284,18 @@ func TestQuietGrantRecovery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A saturated controller must not consume the worker's runtime.
+		release, err := beginPackWrite(ctx, "other", packWindow, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		poke := make(chan struct{}, 1)
+		poke <- struct{}{}
+		err = f.drive(ctx, round.Admitted[0], poke)
+		release()
+		if err != nil || exists(dir, flightFile) {
+			t.Fatal("granted before transfer capacity became available", err)
+		}
 		run, err := f.launchFlight(ctx, dir, o, nil, round.Admitted[0])
 		if err != nil || run == nil {
 			t.Fatal(run, err)

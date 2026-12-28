@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,6 +78,7 @@ func (c *Controller) watchScheduled(
 	o *order,
 	f *flight,
 	poke <-chan struct{},
+	release func(),
 ) (*receipt, error) {
 	r := f.Reservation
 	target, err := c.target(r.Host)
@@ -88,15 +90,16 @@ func (c *Controller) watchScheduled(
 	}
 	a := o.workerAttempt(f)
 	j := &job{
-		Root:       c.root,
-		Repo:       o.Repository,
-		Attempt:    a,
-		Argv:       o.Argv,
-		Source:     &o.Source,
-		Outputs:    o.Outputs,
-		RootID:     f.Target.Root,
-		Closure:    o.Closure,
-		Disposable: true,
+		releasePack: release,
+		Root:        c.root,
+		Repo:        o.Repository,
+		Attempt:     a,
+		Argv:        o.Argv,
+		Source:      &o.Source,
+		Outputs:     o.Outputs,
+		RootID:      f.Target.Root,
+		Closure:     o.Closure,
+		Disposable:  true,
 	}
 	waiting, cancel, err := c.pinTarget(ctx, r.Host, target)
 	if err != nil {
@@ -184,46 +187,82 @@ func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
 	return nil
 }
 
-// WriteFile holds the entire pack until the destination replies. Serialize
-// writes to each worker without spending another worker's launch allowance.
-var packWrites sync.Map //nolint:gochecknoglobals // active host name -> completion channel
+// Share a controller window before the ledger starts the worker clock.
+// A larger pack can still travel, alone. Do not queue a small independent
+// write behind a waiter that needs more space than is currently free.
+const packWindow = 64 * mebibyte
 
-func beginPackWrite(ctx context.Context, host string) (func(), error) {
-	done := make(chan struct{})
+var packWrites = struct { //nolint:gochecknoglobals // one outbound window across all Designs
+	sync.Mutex
+	hosts   map[string]bool
+	used    int64
+	changed chan struct{}
+}{hosts: make(map[string]bool)}
+
+func beginPackWrite(ctx context.Context, host string, size int64, poke <-chan struct{}) (func(), error) {
+	weight := min(max(size, 1), packWindow)
+	w := &packWrites
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, errors.Join(err)
 		}
-		active, busy := packWrites.LoadOrStore(host, done)
-		if !busy {
-			return func() {
-				packWrites.Delete(host)
-				close(done)
-			}, nil
+		w.Lock()
+		if !w.hosts[host] && weight <= packWindow-w.used {
+			w.hosts[host] = true
+			w.used += weight
+			w.Unlock()
+			return sync.OnceFunc(func() {
+				w.Lock()
+				defer w.Unlock()
+				delete(w.hosts, host)
+				w.used -= weight
+				if w.changed != nil {
+					close(w.changed)
+					w.changed = nil
+				}
+			}), nil
 		}
-		wait, ok := active.(chan struct{})
-		if !ok {
-			return nil, errors.New("invalid pack writer")
+		if w.changed == nil {
+			w.changed = make(chan struct{})
 		}
+		wait := w.changed
+		w.Unlock()
 		select {
 		case <-wait:
 		case <-ctx.Done():
 			return nil, errors.Join(ctx.Err())
+		case <-poke:
+			return nil, nil //nolint:nilnil // the driver must re-read this reservation
 		}
 	}
+}
+
+func readPack(dir string, src *transport.Source) ([]byte, error) {
+	file, err := os.OpenInRoot(dir, packFile)
+	if err != nil {
+		return nil, fmt.Errorf("open source pack: %w", err)
+	}
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil || !st.Mode().IsRegular() || src.Size <= 0 || st.Size() != src.Size {
+		return nil, transport.ErrInvalid
+	}
+	data := make([]byte, src.Size)
+	if _, err = io.ReadFull(file, data); err != nil || digestBytes(data) != src.Pack {
+		return nil, transport.ErrInvalid
+	}
+	return data, nil
 }
 
 func (c *Controller) transferSnapshot(ctx context.Context, j *job, target commandTarget, work string) error {
 	j.Dir = filepath.Join(work, "checkout")
 	j.Repo = j.Dir
-	finish, err := beginPackWrite(ctx, j.Attempt.Host)
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err)
+	}
+	data, err := readPack(c.spool(j.Attempt), j.Source)
 	if err != nil {
 		return err
-	}
-	defer finish()
-	data, err := os.ReadFile(filepath.Join(c.spool(j.Attempt), packFile))
-	if err != nil || int64(len(data)) != j.Source.Size || digestBytes(data) != j.Source.Pack {
-		return errors.New("invalid source pack")
 	}
 	root := filepath.Join(work, "../../..")
 	if work != filepath.Join(root, "commands", j.Attempt.Execution, "work") {
