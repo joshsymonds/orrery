@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -401,6 +402,15 @@ func (c *Controller) beforeProbe(
 	if f.Launch != "" || !f.Reservation.StartedAt.IsZero() {
 		return lostReceipt("Lost worker acknowledgment. Inspect possible effects."), nil
 	}
+	// A lost cancel reply leaves the withdrawal in force even if the owner
+	// has released the host. Finish it without offering another start.
+	reason, err := readRecord[string](dir, f.withdrawalFile())
+	if err == nil {
+		return c.finishWithdrawal(ctx, dir, a, target, f, *reason, true)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	return c.authorizeProbe(ctx, dir, a, target, f)
 }
 
@@ -477,21 +487,41 @@ func (c *Controller) withdrawDispatch(
 	if answer.Acknowledged > 0 {
 		return c.observeScheduled(ctx, dir, f, a, answer)
 	}
+	var refusal *fleet.IneligibleError
+	reserved := errors.As(cause, &refusal) && slices.ContainsFunc(refusal.Reasons, func(r fleet.Reason) bool {
+		return r.Code == fleet.ReasonReserved
+	})
+	if reserved {
+		if err := persist(filepath.Join(dir, f.withdrawalFile()), cause.Error()); err != nil {
+			return nil, err
+		}
+	}
+	return c.finishWithdrawal(ctx, dir, a, target, f, cause.Error(), reserved)
+}
+
+func (f *flight) withdrawalFile() string {
+	return fmt.Sprintf("reserved-withdrawal-%d", f.Reservation.Ticket.Fence)
+}
+
+func (c *Controller) finishWithdrawal(
+	ctx context.Context,
+	dir string,
+	a *v1.CommandAttempt,
+	target commandTarget,
+	f *flight,
+	reason string,
+	reserved bool,
+) (*receipt, error) {
 	// Race cancellation with any probe that was already in transit.
 	stopped, failure := target.send(ctx, f.control(cancelCommand))
 	if failure != nil {
 		return nil, fmt.Errorf("withdraw dispatch: %w", failure)
 	}
 	result, failure := c.observeScheduled(ctx, dir, f, a, stopped)
-	if result != nil && stopped.Acknowledged == 0 {
-		result.Limit = cause.Error()
-		var refusal *fleet.IneligibleError
-		if stopped.Fence == f.Reservation.Ticket.Fence && errors.As(cause, &refusal) {
-			for _, reason := range refusal.Reasons {
-				if reason.Code == fleet.ReasonReserved {
-					result.Replace = replaceNever
-				}
-			}
+	if result != nil && stopped.Acknowledged == 0 && stopped.Fence == f.Reservation.Ticket.Fence {
+		result.Limit = reason
+		if reserved && !exists(dir, cancelFile) {
+			result.Replace = replaceNever
 		}
 	}
 	if result == nil && failure == nil {

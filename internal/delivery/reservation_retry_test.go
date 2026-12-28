@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -15,18 +16,17 @@ import (
 
 func TestLostReservationWithdrawal(t *testing.T) {
 	f := newCaptureFixture(t)
-	var lost, reprobed atomic.Bool
-	var withdrawn atomic.Value
+	var reprobed atomic.Bool
+	var withdrawn atomic.Pointer[string]
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
-		if q.Operation == probeCommand && withdrawn.Load() == q.Execution {
+		if id := withdrawn.Load(); q.Operation == probeCommand && id != nil && *id == q.Execution {
 			reprobed.Store(true)
 		}
 		answer, err := idleNode(ctx, root, scope, q)
-		if err == nil && q.Operation == cancelCommand && lost.CompareAndSwap(false, true) {
+		if err == nil && q.Operation == cancelCommand && withdrawn.CompareAndSwap(nil, &q.Execution) {
 			if !exists(filepath.Join(root, "delivery", "commands", q.Execution), "cancel") || answer.Acknowledged != 0 {
 				t.Error("expected durable cancellation before acceptance")
 			}
-			withdrawn.Store(q.Execution)
 			return nil, errors.New("lost withdrawal reply")
 		}
 		return answer, err
@@ -45,18 +45,26 @@ func TestLostReservationWithdrawal(t *testing.T) {
 	if err := f.reserveBuilder(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := f.sendScheduled(ctx, dir, a, target, fl); err == nil || r != nil || !lost.Load() {
-		t.Fatal(r, err, lost.Load())
+	if r, err := f.sendScheduled(ctx, dir, a, target, fl); err == nil || r != nil || withdrawn.Load() == nil {
+		t.Fatal("expected lost withdrawal reply", r, err)
 	}
 	snap, err := f.ledger.Active(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = f.ledger.ApplyPolicy(ctx, fleet.PolicyChange{Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "release", Action: "cancel"}); err != nil {
+	release := fleet.PolicyChange{
+		Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "release", Action: "cancel",
+	}
+	if err = f.ledger.ApplyPolicy(ctx, release); err != nil {
 		t.Fatal(err)
 	}
 	if err = f.drive(ctx, fl.Reservation, nil); err != nil {
 		t.Fatal(err)
+	}
+	original, err := readReceipt(dir)
+	if err != nil || original.Replace != replaceNever || original.Acknowledged != 0 ||
+		original.Fence != fl.Reservation.Ticket.Fence || !strings.Contains(original.Limit, string(fleet.ReasonReserved)) {
+		t.Fatal(original, err)
 	}
 	f.planning(t)
 	s := f.advanceUntil(t, nil, func(s *state) bool {
