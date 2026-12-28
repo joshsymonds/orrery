@@ -278,9 +278,6 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		var cancel context.CancelFunc
 		workspace, cancel = s.DeliveryContext(ctx, hostName)
 		defer cancel()
-		if workspace.Err() != nil && ctx.Err() == nil {
-			return "", ErrHostUnreachable
-		}
 	}
 	remote := start.DeliveryID != "" && hostName != s.host
 	commit, err := s.startPlace(workspace, host, start)
@@ -443,6 +440,9 @@ func workspaceError(ctx, workspace context.Context, remote bool, err error) erro
 // a directory there. A writing start's workspace must be a linked worktree on that host, which checkWritingWorkspace
 // checks.
 func (s *Steps) startPlace(ctx context.Context, host hostexec.Host, start StepStart) (string, error) {
+	if start.DeliveryID != "" && ctx.Err() != nil {
+		return "", fmt.Errorf("check delivery workspace: %w", ctx.Err())
+	}
 	if err := checkDirOn(ctx, host, start.Workspace); err != nil {
 		return "", err
 	}
@@ -709,5 +709,5 @@ func (s *Steps) DeliveryContext(parent context.Context, name string) (context.Co
 	if !ok || p == nil || p.cfg.Hosts[name] == nil {
 		return context.WithCancel(parent)
 	}
-	return whileReachable(parent, p.cfg.Hosts[name])
+	return whileServing(parent, p.cfg.Hosts[name], name == s.host)
 }

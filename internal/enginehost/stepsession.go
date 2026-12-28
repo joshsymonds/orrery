@@ -181,8 +181,9 @@ func (m *Manager) Release(ctx context.Context, id string) error {
 // The last directory check precedes the Step write. Ordinary steps keep
 // their queue semantics, as does the launch once the write begins.
 func (m *Manager) checkStepStart(ctx context.Context, step StepSession) error {
-	if host := m.hosts[cmp.Or(step.Host, m.hostName)]; host != nil && protocol.DeliverySession(step.ID) {
-		check, cancel := whileReachable(ctx, host)
+	name := cmp.Or(step.Host, m.hostName)
+	if host := m.hosts[name]; host != nil && protocol.DeliverySession(step.ID) {
+		check, cancel := whileServing(ctx, host, name == m.hostName)
 		defer cancel()
 		err := checkStep(check, step)
 		if check.Err() != nil && ctx.Err() == nil {

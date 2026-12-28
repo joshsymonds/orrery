@@ -189,14 +189,23 @@ type interruptedCheckout struct {
 	hostexec.Host
 	*holderhost.Local
 	offlineHost
-	target  string
-	lost    chan struct{}
-	guard   <-chan time.Time
-	drop    bool
-	checked bool
+	controller bool
+	target     string
+	lost       chan struct{}
+	guard      <-chan time.Time
+	drop       bool
+	checked    bool
 }
 
 func (h *interruptedCheckout) Reach() (bool, <-chan struct{}) {
+	// A stale heartbeat can outlive the local node's Take.
+	if h.controller {
+		return true, nil
+	}
+	return h.Ready()
+}
+
+func (h *interruptedCheckout) Ready() (bool, <-chan struct{}) {
 	select {
 	case <-h.lost:
 		return false, nil
@@ -256,7 +265,8 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 				}
 			}
 			h := &interruptedCheckout{
-				Host: hostexec.NewLocal(), lost: make(chan struct{}), target: target, drop: tc.reason == "host contact",
+				Host: hostexec.NewLocal(), lost: make(chan struct{}), target: target,
+				controller: tc.host == f.host, drop: tc.reason == "host contact",
 			}
 			f.steps = enginehost.NewSteps(enginehost.StepsConfig{
 				Host: f.host, Store: f.db, Hosts: hostexec.Map{tc.host: h, destination: hostexec.NewLocal()},
