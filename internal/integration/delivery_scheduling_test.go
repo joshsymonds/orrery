@@ -104,7 +104,8 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 	d.act(t, "commission", "commission", orderedChange("render", "list"))
 	// A conversation Director has no workspace. Schedule the accepted revision
 	// alongside a second Engineer's workspace and recover both after restart.
-	probe := fields{"argv": p.launching("director", hold+"; ./list 3"), "async": true, "schedule": need}
+	// Only the accepted revision renders an empty list as [] instead of [null].
+	probe := fields{"argv": p.launching("director", hold+"; ./list; ./list 3"), "async": true, "schedule": need}
 	d.refused(t, "no-workspace", "capture", probe, "accepted Candidate")
 	render := p.next(t, "Engineer", "commission")
 	revision := render.commit(t, repairList)
@@ -118,7 +119,7 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 	e := p.next(t, "Engineer", "commission")
 	d.send(t, fields{"prose": "Commissioned"})
 	p.returned(t, d.Session)
-	work := fields{"argv": p.launching("engineer", hold+"; ./list 4; exit 3"), "async": true, "schedule": need}
+	work := fields{"argv": p.launching("engineer", hold+"; ./list; ./list 4; exit 3"), "async": true, "schedule": need}
 	call := e.action("by-engineer", "capture", work)
 	call["mcp"] = call["tool"]
 	delete(call, "tool")
@@ -136,10 +137,13 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 	second.Close()
 	daemon = p.startOrreryd(t, true)
 	reader := p.next(t, "Director", "")
+	if reader.Session != d.Session {
+		t.Fatalf("Director changed from %s to %s after restart", d.Session, reader.Session)
+	}
 	for id, want := range map[string]struct {
 		exit int32
 		text string
-	}{"by-director": {0, "[3]"}, "by-engineer": {3, "[4]"}} {
+	}{"by-director": {0, "[]\n[3]"}, "by-engineer": {3, "[null]\n[4]"}} {
 		r := reader.scheduledRead(t, id, id == "by-director", true)
 		if id == "by-director" && r.GetObservation().GetRevision() != revision {
 			t.Fatal("lost accepted revision", r)
@@ -535,11 +539,14 @@ func (p *deliveryProject) waitForFleetSample(t *testing.T) {
 	seen := p.readFleet(t).Hosts[0].Seen
 	guard, stop := waittest.Guard(t)
 	defer stop()
-	waitUntil(t, func() bool {
+	// Quiet hosts report on a seconds-long cadence.
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
 		select {
 		case <-guard:
 			t.Fatalf("no fleet sample more than one second after %d", seen)
-		default:
+		case <-ticker.C:
 		}
 		code, body := p.request(t, "Fleet", fields{})
 		var fleet v1.FleetResponse
@@ -547,8 +554,10 @@ func (p *deliveryProject) waitForFleetSample(t *testing.T) {
 		if code != 200 || err != nil || len(fleet.Hosts) != 1 {
 			t.Fatalf("fleet %d: %s (%v)", code, body, err)
 		}
-		return fleet.Hosts[0].Seen > seen+time.Second.Milliseconds()
-	})
+		if fleet.Hosts[0].Seen > seen+time.Second.Milliseconds() {
+			return
+		}
+	}
 }
 
 func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {

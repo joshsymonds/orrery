@@ -1,8 +1,10 @@
 package integration_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -281,11 +283,17 @@ func deliberate(t *testing.T, selected string) {
 			t.Fatal(err)
 		}
 		s := p.inspect(t, 0).Design
+		if s.DirectorSession != d.Session {
+			t.Fatalf("Director changed from %s to %s", d.Session, s.DirectorSession)
+		}
+		if !sameLaunches(string(data), slices.Sorted(maps.Keys(launches))) {
+			t.Fatalf("destination ran %q, witnessed %v", data, launches)
+		}
 		if len(s.Invocations) != len(launches) {
 			t.Fatalf("%d invocations for %d witnessed launches", len(s.Invocations), len(launches))
 		}
 		for _, i := range s.Invocations {
-			if i.Host != "destination" || strings.Count(string(data), i.Id) != 1 || i.Workspace == "" ||
+			if i.Host != "destination" || i.Workspace == "" ||
 				i.Workspace == p.repo || launches[i.Id].dir != i.Workspace || launches[i.Id].head != i.Base {
 				t.Errorf("destination provider reported %v for %v", launches[i.Id], i)
 			}
@@ -337,5 +345,23 @@ func (p *deliveryProject) recoverDiscovery(t *testing.T, addr, secret, selected 
 	}
 	if t.Failed() {
 		t.FailNow()
+	}
+}
+
+func sameLaunches(log string, expected []string) bool {
+	got := strings.Fields(log)
+	slices.Sort(got)
+	return slices.Equal(got, expected)
+}
+
+func TestDestinationLaunches(t *testing.T) {
+	want := []string{"closure", "discovery"}
+	if !sameLaunches("discovery\nclosure\n", want) {
+		t.Fatal("launch order should not matter")
+	}
+	for _, log := range []string{"discovery\nclosure\ndirector\n", "discovery\nclosure-extra\n", "closure\nclosure\n"} {
+		if sameLaunches(log, want) {
+			t.Errorf("accepted destination launches %q", log)
+		}
 	}
 }
