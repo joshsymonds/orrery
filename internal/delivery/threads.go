@@ -55,6 +55,7 @@ type threadIndex struct {
 	records    map[string]threadRecord
 	discovered map[string]projectLocation
 	changes    sync.Map
+	checkouts  map[string]map[string]string // last reported checkout roots by host
 	timers     map[string]roleTimer
 	stopped    bool
 }
@@ -152,28 +153,39 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		panes:        map[string]string{},
 		resolved:     map[projectLocation]projectLocation{},
 	}
-	if id != schedulerID() {
+	// An ordinary conversation can predate the reservation of role IDs.
+	// Its stored kind determines whether a targeted read needs host roots.
+	var rows []store.ConversationProject
+	if !panesOnly {
+		var err error
+		rows, err = c.db.ConversationProjects(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("read projects: %w", err)
+		}
+	}
+	ordinary := id != "" && len(rows) != 0 && rows[0].Kind == store.KindEngine
+	if ordinary || id != schedulerID() {
 		sources, err := c.threadSources(ctx)
 		if err != nil {
 			return nil, err
 		}
 		d.indexSources(c, sources)
-		if id == "" || !protocol.ServiceThread(id) {
-			if hostErr := d.indexHosts(ctx, c, id == ""); hostErr != nil {
-				return nil, hostErr
-			}
+	}
+	if id == "" || ordinary {
+		if err := d.indexHosts(ctx, c, id == ""); err != nil {
+			return nil, err
 		}
 	}
 	if panesOnly {
 		return d, nil
 	}
-	rows, err := c.db.ConversationProjects(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("read projects: %w", err)
-	}
 	d.indexRows(c, rows)
-	// Only virtual unconfigured Shippers need a reverse lookup. A restart
-	// can lose this index, but never the address of a materialized thread.
+	return c.discoverShippers(ctx, d, id, len(rows) == 0)
+}
+
+// Only virtual unconfigured Shippers need a reverse lookup. A restart
+// can lose this index, but never the address of a materialized thread.
+func (c *Controller) discoverShippers(ctx context.Context, d *threadDirectory, id string, virtual bool) (*threadDirectory, error) {
 	idx := &c.threadIndex
 	if id == "" {
 		found := make(map[string]projectLocation, len(d.projects))
@@ -183,7 +195,7 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		idx.Lock()
 		idx.discovered = found
 		idx.Unlock()
-	} else if id != schedulerID() && protocol.ServiceThread(id) && d.projects[id] == nil && len(rows) == 0 {
+	} else if id != schedulerID() && protocol.ServiceThread(id) && d.projects[id] == nil && virtual {
 		idx.Lock()
 		p, ok := idx.discovered[id]
 		idx.Unlock()
@@ -447,4 +459,54 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 			d.roots[c.location(inv.Host, inv.Workspace)] = loc
 		}
 	}
+}
+
+// ReportCheckouts runs after the node's heartbeat commits. Ask only about
+// ordinary sessions on this node. A reader never contacts a node or waits
+// for it, including when an agent predates checkout reporting.
+func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map[string]string) ([]string, error) {
+	if host == "" || host == c.host {
+		return nil, nil
+	}
+	rows, err := c.db.HostConversationDirs(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("list directories on %s: %w", host, err)
+	}
+	idx := &c.threadIndex
+	idx.Lock()
+	if idx.checkouts == nil {
+		idx.checkouts = make(map[string]map[string]string)
+	}
+	previous := idx.checkouts[host]
+	idx.checkouts[host] = roots
+	idx.Unlock()
+
+	changed := !maps.Equal(previous, roots)
+	var before, after threadDirectory
+	if changed {
+		before.roots = make(map[projectLocation]projectLocation)
+		after.roots = make(map[projectLocation]projectLocation)
+		before.indexCheckouts(host, previous)
+		after.indexCheckouts(host, roots)
+	}
+	var dirs, wakes []string
+	for len(rows) > 0 {
+		loc := projectLocation{host, rows[0].Dir}
+		dirs = append(dirs, loc.dir)
+		refresh := changed && before.root(loc) != after.root(loc)
+		if refresh {
+			// Refresh the directory even without a transcript event.
+			wakes = append(wakes, after.root(loc).threadID())
+		}
+		for len(rows) > 0 && rows[0].Dir == loc.dir {
+			if refresh {
+				wakes = append(wakes, rows[0].ID)
+			}
+			rows = rows[1:]
+		}
+	}
+	if len(wakes) != 0 && c.ThreadChanges != nil {
+		c.ThreadChanges(0, wakes)
+	}
+	return dirs, nil
 }

@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
@@ -16,8 +17,6 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
-
-	"path/filepath"
 
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
@@ -86,7 +85,8 @@ type reporter struct {
 	mu    sync.Mutex
 	// snapshots holds the latest snapshot of each pane the watch delivered, by its orrery id. The watch's listing carries
 	// the tmux server and transcript of each pane, which the heartbeat adds to the pane's Panes.List answer.
-	snapshots map[string]node.PaneSnapshot
+	snapshots   map[string]node.PaneSnapshot
+	sessionDirs []string
 }
 
 // newReporter returns the reporter of cfg. A nil cfg.Logger discards what the reporter logs.
@@ -253,14 +253,21 @@ func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, erro
 		}
 	}
 	for _, pane := range panes {
-		for dir := pane.GetPane().GetCwd(); filepath.IsAbs(dir); dir = filepath.Dir(dir) {
-			if checkouts[dir] != "" || filepath.Dir(dir) == dir {
-				break
+		indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
+	}
+	for _, dir := range r.sessionDirs {
+		for _, root := range r.cfg.Roots {
+			resolved, checkErr := node.CheckFolder([]string{root}, dir)
+			if checkErr != nil {
+				continue
 			}
-			if root := workspace.ProjectRoot(dir); root != "" {
-				checkouts[dir] = root
-				break
+			if boundary, resolveErr := filepath.EvalSymlinks(root); resolveErr == nil {
+				checkout := indexCheckout(checkouts, resolved, boundary)
+				if dir != resolved && checkout != "" {
+					checkouts[dir] = checkout
+				}
 			}
+			break
 		}
 	}
 	return &fleetv1.Heartbeat{
@@ -271,6 +278,25 @@ func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, erro
 		Build:     r.cfg.Build,
 		Protocol:  fleetctl.ProtocolVersion,
 	}, nil
+}
+
+// Look only along the path to the nearest checkout. Never scan a node's tree
+// or probe a parent above the root admitting a controller-supplied directory.
+func indexCheckout(checkouts map[string]string, dir, boundary string) string {
+	for filepath.IsAbs(dir) {
+		if root := checkouts[dir]; root != "" {
+			return root
+		}
+		if root := workspace.ProjectRoot(dir); root != "" {
+			checkouts[dir] = root
+			return root
+		}
+		if dir == boundary || filepath.Dir(dir) == dir {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	return ""
 }
 
 // listPanes returns the panes that the host's Panes.List answers.
@@ -320,8 +346,13 @@ func (r *reporter) hostPanes(ctx context.Context, listed []*orreryv1.Pane) []*fl
 
 // send sends req to the controller's Fleet service. A send that fails is logged, and kind names the report in the log.
 func (r *reporter) send(ctx context.Context, kind string, req *fleetv1.ReportRequest) {
-	if _, err := r.cfg.Fleet.Report(ctx, connect.NewRequest(req)); err != nil {
+	resp, err := r.cfg.Fleet.Report(ctx, connect.NewRequest(req))
+	if err != nil {
 		r.cfg.Logger.WarnContext(ctx, "fleetagent: report not sent", "kind", kind, "error", err)
+		return
+	}
+	if req.GetHeartbeat() != nil {
+		r.sessionDirs = resp.Msg.SessionDirs
 	}
 }
 

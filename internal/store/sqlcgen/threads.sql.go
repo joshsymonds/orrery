@@ -111,6 +111,38 @@ func (q *Queries) GetConversationSession(ctx context.Context, id string) (Sessio
 	return i, err
 }
 
+const hostConversationDirs = `-- name: HostConversationDirs :many
+SELECT dir, id FROM sessions WHERE kind = 'engine' AND host = $1 AND dir <> '' ORDER BY dir, id
+`
+
+type HostConversationDirsRow struct {
+	Dir string
+	ID  string
+}
+
+func (q *Queries) HostConversationDirs(ctx context.Context, host string) ([]HostConversationDirsRow, error) {
+	rows, err := q.db.QueryContext(ctx, hostConversationDirs, host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostConversationDirsRow
+	for rows.Next() {
+		var i HostConversationDirsRow
+		if err := rows.Scan(&i.Dir, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const serviceHistory = `-- name: ServiceHistory :many
 SELECT e.kind, e.payload, COALESCE(d.data, ''::bytea)::bytea AS refs
 FROM (

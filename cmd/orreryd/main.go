@@ -1307,7 +1307,7 @@ func startSessions(
 		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
 		host.delivery.Scheduler, host.delivery.ShipperChat = haiku, haiku
 		host.wireGoals(st, stateDir, logger)
-		host.wireStore(st, opts.clientParts)
+		host.wireStore(st, opts.clientParts, opts.fleet)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
@@ -1664,12 +1664,15 @@ func sessionState(
 // publishes each event write to, for the Changes service to relay, and gives the host the client inbox: the parts serve
 // built in clients, or, for a start that does not come through serve and so is given none, parts built over st with a receipt
 // renderer and no alert inbox.
-func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
+func (h *sessionHost) wireStore(st *store.Store, clients clientInbox, fleet *enginehost.Fleet) {
 	st.SetEngineLive(h.manager.RetainedSessions)
 	h.changes = enginehost.NewChangeFeed()
 	st.OnSessionEvents(h.changes.Publish)
 	if h.delivery != nil {
 		h.delivery.ThreadChanges = h.changes.Publish
+		if fleet != nil {
+			fleet.Checkouts = h.delivery.ReportCheckouts
+		}
 	}
 	h.paneSends = st
 	if clients.devices == nil {

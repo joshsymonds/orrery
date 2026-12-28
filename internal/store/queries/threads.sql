@@ -5,6 +5,9 @@ SELECT * FROM sessions WHERE id = $1 AND kind IN ('engine', 'step', 'service');
 SELECT id, kind, dir, host, state, changed, seen, started, newest_reply_at, CASE WHEN kind = 'service' THEN latest_reply ELSE '' END::text AS latest_reply
 FROM sessions WHERE kind IN ('engine', 'service') AND (sqlc.arg(session_id)::text = '' OR id = sqlc.arg(session_id)) ORDER BY id;
 
+-- name: HostConversationDirs :many
+SELECT dir, id FROM sessions WHERE kind = 'engine' AND host = $1 AND dir <> '' ORDER BY dir, id;
+
 -- name: ServiceHistory :many
 SELECT e.kind, e.payload, COALESCE(d.data, ''::bytea)::bytea AS refs
 FROM (

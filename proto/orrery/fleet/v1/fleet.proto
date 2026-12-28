@@ -692,6 +692,10 @@ message ReportResponse {
   // Whether no reader takes the follow yet. The node pushes nothing more for the follow until its next cursor, and then
   // pushes from that cursor's replay_from.
   bool hold = 2;
+
+  // On a heartbeat, ordinary session directories on this node. Report checkout
+  // roots for admitted paths with the next heartbeat, independently of panes.
+  repeated string session_dirs = 3;
 }
 
 // Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running orrery

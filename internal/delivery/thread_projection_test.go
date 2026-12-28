@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -325,5 +326,138 @@ func TestThreadModelContext(t *testing.T) {
 			}
 			break
 		}
+	}
+}
+
+func TestThreadRemoteWatchRecovery(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	const prior = "d311beeff00000000000000000000000"
+	const root = "/work/app"
+	const dir = root + "/src"
+	if err := y.db.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: prior, Dir: dir, Host: "worker"},
+		store.EngineAdd{ID: "elsewhere", Dir: "/another", Host: "other"},
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// Temporarily make the private projection unavailable to the real public watch.
+	record := store.DeliveryRecord{ID: "shipping/damaged", Version: 1, Data: []byte{0x80}}
+	if err := y.db.SaveDeliveryVersion(ctx, record, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	web, _, _ := threadClients(t, y, true)
+	watch := web.open(t, prior)
+	if first := nextThread(t, watch).GetState().GetSession(); first.Id != prior || first.RepositoryId != "" {
+		t.Fatal(first)
+	}
+	record.Version, record.Closed, record.Data = 2, true, nil
+	if err := y.db.SaveDeliveryVersion(ctx, record, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	roots := map[string]string{root: root}
+	data, err := proto.Marshal(&fleetv1.Heartbeat{Checkouts: roots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = y.db.SaveHostReport(ctx, "worker", time.Now(), data); err != nil {
+		t.Fatal(err)
+	}
+	notify := y.ThreadChanges
+	var wakes [][]string
+	y.ThreadChanges = func(seq int64, ids []string) {
+		wakes = append(wakes, ids)
+		notify(seq, ids)
+	}
+	for range 2 {
+		dirs, failure := y.ReportCheckouts(ctx, "worker", roots)
+		if failure != nil || len(dirs) != 1 || dirs[0] != dir {
+			t.Fatal(dirs, failure)
+		}
+	}
+	if len(wakes) != 1 || len(wakes[0]) != 2 || !slices.Contains(wakes[0], prior) {
+		t.Fatal("expected one directory and ordinary watch refresh", wakes)
+	}
+	want := projectLocation{"worker", root}.key()
+	row := nextThread(t, watch).GetState().GetSession()
+	if row.Id != prior || row.ServiceRole != "" || row.RepositoryId != want {
+		t.Fatal(row)
+	}
+	for _, listed := range web.list(t) {
+		if listed.Id == prior && listed.RepositoryId == want {
+			return
+		}
+	}
+	t.Fatal("ordinary list row missing after recovery")
+}
+
+// The clients decide what was visible. A stale A or absent anchor cannot
+// borrow a more recent focused B from the shared transcript, even on retry.
+func TestThreadBackscrollAuthority(t *testing.T) {
+	y := newYard(t)
+	id := threadHold(t, y)
+	y.tell("list", "second", &v1.ShippingInstruction{Text: "Wait for B", Hold: true})
+	before := y.state("list").version
+	y.ShipperChat = chatScript(func(input string) string {
+		var turn struct{ CurrentOwner string }
+		if json.Unmarshal([]byte(strings.TrimPrefix(input, shipPrompt)), &turn) != nil {
+			return ""
+		}
+		switch turn.CurrentOwner {
+		case "Why list/demo":
+			return `{"action":"status","target":"list/demo","intent":""}`
+		case "Why list/second":
+			return `{"action":"status","target":"list/second","intent":""}`
+		default:
+			return shipDiscussion(input)
+		}
+	})
+	web, phone, _ := threadClients(t, y, true)
+	watch := phone.open(t, id)
+	nextThread(t, watch)
+	reply := func(want string) {
+		t.Helper()
+		for {
+			for _, item := range nextThread(t, watch).Items {
+				if item.Kind == "reply" {
+					if !strings.Contains(item.Text, want) {
+						t.Fatalf("expected %q, got %q", want, item.Text)
+					}
+					return
+				}
+			}
+		}
+	}
+	ctx := t.Context()
+	if err := web.say(ctx, id, "seen-a", "Why list/demo", 1); err != nil {
+		t.Fatal(err)
+	}
+	reply("Regarding list/demo")
+	for i, tc := range []struct{ msg, focus, anchor string }{
+		{"stale", "unseen-b", "seen-a"},
+		{"missing", "unseen-again", ""},
+		{"valid", "visible-b", "visible-b"},
+	} {
+		if err := web.say(ctx, id, tc.focus, "Why list/second", int64(i+2)); err != nil {
+			t.Fatal(err)
+		}
+		reply("Regarding list/second")
+		for range 2 {
+			if err := phone.follow(ctx, id, tc.msg, "lift that one", int64(i+1), tc.anchor); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tc.anchor != tc.focus {
+			reply(shipClarification)
+			if y.state("list").version != before {
+				t.Fatal("unseen reply authorized withdrawal", tc.msg)
+			}
+		} else {
+			reply("Lifted hold list/second")
+		}
+	}
+	s := y.state("list")
+	if len(s.Instructions) != 3 || s.Instructions[2].Withdraw != "list/second" || s.version != before+1 {
+		t.Fatal(s.Instructions, s.version)
 	}
 }

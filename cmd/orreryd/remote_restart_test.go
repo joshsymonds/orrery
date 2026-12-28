@@ -21,6 +21,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -603,10 +604,12 @@ func TestRemoteSessionCheckout(t *testing.T) {
 	ctx := t.Context()
 	repo := filepath.Join(f.dir, "team", "product", "app")
 	child := filepath.Join(repo, "src")
-	for _, dir := range []string{filepath.Join(repo, ".git"), child} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git := &hostexec.Local{Environ: f.env.environ}
+	if _, err := git.Git(ctx, hostexec.GitCall{Dir: repo, Args: []string{"init", "-q"}}); err != nil {
+		t.Fatal(err)
 	}
 	const prior = "d311beeff00000000000000000000000"
 	if err := f.store.ApplyEngine(ctx, []store.EngineOp{

@@ -32,6 +32,15 @@ func (s *Store) ConversationProjects(ctx context.Context, id string) ([]Conversa
 	return rows, nil
 }
 
+// HostConversationDirs lists ordinary sessions on one node, grouped by directory.
+func (s *Store) HostConversationDirs(ctx context.Context, host string) ([]sqlcgen.HostConversationDirsRow, error) {
+	rows, err := sqlcgen.New(s.read).HostConversationDirs(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("read session directories: %w", err)
+	}
+	return rows, nil
+}
+
 // ServiceSources lists Design versions (including historical workspace mappings) and open lanes.
 func (s *Store) ServiceSources(ctx context.Context) ([]sqlcgen.ServiceSourcesRow, error) {
 	rows, err := sqlcgen.New(s.read).ServiceSources(ctx)

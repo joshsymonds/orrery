@@ -3125,7 +3125,10 @@ type ReportResponse struct {
 	Need int64 `protobuf:"varint,1,opt,name=need,proto3" json:"need,omitempty"`
 	// Whether no reader takes the follow yet. The node pushes nothing more for the follow until its next cursor, and then
 	// pushes from that cursor's replay_from.
-	Hold          bool `protobuf:"varint,2,opt,name=hold,proto3" json:"hold,omitempty"`
+	Hold bool `protobuf:"varint,2,opt,name=hold,proto3" json:"hold,omitempty"`
+	// On a heartbeat, ordinary session directories on this node. Report checkout
+	// roots for admitted paths with the next heartbeat, independently of panes.
+	SessionDirs   []string `protobuf:"bytes,3,rep,name=session_dirs,json=sessionDirs,proto3" json:"session_dirs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3172,6 +3175,13 @@ func (x *ReportResponse) GetHold() bool {
 		return x.Hold
 	}
 	return false
+}
+
+func (x *ReportResponse) GetSessionDirs() []string {
+	if x != nil {
+		return x.SessionDirs
+	}
+	return nil
 }
 
 // Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running orrery
@@ -7019,10 +7029,11 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
 	"AttachWait\x120\n" +
 	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x1a\n" +
-	"\battached\x18\x02 \x01(\bR\battached\"8\n" +
+	"\battached\x18\x02 \x01(\bR\battached\"[\n" +
 	"\x0eReportResponse\x12\x12\n" +
 	"\x04need\x18\x01 \x01(\x03R\x04need\x12\x12\n" +
-	"\x04hold\x18\x02 \x01(\bR\x04hold\"\xe5\x02\n" +
+	"\x04hold\x18\x02 \x01(\bR\x04hold\x12!\n" +
+	"\fsession_dirs\x18\x03 \x03(\tR\vsessionDirs\"\xe5\x02\n" +
 	"\tHeartbeat\x12/\n" +
 	"\x05panes\x18\x01 \x03(\v2\x19.orrery.fleet.v1.HostPaneR\x05panes\x12\x18\n" +
 	"\afolders\x18\x04 \x03(\tR\afolders\x12\x14\n" +

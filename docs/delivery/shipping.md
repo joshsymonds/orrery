@@ -27,8 +27,11 @@ work. An unconfigured project has no known queue. Neither grants publication
 authority.
 
 Both terminal panes and ordinary sessions use the controller’s project
-key. A host reports checkout roots with its heartbeat. These only group
-checkouts on that host. A recorded Delivery workspace can identify a
+key. A host reports checkout roots with its heartbeat. The controller
+returns that host’s ordinary session directories. On the next heartbeat
+the node checks admitted paths for deeper checkouts, so grouping can take
+two heartbeats after a start. These reports only group checkouts on that
+host. A recorded Delivery workspace can identify a
 controller queue even after its Design closes if that queue still exists.
 When separate live queues share a physical checkout, use owner controls
 to name the exact queue.
