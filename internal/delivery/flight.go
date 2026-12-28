@@ -200,17 +200,9 @@ func (c *Controller) drive(ctx context.Context, r fleet.Reservation, poke <-chan
 		}
 		defer release()
 	}
-	switch {
-	case r.Phase == fleet.Reserved:
-		if f, err = c.launchFlight(ctx, dir, o, f, r); err != nil || f == nil {
-			return err
-		}
-	case f == nil || f.Reservation.Ticket != r.Ticket:
-		return errors.New("the record of where this run went is missing; interrupt the host once its work is gone")
-	case f.Reservation.LaunchedAt.IsZero():
-		if failure := c.begin(dir, f, r); failure != nil {
-			return failure
-		}
+	f, err = c.resumeFlight(ctx, dir, o, f, r)
+	if err != nil || f == nil {
+		return err
 	}
 	if f.Reservation.Phase == fleet.Cleaning && exists(dir, receiptFile) {
 		return c.vacate(ctx, dir, o, f)
@@ -220,6 +212,20 @@ func (c *Controller) drive(ctx context.Context, r fleet.Reservation, poke <-chan
 		return err
 	}
 	return c.land(ctx, dir, o, f, result)
+}
+
+func (c *Controller) resumeFlight(
+	ctx context.Context, dir string, o *order, f *flight, r fleet.Reservation,
+) (*flight, error) {
+	switch {
+	case r.Phase == fleet.Reserved:
+		return c.launchFlight(ctx, dir, o, f, r)
+	case f == nil || f.Reservation.Ticket != r.Ticket:
+		return nil, errors.New("the record of where this run went is missing; interrupt the host once its work is gone")
+	case f.Reservation.LaunchedAt.IsZero():
+		return f, c.begin(dir, f, r)
+	}
+	return f, nil
 }
 
 // launchFlight records the exact job, then asks the ledger for the right to start it. It returns nil when the ledger
