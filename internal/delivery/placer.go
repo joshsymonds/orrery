@@ -495,6 +495,10 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 	if now.Root != member.Target.Root {
 		return fmt.Errorf("%s was rebuilt; enroll it again", host)
 	}
+	// Keep enrollment stable from reading storage capacity through recording
+	// its relative hold. The remote sample above holds no enrollment lock.
+	c.placing.hosts.Lock()
+	defer c.placing.hosts.Unlock()
 	snap, err := c.ledger.Active(ctx)
 	if err != nil {
 		return fmt.Errorf("read fleet: %w", err)
