@@ -264,12 +264,12 @@ func (r *reporter) discoverCheckouts() checkoutScan {
 	folders := list(r.cfg.Roots)
 	checkouts := map[string]string{}
 	for _, dir := range slices.Concat(r.cfg.Roots, folders) {
-		if root := workspace.ProjectRoot(dir); root != "" {
+		if root := r.projectRoot(dir); root != "" {
 			checkouts[dir] = root
 		}
 	}
 	node.VisitFolders(r.cfg.Roots, r.hints.Dirs, func(dir, resolved, boundary string) {
-		checkout := indexCheckout(checkouts, resolved, boundary)
+		checkout := r.indexCheckout(checkouts, resolved, boundary)
 		if dir != resolved && checkout != "" {
 			checkouts[dir] = checkout
 		}
@@ -288,7 +288,7 @@ func (r *reporter) buildHeartbeat(ctx context.Context, scan checkoutScan) (*flee
 	panes := r.hostPanes(ctx, listed)
 	checkouts := scan.checkouts
 	for _, pane := range panes {
-		indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
+		r.indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
 	}
 	return &fleetv1.Heartbeat{
 		Checkouts: checkouts,
@@ -302,12 +302,12 @@ func (r *reporter) buildHeartbeat(ctx context.Context, scan checkoutScan) (*flee
 
 // Look only along the path to the nearest checkout. Never scan a node's tree
 // or probe a parent above the root admitting a controller-supplied directory.
-func indexCheckout(checkouts map[string]string, dir, boundary string) string {
+func (r *reporter) indexCheckout(checkouts map[string]string, dir, boundary string) string {
 	for filepath.IsAbs(dir) {
 		if root := checkouts[dir]; root != "" {
 			return root
 		}
-		if root := workspace.ProjectRoot(dir); root != "" {
+		if root := r.projectRoot(dir); root != "" {
 			checkouts[dir] = root
 			return root
 		}
@@ -466,4 +466,11 @@ func paneStateOf(state protocol.State) fleetv1.PaneState {
 	default:
 		return fleetv1.PaneState_PANE_STATE_UNSPECIFIED
 	}
+}
+
+func (r *reporter) projectRoot(dir string) string {
+	if r.cfg.ProjectRoot != nil {
+		return r.cfg.ProjectRoot(dir)
+	}
+	return workspace.ProjectRoot(dir)
 }

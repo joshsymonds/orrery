@@ -107,3 +107,57 @@ func TestMissingNestedCheckoutRestart(t *testing.T) {
 		t.Fatalf("recreated ordinary directory retained stale checkout in %v", scan.checkouts)
 	}
 }
+
+type inspectingFleet struct {
+	*checkoutFleet
+	inspect func(*fleetv1.Heartbeat)
+}
+
+func (f inspectingFleet) Report(ctx context.Context, req *connect.Request[fleetv1.ReportRequest]) (*connect.Response[fleetv1.ReportResponse], error) {
+	f.inspect(req.Msg.GetHeartbeat())
+	return f.checkoutFleet.Report(ctx, req)
+}
+
+func TestPaneOnlyCheckoutRestart(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer := filepath.Join(base, "outer")
+	inner := filepath.Join(outer, "vendor", "inner")
+	checkoutDir(t, filepath.Join(outer, ".git"))
+	marker := checkoutDir(t, filepath.Join(inner, ".git"))
+	src := checkoutDir(t, filepath.Join(inner, "src"))
+	cfg := Config{Roots: []string{base}, StateDir: t.TempDir(), Panes: checkoutHost{}}
+	restart := func() {
+		t.Helper()
+		scan := newReporter(cfg).discoverCheckouts()
+		if scan.checkouts[outer] != outer || scan.checkouts[inner] != inner {
+			t.Errorf("restart without pane would merge inner into outer: %v", scan.checkouts)
+		}
+	}
+	sent := false
+	cfg.Fleet = inspectingFleet{&checkoutFleet{}, func(hb *fleetv1.Heartbeat) {
+		sent = true
+		if hb.Checkouts[inner] != inner {
+			t.Fatalf("pane checkout missing: %v", hb.Checkouts)
+		}
+		restart()
+	}}
+	r := newReporter(cfg)
+	r.panes = emptyCheckoutPanes{}
+	snap := node.PaneSnapshot{ID: "only"}
+	snap.Fields.Dir = src
+	r.remember(snap)
+	r.heartbeat(t.Context(), r.discoverCheckouts())
+	if !sent {
+		t.Fatal("missing heartbeat")
+	}
+	restart()
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if scan := newReporter(cfg).discoverCheckouts(); scan.checkouts[inner] != "" {
+		t.Fatalf("stale root: %v", scan.checkouts)
+	}
+}

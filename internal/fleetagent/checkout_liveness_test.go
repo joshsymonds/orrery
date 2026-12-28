@@ -9,8 +9,10 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
@@ -47,6 +49,14 @@ func (h changingHost) Watch(ctx context.Context, send func(node.PaneEvent) error
 }
 
 func TestSlowCheckoutDiscoveryKeepsReportsLive(t *testing.T) {
+	testSlowDiscovery(t, false)
+}
+
+func TestSlowPaneCheckoutKeepsReportsLive(t *testing.T) {
+	testSlowDiscovery(t, true)
+}
+
+func testSlowDiscovery(t *testing.T, paneLookup bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -64,6 +74,7 @@ func TestSlowCheckoutDiscoveryKeepsReportsLive(t *testing.T) {
 	cfg.Fleet = directoryFleet{fleet, slow}
 	started, release := make(chan struct{}), make(chan struct{})
 	cfg.Panes = changingHost{panes, started}
+	wantPanes := 1
 	calls := 0
 	cfg.Folders = func([]string) []string {
 		calls++
@@ -75,6 +86,30 @@ func TestSlowCheckoutDiscoveryKeepsReportsLive(t *testing.T) {
 			}
 		}
 		return nil
+	}
+	if paneLookup {
+		wantPanes++
+		src := filepath.Join(slow, "src")
+		if err := os.Mkdir(src, 0700); err != nil {
+			t.Fatal(err)
+		}
+		panes.handler = panesHandler([]*v1.Pane{{OrreryId: "listed", Cwd: src}})
+		cfg.Fleet = directoryFleet{fleet, src}
+		cfg.Folders = func([]string) []string { return nil }
+		cfg.ProjectRoot = func(dir string) string {
+			if dir == src {
+				calls++
+				// First pane, then saved session, then the repeated pane lookup.
+				if calls == 3 {
+					close(started)
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+				}
+			}
+			return workspace.ProjectRoot(dir)
+		}
 	}
 	done := make(chan error, 1)
 	go func() { done <- fleetagent.Report(ctx, cfg) }()
@@ -113,7 +148,7 @@ func TestSlowCheckoutDiscoveryKeepsReportsLive(t *testing.T) {
 	}
 	close(release)
 	hb := next().GetHeartbeat()
-	if hb == nil || len(hb.Panes) != 1 {
+	if hb == nil || len(hb.Panes) != wantPanes {
 		t.Fatal("heartbeat lost concurrent pane change")
 	}
 	if hb.Checkouts[slow] != slow {

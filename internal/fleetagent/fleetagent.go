@@ -25,19 +25,21 @@ import (
 // status command and returns the stats it printed; nil sends no stats, and the health message says why. Readings reads
 // the host's load and memory; nil sends no readings, and the health message says why.
 type Config struct {
-	Host       string
-	Fleet      fleetv1connect.FleetClient
-	Panes      node.HostPanes
-	Roots      []string
-	Folders    func([]string) []string
-	Build      string
-	StateDir   string
-	Clock      holder.Clock
-	Logger     *slog.Logger
-	HostWork   HostWork
-	Now        func() time.Time
-	HostStatus func(ctx context.Context) ([]hoststatus.Stat, error)
-	Readings   func(ctx context.Context) (node.Load, error)
+	Host    string
+	Fleet   fleetv1connect.FleetClient
+	Panes   node.HostPanes
+	Roots   []string
+	Folders func([]string) []string
+	// ProjectRoot resolves checkout markers and defaults to workspace.ProjectRoot.
+	ProjectRoot func(string) string
+	Build       string
+	StateDir    string
+	Clock       holder.Clock
+	Logger      *slog.Logger
+	HostWork    HostWork
+	Now         func() time.Time
+	HostStatus  func(ctx context.Context) ([]hoststatus.Stat, error)
+	Readings    func(ctx context.Context) (node.Load, error)
 
 	// RecordsRemoved is called with the id of each Work once the controller has stored the Work's Result and the Work's
 	// started and done files are removed. Nil calls nothing.
