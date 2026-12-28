@@ -8,6 +8,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+func TestShipChatCompoundHoldLiteral(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	y.tell("list", "demo", &v1.ShippingInstruction{Hold: true, Text: "Wait"})
+	y.tell("list", "demo.", &v1.ShippingInstruction{Hold: true, WaitSeconds: new(int64(60)), Text: "Wait for review"})
+	reply, _ := y.chat("send", "lift list/demo.", "[]",
+		`{"action":"lift","target":"list/demo","intent":"lift list/demo."}`)
+	if !strings.Contains(reply, "No change") || len(y.state("list").Instructions) != 2 {
+		t.Fatal(reply)
+	}
+}
+
 func TestShipChatScoped(t *testing.T) {
 	y := newYard(t)
 	l := y.lane()
