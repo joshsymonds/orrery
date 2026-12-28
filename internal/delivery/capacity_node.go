@@ -140,7 +140,7 @@ func localSnapshot(
 	comparison, pack string,
 	remote bool,
 ) (transport.Source, error) {
-	head, _, err := workspace.Head(ctx, dir)
+	head, err := transport.WorkspaceHead(ctx, dir)
 	if err != nil {
 		return transport.Source{}, invalid("schedule needs a committed workspace")
 	}
