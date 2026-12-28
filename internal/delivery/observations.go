@@ -14,6 +14,9 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
+// Evidence about accepted software must not register another required check.
+const acceptedCapture = "accepted Candidate"
+
 func (c *Controller) observe(
 	ctx context.Context,
 	s *state,
@@ -31,7 +34,7 @@ func (c *Controller) observe(
 	case s.deliveryCapture(i, a):
 		origin, version, revision = deliveryOrigin(a), s.Environment.GetVersion(), s.candidate(i.Subject.Id).Revision
 	case a.Release != "":
-		if !s.canObserveRelease(i, a.Release, a.Destination, a.Argv[0]) {
+		if !s.canObserveRelease(i, a) {
 			return denied("observe a confirmed executable at its destination")
 		}
 		origin, sub, revision, version = installedCapture, subject(
@@ -41,14 +44,14 @@ func (c *Controller) observe(
 			a.Release,
 		), ""
 	case a.Revision != "":
-		k, err := s.captureCandidate(i, a.Revision)
+		k, purpose, err := s.captureRevision(i, a)
 		if err != nil {
 			return err
 		}
-		origin, revision = baseCapture, a.Revision
+		origin, revision = purpose, a.Revision
 		version = s.Environment.GetVersion()
 		if k != nil {
-			origin, sub, revision = requiredCapture, subject(candidateKind, k.Submission.Id), k.Revision
+			sub, revision = subject(candidateKind, k.Submission.Id), k.Revision
 		}
 	}
 	host, failure := c.captureHost(s, i, a)
@@ -183,13 +186,36 @@ func (c *Controller) observation(
 	return o
 }
 
-func (s *state) canObserveRelease(i *v1.Invocation, id, destination, program string) bool {
-	r := s.release(id)
-	if i.Role != director || r == nil || !slices.Contains(r.Destinations, destination) || program != destination {
+// captureRevision resolves a revision selector and its purpose. A Director
+// observes an already accepted Candidate in a fresh checkout.
+func (s *state) captureRevision(i *v1.Invocation, a *v1.Capture) (*v1.Candidate, string, error) {
+	if i.Role == director {
+		k := s.candidate(a.Revision)
+		if a.Destination != "" || !s.reviewAccepted(k) {
+			return nil, "", denied("set revision to a current accepted Candidate ID")
+		}
+		if s.Environment.GetVersion() == "" || s.blockedRevision(k.Revision) {
+			return nil, "", stale("restore the approved project environment for this Candidate")
+		}
+		return k, acceptedCapture, nil
+	}
+	k, err := s.captureCandidate(i, a.Revision)
+	if k == nil {
+		return nil, baseCapture, err
+	}
+	return k, requiredCapture, nil
+}
+
+func (s *state) canObserveRelease(i *v1.Invocation, a *v1.Capture) bool {
+	if i.Role != director || a.Revision != "" || a.Argv[0] != a.Destination {
+		return false
+	}
+	r := s.release(a.Release)
+	if r == nil || !slices.Contains(r.Destinations, a.Destination) {
 		return false
 	}
 	for _, effect := range slices.Backward(r.Attempts) {
-		if effect.Destination == destination {
+		if effect.Destination == a.Destination {
 			return effect.Confirmed
 		}
 	}
@@ -283,6 +309,9 @@ func (s *state) validateCapture(i *v1.Invocation, a *v1.Capture) error {
 		if a.Release != "" || a.Revision != "" || a.Destination != "" || a.Share {
 			return invalid("the Release fixes the software and command context")
 		}
+	}
+	if i.Role == director && i.Workspace == "" && a.Revision == "" && a.Release == "" {
+		return denied("set revision to a current accepted Candidate ID or select a confirmed Release and destination")
 	}
 	if a.Readback && i.Role != shipper {
 		return denied("readback belongs to the Shipper")

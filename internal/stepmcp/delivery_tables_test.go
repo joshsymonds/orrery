@@ -112,7 +112,7 @@ func withheld(role string) map[string]string {
 	case "deliberation", "journeys":
 		fields["delivery_act.finding"] = "subject observations blueprints artifacts"
 	case "Director":
-		fields["delivery_act.capture"] = "revision"
+		fields["delivery_act.capture"] = "share"
 		fields["delivery_act.audience"] = "id actor generation recorded"
 	case "Engineer":
 		fields["delivery_act.capture"] = "release destination"

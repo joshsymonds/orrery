@@ -314,7 +314,13 @@ func captureInputs(fields map[string]any, role string) {
 		delete(fields, "destination")
 		delete(fields, "release")
 	}
-	if role != engineerRole {
+	if role == directorRole {
+		delete(fields, "share")
+		fields["revision"] = map[string]any{
+			typeKey:       stringType,
+			"description": "Current accepted Candidate ID for a fresh checkout.",
+		}
+	} else if role != engineerRole {
 		delete(fields, "revision")
 	}
 }

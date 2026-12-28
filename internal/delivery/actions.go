@@ -228,7 +228,7 @@ func (c *Controller) shippingAction(
 ) error {
 	switch a := m.Action.(type) {
 	case *v1.ActRequest_Audience:
-		return s.decideAudience(ctx, i, m.OperationId, a.Audience, c.now())
+		return c.decideAudience(ctx, s, i, m.OperationId, a.Audience)
 	case *v1.ActRequest_Relate:
 		if (i.Role == director || i.Role == engineer) && s.combination() == nil {
 			return s.relate(i, m.OperationId, a.Relate)

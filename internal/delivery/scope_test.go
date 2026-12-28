@@ -269,7 +269,7 @@ func TestAudienceIsFrozen(t *testing.T) {
 			Subject:    subject(designKind, "list"),
 		}
 		s.Invocations = append(s.Invocations, i)
-		return errors.Join(s.decideAudience(t.Context(), i, op, e, y.now()), y.save(t.Context(), s))
+		return errors.Join(y.decideAudience(t.Context(), s, i, op, e), y.save(t.Context(), s))
 	}
 	if err := asDirector("resolve", y.audienceOf("app", "rest")); err != nil {
 		t.Fatal(err)

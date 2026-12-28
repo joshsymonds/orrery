@@ -65,23 +65,27 @@ func (s *state) resolveAudience(
 }
 
 // decideAudience records the audience for a role.
-func (s *state) decideAudience(
+func (c *Controller) decideAudience(
 	ctx context.Context,
+	s *state,
 	i *v1.Invocation,
 	op string,
 	e *v1.AudienceDecision,
-	now time.Time,
 ) error {
 	if i.Role != director && i.Role != shipper {
 		return denied("outside this role; ask the Director to resolve the audience")
 	}
 	byOwner := e.OwnerInstruction != ""
-	if byOwner {
+	if byOwner && i.Id == s.DirectorSession {
+		if _, err := c.instruction(ctx, s, i.Id, e.OwnerInstruction, false); err != nil {
+			return err
+		}
+	} else if byOwner {
 		if _, err := s.directorInstruction(i.Id, strings.TrimSpace(e.OwnerInstruction)); err != nil {
 			return err
 		}
 	}
-	return s.resolveAudience(ctx, op, i.Id, byOwner, e, now)
+	return s.resolveAudience(ctx, op, i.Id, byOwner, e, c.now())
 }
 
 // authority lists where the records permit a Candidate to go. Only a Design

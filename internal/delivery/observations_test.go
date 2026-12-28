@@ -333,3 +333,37 @@ func TestReportIndexSurvivesSeparateStorage(t *testing.T) {
 		t.Fatal("empty index entry", err)
 	}
 }
+
+func TestDirectorCaptureScope(t *testing.T) {
+	f := newCaptureFixture(t)
+	s := f.state(t)
+	s.DirectorSession = "origin"
+	if err := f.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	for id, rev := range map[string]string{"implicit": "", "unchecked": "fixed", "commit": f.base} {
+		_, err := f.capture(t.Context(), f.Controller, "origin", id, &v1.Capture{Argv: []string{"pwd"}, Revision: rev})
+		if err == nil || !strings.Contains(err.Error(), "accepted Candidate") {
+			t.Errorf("%s should require an accepted Candidate or confirmed Release, got %v", id, err)
+		}
+	}
+	s = f.state(t)
+	s.Reviews[0].Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
+	probe := &v1.Capture{Argv: []string{"pwd"}, Revision: "fixed"}
+	_, _, err := s.captureRevision(s.invocation("origin"), probe)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatal("expected to need an approved environment", err)
+	}
+	f.discover(t.Context(), s)
+	s.Changes[0].Candidate = ""
+	if err := f.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.capture(t.Context(), f.Controller, "origin", "superseded", probe)
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Error("expected refusal for a superseded Candidate", err)
+	}
+	if attempts := f.state(t).Attempts; len(attempts) != 0 {
+		t.Fatal("staged a command outside the Design", attempts)
+	}
+}

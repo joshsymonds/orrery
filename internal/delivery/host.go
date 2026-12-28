@@ -456,6 +456,7 @@ func (c *Controller) teardown(ctx context.Context, s *state, a *v1.CommandAttemp
 		deliveryCommand,
 		deliveryRead,
 		baseCapture,
+		acceptedCapture,
 		requiredCapture,
 		hostedOrigin,
 		artifactOrigin,
