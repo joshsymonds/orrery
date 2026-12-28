@@ -91,10 +91,10 @@ func readReceipt(dir string) (*receipt, error) {
 
 func savedReceipt(dir, id string) (*receipt, error) {
 	r, err := readReceipt(dir)
-	if err != nil || r.Execution != id {
-		return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
+	if err == nil && r.Execution == id {
+		return r, nil
 	}
-	return r, nil
+	return lostReceipt("Unverifiable receipt. Inspect original execution."), nil
 }
 
 func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {

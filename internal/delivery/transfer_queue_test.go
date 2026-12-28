@@ -22,8 +22,9 @@ type snapshotCounter struct {
 func (n *snapshotCounter) RunCommand(_ context.Context, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 	if q.Operation == snapshotCommand {
 		n.requested = true
+		return nil, context.Canceled
 	}
-	return nil, context.Canceled
+	return &wire.CommandAnswer{}, nil
 }
 
 func TestLeaseStartsInsideWindow(t *testing.T) {

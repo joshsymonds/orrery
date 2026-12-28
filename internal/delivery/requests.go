@@ -166,22 +166,9 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 	if len(p.Values)+len(p.Files) > 0 {
 		o.Request.Trust = []string{bindingTrust(o.Request.Project)}
 	}
-	// A local committed tree is already pinned. Subscribe before packing,
-	// but never expose a new run to joiners until its inputs are durable.
-	if len(o.Request.Inputs) == 0 && o.Source.Pack == "" && o.Schedule.GetReuse() &&
-		!exists(dir, privateFileMark) && !exists(dir, claimFile) && c.results() != nil {
-		asked, failure := c.question(ctx, dir, o.consumer(), o)
-		if failure != nil {
-			return failure
-		}
-		d, failure := c.shared.ClaimExisting(ctx, *asked)
-		if failure != nil && !errors.Is(failure, reuse.ErrCapacity) && !errors.Is(failure, reuse.ErrDamaged) {
-			return fmt.Errorf("look for shared execution: %w", failure)
-		}
-		if d.Attempt != "" {
-			if err = persist(filepath.Join(dir, claimFile), d); err != nil {
-				return err
-			}
+	if len(o.Request.Inputs) == 0 && o.Source.Pack == "" && o.Schedule.GetReuse() {
+		if err := c.subscribeExisting(ctx, dir, o); err != nil {
+			return err
 		}
 	}
 	if len(o.Request.Inputs) == 0 && !exists(dir, claimFile) {
@@ -194,6 +181,30 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 		}
 	}
 	return persist(filepath.Join(dir, orderFile), o)
+}
+
+// A local committed tree is already pinned. Subscribe before packing,
+// but never expose a new run to joiners until its inputs are durable.
+func (c *Controller) subscribeExisting(ctx context.Context, dir string, o *order) error {
+	store := c.results()
+	if store == nil || exists(dir, privateFileMark) || exists(dir, claimFile) {
+		return nil
+	}
+	asked, err := c.question(ctx, dir, o.consumer(), o)
+	if err != nil {
+		return err
+	}
+	d, err := store.ClaimExisting(ctx, *asked)
+	if errors.Is(err, reuse.ErrCapacity) || errors.Is(err, reuse.ErrDamaged) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("look for shared execution: %w", err)
+	}
+	if d.Attempt == "" {
+		return nil
+	}
+	return persist(filepath.Join(dir, claimFile), d)
 }
 
 // moved lists what a host needs for a request and may not have. The size of a closure is not known, so it only decides
@@ -548,6 +559,11 @@ func (c *Controller) requestRun(ctx context.Context, s *state, a *v1.CommandAtte
 			return err
 		}
 	}
+	return c.enqueueOrder(ctx, s, a, o)
+}
+
+func (c *Controller) enqueueOrder(ctx context.Context, s *state, a *v1.CommandAttempt, o *order) error {
+	p := a.Placement
 	if p.Outcome == reusedRun || exists(c.sourceDir(a), receiptFile) {
 		return nil
 	}
@@ -842,7 +858,7 @@ func (c *Controller) resultFor(ctx context.Context, s *state, a *v1.CommandAttem
 		return nil, fmt.Errorf("replace outputs: %w", err)
 	}
 	got, err := store.Receipt(ctx, reader)
-	if err == nil && (got.Outcome == reuse.Passed || got.Outcome == reuse.Failed && got.Evidence.ExitCode == 0) {
+	if err == nil {
 		err = c.confirmSuccess(got, o)
 	}
 	if err == nil && len(got.Artifacts) > 0 {
@@ -888,6 +904,11 @@ func (c *Controller) checkOriginalOutputs(dir string, o *order, r *receipt) erro
 // Complete can precede the physical receipt. Recovery may reject the outputs even
 // after the store committed success, so check before copying any shared files.
 func (c *Controller) confirmSuccess(got reuse.Receipt, consumer *order) error {
+	// Interference excludes a zero exit from reuse but a live join
+	// would still report it as a successful command.
+	if got.Outcome != reuse.Passed && (got.Outcome != reuse.Failed || got.Evidence.ExitCode != 0) {
+		return nil
+	}
 	dir := c.flightDir(got.Attempt)
 	f, err := readRecord[flight](dir, flightFile)
 	if err != nil || f.Target.Host != got.Evidence.Host {
