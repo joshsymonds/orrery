@@ -23,7 +23,7 @@ func (s lostInterruptReply) Save(ctx context.Context, version int64, data []byte
 }
 
 func TestRosterMutationInterruptReplay(t *testing.T) {
-	f := newCaptureFixture(t)
+	f := newPolicyFixture(t)
 	ctx := t.Context()
 	h := fleet.Host{ID: "node", Platform: "linux", Capacity: resources(1, 1, 0, nil)}
 	if err := f.ledger.SetHost(ctx, h); err != nil {

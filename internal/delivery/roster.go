@@ -123,6 +123,7 @@ func (c *Controller) recoverRoster(ctx context.Context) (roster, int64, error) {
 	if err != nil || r.Pending == nil {
 		return r, v, err
 	}
+	defer c.notifyScheduler()
 	if failure := c.finishFleet(ctx, r.Pending); failure != nil {
 		return roster{}, 0, failure
 	}
@@ -583,12 +584,12 @@ func (c *Controller) fleetView(ctx context.Context) (*v1.FleetResponse, error) {
 
 func hostState(st fleet.HostStatus) string {
 	switch {
-	case !st.Owner.ReservedUntil.IsZero():
-		return "reserved"
 	case st.Drained:
 		return "drained"
 	case st.Draining:
 		return "draining"
+	case !st.Owner.ReservedUntil.IsZero():
+		return "reserved"
 	case !st.Fresh:
 		// Hosts are observed only while work needs them.
 		return "idle"
