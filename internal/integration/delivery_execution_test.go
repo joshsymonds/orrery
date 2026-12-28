@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -33,8 +34,13 @@ func TestDeliveryMissingEnvironment(t *testing.T) {
 func TestDeliveryPrivateProfile(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.capacity(t, 0)
+	const (
+		named     = "fixture-value"
+		selected  = "example-secret-value"
+		localFile = "KEY=example-private-file\n"
+	)
 	stepReadoptWrite(t, filepath.Join(p.repo, ".gitignore"), ".env.local\n.env.data\ndeps/\n")
-	stepReadoptWrite(t, filepath.Join(p.repo, ".env.data"), "NAMED=fixture-value\nUNUSED=other\n")
+	stepReadoptWrite(t, filepath.Join(p.repo, ".env.data"), "NAMED="+named+"\nUNUSED=other\n")
 	p.git(t, "add", ".gitignore")
 	p.git(t, "commit", "-qm", "Ignore private inputs")
 	p.base = p.git(t, "rev-parse", "HEAD")
@@ -66,12 +72,12 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		stepReadoptWrite(t, filepath.Join(p.repo, ".env.local"), "KEY=example-private-file\n")
+		stepReadoptWrite(t, filepath.Join(p.repo, ".env.local"), localFile)
 		got := runCommand(
 			t,
 			"orrery",
 			string(raw),
-			append(p.env, "SELECTED=example-secret-value", "EXTRA=unrelated"),
+			append(p.env, "SELECTED="+selected, "EXTRA=unrelated"),
 			"delivery",
 			"control",
 		)
@@ -87,7 +93,20 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 	d.act(t, "commission", "commission", change)
 	d.send(t, fields{"prose": "Commissioned"})
 	p.returned(t, d.Session)
-	const cmd = `test -z "$EXTRA$UNUSED"; test -n "$NAMED"; test -n "$SELECTED"; test "$(stat -c %a .env.local)" = 600; test "$(cat deps/head)" = "$(git rev-parse HEAD)"; cat .env.local; echo "$SELECTED $NAMED"`
+	// Only digests belong in recorded argv. Still exercise output redaction after checking the bindings.
+	cmd := fmt.Sprintf(`
+test -z "$EXTRA$UNUSED"
+test "$(printf '%%s' "$NAMED" | sha256sum)" = "%x  -"
+test "$(printf '%%s' "$SELECTED" | sha256sum)" = "%x  -"
+test "$(stat -c %%a .env.local)" = 600
+test "$(sha256sum < .env.local)" = "%x  -"
+test "$(cat deps/head)" = "$(git rev-parse HEAD)"
+cat .env.local
+echo "$SELECTED $NAMED"`,
+		sha256.Sum256([]byte(named)),
+		sha256.Sum256([]byte(selected)),
+		sha256.Sum256([]byte(localFile)),
+	)
 	check := func(peer *deliveryPeer, id, rev string) {
 		t.Helper()
 		if x := peer.run(t, fields{"argv": []string{"sh", "-c", "echo ${SELECTED-unset}"}}, true); x != "unset" {
@@ -188,7 +207,7 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 	)
 	r.finish(t, "accepted", "Verified")
 	s := p.until(t, func(s *v1.Design) bool { return s.Changes[0].Phase == "accepted" })
-	for _, val := range []string{"example-secret-value", "example-private-file", "fixture-value"} {
+	for _, val := range []string{selected, "example-private-file", named} {
 		if strings.Contains(s.String(), val) {
 			t.Fatal("binding in durable history")
 		}
