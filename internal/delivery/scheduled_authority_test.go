@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -149,6 +150,16 @@ func (f *captureFixture) authorityFlight(t *testing.T) (string, *order, *flight,
 	if err := f.advance(ctx, f.state(t)); err != nil {
 		t.Fatal(err)
 	}
+	return grantAuthorityFlight(t, f.Controller, f.spool(f.state(t).attempt("run")))
+}
+
+func grantAuthorityFlight(
+	t *testing.T,
+	f *Controller,
+	dir string,
+) (string, *order, *flight, commandTarget, fleet.Snapshot) {
+	t.Helper()
+	ctx := t.Context()
 	snap, err := f.ledger.Active(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +174,6 @@ func (f *captureFixture) authorityFlight(t *testing.T) (string, *order, *flight,
 	if err != nil || len(round.Admitted) != 1 {
 		t.Fatal(round, err)
 	}
-	dir := f.spool(f.state(t).attempt("run"))
 	o, err := readRecord[order](dir, orderFile)
 	if err != nil {
 		t.Fatal(err)
@@ -268,5 +278,98 @@ func TestReservationAfterProbeCheck(t *testing.T) {
 	}
 	if probes.Load() != 0 {
 		t.Fatal("probe sent during reservation")
+	}
+}
+
+func TestJointStagedMandateRecovery(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	y.policy = nil
+	y.agree()
+	for _, id := range []string{"list", "notes"} {
+		y.design(id, y.commit(y.base, map[string]string{id: "new " + id}), intended(publicationRequired))
+		y.edit(id, func(s *state) {
+			recipe := &v1.ProjectRecipe{
+				Activate:   hostTools,
+				Scheduling: &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "builder"}}},
+			}
+			if err := y.configure(ctx, s, recipe, ""); err != nil {
+				t.Fatal(err)
+			}
+		})
+		grant := &v1.ShippingInstruction{Mandate: true, Text: "Deliver this change."}
+		if id == "notes" {
+			grant.Until = y.now().Add(time.Hour).UnixMilli()
+		}
+		y.tell(id, "deliver-"+id, grant)
+		y.deliveryStep(
+			id,
+			"members",
+			`{"audience":{"source":"observed","members":[{"target":"service:app","state":"AUDIENCE_STATE_REQUIRED"}]}}`,
+		)
+	}
+	y.settle()
+	y.wantStates("active list notes")
+	id := y.lane().Batches[0].Id
+	y.accept(id)
+	y.settle()
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "builder")
+	steps := enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})
+	y.steps = steps
+	host := &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192}
+	if err := y.changeFleet(
+		ctx,
+		&v1.FleetRequest{OperationId: "enroll", Action: &v1.FleetRequest_Enroll{Enroll: host}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	const write = `{"capture":{"argv":["true"],"schedule":{"cpus":1,"memoryMib":128,"quiet":true}}}`
+	a := y.deliveryStep(id, "write", write).Attempt
+	if len(a.DeliveryMandates) != 2 {
+		t.Fatal(a)
+	}
+	y.pass(id)
+	dir, o, fl, target, _ := grantAuthorityFlight(t, y.Controller, y.spool(a))
+	if wanted, err := y.Controller.wanted(ctx, o); err != nil || !wanted {
+		t.Fatal("joint mandate not live", err)
+	}
+	j := &job{
+		Root:       y.root,
+		RootID:     fl.Target.Root,
+		Attempt:    o.workerAttempt(fl),
+		Source:     &o.Source,
+		Argv:       o.Argv,
+		Disposable: true,
+	}
+	if r, failure := y.stageRemote(ctx, dir, j, target); failure != nil || r != nil {
+		t.Fatal(r, failure)
+	}
+	y.skew += 2 * time.Hour
+	y.restart(nil)
+	y.ledger = fleet.New(ledgerStorage{y.db}, fleet.DefaultPolicy(), y.Controller.now)
+	y.steps = steps
+	if wanted, err := y.Controller.wanted(ctx, o); err != nil || wanted {
+		t.Fatal("expired mandate still live", err)
+	}
+	if err := y.drive(ctx, fl.Reservation, nil); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := y.ledger.Active(ctx)
+	if err != nil || len(snap.Live) != 0 || snap.Totals.Launches != 0 || !exists(dir, receiptFile) {
+		t.Fatal(snap, err)
+	}
+	y.pass(id)
+	if a := y.state(id).attempt("write"); a.Ended == 0 || !a.Placement.Cleaned || a.Placement.Launches != 0 {
+		t.Fatal(a)
+	}
+	next := o.Request
+	next.ID = "next"
+	next.Submitted = time.Time{}
+	if err = y.ledger.Enqueue(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	round, err := y.ledger.Schedule(ctx)
+	if err != nil || len(round.Admitted) != 1 || round.Admitted[0].Request.ID != next.ID {
+		t.Fatal(round, err)
 	}
 }
