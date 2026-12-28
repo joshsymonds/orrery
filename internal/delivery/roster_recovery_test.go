@@ -24,6 +24,7 @@ func TestRosterRecoveryOwnerOrder(t *testing.T) {
 	enroll := func(cpu int64) *v1.FleetRequest_Enroll {
 		return &v1.FleetRequest_Enroll{Enroll: &v1.FleetHost{Name: "node", Cpus: cpu, MemoryMib: 1}}
 	}
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "node")
 	for _, tc := range []struct {
 		name        string
 		first, last *v1.FleetRequest
@@ -35,8 +36,13 @@ func TestRosterRecoveryOwnerOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			f := newCaptureFixture(t)
-			f.scheduledHost(t, fleettest.Options{RunCommand: idleNode}, enroll(1).Enroll)
+			f := captureFromCheck(t, newSerialCheckFixture(t, "true", nil))
+			if tc.name != "switch" {
+				f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
+				if err := f.changeFleet(ctx, &v1.FleetRequest{OperationId: "node", Action: enroll(1)}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.first.Action == resume {
 				if err := f.changeFleet(ctx, &v1.FleetRequest{OperationId: "initial", Action: drain}); err != nil {
 					t.Fatal(err)
@@ -59,6 +65,20 @@ func TestRosterRecoveryOwnerOrder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !view.Enabled.GetPlacement() || view.Enabled.GetReuse() != (tc.name == "switch") {
+				t.Errorf("stale switches: %v", view)
+			}
+			conflict := proto.CloneOf(tc.last)
+			conflict.OperationId = tc.first.OperationId
+			if err := c.changeFleet(ctx, conflict); connect.CodeOf(err) != connect.CodeAlreadyExists {
+				t.Fatalf("conflict: %v", err)
+			}
+			if tc.name == "switch" {
+				if len(view.Hosts) != 0 {
+					t.Errorf("unexpected hosts: %v", view)
+				}
+				return
+			}
 			st, err := c.hostStatus(ctx, "node")
 			if err != nil || st == nil {
 				t.Fatalf("missing host: %v", err)
@@ -68,13 +88,8 @@ func TestRosterRecoveryOwnerOrder(t *testing.T) {
 				wantCPU = 3
 			}
 			if st.Draining != (tc.last.Action == drain) || st.Host.Capacity.MilliCPU != wantCPU*milliPerCPU ||
-				view.Hosts[0].Cpus != wantCPU || !view.Enabled.GetPlacement() || view.Enabled.GetReuse() != (tc.name == "switch") {
+				len(view.Hosts) != 1 || view.Hosts[0].Cpus != wantCPU {
 				t.Errorf("stale replay: %v", view)
-			}
-			conflict := proto.CloneOf(tc.last)
-			conflict.OperationId = tc.first.OperationId
-			if err := c.changeFleet(ctx, conflict); connect.CodeOf(err) != connect.CodeAlreadyExists {
-				t.Fatalf("conflict: %v", err)
 			}
 		})
 	}
@@ -97,6 +112,7 @@ func (s *dropEnrollmentReply) Save(ctx context.Context, version int64, data []by
 }
 
 func TestRosterRecoveryEnrollment(t *testing.T) {
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "node")
 	for _, tc := range []struct {
 		name    string
 		replace bool
@@ -106,8 +122,7 @@ func TestRosterRecoveryEnrollment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			f := newCaptureFixture(t)
-			nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "node")
+			f := captureFromCheck(t, newSerialCheckFixture(t, "true", nil))
 			f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
 			h := &v1.FleetHost{Name: "node", Cpus: 2, MemoryMib: 1}
 			req := &v1.FleetRequest{OperationId: "install", Action: &v1.FleetRequest_Enroll{Enroll: h}}
