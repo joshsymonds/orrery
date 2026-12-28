@@ -656,6 +656,18 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	ctx := t.Context()
 	repo := stepGitTestRepo(t)
 	linked, other := repo+".worktrees/topic", repo+".worktrees/demo"
+	// An existing schedule saved before registration was visible has the raw
+	// checkout as its stored project. Overrides change only the run location.
+	page := map[string]string{protocol.HeaderPage: "1"}
+	req := &orreryv1.SchedulesCreateRequest{
+		Id: chosenID, Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: linked},
+		Title: "Before verification", Prompt: cachePrompt, Timing: recurring("0 10 * * *"),
+		Overrides: &orreryv1.ScheduleOverrides{Dir: &other},
+	}
+	if _, err := callWith(ctx, page, req, rig.Create); err != nil {
+		t.Fatal(err)
+	}
+	rig.restart()
 	stepGitTestRun(t, repo, "worktree", "add", "--detach", linked, "HEAD")
 	stepGitTestRun(t, repo, "init", "-q", other)
 	checkouts := map[string]string{"main": repo, "topic": linked, "demo": other}
@@ -669,6 +681,24 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	}
 	if err := rig.st.ApplyEngine(ctx, sessions, time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
+	}
+	checkSaved := func(session string, reachable bool) {
+		t.Helper()
+		got, err := as(ctx, session, &orreryv1.SchedulesGetRequest{Id: chosenID}, rig.Get)
+		if !reachable {
+			wantScheduleCode(t, session+" reading saved checkout", err, connect.CodeNotFound)
+			return
+		}
+		if err != nil || got.Schedule.Project.Dir != linked || got.Schedule.Effective.Dir != other {
+			t.Errorf("%s reading saved checkout: %v, %v", session, got, err)
+		}
+	}
+	checkSaved("topic", true)
+	checkSaved("main", true)
+	checkSaved("demo", false)
+	for _, project := range []*orreryv1.ScheduleProject{{Host: testHostName, Dir: other}, {Host: otherHost, Dir: linked}} {
+		_, err := callWith(ctx, page, &orreryv1.SchedulesCreateRequest{Id: chosenID, Project: project}, rig.Create)
+		wantScheduleCode(t, "unrelated ID collision", err, connect.CodeInvalidArgument)
 	}
 	for _, dir := range []string{linked, other} {
 		req := &orreryv1.SchedulesCreateRequest{
@@ -696,7 +726,16 @@ func TestScheduleCheckoutReach(t *testing.T) {
 		// Losing the registration cannot change a previous owner's receipt or
 		// leave the former worktree with access to the primary.
 		if dir == linked {
+			for _, session := range []string{"topic", "main"} {
+				skip := int64(1)
+				list, listErr := as(ctx, session, &orreryv1.SchedulesListRequest{IndexOffset: &skip}, rig.List)
+				if listErr != nil || list.GetIndexTotal() != 2 || len(list.GetSchedules()) != 1 {
+					t.Errorf("%s paged index over both checkouts: %v, %v", session, list, listErr)
+				}
+			}
 			stepGitTestRun(t, repo, "worktree", "remove", linked)
+			checkSaved("main", false)
+			checkSaved("topic", true)
 			req.Id = row.Id
 			retry, e := callWith(ctx, map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
 			if e != nil || retry.GetSchedule().GetEffective().GetDir() != linked {
