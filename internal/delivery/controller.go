@@ -253,6 +253,15 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 			i.State = retired
 		}
 	}
+	if s.publishProfile != nil {
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if s.publishProfile.automatic {
+			if err := c.reconcileDiscovery(ctx, s); err != nil {
+				return fmt.Errorf("resolve discovered source: %w", err)
+			}
+		}
+	}
 	history, err := s.newHistory()
 	if err != nil {
 		return err
@@ -280,8 +289,6 @@ func (c *Controller) commitSnapshot(
 	record *v1.DeliveryRecord,
 ) error {
 	if s.publishProfile != nil {
-		c.sourceMu.Lock()
-		defer c.sourceMu.Unlock()
 		if err := c.stageSource(ctx, s, row, history); err != nil {
 			return fmt.Errorf("stage approved source: %w", err)
 		}

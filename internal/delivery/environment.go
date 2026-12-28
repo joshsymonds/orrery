@@ -41,13 +41,14 @@ func sourceID(dir string) string {
 }
 
 type profile struct {
-	Public   *v1.ProjectEnvironment `json:"public"`
-	Values   map[string]string      `json:"values"`
-	Files    map[string][]byte      `json:"files"`
-	Approved []map[string]string    `json:"approved"`
-	Trusted  map[string]string      `json:"trusted"`
-	Source   string                 `json:"source"`
-	Setup    string                 `json:"setup"`
+	Public    *v1.ProjectEnvironment `json:"public"`
+	Values    map[string]string      `json:"values"`
+	Files     map[string][]byte      `json:"files"`
+	Approved  []map[string]string    `json:"approved"`
+	Trusted   map[string]string      `json:"trusted"`
+	Source    string                 `json:"source"`
+	Setup     string                 `json:"setup"`
+	automatic bool                   // Discovery may only install the first source profile.
 }
 
 func profilePath(root, version string) string { return filepath.Join(root, "profiles", version) }
@@ -88,6 +89,9 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 	}
 	if workspace.HostProfile(ctx, repo) {
 		if c.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, "") == nil {
+			if s.publishProfile != nil {
+				s.publishProfile.automatic = true
+			}
 			return
 		}
 	}
@@ -562,6 +566,26 @@ type sourcePublication struct {
 }
 
 const publicationPrefix = ".pending-"
+
+// Another Design may have approved the source since discovery. Resolve any
+// interrupted approval and adopt the winner before encoding our snapshot.
+// The caller holds sourceMu through publication.
+func (c *Controller) reconcileDiscovery(ctx context.Context, s *state) error {
+	key := s.publishProfile.Source
+	if err := c.recoverSource(ctx, key); err != nil {
+		return err
+	}
+	var current v1.ProjectEnvironment
+	if err := readPrivate(profilePath(c.root, key), &current); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	s.publishProfile = nil
+	c.rebind(s, &current)
+	return nil
+}
 
 func (c *Controller) stageSource(ctx context.Context, s *state, row store.DeliveryRecord, history []byte) error {
 	p := s.publishProfile
