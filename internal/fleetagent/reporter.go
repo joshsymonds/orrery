@@ -55,7 +55,7 @@ func Report(ctx context.Context, cfg Config) error {
 	}()
 	// Keep a single scan in flight. A stalled mount must neither serialize
 	// pane changes nor cause an incomplete map to replace the last heartbeat.
-	ready := make(chan checkoutScan, 1)
+	ready := make(chan struct{}, 1)
 	scanning := false
 	tick := cfg.Clock.After(fleetctl.HeartbeatInterval)
 	for {
@@ -71,10 +71,12 @@ func Report(ctx context.Context, cfg Config) error {
 				continue
 			}
 			scanning = true
-			go func() { ready <- rep.discoverCheckouts() }()
-		case scan := <-ready:
+			go func() {
+				rep.heartbeat(watchCtx, rep.discoverCheckouts())
+				ready <- struct{}{}
+			}()
+		case <-ready:
 			scanning = false
-			rep.heartbeat(ctx, scan)
 			rep.health(ctx)
 		}
 	}
@@ -96,8 +98,9 @@ func watchEnded(ctx context.Context, err error) error {
 type reporter struct {
 	cfg Config
 	// panes is the client of the host's Panes handler, which is called in this process.
-	panes orreryv1connect.PanesClient
-	mu    sync.Mutex
+	panes    orreryv1connect.PanesClient
+	mu       sync.Mutex
+	revision uint64
 	// snapshots holds the latest snapshot of each pane the watch delivered, by its orrery id. The watch's listing carries
 	// the tmux server and transcript of each pane, which the heartbeat adds to the pane's Panes.List answer.
 	snapshots   map[string]node.PaneSnapshot
@@ -145,6 +148,7 @@ func (t handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func (r *reporter) watchEvent(ctx context.Context, event node.PaneEvent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.revision++
 	switch {
 	case event.Full:
 		r.snapshots = make(map[string]node.PaneSnapshot, len(event.Listing))
@@ -183,14 +187,32 @@ func (r *reporter) paneReport(ctx context.Context, snap node.PaneSnapshot, trans
 // heartbeat builds the host's heartbeat and sends it. A heartbeat that cannot be built is logged and not sent, and the
 // next tick builds it again.
 func (r *reporter) heartbeat(ctx context.Context, scan checkoutScan) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	hb, err := r.buildHeartbeat(ctx, scan)
-	if err != nil {
-		r.cfg.Logger.WarnContext(ctx, "fleetagent: heartbeat not built", "error", err)
+	// Discovery and durable writes can stall. Only serialize the snapshots
+	// and final send with the watch. Rebuild if a pane event overtook us.
+	for ctx.Err() == nil {
+		r.mu.Lock()
+		revision := r.revision
+		r.mu.Unlock()
+		hb, err := r.buildHeartbeat(ctx, scan)
+		if err != nil {
+			r.cfg.Logger.WarnContext(ctx, "fleetagent: heartbeat not built", "error", err)
+			return
+		}
+		if ctx.Err() != nil || !r.rememberPaneRoots(hb) {
+			return
+		}
+		r.mu.Lock()
+		if revision != r.revision {
+			r.mu.Unlock()
+			continue
+		}
+		resp := r.send(ctx, "heartbeat", &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: hb}})
+		r.mu.Unlock()
+		if resp != nil {
+			r.rememberSessionDirs(resp.SessionDirs, hb.Checkouts)
+		}
 		return
 	}
-	r.send(ctx, "heartbeat", &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: hb}})
 }
 
 // health builds the host's health message and sends it. It takes no lock: the status command and the readings do not
@@ -255,7 +277,7 @@ type checkoutScan struct {
 	checkouts map[string]string
 }
 
-// Only the report loop changes directory hints, after receiving the scan.
+// The single heartbeat worker owns the directory hints.
 func (r *reporter) discoverCheckouts() checkoutScan {
 	list := r.cfg.Folders
 	if list == nil {
@@ -264,12 +286,12 @@ func (r *reporter) discoverCheckouts() checkoutScan {
 	folders := list(r.cfg.Roots)
 	checkouts := map[string]string{}
 	for _, dir := range slices.Concat(r.cfg.Roots, folders) {
-		if root := workspace.ProjectRoot(dir); root != "" {
+		if root := r.projectRoot(dir); root != "" {
 			checkouts[dir] = root
 		}
 	}
-	node.VisitFolders(r.cfg.Roots, r.hints.Dirs, func(dir, resolved, boundary string) {
-		checkout := indexCheckout(checkouts, resolved, boundary)
+	node.VisitFolders(r.cfg.Roots, slices.Concat(r.hints.Dirs, r.hints.PaneRoots), func(dir, resolved, boundary string) {
+		checkout := r.indexCheckout(checkouts, resolved, boundary)
 		if dir != resolved && checkout != "" {
 			checkouts[dir] = checkout
 		}
@@ -285,10 +307,12 @@ func (r *reporter) buildHeartbeat(ctx context.Context, scan checkoutScan) (*flee
 	if err != nil {
 		return nil, err
 	}
+	r.mu.Lock()
 	panes := r.hostPanes(ctx, listed)
+	r.mu.Unlock()
 	checkouts := scan.checkouts
 	for _, pane := range panes {
-		indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
+		r.indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
 	}
 	return &fleetv1.Heartbeat{
 		Checkouts: checkouts,
@@ -302,12 +326,12 @@ func (r *reporter) buildHeartbeat(ctx context.Context, scan checkoutScan) (*flee
 
 // Look only along the path to the nearest checkout. Never scan a node's tree
 // or probe a parent above the root admitting a controller-supplied directory.
-func indexCheckout(checkouts map[string]string, dir, boundary string) string {
+func (r *reporter) indexCheckout(checkouts map[string]string, dir, boundary string) string {
 	for filepath.IsAbs(dir) {
 		if root := checkouts[dir]; root != "" {
 			return root
 		}
-		if root := workspace.ProjectRoot(dir); root != "" {
+		if root := r.projectRoot(dir); root != "" {
 			checkouts[dir] = root
 			return root
 		}
@@ -365,15 +389,13 @@ func (r *reporter) hostPanes(ctx context.Context, listed []*orreryv1.Pane) []*fl
 }
 
 // send sends req to the controller's Fleet service. A send that fails is logged, and kind names the report in the log.
-func (r *reporter) send(ctx context.Context, kind string, req *fleetv1.ReportRequest) {
+func (r *reporter) send(ctx context.Context, kind string, req *fleetv1.ReportRequest) *fleetv1.ReportResponse {
 	resp, err := r.cfg.Fleet.Report(ctx, connect.NewRequest(req))
 	if err != nil {
 		r.cfg.Logger.WarnContext(ctx, "fleetagent: report not sent", "kind", kind, "error", err)
-		return
+		return nil
 	}
-	if req.GetHeartbeat() != nil {
-		r.rememberSessionDirs(resp.Msg.SessionDirs, req.GetHeartbeat().Checkouts)
-	}
+	return resp.Msg
 }
 
 // paneOf returns the orrery Pane of snap, with the fields the controller stores for a pane: its tmux pane id, its orrery
@@ -466,4 +488,11 @@ func paneStateOf(state protocol.State) fleetv1.PaneState {
 	default:
 		return fleetv1.PaneState_PANE_STATE_UNSPECIFIED
 	}
+}
+
+func (r *reporter) projectRoot(dir string) string {
+	if r.cfg.ProjectRoot != nil {
+		return r.cfg.ProjectRoot(dir)
+	}
+	return workspace.ProjectRoot(dir)
 }
