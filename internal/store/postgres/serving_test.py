@@ -72,6 +72,43 @@ class ServingTest(CutoverFixture):
         executor.call = dispatch
         return executor
 
+    def test_stalled_image_handback(self):
+        sys.path.insert(0, str(HERE.parents[2] / "scripts/delivery/probes"))
+        self.addCleanup(sys.path.pop, 0)
+        import joint
+        from joint_test import pair
+
+        ops = pair()
+        ops[0]["permit"]["expires"] = 40000
+        executor = joint.Executor(self.directory, ops, self.recover())
+        joint.freeze(self.directory / "fencing", True)
+        joint.freeze(self.directory / "stopped", self.old)
+        executor.db.activate(self.target)
+
+        # Advance both clocks by the entire reader timeout. Keep the real
+        # dispatch expiry checks and database handback, simulate host replies.
+        def expire(seconds, callback):
+            clock.time.return_value += seconds
+            callback()
+            return timer.return_value
+
+        def verify():
+            return verify_endpoint(self.locator, self.copy, deadline=executor.deadline)
+
+        with patch("cutover.time") as clock, patch.object(joint, "time", clock), \
+                patch("cutover.Timer") as timer, patch.object(joint, "subprocess") as hosts:
+            clock.time.return_value = 0
+            timer.side_effect = expire
+            with self.assertRaisesRegex(TimeoutError, "image read timed out"):
+                handoff(self.marker, verify, self.fail, executor.handback_if_fenced)
+            self.assertEqual(clock.time.return_value, 20)
+            self.assertEqual([call.args[0][-1] for call in hosts.run.call_args_list],
+                             ["inspect"] * 2 + ["handback"] * 2 + ["check", "check", "start"] * 2 + ["return"] * 2)
+        self.assertFalse(self.marker.exists())
+        self.assertTrue(joint.read(self.directory / "returned"))
+        self.start(self.source)
+        executor.db.verify_started()
+
     def test_loss_before_start(self):
         with patch.object(Serving, "_start_fenced", side_effect=InterruptedError), self.assertRaises(InterruptedError):
             self.recover().activate(self.target)

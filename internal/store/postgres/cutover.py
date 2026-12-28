@@ -44,8 +44,12 @@ def prepare(locator, source, stage, source_system):
 
 def verify_endpoint(locator, copy, deadline=None):
     """Read the real service socket while the staged database is still fenced."""
+    now = time.time()
     if deadline is None:
-        deadline = time.time() + IMAGE_TIMEOUT
+        deadline = now + IMAGE_TIMEOUT
+    else:
+        # Keep half the remaining permit for re-inspection and handback.
+        deadline = now + min(IMAGE_TIMEOUT, (deadline - now) / 2)
     if deadline <= time.time():
         raise TimeoutError("serving image read expired")
     if locator.read_bytes() != copy.location or stopped_control(copy.source) != copy.control:
