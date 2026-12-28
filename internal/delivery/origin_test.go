@@ -38,7 +38,6 @@ func TestTransferDirector(t *testing.T) {
 	if s.Notices[0].Recipient != "origin" || s.Waits[0].Recipient != "origin" {
 		t.Fatal("lost pending work", s.Design)
 	}
-
 }
 
 func TestConversationReviewHandoff(t *testing.T) {
@@ -88,6 +87,22 @@ func TestDirectorRecoveryWindow(t *testing.T) {
 	if transfer() == nil || s.DirectorSession != "" || old.State != queued {
 		t.Fatal("lost a started step before reconciliation")
 	}
+	if err := f.recoverInvocation(t.Context(), s, old); err != nil || old.State != running {
+		t.Fatal("could not recover the original Director", err)
+	}
+	if err := f.db.ApplyEngine(
+		t.Context(),
+		[]store.EngineOp{store.StepEnd{ID: old.Id, End: done, Status: done}},
+		f.now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.recoverInvocation(t.Context(), s, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := transfer(); err != nil || s.DirectorSession != "origin" {
+		t.Fatal("transfer after recovery", err)
+	}
 }
 
 func TestConversationNoticeRecovery(t *testing.T) {
@@ -110,8 +125,8 @@ func TestConversationNoticeRecovery(t *testing.T) {
 	f.DirectorEvent = func(ctx context.Context, r enginehost.DeliverRequest) error {
 		// A remote resume can block. Other decisions must still take the gate.
 		s.gate.Lock()
-		s.gate.Unlock()
 		sent = append(sent, r.PromptID)
+		s.gate.Unlock()
 		return f.db.ApplyEngine(
 			ctx,
 			[]store.EngineOp{
