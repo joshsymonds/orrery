@@ -17,7 +17,7 @@ func (c *Controller) recoverIdle(s *state) bool {
 		return false
 	}
 	i := s.idleSource()
-	if i == nil || s.progressPending() {
+	if i == nil || s.routedBlocker(i) || s.progressPending() {
 		return false
 	}
 	if i.Role == director {
@@ -28,6 +28,14 @@ func (c *Controller) recoverIdle(s *state) bool {
 	}
 	c.history(s, controllerActor, "", idleCause, i.Id, i.Subject)
 	return true
+}
+
+// An origin Director has no queued invocation for progressPending to see.
+// The blocker notice itself consumes this return, even after acknowledgment.
+func (s *state) routedBlocker(i *v1.Invocation) bool {
+	return s.DirectorSession != "" && i.Status == blocked && slices.ContainsFunc(s.Notices, func(n *v1.Notice) bool {
+		return n.Recipient == s.DirectorSession && n.Source == i.Id && n.Cause == engineerBlocked
+	})
 }
 
 // Returns can cross. Use commit order regardless of launch order or wall

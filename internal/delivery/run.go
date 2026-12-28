@@ -169,6 +169,13 @@ func (c *Controller) recoverAll(ctx context.Context, s *state) error {
 	if s.closed() {
 		return nil
 	}
+	changed, err := c.recoverDirectorQuestions(ctx, s)
+	if err != nil {
+		return err
+	}
+	if changed {
+		return c.save(ctx, s)
+	}
 	return c.deliver(ctx, s)
 }
 

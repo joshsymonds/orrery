@@ -13,6 +13,8 @@ func awaits(i *v1.Invocation) bool {
 		i.Role == reviewer && i.Status == inconclusive
 }
 
+const engineerBlocked = "Engineer blocked"
+
 func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 	if s.forwardWork(i) {
 		return
@@ -22,10 +24,10 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 	}
 	if !s.waitingForAnswer(i.Id) {
 		if s.Execution == paused {
-			s.notify(owner, i.Id, "Engineer blocked")
+			s.notify(owner, i.Id, engineerBlocked)
 			return
 		}
-		s.direct(i.Id, "Engineer blocked", s.agreement().Base)
+		s.direct(i.Id, engineerBlocked, s.agreement().Base)
 	}
 }
 
@@ -83,18 +85,24 @@ func (s *state) recoverQuestions(i *v1.Invocation) {
 		return
 	}
 	for _, w := range s.Waits {
-		q := w.Reason
-		if !pendingWait(w) || q.QuestionId == "" {
-			continue
+		if asker := s.questionAsker(w); asker != nil && s.respondent(i, asker) {
+			s.handoffQuestion(i, asker, w.Reason)
 		}
-		asker := s.invocation(w.Recipient)
-		if asker == nil || asker.Stopped || !s.currentRecipient(asker) || !s.responsible(asker) ||
-			!s.respondent(i, asker) {
-			continue
-		}
-		s.handoffQuestion(i, asker, q)
 	}
 }
+
+func (s *state) questionAsker(w *v1.Dependency) *v1.Invocation {
+	if !pendingWait(w) || w.Reason.QuestionId == "" {
+		return nil
+	}
+	i := s.invocation(w.Recipient)
+	if i == nil || i.Stopped || !s.currentRecipient(i) || !s.responsible(i) {
+		return nil
+	}
+	return i
+}
+
+const missingAnswer = "Director did not record an answer for "
 
 func (s *state) handoffQuestion(i, asker *v1.Invocation, q *v1.Signal) {
 	const reminder = "missing answer"
@@ -105,7 +113,7 @@ func (s *state) handoffQuestion(i, asker *v1.Invocation, q *v1.Signal) {
 			continue
 		}
 		if n.Cause == reminder && n.QuestionId == q.QuestionId {
-			s.notify(owner, i.Id, "Director did not record an answer for "+q.QuestionId)
+			s.notify(owner, i.Id, missingAnswer+q.QuestionId)
 			return
 		}
 		// A wake may have transferred the question since this notice was
@@ -160,6 +168,12 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 		return denied("select an outstanding question addressed to you")
 	}
 	answer.QuestionId = selected.Reason.QuestionId
+	if s.DirectorSession != "" && actor.GetId() == s.DirectorSession {
+		// An answer can arrive between saving a reminder and sending it.
+		if n, _ := s.originQuestionNotice(selected.Reason); n != nil && n.DeliveredTo == "" {
+			n.Acknowledged = true
+		}
+	}
 	s.Signals = append(s.Signals, answer)
 	s.match(selected, answer)
 	return nil
