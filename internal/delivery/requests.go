@@ -504,8 +504,24 @@ func (c *Controller) rebindOrder(
 	return nil, c.copyOrder(ctx, s, a, o)
 }
 
+// Retention can sweep a settled pack right up to the link. Only fall back
+// to a deferred pack when the controller can reproduce the pinned inputs.
+func (o *order) missingPack(ctx context.Context) error {
+	if len(o.Source.Edits) > 0 {
+		return stale("the edits of the original request are gone; submit a new scheduled capture")
+	}
+	if o.Remote {
+		src, err := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, "")
+		if err != nil || src.Tree != o.Source.Tree {
+			return stale("the remote source is no longer available; submit a new scheduled capture")
+		}
+	}
+	o.Source.Pack, o.Source.Size = "", 0
+	return nil
+}
+
 // copyOrder gives the same pinned inputs a new execution.
-func (c *Controller) copyOrder(_ context.Context, s *state, a *v1.CommandAttempt, prior *order) error {
+func (c *Controller) copyOrder(ctx context.Context, s *state, a *v1.CommandAttempt, prior *order) error {
 	from := c.spool(a)
 	a.Execution = rand.Text()
 	dir := c.spool(a)
@@ -524,11 +540,11 @@ func (c *Controller) copyOrder(_ context.Context, s *state, a *v1.CommandAttempt
 		}
 	}
 	err := os.Link(filepath.Join(from, packFile), filepath.Join(dir, packFile))
-	if errors.Is(err, os.ErrNotExist) && len(o.Source.Edits) == 0 {
-		o.Source.Pack, o.Source.Size = "", 0
-		err = nil
-	}
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
+		if failure := o.missingPack(ctx); failure != nil {
+			return failure
+		}
+	} else if err != nil {
 		return fmt.Errorf("keep the pinned source: %w", err)
 	}
 	o.Closure = ""
