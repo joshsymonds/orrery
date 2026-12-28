@@ -255,21 +255,12 @@ func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, erro
 	for _, pane := range panes {
 		indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
 	}
-	for _, dir := range r.sessionDirs {
-		for _, root := range r.cfg.Roots {
-			resolved, checkErr := node.CheckFolder([]string{root}, dir)
-			if checkErr != nil {
-				continue
-			}
-			if boundary, resolveErr := filepath.EvalSymlinks(root); resolveErr == nil {
-				checkout := indexCheckout(checkouts, resolved, boundary)
-				if dir != resolved && checkout != "" {
-					checkouts[dir] = checkout
-				}
-			}
-			break
+	node.VisitFolders(r.cfg.Roots, r.sessionDirs, func(dir, resolved, boundary string) {
+		checkout := indexCheckout(checkouts, resolved, boundary)
+		if dir != resolved && checkout != "" {
+			checkouts[dir] = checkout
 		}
-	}
+	})
 	return &fleetv1.Heartbeat{
 		Checkouts: checkouts,
 		Panes:     panes,
