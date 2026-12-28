@@ -97,59 +97,68 @@ func TestScheduledIndependentTransfers(t *testing.T) {
 	}
 }
 
-func TestScheduledRemotePackSize(t *testing.T) {
-	f := newCaptureFixture(t)
-	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
-		a, err := idleNode(ctx, root, scope, q)
-		if err == nil && q.Operation == snapshotCommand {
-			a.Source.Size--
-		}
-		return a, err
-	}
-	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 2, MemoryMib: 512})
-	i := &v1.Invocation{Host: "builder", Workspace: f.repo}
-	pack := filepath.Join(t.TempDir(), packFile)
-	if _, err := f.snapshotWorkspace(
-		t.Context(),
-		i,
-		&v1.Schedule{},
-		"",
-		pack,
-	); !errors.Is(err, transport.ErrInvalid) ||
-		exists(filepath.Dir(pack), packFile) {
-		t.Fatal("accepted oversized remote pack", err)
-	}
-}
-
 type boundedPackReader struct {
 	hostexec.Host
-	read func(uint32) ([]byte, error)
+	root     string
+	data     []byte
+	read     func(uint32)
+	requests atomic.Int32
 }
 
-func (r boundedPackReader) ReadRootedBounded(_ context.Context, _, _ string, limit uint32) ([]byte, error) {
-	return r.read(limit)
+func (r *boundedPackReader) RunCommand(context.Context, *wire.CommandWork) (*wire.CommandAnswer, error) {
+	if r.requests.Add(1) > 1 {
+		return nil, errors.New("leased a second pack")
+	}
+	src := transport.Source{Pack: digestBytes(r.data), Size: int64(len(r.data))}
+	return &wire.CommandAnswer{Root: r.root, Source: encodeSource(src)}, nil
+}
+
+func (r *boundedPackReader) ReadRootedBounded(_ context.Context, _, _ string, limit uint32) ([]byte, error) {
+	r.read(limit)
+	return r.data, nil
 }
 
 func TestScheduledRemotePackWindow(t *testing.T) {
-	data := []byte("sample")
-	src := &transport.Source{Pack: digestBytes(data), Size: int64(len(data))}
-	target := commandTarget{Host: boundedPackReader{read: func(limit uint32) ([]byte, error) {
-		if int64(limit) != src.Size || len(packTransfer) != 1 || cap(packTransfer) != 1 {
-			t.Fatal("unbounded read", limit, len(packTransfer), cap(packTransfer))
+	synctest.Test(t, func(t *testing.T) {
+		// Make a blocked sender visible to synctest.Wait.
+		window := packTransfer
+		packTransfer = make(chan struct{}, cap(window))
+		defer func() { packTransfer = window }()
+		reader := &boundedPackReader{Host: hostexec.NewLocal(), root: t.TempDir(), data: []byte("sample")}
+		c := &Controller{steps: placementSteps(hostexec.Map{"remote": reader})}
+		save := func(ctx context.Context, name string) error {
+			_, err := c.snapshotWorkspace(
+				ctx,
+				&v1.Invocation{Host: "remote"},
+				&v1.Schedule{},
+				"",
+				filepath.Join(reader.root, name),
+			)
+			return err
 		}
-		return data, nil
-	}}}
-	pack := filepath.Join(t.TempDir(), packFile)
-	if err := receiveSnapshot(t.Context(), target, "dir", pack, src); err != nil || len(packTransfer) != 0 {
-		t.Fatal("read retained window after local spool", err)
-	}
-	packTransfer <- struct{}{}
-	defer func() { <-packTransfer }()
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := receiveSnapshot(ctx, target, "dir", pack, src); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
+		reader.read = func(limit uint32) {
+			if int(limit) != len(reader.data) {
+				t.Errorf("read limit %d", limit)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- save(ctx, "second") }()
+			synctest.Wait()
+			cancel()
+			synctest.Wait()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Error("waiting transfer", err)
+				}
+			default:
+				t.Error("canceled transfer still waiting for unrelated reader")
+			}
+		}
+		if err := save(t.Context(), "first"); err != nil || len(packTransfer) != 0 || reader.requests.Load() != 1 {
+			t.Error("remote pack window", err, len(packTransfer), reader.requests.Load())
+		}
+	})
 }
 
 func TestScheduledPackWriteWaitCancelled(t *testing.T) {

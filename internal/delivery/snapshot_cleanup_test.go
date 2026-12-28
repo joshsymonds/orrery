@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -35,6 +37,7 @@ func TestRemoteSnapshotLostReply(t *testing.T) {
 	f := newCaptureFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	var short atomic.Bool
 	written := make(chan string, 1)
 	run := func(nodeCtx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		answer, err := idleNode(nodeCtx, root, scope, q)
@@ -42,6 +45,9 @@ func TestRemoteSnapshotLostReply(t *testing.T) {
 			written <- answer.Root
 			cancel()
 			return nil, errors.New("lost snapshot reply")
+		}
+		if q.Operation == snapshotCommand && err == nil && short.Swap(false) {
+			answer.Source.Size--
 		}
 		return answer, err
 	}
@@ -60,6 +66,19 @@ func TestRemoteSnapshotLostReply(t *testing.T) {
 	if packs := snapshotPacks(t, root); len(packs) != 0 {
 		t.Errorf("lost reply stranded %v", packs)
 	}
+	t.Run("TestScheduledRemotePackSize", func(t *testing.T) {
+		short.Store(true)
+		if _, err := f.snapshotWorkspace(
+			t.Context(),
+			i,
+			&v1.Schedule{},
+			"",
+			pack,
+		); !errors.Is(err, transport.ErrInvalid) || exists(filepath.Dir(pack), packFile) ||
+			len(snapshotPacks(t, root)) != 0 {
+			t.Fatal("accepted or retained oversized remote pack", err)
+		}
+	})
 	src, err := f.snapshotWorkspace(t.Context(), i, &v1.Schedule{}, "", pack)
 	if err != nil {
 		t.Fatal(err)
