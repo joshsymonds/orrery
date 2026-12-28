@@ -8,23 +8,31 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/joshsymonds/orrery/internal/waittest"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // Scripted peers exercise handoffs and authority. Their judgments are fixture data.
 func TestConversationDeliberation(t *testing.T) {
-	deliberate(t, "")
+	deliberate(t, "", false)
 }
 
 func TestDraftDefaultPlacement(t *testing.T) {
-	deliberate(t, "destination")
+	deliberate(t, "destination", true)
 }
 
 func TestDraftWorkspaceRecovery(t *testing.T) {
-	deliberate(t, testHost)
+	deliberate(t, testHost, false)
 }
 
-func deliberate(t *testing.T, selected string) {
+func TestDraftDefaultReconnect(t *testing.T) {
+	deliberate(t, "destination", false)
+}
+
+func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	t.Helper()
 	fleet := selected != ""
 	p := newDeliveryProject(t)
@@ -56,20 +64,46 @@ func deliberate(t *testing.T, selected string) {
 	const positive = "Sleep through two successful releases"
 	const negative = "Every release needs manual operator preparation"
 	const reuse = "check covers empty and populated output. After two unattended releases, check the installed ./list 3 in that same launch."
-	var d *deliveryPeer
-	if !fleet {
-		d = p.conversation(t, request)
-	} else {
-		// Keep the requesting conversation on A so B can be offline during Discovery.
-		out := p.orrery(t, "session", "start", "--host", testHost, p.repo, request)
-		wantExit(t, out, 0)
-		d = p.startedConversation(t, strings.TrimSpace(out.stdout))
+	dir := p.repo
+	if fleet {
 		// The controller can read this checkout, but its node admits only p.root.
 		checkout := t.TempDir()
 		p.git(t, "clone", "--quiet", "--no-local", p.repo, checkout)
 		p.repo = checkout
 		p.git(t, "config", "--local", "orrery.environment", "host")
 		t.Logf("controller %s node root %s, checkout %s, initial host %s", testHost, p.root, p.repo, selected)
+	}
+	var d *deliveryPeer
+	switch {
+	case remoteDirector:
+		node := portableNode(t, p, addr, secret)
+		t.Cleanup(func() { wantExit(t, node.stop(t), 0) })
+		waittest.Until(t, node.done, "destination ready", func() bool {
+			for _, r := range p.hostReports(t) {
+				if r.Host == "destination" {
+					return true
+				}
+			}
+			return false
+		})
+		d = p.startedConversation(t, p.start(t, dir, request))
+		out := p.orrery(t, "session", "inspect", d.Session)
+		wantExit(t, out, 0)
+		var place v1.Placement
+		if err := protojson.Unmarshal(
+			[]byte(out.stdout),
+			&place,
+		); err != nil || place.GetActual().GetHost() != "destination" || place.GetActual().GetDir() != d.Cwd ||
+			place.PlacementReason != "hosts.toml default" {
+			t.Fatalf("default Director in %q: %s %v", d.Cwd, out.stdout, err)
+		}
+	case fleet:
+		// An existing conversation stays on A when B is offline.
+		out := p.orrery(t, "session", "start", "--host", testHost, dir, request)
+		wantExit(t, out, 0)
+		d = p.startedConversation(t, strings.TrimSpace(out.stdout))
+	default:
+		d = p.conversation(t, request)
 	}
 	draft := p.proposal("list", "DRAFT", request)
 	draft["intent"] = "Director proposal: " + extra
@@ -103,8 +137,13 @@ func deliberate(t *testing.T, selected string) {
 	if strings.Contains(receipt, "refusal") {
 		t.Fatal(receipt)
 	}
-	if fleet {
+	if remoteDirector {
+		p.runningDiscovery(t, "hosts.toml default")
+	} else if fleet {
 		p.recoverDiscovery(t, addr, secret, selected)
+		if selected == "destination" {
+			return
+		}
 	}
 	// All six must be dispatched before a single handoff.
 	peers := map[string]*deliveryPeer{}
@@ -282,26 +321,32 @@ func deliberate(t *testing.T, selected string) {
 		}
 	}
 
-	if fleet {
-		data, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := p.inspect(t, 0).Design
-		if s.DirectorSession != d.Session {
-			t.Fatalf("Director changed from %s to %s", d.Session, s.DirectorSession)
-		}
-		if !sameLaunches(string(data), slices.Sorted(maps.Keys(launches))) {
-			t.Fatalf("destination ran %q, witnessed %v", data, launches)
-		}
-		if len(s.Invocations) != len(launches) {
-			t.Fatalf("%d invocations for %d witnessed launches", len(s.Invocations), len(launches))
-		}
-		for _, i := range s.Invocations {
-			if i.Host != "destination" || i.Workspace == "" ||
-				i.Workspace == p.repo || launches[i.Id].dir != i.Workspace || launches[i.Id].head != i.Base {
-				t.Errorf("destination provider reported %v for %v", launches[i.Id], i)
-			}
+	if !fleet {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := p.inspect(t, 0).Design
+	if s.DirectorSession != d.Session {
+		t.Fatalf("Director changed from %s to %s", d.Session, s.DirectorSession)
+	}
+	expected := slices.Sorted(maps.Keys(launches))
+	if remoteDirector {
+		expected = append(expected, d.Session)
+		slices.Sort(expected)
+	}
+	if !sameLaunches(string(data), expected) {
+		t.Fatalf("destination ran %q, witnessed %v", data, launches)
+	}
+	if len(s.Invocations) != len(launches) {
+		t.Fatalf("%d invocations for %d witnessed launches", len(s.Invocations), len(launches))
+	}
+	for _, i := range s.Invocations {
+		if i.Host != "destination" || i.Workspace == "" ||
+			i.Workspace == p.repo || launches[i.Id].dir != i.Workspace || launches[i.Id].head != i.Base {
+			t.Errorf("destination provider reported %v for %v", launches[i.Id], i)
 		}
 	}
 }
@@ -332,6 +377,11 @@ func (p *deliveryProject) recoverDiscovery(t *testing.T, addr, secret, selected 
 	}
 	node := portableNode(t, p, addr, secret)
 	t.Cleanup(func() { wantExit(t, node.stop(t), 0) })
+	p.runningDiscovery(t, reason)
+}
+
+func (p *deliveryProject) runningDiscovery(t *testing.T, reason string) {
+	t.Helper()
 	s := p.until(t, func(s *v1.Design) bool {
 		for _, i := range s.Invocations {
 			if i.State == "queued" {

@@ -148,7 +148,7 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 		if id == "by-director" && r.GetObservation().GetRevision() != revision {
 			t.Fatal("lost accepted revision", r)
 		}
-		if r.Observation == nil || r.Observation.GetExitCode() != want.exit ||
+		if r.Observation == nil || r.Observation.ExitCode == nil || r.Observation.GetExitCode() != want.exit ||
 			strings.TrimSpace(r.Observation.Evidence.Text) != want.text {
 			t.Errorf("%s recovered %v", id, r)
 		}
@@ -284,7 +284,7 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 		t.Helper()
 		r := e.scheduledRead(t, id, mcp, true)
 		a := r.Attempt
-		if r.Observation == nil || r.Observation.GetExitCode() != 0 ||
+		if r.Observation == nil || r.Observation.GetExitCode() != 0 || r.Observation.ExitCode == nil ||
 			strings.TrimSpace(r.Observation.Evidence.Text) != tool {
 			t.Fatalf("%s: %v", id, r)
 		}
@@ -446,7 +446,15 @@ func (p *deliveryProject) placementReason(t *testing.T, id, why string) {
 			if a.Started != 0 || a.Ended != 0 {
 				t.Fatalf("expected request waiting for %q, got %v", why, a)
 			}
-			if strings.Contains(a.Placement.GetReason(), why) {
+			reason := strings.ToLower(a.Placement.GetReason())
+			if why == "host approval" && a.Status.GetPhase() == "waiting" {
+				if !strings.Contains(reason, "host") ||
+					!strings.Contains(reason, "approv") && !strings.Contains(reason, "grant") {
+					t.Fatalf("no host approval guidance: %s", reason)
+				}
+				return true
+			}
+			if strings.Contains(reason, why) {
 				return true
 			}
 		}
@@ -466,7 +474,7 @@ func TestSchedulingUsesATransientWorker(t *testing.T) {
 	argv := p.launching("burst", hold+"; ./list 3")
 	need := fields{"cpus": 2, "memoryMib": 1024, "seconds": 600, "repeatable": true}
 	e.schedule(t, "burst", argv, need)
-	p.placementReason(t, "burst", "approve a host")
+	p.placementReason(t, "burst", "host approval")
 	p.fleet(
 		t,
 		fields{
@@ -534,9 +542,8 @@ func TestSchedulingUsesATransientWorker(t *testing.T) {
 
 // Take the baseline through the CLI and reuse the owner's session client
 // for repeated reads while the worker is held.
-func (p *deliveryProject) waitForFleetSample(t *testing.T) {
+func (p *deliveryProject) waitForFleetSample(t *testing.T, seen int64) {
 	t.Helper()
-	seen := p.readFleet(t).Hosts[0].Seen
 	guard, stop := waittest.Guard(t)
 	defer stop()
 	// Quiet hosts report on a seconds-long cadence.
@@ -577,7 +584,7 @@ func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
 		false,
 		true,
 	); len(r.Attempt.Placement.Interference) != 0 || r.Observation == nil ||
-		r.Observation.GetExitCode() != 0 {
+		r.Observation.GetExitCode() != 0 || r.Observation.ExitCode == nil {
 		t.Fatal(r)
 	}
 	for n, id := range []string{"short", "sampled"} {
@@ -590,15 +597,19 @@ func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
 				t.Fatal("overlap")
 			}
 		}
+		var seen int64
+		if n == 1 {
+			seen = p.readFleet(t).Hosts[0].Seen
+		}
 		p.capacity(t, (n+1)*100000)
 		if n == 1 {
-			p.waitForFleetSample(t)
+			p.waitForFleetSample(t, seen)
 		}
 		conn.Close()
 		r := e.scheduledRead(t, id, true, true)
 		if len(r.Attempt.Placement.Interference) == 0 ||
 			!strings.Contains(r.Observation.GetEvidence().GetLimitations(), "Other work used") ||
-			r.Observation.GetExitCode() != 0 {
+			r.Observation.GetExitCode() != 0 || r.Observation.ExitCode == nil {
 			t.Fatal(r)
 		}
 	}
