@@ -144,22 +144,41 @@ func TestPublicHostsStartOnHost(t *testing.T) {
 	assertOnlyStart(t, fake, resp, routingHost, resolvedPath(t, project))
 }
 
-// TestPublicHostsStartWithoutHost pins even an unset default and leaves admission to the daemon.
+// TestPublicHostsStartWithoutHost leaves admission to the daemon even when the default is unset.
 func TestPublicHostsStartWithoutHost(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	dir, _ := sessionUnder(t, home)
-	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, home, newFakeOrreryd(t, fake), newPaneWorkRig(t)))
-
-	resp, err := startOnHost(t, control, "", dir)
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	assertOnlyStart(t, fake, resp, "", "")
-	start, ok := fake.recorded()[0].(*enginev1.StartRequest)
-	if !ok || !start.PageDefault || start.PageDir != dir {
-		t.Fatal(start)
+	for _, tc := range []struct{ name, defaultHost string }{
+		{"unset", ""},
+		{"remote", routingHost},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			dir := filepath.Join(t.TempDir(), "remote-only")
+			fake := &fakeEngine{}
+			handler, err := server.New(server.Config{
+				Logins:      []string{allowedLogin},
+				Tmux:        newTmuxClient(t),
+				Push:        newPushStore(t),
+				Engine:      newFakeOrreryd(t, fake),
+				Home:        home,
+				HostName:    routingController,
+				Hosts:       []string{routingHost},
+				DefaultHost: tc.defaultHost,
+			})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			resp, err := startOnHost(t, controlClient(t, handler), "", dir)
+			if err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+			assertOnlyStart(t, fake, resp, tc.defaultHost, "")
+			start, ok := fake.recorded()[0].(*enginev1.StartRequest)
+			if !ok || !start.PageDefault || start.PageDir != dir {
+				t.Fatal(start)
+			}
+		})
 	}
 }
 
