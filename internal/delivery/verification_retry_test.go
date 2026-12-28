@@ -24,8 +24,17 @@ func (f *captureFixture) queueVerification(t *testing.T, s *state, id string, se
 	return out.Attempt
 }
 
-func TestVerificationRetryConcurrent(t *testing.T) {
+// Each case loads a fresh copy of the submitted Design. Attempts stay in
+// that copy and write their orders under independent execution IDs.
+func TestVerificationRetry(t *testing.T) {
 	f := submittedChange(t)
+	t.Run("concurrent", f.concurrentVerification)
+	t.Run("order", f.retryOrder)
+	t.Run("timeout", f.retryTimeout)
+	t.Run("explicit", f.explicitRetry)
+}
+
+func (f *captureFixture) concurrentVerification(t *testing.T) {
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
 	first := f.queueVerification(t, s, "initial", 0)
@@ -48,8 +57,7 @@ func TestVerificationRetryConcurrent(t *testing.T) {
 	}
 }
 
-func TestVerificationRetryOrder(t *testing.T) {
-	f := submittedChange(t)
+func (f *captureFixture) retryOrder(t *testing.T) {
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
 	first := f.queueVerification(t, s, "initial", 0)
@@ -67,7 +75,7 @@ func TestVerificationRetryOrder(t *testing.T) {
 	}
 }
 
-func TestVerificationRetryTimeout(t *testing.T) {
+func (f *captureFixture) retryTimeout(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		initial, repeat int64
@@ -78,7 +86,6 @@ func TestVerificationRetryTimeout(t *testing.T) {
 		{"changed limit", 0, 3601, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := submittedChange(t)
 			s := f.state(t)
 			s.Environment = f.source(t.Context(), s)
 			first := f.queueVerification(t, s, "initial", tc.initial)
@@ -98,8 +105,7 @@ func TestVerificationRetryTimeout(t *testing.T) {
 	}
 }
 
-func TestVerificationExplicitRetry(t *testing.T) {
-	f := submittedChange(t)
+func (f *captureFixture) explicitRetry(t *testing.T) {
 	s := f.state(t)
 	s.Environment = f.source(t.Context(), s)
 	e := s.invocation(engineer)

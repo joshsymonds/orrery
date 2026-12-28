@@ -29,10 +29,22 @@ func (w stalledWriter) WriteFile(ctx context.Context, _ string, _ []byte, _ fs.F
 	return errors.Join(ctx.Err())
 }
 
-func TestScheduledIndependentTransfers(t *testing.T) {
+func TestScheduledTransfers(t *testing.T) {
 	f := newCaptureFixture(t)
-	f.scheduledHost(t, fleettest.Options{RunCommand: idleNode},
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		a, err := idleNode(ctx, root, scope, q)
+		if err == nil && q.Operation == snapshotCommand {
+			a.Source.Size--
+		}
+		return a, err
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run},
 		&v1.FleetHost{Name: "slow", Cpus: 2, MemoryMib: 512}, &v1.FleetHost{Name: "fast", Cpus: 2, MemoryMib: 512})
+	t.Run("independent writes", f.independentTransfers)
+	t.Run("oversized remote pack", f.remotePackSize)
+}
+
+func (f *captureFixture) independentTransfers(t *testing.T) {
 	setup := func(name string) (*job, commandTarget, string) {
 		t.Helper()
 		ctx := t.Context()
@@ -97,17 +109,8 @@ func TestScheduledIndependentTransfers(t *testing.T) {
 	}
 }
 
-func TestScheduledRemotePackSize(t *testing.T) {
-	f := newCaptureFixture(t)
-	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
-		a, err := idleNode(ctx, root, scope, q)
-		if err == nil && q.Operation == snapshotCommand {
-			a.Source.Size--
-		}
-		return a, err
-	}
-	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 2, MemoryMib: 512})
-	i := &v1.Invocation{Host: "builder", Workspace: f.repo}
+func (f *captureFixture) remotePackSize(t *testing.T) {
+	i := &v1.Invocation{Host: "fast", Workspace: f.repo}
 	pack := filepath.Join(t.TempDir(), packFile)
 	if _, err := f.snapshotWorkspace(
 		t.Context(),

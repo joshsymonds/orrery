@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -14,13 +15,14 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-func recoveryClaim(t *testing.T, f *captureFixture, id string) (reuse.Reader, reuse.Result) {
+func recoveryClaim(t *testing.T, c *Controller, design, id string) (reuse.Reader, reuse.Result) {
 	t.Helper()
-	q := reuse.Request{Attempt: id, Principal: "project/design", Consumer: f.state(t).id + "/" + id + "/" + id}
+	q := reuse.Request{Attempt: id, Principal: "project/design", Consumer: design + "/" + id + "/" + id}
 	q.Inputs.Outputs = []reuse.Output{{Path: "report"}}
-	if _, err := f.shared.Claim(t.Context(), q); err != nil {
+	if _, err := c.shared.Claim(t.Context(), q); err != nil {
 		t.Fatal(err)
 	}
 	return reuse.Reader{
@@ -30,15 +32,15 @@ func recoveryClaim(t *testing.T, f *captureFixture, id string) (reuse.Reader, re
 		Attempt:   id,
 		Launch:    1,
 		Outcome:   reuse.Passed,
-		Evidence:  reuse.Evidence{Execution: id, Text: "output", Ended: f.now()},
-		Artifacts: uploads(f.flightDir(id), []reuse.Artifact{{Path: "report", Digest: pinned(digestBytes(nil))}}),
+		Evidence:  reuse.Evidence{Execution: id, Text: "output", Ended: c.now()},
+		Artifacts: uploads(c.flightDir(id), []reuse.Artifact{{Path: "report", Digest: pinned(digestBytes(nil))}}),
 	}
 }
 
 func TestOfflineReplayRecovery(t *testing.T) {
 	ctx := t.Context()
 	f := claimedPair(t)
-	reader, early := recoveryClaim(t, f, "early")
+	reader, early := recoveryClaim(t, f.Controller, f.state(t).id, "early")
 	dir := f.flightDir(early.Attempt)
 	if err := os.MkdirAll(filepath.Join(dir, outputsDir), dirMode); err != nil {
 		t.Fatal(err)
@@ -105,8 +107,10 @@ func TestOfflineReplayRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Controller = f.restarted()
-	retryCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+	timer := recoveryClock{delays: make(chan time.Duration, 2), fire: make(chan time.Time, 1)}
+	f.intervals = timer
+	retryCtx, cancel := context.WithCancel(ctx)
+	defer func() { cancel(); f.wg.Wait() }()
 	f.openSharing(retryCtx)
 	got, err := f.shared.Receipt(ctx, reuse.Reader{Consumer: consumerOf(s.id, b), Principal: request.Principal})
 	if err != nil || got.Kind != reuse.Join || got.Evidence.Text != "retained" || got.Outcome != reuse.Passed {
@@ -118,7 +122,23 @@ func TestOfflineReplayRecovery(t *testing.T) {
 	if err = os.Rename(path+".saved", path); err != nil {
 		t.Fatal(err)
 	}
-	f.wg.Wait()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-guard:
+		t.Fatal("no retry scheduled")
+	case <-timer.delays:
+	}
+	timer.fire <- f.now()
+	done := make(chan struct{})
+	go func() { f.wg.Wait(); close(done) }()
+	select {
+	case <-guard:
+		t.Fatal("replay stalled")
+	case <-timer.delays:
+		t.Fatal("replay failed again after restoring the upload")
+	case <-done:
+	}
 	got, err = f.shared.Receipt(ctx, reader)
 	if err != nil || got.Outcome != reuse.Passed || len(got.Artifacts) != 1 {
 		t.Fatal(got, err)
@@ -136,10 +156,10 @@ func TestResultStagingSpace(t *testing.T) {
 	for _, fault := range []syscall.Errno{syscall.ENOSPC, syscall.EDQUOT, syscall.EIO} {
 		t.Run(fault.Error(), func(t *testing.T) {
 			ctx := t.Context()
-			f := newCaptureFixture(t)
+			f := New(nil, nil, t.TempDir(), "local", slog.New(slog.DiscardHandler), nil)
 			f.openSharing(ctx)
 			defer f.closeSharing(ctx)
-			reader, r := recoveryClaim(t, f, "run")
+			reader, r := recoveryClaim(t, f, "design", "run")
 			r.Artifacts[0].Open = func() (io.ReadCloser, error) {
 				return io.NopCloser(stagingFault{&os.PathError{Op: "write", Path: "report", Err: fault}}), nil
 			}
