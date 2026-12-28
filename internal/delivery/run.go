@@ -639,31 +639,11 @@ func (s *state) published(r *v1.Release, k *v1.Candidate, execution string) {
 	}
 }
 
-func (c *Controller) sendNotice(ctx context.Context, s *state, i *v1.Invocation, n *v1.Notice) error {
-	req := enginehost.DeliverRequest{
-		ID:       i.Id,
-		Text:     brief.Notice(s.Design, n),
-		PromptID: "delivery-" + i.Id + "-" + n.Id,
-	}
-	if i.Id != s.DirectorSession {
-		return errors.Join(c.steps.DeliverChildEnd(ctx, req))
-	}
-	// Notice IDs are local to a Design. One conversation can direct many.
-	req.PromptID = "delivery-" + s.id + "-" + n.Id
-	req.Text = fmt.Sprintf(
-		"You direct Design %s, generation %d. Inspect with delivery_inspect and record decisions with delivery_act.\n%s",
-		s.id,
-		s.Generation,
-		req.Text,
-	)
-	return c.DirectorEvent(ctx, req)
-}
-
 // deliver uses the same prompt identity on recovery. Reading a notice and
 // resolving its Finding are separate decisions.
 func (c *Controller) deliver(ctx context.Context, s *state) error {
 	for _, n := range s.Notices {
-		if n.Acknowledged || n.DeliveredTo != "" || n.Recipient == owner {
+		if n.Acknowledged || n.DeliveredTo != "" || n.Recipient == owner || n.Recipient == s.DirectorSession {
 			continue
 		}
 		i := s.invocation(n.Recipient)
@@ -673,9 +653,15 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 		if failure := c.noticeInputs(ctx, s, i); failure != nil {
 			return c.placementFailure(ctx, s, failure)
 		}
-		err := c.sendNotice(ctx, s, i, n)
-		if errors.Is(err, enginehost.ErrSessionBusy) || errors.Is(err, enginehost.ErrStepNotRunning) ||
-			errors.Is(err, enginehost.ErrCallerQuiet) || errors.Is(err, enginehost.ErrCallerStopped) {
+		err := c.steps.DeliverChildEnd(
+			ctx,
+			enginehost.DeliverRequest{
+				ID:       i.Id,
+				Text:     brief.Notice(s.Design, n),
+				PromptID: "delivery-" + i.Id + "-" + n.Id,
+			},
+		)
+		if errors.Is(err, enginehost.ErrSessionBusy) || errors.Is(err, enginehost.ErrStepNotRunning) {
 			continue
 		}
 		if err != nil {
@@ -687,7 +673,7 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 			return failure
 		}
 	}
-	return nil
+	return c.dispatchDirector(ctx, s)
 }
 
 func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invocation) error {

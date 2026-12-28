@@ -588,7 +588,7 @@ func (c *Controller) Control(
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest, out *v1.ControlResponse) error {
 	switch a := m.Action.(type) {
 	case *v1.ControlRequest_DirectorSession:
-		return s.transferDirector(a.DirectorSession)
+		return c.takeDirection(ctx, s, a.DirectorSession)
 	case *v1.ControlRequest_MoveHost:
 		return c.move(ctx, s, a.MoveHost, out)
 	case *v1.ControlRequest_Discovery:

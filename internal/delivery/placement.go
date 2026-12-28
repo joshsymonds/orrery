@@ -54,13 +54,13 @@ func (c *Controller) move(ctx context.Context, s *state, name string, out *v1.Co
 // Verify the conversation or commissioned step on its current host.
 // Owner controls continue to require a local peer.
 func (c *Controller) authorizeRole(ctx context.Context, h http.Header, actor string) error {
-	if actor != "" && !protocol.DeliverySession(actor) {
-		_, err := c.conversation(ctx, h)
-		return err
-	}
 	host := hostrelay.VerifiedSessionHost(ctx, h, actor)
 	if host == "" {
 		return c.authorize(ctx, actor)
+	}
+	if !protocol.DeliverySession(actor) {
+		_, err := c.conversation(ctx, h)
+		return err
 	}
 	row, err := c.db.Step(ctx, actor)
 	if err != nil || row.Host != host || row.End != "" {
