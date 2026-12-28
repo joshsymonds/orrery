@@ -71,6 +71,7 @@ func TestThreadRepositoryIdentity(t *testing.T) {
 type threadClient struct {
 	sessions api.SessionsClient
 	inbox    api.InboxClient
+	control  api.ControlClient
 	device   string
 	origin   string
 }
@@ -117,7 +118,12 @@ func (c threadClient) open(
 	id string,
 ) *connect.ServerStreamForClient[public.SessionsWatchConversationResponse] {
 	t.Helper()
-	req := connect.NewRequest(&public.SessionsWatchConversationRequest{Id: id})
+	return c.resume(t, id, 0, 0)
+}
+
+func (c threadClient) resume(t *testing.T, id string, after int64, limit uint32) *connect.ServerStreamForClient[public.SessionsWatchConversationResponse] {
+	t.Helper()
+	req := connect.NewRequest(&public.SessionsWatchConversationRequest{Id: id, After: after, Limit: limit})
 	c.headers(req)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
@@ -157,7 +163,13 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 	db.OnSessionEvents(feed.Publish)
 	y.ThreadChanges = feed.Publish
 	parts := clientinbox.NewHandlers()
+	writer := enginehost.NewWriter(enginehost.WriterConfig{Applier: db})
+	manager := enginehost.NewManager(enginehost.Config{Store: db, Writer: writer, Now: y.now})
+	done := make(chan struct{})
+	go func() { defer close(done); writer.Run(t.Context()) }()
+	t.Cleanup(func() { manager.Close(); <-done })
 	cfg := enginehost.ServeConfig{
+		Commands:    manager,
 		Threads:     y.Controller,
 		ServiceSay:  y.ServiceSay,
 		ClientInbox: parts,
@@ -194,6 +206,7 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 			Devices:       reader,
 			Tmux:          tmux,
 			Push:          &push.Store{},
+			Engine:        private.NewEngineClient(engine.Client(), engine.URL),
 			Threads:       private.NewServiceThreadsClient(engine.Client(), engine.URL),
 			InboxCommands: private.NewInboxClient(engine.Client(), engine.URL),
 			Changes:       private.NewChangesClient(engine.Client(), engine.URL),
@@ -208,6 +221,7 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 		return threadClient{
 			api.NewSessionsClient(srv.Client(), srv.URL),
 			api.NewInboxClient(srv.Client(), srv.URL),
+			api.NewControlClient(srv.Client(), srv.URL),
 			device, srv.URL,
 		}
 	}
