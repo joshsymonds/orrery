@@ -390,6 +390,12 @@ func (c *Controller) authorizeProbe(
 	if err != nil {
 		return nil, err
 	}
+	permissionErr := c.verifyTarget(ctx, target, f.Target, "", true)
+	if permissionErr == nil {
+		permissionErr = c.launchPermission(ctx, f)
+	}
+	// A member of a joint Release may revoke its mandate during either
+	// remote call. Read demand after both, before committing the probe.
 	wanted, err := c.wanted(ctx, o)
 	if err != nil {
 		return nil, err
@@ -397,10 +403,10 @@ func (c *Controller) authorizeProbe(
 	if !wanted {
 		return c.holdDispatch(ctx, dir, o, a, target, f)
 	}
-	err = c.verifyTarget(ctx, target, f.Target, "", true)
-	if err == nil {
-		err = c.launchPermission(ctx, f)
+	if permissionErr != nil {
+		return c.withdrawDispatch(ctx, dir, a, target, f, permissionErr)
 	}
+	err = c.ledger.BeginProbe(ctx, f.Reservation.Ticket)
 	if err != nil {
 		return c.withdrawDispatch(ctx, dir, a, target, f, err)
 	}
@@ -503,7 +509,7 @@ func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
 	if err = c.ledger.SetBudget(ctx, q.Budget, policy.GetBudgetMicros()); err != nil {
 		return fmt.Errorf("refresh budget: %w", err)
 	}
-	return errors.Join(c.ledger.BeginProbe(ctx, f.Reservation.Ticket))
+	return nil
 }
 
 func (c *Controller) cleanupScheduled(ctx context.Context, f *flight, stop bool) error {

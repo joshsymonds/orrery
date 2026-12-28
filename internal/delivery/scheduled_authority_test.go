@@ -144,9 +144,23 @@ func (f *captureFixture) authorityFlight(t *testing.T) (string, *order, *flight,
 // Simulate recovery after the Shipper lost authority. The active Design
 // alone cannot authorize the staged delivery.
 func TestStagedDeliveryLosesAuthority(t *testing.T) {
+	t.Run("recovery", func(t *testing.T) { checkStagedDeliveryRevocation(t, false) })
+	t.Run("during sample", func(t *testing.T) { checkStagedDeliveryRevocation(t, true) })
+}
+
+func checkStagedDeliveryRevocation(t *testing.T, duringSample bool) {
+	t.Helper()
 	f := newCaptureFixture(t)
 	var canceled atomic.Bool
+	var revoke atomic.Pointer[state]
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == sampleCommand && q.Directory != identityOnly {
+			if s := revoke.Swap(nil); s != nil {
+				if err := f.save(ctx, s); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if q.Operation == cancelCommand {
 			canceled.Store(true)
 		}
@@ -161,13 +175,18 @@ func TestStagedDeliveryLosesAuthority(t *testing.T) {
 	if err := persist(filepath.Join(dir, orderFile), o); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.save(ctx, s); err != nil {
-		t.Fatal(err)
+	if !duringSample {
+		if err := f.save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
 	}
 	a := o.workerAttempt(fl)
 	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
 	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
 		t.Fatal(r, err)
+	}
+	if duringSample {
+		revoke.Store(s)
 	}
 	r, err := f.beforeProbe(ctx, dir, a, target, fl)
 	if err != nil || r == nil || r.Acknowledged != 0 || !canceled.Load() {
