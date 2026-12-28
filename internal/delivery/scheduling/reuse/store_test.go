@@ -47,3 +47,18 @@ func BenchmarkCompletionRoom(b *testing.B) {
 		})
 	}
 }
+
+// SeedJoins writes the initial subscribers together to avoid thousands of synced rewrites.
+func SeedJoins(t *testing.T, s *Store, attempt string, requests []Request) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.attempts[attempt].clone()
+	for i := range requests {
+		c := claim{Request: &requests[i], fingerprint: fingerprint(&requests[i])}
+		next.Subscribers = append(next.Subscribers, c.subscriber(Join, "", s.options.Now()))
+	}
+	if err := s.save(next); err != nil {
+		t.Fatal(err)
+	}
+}

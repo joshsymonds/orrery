@@ -10,10 +10,8 @@ import (
 )
 
 const (
-	// maxSubscribers bounds one record, which is rewritten for each subscriber. The next claim launches again.
-	maxSubscribers = 4096
-	noMatch        = "no equivalent execution this principal can use is live or recent enough"
-	damagedMatch   = "the equivalent result failed verification"
+	noMatch      = "no equivalent execution this principal can use is live or recent enough"
+	damagedMatch = "the equivalent result failed verification"
 )
 
 // claim is one request on its way to a decision.
@@ -139,7 +137,7 @@ func (s *Store) match(c *claim, now time.Time) *record {
 	var best *record
 	for _, r := range s.attempts {
 		if r.Key != c.key || r.Closed || c.rejected[r.Attempt] ||
-			len(r.Subscribers) >= maxSubscribers || r.Result != nil && !c.accepts(r, now) {
+			r.Result != nil && !c.accepts(r, now) {
 			continue
 		}
 		if best == nil || prefer(r, best) {

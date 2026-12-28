@@ -450,3 +450,34 @@ func TestDrainKeepsSubscribersAndAdmitsNoMore(t *testing.T) {
 	_, err = f.store.Drain(t.Context(), "nothing")
 	isErr(t, err, reuse.ErrUnknown)
 }
+
+func TestClaimsAcrossSubscriberLimitShareAttempt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	launch := f.claim(request("first"))
+	equal(t, reuse.Run, launch.Kind)
+	seed := make([]reuse.Request, 4094)
+	for i := range seed {
+		seed[i] = request(fmt.Sprint("seed-", i))
+	}
+	reuse.SeedJoins(t, f.store, launch.Attempt, seed)
+	for _, name := range []string{"4096", "4097"} {
+		d := f.claim(request(name))
+		equal(t, reuse.Join, d.Kind, name)
+		equal(t, launch.Attempt, d.Attempt)
+	}
+	f.restart()
+	live := f.live()
+	count(t, live, 1)
+	count(t, live[0].Consumers, 4097)
+	again := f.claim(request("4097"))
+	yes(t, again.Replayed)
+	equal(t, reuse.Join, again.Kind)
+	equal(t, launch.Attempt, again.Attempt)
+
+	f.complete(f.passed(launch, inputs()))
+	equal(t, launch.Attempt, f.receipt("4097").Attempt)
+	hit := f.claim(request("later"))
+	equal(t, reuse.Hit, hit.Kind)
+	equal(t, launch.Attempt, hit.Attempt)
+}
