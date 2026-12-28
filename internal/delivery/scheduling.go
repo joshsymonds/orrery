@@ -186,7 +186,7 @@ func (c *Controller) retryAttempt(
 	if failure := c.prepareDelivery(ctx, s, next); failure != nil {
 		return failure
 	}
-	if err := c.retrySource(ctx, prior, o); err != nil {
+	if err = c.retrySource(ctx, prior, o); err != nil {
 		return err
 	}
 	o.Attempt, o.Prior, o.PriorCost, o.Round = next.Id, 0, 0, 0
