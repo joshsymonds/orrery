@@ -620,7 +620,11 @@ func TestRemoteSessionCheckout(t *testing.T) {
 	}
 	project := func(id string) *v1.ProjectResponse {
 		t.Helper()
-		res, err := f.host.delivery.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Id: id}))
+		req := &v1.ProjectRequest{Id: id}
+		if id == "" {
+			req.ActiveSessionIds = []string{"parent", prior}
+		}
+		res, err := f.host.delivery.Project(ctx, connect.NewRequest(req))
 		if err != nil {
 			t.Fatal(err)
 		}
