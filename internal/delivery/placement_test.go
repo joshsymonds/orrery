@@ -271,8 +271,12 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 			guard, stop := waittest.Guard(t)
 			defer stop()
 			h.guard = guard
-			err := f.launch(t.Context(), s, i)
-			index, inspectErr := f.inspect(t.Context(), "", &v1.InspectRequest{DesignId: s.id, Part: "index"})
+			ctx := t.Context()
+			if err := f.save(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+			err := f.reconcile(ctx, s.id)
+			index, inspectErr := f.inspect(ctx, "", &v1.InspectRequest{DesignId: s.id, Part: "index"})
 			if inspectErr != nil {
 				t.Fatal(inspectErr)
 			}
@@ -281,7 +285,7 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 				t.Fatal(saved)
 			}
 			got := saved.Invocations[0]
-			if !h.checked || err == nil || got.Id != i.Id || got.GetState() != queued || got.ReviewTask == nil ||
+			if !h.checked || err == nil || got.Id != i.Id || got.State != queued || got.ReviewTask == nil ||
 				got.ReviewTask.Sealed != 0 ||
 				!strings.Contains(saved.Placement.GetStatus(), tc.reason) {
 				t.Fatalf("launch %v, placement %v, invocation %v", err, saved.Placement, got)
@@ -290,7 +294,6 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 				DesignId: s.id, OperationId: "rescue", Action: &v1.ControlRequest_MoveHost{MoveHost: destination},
 			}
 			out := new(v1.ControlResponse)
-			ctx := t.Context()
 			if err = f.write(ctx, owner, req, out, func(current *state) error {
 				return f.control(ctx, current, req, out)
 			}); err != nil || out.Placement.GetHost() != destination {

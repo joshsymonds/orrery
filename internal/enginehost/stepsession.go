@@ -185,7 +185,7 @@ func (m *Manager) checkStepStart(ctx context.Context, step StepSession) error {
 		check, cancel := whileReachable(ctx, host)
 		defer cancel()
 		err := checkStep(check, step)
-		if check.Err() != nil {
+		if check.Err() != nil && ctx.Err() == nil {
 			return ErrHostUnreachable
 		}
 		return err
