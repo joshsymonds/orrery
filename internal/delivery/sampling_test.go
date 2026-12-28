@@ -268,3 +268,32 @@ func TestSchedulerExplainsUnansweredDispatch(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestResumeWithoutUnrecordedStorageWalk(t *testing.T) {
+	f := newCaptureFixture(t)
+	var walks, identities atomic.Int32
+	node := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == sampleCommand {
+			if q.Directory == identityOnly {
+				identities.Add(1)
+			} else {
+				walks.Add(1)
+			}
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: node}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	walks.Store(0)
+	identities.Store(0)
+	for _, req := range []*v1.FleetRequest{
+		{OperationId: "drain", Action: &v1.FleetRequest_Drain{Drain: "builder"}},
+		{OperationId: "resume", Action: &v1.FleetRequest_Resume{Resume: "builder"}},
+	} {
+		if err := f.changeFleet(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if walks.Load() != 0 || identities.Load() != 1 {
+		t.Fatalf("drain/resume made %d unrecorded storage walks and %d identity probes", walks.Load(), identities.Load())
+	}
+}

@@ -78,7 +78,7 @@ func nodeSample(root string, out *wire.CommandAnswer, request *wire.CommandWork)
 	return nil
 }
 
-func (c *Controller) sample(ctx context.Context, name string) (hostSample, error) {
+func (c *Controller) sample(ctx context.Context, name, selector string) (hostSample, error) {
 	var sample hostSample
 	target, err := c.target(name)
 	if err != nil {
@@ -86,7 +86,7 @@ func (c *Controller) sample(ctx context.Context, name string) (hostSample, error
 	}
 	contact, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
-	answer, err := target.send(contact, &wire.CommandWork{Operation: sampleCommand, Execution: rand.Text()})
+	answer, err := target.send(contact, &wire.CommandWork{Operation: sampleCommand, Execution: rand.Text(), Directory: selector})
 	if err != nil {
 		return sample, fmt.Errorf("read capacity: %w", err)
 	}

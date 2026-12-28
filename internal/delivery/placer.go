@@ -560,7 +560,7 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 	}
 	at := c.now()
 	sampled := time.Now()
-	now, failure := c.sample(ctx, host)
+	now, failure := c.sample(ctx, host, "")
 	if failure != nil {
 		return failure
 	}

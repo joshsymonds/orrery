@@ -324,7 +324,7 @@ func (c *Controller) prepareEnrollment(ctx context.Context, r roster, h *v1.Flee
 	if err := c.checkHost(h); err != nil {
 		return err
 	}
-	sample, err := c.sample(ctx, h.Name)
+	sample, err := c.sample(ctx, h.Name, identityOnly)
 	if err != nil {
 		return refuse(connect.CodeUnavailable, "enroll "+h.Name+": "+err.Error())
 	}
@@ -495,7 +495,7 @@ func (c *Controller) checkDrain(ctx context.Context, r roster, name string, drai
 	if draining {
 		return nil
 	}
-	sample, err := c.sample(ctx, name)
+	sample, err := c.sample(ctx, name, identityOnly)
 	if err != nil || sample.Root != h.Target.Root {
 		return fmt.Errorf("%w: identify %s before resuming", transport.ErrTarget, name)
 	}

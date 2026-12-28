@@ -261,7 +261,7 @@ func (c *Controller) launchFlight(
 	}
 	contact, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
-	id, err := c.sample(contact, r.Host)
+	id, err := c.sample(contact, r.Host, identityOnly)
 	if err != nil {
 		return nil, fmt.Errorf("identify %s: %w", r.Host, err)
 	}
