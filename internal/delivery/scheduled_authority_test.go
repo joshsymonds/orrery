@@ -36,6 +36,10 @@ func TestReservationDuringTransfer(t *testing.T) {
 				return nil, err
 			}
 		}
+		if q.Operation == cleanCommand &&
+			exists(filepath.Join(root, "delivery", "commands", q.Execution, "work"), packFile) {
+			t.Error("source pack reached reserved host")
+		}
 		if q.Operation == stageCommand {
 			staged.Store(true)
 		}
@@ -66,10 +70,10 @@ func TestReservationFindsAcknowledgedSpool(t *testing.T) {
 	f := newCaptureFixture(t)
 	var canceled atomic.Bool
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
-		switch q.Operation {
-		case reserveCommand:
+		if q.Operation == reserveCommand {
 			return &wire.CommandAnswer{Staged: true, Fence: 1, Acknowledged: f.now().UnixMilli()}, nil
-		case cancelCommand:
+		}
+		if q.Operation == cancelCommand {
 			canceled.Store(true)
 		}
 		return idleNode(ctx, root, scope, q)

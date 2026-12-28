@@ -503,7 +503,7 @@ func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
 	if err = c.ledger.SetBudget(ctx, q.Budget, policy.GetBudgetMicros()); err != nil {
 		return fmt.Errorf("refresh budget: %w", err)
 	}
-	return errors.Join(c.ledger.CheckStart(ctx, f.Reservation.Ticket))
+	return errors.Join(c.ledger.BeginProbe(ctx, f.Reservation.Ticket))
 }
 
 func (c *Controller) cleanupScheduled(ctx context.Context, f *flight, stop bool) error {
