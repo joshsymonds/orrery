@@ -101,7 +101,7 @@ type boundedPackReader struct {
 	hostexec.Host
 	root     string
 	data     []byte
-	read     func(uint32)
+	read     func()
 	requests atomic.Int32
 }
 
@@ -114,7 +114,10 @@ func (r *boundedPackReader) RunCommand(context.Context, *wire.CommandWork) (*wir
 }
 
 func (r *boundedPackReader) ReadRootedBounded(_ context.Context, _, _ string, limit uint32) ([]byte, error) {
-	r.read(limit)
+	if int(limit) != len(r.data) {
+		return nil, transport.ErrInvalid
+	}
+	r.read()
 	return r.data, nil
 }
 
@@ -123,7 +126,12 @@ func TestScheduledRemotePackWindow(t *testing.T) {
 		// Make a blocked sender visible to synctest.Wait.
 		window := packTransfer
 		packTransfer = make(chan struct{}, cap(window))
-		defer func() { packTransfer = window }()
+		defer func() {
+			// A faulty waiter may finish only after the first read releases
+			// its slot. Drain it before restoring the process-wide window.
+			synctest.Wait()
+			packTransfer = window
+		}()
 		reader := &boundedPackReader{Host: hostexec.NewLocal(), root: t.TempDir(), data: []byte("sample")}
 		c := &Controller{steps: placementSteps(hostexec.Map{"remote": reader})}
 		save := func(ctx context.Context, name string) error {
@@ -136,10 +144,7 @@ func TestScheduledRemotePackWindow(t *testing.T) {
 			)
 			return err
 		}
-		reader.read = func(limit uint32) {
-			if int(limit) != len(reader.data) {
-				t.Errorf("read limit %d", limit)
-			}
+		reader.read = func() {
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() { done <- save(ctx, "second") }()
