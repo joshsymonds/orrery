@@ -323,3 +323,20 @@ func TestEventsRetryWindowRunsFromLastMessage(t *testing.T) {
 		t.Errorf("Watch calls answered after %v, want 4 through 8, then 8 again for the last retry", got)
 	}
 }
+
+func TestEventsRefreshDoesNotRenewRetry(t *testing.T) {
+	t.Parallel()
+	refresh := func(stream *connect.ServerStream[orreryv1.WatchResponse]) error {
+		if err := stream.Send(&orreryv1.WatchResponse{Seq: 4, Event: &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}}}); err != nil {
+			return err
+		}
+		return unavailableError()
+	}
+	events := &scriptedEvents{steps: []watchStep{refresh, refresh, sendThen(nil, 5)}}
+	url := serveResume(t, 4, events, 0)
+	var out bytes.Buffer
+	err := EventsOnSteppedClock(t.Context(), rpcretry.Window, []string{"--url", url, "--follow"}, &out)
+	if !rpcretry.Unavailable(err) || out.Len() != 0 || !slices.Equal(events.Afters(), []int64{4, 4}) {
+		t.Fatal(err, events.Afters(), out.String())
+	}
+}

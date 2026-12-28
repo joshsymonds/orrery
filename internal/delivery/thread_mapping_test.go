@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -195,4 +196,63 @@ func independentProject(t *testing.T, y *yard) *yard {
 	other.design("second", other.commit(other.base, map[string]string{"list": shippedList}), other.to("app"))
 
 	return other
+}
+
+// An old draft cannot acquire authority by being replayed after mapping.
+// Its reply also intervenes in the canonical conversation, even if the next
+// prompt is interrupted and recovered by a different controller.
+func TestThreadJoinedAuthority(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	remoteThreadRows(t, y, store.EngineAdd{ID: "child", Host: "worker", Dir: remoteChild})
+	web, phone, sender := threadClients(t, y, true)
+	early := oneProject(t, web, projectLocation{"worker", remoteChild}, 1)
+	id := threadHold(t, y)
+	mapRemoteThread(t, y)
+	oneProject(t, phone, localProject(y.repo), 3)
+	before := y.state("list").version
+	watch := phone.open(t, id)
+	nextThread(t, watch)
+	exchange := func(address, message, words, want string, seq int64) {
+		t.Helper()
+		if err := web.follow(ctx, address, message, words, seq, "focus"); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			for _, item := range nextThread(t, watch).Items {
+				if item.Kind == "reply" && strings.Contains(item.Text, want) {
+					return
+				}
+			}
+		}
+	}
+	exchange(id, "focus", "Why is publication held?", "Wait for demo", 1)
+	exchange(early, "old", "lift that one", "No change", 2)
+	wait := heldChoice{make(chan context.Context, 1)}
+	y.ShipperChat = wait
+	if err := phone.follow(ctx, id, "stale", "lift that one", 1, "focus"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-wait.calls:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no Shipper call")
+	}
+	watch.Close()
+	sender.Close()
+	y.Controller = y.restarted()
+	y.ShipperChat = chatScript(shipDiscussion)
+	desktop, _, _ := threadClients(t, y, true)
+	replies := desktop.open(t, id)
+	var items []*public.ConversationItem
+	for len(items) < 6 {
+		delta := nextThread(t, replies)
+		if delta.GetReset_() {
+			items = nil
+		}
+		items = append(items, delta.Items...)
+	}
+	if len(items) != 6 || !strings.Contains(items[5].Text, shipClarification) || y.state("list").version != before {
+		t.Fatal(items)
+	}
 }
