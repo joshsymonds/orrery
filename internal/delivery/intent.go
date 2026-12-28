@@ -78,7 +78,7 @@ func reportedClause(clause string) bool {
 // The model judges meaning. Delimited quotations and examples cannot be
 // evidence of a direct instruction, even if the model treats them as one.
 func quotedTurn(words string) bool {
-	if strings.ContainsAny(words, "\"“”`‘«»") {
+	if strings.ContainsAny(words, "\"“”`‘«»「」『』") {
 		return true
 	}
 	for line := range strings.Lines(words) {
@@ -99,7 +99,7 @@ func quotedTurn(words string) bool {
 func unquoteTarget(intent, target string) string {
 	clause := intent
 	if target != "" {
-		for _, pair := range []string{"\"\"", "“”", "‘’", "''", "``", "«»"} {
+		for _, pair := range []string{"\"\"", "“”", "‘’", "''", "``", "«»", "「」", "『』"} {
 			marks := []rune(pair)
 			clause = strings.ReplaceAll(clause, string(marks[0])+target+string(marks[1]), target)
 		}

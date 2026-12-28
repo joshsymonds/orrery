@@ -42,6 +42,9 @@ func TestShipChatReconnect(t *testing.T) {
 		t.Fatal(reply)
 	}
 	history := `[{"owner":"Why held?","reply":"Wait for demo","references":` + stringQuoted(refs) + `}]`
+	if refused, _ := y.chat("corner", "「lift that one」", history, `{"action":"lift","target":"","intent":"「lift that one」"}`); !strings.Contains(refused, "No change") || len(y.state("list").Instructions) != 1 {
+		t.Fatal("quoted withdrawal", refused)
+	}
 	y.tell("list", "later", &v1.ShippingInstruction{Text: "Wait for signoff", Hold: true})
 	const lift = `{"action":"lift","target":"","intent":"lift that one"}`
 	before := y.state("list").version

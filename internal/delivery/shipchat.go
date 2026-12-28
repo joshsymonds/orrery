@@ -227,7 +227,21 @@ func (c *Controller) shipperTurn(
 		return "", "", invalid("wrong shipping repository")
 	}
 	l.Repository = repository
-	designs, err := c.readDesigns(ctx, l)
+	// Filter by the versioned directory before reading live records. Still
+	// recheck each selected repository and every unfinished batch member.
+	sources, err := c.threadSources(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	var ids []string
+	for id, source := range sources {
+		agreements := source.record.GetDesign().GetAgreements()
+		if !source.closed && len(agreements) > 0 && agreements[len(agreements)-1].Repository == repository {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	designs, err := c.readLaneDesigns(ctx, l, ids)
 	if err != nil {
 		return "", "", err
 	}

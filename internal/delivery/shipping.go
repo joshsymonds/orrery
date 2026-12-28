@@ -155,6 +155,10 @@ func (c *Controller) readDesigns(ctx context.Context, l *lane) ([]*state, error)
 	if err != nil {
 		return nil, fmt.Errorf("list Designs that ship together: %w", err)
 	}
+	return c.readLaneDesigns(ctx, l, ids)
+}
+
+func (c *Controller) readLaneDesigns(ctx context.Context, l *lane, ids []string) ([]*state, error) {
 	for _, id := range l.waiting() {
 		if !slices.Contains(ids, id) {
 			ids = append(ids, id)
