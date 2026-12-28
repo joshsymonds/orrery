@@ -21,7 +21,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Run both Android reads in one pinned shell, with web dependencies from devenv.
+// Run all Android reads in one pinned shell, with web dependencies from devenv.
 // scripts/in-devenv -c 'nix develop .#android -c go test -tags=roleclients ./internal/delivery -run ^TestRoleClients$ -count=1 -v'
 // All identity headers terminate on the ephemeral loopback server in threadClients.
 func TestRoleClients(t *testing.T) {
@@ -185,7 +185,11 @@ func TestRoleClients(t *testing.T) {
 		"ORRERY_TEST_DETACH="+detach.URL,
 		"ORRERY_TEST_REMOTE="+(projectLocation{"worker", remoteRepo}).key(),
 	)
-	t.Log(run("web/desktop-test/roles.sh", "detach"))
+	desktop := run("web/desktop-test/roles.sh", "detach")
+	if !strings.Contains(desktop, "Electron resumed "+earlyID+" after") {
+		t.Fatal(desktop)
+	}
+	t.Log(desktop)
 	y.edit("second", func(s *state) { s.Invocations[0].Host = ""; s.Invocations[0].Workspace = "" })
 	out := run("gradle", "-p", "android", "testDebugUnitTest", "--tests", "*RoleJourneyTest.detachOffline")
 	if !strings.Contains(out, "detachOffline PASSED") {
@@ -200,7 +204,6 @@ func TestRoleClients(t *testing.T) {
 	if err != nil || len(remote) != 1 || remote[0].ID != expected[0].PromptID || remote[0].Reply != expected[1].Text {
 		t.Fatal(remote, err)
 	}
-
 }
 
 func retryThreadSend(t *testing.T, y *yard, web threadClient, id string) {

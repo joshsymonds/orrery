@@ -53,13 +53,16 @@ async function run() {
     assert.match(barrier, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
     async function read(held: Conversation | null) {
       const after = held?.seq ?? 0n;
-      const stream = clients.sessions.watchConversation({id, after, limit:held ? 1 : 30});
-      for await (const delta of stream) {
-        assert.equal(delta.reset, true);
-        assert.equal(delta.transcript, id);
-        return applyDelta(held, delta);
-      }
-      assert.fail("missing watch snapshot");
+      const watch = new AbortController();
+      try {
+        const stream = clients.sessions.watchConversation({id, after, limit:held ? 1 : 30}, {signal:watch.signal});
+        for await (const delta of stream) {
+          assert.equal(delta.reset, true);
+          assert.equal(delta.transcript, id);
+          return applyDelta(held, delta);
+        }
+        assert.fail("missing watch snapshot");
+      } finally { watch.abort(); }
     }
     const joined = await read(null);
     assert.ok(joined.seq > 0n);

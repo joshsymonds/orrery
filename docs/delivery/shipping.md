@@ -47,8 +47,11 @@ and directory even when the Shipper represents several checkouts.
 
 You can send before checkout discovery finishes. Once the controller
 identifies the project, the inbox shows one Shipper. Opening it includes
-the earlier exchanges in event order. An open reader can receive a fresh
-snapshot when histories join, including on reconnect. The original addresses
+the earlier exchanges in event order. Marking the listed Shipper seen marks
+the histories currently joined to it, even before the first send at that
+address. A membership change replaces the open view. A reconnect can also
+replace the view when the saved cursor could include another Shipper’s
+messages. Earlier pages follow the current membership. The original addresses
 and receipts still work for reading and retrying. A new message to an old
 address cannot change the queue. Reopen the listed Shipper before asking
 for a change. Conflicting workspace records leave the remote checkout

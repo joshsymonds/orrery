@@ -25,6 +25,15 @@ scripted journey within the newest page of history. Inspect
 `android/app/build/outputs/role-journey/{held,lifted}.json` against the fixture's expected
 hold, owner text and answer. The service records establish the effect.
 
+The tagged Go journey also supplies the early thread ID. Android marks the
+early reply seen through the listed Shipper. Electron checks that read,
+sends another question and marks the resulting reply seen. Android checks
+the next reply is unread. In the final phase each client opens the joined
+history through the original address and disconnects. A loopback fixture
+records a conflicting checkout association. Each client resumes with its
+saved cursor and checks only the original exchange survives, including
+when paging back. The ordinary suite skips this fixture-only phase.
+
 ## Render and build for private handoff
 
 Run `just android-test` from the combined checkout. This assembles the debug variant, runs
