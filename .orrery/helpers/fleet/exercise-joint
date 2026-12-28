@@ -31,6 +31,7 @@ done
     export PATH="$pg:$PATH"
     "$py" -EB scripts/delivery/probes/joint_test.py -v
     "$py" -EB scripts/delivery/probes/coordinated_test.py -v
+    "$py" -EB internal/store/postgres/cutover_test.py -v
     "$py" -EB internal/store/postgres/serving_test.py -v
 )
 # Substitute only the tool path in the existing two-host simulator. It
