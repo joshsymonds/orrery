@@ -12,8 +12,12 @@ import (
 )
 
 func TestScheduledDebtLiteralRoot(t *testing.T) {
-	c := newCaptureFixture(t)
-	c.root = filepath.Join(t.TempDir(), "[worker")
+	t.Parallel()
+	c := &Controller{
+		root:    filepath.Join(t.TempDir(), "[worker"),
+		now:     time.Now,
+		placing: placer{debts: make(map[string]*debt)},
+	}
 	dir := c.flightDir("lost")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
