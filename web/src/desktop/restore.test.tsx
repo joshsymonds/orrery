@@ -479,3 +479,64 @@ test("DesktopRestore retries an unanswered Say from its saved pane without anoth
   await send();
   assert.notDeepEqual(messages[3], messages[0]);
 });
+
+test("An open Shipper keeps its watch and reply when only the canonical ID is listed", async t => {
+  const { app, tabs, draw, root, input } = fixture(t);
+  tabs.splice(1);
+  tabs[0].panes[0].draft = "";
+  const shipper = { ...row, serviceRole: "shipper", archiveKind: "none" as const };
+  app.rows = [shipper];
+  const watches: string[] = [];
+  app.clients.sessions.watchConversation = async function* ({id}, options) {
+    watches.push(id!);
+    yield create(SessionsWatchConversationResponseSchema, {
+      transcript: id, seq: 1n, state: { session: { id, serviceRole: "shipper" } },
+      items: [{ kind: "reply", text: "Still held." }],
+    });
+    const signal = options!.signal!;
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  await draw(0);
+  await act(turn);
+  const box = input();
+  assert.ok(box);
+  app.rows = [{ ...shipper, id: "canonical", archiveId: "canonical", key: "session:canonical" }];
+  await draw(0);
+  await act(turn);
+  assert.match(root.textContent!, /Still held/);
+  assert.equal(input() === box, true);
+  assert.deepEqual(watches, ["a"]);
+});
+
+test("A saved unlisted Shipper without a draft uses one exact watch through the next reply", async t => {
+  const { app, tabs, draw, root, input } = fixture(t);
+  tabs.splice(1);
+  tabs[0].panes[0].draft = "";
+  app.rows = [];
+  const watches: AbortSignal[] = [];
+  let reply!: () => void;
+  const next = new Promise<void>(resolve => { reply = resolve; });
+  app.clients.sessions.watchConversation = async function* ({id}, options) {
+    const signal = options!.signal!;
+    watches.push(signal);
+    yield create(SessionsWatchConversationResponseSchema, {
+      transcript: id, seq: 1n, state: { session: { id, serviceRole: "shipper" } },
+      items: [{ kind: "prompt", text: "Why held?" }],
+    });
+    await next;
+    yield create(SessionsWatchConversationResponseSchema, {
+      transcript: id, seq: 2n, items: [{ kind: "reply", text: "Waiting for review." }],
+    });
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  await draw(0);
+  await act(turn);
+  assert.ok(input());
+  assert.match(root.textContent!, /Why held/);
+  await act(async () => { reply(); await turn(); });
+  assert.match(root.textContent!, /Waiting for review/);
+  assert.equal(watches.length, 1);
+  assert.equal(watches[0].aborted, false);
+  act(() => render(null, root));
+  assert.ok(watches[0].aborted);
+});
