@@ -370,6 +370,11 @@ func fencedPrecedes(peer *receipt, verb, phase string) bool {
 	if verb == jointCommit || phase == jointCommitted {
 		return peer.Joint == jointCommitted
 	}
+	// A replacement coordinator checks both fenced hosts before replaying
+	// commit. It may have lost the node's reply before committing the controller.
+	if verb == jointCheck && phase == jointActivated && peer.Joint == jointCommitted {
+		return true
+	}
 	return peer.Joint == jointActivated
 }
 
@@ -406,5 +411,6 @@ func (r *receipt) jointReplay(verb string) bool {
 }
 
 func (r *receipt) jointHealthy() bool {
-	return r.Joint == jointFinished && r.Outcome == outcomeHealthy && r.Now.Healthy && r.Now.at(r.Operation.Desired)
+	return r.Joint == jointFinished && r.Outcome == outcomeHealthy && r.Now.Healthy &&
+		r.jointSystem(*r.Now, jointFinish) == nil
 }
