@@ -159,7 +159,7 @@ func TestConversationDelivery(t *testing.T) {
 	d.design, d.generation = "second", 1
 	d.act(t, "read-agreement", "acknowledge", "notice-1")
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = startDaemon()
 	action := d.action("change", "commission", orderedChange("render", "example"))
 	other.run(t, action, false)
 	d.run(t, action, true)
