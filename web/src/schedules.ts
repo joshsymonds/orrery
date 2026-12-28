@@ -14,73 +14,17 @@ export type ScheduleClient = Client<typeof Schedules>;
 export interface ScheduleBook {
   schedules: readonly Schedule[];
   failed: boolean;
-  // Schedule id to the verified directory on the same host.
-  primaries: ReadonlyMap<string, string>;
   // take holds the schedule a write answered with. reload reads the list again.
   take: (schedule: Schedule | undefined) => void;
   reload: () => void;
 }
 
-const empty = { schedules: [] as readonly Schedule[], failed: false, primaries: new Map<string, string>() };
-
-// Stop at the nearest Shipper, even if its checkout is ambiguous.
-function shipperAt(dir: string, host: string, serving: string, routes?: ScheduleRoutes): string | undefined {
-  for (let end = dir.length; routes?.roots && end > 0; end = dir.lastIndexOf("/", end - 1)) {
-    const path = checkoutKey(dir.slice(0, end), host, serving);
-    if (!routes.roots.has(path)) continue;
-    const group = routes.get(path);
-    return group === path ? undefined : group;
-  }
-  return undefined;
-}
-
-// A worktree spelling suggests a scope to ask about, never a link. A scoped
-// List includes the schedule by id even after its pane and creator are gone.
-// Check each candidate scope once per page for the same immutable schedule.
-async function schedulePrimaries(client: ScheduleClient, schedules: readonly Schedule[], serving: string,
-  routes: ScheduleRoutes | undefined, known: Map<string, boolean>): Promise<Map<string, string>> {
-  const primaries = new Map<string, string>();
-  if (!routes?.roots?.size) return primaries;
-  const requests = new Map<string, Promise<Set<string>>>();
-  for (const { id, project } of schedules) {
-    if (!project) continue;
-    const { host, dir } = project;
-    if (routes.has(checkoutKey(dir, host, serving))) continue;
-    for (const match of dir.matchAll(/[.-]worktrees\/[^/]+/g)) {
-      const primary = dir.slice(0, match.index) + dir.slice(match.index + match[0].length);
-      const scope = checkoutKey(primary, host, serving);
-      if (!shipperAt(primary, host, serving, routes)) continue;
-      const key = JSON.stringify([id, host, dir, primary]);
-      if (!known.has(key)) {
-        let request = requests.get(scope);
-        if (!request) {
-          request = client.list({ project: { host, dir: primary } }).then(reply => new Set(reply.schedules.map(job => job.id)));
-          requests.set(scope, request);
-        }
-        try {
-          known.set(key, (await request).has(id));
-        } catch {
-          // Keep the exact checkout and retry on the next inventory read.
-          continue;
-        }
-      }
-      if (known.get(key)) {
-        primaries.set(id, primary);
-        break;
-      }
-    }
-  }
-  return primaries;
-}
+const empty = { schedules: [] as readonly Schedule[], failed: false };
 
 // useSchedules reads every project's schedules when beat changes. The page passes the rows it was given: they are listed
 // again on each event and each tick, and not while the page is hidden. A read asked for while one is in flight runs once
 // that one ends. A read that began before a write landed is read again, so it cannot bring back what the write changed.
-export function useSchedules(client: ScheduleClient, beat: unknown, active: boolean, serving = "", routes?: ScheduleRoutes): ScheduleBook {
-  const known = useMemo(() => new Map<string, boolean>(), [client]);
-  // An inventory change can queue another read while the first one is in flight.
-  const inventory = useRef({ serving, routes });
-  inventory.current = { serving, routes };
+export function useSchedules(client: ScheduleClient, beat: unknown, active: boolean): ScheduleBook {
   const [held, setHeld] = useState(empty);
   const reads = useRef({ flying: false, again: false, writes: 0, live: true });
   const reload = useCallback(() => {
@@ -92,11 +36,9 @@ export function useSchedules(client: ScheduleClient, beat: unknown, active: bool
     state.flying = true;
     const writes = state.writes;
     void client.list({ trimEnded: true }).then(
-      async ({ schedules }) => {
-        const current = inventory.current;
-        const primaries = await schedulePrimaries(client, schedules, current.serving, current.routes, known);
+      ({ schedules }) => {
         if (writes !== state.writes) state.again = true;
-        else if (state.live) setHeld({ schedules, primaries, failed: false });
+        else if (state.live) setHeld({ schedules, failed: false });
       },
       () => {
         if (state.live) setHeld((previous) => ({ ...previous, failed: true }));
@@ -108,7 +50,7 @@ export function useSchedules(client: ScheduleClient, beat: unknown, active: bool
         reload();
       }
     });
-  }, [client, known]);
+  }, [client]);
   useEffect(() => {
     reads.current.live = true;
     return () => {
@@ -117,7 +59,7 @@ export function useSchedules(client: ScheduleClient, beat: unknown, active: bool
   }, []);
   useEffect(() => {
     if (active) reload();
-  }, [reload, beat, active, serving, routes]);
+  }, [reload, beat, active]);
   const take = useCallback((schedule: Schedule | undefined) => {
     if (schedule === undefined) return;
     reads.current.writes += 1;
@@ -132,11 +74,22 @@ export function useSchedules(client: ScheduleClient, beat: unknown, active: bool
 }
 
 // scheduleProject is the project a schedule belongs to, keyed as the tree keys it and holding no conversation.
-export function scheduleProject({ id, project }: Schedule, serving: string, routes?: ScheduleRoutes): Project {
+export function scheduleProject({ project, primaryDir }: Schedule, serving: string, routes?: ScheduleRoutes): Project {
   const dir = project?.dir ?? "";
   const host = project?.host || serving;
-  const key = routes?.get(checkoutKey(dir, host, serving)) ??
-    shipperAt(routes?.primaries?.get(id) ?? dir, host, serving, routes);
+  // The selected checkout can be a sibling of the verified primary.
+  // Keep its address for actions even when the last pane has closed.
+  const scope = primaryDir || dir;
+  let key = routes?.get(checkoutKey(dir, host, serving)) ?? routes?.get(checkoutKey(scope, host, serving));
+  // The only pane at a subdirectory can disappear on reconnect. Use the
+  // nearest Shipper on this host, stopping at ambiguous checkout boundaries.
+  for (let end = scope.lastIndexOf("/"); !key && routes?.roots && end > 0; end = scope.lastIndexOf("/", end - 1)) {
+    const parent = checkoutKey(scope.slice(0, end), host, serving);
+    if (!routes.roots.has(parent)) continue;
+    const group = routes.get(parent);
+    if (group !== parent) key = group;
+    break;
+  }
   const place = projectOf(dir, host, serving, "checkout");
   return { ...place, key: key ?? place.key, convos: [], ended: [] };
 }

@@ -348,7 +348,10 @@ type Schedule struct {
 	// The unix seconds of its last edit, pause, resume or cancel.
 	Updated int64 `protobuf:"varint,18,opt,name=updated,proto3" json:"updated,omitempty"`
 	// The version that a change may name, so that it is refused when the schedule has changed since it was read.
-	Version       int64 `protobuf:"varint,19,opt,name=version,proto3" json:"version,omitempty"`
+	Version int64 `protobuf:"varint,19,opt,name=version,proto3" json:"version,omitempty"`
+	// The stored project directory on the same host when the selected checkout is a verified linked worktree.
+	// Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+	PrimaryDir    string `protobuf:"bytes,20,opt,name=primary_dir,json=primaryDir,proto3" json:"primary_dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -514,6 +517,13 @@ func (x *Schedule) GetVersion() int64 {
 		return x.Version
 	}
 	return 0
+}
+
+func (x *Schedule) GetPrimaryDir() string {
+	if x != nil {
+		return x.PrimaryDir
+	}
+	return ""
 }
 
 // ScheduleRun is one conversation a schedule started.
@@ -1621,7 +1631,7 @@ const file_orrery_v1_schedules_proto_rawDesc = "" +
 	"\x04_dirB\n" +
 	"\n" +
 	"\b_harnessB\b\n" +
-	"\x06_model\"\xb7\x05\n" +
+	"\x06_model\"\xd8\x05\n" +
 	"\bSchedule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x124\n" +
 	"\aproject\x18\x02 \x01(\v2\x1a.orrery.v1.ScheduleProjectR\aproject\x12\x14\n" +
@@ -1643,7 +1653,9 @@ const file_orrery_v1_schedules_proto_rawDesc = "" +
 	"\trun_count\x18\x10 \x01(\x03R\brunCount\x12\x18\n" +
 	"\acreated\x18\x11 \x01(\x03R\acreated\x12\x18\n" +
 	"\aupdated\x18\x12 \x01(\x03R\aupdated\x12\x18\n" +
-	"\aversion\x18\x13 \x01(\x03R\aversion\"\x9f\x02\n" +
+	"\aversion\x18\x13 \x01(\x03R\aversion\x12\x1f\n" +
+	"\vprimary_dir\x18\x14 \x01(\tR\n" +
+	"primaryDir\"\x9f\x02\n" +
 	"\vScheduleRun\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x03R\x06number\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x18\n" +

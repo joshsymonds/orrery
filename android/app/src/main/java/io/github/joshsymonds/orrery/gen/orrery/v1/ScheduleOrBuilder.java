@@ -330,4 +330,26 @@ public interface ScheduleOrBuilder extends
    * @return The version.
    */
   long getVersion();
+
+  /**
+   * <pre>
+   * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+   * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+   * </pre>
+   *
+   * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+   * @return The primaryDir.
+   */
+  java.lang.String getPrimaryDir();
+  /**
+   * <pre>
+   * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+   * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+   * </pre>
+   *
+   * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+   * @return The bytes for primaryDir.
+   */
+  com.google.protobuf.ByteString
+      getPrimaryDirBytes();
 }

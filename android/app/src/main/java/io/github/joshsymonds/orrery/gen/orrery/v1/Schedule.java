@@ -26,6 +26,7 @@ public  final class Schedule extends
     nextRunText_ = "";
     creator_ = "";
     problem_ = "";
+    primaryDir_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1143,6 +1144,78 @@ public  final class Schedule extends
   private void clearVersion() {
 
     version_ = 0L;
+  }
+
+  public static final int PRIMARY_DIR_FIELD_NUMBER = 20;
+  private java.lang.String primaryDir_;
+  /**
+   * <pre>
+   * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+   * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+   * </pre>
+   *
+   * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+   * @return The primaryDir.
+   */
+  @java.lang.Override
+  public java.lang.String getPrimaryDir() {
+    return primaryDir_;
+  }
+  /**
+   * <pre>
+   * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+   * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+   * </pre>
+   *
+   * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+   * @return The bytes for primaryDir.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPrimaryDirBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(primaryDir_);
+  }
+  /**
+   * <pre>
+   * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+   * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+   * </pre>
+   *
+   * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+   * @param value The primaryDir to set.
+   */
+  private void setPrimaryDir(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    primaryDir_ = value;
+  }
+  /**
+   * <pre>
+   * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+   * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+   * </pre>
+   *
+   * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+   */
+  private void clearPrimaryDir() {
+
+    primaryDir_ = getDefaultInstance().getPrimaryDir();
+  }
+  /**
+   * <pre>
+   * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+   * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+   * </pre>
+   *
+   * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+   * @param value The bytes for primaryDir to set.
+   */
+  private void setPrimaryDirBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    primaryDir_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Schedule parseFrom(
@@ -2414,6 +2487,80 @@ public  final class Schedule extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+     * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+     * </pre>
+     *
+     * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+     * @return The primaryDir.
+     */
+    @java.lang.Override
+    public java.lang.String getPrimaryDir() {
+      return instance.getPrimaryDir();
+    }
+    /**
+     * <pre>
+     * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+     * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+     * </pre>
+     *
+     * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+     * @return The bytes for primaryDir.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPrimaryDirBytes() {
+      return instance.getPrimaryDirBytes();
+    }
+    /**
+     * <pre>
+     * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+     * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+     * </pre>
+     *
+     * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+     * @param value The primaryDir to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPrimaryDir(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setPrimaryDir(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+     * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+     * </pre>
+     *
+     * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPrimaryDir() {
+      copyOnWrite();
+      instance.clearPrimaryDir();
+      return this;
+    }
+    /**
+     * <pre>
+     * The stored project directory on the same host when the selected checkout is a verified linked worktree.
+     * Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+     * </pre>
+     *
+     * <code>string primary_dir = 20 [json_name = "primaryDir"];</code>
+     * @param value The bytes for primaryDir to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPrimaryDirBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPrimaryDirBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Schedule)
   }
   @java.lang.Override
@@ -2450,12 +2597,13 @@ public  final class Schedule extends
             "created_",
             "updated_",
             "version_",
+            "primaryDir_",
           };
           java.lang.String info =
-              "\u0000\u0013\u0000\u0001\u0001\u0013\u0013\u0000\u0000\u0000\u0001\u0208\u0002\u1009" +
+              "\u0000\u0014\u0000\u0001\u0001\u0014\u0014\u0000\u0000\u0000\u0001\u0208\u0002\u1009" +
               "\u0000\u0003\u0208\u0004\u0208\u0005\u1009\u0001\u0006\u0208\u0007\u0002\b\u0208" +
               "\t\u0208\n\u1009\u0002\u000b\u1009\u0003\f\u1009\u0004\r\u0208\u000e\u0002\u000f" +
-              "\u1009\u0005\u0010\u0002\u0011\u0002\u0012\u0002\u0013\u0002";
+              "\u1009\u0005\u0010\u0002\u0011\u0002\u0012\u0002\u0013\u0002\u0014\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

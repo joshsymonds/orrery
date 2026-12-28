@@ -170,6 +170,10 @@ message Schedule {
 
   // The version that a change may name, so that it is refused when the schedule has changed since it was read.
   int64 version = 19;
+
+  // The stored project directory on the same host when the selected checkout is a verified linked worktree.
+  // Empty when project.dir already identifies that scope. This groups cards without changing the run directory.
+  string primary_dir = 20;
 }
 
 // ScheduleRun is one conversation a schedule started.

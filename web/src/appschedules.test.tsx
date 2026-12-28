@@ -250,10 +250,10 @@ test("a fresh page puts a verified sibling schedule on its remote Shipper after 
   const project = "/work/app";
   const shipper = row("Shipper", { host, project, serviceRole: "shipper", repositoryId: "remote" });
   const schedules = ["topic", "independent"].map(id =>
-    makeSchedule({ id, project: { host, dir: project + ".worktrees/" + id } }));
-  await withApp(t, [shipper], { schedules, schedulePrimaries: { topic: project } }, async ({ root, shows, press, schedules: service }) => {
+    makeSchedule({ id, primaryDir: id === "topic" ? project : "", project: { host, dir: project + ".worktrees/" + id } }));
+  await withApp(t, [shipper], { schedules }, async ({ root, shows, press, schedules: service }) => {
     await shows('.dir[aria-label="independent"] [data-scheduled]');
-    assert.equal(service.calls.filter(call => call.method === "list").length, 2, "one global and one shared scope read");
+    assert.equal(service.calls.filter(call => call.method === "list").length, 1, "recover all project memberships in the inventory read");
     assertNone(root.querySelector('.dir[aria-label="topic"]'), "the linked checkout has no separate card");
     await press('.dir[aria-label="app"] [data-scheduled]');
     await shows("section.project .job .t", "topic");

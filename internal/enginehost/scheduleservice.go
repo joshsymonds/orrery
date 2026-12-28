@@ -944,6 +944,9 @@ func scheduleWire(
 		Effective: selectionWire(effective), Problem: state.Problem, ProblemSince: state.ProblemSince,
 		RunCount: row.Runs, Created: row.Created, Updated: state.Updated, Version: row.Version,
 	}
+	if projectDir != row.ProjectDir {
+		wire.PrimaryDir = row.ProjectDir
+	}
 	if row.Due != 0 {
 		wire.NextRunText = state.Timing.Show(time.Unix(row.Due, 0))
 	}

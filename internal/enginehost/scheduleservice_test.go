@@ -37,7 +37,8 @@ func TestPageSchedulePrimaryAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Schedules) != 1 || list.Schedules[0].Id != id || list.Schedules[0].Project.Dir != linked {
+	if len(list.Schedules) != 1 || list.Schedules[0].Id != id || list.Schedules[0].Project.Dir != linked ||
+		list.Schedules[0].PrimaryDir != primary {
 		t.Fatalf("primary list = %v, want only %s at %s", list, id, linked)
 	}
 }

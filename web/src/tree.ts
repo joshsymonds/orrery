@@ -119,10 +119,7 @@ export function buildTree(input: TreeInput): Project[] {
   return [...projects.values()].sort(byProjectName);
 }
 
-export type ScheduleRoutes = ReadonlyMap<string, string> & {
-  readonly roots?: ReadonlySet<string>;
-  readonly primaries?: ReadonlyMap<string, string>;
-};
+export type ScheduleRoutes = ReadonlyMap<string, string> & { readonly roots?: ReadonlySet<string> };
 
 // Schedules are still addressed by host and directory. Map a schedule to
 // the repository card only if that checkout names a single group. Never
