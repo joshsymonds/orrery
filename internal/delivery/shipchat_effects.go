@@ -20,10 +20,11 @@ const shipRetry = "retry"
 
 func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarget, bool) {
 	var none shipTarget
-	if !directInstruction(words, choice.Intent, choice.Target) {
+	clause, direct := instructionClause(words, choice.Intent, choice.Target)
+	if !direct {
 		return none, false
 	}
-	named, valid := choice.address(unquoteTarget(choice.Intent, choice.Target))
+	named, valid := f.address(choice.Action, clause)
 	if !valid {
 		return none, false
 	}
@@ -41,11 +42,17 @@ func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarge
 
 // An explicit address takes precedence over a conversational reference.
 // Reject multiple addresses and partial matches, even if the model picked one.
-func (choice shipChoice) address(words string) (string, bool) {
+func (f *shipFacts) address(action, words string) (string, bool) {
 	var named string
 	for _, word := range strings.Fields(words) {
-		id := strings.Trim(word, "(),.:;!")
-		if choice.Action == shipAnswer && answerData(id) {
+		id := strings.Trim(word, "(),:;!")
+		// Periods are legal at either end of an ID. Prefer the literal
+		// spelling over treating a final period as sentence punctuation.
+		if strings.HasSuffix(id, ".") &&
+			!slices.ContainsFunc(f.targets, func(t shipTarget) bool { return t.ID == id }) {
+			id = strings.TrimSuffix(id, ".")
+		}
+		if action == shipAnswer && answerData(id) {
 			continue
 		}
 		if strings.Contains(id, "?") {
@@ -186,10 +193,13 @@ func (c *Controller) checkShipTarget(ctx context.Context, s *state, repository s
 	return nil
 }
 
-// A site URL or a query suffix can be part of the answer itself.
+// A site URL, path or query suffix can be part of the answer itself.
 func answerData(word string) bool {
 	if strings.HasSuffix(word, "?") {
 		return false
+	}
+	if strings.HasPrefix(word, "/") || strings.HasPrefix(word, "./") || strings.HasPrefix(word, "../") {
+		return true
 	}
 	if strings.HasPrefix(word, "?") {
 		return strings.Contains(word, "=") && !strings.Contains(word[1:], "?")

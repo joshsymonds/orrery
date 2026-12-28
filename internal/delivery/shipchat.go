@@ -121,8 +121,14 @@ func (f *shipFacts) releaseRows(s *state) {
 			f.rows = append(f.rows, s.id+" · "+incident.Condition+" · "+incident.Observed)
 		}
 	}
+	// A completed replacement still hides earlier attempts. Keep display
+	// order while avoiding a reverse scan for every historical Release.
+	latest := make(map[string]*v1.Release, len(s.Releases))
 	for _, r := range s.Releases {
-		if s.release(r.Candidate) != r || completed(r) || r.Host != "" {
+		latest[r.Candidate] = r
+	}
+	for _, r := range s.Releases {
+		if latest[r.Candidate] != r || completed(r) || r.Host != "" {
 			continue
 		}
 		if f.offerRetry(s, r) {

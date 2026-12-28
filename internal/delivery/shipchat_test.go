@@ -93,3 +93,36 @@ func BenchmarkShipChatWithdrawn(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkShipChatReleases(b *testing.B) {
+	for _, n := range []int{500, 1000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			s := &state{Design: &v1.Design{}}
+			for j := range n {
+				s.Releases = append(s.Releases, &v1.Release{Candidate: strconv.Itoa(j), Released: true})
+			}
+			for b.Loop() {
+				var f shipFacts
+				f.releaseRows(s)
+				if len(f.rows)+len(f.pending) != 0 {
+					b.Fatal("completed Release displayed")
+				}
+			}
+		})
+	}
+}
+
+func TestShipChatLatestReleaseOrder(t *testing.T) {
+	s := &state{Design: &v1.Design{Releases: []*v1.Release{
+		{Candidate: "a", Failure: "old"},
+		{Candidate: "b", Failure: "old"},
+		{Candidate: "c", Failure: "first"},
+		{Candidate: "a", Released: true},
+		{Candidate: "b", Failure: "second"},
+	}}}
+	var f shipFacts
+	f.releaseRows(s)
+	if got := strings.Join(f.rows, ", "); got != "c · first, b · second" || len(f.pending) != 0 {
+		t.Fatal(got, f.pending)
+	}
+}
