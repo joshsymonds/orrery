@@ -483,7 +483,7 @@ func TestDeliveryTableCheckCatchesMistakes(t *testing.T) {
 		"optional input":    {"properties capture", "required", drop, "requires []"},
 		"unspecified kind":  {"properties finding properties subject properties kind", "enum", []any{}, "admits []"},
 		"loose list":        {"properties rollout properties rollback", "type", "string", "not an array"},
-		"wrong type":        {"properties note", "type", "integer", "want any string"},
+		"wrong type":        {"properties note", "type", "integer", "delivery_act.note: is integer, want any string"},
 		"several actions":   {"", "maxProperties", 5.0, "one action"},
 		"refused at a root": {"", "oneOf", []any{}, "states oneOf"},
 	} {
@@ -498,13 +498,19 @@ func TestDeliveryTableCheckCatchesMistakes(t *testing.T) {
 				if !ok {
 					t.Fatalf("%s: the schema has no %s in %s", name, key, tc.at)
 				}
+				// Resolved references share maps. Copy the path so only this occurrence changes.
+				next = maps.Clone(next)
+				object[key] = next
 				object = next
 			}
 			if object[tc.key] = tc.value; tc.value == drop {
 				delete(object, tc.key)
 			}
 			got := tableProblems("Shipper", tool.Name, schema, (&v1.ActRequest{}).ProtoReflect().Descriptor())
-			if (len(got) == 0) != (tc.want == "") || !strings.Contains(strings.Join(got, "\n"), tc.want) {
+			if tc.want == "" && len(got) == 0 {
+				continue
+			}
+			if tc.want == "" || len(got) != 1 || !strings.Contains(got[0], tc.want) {
 				t.Errorf("%s: found %q, want %q", name, got, tc.want)
 			}
 		}
