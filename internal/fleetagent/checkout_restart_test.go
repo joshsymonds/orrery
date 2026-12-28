@@ -49,7 +49,7 @@ func TestHeartbeatNestedCheckoutRestart(t *testing.T) {
 	}
 	check := func(r *reporter, want string) {
 		t.Helper()
-		hb, failure := r.buildHeartbeat(t.Context())
+		hb, failure := r.buildHeartbeat(t.Context(), r.discoverCheckouts())
 		if failure != nil {
 			t.Fatal(failure)
 		}
@@ -58,7 +58,7 @@ func TestHeartbeatNestedCheckoutRestart(t *testing.T) {
 		}
 	}
 	r := start()
-	r.heartbeat(t.Context())
+	r.heartbeat(t.Context(), r.discoverCheckouts())
 	check(r, nested)
 	check(start(), nested)
 	if err := os.Remove(marker); err != nil {
@@ -67,6 +67,43 @@ func TestHeartbeatNestedCheckoutRestart(t *testing.T) {
 	check(start(), "")
 	checkoutDir(t, marker)
 	fleet.dirs = nil
-	r.heartbeat(t.Context())
+	r.heartbeat(t.Context(), r.discoverCheckouts())
 	check(start(), "")
+}
+
+func TestMissingNestedCheckoutRestart(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer := checkoutDir(t, filepath.Join(base, "outer"))
+	checkoutDir(t, filepath.Join(outer, ".git"))
+	inner := checkoutDir(t, filepath.Join(outer, "vendor", "inner"))
+	checkoutDir(t, filepath.Join(inner, ".git"))
+	cfg := Config{
+		Roots:    []string{base},
+		StateDir: t.TempDir(),
+		Panes:    checkoutHost{},
+		Fleet:    &checkoutFleet{dirs: []string{outer, inner}},
+	}
+	start := func() *reporter { r := newReporter(cfg); r.panes = emptyCheckoutPanes{}; return r }
+	r := start()
+	r.heartbeat(t.Context(), r.discoverCheckouts())
+	r.heartbeat(t.Context(), r.discoverCheckouts())
+	if err := os.Rename(inner, inner+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	r = start()
+	hb, err := r.buildHeartbeat(t.Context(), r.discoverCheckouts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hb.Checkouts[inner] != inner || hb.Checkouts[outer] != outer {
+		t.Fatalf("missing nested history would inherit parent in %v", hb.Checkouts)
+	}
+
+	checkoutDir(t, inner)
+	if scan := r.discoverCheckouts(); scan.checkouts[inner] != "" {
+		t.Fatalf("recreated ordinary directory retained stale checkout in %v", scan.checkouts)
+	}
 }

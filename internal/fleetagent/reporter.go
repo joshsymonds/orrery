@@ -35,6 +35,7 @@ const panesBase = "http://panes"
 // Report reports the host's state to the controller until ctx ends, or until the host's pane watch ends with an error.
 // Each fleetctl.HeartbeatInterval on cfg.Clock it sends a heartbeat: the host's full pane listing, its folders and
 // roots, its build and the protocol version. A heartbeat that cannot be built is logged and not sent.
+// While filesystem discovery is pending, later ticks send health alone.
 // Then, whether or not the heartbeat was sent, it sends a Health: the host's clock, the stats of cfg.HostStatus, its
 // readings from cfg.Readings, and its build and the protocol version. Each pane change that cfg.Panes.Watch delivers is
 // sent as a PaneReport, with the transition the change made when it moved the pane's state. A report that fails is
@@ -52,14 +53,28 @@ func Report(ctx context.Context, cfg Config) error {
 			return rep.watchEvent(ctx, event)
 		})
 	}()
+	// Keep a single scan in flight. A stalled mount must neither serialize
+	// pane changes nor cause an incomplete map to replace the last heartbeat.
+	ready := make(chan checkoutScan, 1)
+	scanning := false
+	tick := cfg.Clock.After(fleetctl.HeartbeatInterval)
 	for {
 		select {
 		case err := <-watched:
 			return watchEnded(ctx, err)
 		case <-ctx.Done():
 			return watchEnded(ctx, <-watched)
-		case <-cfg.Clock.After(fleetctl.HeartbeatInterval):
-			rep.heartbeat(ctx)
+		case <-tick:
+			tick = cfg.Clock.After(fleetctl.HeartbeatInterval)
+			if scanning {
+				rep.health(ctx)
+				continue
+			}
+			scanning = true
+			go func() { ready <- rep.discoverCheckouts() }()
+		case scan := <-ready:
+			scanning = false
+			rep.heartbeat(ctx, scan)
 			rep.health(ctx)
 		}
 	}
@@ -86,7 +101,7 @@ type reporter struct {
 	// snapshots holds the latest snapshot of each pane the watch delivered, by its orrery id. The watch's listing carries
 	// the tmux server and transcript of each pane, which the heartbeat adds to the pane's Panes.List answer.
 	snapshots   map[string]node.PaneSnapshot
-	sessionDirs []string
+	hints       checkoutHints
 	dirsUnsaved bool
 }
 
@@ -100,10 +115,10 @@ func newReporter(cfg Config) *reporter {
 	}
 	client := &http.Client{Transport: handlerTransport{handler: cfg.Panes.Handler()}}
 	return &reporter{
-		cfg:         cfg,
-		panes:       orreryv1connect.NewPanesClient(client, panesBase),
-		snapshots:   make(map[string]node.PaneSnapshot),
-		sessionDirs: loadSessionDirs(cfg),
+		cfg:       cfg,
+		panes:     orreryv1connect.NewPanesClient(client, panesBase),
+		snapshots: make(map[string]node.PaneSnapshot),
+		hints:     loadSessionDirs(cfg),
 	}
 }
 
@@ -167,10 +182,10 @@ func (r *reporter) paneReport(ctx context.Context, snap node.PaneSnapshot, trans
 
 // heartbeat builds the host's heartbeat and sends it. A heartbeat that cannot be built is logged and not sent, and the
 // next tick builds it again.
-func (r *reporter) heartbeat(ctx context.Context) {
+func (r *reporter) heartbeat(ctx context.Context, scan checkoutScan) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	hb, err := r.buildHeartbeat(ctx)
+	hb, err := r.buildHeartbeat(ctx, scan)
 	if err != nil {
 		r.cfg.Logger.WarnContext(ctx, "fleetagent: heartbeat not built", "error", err)
 		return
@@ -235,38 +250,50 @@ func (r *reporter) hostReadings(ctx context.Context) (*fleetv1.HostReadings, str
 	return &fleetv1.HostReadings{LoadPercent: load.LoadPercent, MemoryPercent: load.MemoryPercent}, ""
 }
 
-// buildHeartbeat returns the host's heartbeat: its panes, its folders and roots, its build and the protocol version. It
-// fails when the host's panes cannot be listed.
-func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, error) {
-	listed, err := r.listPanes(ctx)
-	if err != nil {
-		return nil, err
-	}
+type checkoutScan struct {
+	folders   []string
+	checkouts map[string]string
+}
+
+// Only the report loop changes directory hints, after receiving the scan.
+func (r *reporter) discoverCheckouts() checkoutScan {
 	list := r.cfg.Folders
 	if list == nil {
 		list = node.FoldersUnder
 	}
 	folders := list(r.cfg.Roots)
-	panes := r.hostPanes(ctx, listed)
 	checkouts := map[string]string{}
 	for _, dir := range slices.Concat(r.cfg.Roots, folders) {
 		if root := workspace.ProjectRoot(dir); root != "" {
 			checkouts[dir] = root
 		}
 	}
-	for _, pane := range panes {
-		indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
-	}
-	node.VisitFolders(r.cfg.Roots, r.sessionDirs, func(dir, resolved, boundary string) {
+	node.VisitFolders(r.cfg.Roots, r.hints.Dirs, func(dir, resolved, boundary string) {
 		checkout := indexCheckout(checkouts, resolved, boundary)
 		if dir != resolved && checkout != "" {
 			checkouts[dir] = checkout
 		}
 	})
+	r.preserveMissing(checkouts)
+	return checkoutScan{folders: folders, checkouts: checkouts}
+}
+
+// buildHeartbeat returns the host's heartbeat: its panes, its folders and roots, its build and the protocol version. It
+// fails when the host's panes cannot be listed.
+func (r *reporter) buildHeartbeat(ctx context.Context, scan checkoutScan) (*fleetv1.Heartbeat, error) {
+	listed, err := r.listPanes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	panes := r.hostPanes(ctx, listed)
+	checkouts := scan.checkouts
+	for _, pane := range panes {
+		indexCheckout(checkouts, pane.GetPane().GetCwd(), "")
+	}
 	return &fleetv1.Heartbeat{
 		Checkouts: checkouts,
 		Panes:     panes,
-		Folders:   folders,
+		Folders:   scan.folders,
 		Roots:     r.cfg.Roots,
 		Build:     r.cfg.Build,
 		Protocol:  fleetctl.ProtocolVersion,
@@ -345,7 +372,7 @@ func (r *reporter) send(ctx context.Context, kind string, req *fleetv1.ReportReq
 		return
 	}
 	if req.GetHeartbeat() != nil {
-		r.rememberSessionDirs(resp.Msg.SessionDirs)
+		r.rememberSessionDirs(resp.Msg.SessionDirs, req.GetHeartbeat().Checkouts)
 	}
 }
 

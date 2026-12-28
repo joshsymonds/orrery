@@ -37,10 +37,10 @@ func BenchmarkHeartbeatSessionDirs(b *testing.B) {
 		r.cfg.Roots = append(r.cfg.Roots, checkoutDir(b, filepath.Join(base, fmt.Sprint(i))))
 	}
 	for i := range 1000 {
-		r.sessionDirs = append(r.sessionDirs, filepath.Join(base, "9", "missing", fmt.Sprint(i)))
+		r.hints.Dirs = append(r.hints.Dirs, filepath.Join(base, "9", "missing", fmt.Sprint(i)))
 	}
 	for b.Loop() {
-		if _, err := r.buildHeartbeat(b.Context()); err != nil {
+		if _, err := r.buildHeartbeat(b.Context(), r.discoverCheckouts()); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -51,10 +51,10 @@ func TestHeartbeatSessionDirsScale(t *testing.T) {
 	r := reporter{panes: emptyCheckoutPanes{}}
 	base := t.TempDir()
 	for i := range 100 {
-		r.sessionDirs = append(r.sessionDirs, filepath.Join(base, "missing", fmt.Sprint(i)))
+		r.hints.Dirs = append(r.hints.Dirs, filepath.Join(base, "missing", fmt.Sprint(i)))
 	}
 	build := func() {
-		if _, err := r.buildHeartbeat(t.Context()); err != nil {
+		if _, err := r.buildHeartbeat(t.Context(), r.discoverCheckouts()); err != nil {
 			t.Fatal(err)
 		}
 	}
