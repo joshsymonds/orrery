@@ -34,7 +34,8 @@ capture follows its invocation.
 
 When all members of a shipping batch selected the same host, a new combination starts with that
 selection. It records where its own work runs. Moving the combination later leaves the members alone.
-Without a shared selection, the controller remains the default.
+Without a shared selection, the combination uses the usual new Design default from `hosts.toml`,
+or the controller if no default is configured.
 
 ## Moving a correction
 

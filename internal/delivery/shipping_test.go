@@ -446,8 +446,8 @@ func TestLaneConflictNeedsOneCorrection(t *testing.T) {
 	y.settle()
 	batch := y.lane().Batches[0]
 	s := y.state(batch.Id)
-	if y.placementHost(s) != "build" || s.Placement.GetObservedHost() != "" {
-		t.Fatalf("want the selected host for the new Engineer, without a prior run: %v", s.Placement)
+	if y.placementHost(s) != "build" || s.Placement.GetObservedHost() != "" || s.Placement.GetReason() == "" {
+		t.Fatalf("want the shared host and reason for the new Engineer, without a prior run: %v", s.Placement)
 	}
 	if e := s.invocation(s.change(combinationChange).Engineer); e.GetCause() != assemblyConflict ||
 		len(s.Candidates) != 0 || !strings.Contains(s.Changes[0].Commission.Objective, "notes") {
