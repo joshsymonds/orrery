@@ -126,3 +126,17 @@ func TestShipChatLatestReleaseOrder(t *testing.T) {
 		t.Fatal(got, f.pending)
 	}
 }
+
+func TestShipChatQuotedFocus(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	for _, id := range []string{"demo", "other"} {
+		y.tell("list", id, &v1.ShippingInstruction{Text: "Wait", Hold: true})
+	}
+	_, refs := y.chat("focus", "Why is “list/demo” held?", "[]", `{"action":"status","target":"list/demo","intent":""}`)
+	history := `[{"references":` + stringQuoted(refs) + `}]`
+	reply, _ := y.chat("follow", "lift that one", history, `{"action":"lift","target":"","intent":"lift that one"}`)
+	if ins := y.state("list").Instructions; len(ins) != 3 || ins[2].Withdraw != "list/demo" {
+		t.Fatal(reply, refs, ins)
+	}
+}

@@ -25,7 +25,8 @@ func instructionClause(words, intent, target string) (string, bool) {
 		intent += "."
 	}
 	clause := unquoteTarget(intent, target)
-	if quotedTurn(clause) {
+	// An isolated quotation of the target supplies no instruction.
+	if quotedTurn(clause) || clause != intent && strings.Trim(strings.TrimPrefix(clause, target), ".,!") == "" {
 		return "", false
 	}
 	tokens := strings.Fields(clause)

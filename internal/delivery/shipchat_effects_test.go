@@ -177,3 +177,11 @@ func TestShipChatTruncatedLiteral(t *testing.T) {
 		t.Fatal("shortened literal", got)
 	}
 }
+
+func TestShipChatQuotedIDOnly(t *testing.T) {
+	f := shipFacts{targets: []shipTarget{{Action: shipLift, ID: "list/demo"}}}
+	choice := shipChoice{Action: shipLift, Target: "list/demo", Intent: "“list/demo”"}
+	if got, ok := f.resolve(choice, choice.Intent, "[]"); ok {
+		t.Fatal("quoted ID alone", got)
+	}
+}
