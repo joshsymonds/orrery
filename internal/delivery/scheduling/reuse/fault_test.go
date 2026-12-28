@@ -190,25 +190,26 @@ func TestOversizedResultCannotDisplaceOthers(t *testing.T) {
 	no(t, f.receipt("a").Expired)
 }
 
-// Consumers of a few keys claim, detach, complete, read and sweep at once. Every consumer that stays reads a result, and
-// launches never exceed attempts.
+// Each command launches once. Consumers that stay and those arriving after completion share its result.
 func TestEveryRemainingConsumerIsServedUnderContention(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	const consumers, keys = 60, 3
 	var mu sync.Mutex
-	launches := map[string]int{}
+	var launches [keys][]string
+	command := func(key int) []string { return []string{"test", fmt.Sprint(key)} }
 	var wg sync.WaitGroup
 	for i := range consumers {
 		wg.Go(func() {
 			ctx, name := t.Context(), fmt.Sprint("c", i)
 			r := request(name)
-			r.Inputs.Command = []string{"test", fmt.Sprint(i % keys)}
+			key := i % keys
+			r.Inputs.Command = command(key)
 			d, err := f.store.Claim(ctx, r)
 			softErr(t, err)
 			if d.Kind == reuse.Run {
 				mu.Lock()
-				launches[d.Attempt]++
+				launches[key] = append(launches[key], d.Attempt)
 				mu.Unlock()
 				_, err = f.store.Complete(ctx, f.passed(d, r.Inputs))
 				softErr(t, err)
@@ -223,10 +224,15 @@ func TestEveryRemainingConsumerIsServedUnderContention(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	for attempt, n := range launches {
-		equal(t, 1, n, attempt)
-	}
 	empty(t, f.live())
+	for key, attempts := range launches {
+		equal(t, 1, len(attempts), "command %d launched %v", key, attempts)
+		r := request(fmt.Sprint("late", key))
+		r.Inputs.Command = command(key)
+		d := f.claim(r)
+		equal(t, reuse.Hit, d.Kind, "command %d", key)
+		equal(t, attempts[0], d.Attempt, "command %d", key)
+	}
 	f.restart()
 	for i := range consumers {
 		if i%7 == 0 {
@@ -235,7 +241,7 @@ func TestEveryRemainingConsumerIsServedUnderContention(t *testing.T) {
 		}
 		r := f.receipt(fmt.Sprint("c", i))
 		equal(t, reuse.Passed, r.Outcome)
-		equal(t, 1, launches[r.Attempt])
+		equal(t, launches[i%keys][0], r.Attempt, "consumer c%d", i)
 	}
 }
 
