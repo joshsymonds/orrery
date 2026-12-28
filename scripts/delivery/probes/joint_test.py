@@ -23,7 +23,7 @@ def pair():
 
 
 def exercise(root, mode):
-    # This process is the independent service. Its submitter has exited.
+    # Only crash and restart scenarios require a separate interpreter.
     def log(line):
         with (root / "trace").open("a") as stream:
             print(line, file=stream)
@@ -71,16 +71,159 @@ def exercise(root, mode):
 
 
 class SupervisorTest(unittest.TestCase):
+    def test_enable_guards(self):
+        for failure in ("commit", "inspect", "check", "verify_fence", "enable"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                joint.freeze(root/"writes-possible", True)
+                joint.freeze(root/"verified", "new")
+                executor = joint.Executor(root, pair(), Mock())
+                trace = []
+                def gate(host, verb):
+                    trace.append((host, verb))
+                    if verb == failure and host != joint.HOSTS[0]:
+                        raise ValueError(failure)
+                executor.call = gate
+                executor.db.verify_fence.side_effect = lambda: gate("db", "verify_fence")
+                executor.db.enable.side_effect = lambda: gate("db", "enable")
+                with self.assertRaisesRegex(ValueError, failure):
+                    executor.enable()
+                gates = [(h, v) for v in ("commit", "inspect", "check") for h in joint.HOSTS]
+                gates.extend([("db", "verify_fence"), ("db", "enable")])
+                self.assertEqual(trace, gates[:len(trace)])
+                self.assertFalse((root/"selected").exists())
+                executor.db.handback.assert_not_called()
+
+    def test_selection_crash(self):
+        # Use the actual exchange and serving journal. Substitute only the
+        # stopped cluster control query, with no running database or services.
+        pg = joint.runpy.run_path(str(joint.ROOT/"internal/store/postgres/serving.py"))
+        identity = pg["identity"]
+        for point in ("before", "after", "changed"):
+            with self.subTest(point=point), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                locator = root/"locator"
+                joint.freeze(locator, dict(Socket=tmp, Database="orrery", Writer="orrery_writer",
+                                           Reader="orrery_reader"))
+                source = root/"pgdata"
+                source.mkdir()
+                db = pg["Serving"](root, locator, source)
+                db.target.mkdir(parents=True)
+                previous = root/"pgdata.before-new"
+                previous.symlink_to(db.target)
+                old = identity(source)
+                joint.freeze(db.record, dict(phase="selecting", source=str(source), locator=str(locator),
+                                             location=db.location.hex(), selection=old, data=old,
+                                             target=identity(db.target), system="new", shutdown="clean"))
+                for name in ("fencing", "stopped", "writes-possible"):
+                    joint.freeze(root/name, True)
+                joint.freeze(root/"verified", dict(system="new"))
+                if point != "before":
+                    pg["exchange"](previous, source)
+                    pg["sync_directory"](root)
+                db._control = Mock(return_value=("new", "changed" if point == "changed" else "clean"))
+                executor = joint.Executor(root, pair(), db)
+                executor.call = Mock()
+                with patch.object(joint.coordinated, "check") as probes:
+                    if point == "changed":
+                        with self.assertRaisesRegex(ValueError, "target changed"):
+                            executor.run()
+                        probes.assert_not_called()
+                        self.assertFalse((root/"selected").exists())
+                    else:
+                        executor.run()
+                        self.assertEqual(identity(previous), old)
+                        self.assertEqual(source.readlink(), db.target)
+                        self.assertEqual(joint.read(root/"selected"), joint.read(root/"verified"))
+                        self.assertTrue(joint.read(root/"finished"))
+                        self.assertEqual([c.args[2] for c in probes.call_args_list], ["controller", "follow"])
+                verbs = [c.args[1] for c in executor.call.call_args_list]
+                self.assertNotIn("handback", verbs)
+                self.assertEqual(verbs[:10], ["inspect"]*2 + ["check"]*2 + ["commit"]*2
+                                 + ["inspect"]*2 + ["check"]*2)
+                self.assertEqual(verbs.count("start"), 0 if point == "changed" else 2)
+
+    def test_expired_dispatch_only_cancels(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(joint.subprocess, "run") as run:
+            executor = joint.Executor(Path(tmp), pair(), Mock())
+            executor.deadline = time.time() - 1
+            with self.assertRaisesRegex(ValueError, "expired"):
+                executor.call(joint.HOSTS[0], "start")
+            run.assert_not_called()
+            executor.cancel()
+            self.assertEqual(run.call_count, 2)
+            for call in run.call_args_list:
+                self.assertGreater(call.kwargs["timeout"], 0)
+
+    def test_stalled_inspect_leaves_handback_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            executor = joint.Executor(root, pair(), Mock())
+            for name in ("fencing", "stopped"):
+                joint.freeze(root/name, True)
+            dispatch = executor.call
+            executor.call = Mock()
+            handoff = joint.runpy.run_path(str(joint.ROOT/"internal/store/postgres/cutover.py"))["handoff"]
+            def stall(argv, **kwargs):
+                self.assertEqual(argv[-1], "inspect")
+                self.assertLess(kwargs["timeout"], (executor.deadline - time.time()) * 0.6)
+                raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+            def stage():
+                dispatch(joint.HOSTS[0], "inspect")
+            with patch.object(joint.subprocess, "run", stall), self.assertRaises(subprocess.TimeoutExpired):
+                handoff(root/"writes-possible", stage, executor.enable, executor.handback_if_fenced)
+            executor.db.handback.assert_called_once()
+            self.assertTrue(joint.read(root/"returned"))
+            self.assertFalse((root/"writes-possible").exists())
+
+    def test_dispatch_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            executor = joint.Executor(root, pair(), Mock())
+            host = joint.HOSTS[0]
+            executor.plan["hosts"][host]["shell"] = [sys.executable, "-c", "import time; time.sleep(1)"]
+            executor.deadline = time.time() + 0.15
+            with self.assertRaises(subprocess.TimeoutExpired):
+                executor.call(host, "fence")
+            with (root/"dispatch").open() as stream:
+                joint.fcntl.flock(stream, joint.fcntl.LOCK_EX | joint.fcntl.LOCK_NB)
+
+    def test_finish_after_lost_reply(self):
+        for proof in (None, "other", "new"):
+            with self.subTest(proof=proof), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for name in ("verified", "selected", "writes-possible", "started"):
+                    joint.freeze(root/name, "new" if name in ("verified", "selected") else True)
+                if proof:
+                    joint.freeze(root/"passed", proof)
+                executor = joint.Executor(root, pair(), Mock())
+                executor.call = Mock()
+                if proof != "new":
+                    with self.assertRaises(ValueError):
+                        executor.run()
+                    executor.call.assert_not_called()
+                    continue
+                executor.call.side_effect = [OSError("lost finish reply"), None, None]
+                with self.assertRaisesRegex(OSError, "lost finish reply"):
+                    executor.run()
+                self.assertFalse((root/"finished").exists())
+                executor.run()
+                executor.run()
+                self.assertEqual([c.args for c in executor.call.call_args_list],
+                                 [("vermissian", "finish"), ("vermissian", "finish"), ("ultraviolet", "finish")])
+                self.assertTrue(joint.read(root/"finished"))
+                self.assertFalse(executor.db.method_calls)
+
     def test_unfenced_abort(self):
         for case in ("second reserve", "reserve crash", "snapshot", "hold"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                p = subprocess.run([sys.executable, "-B", __file__, tmp, case])
                 if case == "reserve crash":
+                    p = subprocess.run([sys.executable, "-B", __file__, tmp, case])
                     self.assertEqual(p.returncode, 7)
                     subprocess.run([sys.executable, "-B", __file__, tmp, "restart"], check=True)
                 else:
-                    self.assertEqual(p.returncode, 0)
+                    exercise(root, case)
                 trace = (root/"trace").read_text().splitlines()
                 self.assertEqual([line for line in trace if line.endswith(" cancel")],
                                  ["vermissian cancel", "ultraviolet cancel"])
@@ -164,6 +307,12 @@ class SupervisorTest(unittest.TestCase):
                     fence.stop(check)
                 self.assertEqual(stopped, [fence.units[-1]])
                 joint.freeze(root/"boot", Path("/proc/sys/kernel/random/boot_id").read_text())
+                def hold_after_release():
+                    if not fence.paths[0].exists():
+                        raise ValueError("hold after release")
+                with self.assertRaisesRegex(ValueError, "hold after release"):
+                    fence.start(hold_after_release, Mock())
+                self.assertEqual(started, [])
                 with self.assertRaisesRegex(ValueError, "hold"):
                     fence.start(Mock(), check)
                 self.assertEqual(started, [joint.PG])
@@ -192,13 +341,13 @@ class SupervisorTest(unittest.TestCase):
         for case in ("success", "wrong copy", "watch lost", "lost enable", "crash", "restart failure"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                # Use distinct processes to exercise the durable recovery boundary.
-                p = subprocess.run([sys.executable, "-B", __file__, tmp, case])
-                if case == "crash":
-                    self.assertEqual(p.returncode, 7)
-                    subprocess.run([sys.executable, "-B", __file__, tmp, "restart"], check=True)
+                if case in ("crash", "lost enable", "restart failure"):
+                    p = subprocess.run([sys.executable, "-B", __file__, tmp, case])
+                    self.assertEqual(p.returncode, 7 if case == "crash" else 0)
+                    if case == "crash":
+                        subprocess.run([sys.executable, "-B", __file__, tmp, "restart"], check=True)
                 else:
-                    self.assertEqual(p.returncode, 0)
+                    exercise(root, case)
                 trace = (root / "trace").read_text().splitlines()
                 self.assertIn("snapshot old", trace)
                 for index, step in enumerate(trace):
@@ -248,8 +397,13 @@ class SupervisorTest(unittest.TestCase):
             root.mkdir()
             joint.freeze(root/"operations", ops)
             units = {}
+            events = []
 
             def manager(*args):
+                if args[0] in ("stop", "start"):
+                    events.append(args[:2])
+                if args[0] == "daemon-reload":
+                    events.append(("reload",))
                 if args[0] == "show":
                     if "MainPID" in args:
                         return str(os.getpid())
@@ -274,6 +428,7 @@ class SupervisorTest(unittest.TestCase):
                 verb = next(x[6:] for x in argv if x.startswith("joint-"))
                 joint.host_step(verb, op, True)
                 if verb == "check":
+                    events.append(("check",))
                     checks.append(verb)
                     if held:
                         raise ValueError("held")
@@ -298,8 +453,14 @@ class SupervisorTest(unittest.TestCase):
                     step("fence")
                 self.assertFalse(units)
                 held = False
+                events.clear()
                 step("fence")
                 self.assertIn(joint.PG,units)
+                order = joint.Fence(op["host"], root).units
+                for unit in reversed(order):
+                    index = events.index(("stop", unit))
+                    self.assertEqual(events[index-1], ("check",))
+                self.assertEqual([e[1] for e in events if e[0] == "stop"], order[::-1])
                 step("activate")
                 with self.assertRaises(ValueError):
                     step("commit")
@@ -314,10 +475,18 @@ class SupervisorTest(unittest.TestCase):
                         step("start")
                     self.assertTrue(all(path.exists() for path in units.values()))
                     held = False
+                    events.clear()
+                    db.return_value.verify_started.side_effect = lambda: events.append(("verified",))
                     checks.clear()
                     step("start")
                     self.assertEqual(len(checks), 2 * len(units))
                     db.return_value.verify_started.assert_called_once()
+                    expected = []
+                    for unit in order:
+                        expected.extend([("check",), ("reload",), ("check",), ("start", unit)])
+                        if unit == joint.PG:
+                            expected.append(("verified",))
+                    self.assertEqual(events, expected)
                 self.assertFalse(any(path.exists() for path in units.values()))
 
     def test_node_stop_checks_controller_watch(self):

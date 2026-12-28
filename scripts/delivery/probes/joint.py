@@ -86,7 +86,16 @@ class Executor:
             stream.truncate(0)
             json.dump([os.getpid(), verb, op], stream)
             stream.flush()
-            subprocess.run([*shell, COMMAND, "host", verb], input=json.dumps(op), text=True, check=True)
+            # Cancellation is safe even after expiry. A timeout leaves the
+            # journal intact and releases the live dispatch attestation.
+            remaining = 30 if verb == "cancel" else self.deadline - time.time()
+            require(remaining > 0, "expired joint dispatch")
+            # A stalled read must leave time to re-inspect and hand back
+            # under the original authority. Never extend a permit on retry.
+            if verb in ("inspect", "check"):
+                remaining = min(30, remaining / 2)
+            subprocess.run([*shell, COMMAND, "host", verb], input=json.dumps(op), text=True, check=True,
+                           timeout=remaining)
 
     def each(self, verb, hosts=None):
         for host in self.hosts if hosts is None else hosts:
@@ -134,20 +143,21 @@ class Executor:
         self.each("check")
         self.db.activate(target)
 
-    def recheck_watch_and_permits(self):
+    def recheck_watch_and_permits(self, *, selecting=False):
         self.each("inspect")
         self.each("check")
-        self.db.verify_fence()
+        if not selecting:
+            self.db.verify_fence()
 
     def record_verified(self, target):
         self.recheck_watch_and_permits()
         require(time.time() < self.deadline, "expired after verification")
         freeze(self.directory / "verified", target)
 
-    def enable(self):
+    def enable(self, *, selecting=False):
         require((self.directory / "writes-possible").is_file(), "no durable commit decision")
         self.each("commit")
-        self.recheck_watch_and_permits()
+        self.recheck_watch_and_permits(selecting=selecting)
         require(time.time() < self.deadline, "expired before writer enable")
         self.db.enable()
         freeze(self.directory/"selected", read(self.directory/"verified"))
@@ -159,22 +169,30 @@ class Executor:
 
     def resume_committed(self):
         root = self.directory
-        require(not os.path.lexists(root/"started") and (root/"verified").is_file(), "repair forward")
+        require((root/"verified").is_file(), "repair forward")
         target = read(root/"verified")
+        if os.path.lexists(root/"started") or os.path.lexists(root/"passed"):
+            require((root/"started").is_file() and read(root/"started") is True
+                    and (root/"passed").is_file() and read(root/"passed") == target
+                    and read(root/"selected") == target, "repair forward")
+            self.finish()
+            return
         if os.path.lexists(root/"selected"):
             require(read(root/"selected") == target, "repair forward")
             self.start_selected()
         else:
-            # A replacement may complete the original decision only while
-            # selection has not begun and both service fences remain intact.
+            # The serving journal distinguishes a stopped target on either
+            # side of the exchange from a lost temporary postmaster.
             require((root/"fencing").is_file() and (root/"stopped").is_file()
                     and time.time() < self.deadline, "repair forward")
             self.each("inspect")
             self.each("check")
-            self.db.recover_fenced()
-            self.recheck_watch_and_permits()
+            selecting = read(self.db.record)["phase"] == "selecting"
+            if not selecting:
+                self.db.recover_fenced()
+                self.recheck_watch_and_permits()
             require(time.time() < self.deadline, "expired during recovery")
-            self.enable()
+            self.enable(selecting=selecting)
         coordinated.check(root/"joint", self.plan, "controller", target, self.deadline)
         self.follow_originals(root/"joint", target)
 
@@ -201,6 +219,9 @@ class Executor:
         # This supervisor is independent of both Shipper and controller.
         coordinated.check(records, self.plan, "follow", target, self.deadline)
         freeze(self.directory/"passed", target)
+        self.finish()
+
+    def finish(self):
         self.each("finish")
         freeze(self.directory / "finished", True)
 
