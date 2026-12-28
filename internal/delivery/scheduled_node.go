@@ -257,8 +257,16 @@ func readPack(dir string, src *transport.Source) ([]byte, error) {
 func (c *Controller) transferSnapshot(ctx context.Context, j *job, target commandTarget, work string) error {
 	j.Dir = filepath.Join(work, "checkout")
 	j.Repo = j.Dir
-	if err := ctx.Err(); err != nil {
-		return errors.Join(err)
+	// A resumed caller without an existing reservation must still account
+	// for the buffer. Normal dispatch already reserved it before the grant.
+	if j.releasePack == nil {
+		release, err := beginPackWrite(ctx, j.Attempt.Host, j.Source.Size, nil)
+		if err != nil {
+			return err
+		}
+		defer release()
+	} else {
+		defer j.releasePack()
 	}
 	data, err := readPack(c.spool(j.Attempt), j.Source)
 	if err != nil {
