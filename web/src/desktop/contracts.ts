@@ -46,12 +46,23 @@ export function durableSession(value: Target): string | null {
   return "session" in value ? value.session : null;
 }
 
-const pane = shape({
+const paneFields = {
   id, target, availability: one("pending", "ready", "missing"),
   source: one("desktop", "solid"), opacity: fraction, draft: string,
   anchor: either(one(null), shape({ entry: id, offset: number })),
-});
-export type Pane = Value<typeof pane>;
+};
+const basePane = shape(paneFields);
+// Existing profiles and ordinary drafts have no prompt field. An empty ID
+// records a Shipper draft begun without a visible answer.
+export type Pane = Value<typeof basePane> & { draftPromptId?: string };
+const pane: Guard<Pane> = either(basePane, shape({ ...paneFields, draftPromptId: string }));
+
+export function setPaneDraft(pane: Pane, text: string, observed?: string) {
+  pane.draft = text;
+  if (text && observed !== undefined) pane.draftPromptId = observed;
+  else delete pane.draftPromptId;
+}
+
 const tab = shape({
   id, copy: id, label: nullableId, accent: nullableId, panes: array(pane),
   selectedPane: id, divider: fraction,

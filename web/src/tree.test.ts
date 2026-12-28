@@ -318,6 +318,8 @@ test("WaitsOnYou: an archived waiting conversation keeps its started place in th
 test("Service conversations group by repository across checkouts, never by label or directory", () => {
   const rows = [
     { id: "talk", repositoryId: "one", dir: "/checkout/app/src", host: "remote", label: "Scheduler", started: 30n },
+    { id: "local", repositoryId: "one", dir: "/root/app/lib", host: serving, started: 25n },
+    { id: "branch", repositoryId: "one", dir: "/checkout/app.worktrees/change", host: "remote" },
     { id: "other", repositoryId: "two", dir: "/root/app", label: "Shipper", started: 20n },
     { id: "idle", repositoryId: "two", dir: "/root/app", serviceRole: "shipper", roleStatus: "Idle" },
     { id: "held", repositoryId: "one", dir: "/root/app", serviceRole: "shipper", roleStatus: "Held" },
@@ -325,12 +327,16 @@ test("Service conversations group by repository across checkouts, never by label
   ].map(fields => create(HeadlessSessionSchema, fields));
   const projects = treeOf(rowsFrom([], [], rows));
   assert.deepEqual(projects.map(project => project.convos.map(c => c.row.id)),
-    [["fleet"], ["held", "talk"], ["idle", "other"]]);
+    [["fleet"], ["held", "talk", "local", "branch"], ["idle", "other"]]);
   assert.equal(projects[1].dir, "/root/app");
   assert.equal(projects[1].convos[1].row.host, "remote");
-  const checkout = projectCheckout(projects[1], serving, "session:talk");
-  assert.equal(checkout.host, "remote");
-  assert.equal(checkout.dir, "/checkout/app/src");
+  const routes = scheduleRoutes(rowsFrom([], [], rows), serving);
+  for (const {id, dir, host} of rows.filter(r => r.repositoryId === "one" && !r.serviceRole)) {
+    const checkout = projectCheckout(projects[1], serving, "session:" + id);
+    assert.deepEqual([checkout.host, checkout.dir], [host, dir]);
+    const schedule = create(ScheduleSchema, {project:{host, dir}});
+    assert.equal(scheduleProject(schedule, serving, routes).key, projects[1].key);
+  }
   assert.deepEqual(treeOf(rowsFrom([], [], rows.reverse())), projects);
 });
 

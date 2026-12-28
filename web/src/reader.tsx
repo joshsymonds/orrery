@@ -372,7 +372,7 @@ export function Reader({
     return () => sizes.disconnect();
   }, [visible, firstGroup, conversation, open, detailed, watching, asking, answered?.after, sending.length, find?.query, trouble.older, trouble.failing]);
   // A loaded reply below the viewport cannot supply the referent for a
-  // Shipper instruction. Check this reader at submit, before following the send.
+  // Shipper instruction. Check this reader on the first edit.
   const visibleReply = (): Conversation | null => {
     const reader = root.current;
     if (!reader || !conversation || !visible || document.hidden || reader.closest("[hidden], [inert]") ||

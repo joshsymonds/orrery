@@ -170,7 +170,7 @@ export function isReceiptFailure(error: unknown): boolean {
 
 // A follow-up refers to the last exchange the composer displayed. A newer
 // prompt still awaiting its reply cannot change the meaning of "that one".
-function observedPrompt(row: Row, shown?: Conversation | null): string {
+export function observedPrompt(row: Row, shown?: Conversation | null): string {
   if (row.serviceRole !== "shipper" || shown?.state?.session?.id !== row.id) return "";
   let answered = false;
   for (let i = shown.items.length - 1; i >= 0; i--) {
@@ -191,12 +191,14 @@ export async function send(
   text: string,
   promptId: string,
   draft?: SayDraft,
-  shown?: Conversation | null,
+  observedPromptId = "",
 ): Promise<SendOutcome> {
   const body: OutboxBody =
     row.kind === "pane"
       ? { case: "sendText", value: create(SendTextRequestSchema, { pane: row.id, host: row.host, text }) }
-      : { case: "say", value: create(SayRequestSchema, { id: row.id, text, promptId, observedPromptId: observedPrompt(row, shown) }) };
+      : { case: "say", value: create(SayRequestSchema, {
+          id: row.id, text, promptId, observedPromptId: row.serviceRole === "shipper" ? observedPromptId : "",
+        }) };
   const { id, receipt } = await clients.outbox.send(body, promptId, draft);
   if (receipt.state === ReceiptState.FAILED) {
     const failure = new ConnectError(receipt.reason, codeNamed(receipt.code));

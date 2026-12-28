@@ -22,7 +22,7 @@ import { mockTimers } from "../testclock";
 import { turn, until } from "../testwait";
 import { installTestDom, removeTestDom } from "../testdom";
 import { DesktopContext, type ViewContext } from "./context";
-import { appId, rowTarget, type Tab, type Workspace } from "./contracts";
+import { appId, rowTarget, setPaneDraft, type Tab, type Workspace } from "./contracts";
 import { desktopRowReads, restoreConversation } from "./restore";
 
 const profile = { service: "https://restore.test", profile: "local" };
@@ -45,6 +45,7 @@ test("DesktopRestore atomic state", async t => {
   const first = createWorkspaceStore(root);
   const second = createWorkspaceStore(root);
   const pair = tab("pair");
+  pair.panes[0].draftPromptId = "seen";
   pair.panes.push({ ...tab("right").panes[0], source: "solid", anchor: { entry: "entry", offset: -13 } });
   const next: Workspace = { version: 1, appId, ...profile, revision: 1, windows: [
     { id: "w1", selected: "pair", tabs: [tab("one"), pair], pins: ["one"], recent: [tab("closed")] },
@@ -112,7 +113,7 @@ function fixture(t: TestContext, next?: Promise<void>, oldest = 0n) {
       window: { id: "w", tabs, selected: tabs[selected].id, recent: [], pins: [] },
       bridge: { scope: { ...profile, window: "w" }, invoke: async () => assert.fail(), subscribe: () => assert.fail() },
       history: { back() {}, forward() {}, address: { view: "inbox", entry: null }, onAddress() {} },
-      onReading(anchor) { pane.anchor = anchor; }, onDraft(text) { pane.draft = text; },
+      onReading(anchor) { pane.anchor = anchor; }, onDraft(text, observed) { setPaneDraft(pane, text, observed); },
       onRename() {}, onDelivery() {},
     };
   }
@@ -387,16 +388,63 @@ test("DesktopRestore one device reader forwards receipts and hands off on close"
   assert.equal(channels.size, 0);
 });
 
+test("A restored Shipper draft uses the original target and prompt after a mapping change", async t => {
+  const { app, tabs, root, input, draw } = fixture(t);
+  const pane = tabs[0].panes[0];
+  pane.draftPromptId = "seen-a";
+  const shipper = { ...row, serviceRole:"shipper", repositoryId:"mapped", archiveKind:"none" as const };
+  app.rows = [{ ...shipper, id:"canonical", archiveId:"canonical", key:"session:canonical" }];
+  const sent: unknown[] = [];
+  app.clients.inbox.send = async ({message}) => {
+    const say = message?.body?.case === "say" && message.body.value;
+    sent.push(say && [say.id, say.text, say.observedPromptId]);
+    return create(InboxSendResponseSchema, { receipt: { id:message?.id, state:ReceiptState.DELIVERED } });
+  };
+  for (const id of ["canonical", row.id]) {
+    app.clients.sessions.watchConversation = async function* (request, options) {
+      const signal = options!.signal!;
+      yield create(SessionsWatchConversationResponseSchema, {
+        transcript: request.id, seq: 1n, state:{session:{id, serviceRole:"shipper", repositoryId:"mapped"}},
+        items:[{kind:"prompt", promptId:"other", text:"What about B?"}, {kind:"reply", text:"Holding B."}],
+      });
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+    };
+    await draw(0);
+    await act(turn);
+    if (id !== row.id) {
+      assert.equal(root.querySelectorAll(".dock-input").length, 0);
+      act(() => render(null, root));
+    }
+  }
+  const box = input();
+  assert.ok(box, "an exact watch can recover an unlisted Shipper draft");
+  assert.equal(box.value, pane.draft);
+  act(() => {
+    box.value += " edited";
+    box.dispatchEvent(new Event("input", {bubbles:true}));
+    box.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true}));
+  });
+  await until(t.signal, () => sent.length > 0, "original Shipper request", {step:() => act(turn)});
+  assert.deepEqual(sent, [["a", "draft-one edited", "seen-a"]]);
+  await until(t.signal, () => !pane.draft, "clear accepted draft", {step:() => act(turn)});
+  assert.equal(pane.draftPromptId, undefined);
+  await draw(0);
+  assert.ok(input(), "keep the verified thread open for the reply");
+});
+
 test("DesktopRestore retries an unanswered Say from its saved pane without another copy of the draft", async (t) => {
   const { app, tabs, root, input, draw } = fixture(t);
   window.localStorage.setItem("orrery.device", "desktop");
   const messages: unknown[] = [];
+  const references: unknown[] = [];
   const restart = async (index: number) => {
     act(() => render(null, root));
     const clients = createClients(createRouterTransport(() => {}));
     clients.sessions.watchConversation = app.clients.sessions.watchConversation;
     clients.inbox.send = async ({ message }) => {
       messages.push([message?.id, message?.deviceSeq, message?.body]);
+      const say = message?.body?.case === "say" && message.body.value;
+      references.push(say && [say.id, say.observedPromptId]);
       throw new Error("lost reply");
     };
     app.clients = clients;
@@ -409,12 +457,15 @@ test("DesktopRestore retries an unanswered Say from its saved pane without anoth
     });
     await until(t.signal, () => messages.length > before, "Say request", { step: () => act(turn) });
   };
+  app.rows = [{ ...row, serviceRole:"shipper", repositoryId:"early" }];
+  tabs[0].panes[0].draftPromptId = "first";
   tabs[1].panes[0].draft = "draft-one";
   await restart(0);
   await send();
   const storage = window.localStorage;
   const values = Array.from({ length: storage.length }, (_, i) => storage.getItem(storage.key(i)!)!);
   assert.ok(values.every((value) => !value.includes("draft-one")));
+  app.rows = [{ ...app.rows[0], repositoryId:"verified", project:"/root", host:"other" }];
   await restart(1);
   assert.equal(messages.length, 1);
   await send();
@@ -422,6 +473,7 @@ test("DesktopRestore retries an unanswered Say from its saved pane without anoth
   await restart(0);
   await send();
   assert.deepEqual(messages[2], messages[0]);
+  assert.deepEqual(references, [["a", "first"], ["a", ""], ["a", "first"]]);
   tabs[0].panes[0].draft = "draft-one ";
   await restart(0);
   await send();

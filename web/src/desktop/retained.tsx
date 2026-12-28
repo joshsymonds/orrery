@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ComponentChildren, ComponentType } from "preact";
+import { rowsFrom, type Row } from "../rows";
 import { DesktopContext, type AppInputs, type ViewContext } from "./context";
 import { durableSession, rowTarget } from "./contracts";
 import { selectedOwner, type ReaderFocus } from "./focus";
@@ -25,6 +26,36 @@ export function renderRetained(view: ViewContext, app: AppInputs, Page: LivePage
   return <Retained view={view} app={app} Page={Page} focus={focus} />;
 }
 
+// After a mapping change the list may show only the canonical Shipper.
+// A pending draft can still belong to an earlier ID. Verify that exact ID
+// with the service before restoring its composer, outside the Inbox list.
+function useDraftShipper(clients: AppInputs["clients"], id: string | undefined, pending: boolean) {
+  const [verified, setVerified] = useState<Row>();
+  const [attempt, retry] = useState(0);
+  // Once verified, keep the live reader mounted through the answer, even
+  // when acceptance clears the draft. Never reuse it for another target.
+  const row = verified?.id === id ? verified : undefined;
+  useLayoutEffect(() => {
+    if (!row) setVerified(undefined);
+    if (!id || !pending || row) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const check = async () => {
+      for await (const delta of clients.sessions.watchConversation({id}, {signal})) {
+        const session = delta.state?.session;
+        if (!signal.aborted && session?.id === id && session.serviceRole === "shipper") {
+          setVerified(rowsFrom([], [], [session])[0]);
+        }
+        return;
+      }
+    };
+    // Leave the saved draft and Try again available on a failed lookup.
+    void check().catch(() => {}).finally(() => controller.abort());
+    return () => controller.abort();
+  }, [clients, id, pending, row, attempt]);
+  return { row, retry: () => retry(n => n + 1) };
+}
+
 // Keep the live App in the same keyed subtree across selection changes.
 // Changing a pane's durable conversation must discard all its local handles.
 function Retained({ view, app, Page, focus }: {
@@ -38,7 +69,9 @@ function Retained({ view, app, Page, focus }: {
   const latest = useRef(app);
   latest.current = app;
   const [invalid, invalidate] = useState<AppInputs["rows"]>();
-  const row = resolution.availability === "ready" && invalid !== app.rows ? resolution.row : null;
+  const unlisted = resolution.availability === "missing" && target.kind === "session" ? target.session : undefined;
+  const draft = useDraftShipper(app.clients, unlisted, !!pane.draft && pane.draftPromptId !== undefined);
+  const row = invalid === app.rows ? null : resolution.availability === "ready" ? resolution.row : draft.row;
   useLayoutEffect(() => {
     if (!row && (target.kind === "session" || target.kind === "pane")) {
       focus.update(selectedOwner(view), durableSession(target) ?? JSON.stringify(target), null, undefined, false);
@@ -77,7 +110,7 @@ function Retained({ view, app, Page, focus }: {
       {row || target.kind === "inbox" ? page :
         <section role="status">
           {resolution.availability === "pending" ? "Looking for conversation…" : "Conversation unavailable"}
-          <button type="button" onClick={app.onRetry}>Try again</button>
+          <button type="button" onClick={() => { draft.retry(); app.onRetry?.(); }}>Try again</button>
           {pane.draft && <textarea readOnly value={pane.draft} aria-label="Saved draft" />}
         </section>}
     </div>
