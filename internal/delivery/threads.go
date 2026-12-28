@@ -127,7 +127,11 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 			record = workspaceRecord(record.GetDesign())
 		}
 		next[row.ID] = threadRecord{saved.Version, record, saved.Closed}
-		idx.seedWorkspaces(c, row.ID, record.Design)
+		// Only the first projection supplies a baseline. Later reads can
+		// observe a newly committed workspace before notifyDesign runs.
+		if idx.records == nil {
+			idx.seedWorkspaces(c, row.ID, record.Design)
+		}
 	}
 	idx.records = next
 	return next, nil
@@ -249,7 +253,6 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 		}
 		if report.Host != c.host && report.Host != "" {
 			d.indexCheckouts(report.Host, hb.Checkouts)
-			c.threadIndex.seedCheckouts(report.Host, hb.Checkouts)
 		}
 		if panes {
 			for _, entry := range hb.Panes {
@@ -543,18 +546,6 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 	}
 }
 
-// The first heartbeat after restart can remove the mapping a watch just read.
-func (idx *threadIndex) seedCheckouts(host string, roots map[string]string) {
-	idx.Lock()
-	defer idx.Unlock()
-	if idx.checkouts == nil {
-		idx.checkouts = make(map[string]map[string]string)
-	}
-	if _, ok := idx.checkouts[host]; !ok {
-		idx.checkouts[host] = roots
-	}
-}
-
 // ReportCheckouts runs after the node's heartbeat commits. Include materialized
 // threads even after the ordinary session moves away. A reader never contacts a node or waits
 // for it, including when an agent predates checkout reporting.
@@ -571,7 +562,7 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 	if idx.checkouts == nil {
 		idx.checkouts = make(map[string]map[string]string)
 	}
-	previous := idx.checkouts[host]
+	previous, reported := idx.checkouts[host]
 	discovered := idx.discovered
 	idx.checkouts[host] = maps.Clone(roots)
 	for _, row := range rows {
@@ -581,10 +572,20 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 
 	changed, before, after := checkoutChange(host, previous, roots)
 	var dirs, wakes []string
+	// A reader can have the persisted report in hand when the first
+	// replacement commits, even if the new map is empty. Invalidate the
+	// host once, including virtual Shippers on a now absent checkout.
+	if !reported {
+		for id, loc := range discovered {
+			if loc.host == host {
+				wakes = append(wakes, id)
+			}
+		}
+	}
 	for len(rows) > 0 {
 		loc := projectLocation{host, rows[0].Dir}
 		dirs = append(dirs, loc.dir)
-		refresh := changed && before.root(loc) != after.root(loc)
+		refresh := !reported || changed && before.root(loc) != after.root(loc)
 		if refresh {
 			wakes = append(wakes, after.root(loc).threadID())
 			wakes = appendPrior(wakes, discovered, before.root(loc), len(previous) > 0)
