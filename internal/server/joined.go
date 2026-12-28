@@ -56,15 +56,15 @@ func (w *sessionWatch) useHistory(ctx context.Context, row *v1.HeadlessSession, 
 		return sessionNotFound()
 	}
 	reset := w.sent != nil && !slices.Equal(w.historyIDs, ids)
-	// A reconnect carries no membership version. Earlier events from another
-	// member may have joined behind the client's cursor while it was offline.
-	if w.sent == nil && w.after > 0 && len(ids) > 0 {
-		others := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == w.id })
-		events, err := w.reader.ServiceEventsAfter(ctx, others, 0, 1)
+	// A cursor identifies an event, not the membership that produced the
+	// saved view. Even a singleton today may have included another Shipper.
+	// Resume incrementally only if no foreign items existed at that cursor.
+	if w.sent == nil && w.after > 0 && w.id != scheduler {
+		var err error
+		reset, err = w.reader.OtherShipperHistory(ctx, w.id, scheduler, w.after)
 		if err != nil {
 			return sessionReadError(err)
 		}
-		reset = len(events) > 0 && events[0].Seq <= w.after
 	}
 	if reset {
 		*w = sessionWatch{

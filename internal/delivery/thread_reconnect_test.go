@@ -131,7 +131,7 @@ func TestThreadJoinedSeen(t *testing.T) {
 			}
 			check(web, false)
 			resumed := nextThread(t, web.resume(t, root, opened.Seq, 0))
-			if row := resumed.State.GetSession(); row.GetNewestReply() == 0 || row.NewestReply > row.Seen {
+			if row := resumed.State.GetSession(); row.GetSeen() != now.Unix() {
 				t.Errorf("unread on reconnect: %v", row)
 			}
 			d, err := y.directory(t.Context())

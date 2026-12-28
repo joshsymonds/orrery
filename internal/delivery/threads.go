@@ -573,3 +573,27 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 	}
 	return dirs, nil
 }
+
+// ServiceSeen marks the materialized histories behind the requested Shipper.
+// Going through the same directory as Project also covers a virtual root.
+// No alias, empty address or queue is created by this read.
+func (c *Controller) ServiceSeen(ctx context.Context, id string) error {
+	d, err := c.projectDirectory(ctx, id, false)
+	if err != nil {
+		return fmt.Errorf("resolve Shipper history: %w", err)
+	}
+	p := d.shipper(id)
+	if p == nil || len(p.members) == 0 {
+		return nil
+	}
+	now := c.now()
+	seen := strconv.FormatInt(now.Unix(), 10)
+	ops := make([]store.EngineOp, 0, len(p.members))
+	for _, member := range p.members {
+		ops = append(ops, store.ServiceSeen{ID: member, Seen: seen})
+	}
+	if err := c.db.ApplyEngine(ctx, ops, now); err != nil {
+		return fmt.Errorf("mark Shipper history seen: %w", err)
+	}
+	return nil
+}

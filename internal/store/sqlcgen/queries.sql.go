@@ -5293,6 +5293,10 @@ func (q *Queries) SetSessionHeadline(ctx context.Context, arg SetSessionHeadline
 const setSessionLatestReply = `-- name: SetSessionLatestReply :exec
 UPDATE sessions
 SET latest_reply = $1,
+    -- A service can answer again in the same second as the last read.
+    -- Keep the reply unread in the second-resolution public projection.
+    seen = CASE WHEN kind = 'service' AND seen = CAST($2 AS BIGINT)::text
+                THEN (CAST($2 AS BIGINT) - 1)::text ELSE seen END,
     newest_reply_at = GREATEST(newest_reply_at, CAST($2 AS BIGINT))
 WHERE id = $3
 `

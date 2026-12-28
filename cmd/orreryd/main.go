@@ -1280,6 +1280,7 @@ func startSessions(
 		haiku := newSessionHaiku(opts, logger)
 		folders := pageFolders(opts, hostName, getenv("HOME"), remotes)
 		host.manager = enginehost.NewManager(enginehost.Config{
+			ServiceSeen: func(ctx context.Context, id string) error { return host.delivery.ServiceSeen(ctx, id) },
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
 			Environ:     childEnviron,

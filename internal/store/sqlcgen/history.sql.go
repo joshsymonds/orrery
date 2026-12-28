@@ -11,6 +11,30 @@ import (
 	"github.com/lib/pq"
 )
 
+const otherShipperHistory = `-- name: OtherShipperHistory :one
+SELECT EXISTS (
+    SELECT FROM sessions s
+    WHERE s.kind = 'service' AND s.id <> $1 AND s.id <> $2
+      AND EXISTS (
+          SELECT FROM events e WHERE e.session_id = s.id AND e.seq <= $3
+          AND e.kind IN ('engine_prompt', 'engine_block')
+      )
+)::boolean AS possible
+`
+
+type OtherShipperHistoryParams struct {
+	Target    string
+	Scheduler string
+	CursorSeq int64
+}
+
+func (q *Queries) OtherShipperHistory(ctx context.Context, arg OtherShipperHistoryParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, otherShipperHistory, arg.Target, arg.Scheduler, arg.CursorSeq)
+	var possible bool
+	err := row.Scan(&possible)
+	return possible, err
+}
+
 const serviceEventsAfter = `-- name: ServiceEventsAfter :many
 SELECT e.seq, e.session_id, e.kind, e.at, e.payload, e.write_id, e.answered FROM events e JOIN sessions s ON s.id = e.session_id
 WHERE s.kind = 'service' AND e.session_id = ANY($1::text[]) AND e.seq > $2

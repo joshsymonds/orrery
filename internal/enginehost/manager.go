@@ -179,6 +179,8 @@ type Store interface {
 // means a loss that needs a judgement tells the owner instead. HostLoad returns the latest load and memory of the host
 // it names, which a LossJudge is shown for a lost session.
 type Config struct {
+	// ServiceSeen marks all current members of a Shipper conversation.
+	ServiceSeen   func(context.Context, string) error
 	Placement     HostPlacer
 	Folders       PageFolders
 	Files         hostexec.Hosts
@@ -311,6 +313,7 @@ type liveSession struct {
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
 // events through the Writer. Close stops every session and waits for the pumps.
 type Manager struct {
+	serviceSeen                    func(context.Context, string) error
 	files                          hostexec.Hosts
 	moves                          *housekeepWake
 	generations, moving, transfers sync.Map
@@ -440,7 +443,8 @@ type Manager struct {
 // NewManager returns a Manager for cfg.
 func NewManager(cfg Config) *Manager {
 	manager := &Manager{
-		files: cfg.Files, moves: newHousekeepWake(nil),
+		serviceSeen: cfg.ServiceSeen,
+		files:       cfg.Files, moves: newHousekeepWake(nil),
 		actionCounts:  map[string]int{},
 		nativeUsage:   cfg.NativeUsage,
 		processLocks:  make(map[string]*processLock),
@@ -907,6 +911,9 @@ func (m *Manager) Seen(ctx context.Context, id string) error {
 	defer m.calls.enter()()
 	_, lookupErr := m.engineRow(ctx, id)
 	if errors.Is(lookupErr, ErrNoSession) && protocol.ServiceThread(id) {
+		if m.serviceSeen != nil && id != protocol.ServiceID("scheduler") {
+			return m.serviceSeen(ctx, id)
+		}
 		// An empty service conversation has no session or holder yet.
 		seen := strconv.FormatInt(m.now().Unix(), 10)
 		return m.writer.Commit(ctx, id, store.ServiceSeen{ID: id, Seen: seen})

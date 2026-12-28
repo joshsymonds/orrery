@@ -164,7 +164,7 @@ func threadClients(t *testing.T, y *yard, verified bool) (threadClient, threadCl
 	y.ThreadChanges = feed.Publish
 	parts := clientinbox.NewHandlers()
 	writer := enginehost.NewWriter(enginehost.WriterConfig{Applier: db})
-	manager := enginehost.NewManager(enginehost.Config{Store: db, Writer: writer, Now: y.now})
+	manager := enginehost.NewManager(enginehost.Config{Store: db, Writer: writer, Now: y.now, ServiceSeen: y.ServiceSeen})
 	done := make(chan struct{})
 	go func() { defer close(done); writer.Run(t.Context()) }()
 	t.Cleanup(func() { manager.Close(); <-done })
