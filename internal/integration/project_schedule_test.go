@@ -408,16 +408,18 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 		t.Errorf("remote conversation got %+v before retry", got)
 	}
 	reader.send(t, fields{"prose": "Read"})
-	for i, request := range []*orreryv1.SchedulesCreateRequest{req, checkoutSchedule(checkout), checkoutSchedule(child)} {
-		p.scheduleCheckout(t, driver, page, request)
+	childReq := checkoutSchedule(child)
+	for i, request := range []*orreryv1.SchedulesCreateRequest{req, checkoutSchedule(checkout), childReq} {
+		request.Id = p.scheduleCheckout(t, driver, page, request)
 		p.noOtherConversation(t, int64(i+1))
 	}
-	for dir, id := range map[string]string{main: req.Id, linked: req.Id, filepath.Join(main, "src"): ""} {
+	for dir, want := range map[string]*orreryv1.SchedulesCreateRequest{
+		main: req, linked: req, filepath.Join(main, "src"): childReq,
+	} {
 		project := &orreryv1.ScheduleProject{Host: "destination", Dir: dir}
 		listed, err := page.List(t.Context(), guardedRequest(&orreryv1.SchedulesListRequest{Project: project}))
 		if err != nil || !proto.Equal(listed.Msg.Project, project) || len(listed.Msg.Schedules) != 1 ||
-			id != "" &&
-				(listed.Msg.Schedules[0].Id != id || !proto.Equal(listed.Msg.Schedules[0].Project, req.Project)) {
+			listed.Msg.Schedules[0].Id != want.Id || !proto.Equal(listed.Msg.Schedules[0].Project, want.Project) {
 			t.Errorf("list of %s: %v, %v", dir, listed, err)
 		}
 	}
@@ -436,7 +438,7 @@ func (p *deliveryProject) scheduleCheckout(
 	driver *clock.Driver,
 	page orreryv1connect.SchedulesClient,
 	req *orreryv1.SchedulesCreateRequest,
-) {
+) string {
 	t.Helper()
 	ctx := t.Context()
 	project, checkout := req.Project, req.Project.Dir
@@ -472,4 +474,5 @@ func (p *deliveryProject) scheduleCheckout(
 		t.Errorf("missing destination launch %s: %s, %v", run.Session, witness, err)
 	}
 	run.send(t, fields{"prose": "Inspected"})
+	return id
 }
