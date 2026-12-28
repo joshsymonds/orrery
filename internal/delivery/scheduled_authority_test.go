@@ -14,10 +14,19 @@ import (
 )
 
 func TestReservationDuringTransfer(t *testing.T) {
+	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false) })
+	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true) })
+}
+
+func checkReservedTransfer(t *testing.T, afterStage bool) {
+	t.Helper()
 	f := newCaptureFixture(t)
 	var reserved, staged, released atomic.Bool
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
-		if q.Operation == reserveCommand && reserved.CompareAndSwap(false, true) {
+		if q.Operation == stageCommand {
+			staged.Store(true)
+		}
+		if q.Operation == reserveCommand && staged.Load() == afterStage && reserved.CompareAndSwap(false, true) {
 			snap, err := f.ledger.Active(ctx)
 			if err != nil {
 				return nil, err
@@ -36,12 +45,12 @@ func TestReservationDuringTransfer(t *testing.T) {
 				return nil, err
 			}
 		}
-		if q.Operation == cleanCommand && !released.Load() &&
+		if q.Operation == cleanCommand && !afterStage && !released.Load() &&
 			exists(filepath.Join(root, "delivery", "commands", q.Execution, "work"), packFile) {
 			t.Error("source pack reached reserved host")
 		}
-		if q.Operation == stageCommand {
-			staged.Store(true)
+		if q.Operation == probeCommand && !released.Load() {
+			t.Error("probe sent during reservation")
 		}
 		return idleNode(ctx, root, scope, q)
 	}
@@ -66,7 +75,7 @@ func TestReservationDuringTransfer(t *testing.T) {
 			reserved.Load() && len(snap.Queue) == 1 && snap.Queue[0].Request.ID == a.Execution && len(snap.Live) == 0
 	})
 	a := s.attempt("transfer")
-	if !reserved.Load() || staged.Load() || a.Placement.Launches != 0 || a.Ended != 0 || a.Started != 0 {
+	if !reserved.Load() || staged.Load() != afterStage || a.Placement.Launches != 0 || a.Ended != 0 || a.Started != 0 {
 		t.Fatal("reserved", reserved.Load(), "staged", staged.Load(), s.attempt("transfer"))
 	}
 	snap, err := f.ledger.Active(t.Context())
