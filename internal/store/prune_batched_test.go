@@ -140,3 +140,43 @@ func TestPruneNothingNoScanWrite(t *testing.T) {
 		t.Fatalf("reads of the stale engine sessions: got %d, want 1 on the read pool", got)
 	}
 }
+
+// A long retained prefix must not be searched on the writer for every batch.
+func TestPruneRetainedPrefixOnReadPool(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	opt, counter := storetest.Counting()
+	s, path := openPruneStore(t, opt)
+	at := time.Unix(1_700_000_000, 0)
+	ops := []store.EngineOp{store.EngineAdd{ID: "role", Kind: store.KindService, State: "working"}}
+	for i := range 20 {
+		id := fmt.Sprintf("turn-%d", i)
+		ops = append(ops,
+			store.EnginePrompt{ID: "role", OwnerVerified: true, Sender: store.PromptSenderOwner, PromptID: id, Text: id},
+			store.ServiceReply{ID: "role", Message: id, Text: "reply"})
+	}
+	for i := range 5 {
+		ops = append(ops, store.ServiceSeen{ID: "role", Seen: fmt.Sprint(i)})
+	}
+	if err := s.ApplyEngine(ctx, ops, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PruneInBatches(ctx, s, at.Add(store.EventRetention+time.Hour), 2, nil); err != nil {
+		t.Fatal(err)
+	}
+	page, err := store.NewReader(path).Events(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Events) != 41 || page.Events[40].Seq != 46 {
+		t.Fatalf("want 40 service events and newest marker, got %+v", page.Events)
+	}
+	for i, event := range page.Events[:40] {
+		if event.Seq != int64(i+2) {
+			t.Fatalf("service history at %d has seq %d, want %d", i, event.Seq, i+2)
+		}
+	}
+	if got := counter.Reads("ListPrunableEventSeqs"); got != 3 {
+		t.Fatalf("candidate reads = %d, want three pages for five deletions", got)
+	}
+}

@@ -8,6 +8,8 @@ package sqlcgen
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const changeClientMessageState = `-- name: ChangeClientMessageState :execrows
@@ -3571,6 +3573,53 @@ func (q *Queries) ListPromptsOfWrites(ctx context.Context, arg ListPromptsOfWrit
 	return items, nil
 }
 
+const listPrunableEventSeqs = `-- name: ListPrunableEventSeqs :many
+SELECT pruned.seq FROM events AS pruned
+WHERE pruned.seq > $1 AND pruned.seq < $2
+    AND pruned.at < $3
+    AND NOT (pruned.kind IN ('engine_prompt', 'engine_block')
+        AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id AND kind = 'service'))
+    AND NOT (pruned.kind = 'session_placement' AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id)
+        AND NOT EXISTS (SELECT 1 FROM events AS later WHERE later.session_id = pruned.session_id
+            AND later.kind = pruned.kind AND later.seq > pruned.seq))
+ORDER BY pruned.seq LIMIT $4::bigint
+`
+
+type ListPrunableEventSeqsParams struct {
+	AfterSeq int64
+	Newest   int64
+	Cutoff   int64
+	Batch    int64
+}
+
+func (q *Queries) ListPrunableEventSeqs(ctx context.Context, arg ListPrunableEventSeqsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listPrunableEventSeqs,
+		arg.AfterSeq,
+		arg.Newest,
+		arg.Cutoff,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var seq int64
+		if err := rows.Scan(&seq); err != nil {
+			return nil, err
+		}
+		items = append(items, seq)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPutOffQuestions = `-- name: ListPutOffQuestions :many
 SELECT kind, session_id, question, put_off_at, host FROM put_off_questions ORDER BY kind, host, session_id, question
 `
@@ -4715,30 +4764,28 @@ func (q *Queries) OldestEventSeq(ctx context.Context) (int64, error) {
 	return seq, err
 }
 
-const pruneEvents = `-- name: PruneEvents :execrows
-DELETE FROM events WHERE events.seq IN (
-    SELECT pruned.seq FROM events AS pruned
-    WHERE pruned.at < $1 AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+const pruneEvents = `-- name: PruneEvents :exec
+DELETE FROM events AS pruned
+WHERE pruned.seq = ANY($1::bigint[])
+    AND (pruned.at < $2) IS TRUE
+    AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
     AND NOT (pruned.kind IN ('engine_prompt', 'engine_block')
         AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id AND kind = 'service'))
     AND NOT (pruned.kind = 'session_placement' AND EXISTS (SELECT 1 FROM sessions WHERE id = pruned.session_id)
         AND NOT EXISTS (SELECT 1 FROM events AS later WHERE later.session_id = pruned.session_id
             AND later.kind = pruned.kind AND later.seq > pruned.seq))
-    LIMIT $2::bigint
-)
 `
 
 type PruneEventsParams struct {
+	Seqs   []int64
 	Cutoff int64
-	Batch  int64
 }
 
-func (q *Queries) PruneEvents(ctx context.Context, arg PruneEventsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneEvents, arg.Cutoff, arg.Batch)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+// Keep the age recheck as a filter (IS TRUE). An index condition on at can
+// build a bitmap over all expired history before intersecting it with the batch.
+func (q *Queries) PruneEvents(ctx context.Context, arg PruneEventsParams) error {
+	_, err := q.db.ExecContext(ctx, pruneEvents, pq.Array(arg.Seqs), arg.Cutoff)
+	return err
 }
 
 const pruneHostHealth = `-- name: PruneHostHealth :exec

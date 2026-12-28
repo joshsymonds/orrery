@@ -183,18 +183,16 @@ func (s *Store) Prune(ctx context.Context, now time.Time) error {
 // read and before any of them is deleted. It is the seam a test uses to change a candidate between its read and its
 // delete (see PruneInBatches).
 //
-// The events are deleted in batches, each batch its own write, until a batch deletes fewer than batch rows; the settled
-// inbox items likewise. The stale engine sessions are read on the read pool first, so a prune that finds none makes no
-// write for them. Each batch of them is then deleted in a write of its own (deleteStaleEngine).
+// Events are selected on the read pool and rechecked on the writer. Settled inbox items are deleted in
+// batches until a batch deletes fewer than batch rows. The stale engine sessions are read on the read pool first,
+// so a prune that finds none makes no write for them. Each batch has its own write (deleteStaleEngine).
 func (s *Store) prune(ctx context.Context, now time.Time, batch int, afterCandidates func()) error {
 	if batch < 1 {
 		return fmt.Errorf("prune batch of %d rows: must be at least 1", batch)
 	}
 	cutoff := now.Add(-EventRetention).Unix()
 	limit := int64(batch)
-	if err := s.pruneBatches(ctx, limit, func(queries *sqlcgen.Queries) (int64, error) {
-		return queries.PruneEvents(ctx, sqlcgen.PruneEventsParams{Cutoff: cutoff, Batch: limit})
-	}); err != nil {
+	if err := s.pruneEvents(ctx, cutoff, limit); err != nil {
 		return fmt.Errorf("prune events: %w", err)
 	}
 	if err := s.pruneBatches(ctx, limit, func(queries *sqlcgen.Queries) (int64, error) {
@@ -203,6 +201,32 @@ func (s *Store) prune(ctx context.Context, now time.Time, batch int, afterCandid
 		return fmt.Errorf("prune settled inbox items: %w", err)
 	}
 	return s.pruneStaleEngine(ctx, cutoff, batch, afterCandidates)
+}
+
+// pruneEvents walks forward once, stopping before the newest event at the start of the pass.
+// Advance by candidates even if a concurrent change protects a row before the delete.
+func (s *Store) pruneEvents(ctx context.Context, cutoff, batch int64) error {
+	reader := sqlcgen.New(s.read)
+	newest, err := reader.NewestEventSeq(ctx)
+	if err != nil {
+		return fmt.Errorf("read newest event: %w", err)
+	}
+	page := sqlcgen.ListPrunableEventSeqsParams{Cutoff: cutoff, Newest: newest, Batch: batch}
+	for {
+		seqs, err := reader.ListPrunableEventSeqs(ctx, page)
+		if err != nil {
+			return fmt.Errorf("list prunable events: %w", err)
+		}
+		if err := s.write(ctx, func(q *sqlcgen.Queries) error {
+			return q.PruneEvents(ctx, sqlcgen.PruneEventsParams{Seqs: seqs, Cutoff: cutoff})
+		}); err != nil {
+			return err
+		}
+		if int64(len(seqs)) < batch {
+			return nil
+		}
+		page.AfterSeq = seqs[len(seqs)-1]
+	}
 }
 
 // pruneBatches runs del in a write of its own, again and again, until a write deletes fewer than batch rows. A write
