@@ -560,6 +560,11 @@ func TestMeasuredPeaksAcrossHosts(t *testing.T) {
 	y := newYard(t)
 	a, b := hostA(), hostB()
 	a.Capacity.Storage, b.Capacity.Storage = 8*gib, 16*gib
+	// The combined peak fits neither host, and clipping it to either capacity still overestimates demand.
+	peaks := map[string]fleet.Resources{
+		a.ID: {Memory: 12 * gib, Storage: 5 * gib},
+		b.ID: {Memory: 6 * gib, Storage: 14 * gib},
+	}
 	y.join(a, b)
 	pair := func(prefix string) fleet.Round {
 		for _, h := range []fleet.Host{a, b} {
@@ -574,7 +579,7 @@ func TestMeasuredPeaksAcrossHosts(t *testing.T) {
 		r := admitted(t, first, "past-"+h.ID)
 		y.launch(r)
 		done := y.receipt(r, time.Minute)
-		done.Peak = h.Capacity
+		done.Peak = peaks[h.ID]
 		_, err := y.Finish(t.Context(), done)
 		y.must(err)
 		_, err = y.Release(t.Context(), r.Ticket)
@@ -583,8 +588,9 @@ func TestMeasuredPeaksAcrossHosts(t *testing.T) {
 	repeat := pair("repeat-")
 	for _, h := range []fleet.Host{a, b} {
 		held := admitted(t, repeat, "repeat-"+h.ID).Held
-		if held.Memory != h.Capacity.Memory || held.Storage != h.Capacity.Storage {
-			t.Errorf("%s held %+v, want its own measured memory and storage", h.ID, held)
+		want := peaks[h.ID]
+		if held.Memory != want.Memory || held.Storage != want.Storage {
+			t.Errorf("%s held %+v, want memory %d and storage %d", h.ID, held, want.Memory, want.Storage)
 		}
 	}
 }
