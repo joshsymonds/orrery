@@ -108,7 +108,8 @@ subcommands:
   session start [--host HOST] [--harness claude|codex|antigravity|muse] [--model MODEL] DIR PROMPT
                                                 start a headless session in DIR and print its id
                                                 local start takes --goal OBJECTIVE and the optional Goal bounds
-                                                HOST defaults to the controller. DIR must exist on HOST.
+                                                Without --host, use the hosts.toml default, or the controller
+                                                if no default is set. DIR must exist on the selected host.
   session say ID TEXT                           send TEXT to a session
   session answer ID REQUEST_ID ANSWER           answer a session's open question
   session interrupt ID                          stop a session's current turn
