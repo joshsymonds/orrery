@@ -281,13 +281,11 @@ internal fun SessionScreen(
         pane?.let { shown ->
             if (shown.roleTitle != null) {
                 BoxWithConstraints {
-                    // After IME padding, leave room for the dock's state, field and padding.
-                    // Collapse the two-row header when it would crowd out Send.
+                    // Budget both rows together. Leave room for the state line, field and padding after IME insets.
                     val touch = OrreryTokens.Size.controlTouch
-                    val title = with(density) { OrreryTokens.Type.body.lineHeight.toDp() }
-                    val header = OrreryTokens.Space.thirtyTwo * 2 + title + touch
-                    if (maxHeight >= header + touch * 3) {
-                        ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch) {
+                    val budget = minOf(maxHeight / 2, maxHeight - touch * 3)
+                    if (budget >= touch * 2) {
+                        ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch, budget) {
                             finding = FindSession(query = "")
                         }
                     }
