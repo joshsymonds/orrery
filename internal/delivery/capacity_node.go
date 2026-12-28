@@ -176,13 +176,22 @@ func (c *Controller) snapshotWorkspace(
 		Directory:  i.Workspace,
 		Comparison: comparison,
 	}
+	// A node lease starts when it creates the pack. Wait for capacity
+	// before requesting one so queued work cannot exhaust its lease.
+	select {
+	case packTransfer <- struct{}{}:
+	case <-ctx.Done():
+		return src, errors.Join(ctx.Err())
+	}
 	answer, err := target.send(ctx, q)
 	if err != nil {
+		<-packTransfer
 		return src, errors.Join(fmt.Errorf("remote source: %w", err), removeSnapshot(ctx, target, q.Execution, ""))
 	}
 	dir := filepath.Join(answer.Root, "commands", q.Execution)
 	snapshot := decodeSource(answer.Source)
 	err = receiveSnapshot(ctx, target, dir, pack, snapshot)
+	<-packTransfer
 	if failure := removeSnapshot(ctx, target, q.Execution, answer.Root); failure != nil {
 		if err == nil {
 			return src, errors.Join(failure, os.Remove(pack))
@@ -205,15 +214,6 @@ func receiveSnapshot(ctx context.Context, target commandTarget, dir, pack string
 	})
 	if !ok || src == nil || src.Size <= 0 || src.Size > math.MaxUint32 {
 		return transport.ErrInvalid
-	}
-	select {
-	case packTransfer <- struct{}{}:
-		defer func() { <-packTransfer }()
-	case <-ctx.Done():
-		return errors.Join(ctx.Err())
-	}
-	if err := ctx.Err(); err != nil {
-		return errors.Join(err)
 	}
 	data, err := reader.ReadRootedBounded(ctx, dir, packFile, uint32(src.Size))
 	if err != nil || int64(len(data)) != src.Size || digestBytes(data) != src.Pack {

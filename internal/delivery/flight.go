@@ -98,11 +98,22 @@ func readRecord[T any](dir, name string) (*T, error) {
 	return value, nil
 }
 
+type flightDriver struct {
+	ticket fleet.Ticket
+	poke   chan struct{}
+}
+
 // fly starts or resumes the driver of one live reservation, unless it already runs.
 func (c *Controller) fly(ctx context.Context, r fleet.Reservation) {
 	id := r.Request.ID
 	poke := make(chan struct{}, 1)
-	if _, busy := c.flights.LoadOrStore(id, poke); busy {
+	driver := flightDriver{ticket: r.Ticket, poke: poke}
+	if current, busy := c.flights.LoadOrStore(id, driver); busy {
+		// A replacement ticket may be ready on a different host even
+		// while the old driver waits for transfer capacity.
+		if active, ok := current.(flightDriver); ok && active.ticket != r.Ticket {
+			c.nudge(id)
+		}
 		return
 	}
 	c.wg.Go(func() {
@@ -131,6 +142,7 @@ func (c *Controller) fly(ctx context.Context, r fleet.Reservation) {
 				return
 			}
 			r = *live
+			c.flights.Store(id, flightDriver{ticket: r.Ticket, poke: poke})
 		}
 	})
 }
@@ -147,9 +159,9 @@ func liveReservation(snap fleet.Snapshot, id string) *fleet.Reservation {
 // nudge has a running driver look at its records again.
 func (c *Controller) nudge(execution string) {
 	if poke, ok := c.flights.Load(execution); ok {
-		if ch, valid := poke.(chan struct{}); valid {
+		if driver, valid := poke.(flightDriver); valid {
 			select {
-			case ch <- struct{}{}:
+			case driver.poke <- struct{}{}:
 			default:
 			}
 		}
