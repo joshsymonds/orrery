@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +61,20 @@ import kotlinx.coroutines.launch
 private const val TAG = "SessionScreen"
 private const val RECONNECT_DELAY_MILLIS = 1_000L
 private const val CLOCK_TICK_MILLIS = 1_000L
+
+// Following the tail is an intention. A new reply can arrive before the list has
+// laid it out or scrolled to it. Match the drawn row, including after a window reset.
+private fun LazyListLayoutInfo.visibleAnswer(entries: List<ConvoEntry>, keys: List<String>): String {
+    val reply = entries.indexOfLast { it is ConvoEntry.Reply }
+    if (reply < 0) return ""
+    val row = visibleItemsInfo.firstOrNull { it.index == reply } ?: return ""
+    val end = viewportEndOffset - afterContentPadding
+    // Require the whole reply, or the final screenful for a reply taller than the window.
+    val bottom = row.offset + row.size
+    if (row.key != keys[reply] || row.size <= 0 || end <= 0 || bottom > end || bottom < minOf(row.size, end)) return ""
+    val prompt = entries.subList(0, reply).lastOrNull { it !is ConvoEntry.Day }
+    return (prompt as? ConvoEntry.Prompt)?.promptId.orEmpty()
+}
 
 /**
  * A headless session's screen: its conversation, streamed while the screen is started. Each delta is
@@ -198,6 +213,7 @@ internal fun SessionScreen(
         if (held == null || (held.unfinished.isEmpty() && unsent.isEmpty())) folded
         else folded + unfinishedEntries(held.unfinished) + unsent.map { message -> ConvoEntry.Sending(message.text) }
     }
+    val rowKeys = remember(entries) { entryKeys(entries) }
     val found = remember(entries, finding?.query) { transcriptMatches(entries, finding?.query.orEmpty(), searchCache) }
     val foundCurrent = finding?.let { if (found.isEmpty()) -1 else it.current.coerceIn(0, found.lastIndex) } ?: -1
     val ask = held?.request?.let { open -> pane?.let { sessionAsk(it, open) } }
@@ -220,13 +236,7 @@ internal fun SessionScreen(
         )
     }
     val draft = rememberDockDraft(sessionId)
-    // Capture the last answered prompt in this render. A newer unanswered prompt
-    // has no reply to refer to, and a retry keeps its original serialized Say.
-    val observedPromptId = remember(shownItems, pane?.serviceRole) {
-        if (pane?.serviceRole != "shipper") return@remember ""
-        val reply = shownItems.indexOfLast { it.kind == "reply" }
-        if (reply < 0) "" else shownItems.subList(0, reply).lastOrNull { it.kind == "prompt" }?.promptId.orEmpty()
-    }
+    val observedPromptId = draft.observedPromptId
     val sender = remember(client, sessionId, draft, observedPromptId) {
         SessionSender(client, sessionId, draft, observedPromptId)
     }
@@ -327,6 +337,7 @@ internal fun SessionScreen(
                     if (held != null) {
                         ConversationView(
                             entries,
+                            keys = rowKeys,
                             images = ConversationImages(client, session = sessionId),
                             listState = listState,
                             endRequests = endRequests,
@@ -431,6 +442,11 @@ internal fun SessionScreen(
                     nowSeconds = nowSeconds,
                     client = client,
                     draft = draft,
+                    visiblePrompt = {
+                        if (pane?.serviceRole == "shipper" && atNewest && !listState.isScrollInProgress) {
+                            listState.layoutInfo.visibleAnswer(entries, rowKeys)
+                        } else ""
+                    },
                     send = { text -> sendDraft(text, null) },
                     sendWithId = { text, id -> sendDraft(text, id) },
                     sessionId = sessionId,

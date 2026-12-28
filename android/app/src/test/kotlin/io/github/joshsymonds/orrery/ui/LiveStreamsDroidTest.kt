@@ -105,10 +105,14 @@ class LiveStreamsDroidTest {
      * answer has drawn the pane and both streams are open. The streams' start asks for a read of the lists, which the
      * first answer covers, so the lists are read once here.
      */
-    private fun showInbox(phone: Phone) {
+    private fun showInbox(
+        phone: Phone,
+        headless: () -> ListHeadlessResponse = { ListHeadlessResponse.getDefaultInstance() },
+        beforePanes: () -> Unit = {},
+    ) {
         composeRule.mainClock.autoAdvance = false
         val release = CountDownLatch(1)
-        serve(phone.server, release)
+        serve(phone.server, release, headless)
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides phone.owner, LocalLiveStreams provides phone.streams) {
                 LaunchedEffect(phone.streams, phone.owner) {
@@ -126,6 +130,7 @@ class LiveStreamsDroidTest {
         // Drain the streams' startup refresh and the screen's collector before the first answer can land.
         try {
             composeRule.waitForIdle()
+            beforePanes()
         } finally {
             release.countDown()
         }
@@ -220,9 +225,9 @@ class LiveStreamsDroidTest {
      * The screen's reads, answered: a reachable host, one pane in alpha, and a
      * session list at [CURSOR_SEQ], the seq the streams resume their events from.
      */
-    private fun serve(server: FakeOrreryServer, release: CountDownLatch) {
+    private fun serve(server: FakeOrreryServer, release: CountDownLatch, headless: () -> ListHeadlessResponse) {
         server.respond(HOST_STATUS, hostStatus(reachable = true))
-        server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
+        server.route(LIST_HEADLESS) { Reply.Message(headless(), 0) }
         server.route(PANES_LIST) {
             release.await()
             Reply.Message(PanesListResponse.newBuilder().addPanes(pane()).build(), 0)
@@ -318,6 +323,66 @@ class LiveStreamsDroidTest {
         }
     }
 
+    private fun roles(policy: String, queue: String): ListHeadlessResponse {
+        val scheduler = HeadlessSession.newBuilder().setId(SESSION_ID).setServiceRole("scheduler")
+            .setRoleStatus("Fleet").addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(HOST).setStatus(policy))
+        val shipper = HeadlessSession.newBuilder().setId("ship").setServiceRole("shipper")
+            .setDir(ALPHA).setRepositoryId("project").setRoleStatus(queue)
+        return ListHeadlessResponse.newBuilder().addSessions(scheduler).addSessions(shipper).build()
+    }
+
+    private fun hint(cursor: Long, id: String = SESSION_ID) = WatchResponse.newBuilder().setSeq(cursor).setSessionId(id)
+        .setEngineChanged(EngineChanged.getDefaultInstance()).build()
+
+    @Test
+    fun watchOpeningClosesTheListGapAndPrivateReopenRecoversAMissedHold() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            val listed = CountDownLatch(1)
+            showInbox(phone, headless = {
+                roles("Gaming", "Idle").also { listed.countDown() }
+            }) {
+                composeRule.awaitUntil("old policy returned while Panes.List is pending") {
+                    listed.count == 0L && server.callsTo(PANES_LIST) == 1
+                }
+                assertEquals(0, server.callsTo(WATCH_PATH))
+                server.respond(LIST_HEADLESS, roles("Available", "Idle"))
+            }
+            // Control: neither completing the first read nor a stable host tick notices expiry.
+            passTick(phone, HOST_STATUS)
+            assertEquals(1, countNodes(hasText("Gaming")))
+            assertEquals(1, server.callsTo(LIST_HEADLESS))
+
+            fun opened(status: String) {
+                val before = server.calls()
+                phone.inbox.watch.push(hint(CURSOR_SEQ))
+                awaitDrawn("the live feed refreshes both role rows") {
+                    countNodes(hasText("Available")) == 1 && countNodes(hasText(status)) == 1
+                }
+                settle()
+                assertEquals(ROW_LISTS.associateWith { 1 }, server.rowListCallsSince(before))
+            }
+            opened("Idle")
+            assertEquals(0, countNodes(hasText("Gaming")))
+            // The private feed drops and reopens while the phone's public stream stays up.
+            server.respond(LIST_HEADLESS, roles("Available", "Held"))
+            opened("Held")
+            assertEquals(0, countNodes(hasText("Idle")))
+            assertEquals(listOf(CURSOR_SEQ), server.watchAfters())
+            phone.inbox.watch.end()
+            composeRule.mainClock.autoAdvance = true
+            composeRule.awaitUntil("the phone reconnects") { server.callsTo(WATCH_PATH) == 2 }
+            assertEquals(listOf(CURSOR_SEQ, CURSOR_SEQ), server.watchAfters())
+            settle()
+            // A new change missed by the public reconnect's eager list read.
+            composeRule.mainClock.autoAdvance = false
+            server.respond(LIST_HEADLESS, roles("Available", "Idle"))
+            opened("Idle")
+            assertEquals(0, countNodes(hasText("Held")))
+            stop(phone)
+        }
+    }
+
     @Test
     fun oneListReadPerEventIncludingQuietPolicyExpiryAndExternalHold() {
         FakeOrreryServer().use { server ->
@@ -326,11 +391,7 @@ class LiveStreamsDroidTest {
             composeRule.mainClock.autoAdvance = true
             val cursor = CURSOR_SEQ + 1
             fun refresh(event: WatchResponse, policy: String, queue: String) {
-                val scheduler = HeadlessSession.newBuilder().setId(SESSION_ID).setServiceRole("scheduler")
-                    .setRoleStatus("Fleet").addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(HOST).setStatus(policy))
-                val shipper = HeadlessSession.newBuilder().setId("ship").setServiceRole("shipper")
-                    .setDir(ALPHA).setRepositoryId("project").setRoleStatus(queue)
-                server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(scheduler).addSessions(shipper).build())
+                server.respond(LIST_HEADLESS, roles(policy, queue))
                 val before = server.calls()
                 phone.inbox.watch.push(event)
                 composeRule.awaitUntil("the Inbox draws $policy and $queue") {
@@ -339,13 +400,11 @@ class LiveStreamsDroidTest {
                 settle()
                 assertEquals(ROW_LISTS.associateWith { 1 }, server.rowListCallsSince(before))
             }
-            fun hint(id: String) = WatchResponse.newBuilder().setSeq(cursor).setSessionId(id)
-                .setEngineChanged(EngineChanged.getDefaultInstance()).build()
             refresh(sessionChanged(cursor), "Gaming", "Idle")
             // No new stored event, chat watch, reconnect or reachability change.
-            refresh(hint(SESSION_ID), "Available", "Idle")
+            refresh(hint(cursor), "Available", "Idle")
             assertEquals(0, countNodes(hasText("Gaming")))
-            refresh(hint("ship"), "Available", "Held")
+            refresh(hint(cursor, "ship"), "Available", "Held")
             assertEquals(0, countNodes(hasText("Idle")))
             stop(phone)
         }

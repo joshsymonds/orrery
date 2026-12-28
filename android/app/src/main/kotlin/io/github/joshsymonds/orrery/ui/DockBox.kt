@@ -133,6 +133,11 @@ class DockDraft {
     var text: String by mutableStateOf("")
         private set
 
+    // The answer in view when the owner began typing. An empty ID is also a decision:
+    // receiving a later answer must never supply context for an existing draft.
+    internal var observedPromptId by mutableStateOf("")
+        private set
+
     // The kept replies this draft holds, and the store and conversation they are kept for.
     private val held = mutableListOf<KeptReply>()
     private var keptFor: KeptFor? = null
@@ -146,10 +151,12 @@ class DockDraft {
         saved: String,
         ids: Set<String>,
         pending: PendingSay?,
+        observed: String,
         persist: (String, Set<String>, PendingSay?) -> Unit,
     ) {
         // Show every word that a retry would send.
         text = pending?.message?.say?.text ?: saved
+        observedPromptId = pending?.message?.say?.observedPromptId ?: observed
         pendingSay = pending
         restoredIds = ids
         save = persist
@@ -182,11 +189,13 @@ class DockDraft {
     }
 
     @Synchronized
-    internal fun change(text: String) {
+    internal fun change(text: String, visiblePrompt: () -> String = { "" }) {
         if (this.text == text) return
         pendingSay = null
+        if (this.text.isEmpty()) observedPromptId = visiblePrompt()
         this.text = text
         if (text.isEmpty()) {
+            observedPromptId = ""
             restoredIds = emptySet()
             letGo(held.toList())
         }
@@ -321,6 +330,7 @@ fun DockBox(
     onDraftPresent: (Boolean) -> Unit = {},
     status: (@Composable () -> Unit)? = null,
     onSend: () -> Unit = {},
+    visiblePrompt: () -> String = { "" },
     send: (String) -> SentMessage = { text ->
         val receipt = client.sendComposed(paneId, paneHost, text)
         SentMessage(id = receipt.id, queued = receipt.queued)
@@ -328,7 +338,7 @@ fun DockBox(
     sendWithId: (String, String) -> SentMessage = { text, _ -> send(text) },
 ) {
     key(paneId) {
-        DockField(draft, client, edge, modifier, maxFieldHeight, hint, onDraftPresent, status, onSend, send, sendWithId)
+        DockField(draft, client, edge, modifier, maxFieldHeight, hint, onDraftPresent, status, onSend, visiblePrompt, send, sendWithId)
     }
 }
 
@@ -343,6 +353,7 @@ private fun DockField(
     onDraftPresent: (Boolean) -> Unit,
     status: (@Composable () -> Unit)?,
     onSend: () -> Unit,
+    visiblePrompt: () -> String,
     send: (String) -> SentMessage,
     sendWithId: (String, String) -> SentMessage,
 ) {
@@ -353,6 +364,7 @@ private fun DockField(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val draftPresent by rememberUpdatedState(onDraftPresent)
+    val currentPrompt by rememberUpdatedState(visiblePrompt)
     val present = draft.text.isNotEmpty()
     LaunchedEffect(present) { draftPresent(present) }
     val outline = when (edge) {
@@ -419,7 +431,7 @@ private fun DockField(
                                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
 
                                 override fun afterTextChanged(s: Editable?) {
-                                    draft.change(s.toString())
+                                    draft.change(s.toString(), currentPrompt)
                                     val field = this@apply
                                     OneShotPreDrawListener.add(field) { field.revealCursor() }
                                 }

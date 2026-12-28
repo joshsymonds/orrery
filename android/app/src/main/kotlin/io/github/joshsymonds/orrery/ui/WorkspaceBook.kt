@@ -243,10 +243,11 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
         val ids = value?.optJSONArray("held")
         val held = List(ids?.length() ?: 0) { ids!!.getString(it) }.toSet()
         DockDraft().also { draft ->
-            draft.restore(value?.optString("text").orEmpty(), held, pending) { text, replies, say ->
+            draft.restore(value?.optString("text").orEmpty(), held, pending, value?.optString("observed").orEmpty()) { text, replies, say ->
                 val editor = store.edit()
                 val updated = JSONObject().put("held", JSONArray(replies)).put("device", device)
                 if (say == null) {
+                    if (draft.observedPromptId.isNotEmpty()) updated.put("observed", draft.observedPromptId)
                     val saved = if (text.isEmpty()) null else updated.put("text", text).toString()
                     editor.putString(prefix + key, saved).apply()
                 } else {

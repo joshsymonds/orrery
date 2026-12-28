@@ -89,6 +89,7 @@ fun Dock(
     maxFieldHeight: Dp = Dp.Unspecified,
     onDraftPresent: (Boolean) -> Unit = {},
     onSend: () -> Unit = {},
+    visiblePrompt: () -> String = { "" },
     newPromptId: () -> String = { UUID.randomUUID().toString() },
 ) {
     val dockKey = sessionId ?: paneId ?: facts.name
@@ -317,6 +318,7 @@ fun Dock(
                 onDraftPresent = onDraftPresent,
                 status = note?.let(::noteLine),
                 onSend = onSend,
+                visiblePrompt = visiblePrompt,
                 send = sendAndHideWaits,
                 sendWithId = sendWithIdAndHideWaits,
             )
