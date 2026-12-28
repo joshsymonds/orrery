@@ -14,6 +14,20 @@ import (
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
+func (f *captureFixture) reserveBuilder(ctx context.Context) error {
+	snap, err := f.ledger.Active(ctx)
+	if err != nil {
+		return err
+	}
+	return f.ledger.ApplyPolicy(ctx, fleet.PolicyChange{
+		Host:     "builder",
+		Revision: snap.Hosts[0].Owner.Revision,
+		Message:  "reserve",
+		Action:   "reserve",
+		Until:    f.now().Add(3 * time.Hour),
+	})
+}
+
 func TestReservationDuringTransfer(t *testing.T) {
 	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false) })
 	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true) })
@@ -28,20 +42,7 @@ func checkReservedTransfer(t *testing.T, afterStage bool) {
 			staged.Store(true)
 		}
 		if q.Operation == reserveCommand && staged.Load() == afterStage && reserved.CompareAndSwap(false, true) {
-			snap, err := f.ledger.Active(ctx)
-			if err != nil {
-				return nil, err
-			}
-			if err = f.ledger.ApplyPolicy(
-				ctx,
-				fleet.PolicyChange{
-					Host:     "builder",
-					Revision: snap.Hosts[0].Owner.Revision,
-					Message:  "reserve",
-					Action:   "reserve",
-					Until:    f.now().Add(time.Hour),
-				},
-			); err != nil {
+			if err := f.reserveBuilder(ctx); err != nil {
 				t.Error(err)
 				return nil, err
 			}
@@ -108,9 +109,18 @@ func checkReservedTransfer(t *testing.T, afterStage bool) {
 func TestReservationFindsAcknowledgedSpool(t *testing.T) {
 	f := newCaptureFixture(t)
 	var canceled atomic.Bool
+	var reads atomic.Int32
+	var launch atomic.Int64
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		if q.Operation == reserveCommand {
-			return &wire.CommandAnswer{Staged: true, Fence: 1, Acknowledged: f.now().UnixMilli()}, nil
+			answer := &wire.CommandAnswer{Staged: true, Fence: 1, Acknowledged: launch.Load()}
+			if reads.Add(1) == 1 {
+				// Before the stale answer reaches the controller, the worker
+				// accepts an earlier probe and the owner reserves its host.
+				launch.Store(f.now().UnixMilli())
+				return answer, f.reserveBuilder(ctx)
+			}
+			return answer, nil
 		}
 		if q.Operation == cancelCommand {
 			canceled.Store(true)
@@ -119,22 +129,14 @@ func TestReservationFindsAcknowledgedSpool(t *testing.T) {
 	}
 	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
 	ctx := t.Context()
-	dir, o, fl, target, snap := f.authorityFlight(t)
-	change := fleet.PolicyChange{
-		Host:     "builder",
-		Revision: snap.Hosts[0].Owner.Revision,
-		Message:  "reserve",
-		Action:   "reserve",
-		Until:    f.now().Add(time.Hour),
-	}
-	if err := f.ledger.ApplyPolicy(ctx, change); err != nil {
+	dir, o, fl, target, _ := f.authorityFlight(t)
+	if err := markOnce(dir, "dispatch"); err != nil {
 		t.Fatal(err)
 	}
-	cause := f.ledger.CheckStart(ctx, fl.Reservation.Ticket)
-	if cause == nil {
-		t.Fatal("reservation allowed a new start")
+	r, err := f.beforeProbe(ctx, dir, o.workerAttempt(fl), target, fl)
+	if reads.Load() != 2 || fl.Reservation.Phase != fleet.Running {
+		t.Fatal(reads.Load(), fl.Reservation, err)
 	}
-	r, err := f.withdrawDispatch(ctx, dir, o.workerAttempt(fl), target, fl, cause)
 	if err != nil || r != nil || canceled.Load() || fl.Launch == "" {
 		t.Fatal("cancel", canceled.Load(), "launch", fl.Launch, r, err)
 	}
