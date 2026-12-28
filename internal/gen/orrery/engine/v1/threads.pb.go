@@ -83,8 +83,11 @@ type ProjectResponse struct {
 	Repositories map[string]string `protobuf:"bytes,2,rep,name=repositories,proto3" json:"repositories,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Reported panes keyed by host, a NUL, then cwd.
 	PaneRepositories map[string]string `protobuf:"bytes,3,rep,name=pane_repositories,json=paneRepositories,proto3" json:"pane_repositories,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Only for a targeted Shipper with joined history. Includes the requested
+	// address and the canonical address. Never grants send or queue authority.
+	HistoryIds    []string `protobuf:"bytes,4,rep,name=history_ids,json=historyIds,proto3" json:"history_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProjectResponse) Reset() {
@@ -138,6 +141,13 @@ func (x *ProjectResponse) GetPaneRepositories() map[string]string {
 	return nil
 }
 
+func (x *ProjectResponse) GetHistoryIds() []string {
+	if x != nil {
+		return x.HistoryIds
+	}
+	return nil
+}
+
 var File_orrery_engine_v1_threads_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_threads_proto_rawDesc = "" +
@@ -146,11 +156,13 @@ const file_orrery_engine_v1_threads_proto_rawDesc = "" +
 	"\x0eProjectRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
-	"panes_only\x18\x02 \x01(\bR\tpanesOnly\"\x8c\x03\n" +
+	"panes_only\x18\x02 \x01(\bR\tpanesOnly\"\xad\x03\n" +
 	"\x0fProjectResponse\x124\n" +
 	"\athreads\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\athreads\x12W\n" +
 	"\frepositories\x18\x02 \x03(\v23.orrery.engine.v1.ProjectResponse.RepositoriesEntryR\frepositories\x12d\n" +
-	"\x11pane_repositories\x18\x03 \x03(\v27.orrery.engine.v1.ProjectResponse.PaneRepositoriesEntryR\x10paneRepositories\x1a?\n" +
+	"\x11pane_repositories\x18\x03 \x03(\v27.orrery.engine.v1.ProjectResponse.PaneRepositoriesEntryR\x10paneRepositories\x12\x1f\n" +
+	"\vhistory_ids\x18\x04 \x03(\tR\n" +
+	"historyIds\x1a?\n" +
 	"\x11RepositoriesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aC\n" +

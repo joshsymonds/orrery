@@ -66,7 +66,7 @@ func TestFailedServiceReceipt(t *testing.T) {
 		replies != 1 {
 		t.Fatal(replies, err)
 	}
-	rows, err := s.ConversationProjects(ctx, "")
+	rows, err := s.ConversationProjects(ctx, "", false)
 	if err != nil || len(rows) != 1 || rows[0].State != "done" || rows[0].LatestReply != turns[0].Reply {
 		t.Fatal(rows, err)
 	}

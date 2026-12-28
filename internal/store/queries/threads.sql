@@ -2,11 +2,16 @@
 SELECT * FROM sessions WHERE id = $1 AND kind IN ('engine', 'step', 'service');
 
 -- name: ConversationProjects :many
-SELECT id, kind, dir, host, state, changed, seen, started, newest_reply_at, CASE WHEN kind = 'service' THEN latest_reply ELSE '' END::text AS latest_reply
-FROM sessions WHERE kind IN ('engine', 'service') AND (sqlc.arg(session_id)::text = '' OR id = sqlc.arg(session_id)) ORDER BY id;
+SELECT id, kind, dir, host, state, changed, seen, started, newest_reply_at, CASE WHEN kind = 'service' THEN latest_reply ELSE '' END::text AS latest_reply,
+ CASE WHEN kind = 'service' THEN COALESCE((
+   SELECT seq FROM events WHERE session_id = sessions.id AND kind IN ('engine_prompt', 'engine_block')
+   ORDER BY seq DESC LIMIT 1
+ ), 0) ELSE 0 END::bigint AS last_turn
+FROM sessions WHERE kind IN ('engine', 'service') AND (sqlc.arg(session_id)::text = '' OR id = sqlc.arg(session_id)
+ OR (sqlc.arg(services)::boolean AND kind = 'service')) ORDER BY id;
 
 -- name: HostConversationDirs :many
-SELECT dir, id FROM sessions WHERE kind = 'engine' AND host = $1 AND dir <> '' ORDER BY dir, id;
+SELECT dir, id FROM sessions WHERE kind IN ('engine','service') AND host = $1 AND dir <> '' ORDER BY dir, id;
 
 -- name: ServiceHistory :many
 SELECT e.kind, e.payload, COALESCE(d.data, ''::bytea)::bytea AS refs

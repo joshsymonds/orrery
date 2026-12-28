@@ -27,14 +27,12 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 		return err
 	}
 	id := say.Id
-	gate := c.gate("thread/" + id)
-	gate.Lock()
-	defer gate.Unlock()
-	d, err := c.projectDirectory(ctx, id, false)
+	d, unlock, err := c.lockThread(ctx, id)
 	if err != nil {
-		return refuse(connect.CodeUnavailable, "cannot resolve service conversation")
+		return err
 	}
-	project := d.projects[id]
+	defer unlock()
+	project := d.shipper(id)
 	if project == nil && id != schedulerID() {
 		return invalid("unknown service conversation; refresh your inbox")
 	}
@@ -67,7 +65,33 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 			return failure
 		}
 	}
+	// References from the old address never authorize a queue operation.
+	// A newer exchange at any joined address invalidates implicit context.
+	if project != nil && project.latest.ID != id {
+		turns = nil
+	}
 	return c.answerService(ctx, project, msg, say, turns)
+}
+
+// Different receipt targets can now share a conversation. Acquire its gate
+// and check the mapping again after waiting for an earlier turn.
+func (c *Controller) lockThread(ctx context.Context, id string) (*threadDirectory, func(), error) {
+	key := id
+	for {
+		gate := c.gate("thread/" + key)
+		gate.Lock()
+		d, err := c.projectDirectory(ctx, id, false)
+		if err != nil {
+			gate.Unlock()
+			return nil, nil, refuse(connect.CodeUnavailable, "cannot resolve service conversation")
+		}
+		p := d.shipper(id)
+		if p == nil || key == p.location.threadID() {
+			return d, gate.Unlock, nil
+		}
+		gate.Unlock()
+		key = p.location.threadID()
+	}
 }
 
 // Pending receipts are recovered in sender order. A terminal failure (for
@@ -135,6 +159,8 @@ func (c *Controller) answerService(
 	case id == schedulerID():
 		reply, err = c.schedulerTurn(ctx, key, say.Text, string(history))
 		c.notifyScheduler()
+	case id != project.location.threadID():
+		reply = "No change. This checkout was identified after you opened it. Reopen the project Shipper to ask about its current queue."
 	case project.conflicting:
 		reply = "No change. Multiple shipping queues share this checkout. Use owner controls for the exact repository."
 	case project.location.host != "":
@@ -166,10 +192,14 @@ func (c *Controller) beginService(ctx context.Context, d *threadDirectory, id, m
 	working := "working"
 	if _, exists := d.rows[id]; !exists {
 		op := store.EngineAdd{ID: id, Kind: store.KindService, Host: c.host, State: working}
-		if p := d.projects[id]; p != nil {
-			op.Dir = p.location.dir
-			if p.location.host != "" {
-				op.Host = p.location.host
+		if p := d.shipper(id); p != nil {
+			loc := p.location
+			if original, ok := d.aliases[id]; ok {
+				loc = original
+			}
+			op.Dir = loc.dir
+			if loc.host != "" {
+				op.Host = loc.host
 			}
 		}
 		ops = append(ops, op)

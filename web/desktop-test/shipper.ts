@@ -15,7 +15,7 @@ function assertHold(reply: string) {
 
 async function run() {
   const phase = process.argv[2];
-  assert.ok(phase === "ask" || phase === "lift");
+  assert.ok(phase === "early" || phase === "ask" || phase === "lift");
   const baseUrl = process.env.ORRERY_TEST_URL ?? "";
   assert.match(baseUrl, /^http:\/\/(127\.0\.0\.1|\[::1\]):[0-9]+\/?$/);
   const repository = process.env.ORRERY_TEST_REPOSITORY_ID;
@@ -32,8 +32,8 @@ async function run() {
       return fetch(input, {...init, signal, headers, redirect:"error"});
     },
   });
-  // Separate processes model a reconnect between the two sends by this device.
-  const storage = new Map([[seqStorageKey, phase === "ask" ? "0" : "1"]]);
+  // Separate processes model a reconnect between sends by this device.
+  const storage = new Map([[seqStorageKey, phase === "early" ? "0" : phase === "ask" ? "1" : "2"]]);
   const clients = createClients(transport, {storage:{
     getItem:key => storage.get(key) ?? null,
     setItem:(key,value) => storage.set(key,value),
@@ -48,7 +48,7 @@ async function run() {
 
   const row = await discover();
   const question = "Why is publication held?";
-  const text = phase === "ask" ? question : "lift that one";
+  const text = phase === "early" ? "Can I ship yet?" : phase === "ask" ? question : "lift that one";
   const promptId = crypto.randomUUID();
   const controller = new AbortController();
   let history: Conversation | null = null;
@@ -62,6 +62,14 @@ async function run() {
       const turns = shown.items.filter(item => item.kind === "prompt" || item.kind === "reply");
       if (first) {
         assert.equal(shown.state?.session?.id, row.id);
+        if (phase === "early") {
+          assert.equal(turns.length, 0);
+          assert.match(row.roleStatus, /Unconfigured/);
+        } else if (phase === "ask" && process.env.ORRERY_TEST_EARLY_PROMPT) {
+          assert.equal(turns.length, 2);
+          assert.equal(turns[0].promptId, process.env.ORRERY_TEST_EARLY_PROMPT);
+          assert.match(turns[1].text, /no verified mapping/);
+        }
         if (phase === "lift") {
           const [prior, answer] = turns.slice(-2);
           assert.equal(prior?.kind, "prompt");
@@ -86,7 +94,9 @@ async function run() {
       const refreshed = await discover();
       assert.equal(refreshed.id, row.id);
       assert.ok(refreshed.roleStatus);
-      if (phase === "ask") {
+      if (phase === "early") {
+        assert.match(reply.text, /no verified mapping/);
+      } else if (phase === "ask") {
         assertHold(reply.text);
         assert.match(refreshed.roleStatus, /Wait for demo/);
       } else {

@@ -16,6 +16,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Run both Android reads in one pinned shell, with web dependencies from devenv.
@@ -23,19 +24,11 @@ import (
 // All identity headers terminate on the ephemeral loopback server in threadClients.
 func TestRoleClients(t *testing.T) {
 	y := newSerialYard(t)
-	id := threadHold(t, y)
-	other := &yard{Controller: y.Controller, t: t, dir: t.TempDir()}
-	other.repo = other.target("repo")
-	y.git("clone", "-q", y.repo, other.repo)
-	other.git("config", "--local", "orrery.environment", "host")
-	other.policy = map[string]any{"stages": []any{other.stage("local", "app")}}
-	other.agree()
-	other.design("second", other.commit(other.base, map[string]string{"list": shippedList}), other.to("app"))
-	other.tell("second", "demo", &v1.ShippingInstruction{Hold: true, Text: "Wait for independent signoff"})
-	untouched := y.state("second").version
-	before := y.state("list").version
-	target, independent := projectLocation{dir: y.repo}, projectLocation{dir: other.repo}
-	web, _, _ := threadClients(t, y, true)
+	remoteThreadRows(t, y, store.EngineAdd{ID: "child", Host: "worker", Dir: remoteChild})
+	web, _, sender := threadClients(t, y, true)
+	target := projectLocation{"worker", remoteChild}
+	id := oneProject(t, web, target, 1)
+	var independent projectLocation
 	env := []string{
 		"ORRERY_TEST_URL=" + web.origin,
 		"ORRERY_TEST_REPOSITORY_ID=" + target.key(),
@@ -79,7 +72,7 @@ func TestRoleClients(t *testing.T) {
 			t.Fatal(err)
 		}
 		a, b := view.Threads[target.key()], view.Threads[independent.key()]
-		if view.Target != target.key() || a.ID != id || !slices.Equal(a.History, expected) ||
+		if len(view.Threads) != 2 || view.Target != target.key() || a.ID != id || !slices.Equal(a.History, expected) ||
 			b.ID != independent.threadID() || !strings.Contains(b.Status, "Wait for independent signoff") ||
 			len(b.History) != 0 || !strings.Contains(string(snapshot), want) {
 			t.Fatalf(
@@ -111,6 +104,30 @@ func TestRoleClients(t *testing.T) {
 		)
 		t.Log(out)
 	}
+	electron("early", "Can I ship yet?")
+	remoteRoots(t, y, map[string]string{remoteRepo: remoteRepo})
+	oneProject(t, web, projectLocation{"worker", remoteRepo}, 1)
+	id = threadHold(t, y)
+	mapRemoteThread(t, y)
+	oneProject(t, web, localProject(y.repo), 3)
+	other := independentProject(t, y)
+	other.tell("second", "demo", &v1.ShippingInstruction{Hold: true, Text: "Wait for independent signoff"})
+	untouched := y.state("second").version
+	before := y.state("list").version
+	target, independent = projectLocation{dir: y.repo}, projectLocation{dir: other.repo}
+
+	restart := func() {
+		t.Helper()
+		sender.Close()
+		y.Controller = y.restarted()
+		y.ShipperChat = chatScript(shipDiscussion)
+		web, _, sender = threadClients(t, y, true)
+		env[0] = "ORRERY_TEST_URL=" + web.origin
+		env[1] = "ORRERY_TEST_REPOSITORY_ID=" + target.key()
+	}
+	restart()
+	retryThreadSend(t, y, web, expected[0].PromptID)
+	env = append(env, "ORRERY_TEST_EARLY_PROMPT="+expected[0].PromptID)
 	android("beforeElectron", "held", "Wait for demo")
 	electron("ask", "Why is publication held?")
 	turns, err := y.db.ServiceTurns(t.Context(), id)
@@ -118,6 +135,7 @@ func TestRoleClients(t *testing.T) {
 		y.state("list").version != before {
 		t.Fatal("inquiry changed queue or lost reason", turns, err)
 	}
+	restart()
 	electron("lift", "lift that one")
 	turns, err = y.db.ServiceTurns(t.Context(), id)
 	if err != nil || len(turns) != 2 || !strings.Contains(turns[1].Reply, "Lifted hold list/demo") {

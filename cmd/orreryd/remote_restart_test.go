@@ -618,11 +618,6 @@ func TestRemoteSessionCheckout(t *testing.T) {
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// The first exchange learns the directories. Wait for the agent to
-	// finish reporting the result before reading the controller's projection.
-	f.beat(t)
-	f.beat(t)
-	f.nextBeat(t)
 	project := func(id string) *v1.ProjectResponse {
 		t.Helper()
 		res, err := f.host.delivery.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Id: id}))
@@ -631,6 +626,30 @@ func TestRemoteSessionCheckout(t *testing.T) {
 		}
 		return res.Msg
 	}
+	// Seed the early exchange before the node learns the directory. The
+	// two-client test exercises admission and receipt recovery.
+	initial := project("")
+	var early string
+	for _, row := range initial.Threads {
+		if row.Dir == child {
+			early = row.Id
+		}
+	}
+	if early == "" {
+		t.Fatal(initial)
+	}
+	if err := f.store.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: early, Kind: store.KindService, Host: routingHostB, Dir: child, State: "done"},
+		store.EnginePrompt{ID: early, Sender: store.PromptSenderOwner, OwnerVerified: true, PromptID: "early", Text: "Why?"},
+		store.ServiceReply{ID: early, Message: "reply", Text: "Unconfigured"},
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The first exchange learns the directories. Wait for the agent to
+	// finish reporting the result before reading the controller's projection.
+	f.beat(t)
+	f.beat(t)
+	f.nextBeat(t)
 	list := project("")
 	key := list.Repositories["parent"]
 	if key == "" || list.Repositories[prior] != key || project(prior).Repositories[prior] != key {
@@ -639,5 +658,14 @@ func TestRemoteSessionCheckout(t *testing.T) {
 	if len(list.Threads) != 2 || list.Threads[1].Dir != repo || list.Threads[1].Host != routingHostB ||
 		list.Threads[1].RepositoryId != key {
 		t.Fatal("expected just the Scheduler and one remote Shipper", list)
+	}
+	canonical := list.Threads[1].Id
+	f.restartController(t)
+	for _, id := range []string{canonical, early} {
+		res := project(id)
+		if len(res.Threads) != 1 || res.Threads[0].RepositoryId != key || res.Threads[0].Summary != "Unconfigured" ||
+			len(res.HistoryIds) != 2 || !slices.Contains(res.HistoryIds, canonical) || !slices.Contains(res.HistoryIds, early) {
+			t.Fatal(res)
+		}
 	}
 }

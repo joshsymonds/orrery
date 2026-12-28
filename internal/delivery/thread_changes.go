@@ -17,6 +17,12 @@ func (c *Controller) notifyDesign(s *state) {
 	l := &lane{ShippingLane: &v1.ShippingLane{Repository: repo}}
 	facts := c.shipFacts(l, []*state{s})
 	fields := append([]string{repo, s.Execution.String()}, facts.rows...)
+	// Learning a workspace joins histories even when the queue is unchanged.
+	for _, inv := range s.Invocations {
+		if inv.Workspace != "" {
+			fields = append(fields, inv.Host, inv.Workspace)
+		}
+	}
 	for _, instruction := range s.Instructions {
 		if instruction.Withdraw != "" {
 			fields = append(fields, instruction.Withdraw)

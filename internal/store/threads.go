@@ -23,16 +23,16 @@ const ServiceSay = "service_say"
 // ConversationProject contains only session metadata for controller discovery.
 type ConversationProject = sqlcgen.ConversationProjectsRow
 
-// ConversationProjects includes idle and older projects.
-func (s *Store) ConversationProjects(ctx context.Context, id string) ([]ConversationProject, error) {
-	rows, err := sqlcgen.New(s.read).ConversationProjects(ctx, id)
+// ConversationProjects includes idle and older projects. Include services for a targeted read that can join multiple service histories.
+func (s *Store) ConversationProjects(ctx context.Context, id string, services bool) ([]ConversationProject, error) {
+	rows, err := sqlcgen.New(s.read).ConversationProjects(ctx, sqlcgen.ConversationProjectsParams{SessionID: id, Services: services})
 	if err != nil {
 		return nil, fmt.Errorf("read conversation projects: %w", err)
 	}
 	return rows, nil
 }
 
-// HostConversationDirs lists ordinary sessions on one node, grouped by directory.
+// HostConversationDirs lists ordinary and materialized service sessions on one node, grouped by directory.
 func (s *Store) HostConversationDirs(ctx context.Context, host string) ([]sqlcgen.HostConversationDirsRow, error) {
 	rows, err := sqlcgen.New(s.read).HostConversationDirs(ctx, host)
 	if err != nil {

@@ -72,10 +72,13 @@ type projectView struct {
 	conflicting bool
 	lane        *v1.ShippingLane
 	designs     []*state
+	members     []string // original receipt targets of materialized Shippers
+	latest      store.ConversationProject
 }
 
 type threadDirectory struct {
 	projects     map[string]*projectView
+	aliases      map[string]projectLocation
 	roots        map[projectLocation]projectLocation
 	rows         map[string]store.ConversationProject
 	repositories map[string]string
@@ -147,6 +150,7 @@ func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
 func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly bool) (*threadDirectory, error) {
 	d := &threadDirectory{
 		projects:     map[string]*projectView{},
+		aliases:      map[string]projectLocation{},
 		roots:        map[projectLocation]projectLocation{},
 		rows:         map[string]store.ConversationProject{},
 		repositories: map[string]string{},
@@ -155,32 +159,31 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 	}
 	// An ordinary conversation can predate the reservation of role IDs.
 	// Its stored kind determines whether a targeted read needs host roots.
+	shipperID := id != schedulerID() && protocol.ServiceThread(id)
 	var rows []store.ConversationProject
 	if !panesOnly {
 		var err error
-		rows, err = c.db.ConversationProjects(ctx, id)
+		rows, err = c.db.ConversationProjects(ctx, id, shipperID)
 		if err != nil {
 			return nil, fmt.Errorf("read projects: %w", err)
 		}
 	}
-	ordinary := id != "" && len(rows) != 0 && rows[0].Kind == store.KindEngine
+	ordinary := id != "" && slices.ContainsFunc(rows, func(r store.ConversationProject) bool { return r.ID == id && r.Kind == store.KindEngine })
 	if ordinary || id != schedulerID() {
 		sources, err := c.threadSources(ctx)
 		if err != nil {
 			return nil, err
 		}
 		d.indexSources(c, sources)
-	}
-	if id == "" || ordinary {
-		if err := d.indexHosts(ctx, c, id == ""); err != nil {
-			return nil, err
+		if failure := d.indexHosts(ctx, c, id == ""); failure != nil {
+			return nil, failure
 		}
 	}
 	if panesOnly {
 		return d, nil
 	}
 	d.indexRows(c, rows)
-	return c.discoverShippers(ctx, d, id, len(rows) == 0)
+	return c.discoverShippers(ctx, d, id, shipperID && !ordinary)
 }
 
 // Only virtual unconfigured Shippers need a reverse lookup. A restart
@@ -200,14 +203,14 @@ func (c *Controller) discoverShippers(
 		idx.Lock()
 		idx.discovered = found
 		idx.Unlock()
-	} else if id != schedulerID() && protocol.ServiceThread(id) && d.projects[id] == nil && virtual {
+	} else if virtual && d.shipper(id) == nil {
 		idx.Lock()
 		p, ok := idx.discovered[id]
 		idx.Unlock()
 		if !ok {
 			return c.directory(ctx)
 		}
-		d.add(p)
+		d.addAddress(p)
 	}
 	return d, nil
 }
@@ -308,6 +311,9 @@ func (p *projectView) status(c *Controller) string {
 
 func (c *Controller) roleRow(d *threadDirectory, id string) *public.HeadlessSession {
 	r := d.rows[id]
+	if p := d.shipper(id); p != nil && p.latest.ID != "" {
+		r = p.latest
+	}
 	stamp := func(text string) int64 {
 		unix, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {
@@ -363,11 +369,12 @@ func (c *Controller) Project(
 	var keys []string
 	if id == "" {
 		keys = slices.Sorted(maps.Keys(d.projects))
-	} else if d.projects[id] != nil {
+	} else if p := d.shipper(id); p != nil {
+		out.HistoryIds = p.historyIDs(id)
 		keys = []string{id}
 	}
 	for _, key := range keys {
-		p := d.projects[key]
+		p := d.shipper(key)
 		row := c.roleRow(d, key)
 		row.Label, row.Headline, row.ServiceRole = shipper, shipper, "shipper"
 		row.Dir, row.RepositoryId = p.location.dir, p.location.key()
@@ -410,15 +417,41 @@ func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadR
 			p.designs = append(p.designs, s)
 		}
 	}
-	// Current mappings take precedence over historical associations.
-	for _, closed := range []bool{true, false} {
-		for _, id := range ids {
-			r := sources[id]
-			if r.closed == closed {
-				d.indexWorkspaces(c, r)
-			}
-		}
+	// A reused workspace is ambiguous if the records disagree. Never
+	// let iteration order choose which project inherits its conversation.
+	for _, id := range ids {
+		d.indexWorkspaces(c, sources[id])
 	}
+}
+
+// A discovery can refine an address after the first send. Keep the original
+// events and receipts in place. Only the resolved project appears in List.
+func (d *threadDirectory) addAddress(loc projectLocation) *projectView {
+	p := d.add(d.resolve(loc))
+	if p.location != loc {
+		d.aliases[loc.threadID()] = loc
+	}
+	return p
+}
+
+func (d *threadDirectory) shipper(id string) *projectView {
+	if p := d.projects[id]; p != nil {
+		return p
+	}
+	if loc, ok := d.aliases[id]; ok {
+		return d.projects[d.resolve(loc).threadID()]
+	}
+	return nil
+}
+
+func (p *projectView) historyIDs(id string) []string {
+	ids := append(slices.Clone(p.members), id, p.location.threadID())
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) < 2 {
+		return nil
+	}
+	return ids
 }
 
 func (d *threadDirectory) indexRows(c *Controller, rows []store.ConversationProject) {
@@ -427,12 +460,15 @@ func (d *threadDirectory) indexRows(c *Controller, rows []store.ConversationProj
 		if row.Kind == store.KindService {
 			d.rows[row.ID] = row
 			if row.ID != schedulerID() && loc.threadID() == row.ID {
-				d.add(loc)
+				p := d.addAddress(loc)
+				p.members = append(p.members, row.ID)
+				if row.LastTurn > p.latest.LastTurn {
+					p.latest = row
+				}
 			}
 		} else if loc.dir != "" {
-			root := d.resolve(loc)
-			d.add(root)
-			d.repositories[row.ID] = root.key()
+			p := d.addAddress(loc)
+			d.repositories[row.ID] = p.location.key()
 		}
 	}
 }
@@ -441,7 +477,13 @@ func (d *threadDirectory) indexCheckouts(host string, checkouts map[string]strin
 	for path, root := range checkouts {
 		loc := projectLocation{host, path}
 		if _, mapped := d.roots[loc]; !mapped && filepath.IsAbs(root) {
-			d.roots[loc] = projectLocation{host, root}
+			target := projectLocation{host, root}
+			// The host cannot claim an address already bound to a controller
+			// repository by reporting it as another checkout's common root.
+			if bound, ok := d.roots[target]; ok && bound.host == "" {
+				target = loc
+			}
+			d.roots[loc] = target
 		}
 	}
 }
@@ -461,13 +503,18 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 	}
 	for _, inv := range design.Invocations {
 		if inv.Workspace != "" {
-			d.roots[c.location(inv.Host, inv.Workspace)] = loc
+			at := c.location(inv.Host, inv.Workspace)
+			if existing, ok := d.roots[at]; ok && existing != loc {
+				d.roots[at] = at
+			} else {
+				d.roots[at] = loc
+			}
 		}
 	}
 }
 
-// ReportCheckouts runs after the node's heartbeat commits. Ask only about
-// ordinary sessions on this node. A reader never contacts a node or waits
+// ReportCheckouts runs after the node's heartbeat commits. Include materialized
+// threads even after the ordinary session moves away. A reader never contacts a node or waits
 // for it, including when an agent predates checkout reporting.
 func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map[string]string) ([]string, error) {
 	if host == "" || host == c.host {

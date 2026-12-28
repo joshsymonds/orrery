@@ -8,8 +8,10 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -87,10 +89,7 @@ func TestThreadEarlySend(t *testing.T) {
 	}
 	check(web, root, 2)
 	id := threadHold(t, y)
-	y.edit("list", func(s *state) { s.Invocations[0].Host = "worker"; s.Invocations[0].Workspace = remoteRepo })
-	linked := y.target("linked")
-	y.git("worktree", "add", "-q", "--detach", linked, y.base)
-	remoteThreadRows(t, y, store.EngineAdd{ID: "local", Dir: y.repo}, store.EngineAdd{ID: "linked", Dir: filepath.Join(linked, "src")})
+	mapRemoteThread(t, y)
 	oneProject(t, web, localProject(y.repo), 3)
 	check(phone, id, 2)
 	stream.Close()
@@ -130,4 +129,70 @@ func TestThreadEarlySend(t *testing.T) {
 		t.Fatal(history)
 	}
 	check(desktop, early, 6)
+}
+
+// The controller knows the worker checkout from a recorded invocation.
+// Move placement back to A after the invocation ends, leaving B open.
+func mapRemoteThread(t *testing.T, y *yard) {
+	t.Helper()
+	y.steps = placementSteps(hostexec.Map{"worker": hostexec.NewLocal()})
+	move := func(host string) {
+		t.Helper()
+		y.edit("list", func(s *state) {
+			if err := y.Controller.move(t.Context(), s, host, new(v1.ControlResponse)); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if got := y.placementHost(y.state("list")); got != host {
+			t.Fatal(got)
+		}
+	}
+	move("worker")
+	y.edit("list", func(s *state) { s.Invocations[0].Host = "worker"; s.Invocations[0].Workspace = remoteRepo })
+	linked := y.target("linked")
+	y.git("worktree", "add", "-q", "--detach", linked, y.base)
+	remoteThreadRows(t, y, store.EngineAdd{ID: "local", Dir: y.repo}, store.EngineAdd{ID: "linked", Dir: filepath.Join(linked, "src")})
+
+	move("local")
+}
+
+// Neither the order of Design IDs nor a heartbeat linking to the path
+// of a recorded workspace is evidence that two queues are interchangeable.
+func TestThreadAmbiguousWorkspace(t *testing.T) {
+	y := newYard(t)
+	threadHold(t, y)
+	const unrelated = "/other/app"
+	remoteThreadRows(t, y, store.EngineAdd{ID: "child", Host: "worker", Dir: remoteChild}, store.EngineAdd{ID: "unrelated", Host: "worker", Dir: unrelated})
+	remoteRoots(t, y, map[string]string{remoteRepo: remoteRepo, unrelated: remoteRepo})
+	y.edit("list", func(s *state) { s.Invocations[0].Host = "worker"; s.Invocations[0].Workspace = remoteRepo })
+	d, err := y.directory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.repositories["unrelated"] != (projectLocation{"worker", unrelated}).key() {
+		t.Error("heartbeat borrowed a recorded address", d.repositories)
+	}
+
+	other := independentProject(t, y)
+	other.edit("second", func(s *state) { s.Invocations[0].Host = "worker"; s.Invocations[0].Workspace = remoteRepo })
+	d, err = y.directory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.repositories["child"] != (projectLocation{"worker", remoteRepo}).key() {
+		t.Error("ambiguous assignment selected a queue", d.repositories)
+	}
+}
+
+func independentProject(t *testing.T, y *yard) *yard {
+	t.Helper()
+	other := &yard{Controller: y.Controller, t: t, dir: t.TempDir()}
+	other.repo = other.target("repo")
+	y.git("clone", "-q", y.repo, other.repo)
+	other.git("config", "--local", "orrery.environment", "host")
+	other.policy = map[string]any{"stages": []any{other.stage("local", "app")}}
+	other.agree()
+	other.design("second", other.commit(other.base, map[string]string{"list": shippedList}), other.to("app"))
+
+	return other
 }

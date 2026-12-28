@@ -22,4 +22,7 @@ message ProjectResponse {
   map<string, string> repositories = 2;
   // Reported panes keyed by host, a NUL, then cwd.
   map<string, string> pane_repositories = 3;
+  // Only for a targeted Shipper with joined history. Includes the requested
+  // address and the canonical address. Never grants send or queue authority.
+  repeated string history_ids = 4;
 }

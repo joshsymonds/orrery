@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # Run in scripts/in-devenv. No arguments uses the synthetic desktop service.
-# For the two-client test use ask, then lift with ORRERY_TEST_URL and
+# For the two-client test use early, ask, then lift with ORRERY_TEST_URL and
 # ORRERY_TEST_REPOSITORY_ID set to the isolated fixture.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 root=$(mktemp -d /tmp/orrery-roles.XXXXXXXX)
 trap 'rm -rf "$root"' EXIT
-if [[ ${1-} == ask || ${1-} == lift ]]; then
+if [[ ${1-} == early || ${1-} == ask || ${1-} == lift ]]; then
   # The assembler may supply a path in this journey's private temporary
-  # directory to reuse the ask build in a fresh process for lift.
+  # directory to reuse the first build across fresh processes.
   bundle=${ORRERY_TEST_SHIPPER_BUNDLE:-$root/shipper.cjs}
-  if [[ $1 == ask || ! -f $bundle ]]; then
+  if [[ $1 == early || ! -f $bundle ]]; then
     esbuild web/desktop-test/shipper.ts --bundle --platform=node --outfile="$bundle" --log-level=warning
   fi
   node "$bundle" "$1"
   exit
 fi
-[[ $# == 0 ]] || { echo "usage: $0 [ask|lift]" >&2; exit 2; }
+[[ $# == 0 ]] || { echo "usage: $0 [early|ask|lift]" >&2; exit 2; }
 export ARTIFACTS=${ARTIFACTS:-$(mktemp -d /tmp/orrery-role-shots.XXXXXXXX)}
 echo "Synthetic Electron captures in $ARTIFACTS"
 scripts/build-web.sh "$root/page"

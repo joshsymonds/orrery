@@ -10,9 +10,19 @@ import (
 )
 
 const conversationProjects = `-- name: ConversationProjects :many
-SELECT id, kind, dir, host, state, changed, seen, started, newest_reply_at, CASE WHEN kind = 'service' THEN latest_reply ELSE '' END::text AS latest_reply
-FROM sessions WHERE kind IN ('engine', 'service') AND ($1::text = '' OR id = $1) ORDER BY id
+SELECT id, kind, dir, host, state, changed, seen, started, newest_reply_at, CASE WHEN kind = 'service' THEN latest_reply ELSE '' END::text AS latest_reply,
+ CASE WHEN kind = 'service' THEN COALESCE((
+   SELECT seq FROM events WHERE session_id = sessions.id AND kind IN ('engine_prompt', 'engine_block')
+   ORDER BY seq DESC LIMIT 1
+ ), 0) ELSE 0 END::bigint AS last_turn
+FROM sessions WHERE kind IN ('engine', 'service') AND ($1::text = '' OR id = $1
+ OR ($2::boolean AND kind = 'service')) ORDER BY id
 `
+
+type ConversationProjectsParams struct {
+	SessionID string
+	Services  bool
+}
 
 type ConversationProjectsRow struct {
 	ID            string
@@ -25,10 +35,11 @@ type ConversationProjectsRow struct {
 	Started       int64
 	NewestReplyAt int64
 	LatestReply   string
+	LastTurn      int64
 }
 
-func (q *Queries) ConversationProjects(ctx context.Context, sessionID string) ([]ConversationProjectsRow, error) {
-	rows, err := q.db.QueryContext(ctx, conversationProjects, sessionID)
+func (q *Queries) ConversationProjects(ctx context.Context, arg ConversationProjectsParams) ([]ConversationProjectsRow, error) {
+	rows, err := q.db.QueryContext(ctx, conversationProjects, arg.SessionID, arg.Services)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +58,7 @@ func (q *Queries) ConversationProjects(ctx context.Context, sessionID string) ([
 			&i.Started,
 			&i.NewestReplyAt,
 			&i.LatestReply,
+			&i.LastTurn,
 		); err != nil {
 			return nil, err
 		}
@@ -112,7 +124,7 @@ func (q *Queries) GetConversationSession(ctx context.Context, id string) (Sessio
 }
 
 const hostConversationDirs = `-- name: HostConversationDirs :many
-SELECT dir, id FROM sessions WHERE kind = 'engine' AND host = $1 AND dir <> '' ORDER BY dir, id
+SELECT dir, id FROM sessions WHERE kind IN ('engine','service') AND host = $1 AND dir <> '' ORDER BY dir, id
 `
 
 type HostConversationDirsRow struct {
