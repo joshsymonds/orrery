@@ -1,66 +1,83 @@
 # Delivering Orrery
 
-Tag the accepted revision and release to the fleet members **online at rollout selection**.
-Use this procedure when the owner's instruction calls for that outcome. Read the agreement,
-current delivery mandate, exclusions and holds first. This guide grants nothing. Choose commands
-for the actual site and adapt them to the evidence. The [policy](shipping.json) coordinates
+The Shipper chooses how to deliver the accepted revision under the current mandate.
+Read the owner’s instructions, Design agreements, exclusions and holds first. This guide
+describes the project and grants no authority. The [policy](shipping.json) coordinates
 assembly and hosted checks. No command registration is needed.
 
-## Select the targets and version
+## Who should receive the release?
 
-Read fleet registration and compare with the [installed roles](helpers/fleet/fleet.json) and
-the current nix-config inventory. Record the timestamp, online evidence, required destinations
-(`service:HOST`) and excluded offline machines in the audience. An offline member at selection
-does not hold the Release open. A later disconnect cannot silently remove an agreed member.
-Build workers alone are outside this audience. A normal NixOS switch can pick up the pin even
-on a machine excluded from this rollout.
+For an online fleet release, use live registrations at rollout selection. Compare them
+with the [installed services](helpers/fleet/fleet.json) and current nix-config inventory.
+These are the machines we know today. Check for changes.
 
-Use the existing version decision or choose the next appropriate unused version when delegated.
-Inspect remote main, tag and pin and the running services on each target. Run durable
-`capture` commands with operational access on the permitted host. Each starts with a fresh
-accepted checkout. Keep operation state outside it. Ultraviolet's dedicated checkout is
-`~/.local/state/orrery-shipping/project`. Seed and refresh the queue base there before agreement
-with `.orrery/helpers/source/orrery-release --bindings /etc/orrery-shipping/source.json read main`.
-Check for newer Releases, concurrent work and holds on resumption.
+- **Vermissian** is a workstation running the Orrery node. It has capacity for builds
+  and tests and can monitor the controller independently during replacement.
+- **Ultraviolet** runs the controller, PostgreSQL, node, serve and gateway. It also serves
+  media. Keep CPU use low and prefer a capable workstation for heavy work. The Shipper
+  uses its dedicated checkout at `~/.local/state/orrery-shipping/project`.
+- **Gnomon** is a workstation running a node. Its lab Electron desktop has a separate
+  lifecycle. Leave that desktop alone unless Josh explicitly authorizes replacement.
+  Skipping the machine excludes its service and desktop even when it is online.
 
-## Publish and roll out
+Apply the owner’s exceptions before planning. Record the selection time, evidence,
+required destinations (`service:HOST`) and reasons for exclusions. An excluded machine
+needs no preparation, confirmation or recovery plan. A build worker alone is outside
+the audience. For a joint release, use one observation and retain each Design’s own
+obligations, including any separate private artifacts. An offline machine at selection
+does not delay an online fleet release. A later disconnect leaves an agreed delivery owed.
+A later NixOS switch can pick up the shared pin even on a skipped machine.
 
-Keep contributor worktrees intact. Preserve [local checks](../CONTRIBUTING.md)
-and existing evidence where applicable. A changed assembly or signed integration commit needs
-acceptance of that exact revision. Identify [schema cutovers](../internal/store/postgres/README.md#cut-over-to-a-new-schema)
-before publishing. For the combined v7 to v8 and scheduling schema change, stop before publication unless the
-[standing coordinated executor and recovery capabilities](../docs/delivery/orrery-fleet.md#coordinated-protocol-and-schema-change)
-are established. The ordinary sequence below cannot promote that pair.
+## What has to be true before publishing?
 
-1. Inspect the [source helper](../docs/delivery/orrery-source.md) or use the site's signing
-   tools directly. Publish the accepted signed commit and tag atomically with the expected
-   current main and absent tag. Independently verify main, tag signature and peeled revision.
-   Confirm that observation without a destination to start hosted checks. **Do not wait for
-   hosted CI to deploy.** Investigate failures.
-2. Sign and push the change to only the Orrery input and lock in nix-config. Read back the exact
-   remote configuration commit. Use its full ID in the flake reference across hosts. Preserve
-   the exposure warning if stopped.
-3. Choose the first online workstation as builder, canary and independent watch. Use the
-   [fleet supervisor](../docs/delivery/orrery-fleet.md) with the installed site configuration.
-   Build and distribute one package through the household Attic cache. Verify its embedded
-   revision and NAR hash. Save the [probe inputs](helpers/fleet/site.md) with the observed
-   membership. Each machine realizes its system, reviews the diff and dry-activates.
-4. Prepare and switch in online order, Vermissian, Gnomon, Ultraviolet. Inspect each
-   predecessor before continuing. Use stable operation IDs, the mandate ID and a short expiry
-   for the supervisor's permit. Arm and verify the independent watch before the controller
-   switch. Stop if there is no independent route. The site supervisor survives controller
-   replacement. On reconnect read its status, watch, probe records and actual services with
-   separate readbacks. Confirm each destination with its supporting Observation.
+Inspect current main, tags, pin and running predecessors. Refresh the queue base before
+agreement on Ultraviolet with the [source helper](../docs/delivery/orrery-source.md)
+using `.orrery/helpers/source/orrery-release --bindings /etc/orrery-shipping/source.json read main`.
+Check for newer releases, work and holds on resumption. Preserve contributor worktrees.
+Operational `capture` commands start with fresh accepted checkouts, so keep durable
+operation state outside them.
 
-## Assurance and recovery
+Establish independent acceptance of the exact assembly, including integration changes.
+Preserve [local checks](../CONTRIBUTING.md) and reuse evidence where it still applies.
+Choose the rollout order, builder, canary, independent observer and recovery plan from
+the selected machines, actual capabilities and compatibility of the revisions.
 
-The [probes](../docs/delivery/orrery-probes.md) check the old controller with the new canary,
-service executables, registration, durable remote execution and retrieval. Snapshot live sessions,
-work and store before replacing the controller. Check continuity, original results, controller,
-node, serve and gateway after it returns. Confirm each online target's system and running revision.
-Publication, healthy rollout and Director fulfillment have distinct evidence.
+A new node can demonstrate a rolling upgrade by exchanging real work with the old
+controller when their protocols interoperate. When they cannot, plan a coordinated
+transition and prove the new services work together. Keep prior results retrievable.
+For a [schema cutover](../internal/store/postgres/README.md#cut-over-to-a-new-schema),
+establish recovery before publication. Stop the source, prevent competing writes and
+verify the complete copy at the serving endpoint before allowing writes. Preserve the
+original data. Prove safe return before writes and forward recovery once writes become
+possible. The observer and recovery path must survive the controller and Shipper going away.
+For the combined v7 to v8 and scheduling schema change, hold publication until the installed
+[coordinated executor and recovery route](../docs/delivery/orrery-fleet.md#coordinated-protocol-and-schema-change)
+are proven for the selected hosts. The ordinary rolling canary cannot promote that pair.
 
-After an interrupted write, inspect refs, the profile, service executables and the supervisor's
-operation ID first. Recover the existing operation. Never reissue a tag or blindly repeat a switch.
-Read the [watch record and independent inbox](helpers/fleet/site.md) even during a controller
-outage. Stop promotion on failed evidence. Preserve receipts and previous closures. Restore or reverse a pin only within the owner's mandate and the actual host permissions.
+## What counts as delivery?
+
+Use the agreed version or choose an unused version when delegated. Publish the accepted
+signed commit and tag atomically against the expected main and absent tag. Verify remote
+main, signature and peeled revision. Confirm that observation without a destination to
+start hosted checks. **Do not wait for hosted CI to deploy.** Investigate failures.
+Sign and push only the Orrery input and lock change in nix-config. Read back the exact
+remote commit and use its full ID across targets. Report exposure to the pin if interrupted.
+
+The [fleet supervisor](../docs/delivery/orrery-fleet.md), household Attic cache and
+[site tools](helpers/fleet/site.md) can distribute one verified build and supervise
+activation. Verify its revision and NAR hash, review each target’s system diff and
+dry activation, and preserve previous closures. Use stable operation IDs and the
+mandate’s actual permissions. Verify the independent watch before replacing the controller.
+
+Save a baseline of sessions, work, results and store. Use [probes](../docs/delivery/orrery-probes.md)
+and live observations to verify each required system, running binaries, registration,
+remote execution and retrieval. Check controller, node, serve and gateway continuity
+where installed. Confirm each destination with its evidence. Publication, rollout
+and Director fulfillment are separate decisions.
+
+After a lost response, check refs, operation status, the [watch and independent inbox](helpers/fleet/site.md),
+profiles and running services before acting again. Recover the existing operation.
+Stop promotion on failed evidence. Keep receipts and report outstanding effects. Restore
+or reverse a pin only within the owner’s mandate and actual host permissions. If an
+available tool cannot carry out the plan, choose another authorized means or tell the
+Director precisely which outcome remains unproven and what decision or capability is missing.

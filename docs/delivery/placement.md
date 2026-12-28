@@ -32,6 +32,10 @@ Existing command attempts keep their hosts and receipts. Inspect the command att
 host and outcome. New role preparation and checks use the Design selection by default. A workspace
 capture follows its invocation.
 
+When all members of a shipping batch selected the same host, a new combination starts with that
+selection. It records where its own work runs. Moving the combination later leaves the members alone.
+Without a shared selection, the controller remains the default.
+
 ## Moving a correction
 
 1. Pause to hold new work. Let live roles finish or use the existing owner stop control and wait for

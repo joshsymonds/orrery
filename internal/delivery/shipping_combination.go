@@ -148,6 +148,12 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 		}
 	}
 	s.record.Conversation = s.DirectorSession
+	// Carry a shared selection into new work, never a source's observed execution.
+	if host := lead.Placement.GetHost(); host != "" && !slices.ContainsFunc(b.Members, func(m *v1.ShippingMember) bool {
+		return find(designs, m.Design).Placement.GetHost() != host
+	}) {
+		s.Placement = &v1.DesignPlacement{Host: host, Status: "selected"}
+	}
 	s.Generation, s.Execution, s.Agreements = 1, active, []*v1.AgreeRequest{a}
 	ids := make([]string, 0, len(a.Blueprints))
 	for _, blueprint := range a.Blueprints {

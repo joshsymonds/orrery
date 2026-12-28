@@ -438,11 +438,17 @@ func TestLaneConflictNeedsOneCorrection(t *testing.T) {
 	y.agree()
 	first := y.commit(y.base, map[string]string{"notes": "one\n"})
 	second := y.commit(y.base, map[string]string{"notes": "two\n", "list": shippedList})
-	y.design("first", first, nil)
-	y.design("second", second, nil)
+	placed := func(d *v1.Design) {
+		d.Placement = &v1.DesignPlacement{Host: "build", ObservedHost: "build", Status: "started"}
+	}
+	y.design("first", first, placed)
+	y.design("second", second, placed)
 	y.settle()
 	batch := y.lane().Batches[0]
 	s := y.state(batch.Id)
+	if y.placementHost(s) != "build" || s.Placement.GetObservedHost() != "" {
+		t.Fatalf("want the selected host for the new Engineer, without a prior run: %v", s.Placement)
+	}
 	if e := s.invocation(s.change(combinationChange).Engineer); e.GetCause() != assemblyConflict ||
 		len(s.Candidates) != 0 || !strings.Contains(s.Changes[0].Commission.Objective, "notes") {
 		t.Fatalf("want one Engineer with the conflict: %v", s.Changes)
