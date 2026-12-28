@@ -84,6 +84,10 @@ class Executor:
             # journal intact and releases the live dispatch attestation.
             remaining = 30 if verb == "cancel" else self.deadline - time.time()
             require(remaining > 0, "expired joint dispatch")
+            # A stalled read must leave time to re-inspect and hand back
+            # under the original authority. Never extend a permit on retry.
+            if verb in ("inspect", "check"):
+                remaining = min(30, remaining / 2)
             subprocess.run([*shell, COMMAND, "host", verb], input=json.dumps(op), text=True, check=True,
                            timeout=remaining)
 
