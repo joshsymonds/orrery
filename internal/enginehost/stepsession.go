@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -180,7 +181,7 @@ func (m *Manager) Release(ctx context.Context, id string) error {
 // The last directory check precedes the Step write. Ordinary steps keep
 // their queue semantics, as does the launch once the write begins.
 func (m *Manager) checkStepStart(ctx context.Context, step StepSession) error {
-	if host := m.hosts[step.Host]; step.Host != "" && host != nil && protocol.DeliverySession(step.ID) {
+	if host := m.hosts[cmp.Or(step.Host, m.hostName)]; host != nil && protocol.DeliverySession(step.ID) {
 		check, cancel := whileReachable(ctx, host)
 		defer cancel()
 		err := checkStep(check, step)

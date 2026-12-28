@@ -264,25 +264,37 @@ func TestPlacementDiscoveryInterruption(t *testing.T) {
 					HostName: f.host, Hosts: map[string]holderhost.Host{tc.host: h},
 				}),
 				Placement: enginehost.NewPlacement(enginehost.PlacementConfig{
-					Controller: f.host, Hosts: map[string]enginehost.Reacher{tc.host: h, destination: &interruptedCheckout{lost: make(chan struct{})}},
+					Controller: f.host,
+					Hosts:      map[string]enginehost.Reacher{tc.host: h, destination: &interruptedCheckout{}},
 				}),
 			})
 			guard, stop := waittest.Guard(t)
 			defer stop()
 			h.guard = guard
 			err := f.launch(t.Context(), s, i)
-			saved := f.state(t)
-			got := saved.invocation(i.Id)
-			if !h.checked || err == nil || got.GetState() != queued || got.ReviewTask == nil ||
+			index, inspectErr := f.inspect(t.Context(), "", &v1.InspectRequest{DesignId: s.id, Part: "index"})
+			if inspectErr != nil {
+				t.Fatal(inspectErr)
+			}
+			saved := index.Msg.Design
+			if len(saved.GetInvocations()) != 1 {
+				t.Fatal(saved)
+			}
+			got := saved.Invocations[0]
+			if !h.checked || err == nil || got.Id != i.Id || got.GetState() != queued || got.ReviewTask == nil ||
 				got.ReviewTask.Sealed != 0 ||
 				!strings.Contains(saved.Placement.GetStatus(), tc.reason) {
 				t.Fatalf("launch %v, placement %v, invocation %v", err, saved.Placement, got)
 			}
-			if err = f.move(t.Context(), saved, destination, new(v1.ControlResponse)); err != nil {
-				t.Fatal(err)
+			req := &v1.ControlRequest{
+				DesignId: s.id, OperationId: "rescue", Action: &v1.ControlRequest_MoveHost{MoveHost: destination},
 			}
-			if saved.Placement.Host != destination {
-				t.Fatal(saved.Placement)
+			out := new(v1.ControlResponse)
+			ctx := t.Context()
+			if err = f.write(ctx, owner, req, out, func(current *state) error {
+				return f.control(ctx, current, req, out)
+			}); err != nil || out.Placement.GetHost() != destination {
+				t.Fatal(err, out)
 			}
 		})
 	}

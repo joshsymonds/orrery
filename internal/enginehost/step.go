@@ -271,18 +271,21 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	remote := start.DeliveryID != "" && hostName != s.host
-	// Keep the Design controllable on disconnect during workspace reads.
-	// The durable write and published Step still use the launch context.
+	// Even the controller's filesystem may be served by a node. Keep
+	// reach cancellation separate from the durable write and live Step.
 	workspace := ctx
-	if remote {
+	if start.DeliveryID != "" {
 		var cancel context.CancelFunc
 		workspace, cancel = s.DeliveryContext(ctx, hostName)
 		defer cancel()
+		if workspace.Err() != nil {
+			return "", ErrHostUnreachable
+		}
 	}
+	remote := hostName != s.host
 	commit, err := s.startPlace(workspace, host, start)
 	if err != nil {
-		return "", workspaceError(workspace, remote, err)
+		return "", start.workspaceError(workspace, remote, err)
 	}
 
 	doneValue := cmp.Or(start.DoneValue, stepDefaultDone)
@@ -320,13 +323,13 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(workspace, host, start, id, commit, &add, &cfg); err != nil {
-			return s.refuseStart(ctx, id, cfg.cleanup, workspaceError(workspace, remote, err))
+			return s.refuseStart(ctx, id, cfg.cleanup, start.workspaceError(workspace, remote, err))
 		}
 	}
 	var haiku haikuCaller
 	if s.haiku != nil {
 		if haiku, err = s.bindHaiku(workspace, host, cfg.dir); err != nil {
-			return s.refuseStart(ctx, id, cfg.cleanup, workspaceError(workspace, remote, err))
+			return s.refuseStart(ctx, id, cfg.cleanup, start.workspaceError(workspace, remote, err))
 		}
 	}
 
@@ -426,14 +429,14 @@ func (s *Steps) addReadOnlyStep(
 
 // A remote Delivery checkout has already been prepared at the requested
 // revision. Losing it during Git validation is a workspace refusal too.
-func workspaceError(ctx context.Context, remote bool, err error) error {
-	if !remote {
+func (start *StepStart) workspaceError(ctx context.Context, remote bool, err error) error {
+	if start.DeliveryID == "" {
 		return err
 	}
 	if ctx.Err() != nil {
 		return fmt.Errorf("%w: %w", ErrHostUnreachable, err)
 	}
-	if errors.Is(err, ErrBadDir) {
+	if !remote || errors.Is(err, ErrBadDir) {
 		return err
 	}
 	return fmt.Errorf("%w: %w", ErrBadDir, err)
@@ -508,7 +511,9 @@ func (s *Steps) startFailed(ctx context.Context, id string, run *stepRun, err er
 func (s *Steps) refuseStart(
 	ctx context.Context, id string, cleanup func(context.Context) error, err error,
 ) (string, error) {
-	if cleanup != nil {
+	// A disconnected node cannot remove its worktree. Leave it for
+	// the ready-host sweep or the next start of this Delivery ID.
+	if cleanup != nil && !errors.Is(err, ErrHostUnreachable) {
 		cleanCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.startsEnded)
 		defer cancel()
 		if cleanErr := cleanup(cleanCtx); cleanErr != nil {
