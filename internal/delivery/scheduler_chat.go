@@ -18,8 +18,20 @@ import (
 // alone says nothing about permission or capacity for a particular request.
 type SchedulerHostStatus struct{ Name, Status string }
 
-func (c *Controller) schedulerStatus(ctx context.Context) (string, []SchedulerHostStatus, error) {
+// Reconcile prepared owner operations before reading policy, including after an idle restart.
+func (c *Controller) schedulingSnapshot(ctx context.Context) (fleet.Snapshot, error) {
+	if _, _, err := c.roster(ctx); err != nil {
+		return fleet.Snapshot{}, err
+	}
 	snap, err := c.ledger.Active(ctx)
+	if err != nil {
+		return fleet.Snapshot{}, fmt.Errorf("read fleet ledger: %w", err)
+	}
+	return snap, nil
+}
+
+func (c *Controller) schedulerStatus(ctx context.Context) (string, []SchedulerHostStatus, error) {
+	snap, err := c.schedulingSnapshot(ctx)
 	if err != nil {
 		return "", nil, fmt.Errorf("read scheduled work: %w", err)
 	}
@@ -35,18 +47,18 @@ func schedulingHosts(snap fleet.Snapshot) []SchedulerHostStatus {
 }
 
 func schedulingSummary(s fleet.Snapshot) string {
-	if len(s.Hosts) == 0 {
-		return "No hosts enrolled for Scheduling"
-	}
 	label := "Fleet"
 	if s.PlacementOff {
 		label = "Placement paused"
 	}
-	unit := "hosts"
-	if len(s.Hosts) == 1 {
-		unit = "host"
+	hosts := fmt.Sprintf("%d hosts", len(s.Hosts))
+	switch len(s.Hosts) {
+	case 0:
+		hosts = "No hosts enrolled for Scheduling"
+	case 1:
+		hosts = "1 host"
 	}
-	return fmt.Sprintf("%s · %d %s · %d active · %d waiting", label, len(s.Hosts), unit, len(s.Live), len(s.Queue))
+	return fmt.Sprintf("%s · %s · %d active · %d waiting", label, hosts, len(s.Live), len(s.Queue))
 }
 
 func schedulingLabel(h fleet.HostStatus, s fleet.Snapshot) string {
@@ -78,11 +90,10 @@ func schedulingLabel(h fleet.HostStatus, s fleet.Snapshot) string {
 	return "Enrolled"
 }
 
-func (c *Controller) schedulingFacts(s fleet.Snapshot) string {
-	var out strings.Builder
+func writeSchedulingHosts(out *strings.Builder, s fleet.Snapshot) {
 	out.WriteString(schedulingSummary(s))
 	for _, h := range s.Hosts {
-		fmt.Fprintf(&out, "\n%s — %s", h.Host.ID, schedulingLabel(h, s))
+		fmt.Fprintf(out, "\n%s — %s", h.Host.ID, schedulingLabel(h, s))
 		if !h.Owner.ReservedUntil.IsZero() {
 			out.WriteString(" (no new placements)")
 		}
@@ -90,9 +101,14 @@ func (c *Controller) schedulingFacts(s fleet.Snapshot) string {
 			out.WriteString(" (ongoing preference when eligible)")
 		}
 		if h.Fresh {
-			fmt.Fprintf(&out, ", %g CPU free at last sample", float64(h.Free.MilliCPU)/milliPerCPU)
+			fmt.Fprintf(out, ", %g CPU free at last sample", float64(h.Free.MilliCPU)/milliPerCPU)
 		}
 	}
+}
+
+func (c *Controller) schedulingFacts(s fleet.Snapshot) string {
+	var out strings.Builder
+	writeSchedulingHosts(&out, s)
 	for _, r := range s.Live {
 		fmt.Fprintf(&out, "\n%s on %s — %s. %s", r.Request.Title, r.Host, r.Phase, r.Why)
 	}
@@ -138,6 +154,19 @@ type schedulerDecision struct {
 	Reply  string              `json:"reply,omitempty"`
 }
 
+// Service history includes the previous ledger readback. Keep the owner's words and
+// the first line (answer or clarification) without repeating the old job list.
+func schedulingHistory(history string) any {
+	var turns []store.ServiceTurn
+	if json.Unmarshal([]byte(history), &turns) != nil {
+		return history
+	}
+	for i := range turns {
+		turns[i].Reply, _, _ = strings.Cut(turns[i].Reply, "\n")
+	}
+	return turns
+}
+
 func (c *Controller) decideScheduling(
 	ctx context.Context,
 	key, words, history string,
@@ -148,8 +177,11 @@ func (c *Controller) decideScheduling(
 		d.Reply = "No Scheduler model is configured. I could only read current status."
 		return d, nil
 	}
+	// Intent resolution needs host policy. Job details belong only in the owner readback.
+	var hosts strings.Builder
+	writeSchedulingHosts(&hosts, snap)
 	data, err := json.Marshal(
-		map[string]string{"current_owner": words, "history": history, "fleet": c.schedulingFacts(snap)},
+		map[string]any{"current_owner": words, "history": schedulingHistory(history), "fleet": hosts.String()},
 	)
 	if err != nil {
 		return d, fmt.Errorf("encode Scheduler context: %w", err)
@@ -243,7 +275,7 @@ func (c *Controller) schedulerDecision(ctx context.Context, key, words, history 
 }
 
 func (c *Controller) newSchedulingDecision(ctx context.Context, key, words, history string) (schedulerDecision, error) {
-	snap, err := c.ledger.Active(ctx)
+	snap, err := c.schedulingSnapshot(ctx)
 	if err != nil {
 		return schedulerDecision{}, fmt.Errorf("read scheduling policy: %w", err)
 	}
@@ -284,7 +316,7 @@ func (c *Controller) schedulerTurn(ctx context.Context, messageID, ownerText, hi
 			c.notifyScheduler()
 		}
 	}
-	snap, err := c.ledger.Active(ctx)
+	snap, err := c.schedulingSnapshot(ctx)
 	if err != nil {
 		return "", fmt.Errorf("verify scheduling policy: %w", err)
 	}

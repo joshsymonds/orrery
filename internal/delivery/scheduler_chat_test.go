@@ -235,7 +235,7 @@ func schedulerBuilder() fleet.Host {
 
 func TestSchedulerIdleHostLabels(t *testing.T) {
 	ctx := t.Context()
-	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	c := newPolicyFixture(t).Controller
 	now := time.Date(2026, time.December, 23, 9, 0, 0, 0, time.UTC)
 	c.now = func() time.Time { return now }
 	policy := fleet.DefaultPolicy()
@@ -277,7 +277,7 @@ func TestSchedulerIdleHostLabels(t *testing.T) {
 }
 
 func TestSchedulerDecisionBoundaries(t *testing.T) {
-	f := newCaptureFixture(t)
+	f := newPolicyFixture(t)
 	ctx := t.Context()
 	if err := f.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
 		t.Fatal(err)
@@ -439,8 +439,10 @@ func TestSchedulerReuseAcrossPolicyChange(t *testing.T) {
 }
 
 func TestSchedulerRecoversBeforePolicyCommit(t *testing.T) {
-	f := newCaptureFixture(t)
+	f := newPolicyFixture(t)
 	ctx := t.Context()
+	start := time.Date(2026, time.December, 23, 9, 0, 0, 0, time.UTC)
+	f.ledger = fleet.New(ledgerStorage{f.db}, fleet.DefaultPolicy(), func() time.Time { return start })
 	if err := f.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
 		t.Fatal(err)
 	}
@@ -458,11 +460,12 @@ func TestSchedulerRecoversBeforePolicyCommit(t *testing.T) {
 		t.Fatal(reply, err)
 	}
 	c := f.restarted()
+	c.ledger = fleet.New(ledgerStorage{f.db}, fleet.DefaultPolicy(), func() time.Time { return start.Add(time.Hour) })
 	if reply, err := c.schedulerTurn(ctx, "book", words, ""); err != nil || !strings.Contains(reply, "Reserved until") {
 		t.Fatal(reply, err)
 	}
 	saved := schedulerSnapshot(t, c)
-	if saved.PolicyDeadline.IsZero() {
+	if !saved.PolicyDeadline.Equal(start.Add(3 * time.Hour)) {
 		t.Fatal(saved)
 	}
 	if _, err := c.schedulerTurn(
@@ -473,5 +476,30 @@ func TestSchedulerRecoversBeforePolicyCommit(t *testing.T) {
 	); err != nil ||
 		schedulerSnapshot(t, c).Version != saved.Version {
 		t.Fatal("reservation replay wrote another ledger version", err)
+	}
+}
+
+func TestSchedulerIntentInput(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	s := fleet.Snapshot{Hosts: []fleet.HostStatus{{Host: schedulerBuilder()}}, Queue: make([]fleet.Queued, 1000)}
+	for i := range s.Queue {
+		s.Queue[i].Request.Title = "irrelevant queued command"
+	}
+	c.Scheduler = schedulerScript(func(_ context.Context, _, input string) (json.RawMessage, error) {
+		if !strings.Contains(input, "builder") || !strings.Contains(input, "Earlier question") ||
+			strings.Contains(input, "irrelevant queued command") {
+			t.Errorf("expected host context without queue details, got %d bytes", len(input))
+		}
+		return json.RawMessage(`{"action":"status","host":"","seconds":0,"question":"","intent":""}`), nil
+	})
+	history, err := json.Marshal([]map[string]string{{"owner": "Earlier question", "reply": c.schedulingFacts(s)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.decideScheduling(t.Context(), "read", "What is waiting?", string(history), s); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c.schedulingFacts(s), "irrelevant queued command") {
+		t.Error("missing queued work in owner reply")
 	}
 }
