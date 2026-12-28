@@ -7,18 +7,19 @@ bin=${1:?give the absolute bin directory of the reviewed or installed pair}
 test "${bin:0:1}" = /
 sha256sum -c <<SUM
 3fa5cedea5950aa8127191ec6ae05fd615e6226a131bc90a3f49fe449bb84951  $bin/orrery-fleet
-c7bad057c967bb0159a70eb3edcd1a629fd412d3faae4f37526276f787fca9c2  $bin/orrery-joint
+bed04d876dd79078e64eb72cddd552aafa0084a131d7871471d49bc32340cc64  $bin/orrery-joint
 SUM
 tmp=$(mktemp -d /tmp/joint.XXXXXXXX)
 trap 'rm -r -- "$tmp"' EXIT
 # Run the installed Python sources with only the tests supplied by this tree.
 # The immutable wrapper names its interpreter, PostgreSQL and source closure.
-source=/nix/store/8xwp120s39s10436i0mj4qsa9d24kvvg-source
+source=/nix/store/9ikhlyw2yzk20r9q9fcim88jpp1vv1sr-source
 py=/nix/store/xahxrjs30p3mw0a42bqg9ikgkikskw8m-python3-3.14.8/bin/python3
 pg=/nix/store/vq4kynp3jwqh97z58bqbz0hyamhqayyp-postgresql-18.6/bin
-# The cutover must provision the exact controller schema for this release.
-for file in baseline.sql changes.sql roles.sql; do
-    cmp "$source/internal/store/postgres/$file" "internal/store/postgres/$file"
+# Exercise the exact controller schema and recovery code from this tree.
+for file in internal/store/postgres/{baseline.sql,changes.sql,roles.sql,serving.py,cutover.py} \
+            scripts/delivery/probes/{joint,coordinated}.py; do
+    cmp "$source/$file" "$file"
 done
 cp -r "$source" "$tmp/site"
 chmod -R u+w "$tmp/site"

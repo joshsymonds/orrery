@@ -27,7 +27,7 @@ stop and return both inventories for a revised reversal plan and independent ins
 | Path in standing | Before | After |
 |---|---|---|
 | orrery-fleet | Link to `$previous/bin/orrery-fleet`, 3fa5cedea5950aa8127191ec6ae05fd615e6226a131bc90a3f49fe449bb84951 | Link to `$out/bin/orrery-fleet`, same executable |
-| orrery-joint | Link to `$previous/bin/orrery-joint`, 82ffa69ff0f6ee415d761f13ae962f43691812bc35d44a632a013f0fb9df65cd | Link to `$out/bin/orrery-joint`, c7bad057c967bb0159a70eb3edcd1a629fd412d3faae4f37526276f787fca9c2 |
+| orrery-joint | Link to `$previous/bin/orrery-joint`, 82ffa69ff0f6ee415d761f13ae962f43691812bc35d44a632a013f0fb9df65cd | Link to `$out/bin/orrery-joint`, bed04d876dd79078e64eb72cddd552aafa0084a131d7871471d49bc32340cc64 |
 | fleet.json | f0506079201bdff6662ef0a2f067277b43cb7907ff9280a66ce6f4fa85245cb6 | unchanged |
 | orrery-site | 02da6861bb4db8d8aa2ee97e3f626cc61b9ac55a4a171ff20949cbdcb7d2a113 | unchanged |
 | orrery-probe | d24a7338bd4538ccceb6641bbc076490e8d182b061149f9ce065bcac1adafee3 | unchanged |
@@ -49,7 +49,7 @@ Use a private staging directory outside the tree. Do not upload through a build 
 ```sh
 git verify-commit HEAD
 out=$(nix-build --option post-build-hook '' --no-out-link .orrery/helpers/fleet/joint.nix)
-test "$out" = /nix/store/q3rh5q8rzczwqfbycpw1hqjnv6ajcp0a-orrery-joint
+test "$out" = /nix/store/wi3czyfdlnk5nwm4zjk95c1bfykfg07s-orrery-joint
 nix-store --query --hash "$out"
 nix-hash --type sha256 --base32 "$out"
 nix-store --query --requisites "$out" | LC_ALL=C sort | sha256sum
@@ -58,8 +58,8 @@ sha256sum "$out"/bin/*
 TMPDIR=/tmp scripts/in-devenv -c ".orrery/helpers/fleet/exercise-joint $out/bin"
 ```
 
-Expect NAR hash `sha256:1arybxsv91kp4w3fzdv17rcj4a13dwq067h7y5xlmwg5x1n8k81k`.
-The sorted closure path list has SHA-256 `bde7b26c4ec291b45698ea30b7e49637ac58534fad4496a8e15e4092e2379913`.
+Expect NAR hash `sha256:0ml0q9h3y6ndbf9821nf9jigpnn0pbwvggi2mpqwg4vsd0g9z59z`.
+The sorted closure path list has SHA-256 `262c9b0ef8bce481c77c0469c0bd2d7e3b7bc0245564034e417dd17d0abd5c7c`.
 The fleet link resolves to `/nix/store/41gfvniymw7fy0g49nq3l7f4lhdzxn1y-orrery-fleet/libexec/orrery-fleet`.
 Keep the verified closure rooted on both hosts via the existing approved maintenance route.
 The wrapper pins the reviewed probe and schema sources. Check their inputs against the final assembly,
@@ -77,7 +77,10 @@ existing two-host simulator. The simulator supplies its own systemd, Nix, SSH an
 No Shipper participates. The process replacement, wrong-copy, writer denial, handback, post-commit refusal,
 watch and success cases must pass. Include failed second reservation, lost reply, failed snapshot,
 missing cancellation proof, lost watch during copy, hold inside the stop loop, interrupted restart on
-both sides of selection, denied return, premature predecessor and joint alert checks. This establishes
+both sides of selection, denied return, premature predecessor and joint alert checks. Require executor
+loss with temporary PostgreSQL gone immediately before and after the writes marker. Confirm return to
+the unchanged source before it, and only a reverified forward selection afterward. A changed copy,
+occupied endpoint or lost service fence must stop recovery. This establishes
 component behavior. Verify both hosts' actual helper
 resolution, unattended read access, watch reachability and user manager bindings separately. In an isolated
 replica exercise the installed pair with its real guards, unit conditions, independent service, preserved
