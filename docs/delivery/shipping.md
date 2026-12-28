@@ -48,8 +48,10 @@ Ask “Why is publication held?” to see current instructions and next actions.
 After a single eligible hold, “lift that one” refers to the hold in that
 reply, even after reconnecting. If several holds were shown, name the exact
 ID from the reply. A stale reference cannot withdraw a replacement hold.
-Before queueing a follow-up, clients copy the last answered prompt’s
-`prompt_id` into `SayRequest.observed_prompt_id` and keep it on retry.
+When the owner starts a follow-up with the latest answer in view, clients
+copy its prompt’s `prompt_id` into `SayRequest.observed_prompt_id`. When
+visibility is uncertain, they leave it empty. Retries keep the original
+value, including an empty one.
 If another reply has intervened or the sender saw none, the owner needs
 to identify the target explicitly. A duplicate send returns its original
 receipt. The model sees the preceding exchange and fresh queue facts.

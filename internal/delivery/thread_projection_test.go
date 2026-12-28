@@ -351,16 +351,18 @@ func TestThreadRemoteWatchRecovery(t *testing.T) {
 	if first := nextThread(t, watch).GetState().GetSession(); first.Id != prior || first.RepositoryId != "" {
 		t.Fatal(first)
 	}
-	record.Version, record.Closed, record.Data = 2, true, nil
-	if err := y.db.SaveDeliveryVersion(ctx, record, nil, nil); err != nil {
-		t.Fatal(err)
-	}
 	roots := map[string]string{root: root}
 	data, err := proto.Marshal(&fleetv1.Heartbeat{Checkouts: roots})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = y.db.SaveHostReport(ctx, "worker", time.Now(), data); err != nil {
+		t.Fatal(err)
+	}
+	// An Opened refresh may run between any two commits. Make the
+	// heartbeat available before restoring the private projection.
+	record.Version, record.Closed, record.Data = 2, true, nil
+	if err = y.db.SaveDeliveryVersion(ctx, record, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	notify := y.ThreadChanges
