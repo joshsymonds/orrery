@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // discardable is the lock reason of a worktree that holds nothing to keep: one whose checkout has not finished, or one
@@ -176,31 +178,8 @@ func (p place) linked() (string, bool) {
 	if err != nil || !info.IsDir() {
 		return "", false
 	}
-	link := filepath.Join(p.dir, ".git")
-	admin, ok := readPath(link, "gitdir: ")
-	if !ok || filepath.Dir(admin) != filepath.Join(p.common, "worktrees") {
-		return "", false
-	}
-	back, ok := readPath(filepath.Join(admin, "gitdir"), "")
-	return admin, ok && back == link
-}
-
-// readPath returns the path, after prefix, that git wrote in the file name. Git writes it absolute or relative to the
-// file's directory. Its symbolic links are resolved.
-func readPath(name, prefix string) (string, bool) {
-	content, err := os.ReadFile(filepath.Clean(name))
-	if err != nil {
-		return "", false
-	}
-	target, ok := strings.CutPrefix(strings.TrimSuffix(string(content), "\n"), prefix)
-	if !ok || target == "" {
-		return "", false
-	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(filepath.Dir(name), target)
-	}
-	target, err = filepath.EvalSymlinks(target)
-	return target, err == nil
+	admin, _, err := registrationAt(context.Background(), hostexec.NewLocal(), p.dir, p.common)
+	return admin, err == nil
 }
 
 // create adds the worktree at commit. It carries the discardable mark until every file is in place and checked.
@@ -296,25 +275,13 @@ func ProjectRoot(root string) string {
 	}
 	if physical, resolveErr := filepath.EvalSymlinks(root); resolveErr == nil {
 		root = physical
-		marker = filepath.Join(root, ".git")
-	}
-	if info.IsDir() {
-		return root
 	}
 	if !info.Mode().IsRegular() {
 		return root
 	}
-	admin, ok := readPath(marker, "gitdir: ")
-	if !ok || filepath.Base(filepath.Dir(admin)) != "worktrees" {
+	primary, err := LinkedProject(context.Background(), hostexec.NewLocal(), root, "")
+	if err != nil {
 		return root
 	}
-	back, ok := readPath(filepath.Join(admin, "gitdir"), "")
-	if !ok || back != marker {
-		return root
-	}
-	common := filepath.Dir(filepath.Dir(admin))
-	if filepath.Base(common) != ".git" {
-		return root
-	}
-	return filepath.Dir(common)
+	return primary
 }

@@ -181,3 +181,25 @@ func TestPlacementDefaultHostIgnoresLoad(t *testing.T) {
 		t.Errorf("Place(\"\") = %q, want the default %q whatever its load", got, placementHostB)
 	}
 }
+
+func TestRemoteDeliveryNeedsCompatibleTake(t *testing.T) {
+	t.Parallel()
+	host := scheduleNode{newReadyHost(false)}
+	stale, cancel := whileServing(t.Context(), host, false)
+	defer cancel()
+	if stale.Err() == nil {
+		t.Error("remote heartbeat admitted delivery without a compatible Take")
+	}
+	host.Set(true)
+	live, stop := whileServing(t.Context(), host, false)
+	defer stop()
+	if live.Err() != nil {
+		t.Fatal("ready node refused")
+	}
+	host.Set(false)
+	select {
+	case <-live.Done():
+	case <-time.After(time.Second):
+		t.Error("lost Take did not end delivery while heartbeat stayed fresh")
+	}
+}
