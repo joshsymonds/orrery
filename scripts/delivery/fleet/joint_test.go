@@ -54,13 +54,13 @@ func TestJoint(t *testing.T) {
 			if err = os.MkdirAll(h.path("share", "orrery"), private); err != nil {
 				t.Fatal(err)
 			}
-			if err = os.WriteFile(
-				h.path("share", "orrery", "commit"),
-				[]byte(o.Package.Revision),
-				privateFile,
-			); err != nil {
-				t.Fatal(err)
+			writeRevision := func(revision string) {
+				t.Helper()
+				if e := os.WriteFile(h.path("share", "orrery", "commit"), []byte(revision), privateFile); e != nil {
+					t.Fatal(e)
+				}
 			}
+			writeRevision(o.Package.Revision)
 			for _, system := range []string{o.Previous, o.Desired} {
 				if err = os.MkdirAll(filepath.Dir(activation(system)), private); err != nil {
 					t.Fatal(err)
@@ -143,7 +143,7 @@ func TestJoint(t *testing.T) {
 					t.Fatal(e)
 				}
 			}
-			if path == "reserved" || path == "activated" {
+			if path != "cancel" {
 				o.After = []reference{{"node", o.ID}}
 				h.all["node"] = settings{Reach: []string{"sh", "-c", `cat "$0"`, h.path("node")}}
 				updatePeer(jointReserved, o.Previous)
@@ -291,11 +291,29 @@ func TestJoint(t *testing.T) {
 				callHost("joint-commit", "")
 				want, system = outcomeRestored, o.Previous
 			} else {
+				// A replacement sees the node's commit before the controller's.
+				callHost(jointCommit, "")
+				updatePeer(jointCommitted, o.Desired)
+				watch(false)
+				callHost(jointCheck, "")
+				watch(true)
+				callHost(jointCheck, jointActivated)
+				callHost(jointHandback, "")
 				callHost("joint-commit", "committed")
+				callHost(jointCommit, jointCommitted)
 				callHost("joint-status", "committed")
 				callHost(jointCheck, jointCommitted)
 				callHost("joint-return", "")
 				callHost("joint-handback", "")
+				peer.Outcome = outcomeHealthy
+				peer.Now.Healthy = true
+				peer.Now.Package = o.Package.Path
+				peer.Now.Revision = o.Package.Revision
+				updatePeer(jointFinished, o.Desired)
+				writeRevision(strings.Repeat("b", 40))
+				callHost(jointFinish, "")
+				callHost(jointStatus, jointCommitted)
+				writeRevision(o.Package.Revision)
 				callHost("joint-finish", "finished")
 				if _, e := h.recover(
 					t.Context(),
@@ -328,8 +346,6 @@ func TestJoint(t *testing.T) {
 func TestJointPredecessor(t *testing.T) {
 	t.Parallel()
 	h := &host{name: "controller"}
-	h.State = t.TempDir()
-	h.all = map[string]settings{"peer": {Reach: []string{"sh", "-c", `cat "$0"`, h.path("peer")}}}
 	ref := reference{"peer", "peer-op"}
 	r := &receipt{
 		Operation: operation{
@@ -353,22 +369,31 @@ func TestJointPredecessor(t *testing.T) {
 	peer.Operation.Desired = "new"
 	checkPeer := func(verb string, want bool) {
 		t.Helper()
-		if err := save(h.path("peer"), peer); err != nil {
+		if got := jointPrecedes(&peer, verb, r.Joint); got != want {
+			t.Errorf("%s from %s with peer %+v at %+v: got %t", verb, r.Joint, peer, peer.Now, got)
+		}
+	}
+	// Exercise transport and identity separately from the phase matrix.
+	checkRemote := func(verb string, want bool) {
+		t.Helper()
+		data, err := json.Marshal(peer)
+		if err != nil {
 			t.Fatal(err)
 		}
+		h.all = map[string]settings{"peer": {Reach: []string{"sh", "-c", `printf %s "$0"`, string(data)}}}
 		if err := h.jointPeers(t.Context(), r, verb); (err == nil) != want {
-			t.Fatalf("%s with peer %s: %v", verb, peer.Joint, err)
+			t.Errorf("%s with peer %s: %v", verb, peer.Joint, err)
 		}
 	}
 	h.Controller = true
 	after := r.Operation.After
 	r.Operation.After = nil
 	r.Joint = "reverted"
-	checkPeer(jointCheck, false)
-	checkPeer("joint-return", false)
+	checkRemote(jointCheck, false)
+	checkRemote("joint-return", false)
 	r.Operation.After = after
 	r.Joint = jointReserved
-	checkPeer(jointReserve, true)
+	checkRemote(jointReserve, true)
 	checkPeer(jointActivate, false)
 	peer.Joint = jointActivating
 	peer.Now.Profile = "new"
@@ -379,21 +404,33 @@ func TestJointPredecessor(t *testing.T) {
 	peer.Now.System = "new"
 	checkPeer(jointActivate, true)
 	peer.Operation.Package.NarHash = "other"
-	checkPeer(jointActivate, false)
+	checkRemote(jointActivate, false)
 	peer.Operation.Package = r.Operation.Package
 	peer.Operation.ID = "stale"
-	checkPeer(jointActivate, false)
+	checkRemote(jointActivate, false)
 	peer.Operation.ID = ref.Operation
 	r.Joint = jointActivated
 	checkPeer(jointCommit, false)
+	checkPeer(jointCheck, true)
 	peer.Joint = jointCommitted
+	peer.Now.Profile = "old"
+	checkPeer(jointCheck, false)
+	peer.Now.Profile = "new"
+	checkPeer(jointActivate, false)
+	checkRemote(jointCheck, true)
 	checkPeer(jointCommit, true)
 	checkPeer(jointHandback, false)
 	r.Joint = jointCommitted
+	checkPeer(jointCheck, true)
 	checkPeer(jointFinish, false)
 	peer.Joint = jointFinished
 	peer.Outcome = outcomeHealthy
 	peer.Now.Healthy = true
+	peer.Now.Package = peer.Operation.Package.Path
+	checkPeer(jointFinish, false)
+	peer.Now.Revision = "stale"
+	checkPeer(jointFinish, false)
+	peer.Now.Revision = peer.Operation.Package.Revision
 	checkPeer(jointFinish, true)
 	r.Joint = "reverted"
 	peer.Joint = jointActivated
