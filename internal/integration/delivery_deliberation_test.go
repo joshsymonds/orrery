@@ -148,8 +148,13 @@ func deliberate(t *testing.T, selected string) {
 		}
 	}
 	a := peers["independent acceptance"]
-	for _, part := range []string{"source", "search", "agreement", "history", "work", "deliberation", "findings"} {
-		read(a, part, "check", false)
+	// Exercise the CLI denial matrix once. On each remote route, contrast
+	// access to the same source from the two Discovery scopes.
+	read(a, "source", "check", false)
+	if !fleet {
+		for _, part := range []string{"search", "agreement", "history", "work", "deliberation", "findings"} {
+			read(a, part, "check", false)
+		}
 	}
 	test := peers["test parsimony"]
 	if got := read(test, "source", "check", true); !strings.Contains(got, "./list 3") {
