@@ -324,19 +324,76 @@ func TestEventsRetryWindowRunsFromLastMessage(t *testing.T) {
 	}
 }
 
-func TestEventsRefreshDoesNotRenewRetry(t *testing.T) {
-	t.Parallel()
-	refresh := func(stream *connect.ServerStream[orreryv1.WatchResponse]) error {
-		if err := stream.Send(&orreryv1.WatchResponse{Seq: 4, Event: &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}}}); err != nil {
+func refreshOnly(stream *connect.ServerStream[orreryv1.WatchResponse]) error {
+	for _, id := range []string{"other", "s1"} {
+		if err := stream.Send(
+			&orreryv1.WatchResponse{
+				Seq:       4,
+				SessionId: id,
+				Event:     &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}},
+			},
+		); err != nil {
 			return err
 		}
-		return unavailableError()
 	}
-	events := &scriptedEvents{steps: []watchStep{refresh, refresh, sendThen(nil, 5)}}
+	return unavailableError()
+}
+
+func TestEventsRefreshDoesNotRenewRetry(t *testing.T) {
+	t.Parallel()
+	events := &scriptedEvents{steps: []watchStep{refreshOnly, refreshOnly, sendThen(nil, 5)}}
 	url := serveResume(t, 4, events, 0)
 	var out bytes.Buffer
 	err := EventsOnSteppedClock(t.Context(), rpcretry.Window, []string{"--url", url, "--follow"}, &out)
 	if !rpcretry.Unavailable(err) || out.Len() != 0 || !slices.Equal(events.Afters(), []int64{4, 4}) {
 		t.Fatal(err, events.Afters(), out.String())
 	}
+}
+
+func TestSessionURLRefreshDoesNotRenewRetry(t *testing.T) {
+	t.Parallel()
+	events := &scriptedEvents{steps: []watchStep{refreshOnly, refreshOnly, sendThen(nil, 5)}}
+	url := serveResume(t, 4, events, 0)
+	var out bytes.Buffer
+	watch := urlWatch{id: "s1", newest: 4, after: 3, out: &out}
+	err := watch.run(
+		t.Context(),
+		&steppedClock{step: rpcretry.Window},
+		orreryv1connect.NewEventsClient(http.DefaultClient, url),
+	)
+	if !rpcretry.Unavailable(err) || out.Len() != 0 || !slices.Equal(events.Afters(), []int64{3, 3}) ||
+		watch.messages != 0 ||
+		watch.after != 3 {
+		t.Fatal(err, events.Afters(), out.String(), watch.messages, watch.after)
+	}
+}
+
+func TestRefreshKeepsSessionEvents(t *testing.T) {
+	t.Parallel()
+	stored := &orreryv1.WatchResponse{
+		Seq:       1,
+		SessionId: "s1",
+		At:        123,
+		Event:     &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}},
+	}
+	live := &orreryv1.WatchResponse{
+		Seq:       1,
+		SessionId: "s1",
+		Event:     &orreryv1.WatchResponse_EngineText{EngineText: &orreryv1.EngineText{Text: "streaming"}},
+	}
+	stopped := resumeState(2, "s1", "stopped")
+	events := &scriptedEvents{steps: []watchStep{func(stream *connect.ServerStream[orreryv1.WatchResponse]) error {
+		for _, msg := range []*orreryv1.WatchResponse{stored, live, stopped} {
+			if err := stream.Send(msg); err != nil {
+				return err
+			}
+		}
+		return nil
+	}}}
+	url := serveResume(t, 2, events, 0)
+	out, err := resumeWatchRun(t, newRetryClock(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkResumeLines(t, out, stored, live, stopped)
 }
