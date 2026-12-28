@@ -28,7 +28,12 @@ type captureFixture struct {
 
 func newCaptureFixture(t *testing.T) *captureFixture {
 	t.Helper()
-	f := &captureFixture{checkFixture: newCheckFixture(t, "true")}
+	return captureFromCheck(t, newCheckFixture(t, "true"))
+}
+
+func captureFromCheck(t *testing.T, check *checkFixture) *captureFixture {
+	t.Helper()
+	f := &captureFixture{checkFixture: check}
 	s := f.state(t)
 	f.repo, f.base = s.agreement().Repository, s.agreement().Base
 	s.Invocations = []*v1.Invocation{

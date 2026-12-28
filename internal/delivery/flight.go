@@ -193,7 +193,7 @@ func (c *Controller) drive(ctx context.Context, r fleet.Reservation, poke <-chan
 		return err
 	}
 	var release func()
-	if !exists(dir, "staged") && !dispatched(dir) && !exists(dir, cancelFile) {
+	if needsPackBeforeGrant(dir, f, r) {
 		release, err = beginPackWrite(ctx, r.Host, o.Source.Size, poke)
 		if err != nil || release == nil {
 			return err
@@ -212,6 +212,16 @@ func (c *Controller) drive(ctx context.Context, r fleet.Reservation, poke <-chan
 		return err
 	}
 	return c.land(ctx, dir, o, f, result)
+}
+
+// Reserve before starting the worker clock. Either record can show a grant
+// on retry. Then stageRemote checks the spool first and transferSnapshot
+// takes capacity only if the node still needs the pack.
+func needsPackBeforeGrant(dir string, f *flight, r fleet.Reservation) bool {
+	if r.Phase != fleet.Reserved || f != nil && f.Reservation.Ticket == r.Ticket && !f.Reservation.LaunchedAt.IsZero() {
+		return false
+	}
+	return !exists(dir, "staged") && !dispatched(dir) && !exists(dir, cancelFile)
 }
 
 func (c *Controller) resumeFlight(

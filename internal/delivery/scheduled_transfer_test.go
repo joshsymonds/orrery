@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -204,4 +205,78 @@ func TestScheduledPackMemory(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// Lose the reply after the node has installed the request but before the
+// controller marks it staged. Another host then occupies the entire window.
+func TestScheduledLostStageReply(t *testing.T) {
+	f := captureFromCheck(t, newSerialCheckFixture(t, "true", nil))
+	staged := make(chan struct{})
+	var stages atomic.Int32
+	var deadline atomic.Int64
+	var wrongFence atomic.Bool
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		a, err := idleNode(ctx, root, scope, q)
+		if err == nil && q.Operation == stageCommand && stages.Add(1) == 1 {
+			deadline.Store(q.Request.Attempt.Deadline)
+			close(staged)
+			<-ctx.Done()
+			return nil, errors.Join(ctx.Err())
+		}
+		if err == nil && q.Operation == reserveCommand && a.Staged && wrongFence.Load() {
+			a.Fence++
+		}
+		return a, err
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 2, MemoryMib: 512})
+	end := f.planning(t)
+	ctx := t.Context()
+	q := &v1.Capture{Argv: []string{"echo", "recovered"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+	if _, err := f.capture(ctx, f.Controller, engineer, "lost", q); err != nil {
+		t.Fatal(err)
+	}
+	f.advanceUntil(t, staged, nil)
+	end()
+	steps := f.steps
+	f.Controller = f.restarted()
+	f.steps = steps
+	dir := f.spool(f.state(t).attempt("lost"))
+	runRecord, err := readRecord[flight](dir, flightFile)
+	if err != nil || exists(dir, "staged") || dispatched(dir) {
+		t.Fatal("did not lose the staging reply", err)
+	}
+	r := runRecord.Reservation
+	if deadline.Load() != r.LaunchedAt.Add(r.Request.Limit).UnixMilli() {
+		t.Fatal("wrong worker deadline", deadline.Load(), r)
+	}
+	wrongFence.Store(true)
+	if err = f.drive(ctx, r, nil); err == nil || exists(dir, "staged") || dispatched(dir) {
+		t.Fatal("adopted a different fence", err)
+	}
+	wrongFence.Store(false)
+	release, err := beginPackWrite(ctx, "other", packWindow, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	retry, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- f.drive(retry, r, nil) }()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-guard:
+		cancel()
+		t.Fatal("staged retry blocked behind another host", <-done)
+	case err = <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := readRecord[receipt](dir, receiptFile)
+	if err != nil || result.Result.ExitCode != 0 || result.Result.Text != "recovered\n" ||
+		result.Fence != r.Ticket.Fence || result.Acknowledged == 0 || stages.Load() != 1 {
+		t.Fatal(result, err, stages.Load())
+	}
 }
