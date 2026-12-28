@@ -640,7 +640,13 @@ func TestRemoteSessionCheckout(t *testing.T) {
 	}
 	if err := f.store.ApplyEngine(ctx, []store.EngineOp{
 		store.EngineAdd{ID: early, Kind: store.KindService, Host: routingHostB, Dir: child, State: "done"},
-		store.EnginePrompt{ID: early, Sender: store.PromptSenderOwner, OwnerVerified: true, PromptID: "early", Text: "Why?"},
+		store.EnginePrompt{
+			ID:            early,
+			Sender:        store.PromptSenderOwner,
+			OwnerVerified: true,
+			PromptID:      "early",
+			Text:          "Why?",
+		},
 		store.ServiceReply{ID: early, Message: "reply", Text: "Unconfigured"},
 	}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -664,7 +670,8 @@ func TestRemoteSessionCheckout(t *testing.T) {
 	for _, id := range []string{canonical, early} {
 		res := project(id)
 		if len(res.Threads) != 1 || res.Threads[0].RepositoryId != key || res.Threads[0].Summary != "Unconfigured" ||
-			len(res.HistoryIds) != 2 || !slices.Contains(res.HistoryIds, canonical) || !slices.Contains(res.HistoryIds, early) {
+			len(res.HistoryIds) != 2 || !slices.Contains(res.HistoryIds, canonical) ||
+			!slices.Contains(res.HistoryIds, early) {
 			t.Fatal(res)
 		}
 	}

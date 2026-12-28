@@ -168,7 +168,11 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 			return nil, fmt.Errorf("read projects: %w", err)
 		}
 	}
-	ordinary := id != "" && slices.ContainsFunc(rows, func(r store.ConversationProject) bool { return r.ID == id && r.Kind == store.KindEngine })
+	ordinary := id != "" &&
+		slices.ContainsFunc(
+			rows,
+			func(r store.ConversationProject) bool { return r.ID == id && r.Kind == store.KindEngine },
+		)
 	if ordinary || id != schedulerID() {
 		sources, err := c.threadSources(ctx)
 		if err != nil {
@@ -312,7 +316,11 @@ func (p *projectView) status(c *Controller) string {
 func (c *Controller) roleRow(d *threadDirectory, id string) *public.HeadlessSession {
 	r := d.rows[id]
 	if p := d.shipper(id); p != nil && p.latest.ID != "" {
-		r = p.latest
+		// Order by the last completed reply. An interrupted turn must not
+		// displace the reference the owner actually saw.
+		if r.State != "working" {
+			r = p.latest
+		}
 	}
 	stamp := func(text string) int64 {
 		unix, err := strconv.ParseInt(text, 10, 64)
@@ -448,7 +456,7 @@ func (p *projectView) historyIDs(id string) []string {
 	ids := append(slices.Clone(p.members), id, p.location.threadID())
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	if len(ids) < 2 {
+	if len(ids) == 1 {
 		return nil
 	}
 	return ids
@@ -462,7 +470,7 @@ func (d *threadDirectory) indexRows(c *Controller, rows []store.ConversationProj
 			if row.ID != schedulerID() && loc.threadID() == row.ID {
 				p := d.addAddress(loc)
 				p.members = append(p.members, row.ID)
-				if row.LastTurn > p.latest.LastTurn {
+				if row.ReplySeq > p.latest.ReplySeq {
 					p.latest = row
 				}
 			}

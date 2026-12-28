@@ -28,7 +28,7 @@ authority.
 
 Both terminal panes and ordinary sessions use the controller’s project
 key. A host reports checkout roots with its heartbeat. The controller
-returns that host’s ordinary session directories. On the next heartbeat
+returns directories of ordinary sessions and saved conversations on that host. On the next heartbeat
 the node checks admitted paths for deeper checkouts, so grouping can take
 two heartbeats after a start. These reports only group checkouts on that
 host. A recorded Delivery workspace can identify a
@@ -42,7 +42,17 @@ the same name. Delivery workspaces use their recorded host and repository.
 A remote checkout without a verified mapping shows an unconfigured Shipper
 and cannot change a queue. Clients group by the opaque repository ID and
 address the thread by its session ID. The displayed name, host and directory
-are context only.
+are context only. Start and Schedule retain the selected checkout’s host
+and directory even when the Shipper represents several checkouts.
+
+You can send before checkout discovery finishes. Once the controller
+identifies the project, the inbox shows one Shipper. Opening it includes
+the earlier exchanges in event order. An open reader can receive a fresh
+snapshot when histories join, including on reconnect. The original addresses
+and receipts still work for reading and retrying. A new message to an old
+address cannot change the queue. Reopen the listed Shipper before asking
+for a change. Conflicting workspace records leave the remote checkout
+unconfigured.
 
 Ask “Why is publication held?” to see current instructions and next actions.
 After a single eligible hold, “lift that one” refers to the hold in that

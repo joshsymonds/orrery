@@ -25,7 +25,8 @@ type ConversationProject = sqlcgen.ConversationProjectsRow
 
 // ConversationProjects includes idle and older projects. Include services for a targeted read that can join multiple service histories.
 func (s *Store) ConversationProjects(ctx context.Context, id string, services bool) ([]ConversationProject, error) {
-	rows, err := sqlcgen.New(s.read).ConversationProjects(ctx, sqlcgen.ConversationProjectsParams{SessionID: id, Services: services})
+	rows, err := sqlcgen.New(s.read).
+		ConversationProjects(ctx, sqlcgen.ConversationProjectsParams{SessionID: id, Services: services})
 	if err != nil {
 		return nil, fmt.Errorf("read conversation projects: %w", err)
 	}

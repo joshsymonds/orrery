@@ -152,7 +152,12 @@ func mapRemoteThread(t *testing.T, y *yard) {
 	y.edit("list", func(s *state) { s.Invocations[0].Host = "worker"; s.Invocations[0].Workspace = remoteRepo })
 	linked := y.target("linked")
 	y.git("worktree", "add", "-q", "--detach", linked, y.base)
-	remoteThreadRows(t, y, store.EngineAdd{ID: "local", Dir: y.repo}, store.EngineAdd{ID: "linked", Dir: filepath.Join(linked, "src")})
+	remoteThreadRows(
+		t,
+		y,
+		store.EngineAdd{ID: "local", Dir: y.repo},
+		store.EngineAdd{ID: "linked", Dir: filepath.Join(linked, "src")},
+	)
 
 	move("local")
 }
@@ -163,7 +168,12 @@ func TestThreadAmbiguousWorkspace(t *testing.T) {
 	y := newYard(t)
 	threadHold(t, y)
 	const unrelated = "/other/app"
-	remoteThreadRows(t, y, store.EngineAdd{ID: "child", Host: "worker", Dir: remoteChild}, store.EngineAdd{ID: "unrelated", Host: "worker", Dir: unrelated})
+	remoteThreadRows(
+		t,
+		y,
+		store.EngineAdd{ID: "child", Host: "worker", Dir: remoteChild},
+		store.EngineAdd{ID: "unrelated", Host: "worker", Dir: unrelated},
+	)
 	remoteRoots(t, y, map[string]string{remoteRepo: remoteRepo, unrelated: remoteRepo})
 	y.edit("list", func(s *state) { s.Invocations[0].Host = "worker"; s.Invocations[0].Workspace = remoteRepo })
 	d, err := y.directory(t.Context())

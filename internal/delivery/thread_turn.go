@@ -65,11 +65,6 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 			return failure
 		}
 	}
-	// References from the old address never authorize a queue operation.
-	// A newer exchange at any joined address invalidates implicit context.
-	if project != nil && project.latest.ID != id {
-		turns = nil
-	}
 	return c.answerService(ctx, project, msg, say, turns)
 }
 
@@ -144,6 +139,11 @@ func (c *Controller) answerService(
 	turns []store.ServiceTurn,
 ) error {
 	id := say.Id
+	// References from the old address never authorize a queue operation.
+	// A newer exchange at any joined address invalidates implicit context.
+	if project != nil && project.latest.ID != id {
+		turns = nil
+	}
 	// The newest exchange is eligible only if this device saw its answer
 	// before composing the message. Never rebind a delayed first delivery.
 	if id != schedulerID() && len(turns) > 0 && turns[len(turns)-1].ID != say.ObservedPromptId {
@@ -192,15 +192,13 @@ func (c *Controller) beginService(ctx context.Context, d *threadDirectory, id, m
 	working := "working"
 	if _, exists := d.rows[id]; !exists {
 		op := store.EngineAdd{ID: id, Kind: store.KindService, Host: c.host, State: working}
-		if p := d.shipper(id); p != nil {
-			loc := p.location
-			if original, ok := d.aliases[id]; ok {
-				loc = original
-			}
-			op.Dir = loc.dir
-			if loc.host != "" {
-				op.Host = loc.host
-			}
+		loc := d.aliases[id]
+		if p := d.projects[id]; p != nil {
+			loc = p.location
+		}
+		op.Dir = loc.dir
+		if loc.host != "" {
+			op.Host = loc.host
 		}
 		ops = append(ops, op)
 	} else {
