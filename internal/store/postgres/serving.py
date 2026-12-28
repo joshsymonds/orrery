@@ -218,7 +218,10 @@ class Serving:
 
     def handback(self):
         self._before_writes()
-        state = self._load("stopped", "running", "returned")
+        state = self._load("stopped", "starting", "running", "returned")
+        # Before "running" there is no recorded PID/start time to authorize a stop.
+        if state["phase"] == "starting" and not self._lost_postmaster(state):
+            raise ValueError("unconfirmed temporary postmaster")
         if state["phase"] == "running" and not self._lost_postmaster(state):
             self._stop(state, "returned")
         self._idle()
@@ -246,6 +249,7 @@ class Serving:
         expected = json.loads((self.directory / "verified").read_text())
         if verify_endpoint(self.locator, copy) != expected:
             raise ValueError("service did not open the verified image")
+        return expected
 
     def recover_fenced(self):
         """Recover only before selection, with both service fences still held."""
@@ -290,13 +294,21 @@ class Serving:
         if self.locator.read_bytes().hex() != state["location"]:
             raise ValueError("controller locator changed")
         if os.path.lexists(self.marker):
-            if state["phase"] != "selecting" or identity(self.target) != state["target"]:
+            if state["phase"] not in ("selecting", "served") or identity(self.target) != state["target"]:
                 raise ValueError("unconfirmed serving copy")
             previous = self.selection.with_name("pgdata.before-" + state["system"])
             self._check_source(state, previous)
             if self.selection.readlink() != self.target:
                 raise ValueError("unexpected persistent selection")
-            self._verify_image(state, previous)
+            if state["phase"] == "selecting":
+                # Persist the first full comparison before releasing dependents.
+                # A repeated start can already see legitimate controller writes.
+                self._save(state, phase="served", served=self._verify_image(state, previous))
+            else:
+                expected = json.loads((self.directory / "verified").read_text())
+                row = self._live(self.target)
+                if expected != state["served"] or any(row[k] != value for k, value in expected.items()):
+                    raise ValueError("service did not reopen the verified store")
         else:
             if state["phase"] != "returned" or identity(self.selection) != state["selection"]:
                 raise ValueError("unconfirmed handback")

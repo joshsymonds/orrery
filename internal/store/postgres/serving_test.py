@@ -4,59 +4,25 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from cutover import handoff, prepare, verify_endpoint
+from cutover import handoff, verify_endpoint
+from cutover_test import CutoverFixture
 from serving import Serving
 
 HERE = Path(__file__).resolve().parent
 
 
-class ServingTest(unittest.TestCase):
+class ServingTest(CutoverFixture):
+    @classmethod
+    def setUpClass(cls):
+        cls.template = CutoverFixture()
+        cls.addClassCleanup(cls.template.doCleanups)
+        cls.template.prepare_copy()
+
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(dir="/tmp")
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
-        self.env.update(PGHOST=temp.name, PGUSER="orrery_owner", PGDATABASE="orrery", LC_ALL="C")
-        self.source = self.root / "state/pgdata"
-        self.locator = self.source.parent / "store.postgres"
-        self.directory = self.root / "operation"
-        self.directory.mkdir(mode=0o700)
-        self.marker = self.directory / "writes-possible"
-        self.run_pg("bash", HERE / "provision.sh", self.source.parent)
-        self.locator.write_text(json.dumps(dict(Socket=temp.name, Database="orrery",
-                                                Reader="orrery_reader", Writer="orrery_writer")))
-        self.target = self.directory / "copy/pgdata"
-        self.addCleanup(self.cleanup_clusters)
-        self.start(self.source)
-        self.sql("DROP TABLE scheduling_records; UPDATE orrery_internal.controller_schema SET digest=repeat('0',64)")
-        self.old = self.recover().source_store()
-        self.stop(self.source)
-        self.recover().stopped()
-        self.copy = prepare(self.locator, self.source, self.target.parent, self.old["system"])
-
-    def run_pg(self, *args):
-        return subprocess.check_output(args, env=self.env, text=True, stderr=subprocess.STDOUT).strip()
-
-    def sql(self, statement, role="orrery_owner"):
-        return self.run_pg("psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", role, "-c", statement)
-
-    def start(self, data):
-        self.run_pg("pg_ctl", "-D", data, "-w", "-l", self.root / "log", "start", "-o", "-k " + str(self.root))
-
-    def stop(self, data):
-        self.run_pg("pg_ctl", "-D", data, "-w", "-m", "fast", "stop")
-
-    def cleanup_clusters(self):
-        for data in (self.source, self.target, self.root / "wrong/pgdata"):
-            if (data / "postmaster.pid").exists():
-                self.stop(data)
-
-    def recover(self):
-        return Serving(self.directory, self.locator, self.source)
+        self.prepare_copy(self.template)
 
     def lose_executor(self, committed):
         sys.path.insert(0, str(HERE.parents[2] / "scripts/delivery/probes"))
@@ -105,6 +71,20 @@ class ServingTest(unittest.TestCase):
 
         executor.call = dispatch
         return executor
+
+    def test_loss_before_start(self):
+        with patch.object(Serving, "_start_fenced", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+            self.recover().activate(self.target)
+        pid = self.target / "postmaster.pid"
+        pid.touch()
+        try:
+            with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                self.recover().handback()
+        finally:
+            pid.unlink()
+        self.recover().handback()
+        self.start(self.source)
+        self.recover().verify_started()
 
     def test_loss_before_marker(self):
         executor = self.lose_executor(False)
@@ -177,17 +157,25 @@ class ServingTest(unittest.TestCase):
         self.assertTrue(any(p.lstat().st_ino == inode for p in self.source.parent.iterdir()))
         (self.directory/"verified").write_text(json.dumps(identity))
         self.start(self.source)
+        self.sql("SET session_replication_role=replica; UPDATE pending_notice_ids SET high=1")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            self.recover().verify_started()
+        self.sql("SET session_replication_role=replica; UPDATE pending_notice_ids SET high=0")
         self.recover().verify_started()
         self.assertEqual(self.sql("SELECT system_identifier FROM pg_control_system()"), identity["system"])
+        # Replay after a lost start reply can see new controller writes.
+        self.sql("BEGIN; SELECT orrery_internal.begin_write(); INSERT INTO host_reports VALUES ('node',17,''); "
+                 "SELECT orrery_internal.finish_write(); COMMIT", "orrery_writer")
+        self.recover().verify_started()
+        self.assertEqual(self.sql("SELECT heard FROM host_reports WHERE host='node'"), "17")
+        self.sql("UPDATE orrery_internal.controller_schema SET digest=repeat('0',64)")
+        with self.assertRaisesRegex(ValueError, "verified store"):
+            self.recover().verify_started()
         self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
         with self.assertRaises(ValueError):
             self.recover().handback()
 
     def test_handback(self):
-        wrong = self.root / "wrong/pgdata"
-        self.run_pg("bash", HERE / "provision.sh", wrong.parent)
-        with self.assertRaises(ValueError):
-            self.recover().activate(wrong)
         self.recover().activate(self.target)
         original = self.locator.read_bytes()
         self.locator.write_bytes(original + b" ")
@@ -213,10 +201,11 @@ class ServingTest(unittest.TestCase):
             self.recover().handback()
 
     def test_substitution(self):
+        wrong = self.provision_wrong()
+        with self.assertRaisesRegex(ValueError, "operation's copy"):
+            self.recover().activate(wrong)
         self.recover().activate(self.target)
         self.stop(self.target)
-        wrong = self.root / "wrong/pgdata"
-        self.run_pg("bash", HERE / "provision.sh", wrong.parent)
         self.start(wrong)
         for check in (self.recover().verify_fence, self.recover().handback):
             with self.assertRaises(ValueError):
