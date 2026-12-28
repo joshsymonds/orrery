@@ -2,12 +2,15 @@ package transport_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 )
@@ -17,7 +20,40 @@ type fixture struct {
 	repo string
 }
 
+// Share only the bytes of the initial two commits. Each test can change
+// its worktree, refs, index and filter configuration independently.
+var sourceHistory struct {
+	sync.Once
+	files fstest.MapFS
+}
+
 func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	sourceHistory.Do(func() {
+		repo := os.DirFS(initialHistory(t).repo)
+		sourceHistory.files = fstest.MapFS{}
+		err := fs.WalkDir(repo, ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			data, readErr := fs.ReadFile(repo, path)
+			if readErr == nil {
+				sourceHistory.files[path] = &fstest.MapFile{Data: data, Mode: 0o600}
+			}
+			return readErr
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := &fixture{t, t.TempDir()}
+	if err := os.CopyFS(f.repo, sourceHistory.files); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func initialHistory(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t, t.TempDir()}
 	f.git("init", "-q", "-b", "main")
