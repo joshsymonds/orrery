@@ -380,7 +380,8 @@ export function Dock(props: {
         if (retryable.current) continue;
         const saved = draft.current;
         const text = say.digest ? saved : say.text;
-        if (say.digest && (await draftDigest(text)) !== say.digest) {
+        if (say.digest && ((observed.current !== undefined && observed.current !== reference) ||
+            (await draftDigest(text)) !== say.digest)) {
           session.says.forget(say.id);
           continue;
         }

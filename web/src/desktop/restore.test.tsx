@@ -540,3 +540,31 @@ test("A saved unlisted Shipper without a draft uses one exact watch through the 
   act(() => render(null, root));
   assert.ok(watches[0].aborted);
 });
+
+test("Restoring the same words about another Shipper answer leaves the old request behind", async t => {
+  const { app, tabs, root, input, draw } = fixture(t);
+  tabs.splice(1);
+  const pane = tabs[0].panes[0];
+  window.localStorage.setItem("orrery.device", "desktop");
+  app.rows = [{ ...row, serviceRole: "shipper" }];
+  const sent: unknown[] = [];
+  for (const observed of ["A", "B"]) {
+    pane.draftPromptId = observed;
+    const clients = createClients(createRouterTransport(() => {}));
+    clients.sessions.watchConversation = app.clients.sessions.watchConversation;
+    clients.inbox.send = async ({ message }) => {
+      const say = message?.body?.case === "say" && message.body.value;
+      sent.push(say && say.observedPromptId);
+      throw new Error("lost reply");
+    };
+    app.clients = clients;
+    await draw(0);
+    const count = sent.length;
+    await act(async () => {
+      input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await until(t.signal, () => sent.length > count, "Shipper request", { step: () => act(turn) });
+    act(() => render(null, root));
+  }
+  assert.deepEqual(sent, ["A", "B"]);
+});
