@@ -1020,3 +1020,39 @@ func TestLostWorktreeSomeoneLockedStays(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectRootChecksCommonDirectory(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.checkout(t)
+	if got := workspace.ProjectRoot(f.dir); got != f.repo {
+		t.Fatalf("linked root = %q, want %q", got, f.repo)
+	}
+	admin := git(t, f.dir, "rev-parse", "--absolute-git-dir")
+	other := newFixture(t)
+	write(t, admin, "commondir", filepath.Join(other.repo, ".git")+"\n")
+	if got := workspace.ProjectRoot(f.dir); got != f.dir {
+		t.Errorf("foreign common directory grouped under %q", got)
+	}
+}
+
+func TestProjectRootBoundsGitMetadata(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.checkout(t)
+	admin := git(t, f.dir, "rev-parse", "--absolute-git-dir")
+	for _, path := range []string{filepath.Join(f.dir, ".git"), filepath.Join(admin, "gitdir"), filepath.Join(admin, "commondir")} {
+		original, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Repeated separators still resolve to the same path if an
+		// unbounded reader accepts the entire marker.
+		padded := strings.Replace(string(original), "/", strings.Repeat("/", 64<<10), 1)
+		write(t, filepath.Dir(path), filepath.Base(path), padded)
+		if got := workspace.ProjectRoot(f.dir); got != f.dir {
+			t.Errorf("oversized %s grouped under %q", path, got)
+		}
+		write(t, filepath.Dir(path), filepath.Base(path), string(original))
+	}
+}

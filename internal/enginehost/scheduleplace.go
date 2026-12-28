@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -134,7 +135,7 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 	if !known || f.Work == nil {
 		return "", away
 	}
-	ctx, cancel := whileReachable(ctx, place)
+	ctx, cancel := whileServing(ctx, place, false)
 	defer cancel()
 	if ctx.Err() != nil {
 		return "", away
@@ -153,56 +154,67 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 	return result.GetFolder(), nil
 }
 
-// ScheduleProjectDir preserves the old grouping of linked worktrees and their
-// corresponding subdirectories only when this host confirms both Git links.
-// A name alone, a copied .git file or an unavailable node grants no access.
+// A checkout may have ordinary directories named *-worktrees anywhere
+// above or below it. Only replace the parent of the verified checkout.
+func schedulePrimary(root string) string {
+	parent := filepath.Dir(root)
+	switch filepath.Dir(parent) {
+	case "/home", "/Users":
+		return ""
+	}
+	for _, suffix := range []string{".worktrees", "-worktrees"} {
+		if primary, ok := strings.CutSuffix(parent, suffix); ok && !strings.HasSuffix(primary, "/") {
+			return primary
+		}
+	}
+	return ""
+}
+
+// possibleScheduleDir filters stored candidates before any host operations.
+func possibleScheduleDir(dir, scope string) bool {
+	if !filepath.IsAbs(dir) || !strings.Contains(dir, "worktrees/") {
+		return false
+	}
+	for root := dir; root != "/"; root = filepath.Dir(root) {
+		if primary := schedulePrimary(root); primary != "" && (scope == "" || primary+dir[len(root):] == scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// ScheduleProjectDir shares access only for verified checkouts on this host.
 func (m *Manager) ScheduleProjectDir(ctx context.Context, host, dir string) string {
-	candidate := schedule.ProjectDir(dir)
-	if candidate == dir || m.files == nil {
+	if m.files == nil || !filepath.IsAbs(dir) || !possibleScheduleDir(dir, "") {
 		return dir
 	}
 	files, err := m.files.Host(host)
 	if err != nil {
 		return dir
 	}
+	ctx, stop := context.WithTimeout(ctx, manualPlaceWait)
+	defer stop()
 	if h := m.hosts[host]; h != nil {
 		var cancel context.CancelFunc
-		ctx, cancel = whileReachable(ctx, h)
+		ctx, cancel = whileServing(ctx, h, host == m.hostName)
 		defer cancel()
-		if ctx.Err() != nil {
-			return dir
-		}
 	}
-	return verifiedScheduleDir(ctx, files, dir, candidate)
-}
-
-func verifiedScheduleDir(ctx context.Context, files hostexec.Files, dir, candidate string) string {
-	// The nearest marker decides, including an independent nested checkout.
-	for at, primary := dir, candidate; ; at, primary = filepath.Dir(at), filepath.Dir(primary) {
-		data, readErr := files.ReadRooted(ctx, at, ".git")
-		if errors.Is(readErr, fs.ErrNotExist) && filepath.Base(at) == filepath.Base(primary) && at != filepath.Dir(at) {
+	for at := dir; ctx.Err() == nil && at != "/"; at = filepath.Dir(at) {
+		primary := schedulePrimary(at)
+		if primary == "" {
+			// Even an independent nested checkout blocks ancestor reach.
+			if _, err = files.Lstat(ctx, filepath.Join(at, ".git")); !errors.Is(err, fs.ErrNotExist) {
+				break
+			}
 			continue
 		}
-		admin, ok := gitLink(at, data, "gitdir: ")
-		if readErr != nil || !ok || filepath.Dir(admin) != filepath.Join(primary, ".git", "worktrees") {
-			return dir
+		_, err = workspace.LinkedProject(ctx, files, at, primary)
+		if err == nil && ctx.Err() == nil {
+			return primary + dir[len(at):]
 		}
-		back, backErr := files.ReadRooted(ctx, admin, "gitdir")
-		marker, ok := gitLink(admin, back, "")
-		if backErr != nil || !ok || marker != filepath.Join(at, ".git") {
-			return dir
+		if !errors.Is(err, fs.ErrNotExist) || !possibleScheduleDir(filepath.Dir(at), "") {
+			break
 		}
-		return candidate
 	}
-}
-
-func gitLink(base string, data []byte, prefix string) (string, bool) {
-	path, ok := strings.CutPrefix(strings.TrimSuffix(string(data), "\n"), prefix)
-	if !ok || path == "" {
-		return "", false
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(base, path)
-	}
-	return filepath.Clean(path), true
+	return dir
 }

@@ -174,34 +174,35 @@ type reachSource interface {
 	Reach() (bool, <-chan struct{})
 }
 
-// The controller's own node takes work over a local socket before its
-// first heartbeat. Watch the Take itself so that a disconnect also ends
-// admission immediately, even with a recent heartbeat.
+// The controller's own Take can open before its first heartbeat. Remote
+// synchronous work needs both a recent heartbeat and a compatible Take.
+// Either can disappear while the other still looks healthy.
 func whileServing(parent context.Context, host reachSource, controller bool) (context.Context, context.CancelFunc) {
-	if node, ok := host.(hostReadier); controller && ok {
-		ready, changed := node.Ready()
-		return whileOnline(parent, ready, changed)
-	}
-	return whileReachable(parent, host)
-}
-
-// A synchronous check cannot wait on a disconnected node. The caller
-// can retry after contact returns, even when it has no RPC deadline.
-func whileReachable(parent context.Context, host reachSource) (context.Context, context.CancelFunc) {
-	online, changed := host.Reach()
-	return whileOnline(parent, online, changed)
-}
-
-func whileOnline(parent context.Context, online bool, changed <-chan struct{}) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)
-	if !online {
-		cancel()
-		return ctx, cancel
+	var take, reach <-chan struct{}
+	node, reportsReady := host.(hostReadier)
+	if reportsReady {
+		ready, changed := node.Ready()
+		if !ready {
+			cancel()
+			return ctx, cancel
+		}
+		take = changed
+	}
+	if !controller || !reportsReady {
+		online, changed := host.Reach()
+		if !online {
+			cancel()
+			return ctx, cancel
+		}
+		reach = changed
 	}
 	go func() {
 		select {
 		case <-ctx.Done():
-		case <-changed:
+		case <-take:
+			cancel()
+		case <-reach:
 			cancel()
 		}
 	}()

@@ -117,7 +117,7 @@ func (s *Schedules) projectAt(ctx context.Context, host, dir string) project {
 // project. Only inspect a possible worktree of this project on the same host.
 func (s *Schedules) includes(ctx context.Context, scope project, host, dir string) bool {
 	return host == scope.host && (dir == scope.dir ||
-		schedule.ProjectDir(dir) == scope.dir && s.projectAt(ctx, host, dir) == scope)
+		possibleScheduleDir(dir, scope.dir) && s.projectAt(ctx, host, dir) == scope)
 }
 
 // named returns the project that a request names, and false when it names none. A directory without a host is on the
@@ -358,7 +358,13 @@ func (s *Schedules) origin(
 	if !found {
 		where = project{}
 	}
-	return s.inherit(ctx, caller, where, creator)
+	where, inherited, running, err = s.inherit(ctx, caller, where, creator)
+	// The creator supplies the model. An explicit page selection supplies
+	// the place, even when the creator is a run with its own override.
+	if caller.page && msg.GetProject().GetHost() != "" {
+		inherited.Host, inherited.Dir = where.host, ""
+	}
+	return where, inherited, running, err
 }
 
 // inherit returns the project of a schedule that creator makes and the selection it takes from that conversation. where is
@@ -462,9 +468,15 @@ func (s *Schedules) projectDirs(ctx context.Context, scope project) ([]string, e
 	if err != nil {
 		return nil, scheduleError(err)
 	}
+	// Share one wait across all probes, even when the caller has no deadline.
+	probe, cancel := context.WithTimeout(ctx, manualPlaceWait)
+	defer cancel()
 	dirs := []string{scope.dir}
 	for _, dir := range candidates {
-		if dir != scope.dir && s.includes(ctx, scope, scope.host, dir) {
+		if probe.Err() != nil {
+			break
+		}
+		if dir != scope.dir && s.includes(probe, scope, scope.host, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
