@@ -186,8 +186,8 @@ func (c *Controller) retryAttempt(
 	if failure := c.prepareDelivery(ctx, s, next); failure != nil {
 		return failure
 	}
-	if retryErr := c.retrySource(ctx, prior, o); retryErr != nil {
-		return retryErr
+	if isCandidateCapture(prior) && verificationFailure(prior) {
+		o.Request.Hosts = []string{prior.Host}
 	}
 	o.Attempt, o.Prior, o.PriorCost, o.Round = next.Id, 0, 0, 0
 	if failure := c.copyOrder(ctx, s, next, o); failure != nil {
@@ -196,25 +196,6 @@ func (c *Controller) retryAttempt(
 	s.Attempts = append(s.Attempts, next)
 	s.registerConsumer(m.OperationId, next.Id)
 	out.Attempt = next
-	return nil
-}
-
-func (c *Controller) retrySource(ctx context.Context, prior *v1.CommandAttempt, o *order) error {
-	if isCandidateCapture(prior) && verificationFailure(prior) {
-		o.Request.Hosts = []string{prior.Host}
-	}
-	if exists(c.spool(prior), packFile) {
-		return nil
-	}
-	if len(o.Source.Edits) > 0 {
-		return stale("the edits of the original request are gone; submit a new scheduled capture")
-	}
-	if o.Remote {
-		src, err := transport.Commit(ctx, o.Repository, o.Source.Revision, o.Source.Comparison, "")
-		if err != nil || src.Tree != o.Source.Tree {
-			return stale("the remote source is no longer available; submit a new scheduled capture")
-		}
-	}
 	return nil
 }
 
