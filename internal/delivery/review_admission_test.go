@@ -399,6 +399,18 @@ func TestClosureContinuesWhileActionable(t *testing.T) {
 	task.Verdicts = []*v1.Verdict{
 		{Finding: "original", Result: remainingClaim, Evidence: "null now works but zero still fails"},
 	}
+	route := &v1.Correction{Finding: "original", Change: "render"}
+	task.Verdicts[0].Result = fixedClaim
+	if s.stageRoute(i, route) == nil {
+		t.Fatal("routed a fixed verdict")
+	}
+	task.Verdicts[0].Result = remainingClaim
+	if err := s.stageRoute(i, route); err != nil {
+		t.Fatal(err)
+	}
+	if s.stageRoute(i, route) == nil {
+		t.Fatal("routed twice")
+	}
 	s.conclude(r, i, time.Now())
 	if r.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED || s.finding("original").CorrectionActor != i.Id ||
 		s.invocation(s.change("render").Engineer).Cause != "correction" || len(s.Findings) != 2 {

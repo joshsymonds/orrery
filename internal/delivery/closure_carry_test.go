@@ -236,11 +236,8 @@ func TestCarryPastMateriality(t *testing.T) {
 
 func TestDirectorResumesRemainingClosure(t *testing.T) {
 	s, r := partialClosure()
-	s.Findings = s.Findings[:1]
-	s.Findings = append(
-		s.Findings,
-		&v1.Finding{Id: "lane", Claim: &v1.Claim{Failure: "unread missing"}, CorrectionChange: "render"},
-	)
+	s.finding("lane").Claim = &v1.Claim{Failure: "unread missing"}
+	s.Findings = []*v1.Finding{s.finding("original"), s.finding("lane")}
 	ch := s.change("render")
 	ch.Candidate = "old"
 	s.assign(ch, "work")

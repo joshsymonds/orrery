@@ -56,10 +56,9 @@ func (v view) duty() string {
 	}
 	switch v.i.Role {
 	case Director:
-		return "Commission independent Changes together and resolve interactions. Released means published. Judge outcomes " +
-			"against the whole agreement. On incomplete closure, resolve the stated uncertainty or decision using the existing Finding IDs. Do not seek new defects. " +
-			"Consider other approaches or conditions. Retry only with reason to expect progress. Keep other work moving. " +
-			"Record answers with delivery_act before returning. If waiting, record the dependency. Ask only for owner decisions."
+		return "Commission independent Changes together. Resolve interactions. Released means published. Judge the whole agreement. " +
+			"On blocked, weigh evidence and doubts. Resolve Closure on existing Finding IDs. Retry only with reason to expect progress. " +
+			"Keep other work moving. Record answers and dependencies with delivery_act. Ask only for owner decisions."
 	case Engineer:
 		const triage = "Read verification before repeating work. Keep required checks. Reassess inputs and interactions. " +
 			"For slow checks inspect pressure by attempt id. Retry the same revision in healthy conditions before " +
