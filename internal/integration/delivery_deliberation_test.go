@@ -199,7 +199,11 @@ func TestConversationDeliberation(t *testing.T) {
 	) {
 		t.Fatal(got)
 	}
-	p.commissioned(t, p.next(t, "Director", "agreement"))
+	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, "Design list, generation 1") {
+		t.Fatal(text)
+	}
+	d.design, d.generation = "list", 1
+	d.act(t, "commission", "commission", orderedChange("render", "list"))
 	e := p.next(t, "Engineer", "commission")
 	if !strings.Contains(e.Prompt, reuse) || !strings.Contains(e.Prompt, negative) {
 		t.Fatal(e.Prompt)
