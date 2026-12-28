@@ -192,6 +192,7 @@ func TestWatchSendsUnfinishedTextToLateJoiner(t *testing.T) {
 		t.Fatalf("engine_added: seq %d, want 1", got)
 	}
 	wantMessage(t, w.next(t), engineText(1, "partial"))
+	w.wantRefresh(t, 1)
 
 	applyEngineOps(t, s,
 		store.EngineBlock{ID: eventEngine, Kind: "text", Role: "assistant", MessageID: "msg-1", Text: "partial done"},
@@ -225,6 +226,7 @@ func TestWatchSendsUnfinishedTextOnlyWhenItChanges(t *testing.T) {
 		t.Fatalf("engine_added: seq %d, want 1", got)
 	}
 	wantMessage(t, w.next(t), engineText(1, "a"))
+	w.wantRefresh(t, 1)
 
 	// Each write below wakes the stream, which sends the event it reads, then the text of the unfinished block only when
 	// that text differs from the text the stream sent before. The text follows the event on the stream, so a repeat of
@@ -263,6 +265,7 @@ func TestWatchSendsBlockTextAgainAfterItLeavesUnfinished(t *testing.T) {
 	w := openWatch(t, events, 0)
 	w.next(t)
 	wantMessage(t, w.next(t), engineText(1, "a"))
+	w.wantRefresh(t, 1)
 	applyEngineOps(t, s,
 		store.EngineTextDone{ID: eventEngine, MessageID: "msg-1", Index: 0},
 		store.EngineBlock{ID: eventEngine, Kind: "text", Role: "assistant", MessageID: "msg-1", Text: "a"},
