@@ -213,7 +213,7 @@ func fullListing(panes ...node.PaneSnapshot) node.PaneEvent {
 
 // checkHeartbeat fails the test unless hb carries the test host's state: its full pane listing, each pane with its
 // tmux server and transcript, its folders and roots, its build and the protocol version.
-func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat, repo string) {
+func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat, repo, physicalRepo string) {
 	t.Helper()
 	wantPanes := []*fleetv1.HostPane{
 		{
@@ -239,8 +239,8 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat, repo string) {
 			t.Errorf("pane %d = %v, want %v", i, panes[i], wantPanes[i])
 		}
 	}
-	if len(hb.Checkouts) != 1 || hb.Checkouts[repo] != repo {
-		t.Errorf("checkout roots = %v, want just %s", hb.Checkouts, repo)
+	if len(hb.Checkouts) != 1 || hb.Checkouts[repo] != physicalRepo {
+		t.Errorf("checkout roots = %v, want only %q mapped to %q", hb.Checkouts, repo, physicalRepo)
 	}
 	if want := []string{repo, filepath.Join(repo, "api")}; !slices.Equal(hb.GetFolders(), want) {
 		t.Errorf("folders = %v, want %v", hb.GetFolders(), want)
@@ -273,6 +273,10 @@ func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	physicalRepo, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg.Roots = []string{root}
 	cfg.Folders = nil
 	go func() { done <- fleetagent.Report(ctx, cfg) }()
@@ -289,7 +293,7 @@ func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
 		if hb == nil {
 			t.Fatalf("beat %d carries no heartbeat", beat)
 		}
-		checkHeartbeat(t, hb, repo)
+		checkHeartbeat(t, hb, repo, physicalRepo)
 		if (<-fleet.reports).GetHealth() == nil {
 			t.Fatalf("beat %d carries no health", beat)
 		}

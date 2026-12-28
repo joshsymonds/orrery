@@ -10,6 +10,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 func TestWithdrawSubscriberCompletesCaptureWait(t *testing.T) {
@@ -136,9 +137,28 @@ func TestSupersededChoiceStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer c.wg.Wait()
 	defer cancel()
-	c.ask(ctx, &fleet.Offer{ID: "first", DecideBy: c.now().Add(time.Minute)})
-	old := <-h.calls
-	c.ask(ctx, &fleet.Offer{ID: "next", DecideBy: c.now().Add(time.Minute)})
+	offer := func(id string) *fleet.Offer {
+		cpu := fleet.Resources{MilliCPU: 1000}
+		return &fleet.Offer{
+			ID: id, DecideBy: c.now().Add(time.Minute), Default: "a",
+			Contenders: []fleet.Contender{{Request: "job", Need: cpu}},
+			Hosts:      []fleet.HostBrief{{Host: "a", Free: cpu}, {Host: "b", Free: cpu}},
+			Options: []fleet.Option{
+				{ID: "a", Start: []fleet.Placement{{Request: "job", Host: "a"}}},
+				{ID: "b", Start: []fleet.Placement{{Request: "job", Host: "b"}}},
+			},
+		}
+	}
+	c.ask(ctx, offer("first"))
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	var old context.Context
+	select {
+	case old = <-h.calls:
+	case <-guard:
+		t.Fatal("Scheduler never received the first offer")
+	}
+	c.ask(ctx, offer("next"))
 	if old.Err() == nil {
 		t.Fatal("stale call still active")
 	}

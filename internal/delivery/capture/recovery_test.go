@@ -11,15 +11,19 @@ import (
 	"github.com/joshsymonds/orrery/internal/exectest"
 )
 
-// The worker loses its direct child to the parent-death signal. The shell's
-// waiting grandchild is in the same session but has dropped the environment.
+// The worker loses its direct child to the parent-death signal. The worker's
+// grandchildren drop the environment. One keeps only the execution file,
+// the other stays in the witnessed session with the file closed.
 func TestReapExecutionAfterWorkerLoss(t *testing.T) {
 	const key = "ORRERY_TEST_LOST_WORKER"
 	if id := os.Getenv(key); id != "" {
-		script := `env -i "$(command -v sh)" -c 'echo $$; read -r x <never' & wait`
-		if os.Getenv("ORRERY_TEST_CLOSE_FDS") == "1" {
-			script = `env -i "$(command -v sh)" -c 'echo $$; read -r x <never' 3>&- & wait`
-		}
+		const script = `
+env -i "$(command -v setsid)" "$(command -v sh)" -c 'echo $$ > detached; read -r x <never' &
+env -i "$(command -v sh)" -c 'echo $$ > member; read -r x <never' 3>&- &
+read -r detached <detached
+read -r member <member
+echo "$detached $member"
+wait`
 		cwd, err := os.Getwd()
 		if err != nil {
 			t.Fatal(err)
@@ -32,18 +36,10 @@ func TestReapExecutionAfterWorkerLoss(t *testing.T) {
 		)
 		t.Fatal(err)
 	}
-	for _, closeFD := range []string{"0", "1"} {
-		t.Run("close_fds="+closeFD, func(t *testing.T) {
-			t.Setenv("ORRERY_TEST_CLOSE_FDS", closeFD)
-			loseWorker(t, key)
-		})
-	}
-}
-
-func loseWorker(t *testing.T, key string) {
-	t.Helper()
 	dir := project(t)
 	fifo(t, dir, "never")
+	fifo(t, dir, "detached")
+	fifo(t, dir, "member")
 	id := rand.Text()
 	binary, err := os.Executable()
 	if err != nil {
@@ -72,10 +68,14 @@ func loseWorker(t *testing.T, key string) {
 		line, _ := bufio.NewReader(stdout).ReadString('\n')
 		out <- line
 	}()
-	pid := pidsIn(t, receive(t, "clean environment child", out), 1)
-	child, ok := readProcess(pid[0])
-	if !ok || child.parent != child.session {
-		t.Fatalf("waiting child %+v", child)
+	pids := pidsIn(t, receive(t, "clean environment children", out), 2)
+	detached, ok := readProcess(pids[0])
+	if !ok || detached.session != detached.pid {
+		t.Fatalf("detached child %+v", detached)
+	}
+	member, ok := readProcess(pids[1])
+	if !ok || member.session != member.parent || member.parent != detached.parent {
+		t.Fatalf("session member %+v, detached child %+v", member, detached)
 	}
 	if err = worker.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -83,17 +83,19 @@ func loseWorker(t *testing.T, key string) {
 	if worker.Wait() == nil {
 		t.Fatal("worker exited before interruption")
 	}
-	wantGone(t, []int{child.parent})
+	wantGone(t, []int{member.parent})
 	if err = ReapExecution(rand.Text()); err != nil {
 		t.Fatal(err)
 	}
-	if exectest.KilledOrGone(t, pid[0]) {
-		t.Fatal("grandchild did not survive worker")
+	for _, pid := range pids {
+		if exectest.KilledOrGone(t, pid) {
+			t.Fatalf("grandchild %d did not survive worker", pid)
+		}
 	}
 	if err = ReapExecution(id); err != nil {
 		t.Fatal(err)
 	}
-	wantGone(t, pid)
+	wantGone(t, pids)
 }
 
 // Checkout uses the reduced host environment instead of Environment.Run.

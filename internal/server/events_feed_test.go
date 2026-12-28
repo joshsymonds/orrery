@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 const (
@@ -156,6 +157,7 @@ func eventsFeedSetup(t *testing.T) *eventsFeedRig {
 // eventsFeedStream is one Events.Watch stream the feed tests open. msgs carries each message and is closed when the
 // stream ends, err is the reason it ended, and done closes once the goroutine that reads the stream has returned.
 type eventsFeedStream struct {
+	name   string
 	msgs   chan *orreryv1.WatchResponse
 	done   chan struct{}
 	cancel context.CancelFunc
@@ -166,7 +168,10 @@ type eventsFeedStream struct {
 func eventsFeedOpen(t *testing.T, rig *eventsFeedRig, after int64) *eventsFeedStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	st := &eventsFeedStream{msgs: make(chan *orreryv1.WatchResponse), done: make(chan struct{}), cancel: cancel}
+	st := &eventsFeedStream{
+		name: fmt.Sprintf("after-%d", after),
+		msgs: make(chan *orreryv1.WatchResponse), done: make(chan struct{}), cancel: cancel,
+	}
 	events := orreryv1connect.NewEventsClient(http.DefaultClient, rig.url)
 	go st.run(ctx, events, after)
 	t.Cleanup(func() {
@@ -199,20 +204,27 @@ func (st *eventsFeedStream) forward(ctx context.Context, events orreryv1connect.
 	return errors.Join(stream.Err(), stream.Close())
 }
 
-// eventsFeedNext returns the next message of st, failing the test when the stream ends first.
-func eventsFeedNext(t *testing.T, st *eventsFeedStream) *orreryv1.WatchResponse {
+// eventsFeedNext returns the next message of st, failing the test if the stream ends or stalls.
+func eventsFeedNext(t *testing.T, st *eventsFeedStream, want string) *orreryv1.WatchResponse {
 	t.Helper()
-	msg, ok := <-st.msgs
-	if !ok {
-		t.Fatalf("stream ended before the next message: %v", st.err)
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case msg, ok := <-st.msgs:
+		if !ok {
+			t.Fatalf("%s stream ended before %s: %v", st.name, want, st.err)
+		}
+		return msg
+	case <-guard:
+		t.Fatalf("%s stream stalled waiting for %s", st.name, want)
+		return nil
 	}
-	return msg
 }
 
 // eventsFeedWantSeq fails the test unless the next message of st has seq want.
 func eventsFeedWantSeq(t *testing.T, st *eventsFeedStream, want int64) {
 	t.Helper()
-	if got := eventsFeedNext(t, st).GetSeq(); got != want {
+	if got := eventsFeedNext(t, st, fmt.Sprintf("seq %d", want)).GetSeq(); got != want {
 		t.Fatalf("message: seq %d, want %d", got, want)
 	}
 }
@@ -331,6 +343,7 @@ func TestEventsWatchStreamFeedReopenReadsOnce(t *testing.T) {
 	eventsFeedAddPane(t, rig.store)
 	eventsFeedChange(t, rig.store, 1)
 	firstStream := eventsFeedOpen(t, rig, 2)
+	firstStream.name = "first"
 	eventsFeedAwaitReads(rig.reader, 1)
 	first := <-rig.changes.calls
 	first.msgs <- &enginev1.ChangesWatchResponse{Opened: true}
@@ -338,6 +351,7 @@ func TestEventsWatchStreamFeedReopenReadsOnce(t *testing.T) {
 	eventsFeedWantRefresh(t, firstStream, 2)
 
 	joined := eventsFeedOpen(t, rig, 2)
+	joined.name = "joined"
 	eventsFeedAwaitReads(rig.reader, 1)
 	eventsFeedWantRefresh(t, joined, 2)
 	close(first.end)
@@ -347,6 +361,7 @@ func TestEventsWatchStreamFeedReopenReadsOnce(t *testing.T) {
 	}
 	// A Watch registered during the outage must wait for the next Opened.
 	waiting := eventsFeedOpen(t, rig, 2)
+	waiting.name = "waiting"
 	eventsFeedAwaitReads(rig.reader, 1)
 	opened := []*eventsFeedStream{firstStream, joined, waiting}
 	// Neither a quiet service change nor this append can wake a stream while disconnected.
@@ -384,9 +399,9 @@ func TestEventsWatchStreamFeedReopenReadsOnce(t *testing.T) {
 
 func eventsFeedWantRefresh(t *testing.T, st *eventsFeedStream, cursor int64) {
 	t.Helper()
-	msg := eventsFeedNext(t, st)
+	msg := eventsFeedNext(t, st, fmt.Sprintf("service refresh at cursor %d", cursor))
 	if msg.GetSessionId() != protocol.ServiceID("scheduler") || msg.GetSeq() != cursor ||
 		msg.GetAt() != 0 || msg.GetEngineChanged() == nil {
-		t.Fatalf("got %v, want service refresh at cursor %d", msg, cursor)
+		t.Fatalf("%s stream got %v, want service refresh at cursor %d", st.name, msg, cursor)
 	}
 }

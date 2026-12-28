@@ -349,14 +349,17 @@ func TestUnreadableResultIsAMissThatRevealsNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.finished(request("a"))
-	f.policy.set(func(p *policy) { p.denied["outsider"] = true })
+	empty := newFixture(t)
 	r := request("b")
 	r.Principal = "outsider"
-	d := f.claim(r)
-	equal(t, reuse.Run, d.Kind)
+	deny := func(p *policy) { p.denied[r.Principal] = true }
+	f.policy.set(deny)
+	empty.policy.set(deny)
 
-	g := newFixture(t)
-	nothing := g.claim(request("b"))
+	d := f.claim(r)
+	nothing := empty.claim(r)
+	equal(t, reuse.Run, d.Kind)
+	equal(t, reuse.Run, nothing.Kind)
 	equal(t, nothing.Reason, d.Reason, "indistinguishable from an empty store")
 }
 

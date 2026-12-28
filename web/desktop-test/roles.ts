@@ -161,7 +161,7 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   mapped[0].started = time;
   // The synthetic desktop service has no scheduler. Return the checkout
   // from the request on both Create and List so the renderer routes the job.
-  const schedules: unknown[] = [];
+  const schedules: Record<string, unknown>[] = [];
   await page.route("**/orrery.v1.Schedules/List", route => route.fulfill({json:{schedules}}));
   await page.route("**/orrery.v1.Schedules/Create", route => {
     const {id, title, prompt, project} = route.request().postDataJSON();
@@ -197,10 +197,14 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   assert.ok(!schedule.creator && !schedule.overrides?.host && !schedule.overrides?.dir);
   console.log("Schedule project", schedule.project);
   await project.locator(".job-body").filter({hasText:"capture · default"}).waitFor();
+  const badge = view.locator('.dir:has([data-key="session:release"]) [data-scheduled]');
+  await badge.getByText("1 scheduled", {exact:true}).waitFor();
+  // Only List can bring this failure to the card. Change the Shipper status to trigger a refresh.
+  schedules[0].problem = "Host unavailable";
   const read = page.waitForResponse("**/orrery.v1.Schedules/List");
-  await api.seed(inventory);
+  await api.seed(inventory.map(row => row.id === "release" ? {...row, roleStatus:"Scheduling · In review"} : row));
   assert.deepEqual((await (await read).json()).schedules[0].project, older);
-  await view.locator('.dir:has([data-key="session:release"]) [data-scheduled]').waitFor();
+  await badge.getByText("1 could not start", {exact:true}).waitFor();
   assert.equal(await view.locator('.dir:has([data-key="session:other"]) [data-scheduled]').count(), 0);
   await project.locator(".proj-head .path").filter({hasText:older.dir}).waitFor();
   for (const id of ["release", "work", "older", "sub"]) {

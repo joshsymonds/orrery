@@ -565,8 +565,6 @@ test("Desktop role watches refresh policy without polling, share reads and updat
       updates.get(session.id)!();
     }
     await calm(t,serve);
-    serve.feed.push({seq:7n, sessionId:"a", event:{case:"engineChanged", value:{}}});
-    await calm(t,serve);
     t.mock.timers.tick(100);
     await calm(t,serve);
     assert.equal(root.querySelector(".dt-view:not([hidden]) .dt-role-status")?.textContent, "In review");
