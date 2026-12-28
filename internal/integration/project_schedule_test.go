@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/deskstream"
@@ -380,6 +381,14 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 	daemon := start()
 	followWallClock(t, driver, daemon)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	// Save while B is offline. Discard the response as if the connection
+	// dropped after commit. Only the original page request survives.
+	page := p.page(t, "--fleet-secret", secret)
+	req := checkoutSchedule(linked)
+	req.Id = "abcdef0123456789abcdef0123456789"
+	if _, err := page.Create(t.Context(), guardedRequest(req)); err != nil {
+		t.Fatal(err)
+	}
 	node := portableNode(t, p, addr, secret)
 	defer func() { wantExit(t, node.stop(t), 0) }()
 	waittest.Until(t, node.done, "destination heartbeat", func() bool {
@@ -390,17 +399,35 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 		}
 		return false
 	})
-	page := p.page(t, "--fleet-secret", secret)
-	for i, dir := range []string{checkout, child} {
-		p.scheduleCheckout(t, driver, page, dir)
+	// An ordinary conversation in the selected checkout can read the saved
+	// schedule even before the owner retries.
+	out := p.orrery(t, "session", "start", "--host", "destination", linked, "Read the schedule")
+	wantExit(t, out, 0)
+	reader := p.startedConversation(t, strings.TrimSpace(out.stdout))
+	if got := reader.schedules(t, "schedule_get", fields{"id": req.Id}); got.ID != req.Id || got.RunCount != 0 {
+		t.Errorf("remote conversation got %+v before retry", got)
+	}
+	reader.send(t, fields{"prose": "Read"})
+	for i, request := range []*orreryv1.SchedulesCreateRequest{req, checkoutSchedule(checkout), checkoutSchedule(child)} {
+		p.scheduleCheckout(t, driver, page, request)
 		p.noOtherConversation(t, int64(i+1))
 	}
-	for dir, n := range map[string]int{main: 0, filepath.Join(main, "src"): 1} {
+	for dir, id := range map[string]string{main: req.Id, linked: req.Id, filepath.Join(main, "src"): ""} {
 		project := &orreryv1.ScheduleProject{Host: "destination", Dir: dir}
 		listed, err := page.List(t.Context(), guardedRequest(&orreryv1.SchedulesListRequest{Project: project}))
-		if err != nil || len(listed.Msg.Schedules) != n {
+		if err != nil || !proto.Equal(listed.Msg.Project, project) || len(listed.Msg.Schedules) != 1 ||
+			id != "" &&
+				(listed.Msg.Schedules[0].Id != id || !proto.Equal(listed.Msg.Schedules[0].Project, req.Project)) {
 			t.Errorf("list of %s: %v, %v", dir, listed, err)
 		}
+	}
+}
+
+func checkoutSchedule(dir string) *orreryv1.SchedulesCreateRequest {
+	return &orreryv1.SchedulesCreateRequest{
+		Project: &orreryv1.ScheduleProject{Host: "destination", Dir: dir},
+		Title:   "Inspect demo", Prompt: experimentPrompt,
+		Timing: &orreryv1.ScheduleTiming{After: "1h"},
 	}
 }
 
@@ -408,30 +435,32 @@ func (p *deliveryProject) scheduleCheckout(
 	t *testing.T,
 	driver *clock.Driver,
 	page orreryv1connect.SchedulesClient,
-	checkout string,
+	req *orreryv1.SchedulesCreateRequest,
 ) {
 	t.Helper()
 	ctx := t.Context()
-	project := &orreryv1.ScheduleProject{Host: "destination", Dir: checkout}
-	made, err := page.Create(ctx, guardedRequest(&orreryv1.SchedulesCreateRequest{
-		Project: project,
-		Title:   "Inspect demo",
-		Prompt:  experimentPrompt,
-		Timing:  &orreryv1.ScheduleTiming{After: "1h"},
-	}))
+	project, checkout := req.Project, req.Project.Dir
+	made, err := page.Create(ctx, guardedRequest(req))
+	id := req.Id
 	if err != nil {
-		t.Fatal(err)
+		if id == "" {
+			t.Fatal(err)
+		}
+		t.Errorf("replaying %s after reconnect: %v", checkout, err)
+	} else if id == "" {
+		id = made.Msg.Schedule.Id
 	}
-	id := made.Msg.Schedule.Id
 	got, err := page.Get(ctx, guardedRequest(&orreryv1.SchedulesGetRequest{Id: id}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []*orreryv1.Schedule{made.Msg.Schedule, got.Msg.Schedule} {
-		if s.Project.Host != project.Host || s.Project.Dir != checkout || s.Effective.Host != project.Host ||
-			s.Effective.Dir != checkout {
-			t.Errorf("project %v, runs in %v, want %v", s.Project, s.Effective, project)
-		}
+	s := got.Msg.Schedule
+	if made != nil && !proto.Equal(made.Msg.Schedule, s) {
+		t.Errorf("Create returned %v, saved %v", made.Msg.Schedule, s)
+	}
+	if !proto.Equal(s.Project, project) || s.Effective.Host != project.Host || s.Effective.Dir != checkout ||
+		s.Version != 1 {
+		t.Errorf("saved %v, want original schedule in %v", s, project)
 	}
 	advance(t, driver, time.Hour)
 	run := p.goalPeer(t)

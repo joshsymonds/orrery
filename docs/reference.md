@@ -2778,7 +2778,9 @@ A page schedule keeps the selected host and checkout directory, including a subd
 Sharing a Shipper across hosts does not share schedule access. On one host, `app.worktrees/topic` and
 `app-worktrees/topic` share schedule access with `app` only when Git's worktree registration points both ways.
 The same applies to corresponding subdirectories. When the link cannot be verified, the checkout stays separate.
-Existing schedules keep their stored project and run selection.
+When a host comes back, a verified worktree shares access to schedules saved while it was away.
+Removing the link ends that sharing. Each schedule keeps its stored project and run selection.
+The owner can retry a page create with its original id, host and checkout even if the link changes.
 
 Orrery does not see which harness and model a conversation in a tmux pane runs. A schedule made from one has no creator
 and must name both, or it is refused.
