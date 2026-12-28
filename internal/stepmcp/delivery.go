@@ -239,18 +239,13 @@ func inspectParts(role string) []string {
 	}
 	if !reviewStage(role) {
 		parts := append(designParts(), "attempt", "batch", "environment")
-		if role == engineerRole || role == shipperRole {
-			// Their briefs name it.
-			parts = append(parts, "acceptance", "verification")
-		}
-		if role == directorRole || role == shipperRole {
-			parts = append(parts, assurancePart)
-		}
-		if role == engineerRole {
-			return append(parts, "pressure")
-		}
-		if role == directorRole {
-			return append(parts, draftRole)
+		switch role {
+		case engineerRole:
+			return append(parts, "acceptance", "pressure", "verification")
+		case shipperRole:
+			return append(parts, "acceptance", assurancePart, "verification")
+		case directorRole:
+			return append(parts, assurancePart, draftRole)
 		}
 		return parts
 	}
