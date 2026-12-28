@@ -72,8 +72,11 @@ private fun LazyListLayoutInfo.visibleAnswer(entries: List<ConvoEntry>, keys: Li
     // Require the whole reply, or the final screenful for a reply taller than the window.
     val bottom = row.offset + row.size
     if (row.key != keys[reply] || row.size <= 0 || end <= 0 || bottom > end || bottom < minOf(row.size, end)) return ""
-    val prompt = entries.subList(0, reply).lastOrNull { it !is ConvoEntry.Day }
-    return (prompt as? ConvoEntry.Prompt)?.promptId.orEmpty()
+    val id = (entries[reply] as ConvoEntry.Reply).promptId
+    if (id.isNotEmpty()) return id
+    // Older servers omit reply IDs. Only a single prompt is unambiguous.
+    return entries.subList(0, reply).asReversed().asSequence()
+        .takeWhile { it !is ConvoEntry.Reply }.filterIsInstance<ConvoEntry.Prompt>().singleOrNull()?.promptId.orEmpty()
 }
 
 /**
@@ -278,13 +281,11 @@ internal fun SessionScreen(
         pane?.let { shown ->
             if (shown.roleTitle != null) {
                 BoxWithConstraints {
-                    // After IME padding, leave room for the dock's state, field and padding.
-                    // Collapse the two-row header when it would crowd out Send.
+                    // Budget both rows together. Leave room for the state line, field and padding after IME insets.
                     val touch = OrreryTokens.Size.controlTouch
-                    val title = with(density) { OrreryTokens.Type.body.lineHeight.toDp() }
-                    val header = OrreryTokens.Space.thirtyTwo * 2 + title + touch
-                    if (maxHeight >= header + touch * 3) {
-                        ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch) {
+                    val budget = minOf(maxHeight / 2, maxHeight - touch * 3)
+                    if (budget >= touch * 2) {
+                        ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch, budget) {
                             finding = FindSession(query = "")
                         }
                     }

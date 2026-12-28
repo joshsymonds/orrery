@@ -48,7 +48,7 @@ sealed interface ConvoEntry {
     data class Engine(val text: String, val time: Long = 0L, val promptId: String = "") : ConvoEntry
 
     /** The session's answer as Markdown. */
-    data class Reply(val text: String, val time: Long = 0L) : ConvoEntry
+    data class Reply(val text: String, val time: Long = 0L, val promptId: String = "") : ConvoEntry
 
     /** A tool call on its own line. */
     data class Tool(val call: ToolCall) : ConvoEntry
@@ -223,7 +223,7 @@ fun foldConversation(
 // entryOf is the entry an item of a kind other than a call or a notice draws, or null for a kind that draws nothing.
 private fun entryOf(item: ConversationItem): ConvoEntry? = when (item.kind) {
     "prompt" -> promptEntry(item)
-    "reply" -> ConvoEntry.Reply(item.text, item.time)
+    "reply" -> ConvoEntry.Reply(item.text, item.time, item.promptId)
     "compaction" -> ConvoEntry.Compaction(item.trigger, item.tokens, item.text, item.time)
     "interrupted" -> ConvoEntry.Interrupted(item.time)
     "agent_finished" -> ConvoEntry.Task("agent", item.tool, item.text, item.notice.ifEmpty { "done" }, item.time)

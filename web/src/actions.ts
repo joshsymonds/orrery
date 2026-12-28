@@ -173,12 +173,21 @@ export function isReceiptFailure(error: unknown): boolean {
 export function observedPrompt(row: Row, shown?: Conversation | null): string {
   if (row.serviceRole !== "shipper" || shown?.state?.session?.id !== row.id) return "";
   let answered = false;
+  let prompt = "";
   for (let i = shown.items.length - 1; i >= 0; i--) {
     const item = shown.items[i];
-    if (item.kind === "reply") answered = true;
-    if (answered && item.kind === "prompt") return item.promptId;
+    if (item.kind === "reply") {
+      if (answered) break;
+      if (item.promptId) return item.promptId;
+      answered = true;
+    }
+    // Older servers omit reply IDs. Only a single prompt is unambiguous.
+    if (answered && item.kind === "prompt") {
+      if (prompt || !item.promptId) return "";
+      prompt = item.promptId;
+    }
   }
-  return "";
+  return prompt;
 }
 
 // send sends text to the row's Claude Code through the outbox, under the prompt id as the message's id: a send_text to a

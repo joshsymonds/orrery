@@ -27,12 +27,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SchedulerHost
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
 
 internal fun Pane.placement() = listOf(host, placementReason).filter(String::isNotBlank).joinToString(" · ")
+
+private val Pane.statusText: String get() = roleStatus.ifBlank { "Status unavailable" }
 
 private val Pane.scopeName: String get() = if (serviceRole == "scheduler") "Entire fleet"
     else listOf(cwd.ifBlank { repositoryId }, host).filter(String::isNotBlank).joinToString(" · ")
@@ -93,7 +96,7 @@ internal fun ServiceRow(pane: Pane, modifier: Modifier, onOpen: () -> Unit) {
     val fleet = pane.serviceRole == "scheduler"
     val shape = RoundedCornerShape(if (fleet) T.Radius.three else T.Radius.two)
     val tone = if (fleet) T.Role.engine else T.Role.primary
-    val status = pane.roleStatus.ifBlank { "Status unavailable" }
+    val status = pane.statusText
     val background = if (fleet) T.Role.engineFill.compositeOver(T.Surface.side)
         else T.Role.primaryFill.compositeOver(T.Surface.well)
     val inset = if (fleet) T.Space.twelve else T.Space.eight
@@ -147,47 +150,51 @@ internal fun ServiceRow(pane: Pane, modifier: Modifier, onOpen: () -> Unit) {
 }
 
 @Composable
-internal fun ServiceHead(pane: Pane, failure: String?, back: () -> Unit, switch: (String) -> Unit, find: () -> Unit) {
+internal fun ServiceHead(
+    pane: Pane,
+    failure: String?,
+    back: () -> Unit,
+    switch: (String) -> Unit,
+    budget: Dp,
+    find: () -> Unit,
+) {
     val fleet = pane.serviceRole == "scheduler"
     val rows = LocalWorkspace.current?.rows
     val others = remember(rows, pane.id) {
         rows?.panes.orEmpty().filter { it.serviceRole == "shipper" && it.id != pane.id }
     }
     var choosing by remember(pane.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().testTag("head").padding(horizontal = T.Space.eight)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.four + T.Space.two)) {
+    Column(Modifier.fillMaxWidth().heightIn(max = budget).testTag("head").padding(horizontal = T.Space.eight)) {
+        Row(Modifier.heightIn(max = budget - T.Size.controlTouch), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(T.Space.four + T.Space.two)) {
             IconButton(Glyph.BACK, "Back to Inbox", back, Modifier.testTag("head-back"))
             RoleIcon(fleet)
             Column(Modifier.weight(1f)) {
-                Text(pane.scopeName, Modifier.heightIn(max = T.Space.thirtyTwo * 2).verticalScroll(rememberScrollState()),
+                Text(pane.scopeName, Modifier.weight(1f, fill = false).heightIn(max = T.Space.thirtyTwo * 2).verticalScroll(rememberScrollState()),
                     style = T.Type.small, color = T.Role.place)
                 Text(if (fleet) "Scheduler" else "Shipper", style = T.Type.body, fontWeight = FontWeight.Bold,
                     color = if (fleet) T.Role.engine else T.Role.primary)
             }
             IconButton(Glyph.SEARCH, "Find in conversation", find)
         }
-        // Let wrapped policy rows use the available height while keeping the composer reachable.
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val panelHeight = maxHeight / 3
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).heightIn(max = panelHeight).verticalScroll(rememberScrollState())
-                    .padding(horizontal = T.Space.eight, vertical = T.Space.four), verticalArrangement = Arrangement.spacedBy(T.Space.four)) {
-                    if (failure != null) Text(failure, style = T.Type.small, color = T.Role.attention)
-                    Text(pane.roleStatus.ifEmpty { "Status unavailable" }, style = T.Type.small, color = T.Ink.one)
-                    if (fleet) SchedulerHosts(pane.schedulerHosts)
-                    if (pane.placementReason.isNotEmpty()) Text(pane.placement(), color = T.Ink.two, style = T.Type.small)
-                }
-                if (!fleet && others.isNotEmpty()) {
-                    Box {
-                        Text("Switch repo", Modifier.clip(RoundedCornerShape(T.Radius.two)).background(T.Role.primaryFill)
-                            .testTag("switch-repo").clickable(role = Role.Button) { choosing = true }
-                            .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), color = T.Role.primary, style = T.Type.small)
-                        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                            others.forEach { other ->
-                                Text(other.scopeName, Modifier.fillMaxWidth().testTag("switch:${other.id}")
-                                    .clickable(role = Role.Button) { choosing = false; switch(other.id) }
-                                    .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), style = T.Type.body)
-                            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+                .padding(horizontal = T.Space.eight, vertical = T.Space.four), verticalArrangement = Arrangement.spacedBy(T.Space.four)) {
+                if (failure != null) Text(failure, style = T.Type.small, color = T.Role.attention)
+                Text(pane.statusText, style = T.Type.small, color = T.Ink.one)
+                if (fleet) SchedulerHosts(pane.schedulerHosts)
+                if (pane.placementReason.isNotEmpty()) Text(pane.placement(), color = T.Ink.two, style = T.Type.small)
+            }
+            if (!fleet && others.isNotEmpty()) {
+                Box {
+                    Text("Switch repo", Modifier.clip(RoundedCornerShape(T.Radius.two)).background(T.Role.primaryFill)
+                        .testTag("switch-repo").clickable(role = Role.Button) { choosing = true }
+                        .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), color = T.Role.primary, style = T.Type.small)
+                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                        others.forEach { other ->
+                            Text(other.scopeName, Modifier.fillMaxWidth().testTag("switch:${other.id}")
+                                .clickable(role = Role.Button) { choosing = false; switch(other.id) }
+                                .heightIn(min = T.Size.controlTouch).padding(T.Space.twelve), style = T.Type.body)
                         }
                     }
                 }

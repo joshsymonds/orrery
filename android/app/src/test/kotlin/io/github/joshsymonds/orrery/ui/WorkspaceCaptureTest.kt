@@ -77,7 +77,7 @@ class WorkspaceCaptureTest {
             fun delta(seq: Long, status: String, dir: String = first) = SessionsWatchConversationResponse.newBuilder()
                 .setTranscript("a").setSeq(seq).setState(ConversationState.newBuilder()
                     .setSession(shipper.toBuilder().setDir(dir).setRoleStatus(status)))
-            var shortWindow by mutableStateOf(false)
+            var windowHeight by mutableStateOf(0)
             var selected by mutableStateOf<Destination?>(null)
             rule.setContent {
                 OrreryTheme {
@@ -85,7 +85,7 @@ class WorkspaceCaptureTest {
                         Workspace(book, client, state, selected, { selected = it }, {}) {
                             val current = selected
                             if (current == null) PaneListScreen(client, { selected = it.destination }, {}, {}, state = state)
-                            else Box(if (shortWindow) Modifier.height(120.dp) else Modifier.fillMaxSize()) {
+                            else Box(if (windowHeight > 0) Modifier.height(windowHeight.dp) else Modifier.fillMaxSize()) {
                                 SessionScreen(current.id, client, onBack = { selected = null })
                             }
                         }
@@ -108,21 +108,30 @@ class WorkspaceCaptureTest {
                 rule.onNode(header).assertIsDisplayed()
             }
             expectStatus(held)
+            watch.push(delta(2, "   ").build())
+            expectStatus("Status unavailable")
+            watch.push(delta(3, held).build())
+            expectStatus(held)
             button("head-back")
             button("switch-repo")
             rule.onNodeWithTag("composer").assertIsDisplayed()
             rule.onNodeWithText("Publication is held for review.", substring = true, useUnmergedTree = true).assertIsDisplayed()
             capture("shipper-$width")
             val longPath = "/home/user/a/very/long/path/with/several/wrapping/segments/to/project"
-            watch.push(delta(2, "In review", longPath).build())
+            watch.push(delta(4, "In review", longPath).build())
             expectStatus("In review")
             rule.onNodeWithText(held).assertDoesNotExist()
             if (width == "390") {
                 // The space left to SessionScreen after a landscape keyboard opens.
-                rule.runOnIdle { shortWindow = true }
+                rule.runOnIdle { windowHeight = 256 }
+                button("head-back")
+                button("switch-repo")
+                expectStatus("In review")
+                rule.onNodeWithText("Send").assertIsDisplayed().assertHeightIsAtLeast(T.Size.controlTouch)
+                rule.runOnIdle { windowHeight = 120 }
                 rule.onNodeWithText("Send").assertIsDisplayed().assertHeightIsAtLeast(T.Size.controlTouch)
                 rule.onNodeWithTag("composer").assertIsDisplayed()
-                rule.runOnIdle { shortWindow = false }
+                rule.runOnIdle { windowHeight = 0 }
             }
             button("head-back").performClick()
             rule.awaitUntil { rule.onAllNodesWithTag("convo:session:s").fetchSemanticsNodes().isNotEmpty() }
