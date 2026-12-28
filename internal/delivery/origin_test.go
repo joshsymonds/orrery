@@ -27,11 +27,14 @@ func TestTransferDirector(t *testing.T) {
 	if err := s.transferDirector("origin"); err != nil {
 		t.Fatal(err)
 	}
-	if s.Generation != 1 || worker.State != running || next.State != retired || s.responsible(d) || s.responsible(next) ||
-		s.Notices[0].Recipient != "origin" ||
-		s.Waits[0].Recipient != "origin" ||
-		!s.authorized(s.invocation("origin")) {
-		t.Fatal(s.Design)
+	if s.Generation != 1 || worker.State != running || next.State != retired {
+		t.Fatal("changed ongoing work or left a Director queued", s.Design)
+	}
+	if s.responsible(d) || s.responsible(next) || !s.authorized(s.invocation("origin")) {
+		t.Fatal("Director authority was not exclusive")
+	}
+	if s.Notices[0].Recipient != "origin" || s.Waits[0].Recipient != "origin" {
+		t.Fatal("lost pending work", s.Design)
 	}
 	var sent []enginehost.DeliverRequest
 	c.DirectorEvent = func(_ context.Context, r enginehost.DeliverRequest) error {
