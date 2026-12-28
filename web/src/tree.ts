@@ -36,7 +36,9 @@ const noDirectoryPlace: Place = { key: noDirectoryKey, dir: "", name: noDirector
 // Use the exact host and directory for schedule lookup. Preserve the legacy
 // blank prefix for the serving host.
 export function checkoutKey(dir: string, host: string, serving: string): string {
-  return `${host === serving ? "" : host}|${dir}`;
+  // The schedule service cleans directory separators before returning a project.
+  const path = dir.replace(/\/+/g, "/").replace(/(.)\/$/, "$1");
+  return `${host === serving ? "" : host}|${path}`;
 }
 
 // Fold only for legacy grouping. A mapped checkout may be an independent repo

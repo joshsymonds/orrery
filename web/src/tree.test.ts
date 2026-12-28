@@ -397,3 +397,10 @@ test("A schedule without listed conversations retains its exact checkout", () =>
   assert.equal(project.dir, dir);
   assert.equal(project.key, "dock|" + dir);
 });
+
+test("A server-cleaned schedule path finds its checkout even when the listed directory has a trailing slash", () => {
+  const work = makeRow({ key: "work", label: "Work", repositoryId: "one", project: "/checkout/app/" });
+  const schedule = create(ScheduleSchema, { project: { host: serving, dir: "/checkout/app" } });
+  const routes = scheduleRoutes([work], serving);
+  assert.equal(scheduleProject(schedule, serving, routes).key, treeOf([work])[0].key);
+});

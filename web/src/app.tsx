@@ -71,7 +71,7 @@ import type { StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
-import { buildTree, type Convo, type Project, projectCheckout, projectOf, scheduleRoutes, withProjects } from "./tree";
+import { buildTree, checkoutKey, type Convo, type Project, projectCheckout, projectOf, scheduleRoutes, withProjects } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree } from "./treefilter";
 import { UsageDetail, UsageStrip, usageGroups } from "./desktop/usage";
 import { snapshotView, UsageBand } from "./usageband";
@@ -1354,7 +1354,7 @@ function LiveApp({
 
   // openProject opens a project's page from its head or its address: the address names the project, and the page draws
   // in the page area. It is a navigation.
-  const openProject = navigated((key: string, source: string = "") => {
+  const openProject = navigated((key: string, source: string = cursorRow?.serviceRole ? "" : cursorKey) => {
     setProjectSource(source);
     setProjectKey(key);
     setRowOpened(true);
@@ -2418,7 +2418,8 @@ function LiveApp({
             setScheduling(null);
             setOpenSchedule(schedule.id);
             const saved = scheduleProject(schedule, serving, routes);
-            const source = shownRows.find(row => row.host === saved.host && row.project === saved.dir);
+            const checkout = checkoutKey(saved.dir, saved.host, serving);
+            const source = shownRows.find(row => checkoutKey(row.project, row.host, serving) === checkout);
             openProject(saved.key, source?.key);
           }}
           onClose={() => setScheduling(null)}

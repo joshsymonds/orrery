@@ -224,3 +224,15 @@ test("Scheduling from the Shipper's directory returns to that checkout after sav
     assert.equal((await shows(".proj-head .path")).textContent, dir);
   });
 });
+
+test("Opening the card from an older remote conversation keeps that working checkout", async t => {
+  await withApp(t, [
+    row("remote", { repositoryId: "opaque", started: 1, host: "brine", project: "/remote/lighthouse" }),
+    row("newer", { repositoryId: "opaque", started: 2 }),
+    row("ship", { repositoryId: "opaque", serviceRole: "shipper", project: "/controller/app" }),
+  ], {}, async ({ press, shows }) => {
+    await press('.dir [data-key="session:remote"]');
+    await press("button.proj");
+    assert.equal((await shows(".proj-head .path")).textContent, "/remote/lighthouse");
+  });
+});
