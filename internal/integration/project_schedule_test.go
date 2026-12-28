@@ -356,3 +356,57 @@ func (p *deliveryProject) probe(t *testing.T, driver *clock.Driver, page orreryv
 	}
 	run.send(t, fields{"prose": "Probed"})
 }
+
+// The page names the selected checkout on B. Its name looks like a linked
+// worktree of app, but these are two independent Git repositories.
+func TestRemoteScheduleCheckout(t *testing.T) {
+	p, driver := scheduledProject(t)
+	main := filepath.Join(p.root, "destination", "work", "app")
+	checkout := main + ".worktrees/demo"
+	p.git(t, "init", "-q", main)
+	p.git(t, "init", "-q", checkout)
+	secret := p.destination(t)
+	start, addr := portableController(t, p, secret)
+	daemon := start()
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	node := portableNode(t, p, addr, secret)
+	defer func() { wantExit(t, node.stop(t), 0) }()
+	waittest.Until(t, node.done, "destination heartbeat", func() bool {
+		for _, r := range p.hostReports(t) {
+			if r.Host == "destination" {
+				return true
+			}
+		}
+		return false
+	})
+	page := p.page(t)
+	ctx := t.Context()
+	project := &orreryv1.ScheduleProject{Host: "destination", Dir: checkout}
+	made, err := page.Create(ctx, guardedRequest(&orreryv1.SchedulesCreateRequest{
+		Project: project, Title: "Inspect demo", Prompt: experimentPrompt, Timing: &orreryv1.ScheduleTiming{After: "1h"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := made.Msg.Schedule.Id
+	got, err := page.Get(ctx, guardedRequest(&orreryv1.SchedulesGetRequest{Id: id}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*orreryv1.Schedule{made.Msg.Schedule, got.Msg.Schedule} {
+		if s.Project.Host != project.Host || s.Project.Dir != checkout || s.Effective.Host != project.Host || s.Effective.Dir != checkout {
+			t.Errorf("project %v, runs in %v, want %v", s.Project, s.Effective, project)
+		}
+	}
+	listed, err := page.List(ctx, guardedRequest(&orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Host: project.Host, Dir: main}}))
+	if err != nil || len(listed.Msg.Schedules) != 0 {
+		t.Errorf("other repository sees demo: %v, %v", listed, err)
+	}
+	advance(t, driver, time.Hour)
+	run := p.goalPeer(t)
+	if run.Cwd != checkout || !strings.Contains(run.Prompt, experimentPrompt) {
+		t.Errorf("run %s launched in %s, want %s with scheduled prompt", run.Session, run.Cwd, checkout)
+	}
+	run.send(t, fields{"prose": "Inspected"})
+	p.noOtherConversation(t, 1)
+}
