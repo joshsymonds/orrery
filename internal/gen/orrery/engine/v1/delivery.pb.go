@@ -7199,9 +7199,11 @@ type Dependency struct {
 	SignalPosition    int64                  `protobuf:"varint,5,opt,name=signal_position,json=signalPosition,proto3" json:"signal_position,omitempty"`
 	OperationId       string                 `protobuf:"bytes,6,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	RequireAcceptance bool                   `protobuf:"varint,7,opt,name=require_acceptance,json=requireAcceptance,proto3" json:"require_acceptance,omitempty"`
-	Until             int64                  `protobuf:"varint,200,opt,name=until,proto3" json:"until,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The Design generation that retired this wait or its pending answer.
+	SupersededBy  int64 `protobuf:"varint,8,opt,name=superseded_by,json=supersededBy,proto3" json:"superseded_by,omitempty"`
+	Until         int64 `protobuf:"varint,200,opt,name=until,proto3" json:"until,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Dependency) Reset() {
@@ -7283,6 +7285,13 @@ func (x *Dependency) GetRequireAcceptance() bool {
 	return false
 }
 
+func (x *Dependency) GetSupersededBy() int64 {
+	if x != nil {
+		return x.SupersededBy
+	}
+	return 0
+}
+
 func (x *Dependency) GetUntil() int64 {
 	if x != nil {
 		return x.Until
@@ -7302,8 +7311,10 @@ type Notice struct {
 	Acknowledged   bool    `protobuf:"varint,6,opt,name=acknowledged,proto3" json:"acknowledged,omitempty"`
 	QuestionId     string  `protobuf:"bytes,7,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
 	SignalPosition int64   `protobuf:"varint,8,opt,name=signal_position,json=signalPosition,proto3" json:"signal_position,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The Design generation that retired this notice or its forwarded question.
+	SupersededBy  int64 `protobuf:"varint,10,opt,name=superseded_by,json=supersededBy,proto3" json:"superseded_by,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Notice) Reset() {
@@ -7395,6 +7406,13 @@ func (x *Notice) GetQuestionId() string {
 func (x *Notice) GetSignalPosition() int64 {
 	if x != nil {
 		return x.SignalPosition
+	}
+	return 0
+}
+
+func (x *Notice) GetSupersededBy() int64 {
+	if x != nil {
+		return x.SupersededBy
 	}
 	return 0
 }
@@ -7704,7 +7722,9 @@ type DeliveryRecord struct {
 	Conversation    string          `protobuf:"bytes,4,opt,name=conversation,proto3" json:"conversation,omitempty"`
 	InstructionSeq  int64           `protobuf:"varint,5,opt,name=instruction_seq,json=instructionSeq,proto3" json:"instruction_seq,omitempty"`
 	DirectorMessage string          `protobuf:"bytes,6,opt,name=director_message,json=directorMessage,proto3" json:"director_message,omitempty"`
-	Lane            *ShippingLane   `protobuf:"bytes,7,opt,name=lane,proto3" json:"lane,omitempty"`
+	// Signals already recorded when this agreement took effect, including before a transfer.
+	DirectorPriorSignals int64         `protobuf:"varint,12,opt,name=director_prior_signals,json=directorPriorSignals,proto3" json:"director_prior_signals,omitempty"`
+	Lane                 *ShippingLane `protobuf:"bytes,7,opt,name=lane,proto3" json:"lane,omitempty"`
 	// The package state of internal/delivery/rollout by Candidate, as JSON.
 	Rollouts map[string][]byte `protobuf:"bytes,8,rep,name=rollouts,proto3" json:"rollouts,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// The package state of internal/delivery/acceptance, as JSON.
@@ -7814,6 +7834,13 @@ func (x *DeliveryRecord) GetDirectorMessage() string {
 		return x.DirectorMessage
 	}
 	return ""
+}
+
+func (x *DeliveryRecord) GetDirectorPriorSignals() int64 {
+	if x != nil {
+		return x.DirectorPriorSignals
+	}
+	return 0
 }
 
 func (x *DeliveryRecord) GetLane() *ShippingLane {
@@ -14855,7 +14882,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\astopped\x18\x15 \x01(\bR\astopped\x12 \n" +
 	"\vuncommitted\x18\x16 \x01(\bR\vuncommitted\x12=\n" +
 	"\vreview_task\x18\x17 \x01(\v2\x1c.orrery.engine.v1.ReviewTaskR\n" +
-	"reviewTask\"\xa4\x02\n" +
+	"reviewTask\"\xc9\x02\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +
@@ -14864,8 +14891,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06inline\x18\x04 \x01(\bR\x06inline\x12'\n" +
 	"\x0fsignal_position\x18\x05 \x01(\x03R\x0esignalPosition\x12!\n" +
 	"\foperation_id\x18\x06 \x01(\tR\voperationId\x12-\n" +
-	"\x12require_acceptance\x18\a \x01(\bR\x11requireAcceptance\x12\x15\n" +
-	"\x05until\x18\xc8\x01 \x01(\x03R\x05until\"\xad\x02\n" +
+	"\x12require_acceptance\x18\a \x01(\bR\x11requireAcceptance\x12#\n" +
+	"\rsuperseded_by\x18\b \x01(\x03R\fsupersededBy\x12\x15\n" +
+	"\x05until\x18\xc8\x01 \x01(\x03R\x05until\"\xd2\x02\n" +
 	"\x06Notice\x126\n" +
 	"\tforwarded\x18\t \x01(\v2\x18.orrery.engine.v1.SignalR\tforwarded\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
@@ -14876,7 +14904,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\facknowledged\x18\x06 \x01(\bR\facknowledged\x12\x1f\n" +
 	"\vquestion_id\x18\a \x01(\tR\n" +
 	"questionId\x12'\n" +
-	"\x0fsignal_position\x18\b \x01(\x03R\x0esignalPosition\"\xa2\x0e\n" +
+	"\x0fsignal_position\x18\b \x01(\x03R\x0esignalPosition\x12#\n" +
+	"\rsuperseded_by\x18\n" +
+	" \x01(\x03R\fsupersededBy\"\xa2\x0e\n" +
 	"\x06Design\x12)\n" +
 	"\x10director_session\x18= \x01(\tR\x0fdirectorSession\x12D\n" +
 	"\rdeliberations\x18\x18 \x03(\v2\x1e.orrery.engine.v1.DeliberationR\rdeliberations\x12?\n" +
@@ -14915,7 +14945,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\asources\x18\x17 \x03(\v2 .orrery.engine.v1.ShippingMemberR\asources\x12>\n" +
 	"\baudience\x18d \x03(\v2\".orrery.engine.v1.AudienceDecisionR\baudience\x123\n" +
 	"\x05scope\x18e \x01(\v2\x1d.orrery.engine.v1.DesignScopeR\x05scope\x12@\n" +
-	"\tincidents\x18\xb4\x01 \x03(\v2!.orrery.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xf5\f\n" +
+	"\tincidents\x18\xb4\x01 \x03(\v2!.orrery.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xab\r\n" +
 	"\x0eDeliveryRecord\x12%\n" +
 	"\x0echecks_retired\x18* \x01(\bR\rchecksRetired\x12M\n" +
 	"\tconsumers\x18( \x03(\v2/.orrery.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12Y\n" +
@@ -14927,7 +14957,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\aoutputs\x18\x03 \x03(\v2-.orrery.engine.v1.DeliveryRecord.OutputsEntryR\aoutputs\x12\"\n" +
 	"\fconversation\x18\x04 \x01(\tR\fconversation\x12'\n" +
 	"\x0finstruction_seq\x18\x05 \x01(\x03R\x0einstructionSeq\x12)\n" +
-	"\x10director_message\x18\x06 \x01(\tR\x0fdirectorMessage\x122\n" +
+	"\x10director_message\x18\x06 \x01(\tR\x0fdirectorMessage\x124\n" +
+	"\x16director_prior_signals\x18\f \x01(\x03R\x14directorPriorSignals\x122\n" +
 	"\x04lane\x18\a \x01(\v2\x1e.orrery.engine.v1.ShippingLaneR\x04lane\x12J\n" +
 	"\brollouts\x18\b \x03(\v2..orrery.engine.v1.DeliveryRecord.RolloutsEntryR\brollouts\x12\x1e\n" +
 	"\n" +

@@ -72,7 +72,7 @@ func (s *state) answerAssembly(actor *v1.Invocation, answer *v1.Signal) bool {
 	}
 	for _, n := range s.Notices {
 		if n.Forwarded == nil || n.QuestionId != answer.QuestionId || n.Forwarded.Event != answer.Event ||
-			n.SignalPosition != 0 {
+			n.SignalPosition != 0 || n.SupersededBy != 0 {
 			continue
 		}
 		if !slices.ContainsFunc(

@@ -95,7 +95,7 @@ func (s *state) progressPending() bool {
 	// An internal watch for a Change or its acceptance cannot produce that
 	// outcome. If nobody can advance it, surface the stall and keep the wait.
 	for _, w := range s.Waits {
-		if !w.Satisfied && w.Reason.Change == "" {
+		if pendingWait(w) && w.Reason.Change == "" {
 			i := s.invocation(w.Recipient)
 			if s.currentRecipient(i) && s.responsible(i) {
 				return true

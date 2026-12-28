@@ -530,7 +530,7 @@ func (s *state) assessmentBlocked(k *v1.Candidate) bool {
 
 func (s *state) waitingForAnswer(id string) bool {
 	return slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
-		return w.Recipient == id && !w.Inline && (!w.Satisfied || !s.consumed(w))
+		return w.Recipient == id && s.awaitingAnswer(w)
 	})
 }
 
@@ -643,7 +643,8 @@ func (s *state) published(r *v1.Release, k *v1.Candidate, execution string) {
 // resolving its Finding are separate decisions.
 func (c *Controller) deliver(ctx context.Context, s *state) error {
 	for _, n := range s.Notices {
-		if n.Acknowledged || n.DeliveredTo != "" || n.Recipient == owner || n.Recipient == s.DirectorSession {
+		if n.Acknowledged || n.SupersededBy != 0 || n.DeliveredTo != "" || n.Recipient == owner ||
+			n.Recipient == s.DirectorSession {
 			continue
 		}
 		i := s.invocation(n.Recipient)
@@ -1018,7 +1019,7 @@ func (s *state) contribution(ch *v1.Change) bool {
 // Either side of a dependency can become current last.
 func (s *state) offerContribution(ch *v1.Change, w *v1.Dependency) bool {
 	revision := s.contributionRevision(ch, w.RequireAcceptance)
-	if revision == "" || !s.currentRecipient(s.invocation(w.Recipient)) {
+	if revision == "" || !pendingWait(w) || !s.currentRecipient(s.invocation(w.Recipient)) {
 		return false
 	}
 	reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: revision}

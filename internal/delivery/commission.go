@@ -61,6 +61,7 @@ func (s *state) invocation(id string) *v1.Invocation {
 		return &v1.Invocation{
 			Id: id, Role: director, Subject: subject(designKind, s.id), Generation: s.Generation,
 			State: running, Base: s.agreement().Base, Discussion: !s.agreement().AuthorizeWork,
+			PriorSignals: s.record.GetDirectorPriorSignals(),
 		}
 	}
 	for _, i := range s.Invocations {
@@ -496,6 +497,7 @@ func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string)
 	keepPaused := s.Generation > 0 && s.agreement().AuthorizeWork && s.Execution == paused
 	s.Generation++
 	s.Agreements = append(s.Agreements, a)
+	s.beginDirectorGeneration()
 	s.Execution = paused
 	sub := subject(designKind, s.id)
 	if a.AuthorizeWork {
@@ -505,6 +507,29 @@ func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string)
 		s.direct(a.OperationId, cause, a.Base)
 	}
 	c.history(s, owner, a.OperationId, cause, "", sub)
+}
+
+// The conversation keeps its identity across agreements. Retire its pending
+// work before routing the amendment, keeping the original recipients and
+// signal positions for inspection. A commissioned Design can transfer later.
+func (s *state) beginDirectorGeneration() {
+	s.record.DirectorPriorSignals = int64(len(s.Signals))
+	if s.DirectorSession == "" {
+		return
+	}
+	for _, w := range s.Waits {
+		if w.Recipient == s.DirectorSession && s.awaitingAnswer(w) {
+			w.SupersededBy = s.Generation
+		}
+	}
+	for _, n := range s.Notices {
+		// A transferred question can still name the original Director as its source.
+		question := n.Recipient == owner && n.QuestionId != "" && s.invocation(n.Source).GetRole() == director
+		unanswered := n.Forwarded != nil && n.SignalPosition == 0
+		if (n.Recipient == s.DirectorSession || question) && (!n.Acknowledged || unanswered) && n.SupersededBy == 0 {
+			n.SupersededBy = s.Generation
+		}
+	}
 }
 
 func (c *Controller) updateSettings(s *state, a *v1.AgreeRequest) {

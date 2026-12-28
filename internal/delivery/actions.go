@@ -418,11 +418,20 @@ func (s *state) currentRecipient(i *v1.Invocation) bool {
 	return ch.Generation == s.Generation && ch.Engineer == i.Id && ch.CommissionVersion == i.CommissionVersion
 }
 
+func pendingWait(w *v1.Dependency) bool {
+	return !w.Satisfied && w.SupersededBy == 0
+}
+
+// An answer can still be waiting for delivery after the signal was recorded.
+func (s *state) awaitingAnswer(w *v1.Dependency) bool {
+	return w.SupersededBy == 0 && !w.Inline && (!w.Satisfied || !s.consumed(w))
+}
+
 func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
-	i := s.invocation(w.Recipient)
-	if w.Satisfied || signal.Event != w.Reason.Event {
+	if !pendingWait(w) || signal.Event != w.Reason.Event {
 		return
 	}
+	i := s.invocation(w.Recipient)
 	w.Satisfied = true
 	w.SignalPosition = int64(len(s.Signals))
 	if !s.currentRecipient(i) || !s.responsible(i) {
@@ -498,7 +507,7 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 
 func (s *state) acknowledge(recipient, id string) error {
 	for _, n := range s.Notices {
-		if n.Id != id {
+		if n.Id != id || n.SupersededBy != 0 {
 			continue
 		}
 		// A successor Director receives unresolved notices in its brief.

@@ -877,6 +877,8 @@ message Dependency {
   int64 signal_position = 5;
   string operation_id = 6;
   bool require_acceptance = 7;
+  // The Design generation that retired this wait or its pending answer.
+  int64 superseded_by = 8;
   int64 until = 200;
 }
 
@@ -891,6 +893,8 @@ message Notice {
   bool acknowledged = 6;
   string question_id = 7;
   int64 signal_position = 8;
+  // The Design generation that retired this notice or its forwarded question.
+  int64 superseded_by = 10;
 }
 
 message Design {
@@ -948,6 +952,8 @@ message DeliveryRecord {
   string conversation = 4;
   int64 instruction_seq = 5;
   string director_message = 6;
+  // Signals already recorded when this agreement took effect, including before a transfer.
+  int64 director_prior_signals = 12;
   ShippingLane lane = 7;
   // The package state of internal/delivery/rollout by Candidate, as JSON.
   map<string, bytes> rollouts = 8;

@@ -97,8 +97,8 @@ func section(d *v1.Design, part string) (*v1.Design, error) {
 		return d, nil
 	case partIndex:
 		d.Agreements = d.Agreements[max(len(d.Agreements)-1, 0):]
-		d.Waits = keep(d.Waits, func(w *v1.Dependency) bool { return !w.Satisfied })
-		d.Notices = keep(d.Notices, func(n *v1.Notice) bool { return !n.Acknowledged })
+		d.Waits = keep(d.Waits, func(w *v1.Dependency) bool { return !w.Satisfied && w.SupersededBy == 0 })
+		d.Notices = keep(d.Notices, func(n *v1.Notice) bool { return !n.Acknowledged && n.SupersededBy == 0 })
 		d.Incidents = keep(d.Incidents, func(i *v1.ReleaseIncident) bool { return i.Resolved == 0 })
 		d.History, d.Signals = nil, nil
 		return d, nil

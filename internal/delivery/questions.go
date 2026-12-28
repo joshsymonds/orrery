@@ -84,7 +84,7 @@ func (s *state) recoverQuestions(i *v1.Invocation) {
 	}
 	for _, w := range s.Waits {
 		q := w.Reason
-		if w.Satisfied || q.QuestionId == "" {
+		if !pendingWait(w) || q.QuestionId == "" {
 			continue
 		}
 		asker := s.invocation(w.Recipient)
@@ -136,7 +136,7 @@ func (s *state) answer(actor *v1.Invocation, answer *v1.Signal) error {
 	var selected *v1.Dependency
 	for _, w := range s.Waits {
 		q := w.Reason
-		if w.Satisfied || q.QuestionId == "" || q.Event != answer.Event ||
+		if !pendingWait(w) || q.QuestionId == "" || q.Event != answer.Event ||
 			(answer.QuestionId != "" && answer.QuestionId != q.QuestionId) {
 			continue
 		}

@@ -832,7 +832,7 @@ func (s *state) outstandingWaits(m *v1.Fulfillment) (map[string]bool, map[string
 	waits := map[string]bool{}
 	for _, w := range s.Waits {
 		i := s.invocation(w.Recipient)
-		if w.Satisfied || !s.currentRecipient(i) || !s.responsible(i) {
+		if !pendingWait(w) || !s.currentRecipient(i) || !s.responsible(i) {
 			continue
 		}
 		if (i.Role == engineer || i.Role == reviewer) && s.accountedExecution(m, i) ||

@@ -42,7 +42,7 @@ func (c *Controller) dispatchDirector(ctx context.Context, s *state) error {
 		return nil
 	}
 	for _, n := range s.Notices {
-		if n.Recipient != s.DirectorSession || n.Acknowledged {
+		if n.Recipient != s.DirectorSession || n.Acknowledged || n.SupersededBy != 0 {
 			continue
 		}
 		key := directorPromptID(s, n)
@@ -76,6 +76,7 @@ func (c *Controller) startDirectorNotice(
 	ctx, cancel := context.WithCancel(parent)
 	gate, id, generation := s.gate, s.id, s.Generation
 	gate.notifying = cancel
+	gate.noticeGeneration = generation
 	c.wg.Go(func() {
 		defer cancel()
 		err := c.DirectorEvent(ctx, req)
