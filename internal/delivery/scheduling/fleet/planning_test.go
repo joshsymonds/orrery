@@ -3,6 +3,7 @@ package fleet_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -194,4 +195,94 @@ func TestPlanningChosenBackfillKeepsLaunchBoundary(t *testing.T) {
 	if !errors.As(err, &refused) || !slices.Contains(codes(refused.Reasons), "b:held") {
 		t.Fatalf("late chosen launch = %v", err)
 	}
+}
+
+func TestPlanningBackfillPreservesBudget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		budget, host int64
+		allow        bool
+	}{
+		{"shared", 5000, 0, false},
+		{"host", 6000, 5000, false},
+		{"exact", 5500, 5500, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			y := newYard(t)
+			b := hostB()
+			b.MicrosPerHour, b.BudgetMicros = 12000, tc.host
+			y.join(b)
+			y.must(y.SetBudget(t.Context(), "design", tc.budget))
+			// Running commits 1000, the waiter needs 4000 and the backfill costs 500.
+			y.enqueue(job("running", size(2, 4, 0), chargeDesign, lasting(10*time.Minute, 10*time.Minute)))
+			running := admitted(t, y.round(), "running")
+			y.launch(running)
+			y.enqueue(job("head", size(4, 8, 0), chargeDesign, func(q *fleet.Request) { q.Priority = 1 }),
+				job("short", size(2, 4, 0), chargeDesign, lasting(5*time.Minute, 5*time.Minute)))
+			r := y.round()
+			if d := decision(t, r, "head"); !d.Earliest.Equal(epoch().Add(10 * time.Minute)) {
+				t.Errorf("head = %+v", d)
+			}
+			if tc.allow {
+				wantPlaced(t, r, map[string]string{"short": "b"})
+			} else {
+				wantPlaced(t, r, map[string]string{})
+				if d := decision(t, r, "short"); !slices.Contains(codes(d.Reasons), "b:held") {
+					t.Errorf("short = %+v", d)
+				}
+			}
+			for _, a := range r.Admitted {
+				y.launch(a)
+				y.pass(5 * time.Minute)
+				y.finish(a, 5*time.Minute)
+			}
+			y.pass(epoch().Add(10 * time.Minute).Sub(y.clock.now()))
+			y.finish(running, 10*time.Minute)
+			wantPlaced(t, y.round(), map[string]string{"head": "b"})
+		})
+	}
+}
+
+func TestPlanningCombinedBackfills(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	y.join(hostB())
+	y.enqueue(job("running", size(2, 4, 0), lasting(10*time.Minute, 10*time.Minute)))
+	running := admitted(t, y.round(), "running")
+	y.launch(running)
+	y.enqueue(job("head", size(3, 6, 0), func(q *fleet.Request) { q.Priority = 2 }),
+		job("first", size(1, 1, 0), lasting(time.Minute, 10*time.Minute), func(q *fleet.Request) {
+			q.Priority, q.Cleanup = 1, time.Minute
+		}),
+		job("second", size(1, 1, 0)))
+	r := y.round()
+	wantPlaced(t, r, map[string]string{"first": "b"})
+	if d := decision(t, r, "second"); !slices.Contains(codes(d.Reasons), "b:held") {
+		t.Errorf("second = %+v", d)
+	}
+	wantPlaced(t, y.round(), map[string]string{})
+	y.launch(admitted(t, r, "first"))
+	wantPlaced(t, y.round(), map[string]string{})
+	y.pass(10 * time.Minute)
+	y.finish(running, 10*time.Minute)
+	wantPlaced(t, y.round(), map[string]string{"head": "b"})
+}
+
+func TestPlanningPriorityAging(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	y.join(hostB())
+	y.enqueue(
+		job(
+			"fresh",
+			size(4, 8, 0),
+			func(q *fleet.Request) { q.Priority, q.Deadline = math.MaxInt, epoch().Add(10*time.Minute) },
+		),
+		job("waiting", size(4, 8, 0), func(q *fleet.Request) {
+			q.Priority, q.Submitted = math.MaxInt, epoch().Add(-30*time.Minute)
+		}),
+	)
+	wantPlaced(t, y.round(), map[string]string{"waiting": "b"})
 }
