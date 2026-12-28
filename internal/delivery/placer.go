@@ -316,7 +316,7 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 		for _, r := range snap.Live {
 			c.fly(ctx, r)
 		}
-		return sooner(hold, expiry), nil
+		return sooner(sooner(hold, expiry), c.ledger.HostChangeDelay(snap)), nil
 	}
 	round, err := c.ledger.Schedule(ctx)
 	if err != nil {
@@ -336,7 +336,7 @@ func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
 	if !round.NextWake.IsZero() {
 		next = min(next, max(round.NextWake.Sub(c.now()), time.Millisecond))
 	}
-	return next, nil
+	return sooner(next, c.ledger.HostChangeDelay(snap)), nil
 }
 
 // closeSettled completes the record of each run that the ledger has settled. The ledger can be ahead: its host was lost
@@ -444,7 +444,10 @@ func (c *Controller) observeHosts(ctx context.Context, snap fleet.Snapshot) time
 			every = observeQuiet
 		}
 		next = min(next, every)
-		if st.SeenAt.IsZero() || c.now().Sub(st.SeenAt) >= every-retryAfter {
+		// An unrelated wake must not restart the sample period.
+		if remaining := st.SeenAt.Add(every).Sub(c.now()); remaining > retryAfter {
+			next = min(next, remaining)
+		} else {
 			c.observeLater(ctx, st.Host.ID)
 		}
 	}

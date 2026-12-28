@@ -125,11 +125,32 @@ func (s *state) unready(p Policy, m *member, q Request, need Resources, now time
 		cost := ceiling(h, q, need)
 		inBudget, onHost := s.committed(q)
 		b := s.Budgets[q.Budget]
-		if cost > b.Limit-b.Spent-inBudget || h.BudgetMicros > 0 && cost > h.BudgetMicros-s.Spent[h.ID]-onHost[h.ID] {
-			add(ReasonCommitted, fmt.Sprintf("may cost %d micros, and running work has committed the rest", cost))
+		switch {
+		case cost > b.Limit-b.Spent-inBudget:
+			add(ReasonCommitted, s.commitmentDetail(cost, inBudget, "budget "+q.Budget, func(r *holding) bool {
+				return r.Request.Budget == q.Budget
+			}))
+		case h.BudgetMicros > 0 && cost > h.BudgetMicros-s.Spent[h.ID]-onHost[h.ID]:
+			add(ReasonCommitted, s.commitmentDetail(cost, onHost[h.ID], "host budget", func(r *holding) bool {
+				return r.Host == h.ID
+			}))
 		}
 	}
 	return out
+}
+
+func (s *state) commitmentDetail(cost, committed int64, scope string, applies func(*holding) bool) string {
+	detail := fmt.Sprintf("may cost %d micros, %s already has %d micros committed", cost, scope, committed)
+	var awaiting int64
+	for _, r := range s.Unanswered {
+		if applies(r) {
+			awaiting = addCost(awaiting, r.CeilingMicros)
+		}
+	}
+	if awaiting > 0 {
+		detail += fmt.Sprintf(", including %d held for unanswered dispatches", awaiting)
+	}
+	return detail
 }
 
 // committed sums the ceilings of live reservations, other than q's own, against q's budget and each host.
@@ -229,12 +250,20 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 
 // Relevant reports whether a new availability sample could make this member a candidate for queued work.
 func (s Snapshot) Relevant(h HostStatus) bool {
-	st := state{Budgets: map[string]*budget{}, Spent: map[string]int64{h.Host.ID: h.SpentMicros}}
+	if s.PlacementOff || s.At.Before(h.Owner.ReservedUntil) || h.Draining || len(s.Queue) == 0 {
+		return false
+	}
+	// A sample cannot release a budget commitment, including a dispatch
+	// still awaiting an answer after the host was lost.
+	st := state{
+		Budgets: map[string]*budget{},
+		Spent:   map[string]int64{h.Host.ID: addCost(h.SpentMicros, h.CommittedMicros)},
+	}
 	for _, b := range s.Budgets {
-		st.Budgets[b.ID] = &budget{Limit: b.LimitMicros, Spent: b.SpentMicros}
+		st.Budgets[b.ID] = &budget{Limit: b.LimitMicros, Spent: addCost(b.SpentMicros, b.CommittedMicros)}
 	}
 	m := &member{Host: h.Host}
-	return !s.At.Before(h.Owner.ReservedUntil) && !h.Draining && slices.ContainsFunc(s.Queue, func(q Queued) bool {
-		return len(st.unfit(m, q.Request, q.Request.Need, s.At)) == 0
+	return slices.ContainsFunc(s.Queue, func(q Queued) bool {
+		return len(st.unfit(m, q.Request, st.demand(q.Request, m), s.At)) == 0
 	})
 }
