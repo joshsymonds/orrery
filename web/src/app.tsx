@@ -385,8 +385,10 @@ function LiveApp({
   const cursorOlder = useRef<() => void>(() => {});
   const pinnedOlder = useRef<() => void>(() => {});
   const handler = useRef<(event: KeyboardEvent) => void>();
-  // The changed time each row had when its seen write succeeded. A row reads as seen until its changed time moves past it.
-  const [seenWritten, setSeenWritten] = useState<Map<string, number>>(() => new Map());
+  // A service can reply again in the same second. Its successful read covers only
+  // this list's row. Don't retain the old snapshot after a refresh.
+  // Ordinary rows stay read until their changed time advances.
+  const [seenWritten, setSeenWritten] = useState<Map<string, number | WeakRef<Row>>>(() => new Map());
   const [seenError, setSeenError] = useState("");
   // The answer's life for the middle conversation's own question, and the note its Ask's last call left.
   const [askState, setAskState] = useState<AskState>({ phase: "idle" });
@@ -767,7 +769,11 @@ function LiveApp({
   const writeSeen = (row: Row) =>
     seenWrite(
       () => actions.markSeen(clients, row),
-      () => setSeenWritten((previous) => new Map(previous).set(row.key, row.changed)),
+      () => {
+        if (row.serviceRole && !row.unseen) return;
+        const mark = row.serviceRole ? new WeakRef(row) : row.changed;
+        setSeenWritten((previous) => new Map(previous).set(row.key, mark));
+      },
     );
 
   // Only a successful local archive closes a reader. Check the live selection
@@ -2436,10 +2442,10 @@ function LiveApp({
   );
 }
 
-// readAsSeen clears a row's unseen mark once its seen write succeeded, until its changed time moves past the one it had.
-function readAsSeen(row: Row, written: Map<string, number>): Row {
-  const writtenAt = written.get(row.key);
-  return row.unseen && writtenAt !== undefined && row.changed <= writtenAt ? { ...row, unseen: false } : row;
+function readAsSeen(row: Row, written: ReadonlyMap<string, number | WeakRef<Row>>): Row {
+  const mark = written.get(row.key);
+  const covered = typeof mark === "number" ? row.changed <= mark : row === mark?.deref();
+  return row.unseen && covered ? { ...row, unseen: false } : row;
 }
 
 // HeldParts is what a held card or sheet draws, as a render drew it: the thing, its title, its pill, and its body.
