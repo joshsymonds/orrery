@@ -570,6 +570,7 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 		idx.checkouts = make(map[string]map[string]string)
 	}
 	previous := idx.checkouts[host]
+	discovered := idx.discovered
 	idx.checkouts[host] = maps.Clone(roots)
 	for _, row := range rows {
 		idx.rememberAddress(row.ID, projectLocation{host, row.Dir})
@@ -592,8 +593,11 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 		if refresh {
 			// Refresh the directory even without a transcript event.
 			wakes = append(wakes, after.root(loc).threadID())
-			if len(previous) > 0 {
-				wakes = append(wakes, before.root(loc).threadID())
+			// A virtual reader on the original directory has no session
+			// row yet. Include that address when discovery exposed it.
+			prior := before.root(loc).threadID()
+			if _, visible := discovered[prior]; visible || len(previous) > 0 {
+				wakes = append(wakes, prior)
 			}
 		}
 		for len(rows) > 0 && rows[0].Dir == loc.dir {

@@ -102,3 +102,19 @@ func TestThreadAliasFirstPrompt(t *testing.T) {
 		t.Fatal(wakes)
 	}
 }
+
+func TestThreadVirtualCheckoutRefresh(t *testing.T) {
+	y := newYard(t)
+	remoteThreadRows(t, y, store.EngineAdd{ID: "child", Host: "worker", Dir: remoteChild})
+	if _, err := y.directory(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var wakes []string
+	y.ThreadChanges = func(_ int64, ids []string) { wakes = append(wakes, ids...) }
+	remoteRoots(t, y, map[string]string{remoteRepo: remoteRepo})
+	for _, dir := range []string{remoteChild, remoteRepo} {
+		if !slices.Contains(wakes, projectLocation{"worker", dir}.threadID()) {
+			t.Errorf("missed %s: %v", dir, wakes)
+		}
+	}
+}
