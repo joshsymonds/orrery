@@ -23,7 +23,7 @@ type hostSample struct {
 	Root     string `json:"root"`
 	Boot     string `json:"boot"`
 	// Busy is the processor time of the whole host, and Memory what is not available now.
-	StorageCPU time.Duration `json:"storageCPU,omitempty"`
+	StorageCPU time.Duration `json:"storageCpu,omitempty"`
 	Busy       time.Duration `json:"busy"`
 	Memory     int64         `json:"memory"`
 	// Storage is measured in bytes. Only CPU counters are needed for comparisons across samples.

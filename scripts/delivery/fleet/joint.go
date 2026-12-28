@@ -367,6 +367,10 @@ func fencedPrecedes(peer *receipt, verb, phase string) bool {
 	if verb == jointReserve || !peer.Now.at(peer.Operation.Desired) {
 		return false
 	}
+	return committedPrecedes(peer, verb, phase)
+}
+
+func committedPrecedes(peer *receipt, verb, phase string) bool {
 	if verb == jointCommit || phase == jointCommitted {
 		return peer.Joint == jointCommitted
 	}

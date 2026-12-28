@@ -213,14 +213,14 @@ func (s *Store) pruneEvents(ctx context.Context, cutoff, batch int64) error {
 	}
 	page := sqlcgen.ListPrunableEventSeqsParams{Cutoff: cutoff, Newest: newest, Batch: batch}
 	for {
-		seqs, err := reader.ListPrunableEventSeqs(ctx, page)
-		if err != nil {
-			return fmt.Errorf("list prunable events: %w", err)
+		seqs, listErr := reader.ListPrunableEventSeqs(ctx, page)
+		if listErr != nil {
+			return fmt.Errorf("list prunable events: %w", listErr)
 		}
-		if err := s.write(ctx, func(q *sqlcgen.Queries) error {
+		if writeErr := s.write(ctx, func(q *sqlcgen.Queries) error {
 			return q.PruneEvents(ctx, sqlcgen.PruneEventsParams{Seqs: seqs, Cutoff: cutoff})
-		}); err != nil {
-			return err
+		}); writeErr != nil {
+			return writeErr
 		}
 		if int64(len(seqs)) < batch {
 			return nil

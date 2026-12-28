@@ -148,12 +148,21 @@ func TestPruneRetainedPrefixOnReadPool(t *testing.T) {
 	opt, counter := storetest.Counting()
 	s, path := openPruneStore(t, opt)
 	at := time.Unix(1_700_000_000, 0)
-	ops := []store.EngineOp{store.EngineAdd{ID: "role", Kind: store.KindService, State: "working"}}
+	ops := make([]store.EngineOp, 0, 46)
+	ops = append(ops, store.EngineAdd{ID: "role", Kind: store.KindService, State: "working"})
 	for i := range 20 {
 		id := fmt.Sprintf("turn-%d", i)
-		ops = append(ops,
-			store.EnginePrompt{ID: "role", OwnerVerified: true, Sender: store.PromptSenderOwner, PromptID: id, Text: id},
-			store.ServiceReply{ID: "role", Message: id, Text: "reply"})
+		ops = append(
+			ops,
+			store.EnginePrompt{
+				ID:            "role",
+				OwnerVerified: true,
+				Sender:        store.PromptSenderOwner,
+				PromptID:      id,
+				Text:          id,
+			},
+			store.ServiceReply{ID: "role", Message: id, Text: "reply"},
+		)
 	}
 	for i := range 5 {
 		ops = append(ops, store.ServiceSeen{ID: "role", Seen: fmt.Sprint(i)})

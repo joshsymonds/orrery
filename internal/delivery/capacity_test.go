@@ -222,7 +222,7 @@ func TestStorageProbeIsNotInterference(t *testing.T) {
 	t.Parallel()
 	var first hostSample
 	if err := json.Unmarshal(
-		[]byte(`{"boot":"one","storageCPU":1500000000,"placed":{"1":{"cpu":1000000000}}}`),
+		[]byte(`{"boot":"one","storageCpu":1500000000,"placed":{"1":{"cpu":1000000000}}}`),
 		&first,
 	); err != nil {
 		t.Fatal(err)

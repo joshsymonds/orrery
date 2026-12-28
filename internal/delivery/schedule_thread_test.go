@@ -9,7 +9,12 @@ import (
 func TestScheduleOnlyShipper(t *testing.T) {
 	y := newYard(t)
 	project := localProject(y.repo)
-	schedule := store.Schedule{ID: "later", ProjectHost: y.host, ProjectDir: y.repo, Data: []byte(`{"status":"paused"}`)}
+	schedule := store.Schedule{
+		ID:          "later",
+		ProjectHost: y.host,
+		ProjectDir:  y.repo,
+		Data:        []byte(`{"status":"paused"}`),
+	}
 	if ok, err := y.db.CreateSchedule(t.Context(), schedule); err != nil || !ok {
 		t.Fatal("create schedule", err)
 	}

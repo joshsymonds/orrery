@@ -227,21 +227,7 @@ func (c *Controller) shipperTurn(
 		return "", "", invalid("wrong shipping repository")
 	}
 	l.Repository = repository
-	// Filter by the versioned directory before reading live records. Still
-	// recheck each selected repository and every unfinished batch member.
-	sources, err := c.threadSources(ctx)
-	if err != nil {
-		return "", "", err
-	}
-	var ids []string
-	for id, source := range sources {
-		agreements := source.record.GetDesign().GetAgreements()
-		if !source.closed && len(agreements) > 0 && agreements[len(agreements)-1].Repository == repository {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	designs, err := c.readLaneDesigns(ctx, l, ids)
+	designs, err := c.chatDesigns(ctx, l)
 	if err != nil {
 		return "", "", err
 	}
@@ -300,4 +286,22 @@ func (f *shipFacts) status(status, target string) (string, string, error) {
 		return "", "", fmt.Errorf("encode Shipper references: %w", failure)
 	}
 	return status, string(data), nil
+}
+
+func (c *Controller) chatDesigns(ctx context.Context, l *lane) ([]*state, error) {
+	// Filter by the versioned directory before reading live records. Still
+	// recheck each selected repository and every unfinished batch member.
+	sources, err := c.threadSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for id, source := range sources {
+		agreements := source.record.GetDesign().GetAgreements()
+		if !source.closed && len(agreements) > 0 && agreements[len(agreements)-1].Repository == l.Repository {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return c.readLaneDesigns(ctx, l, ids)
 }

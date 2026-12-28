@@ -124,7 +124,7 @@ func TestPruneEventsRechecksCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []int64
+	got := make([]int64, 0, len(events))
 	for _, event := range events {
 		got = append(got, event.Seq)
 	}

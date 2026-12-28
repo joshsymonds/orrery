@@ -186,8 +186,8 @@ func (c *Controller) retryAttempt(
 	if failure := c.prepareDelivery(ctx, s, next); failure != nil {
 		return failure
 	}
-	if err = c.retrySource(ctx, prior, o); err != nil {
-		return err
+	if retryErr := c.retrySource(ctx, prior, o); retryErr != nil {
+		return retryErr
 	}
 	o.Attempt, o.Prior, o.PriorCost, o.Round = next.Id, 0, 0, 0
 	if failure := c.copyOrder(ctx, s, next, o); failure != nil {

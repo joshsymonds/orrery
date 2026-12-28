@@ -22,7 +22,7 @@ type fixture struct {
 
 // Share only the bytes of the initial two commits. Each test can change
 // its worktree, refs, index and filter configuration independently.
-var sourceHistory struct {
+var sourceHistory struct { //nolint:gochecknoglobals // immutable shared fixture initialized once for parallel tests
 	sync.Once
 	files fstest.MapFS
 }

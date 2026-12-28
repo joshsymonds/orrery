@@ -167,8 +167,8 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 		o.Request.Trust = []string{bindingTrust(o.Request.Project)}
 	}
 	if len(o.Request.Inputs) == 0 && o.Source.Pack == "" && o.Schedule.GetReuse() {
-		if err = c.subscribeExisting(ctx, dir, o); err != nil {
-			return err
+		if subscribeErr := c.subscribeExisting(ctx, dir, o); subscribeErr != nil {
+			return subscribeErr
 		}
 	}
 	if len(o.Request.Inputs) == 0 && !exists(dir, claimFile) {
