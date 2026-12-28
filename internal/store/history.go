@@ -252,3 +252,55 @@ func engineEvents(rows []sqlcgen.Event) []EngineEvent {
 	}
 	return events
 }
+
+// SessionKind distinguishes a service address from an older engine or step
+// with the same prefix. An unmaterialized address returns ErrNoEngineSession.
+func (r *Reader) SessionKind(ctx context.Context, id string) (string, error) {
+	var kind string
+	err := r.readEngine(ctx, func(q *sqlcgen.Queries) error {
+		row, err := engineSession(ctx, q, id)
+		kind = row.Kind
+		return err
+	})
+	return kind, err
+}
+
+// ServiceEventsAfter reads a joined history in global event order. The join
+// excludes ordinary sessions and ignores addresses without a session row.
+func (r *Reader) ServiceEventsAfter(ctx context.Context, ids []string, after int64, limit int) ([]EngineEvent, error) {
+	var events []EngineEvent
+	err := r.readEngine(ctx, func(q *sqlcgen.Queries) error {
+		rows, err := q.ServiceEventsAfter(
+			ctx,
+			sqlcgen.ServiceEventsAfterParams{Ids: ids, CursorSeq: after, Limit: int64(limit)},
+		)
+		if err != nil {
+			return fmt.Errorf("read service history: %w", err)
+		}
+		events = engineEvents(rows)
+		return nil
+	})
+	return events, err
+}
+
+// ServiceEventsBefore reads joined service events below before, newest first.
+func (r *Reader) ServiceEventsBefore(
+	ctx context.Context,
+	ids []string,
+	before int64,
+	limit int,
+) ([]EngineEvent, error) {
+	var events []EngineEvent
+	err := r.readEngine(ctx, func(q *sqlcgen.Queries) error {
+		rows, err := q.ServiceEventsBefore(
+			ctx,
+			sqlcgen.ServiceEventsBeforeParams{Ids: ids, CursorSeq: before, Limit: int64(limit)},
+		)
+		if err != nil {
+			return fmt.Errorf("page service history: %w", err)
+		}
+		events = engineEvents(rows)
+		return nil
+	})
+	return events, err
+}

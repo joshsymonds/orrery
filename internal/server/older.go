@@ -11,7 +11,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -54,20 +53,18 @@ func (w *sessionWatch) older(
 	before int64,
 	limit int,
 ) ([]*v1.ConversationItem, int64, bool, error) {
+	if err := w.prepareHistory(ctx); err != nil {
+		return nil, 0, false, err
+	}
 	if err := w.readPrompts(ctx); err != nil {
 		return nil, 0, false, err
 	}
 	var newest []keptItem
 	cursor := before
 	for {
-		page, err := w.reader.EngineEventsBefore(ctx, w.id, cursor, eventPageSize)
-		// Only a missing row can be an empty service thread. A refused step
-		// may share the prefix and must retain its admission error.
-		if cursor == before && w.emptyThread(err) {
-			return nil, 0, false, w.project(ctx, new(v1.ConversationState), store.KindService)
-		}
+		page, err := w.eventsBefore(ctx, cursor)
 		if err != nil {
-			return nil, 0, false, sessionReadError(err)
+			return nil, 0, false, err
 		}
 		if admitErr := w.admit(ctx, page.Kind); admitErr != nil {
 			return nil, 0, false, admitErr
@@ -112,7 +109,7 @@ func olderAnswer(
 	more bool,
 ) ([]*v1.ConversationItem, int64, bool, error) {
 	items, oldest := olderItems(newest)
-	if err := withClientMessages(ctx, watch.reader, clientsend.SessionTarget(watch.id), items); err != nil {
+	if err := watch.markMessages(ctx, items); err != nil {
 		return nil, 0, false, sessionReadError(err)
 	}
 	return items, oldest, more, nil

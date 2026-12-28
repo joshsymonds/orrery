@@ -72,6 +72,11 @@ type sessionFeedRig struct {
 // sessionFeedSetup returns a rig over a new store. Its servers close at cleanup.
 func sessionFeedSetup(t *testing.T) *sessionFeedRig {
 	t.Helper()
+	return sessionFeedWithThreads(t, nil)
+}
+
+func sessionFeedWithThreads(t *testing.T, threads enginev1connect.ServiceThreadsClient) *sessionFeedRig {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(t.Context(), path, storetest.NoSync())
@@ -93,6 +98,7 @@ func sessionFeedSetup(t *testing.T) *sessionFeedRig {
 	clock.Store(sessionFeedAt)
 	reads := &sessionFeedReads{counts: map[string]int{}, steps: make(chan string, sessionFeedBuffer)}
 	sessionsPath, sessionsHandler := orreryv1connect.NewSessionsHandler(sessionsServer{
+		threads:     threads,
 		reader:      store.NewReader(path),
 		now:         func() time.Time { return time.Unix(clock.Load(), 0) },
 		changes:     hub,
