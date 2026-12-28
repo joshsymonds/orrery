@@ -185,7 +185,12 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 
 // Only virtual unconfigured Shippers need a reverse lookup. A restart
 // can lose this index, but never the address of a materialized thread.
-func (c *Controller) discoverShippers(ctx context.Context, d *threadDirectory, id string, virtual bool) (*threadDirectory, error) {
+func (c *Controller) discoverShippers(
+	ctx context.Context,
+	d *threadDirectory,
+	id string,
+	virtual bool,
+) (*threadDirectory, error) {
 	idx := &c.threadIndex
 	if id == "" {
 		found := make(map[string]projectLocation, len(d.projects))
