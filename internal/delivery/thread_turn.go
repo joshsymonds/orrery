@@ -218,5 +218,12 @@ func (c *Controller) beginService(ctx context.Context, d *threadDirectory, id, m
 	if err := c.db.ApplyEngine(ctx, ops, c.now()); err != nil {
 		return refuse(connect.CodeUnavailable, "could not save service prompt")
 	}
+	// The first prompt at an alias creates a history that existing watches
+	// of the canonical Shipper cannot yet be subscribed to.
+	if _, exists := d.rows[id]; !exists && c.ThreadChanges != nil {
+		if p := d.shipper(id); p != nil && p.location.threadID() != id {
+			c.ThreadChanges(0, []string{p.location.threadID()})
+		}
+	}
 	return nil
 }

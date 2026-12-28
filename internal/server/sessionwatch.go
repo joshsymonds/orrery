@@ -72,11 +72,9 @@ func (s sessionsServer) runWatch(
 	sub, cancel := s.changes.register(ctx, &hubSubscriber{
 		wake:    make(chan struct{}, 1),
 		session: watch.id,
-		shipper: watch.threads != nil && protocol.ServiceThread(watch.id) &&
-			watch.id != protocol.ServiceID("scheduler"),
 	})
 	defer cancel()
-	run := &sessionRun{server: s, watch: watch, stream: stream}
+	run := &sessionRun{server: s, watch: watch, stream: stream, sub: sub}
 	defer run.stopTimers()
 	if err := run.step(ctx); err != nil {
 		return err
@@ -110,6 +108,7 @@ func (s sessionsServer) runWatch(
 // backgroundArmed is whether the background timer is armed and not yet fired, and backgroundAt is the unix second it is
 // armed for.
 type sessionRun struct {
+	sub            *hubSubscriber
 	server         sessionsServer
 	watch          *sessionWatch
 	stream         *connect.ServerStream[orreryv1.SessionsWatchConversationResponse]
@@ -130,6 +129,12 @@ func (r *sessionRun) step(ctx context.Context) error {
 	}
 	if r.server.stepped != nil {
 		r.server.stepped(r.watch.id)
+	}
+	if r.watch.threads != nil && protocol.ServiceThread(r.watch.id) && r.watch.id != protocol.ServiceID("scheduler") {
+		defer r.server.changes.trackMembers(r.sub, r.watch)()
+	}
+	if r.watch.threads != nil {
+		r.watch.reuseProject = !r.server.changes.takeProjectRefresh(r.sub)
 	}
 	msg, changed, err := r.watch.step(ctx)
 	if err != nil {
@@ -201,10 +206,12 @@ func stopArmed(stop func() bool) {
 
 // sessionWatch is one WatchConversation call: the session it watches and the position its stream has reached.
 type sessionWatch struct {
-	service    *orreryv1.HeadlessSession
-	historyIDs []string
-	threads    enginev1connect.ServiceThreadsClient
-	reader     *store.Reader
+	reuseProject  bool
+	projectFailed bool
+	service       *orreryv1.HeadlessSession
+	historyIDs    []string
+	threads       enginev1connect.ServiceThreadsClient
+	reader        *store.Reader
 	// home is the home directory the session's Claude transcript is found under (see transcriptPath).
 	home string
 	// steps is asked about a step session. stepAdmitted is set once StepStatus has found the step.
@@ -1087,7 +1094,14 @@ func (w *sessionWatch) project(ctx context.Context, state *orreryv1.Conversation
 		state.Session.NewestReply = 0
 		return nil
 	}
+	prior := w.sent.GetSession()
+	if w.reuseProject && !w.projectFailed && prior != nil && prior.Dir == state.Session.Dir &&
+		prior.Host == state.Session.Host {
+		state.Session.RepositoryId = prior.RepositoryId
+		return nil
+	}
 	result, err := w.threads.Project(ctx, connect.NewRequest(&enginev1.ProjectRequest{Id: w.id}))
+	w.projectFailed = err != nil
 	if err == nil {
 		state.Session.RepositoryId = result.Msg.Repositories[w.id]
 	} else {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,5 +102,39 @@ func TestServiceThreadReply(t *testing.T) {
 	got := msg.GetState().GetSession()
 	if got.GetRoleStatus() != "ready" || got.GetSummary() != "" || got.GetNewestReply() != 0 {
 		t.Errorf("watch should retain status and omit list reply fields, got %v", got)
+	}
+}
+
+type countedProject struct{ calls atomic.Int64 }
+
+func (p *countedProject) Project(
+	_ context.Context,
+	_ *connect.Request[enginev1.ProjectRequest],
+) (*connect.Response[enginev1.ProjectResponse], error) {
+	key := "first"
+	if p.calls.Add(1) > 1 {
+		key = "second"
+	}
+	return connect.NewResponse(&enginev1.ProjectResponse{Repositories: map[string]string{sessionFeedS: key}}), nil
+}
+
+func TestOrdinaryWatchProjection(t *testing.T) {
+	t.Parallel()
+	p := new(countedProject)
+	rig := sessionFeedWithThreads(t, p)
+	sessionFeedAddSession(t, rig.store, sessionFeedS, "/work")
+	st := sessionFeedOpen(t, rig, sessionFeedS)
+	if got := sessionFeedNext(t, st).GetState().GetSession().GetRepositoryId(); got != "first" {
+		t.Fatal(got)
+	}
+	call := <-rig.changes.calls
+	sessionFeedReply(t, rig.store, 1)
+	call.msgs <- sessionFeedChange(2, sessionFeedS)
+	if msg := sessionFeedNext(t, st); len(msg.Items) != 1 || p.calls.Load() != 1 {
+		t.Fatalf("ordinary reply reread directory %d times: %v", p.calls.Load(), msg)
+	}
+	call.msgs <- sessionFeedChange(3, sessionFeedS, protocol.ServiceID("mapped"))
+	if got := sessionFeedNext(t, st).GetState().GetSession().GetRepositoryId(); got != "second" {
+		t.Fatal(got)
 	}
 }

@@ -55,6 +55,8 @@ type threadIndex struct {
 	records    map[string]threadRecord
 	discovered map[string]projectLocation
 	changes    sync.Map
+	addresses  map[string]projectLocation
+	workspaces map[string]map[projectLocation]string
 	checkouts  map[string]map[string]string // last reported checkout roots by host
 	timers     map[string]roleTimer
 	stopped    bool
@@ -125,6 +127,14 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 			record = workspaceRecord(record.GetDesign())
 		}
 		next[row.ID] = threadRecord{saved.Version, record, saved.Closed}
+		if _, known := idx.workspaces[row.ID]; !known {
+			if roots := c.workspaceRoots(record.Design); len(roots) > 0 {
+				if idx.workspaces == nil {
+					idx.workspaces = make(map[string]map[projectLocation]string)
+				}
+				idx.workspaces[row.ID] = roots
+			}
+		}
 	}
 	idx.records = next
 	return next, nil
@@ -168,6 +178,7 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 			return nil, fmt.Errorf("read projects: %w", err)
 		}
 	}
+	c.threadIndex.remember(c, rows)
 	ordinary := id != "" &&
 		slices.ContainsFunc(
 			rows,
@@ -233,6 +244,7 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 		}
 		if report.Host != c.host && report.Host != "" {
 			d.indexCheckouts(report.Host, hb.Checkouts)
+			c.threadIndex.seedCheckouts(report.Host, hb.Checkouts)
 		}
 		if panes {
 			for _, entry := range hb.Panes {
@@ -348,6 +360,10 @@ func (c *Controller) Project(
 ) (*connect.Response[v1.ProjectResponse], error) {
 	id := req.Msg.Id
 	d, err := c.projectDirectory(ctx, id, req.Msg.PanesOnly)
+	if err != nil && id == "" && !req.Msg.PanesOnly {
+		// A damaged shipping record cannot hide the fleet conversation.
+		d, err = c.projectDirectory(ctx, schedulerID(), false)
+	}
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, "service status unavailable")
 	}
@@ -503,9 +519,6 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 		return
 	}
 	loc := localProject(repo)
-	if r.closed && d.projects[loc.threadID()] == nil {
-		return
-	}
 	for _, inv := range design.Invocations {
 		if inv.Workspace != "" {
 			at := c.location(inv.Host, inv.Workspace)
@@ -521,6 +534,18 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 				d.aliases[at.threadID()] = at
 			}
 		}
+	}
+}
+
+// The first heartbeat after restart can remove the mapping a watch just read.
+func (idx *threadIndex) seedCheckouts(host string, roots map[string]string) {
+	idx.Lock()
+	defer idx.Unlock()
+	if idx.checkouts == nil {
+		idx.checkouts = make(map[string]map[string]string)
+	}
+	if _, ok := idx.checkouts[host]; !ok {
+		idx.checkouts[host] = roots
 	}
 }
 
@@ -541,7 +566,10 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 		idx.checkouts = make(map[string]map[string]string)
 	}
 	previous := idx.checkouts[host]
-	idx.checkouts[host] = roots
+	idx.checkouts[host] = maps.Clone(roots)
+	for _, row := range rows {
+		idx.rememberAddress(row.ID, projectLocation{host, row.Dir})
+	}
 	idx.Unlock()
 
 	changed := !maps.Equal(previous, roots)
@@ -560,6 +588,9 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 		if refresh {
 			// Refresh the directory even without a transcript event.
 			wakes = append(wakes, after.root(loc).threadID())
+			if len(previous) > 0 {
+				wakes = append(wakes, before.root(loc).threadID())
+			}
 		}
 		for len(rows) > 0 && rows[0].Dir == loc.dir {
 			if refresh {
@@ -569,7 +600,8 @@ func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map
 		}
 	}
 	if len(wakes) != 0 && c.ThreadChanges != nil {
-		c.ThreadChanges(0, wakes)
+		slices.Sort(wakes)
+		c.ThreadChanges(0, slices.Compact(wakes))
 	}
 	return dirs, nil
 }

@@ -201,3 +201,22 @@ func TestJoinedShipperPages(t *testing.T) {
 		}
 	}
 }
+
+func TestShipperWatchIsolation(t *testing.T) {
+	t.Parallel()
+	a, b := protocol.ServiceID("a"), protocol.ServiceID("b")
+	p := &scriptedProjection{wantID: a, response: &enginev1.ProjectResponse{Threads: []*v1.HeadlessSession{{Id: a}}}}
+	rig := sessionFeedWithThreads(t, p)
+	sessionFeedAddSession(t, rig.store, sessionFeedS, "/other")
+	sessionFeedNext(t, sessionFeedOpen(t, rig, a))
+	sessionFeedNext(t, sessionFeedOpen(t, rig, sessionFeedS))
+	sessionFeedAwaitSteps(rig)
+	call := <-rig.changes.calls
+	for _, id := range []string{protocol.ServiceID("scheduler"), b} {
+		call.msgs <- sessionFeedChange(1, id)
+		call.msgs <- sessionFeedChange(1, sessionFeedS)
+		if got := <-rig.reads.steps; got != sessionFeedS {
+			t.Fatalf("%s woke watch for %s", id, got)
+		}
+	}
+}
