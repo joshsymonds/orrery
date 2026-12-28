@@ -173,3 +173,22 @@ test("a tmux conversation schedules work in its project with the defaults, since
     assert.ok(page.textContent.includes("halyard · default"));
   });
 });
+
+test("A mapped project schedules from its working checkout and keeps the schedule on the same card", async t => {
+  await withApp(t, [
+    row("work", {repositoryId:"opaque"}),
+    row("ship", {repositoryId:"opaque", serviceRole:"shipper", host:"brine", project:"/elsewhere/lighthouse"}),
+  ], {}, async ({root, schedules, press, type, shows}) => {
+    await press("button.proj");
+    await press('section.read.project button', "Schedule");
+    await type("Title", "Check");
+    await type("Prompt", "Read dashboard");
+    await type("From now", "10d");
+    await press('[role="dialog"] button[type="submit"]');
+    await shows(".dir [data-scheduled]");
+    const made = schedules.calls.filter(({method}) => method === "create").map(({request}) => request as SchedulesCreateRequest);
+    assert.deepEqual(made.map(({creator, project}) => [creator, project?.host, project?.dir]), [["","halyard",here]]);
+    assert.equal(root.querySelectorAll(".dir").length, 1);
+    assert.ok(root.querySelector('section.read.project [data-key="session:ship"]'));
+  });
+});

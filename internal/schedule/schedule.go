@@ -26,11 +26,15 @@ type Selection struct {
 
 // State is what a schedule stores beside its project, due time and run count.
 type State struct {
-	Title        string    `json:"title"`
-	Prompt       string    `json:"prompt"`
-	Timing       Timing    `json:"timing"`
-	Status       string    `json:"status"`
-	Creator      string    `json:"creator,omitempty"`
+	Title   string `json:"title"`
+	Prompt  string `json:"prompt"`
+	Timing  Timing `json:"timing"`
+	Status  string `json:"status"`
+	Creator string `json:"creator,omitempty"`
+	// Checkout keeps a page selection distinct from the shared worktree permission scope.
+	Checkout string `json:"checkout,omitempty"`
+	// DefaultHost records why the inherited host was chosen, even when it equals the project host.
+	DefaultHost  bool      `json:"defaultHost,omitempty"`
 	Inherited    Selection `json:"inherited"`
 	Overrides    Selection `json:"overrides"`
 	Problem      string    `json:"problem,omitempty"`
@@ -60,7 +64,7 @@ func (s State) Effective(projectDir string) Selection {
 	}
 	return Selection{
 		Host:    host,
-		Dir:     cmp.Or(s.Overrides.Dir, dir, projectDir),
+		Dir:     cmp.Or(s.Overrides.Dir, dir, s.Checkout, projectDir),
 		Harness: harness, Model: model, Effort: effort,
 	}
 }
@@ -71,8 +75,8 @@ func (s State) WithoutProblem() State {
 	return s
 }
 
-// ProjectDir returns the project that dir belongs to, as projectOf of web/src/tree.ts groups conversations: a directory
-// under `<repo>.worktrees/<name>` or `<repo>-worktrees/<name>` belongs to `<repo>`.
+// ProjectDir proposes the legacy project path for a worktree name. The host
+// must verify the worktree before using this path for schedule access.
 func ProjectDir(dir string) string {
 	parts := slices.DeleteFunc(strings.Split(dir, "/"), func(part string) bool { return part == "" })
 	const home = 2

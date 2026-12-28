@@ -58,6 +58,8 @@ const detailCallerWent = "the caller went before the item settled"
 // pending under Keeper.mu and signals arrived, without blocking, so Report never waits on the caller, which passes the deltas
 // on from its own goroutine.
 type waiter struct {
+	stream  *take
+	payload []byte
 	host    string
 	result  *fleetv1.Result
 	done    chan struct{}

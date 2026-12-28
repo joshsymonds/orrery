@@ -98,7 +98,7 @@ private sealed interface SendFailure {
  * What the server made of a dock send: the id of the message it took and whether it was queued, which holds the message
  * in the host's inbox to land. An empty [id] names no message, so the dock watches no receipts for it.
  */
-data class SentMessage(val id: String, val queued: Boolean)
+data class SentMessage(val id: String, val queued: Boolean, val draftSettled: Boolean = false)
 
 /**
  * How a send came to an end: the server took the draft, [Landed] with what it made of the message and, for a message
@@ -133,6 +133,11 @@ class DockDraft {
     var text: String by mutableStateOf("")
         private set
 
+    // The answer in view when the owner began typing. An empty ID is also a decision:
+    // receiving a later answer must never supply context for an existing draft.
+    internal var observedPromptId by mutableStateOf("")
+        private set
+
     // The kept replies this draft holds, and the store and conversation they are kept for.
     private val held = mutableListOf<KeptReply>()
     private var keptFor: KeptFor? = null
@@ -146,10 +151,12 @@ class DockDraft {
         saved: String,
         ids: Set<String>,
         pending: PendingSay?,
+        observed: String,
         persist: (String, Set<String>, PendingSay?) -> Unit,
     ) {
         // Show every word that a retry would send.
         text = pending?.message?.say?.text ?: saved
+        observedPromptId = pending?.message?.say?.observedPromptId ?: observed
         pendingSay = pending
         restoredIds = ids
         save = persist
@@ -166,19 +173,29 @@ class DockDraft {
         persist()
     }
 
+    // A switch can cancel the field before IO returns. Settle an unchanged draft here, including
+    // its saved copy. If an append invalidated the retry, the field still owns removing the sent prefix.
     @Synchronized
-    internal fun settleSay(id: String, failed: Boolean) {
-        if (pendingSay?.message?.id != id) return
+    internal fun settleSay(id: String, failed: Boolean): Boolean {
+        val pending = pendingSay ?: return false
+        if (pending.message.id != id) return true // A newer send owns the draft.
         pendingSay = null
-        if (failed) persist() else save?.invoke("", emptySet(), null)
+        if (!failed && text.isNotEmpty() && text == pending.message.say.text) {
+            change("")
+        } else {
+            persist()
+        }
+        return true
     }
 
     @Synchronized
-    internal fun change(text: String) {
+    internal fun change(text: String, visiblePrompt: () -> String = { "" }) {
         if (this.text == text) return
         pendingSay = null
+        if (this.text.isEmpty()) observedPromptId = visiblePrompt()
         this.text = text
         if (text.isEmpty()) {
+            observedPromptId = ""
             restoredIds = emptySet()
             letGo(held.toList())
         }
@@ -215,9 +232,11 @@ class DockDraft {
     }
 
     /** The kept replies the draft holds now, which a send of the draft as it is now takes. */
+    @Synchronized
     internal fun heldNow(): List<KeptReply> = held.toList()
 
     /** A send that landed took [sent] from the draft, and the kept replies [sentHeld] it held: they are let go. */
+    @Synchronized
     internal fun landed(sent: String, sentHeld: List<KeptReply>) {
         letGo(sentHeld)
         change(text.removePrefix(sent).removePrefix(DRAFT_BREAK))
@@ -311,6 +330,7 @@ fun DockBox(
     onDraftPresent: (Boolean) -> Unit = {},
     status: (@Composable () -> Unit)? = null,
     onSend: () -> Unit = {},
+    visiblePrompt: () -> String = { "" },
     send: (String) -> SentMessage = { text ->
         val receipt = client.sendComposed(paneId, paneHost, text)
         SentMessage(id = receipt.id, queued = receipt.queued)
@@ -318,7 +338,7 @@ fun DockBox(
     sendWithId: (String, String) -> SentMessage = { text, _ -> send(text) },
 ) {
     key(paneId) {
-        DockField(draft, client, edge, modifier, maxFieldHeight, hint, onDraftPresent, status, onSend, send, sendWithId)
+        DockField(draft, client, edge, modifier, maxFieldHeight, hint, onDraftPresent, status, onSend, visiblePrompt, send, sendWithId)
     }
 }
 
@@ -333,6 +353,7 @@ private fun DockField(
     onDraftPresent: (Boolean) -> Unit,
     status: (@Composable () -> Unit)?,
     onSend: () -> Unit,
+    visiblePrompt: () -> String,
     send: (String) -> SentMessage,
     sendWithId: (String, String) -> SentMessage,
 ) {
@@ -343,6 +364,7 @@ private fun DockField(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val draftPresent by rememberUpdatedState(onDraftPresent)
+    val currentPrompt by rememberUpdatedState(visiblePrompt)
     val present = draft.text.isNotEmpty()
     LaunchedEffect(present) { draftPresent(present) }
     val outline = when (edge) {
@@ -409,7 +431,7 @@ private fun DockField(
                                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
 
                                 override fun afterTextChanged(s: Editable?) {
-                                    draft.change(s.toString())
+                                    draft.change(s.toString(), currentPrompt)
                                     val field = this@apply
                                     OneShotPreDrawListener.add(field) { field.revealCursor() }
                                 }
@@ -478,7 +500,7 @@ private fun DockField(
                         sending = false
                         when (outcome) {
                             is SendOutcome.Landed -> {
-                                draft.landed(text, sentHeld)
+                                if (!outcome.sent.draftSettled) draft.landed(text, sentHeld)
                                 queued = outcome.sent.queued
                                 val final = outcome.later?.first {
                                     it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED

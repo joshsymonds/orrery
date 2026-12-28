@@ -64,12 +64,13 @@ func (h *sessionHost) startClientSender(
 		keeper, _ = opts.fleet.Keeper.(enginehost.PaneKeeper)
 	}
 	sender := clientsend.New(clientsend.Config{
-		Store:    st,
-		Registry: h.clients,
-		Queue:    h.clientQueue,
-		Carrier:  enginehost.NewClientCarrier(cfg, keeper, st, h.clients),
-		Now:      time.Now,
-		Logger:   logger,
+		Store:     st,
+		OwnerPeer: cfg.OwnerPeer,
+		Registry:  h.clients,
+		Queue:     h.clientQueue,
+		Carrier:   enginehost.NewClientCarrier(cfg, keeper, st, h.clients),
+		Now:       time.Now,
+		Logger:    logger,
 	})
 	h.clientSender = sender
 	// Start is not cut short by ctx, as CancelOrphans is not: a signal that ends the start must not leave the stored

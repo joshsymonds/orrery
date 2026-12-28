@@ -1,8 +1,12 @@
+import { create } from "@bufbuild/protobuf";
+import { HeadlessSessionSchema, HostStatusResponseSchema } from "../gen/orrery/v1/orrery_pb";
+import { rowsFrom } from "../rows";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { InboxRow } from "../inboxrow";
+import * as nav from "../testnavigation";
 import { assertNone, installTestDom, removeTestDom } from "../testdom";
 import { rowTarget, type Workspace } from "./contracts";
 import { fixture } from "./fixture";
@@ -360,14 +364,15 @@ test("Saving a draft and scroll position leaves retained readers alone", async t
   const h = await historyFixture(t);
   const renders = h.seen.length;
   await act(async () => {
-    h.reader().onDraft("first");
-    h.reader().onDraft("second");
+    h.reader().onDraft("first", "seen");
+    h.reader().onDraft("second", "seen");
     h.reader().onReading({entry:"reply",offset:21});
     await flushBridge();
   });
   assert.equal(h.seen.length, renders);
   assert.equal(h.updates().length, 1, "one save for the whole burst");
   assert.equal(h.panes()[0].draft, "second");
+  assert.equal(h.panes()[0].draftPromptId, "seen");
   assert.deepEqual(h.panes()[0].anchor, {entry:"reply",offset:21});
 });
 
@@ -699,4 +704,176 @@ test("A desktop send can checkpoint the last edit before the burst timer fires",
   h.reader().onDraft("complete");
   await h.reader().flushDraft?.();
   assert.equal(h.panes()[0].draft, "complete");
+});
+
+test("Service conversations name the selected side of a split", () => {
+  const {app} = fixture();
+  const [scheduler, shipper] = ["scheduler", "shipper"].map((serviceRole, i) => ({
+    ...app.rows[i], id: serviceRole + "-thread", kind: "session" as const, serviceRole, label: "old label",
+    project: i ? "/src/one" : "", host: "dock",
+  }));
+  const tab = newTab(rowTarget(scheduler), []);
+  const right = newTab(rowTarget(shipper), []).panes[0];
+  tab.panes.push(right);
+  tab.selectedPane = right.id;
+  assert.equal(describe(tab, [scheduler, shipper]).label, "Shipper");
+  tab.selectedPane = tab.panes[0].id;
+  assert.equal(describe(tab, [scheduler, shipper]).label, "Scheduler");
+});
+
+test("Service conversations retain Inbox, project status and ordered fleet policy as it changes", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null,root); removeTestDom(dom); });
+  const {app, state, bridge} = fixture();
+  Object.assign(state.windows[0], {tabs: [], selected: null});
+  const rows = (policy: string) => rowsFrom([], [], [
+    create(HeadlessSessionSchema, {id:"work", label:"Shipper", repositoryId:"one", dir:"/other/sub", host:"other", started:40n}),
+    create(HeadlessSessionSchema, {id:"ship", serviceRole:"shipper", repositoryId:"one", dir:"/src/api", host:"dock", roleStatus:"Held for review"}),
+    create(HeadlessSessionSchema, {id:"fleet", serviceRole:"scheduler", roleStatus:"Fleet · 2 hosts",
+      schedulerHosts:policy ? [{name:"halyard",status:"Available"}, {name:"dock",status:policy}] : []}),
+  ]);
+  const host = create(HostStatusResponseSchema, {host:"halyard", hosts:[
+    {name:"halyard", reachable:true}, {name:"dock", reachable:true},
+  ]});
+  const draw = (policy: string) => act(async () => {
+    render(renderWorkspace({...app, host, rows:rows(policy), answered:true}, {bridge}), root);
+    await flushBridge();
+  });
+  const inbox = () => root.querySelector(".dt-view:not([hidden]) .inbox-rows")!;
+  await draw("");
+  assert.match(inbox().firstElementChild!.textContent!, /Fleet · 2 hosts/);
+  assert.ok(inbox().querySelector(".service-hosts") === null);
+  await draw("Available");
+  assert.deepEqual([...inbox().querySelectorAll("[data-row]")].map(el => el.getAttribute("data-key")),
+    ["session:fleet", "session:ship", "session:work"]);
+  const policies = () => [...inbox().querySelectorAll(".service-host")].map(el =>
+    [el.querySelector("strong")?.textContent, el.querySelector("span")?.textContent]);
+  assert.deepEqual(policies(), [["halyard","Available"], ["dock","Available"]]);
+  await draw("Reserved until 9");
+  assert.deepEqual(policies(), [["halyard","Available"], ["dock","Reserved until 9"]]);
+  assert.equal(inbox().querySelector("[data-key='session:work'] .host-label")?.textContent, "other");
+  const ship = inbox().querySelector<HTMLElement>(".dir-kids > [data-key='session:ship']")!;
+  assert.match(ship.textContent!, /Held for review/);
+  await act(async () => { ship.click(); await flushBridge(); });
+  assert.deepEqual(state.windows[0].tabs.map(tab => tab.panes[0].target),
+    [{kind:"inbox"}, {kind:"session", session:"ship"}]);
+  assert.ok(root.querySelector("[role=tab][aria-selected=true] [data-service=shipper]"));
+  assert.equal(root.querySelector("[role=tab][aria-selected=true]")?.getAttribute("aria-label"), "Shipper — /src/api · dock");
+});
+
+async function shipperInbox(t: import("node:test").TestContext) {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null, root); removeTestDom(dom); });
+  const { app, state, bridge } = fixture();
+  const at = BigInt(app.now);
+  const listing = (seen: bigint) => rowsFrom([], [], [
+    create(HeadlessSessionSchema, { id: "ship", serviceRole: "shipper", repositoryId: "one", dir: "/api",
+      state: "idle", changed: at, seen }),
+    create(HeadlessSessionSchema, { id: "work", repositoryId: "one", dir: "/api", state: "idle", changed: at, seen: at }),
+  ]);
+  const initial = listing(at - 1n);
+  const tab = newTab(rowTarget(initial[0]), []);
+  Object.assign(state.windows[0], { tabs: [tab], selected: tab.id });
+  const draw = (rows: typeof initial) => act(async () => {
+    render(renderWorkspace({ ...app, rows, answered: true }, { bridge }), root);
+    await flushBridge();
+  });
+  const count = () => root.querySelector(".inbox-attn .fchip.new b")?.textContent;
+  const unseen = () => !!root.querySelector(".inbox-rows [data-service=shipper][data-unseen]");
+  await draw(initial);
+  await nav.control(".dt-head button.more");
+  await nav.menuItem("Show Inbox sidebar");
+  assert.equal(count(), "1");
+  assert.ok(unseen());
+  return {
+    root, control: app.clients.control, count, unseen,
+    redraw: () => draw(initial),
+    reply: () => draw(listing(at - 1n)),
+  };
+}
+
+test("A same-second Shipper reply returns to the mounted Inbox count and new filter", async t => {
+  const { root, count, unseen, redraw, reply } = await shipperInbox(t);
+  await nav.markSeen();
+  await redraw();
+  assert.equal(count(), undefined, "the successful read clears the count before a refresh");
+  assert.ok(!unseen());
+
+  // The next list may already include the new reply, with no intervening seen list.
+  await reply();
+  assert.equal(count(), "1", "the server reports a new reply at the same changed time");
+  assert.ok(unseen());
+  await nav.control(".inbox-attn .fchip.new");
+  assert.deepEqual([...root.querySelectorAll(".inbox-rows [data-row]")].map(el => el.getAttribute("data-key")),
+    ["session:ship"]);
+});
+
+test("A delayed Seen response cannot undo the read of a same-second Shipper reply", async t => {
+  const { control, count, unseen, reply } = await shipperInbox(t);
+  const seen = control.seen;
+  let finish!: () => void;
+  const delayed = new Promise<void>(resolve => { finish = resolve; });
+  const calls: unknown[] = [];
+  control.seen = async request => {
+    calls.push(request.id);
+    const first = calls.length === 1;
+    const response = await seen(request);
+    if (first) await delayed;
+    return response;
+  };
+
+  await nav.markSeen();
+  assert.deepEqual(calls, ["ship"]);
+  assert.ok(unseen());
+  await reply();
+  assert.equal(count(), "1");
+  await nav.markSeen();
+  await act(flushBridge);
+  assert.deepEqual(calls, ["ship", "ship"]);
+  assert.equal(count(), undefined, "the second read succeeds first");
+  assert.ok(!unseen());
+
+  await act(async () => { finish(); await flushBridge(); });
+  assert.equal(count(), undefined, "the older success must leave the newer read intact");
+  assert.ok(!unseen());
+  await reply();
+  assert.equal(count(), "1");
+  assert.ok(unseen());
+});
+
+test("Opening the Shipper from a project leaves the Inbox on its list", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(() => { render(null,root); removeTestDom(dom); });
+  const {app, state, bridge} = fixture();
+  const tab = newTab({kind:"inbox"}, []);
+  Object.assign(state.windows[0], {tabs:[tab], selected:tab.id});
+  const draw = (roleStatus:string) => act(async () => {
+    const rows = rowsFrom([], [], [
+      create(HeadlessSessionSchema, {id:"work", label:"Shipper", repositoryId:"one", dir:"/src/api"}),
+      create(HeadlessSessionSchema, {id:"ship", serviceRole:"shipper", repositoryId:"one", dir:"/src/api", roleStatus}),
+    ]);
+    render(renderWorkspace({...app, rows, answered:true}, {bridge}), root);
+    await flushBridge();
+  });
+  const click = (selector: string) => act(async () => {
+    root.querySelector<HTMLElement>(selector)!.click();
+    await flushBridge();
+  });
+  await draw("Idle");
+  await click("button.proj");
+  const role = () => root.querySelector('.pconvs [data-key="session:ship"]')!;
+  assert.match(role().textContent!, /Idle/);
+  assert.ok(role().querySelector("svg[data-service=shipper]"));
+  await draw("Held");
+  assert.match(role().textContent!, /Held/);
+  await click('.pconvs [data-key="session:ship"]');
+  assert.ok(root.querySelector(".dt-view:not([hidden]) .dt-head [data-service=shipper]"));
+  await click("[data-home] [role=tab]");
+  assert.equal(root.querySelector(".dt-view:not([hidden]) .panes")?.getAttribute("data-inbox"), "list");
 });

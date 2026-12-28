@@ -11,7 +11,7 @@ import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
 import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
-import { HostStatusResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import { HostStatusResponseSchema, SessionsWatchConversationResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
@@ -100,6 +100,7 @@ class FakeServer {
     this.calls.push({ path, body: bytes.byteLength === 0 ? {} : JSON.parse(new TextDecoder().decode(bytes)) });
     const reply = this.replies.get(path) ?? {};
     this.replies.delete(path);
+    if (reply instanceof Error) throw reply;
     return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
   };
 
@@ -121,7 +122,7 @@ interface Mounted {
 // withApp mounts App over a fake server, with the serving host status and the api conversation, in a window of width
 // (the default when none is given), and runs check. App is unmounted and the DOM removed when the test ends, or as soon
 // as signal aborts first.
-async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise<void>, width?: number, desktop = false): Promise<void> {
+async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise<void>, width?: number, desktop = false, defaultHost = ""): Promise<void> {
   const window = installTestDom();
   if (width !== undefined) {
     window.innerWidth = width;
@@ -144,7 +145,7 @@ async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise
   }
   const show = (rows: Row[]) =>
     act(() => {
-      const props = {rows, now, clients:server.clients, answered:true, host:status};
+      const props = {rows, now, clients:server.clients, answered:true, host:{...status, defaultHost}};
       render(workspace ? renderWorkspace(props, {bridge:workspace.bridge}) : <App {...props} />, container);
     });
   const teardown = teardownOnce(signal, async () => {
@@ -261,7 +262,8 @@ test("Starter opens the machine, directory and first prompt together", t =>
   withApp(t.signal, async ({container, server}) => {
     await click(newButton(container));
     assertSame(document.activeElement, starterField(container, "Folder"), "directory has focus");
-    assert.equal(hostChoice(container).value, "box");
+    assert.equal(hostChoice(container).value, "");
+    assert.match(hostChoice(container).selectedOptions[0].textContent ?? "", /box/);
     assert.equal(starterField(container, "Prompt").value, "");
     assert.deepEqual(server.callsTo(proposePath), []);
     assert.deepEqual(server.callsTo(startPath), []);
@@ -287,7 +289,12 @@ test("HostsWebStarter app: a finder folder row opens the Starter with that folde
   }));
 
 test("HostsWebStarter app: New session here opens the Starter with the project's folder typed on the project's host", (t) =>
-  withApp(t.signal, async ({ container }) => {
+  withApp(t.signal, async ({ container, show }) => {
+    await show([
+      {...apiRows()[0], repositoryId:"mapped"},
+      row({key:"session:s", kind:"session", repositoryId:"mapped", serviceRole:"shipper",
+        host:"box", project:"/controller/api", label:"Shipper"}),
+    ]);
     await click(headOf(container, "api"));
     await click(buttonIn(container, 'section[aria-label="project"]', "New session here"));
 
@@ -362,3 +369,50 @@ test("HostsWebStarter app: under 760px the Starter is a sheet", (t) =>
     },
     600,
   ));
+
+test("Desktop unqualified start displays the default, omits host and waits for actual placement", t =>
+  withApp(t.signal, async ({container,server}) => {
+    await untilTurn(t.signal, () => !!container.querySelector(".inbox-head"), "Inbox mounted");
+    server.replies.set(startPath, new Error("response lost"));
+    server.replies.set("/orrery.v1.Host/Status", {hosts:[{name:"dock",reachable:true,folders:[webDir]}]});
+    let placed!: () => void;
+    const ready = new Promise<void>(resolve => { placed = resolve; });
+    server.clients.sessions.watchConversation = async function* (req, options) {
+      assert.equal(req.id, "new");
+      await ready;
+      yield create(SessionsWatchConversationResponseSchema, {
+        transcript:"new", seq:1n, state:{session:{id:"new", host:"brine", dir:"/original", placementReason:"Fleet default"}},
+      });
+      const signal = options!.signal!;
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+    };
+    await click(newButton(container));
+    assert.match(hostChoice(container).selectedOptions[0].textContent!, /dock/);
+    await typeIn(starterField(container, "Folder"), "web");
+    await untilTurn(t.signal, () => !!container.querySelector(".starter-list .pick-row"), "default directory");
+    await click(one(container, ".starter-list .pick-row"));
+    await typeIn(starterField(container, "Prompt"), "test");
+    await click(buttonIn(container, '[aria-label="Start a session"]', "Start the session"));
+    await untilTurn(t.signal, () => !!starterOf(container).querySelector('[role="alert"]'), "lost start response");
+    server.replies.set(startPath, {id:"new"});
+    await act(() => {
+      const host = hostChoice(container);
+      host.value = "box";
+      host.dispatchEvent(new Event("change", {bubbles:true}));
+    });
+    await typeIn(starterField(container, "Folder"), "/retry");
+    await click(buttonIn(container, '[aria-label="Start a session"]', "Start the session"));
+    await untilTurn(t.signal, () => !!container.querySelector(".dt-head"), "new session");
+    const starts = server.callsTo(startPath);
+    assert.deepEqual(starts.map(c => c.body.host), [undefined,"box"]);
+    assert.ok(starts[0].body.id);
+    assert.equal(starts[0].body.id, starts[1].body.id);
+    assert.doesNotMatch(container.querySelector(".dt-head")!.textContent!, /box|dock/);
+    assertNone(container.querySelector(".dt-directory"));
+    placed();
+    await untilTurn(t.signal, () => !!container.querySelector(".dt-placement"), "confirmed placement");
+    assert.match(container.querySelector(".dt-placement")!.textContent!, /brine · Fleet default/);
+    assert.match(one(container, ".dt-head .machine-band").textContent!, /brine/);
+    assert.equal(one(container, ".dt-directory").textContent, "/original");
+    assert.ok(container.querySelector(".dt-head .dt-offline"));
+  }, undefined, true, "dock"));

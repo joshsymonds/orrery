@@ -69,4 +69,26 @@ public interface SayRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getPromptIdBytes();
+
+  /**
+   * <pre>
+   * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+   * Preserve it through retries. Empty or stale context cannot select an implicit target.
+   * </pre>
+   *
+   * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+   * @return The observedPromptId.
+   */
+  java.lang.String getObservedPromptId();
+  /**
+   * <pre>
+   * For a Shipper follow-up, the prompt_id of the last exchange whose reply the sender saw.
+   * Preserve it through retries. Empty or stale context cannot select an implicit target.
+   * </pre>
+   *
+   * <code>string observed_prompt_id = 5 [json_name = "observedPromptId"];</code>
+   * @return The bytes for observedPromptId.
+   */
+  com.google.protobuf.ByteString
+      getObservedPromptIdBytes();
 }

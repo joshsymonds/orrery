@@ -307,6 +307,48 @@ type PendingStep struct {
 	EndValue string
 }
 
+type PlacedSession struct {
+	ID                  string
+	Server              string
+	Pane                string
+	State               string
+	Changed             string
+	Seen                string
+	Question            string
+	Summary             string
+	Label               string
+	Context             string
+	Tool                string
+	ClaudeSession       string
+	Transcript          string
+	Kind                string
+	Dir                 string
+	Reason              string
+	Consumed            sql.NullInt64
+	ReplayFrom          int64
+	Background          bool
+	TurnOutput          string
+	PromptsFrom         int64
+	Title               string
+	Headline            string
+	HeadlineAt          int64
+	Awaited             bool
+	LatestReply         string
+	NewestReplyAt       int64
+	FirstPromptText     string
+	LatestRequestID     string
+	Held                bool
+	Host                string
+	Started             int64
+	ConversationSummary string
+	Carried             string
+	Harness             string
+	Model               string
+	Effort              string
+	NativeThread        string
+	PlacementReason     string
+}
+
 type ProjectSchedule struct {
 	ID          string
 	ProjectHost string
@@ -384,6 +426,12 @@ type RouteSeat struct {
 	StripBetas             string
 }
 
+type SchedulingRecord struct {
+	Key     string
+	Version int64
+	Data    []byte
+}
+
 type Session struct {
 	ID                  string
 	Server              string
@@ -423,6 +471,11 @@ type Session struct {
 	Model               string
 	Effort              string
 	NativeThread        string
+}
+
+type SessionPlacementReason struct {
+	SessionID string
+	Reason    string
 }
 
 type SessionUsageKey struct {
@@ -511,6 +564,7 @@ type StepDetail struct {
 	PromptSections  string
 	Harness         string
 	Model           string
+	PlacementReason string
 }
 
 type StepListing struct {
@@ -561,6 +615,7 @@ type StepSessionListing struct {
 	Host            string
 	Harness         string
 	Model           string
+	PlacementReason string
 }
 
 type UsageAccountRevision struct {

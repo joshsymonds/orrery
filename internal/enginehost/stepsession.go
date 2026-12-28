@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,15 +33,16 @@ type StepObserver interface {
 // receives nothing. Host is the host the step runs on, and Files is that host's file system, which the step's directory
 // is checked through.
 type StepSession struct {
-	ReadOnly bool
-	ID       string
-	Dir      string
-	Prompt   string
-	Agent    string
-	Agents   string
-	Schema   string
-	Ops      []store.EngineOp
-	Observer StepObserver
+	PlacementReason string
+	ReadOnly        bool
+	ID              string
+	Dir             string
+	Prompt          string
+	Agent           string
+	Agents          string
+	Schema          string
+	Ops             []store.EngineOp
+	Observer        StepObserver
 	// Host is the orrery name of the host the step runs on, where empty means the controller.
 	Host string
 	// Files is the file system of the step's host, which the step's directory is checked through. Nil checks the directory
@@ -74,7 +76,7 @@ func (r stepRefusedError) Unwrap() error { return r.err }
 // measured just before sending (see telemetry.Daemon.PromptSent).
 func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	defer m.calls.enter()()
-	if err := checkStep(ctx, step); err != nil {
+	if err := m.checkStepStart(ctx, step); err != nil {
 		return stepRefusedError{err}
 	}
 	from := m.now()
@@ -91,8 +93,15 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 		return stepRefusedError{err}
 	}
 	add := store.EngineAdd{
-		ID: step.ID, Dir: step.Dir, State: string(protocol.StateWorking), Kind: store.KindStep, Host: place.name,
-		Harness: sp.harness, Model: sp.model, Effort: sp.effort,
+		PlacementReason: step.PlacementReason,
+		ID:              step.ID,
+		Dir:             step.Dir,
+		State:           string(protocol.StateWorking),
+		Kind:            store.KindStep,
+		Host:            place.name,
+		Harness:         sp.harness,
+		Model:           sp.model,
+		Effort:          sp.effort,
 	}
 	// The step's lock is held from the row to the registered process, as start holds it (see start), so a
 	// reconcile pass of the host never reads the step's new holder before its process is live.
@@ -167,6 +176,22 @@ func (m *Manager) Release(ctx context.Context, id string) error {
 		return fmt.Errorf("release session %s: %w", id, err)
 	}
 	return nil
+}
+
+// The last directory check precedes the Step write. Ordinary steps keep
+// their queue semantics, as does the launch once the write begins.
+func (m *Manager) checkStepStart(ctx context.Context, step StepSession) error {
+	name := cmp.Or(step.Host, m.hostName)
+	if host := m.hosts[name]; host != nil && protocol.DeliverySession(step.ID) {
+		check, cancel := whileServing(ctx, host, name == m.hostName)
+		defer cancel()
+		err := checkStep(check, step)
+		if check.Err() != nil && ctx.Err() == nil {
+			return ErrHostUnreachable
+		}
+		return err
+	}
+	return checkStep(ctx, step)
 }
 
 // checkStep reports whether a step's id, directory, prompt and agent are usable, before anything is stored. The

@@ -292,6 +292,27 @@ func (r deliveryRig) reconcile(t *testing.T, manager *Manager, steps *Steps) {
 	}
 }
 
+func TestDeliveryStepControllerReconnect(t *testing.T) {
+	t.Parallel()
+	rig := newDeliveryRig(t)
+	hosts := map[string]Reacher{testHostName: fakePlacementHost{}}
+	rig.steps.host = testHostName
+	rig.steps.placement = NewPlacement(PlacementConfig{Controller: testHostName, Hosts: hosts})
+	start := rig.reading()
+	rig.file(t, "return.1", `{"status":"accepted","summary":"ok"}`)
+	if id, err := rig.steps.Start(t.Context(), start); id != "" || !errors.Is(err, ErrHostUnreachable) {
+		t.Fatalf("offline controller start = %q, %v", id, err)
+	}
+	hosts[testHostName] = fakePlacementHost{reachable: true}
+	row := rig.run(t, start)
+	if row.ID != start.DeliveryID || row.Host != testHostName || row.Status != "accepted" {
+		t.Fatal(row)
+	}
+	if _, err := rig.steps.Start(t.Context(), start); !errors.Is(err, ErrDeliveryStarted) || rig.launches(t) != 1 {
+		t.Fatalf("retry after reconnect = %v, launches = %d", err, rig.launches(t))
+	}
+}
+
 func TestDeliveryStepReplayedStartLaunchesOnceAcrossRestart(t *testing.T) {
 	t.Parallel()
 	rig := newDeliveryRig(t)

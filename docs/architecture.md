@@ -40,6 +40,13 @@ creation. A persistent acceptance marker prevents duplicate starts. Open Design 
 notifications. An unavailable receipt can leave the outcome uncertain. The source approval and
 private binding snapshot are separate from model-visible evidence.
 
+[Scheduling](delivery/fleet-scheduling.md) adds a versioned PostgreSQL fleet ledger and roster.
+A Design records the consumer. The ledger admits the physical attempt. A private order pins the
+source and an optional claim identifies equivalent work. Both local and remote placements use
+the command node's staging, acceptance lease, preparation, cancellation and receipt operations.
+The node acknowledgment starts accounting. Cleanup releases the reservation. The retained
+result store checks project permission again before serving another consumer.
+
 The controller records an Engineer's [capture wait](delivery/operator.md#verification-during-assembly)
 against the logical operation. The physical attempt can have other consumers. A contribution arriving
 first can transfer the pending wait to the next assembler. Completion then updates that Engineer

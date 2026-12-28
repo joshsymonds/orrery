@@ -6,7 +6,7 @@ import type { Client } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { Schedule, Schedules } from "./gen/orrery/v1/schedules_pb";
-import { type Project, projectOf } from "./tree";
+import { checkoutKey, type Project, projectOf } from "./tree";
 
 export type ScheduleClient = Client<typeof Schedules>;
 
@@ -74,8 +74,12 @@ export function useSchedules(client: ScheduleClient, beat: unknown, active: bool
 }
 
 // scheduleProject is the project a schedule belongs to, keyed as the tree keys it and holding no conversation.
-export function scheduleProject({ project }: Schedule, serving: string): Project {
-  return { ...projectOf(project?.dir ?? "", project?.host || serving, serving), convos: [], ended: [] };
+export function scheduleProject({ project }: Schedule, serving: string, routes?: ReadonlyMap<string, string>): Project {
+  const dir = project?.dir ?? "";
+  const host = project?.host || serving;
+  const key = routes?.get(checkoutKey(dir, host, serving));
+  const place = projectOf(dir, host, serving, key ? "checkout" : "group");
+  return { ...place, key: key ?? place.key, convos: [], ended: [] };
 }
 
 // pending is whether a schedule can still start a conversation by itself, now or once it is resumed.
@@ -85,8 +89,8 @@ export function pending(schedule: Schedule): boolean {
 
 // schedulesOf is the schedules of the project under key: the pending ones, soonest first and those with no next run last,
 // then the finished, latest changed first.
-export function schedulesOf(all: readonly Schedule[], key: string, serving: string): { pending: Schedule[]; finished: Schedule[] } {
-  const own = all.filter((schedule) => scheduleProject(schedule, serving).key === key);
+export function schedulesOf(all: readonly Schedule[], key: string, serving: string, routes?: ReadonlyMap<string, string>): { pending: Schedule[]; finished: Schedule[] } {
+  const own = all.filter((schedule) => scheduleProject(schedule, serving, routes).key === key);
   const next = ({ nextRun }: Schedule) => Number(nextRun) || Number.MAX_SAFE_INTEGER;
   return {
     pending: own.filter(pending).sort((a, b) => next(a) - next(b)),
@@ -101,10 +105,10 @@ export interface ScheduleCount {
   finished: number;
 }
 
-export function countSchedules(all: readonly Schedule[], serving: string): ReadonlyMap<string, ScheduleCount> {
+export function countSchedules(all: readonly Schedule[], serving: string, routes?: ReadonlyMap<string, string>): ReadonlyMap<string, ScheduleCount> {
   const counts = new Map<string, ScheduleCount>();
   for (const schedule of all) {
-    const { key } = scheduleProject(schedule, serving);
+    const { key } = scheduleProject(schedule, serving, routes);
     const count = counts.get(key) ?? { pending: 0, problems: 0, finished: 0 };
     const live = pending(schedule);
     counts.set(key, {

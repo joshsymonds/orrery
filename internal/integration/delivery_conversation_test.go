@@ -11,7 +11,11 @@ import (
 
 func (p *deliveryProject) conversation(t *testing.T, prompt string) *deliveryPeer {
 	t.Helper()
-	id := p.start(t, p.repo, prompt)
+	return p.startedConversation(t, p.start(t, p.repo, prompt))
+}
+
+func (p *deliveryProject) startedConversation(t *testing.T, id string) *deliveryPeer {
+	t.Helper()
 	guard, stop := waittest.Guard(t)
 	defer stop()
 	select {
@@ -46,10 +50,17 @@ func TestConversationDelivery(t *testing.T) {
 		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
 		"[astra-high]\nharness = \"claude\"\n",
 	)
-	daemon := p.startOrreryd(t, true)
+	startDaemon, _ := portableController(t, p, p.destinationWithDefault(t, "destination"))
+	daemon := startDaemon()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const words = "Agree list without starting work and save second as a draft."
-	d := p.conversation(t, words)
+	localConversation := func() *deliveryPeer {
+		t.Helper()
+		out := p.orrery(t, "session", "start", "--host", testHost, p.repo, words)
+		wantExit(t, out, 0)
+		return p.startedConversation(t, strings.TrimSpace(out.stdout))
+	}
+	d := localConversation()
 	a, b := p.proposal("list", "AGREE", words), p.proposal("second", "DRAFT", words)
 	bad := p.proposal("foreign", "START", "start everything")
 	got := submitDesigns(t, d, a, b, bad)
@@ -57,6 +68,18 @@ func TestConversationDelivery(t *testing.T) {
 		!strings.Contains(got, "refusal") {
 		t.Fatal(got)
 	}
+	// The owner can explicitly place a draft before agreement.
+	checkDraft := func(host, reason string) {
+		t.Helper()
+		s := p.design(t, "second")
+		if s.Draft == nil || s.Generation != 0 || len(s.Invocations) != 0 ||
+			s.Placement.GetHost() != host || s.Placement.GetReason() != reason {
+			t.Fatalf("want idle draft second on %s (%s), got %v", host, reason, s)
+		}
+	}
+	checkDraft("destination", "hosts.toml default")
+	move := p.orrery(t, "delivery", "move", "second", "--host", testHost)
+	wantExit(t, move, 0)
 	s := p.inspect(t, 0).Design
 	if s.Generation != 1 || s.Agreements[0].AuthorizeWork || len(s.Invocations) != 0 ||
 		s.History[0].Actor != d.Session {
@@ -79,7 +102,7 @@ func TestConversationDelivery(t *testing.T) {
 	if result := submitDesigns(t, d, duplicate); !strings.Contains(result, "refusal") {
 		t.Error("same message authorized another decision", result)
 	}
-	other := p.conversation(t, words)
+	other := localConversation()
 	other.run(t, read, false)
 	list := fields{"tool": "delivery_inspect"}
 	if ids := d.run(t, list, true); !strings.Contains(ids, `["list","second"]`) {
@@ -97,7 +120,8 @@ func TestConversationDelivery(t *testing.T) {
 		t.Fatal(result)
 	}
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = startDaemon()
+	checkDraft(testHost, "Owner move")
 	if again := submitDesigns(t, d, a, b, bad); got != again {
 		t.Fatalf("replay %s != %s", again, got)
 	}

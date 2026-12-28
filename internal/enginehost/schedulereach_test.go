@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect"
@@ -27,6 +28,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/schedule"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // A conversation that a schedule started elsewhere belongs to the schedule's project. It manages that project's schedules
@@ -274,6 +276,7 @@ func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
 	rig.outside[testHostName+":"+betaDir] = true
 	const worktree, gammaDir = "dddddddddddddddddddddddddddddddd", "/home/me/gamma"
 	rig.outside[testHostName+":"+gammaDir] = true
+	rig.starter.linked = map[string]string{betaDir + ".worktrees/x": betaDir, gammaDir + ".worktrees/topic": gammaDir}
 	if err := rig.st.ApplyEngine(t.Context(), []store.EngineOp{store.EngineAdd{
 		ID: worktree, Dir: gammaDir + ".worktrees/topic", State: "idle", Kind: store.KindEngine, Host: testHostName,
 	}}, time.Unix(1, 0)); err != nil {
@@ -502,9 +505,15 @@ func TestPageFoldersAdmit(t *testing.T) {
 	if _, err := admit(otherHost, link); !errors.Is(err, ErrHostUnreachable) {
 		t.Errorf("a host that is away: %v", err)
 	}
-	folders.Home = "/"
-	if _, err := admit(testHostName, "/etc"); !errors.Is(err, ErrBadDir) {
-		t.Errorf("a home that holds everything: %v", err)
+	rootLink := filepath.Join(home, "root")
+	if err := os.Symlink("/", rootLink); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"", ".", "/", rootLink} {
+		folders.Home = invalid
+		if _, err := admit(testHostName, root); !errors.Is(err, ErrBadDir) {
+			t.Errorf("a home that holds everything: %v", err)
+		}
 	}
 }
 
@@ -541,4 +550,207 @@ func TestSelectionResolverReadsRoutingOnce(t *testing.T) {
 	if got, resolveErr := m.ResolveSelection(selection); resolveErr != nil || got.Model != "gpt-5.2" {
 		t.Fatalf("a new resolution = %+v, %v", got, resolveErr)
 	}
+}
+
+type disconnectedFolder struct {
+	PaneWork
+	remote *scheduleAwayHost
+}
+
+func (w disconnectedFolder) Call(ctx context.Context, _ string, _ *fleetv1.Work) (*fleetv1.Result, error) {
+	w.remote.Flip(false)
+	synctest.Wait()
+	return nil, ctx.Err()
+}
+
+// A keyed start outlives its RPC. Losing the node before folder admission
+// must release the key so the owner can retry on a different host.
+func TestPageFoldersDisconnect(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		remote := newScheduleAwayHost()
+		remote.Flip(true)
+		folders := PageFolders{
+			Hosts: map[string]holderhost.Host{otherHost: remote},
+			Work:  disconnectedFolder{remote: remote},
+		}
+		if _, err := folders.Admit(
+			context.WithoutCancel(t.Context()),
+			otherHost,
+			"/workspace",
+		); !errors.Is(
+			err,
+			ErrHostUnreachable,
+		) {
+			t.Fatal(err)
+		}
+	})
+}
+
+type stalledFolder struct {
+	PaneWork
+	entered chan struct{}
+}
+
+func (w stalledFolder) Call(ctx context.Context, _ string, _ *fleetv1.Work) (*fleetv1.Result, error) {
+	close(w.entered)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestStartAbandonsStalledFolder(t *testing.T) {
+	t.Parallel()
+	m, path := newTestManager(t, fakeClaudePath(t))
+	remote := newScheduleAwayHost()
+	remote.Flip(true)
+	defer remote.Flip(false)
+	work := stalledFolder{entered: make(chan struct{})}
+	m.hosts[otherHost] = remote
+	m.placement = NewPlacement(PlacementConfig{
+		Controller: testHostName, Default: otherHost,
+		Hosts: map[string]Reacher{otherHost: fakePlacementHost{reachable: true}},
+	})
+	m.folders = PageFolders{Hosts: m.hosts, Work: work}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := StartRequest{ID: chosenID, Dir: t.TempDir(), Prompt: "hi"}
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Start(ctx, req)
+		done <- err
+	}()
+	receive(t, work.entered)
+	m.attemptMu.Lock()
+	finished := m.attempts[attemptKey{session: chosenID}].done
+	m.attemptMu.Unlock()
+	cancel()
+	if err := receive(t, done); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-finished:
+	case <-guard:
+		t.Fatal("stalled folder still holds the start key after cancellation")
+	}
+	req.Host = testHostName
+	if id, err := m.Start(t.Context(), req); err != nil || id != chosenID {
+		t.Fatalf("retry on controller: %s %v", id, err)
+	}
+	// A keyed start returns before the holder is running. Wait for the
+	// actual retry before tearing down the session and its directory.
+	waitHistory(t, engineOf(m), path, chosenID, "the retry on the controller", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 1") && h.State == "done"
+	})
+	if err := m.Stop(t.Context(), chosenID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Only a genuine linked worktree shares the primary's schedule permissions.
+// Even then, selecting a checkout on the page selects the actual run directory.
+func TestScheduleCheckoutReach(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	ctx := t.Context()
+	repo := stepGitTestRepo(t)
+	linked, other := repo+".worktrees/topic", repo+".worktrees/demo"
+	// An existing schedule saved before registration was visible has the raw
+	// checkout as its stored project. Overrides change only the run location.
+	page := map[string]string{protocol.HeaderPage: "1"}
+	req := &orreryv1.SchedulesCreateRequest{
+		Id: chosenID, Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: linked},
+		Title: "Before verification", Prompt: cachePrompt, Timing: recurring("0 10 * * *"),
+		Overrides: &orreryv1.ScheduleOverrides{Dir: &other},
+	}
+	if _, err := callWith(ctx, page, req, rig.Create); err != nil {
+		t.Fatal(err)
+	}
+	rig.restart()
+	stepGitTestRun(t, repo, "worktree", "add", "--detach", linked, "HEAD")
+	stepGitTestRun(t, repo, "init", "-q", other)
+	checkouts := map[string]string{"main": repo, "topic": linked, "demo": other}
+	sessions := make([]store.EngineOp, 0, len(checkouts))
+	for id, dir := range checkouts {
+		sessions = append(
+			sessions,
+			store.EngineAdd{ID: id, Dir: dir, Host: testHostName, Kind: store.KindEngine, State: "idle"},
+		)
+		rig.verified[id] = true
+	}
+	if err := rig.st.ApplyEngine(ctx, sessions, time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	checkSaved := func(session string, reachable bool) {
+		t.Helper()
+		got, err := as(ctx, session, &orreryv1.SchedulesGetRequest{Id: chosenID}, rig.Get)
+		if !reachable {
+			wantScheduleCode(t, session+" reading saved checkout", err, connect.CodeNotFound)
+			return
+		}
+		if err != nil || got.Schedule.Project.Dir != linked || got.Schedule.Effective.Dir != other {
+			t.Errorf("%s reading saved checkout: %v, %v", session, got, err)
+		}
+	}
+	checkSaved("topic", true)
+	checkSaved("main", true)
+	checkSaved("demo", false)
+	for _, project := range []*orreryv1.ScheduleProject{{Host: testHostName, Dir: other}, {Host: otherHost, Dir: linked}} {
+		_, err := callWith(ctx, page, &orreryv1.SchedulesCreateRequest{Id: chosenID, Project: project}, rig.Create)
+		wantScheduleCode(t, "unrelated ID collision", err, connect.CodeInvalidArgument)
+	}
+	rig.fire("2027-01-04T10:00:00Z")
+	rig.wantStarts(1, "overridden run")
+	run := rig.starter.starts[0]
+	if run.Dir != other {
+		t.Fatalf("override launched in %s, want %s", run.Dir, other)
+	}
+	rig.verified[run.ID] = true
+	for _, dir := range []string{linked, other} {
+		req := &orreryv1.SchedulesCreateRequest{
+			Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: dir},
+			Title:   "Read", Prompt: cachePrompt, Timing: recurring("0 10 * * *"),
+		}
+		made, err := callWith(ctx, page, req, rig.Create)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := rig.get(made.Schedule.Id).Schedule
+		if row.Project.Dir != dir || row.Effective.Dir != dir {
+			t.Errorf("selected %s, read back %v", dir, row)
+		}
+		for id := range checkouts {
+			_, err = as(ctx, id, &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
+			if (dir == other) == (id == "demo") {
+				if err != nil {
+					t.Errorf("%s cannot reach %s: %v", id, dir, err)
+				}
+			} else {
+				wantScheduleCode(t, id+" reading "+dir, err, connect.CodeNotFound)
+			}
+		}
+		if dir == linked {
+			for _, session := range []string{"topic", "main", run.ID} {
+				skip := int64(1)
+				list, listErr := as(ctx, session, &orreryv1.SchedulesListRequest{IndexOffset: &skip}, rig.List)
+				if listErr != nil || list.GetIndexTotal() != 2 || len(list.GetSchedules()) != 1 {
+					t.Errorf("%s paged index over both checkouts: %v, %v", session, list, listErr)
+				}
+			}
+			// Unlinking ends shared access but preserves each saved receipt.
+			stepGitTestRun(t, repo, "worktree", "remove", linked)
+			checkSaved("main", false)
+			checkSaved("topic", true)
+			req.Id = row.Id
+			retry, e := callWith(ctx, page, req, rig.Create)
+			if e != nil || retry.GetSchedule().GetEffective().GetDir() != linked {
+				t.Errorf("replay after unlink: %v, %v", retry, e)
+			}
+			_, e = as(ctx, "topic", &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
+			wantScheduleCode(t, "unlinked checkout", e, connect.CodeNotFound)
+		}
+	}
+	_, err := as(ctx, "demo", &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: repo}}, rig.List)
+	wantScheduleCode(t, "demo listing main", err, connect.CodePermissionDenied)
 }

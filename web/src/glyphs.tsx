@@ -190,3 +190,16 @@ export function StateGlyph({ state }: { state: string }): JSX.Element {
 
 // ICON_NAMES is every icon's name, in the order ICONS lists them.
 export const ICON_NAMES = Object.keys(ICONS) as IconName[];
+
+// The same orbit and package identify the service in the Inbox, reader and tab strip.
+export function serviceIcon(role: string) {
+  return <svg data-service={role} aria-hidden="true" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    {role === "scheduler" ? <>
+      <ellipse cx="12" cy="12" rx="10.7" ry="5.3" transform="rotate(-35 12 12)" />
+      <circle cx="12" cy="12" r="7.6" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" />
+      <circle cx="18.5" cy="5.6" r="1.5" fill="currentColor" />
+    </> : <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v3.7" />}
+  </svg>;
+}

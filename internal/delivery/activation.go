@@ -109,7 +109,7 @@ for item do
   n=$((n+1))
 done`
 	argv := append([]string{"sh", shellFlags, script, "root", tmp}, m.StorePaths...)
-	result, err := capture.Run(ctx, j.Dir, argv)
+	result, err := j.hostEnvironment().Run(ctx, j.Dir, argv)
 	if err != nil || result.ExitCode != 0 {
 		return errors.New("cannot root resolved store paths on this host")
 	}

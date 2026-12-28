@@ -17,6 +17,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/schedule"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -44,9 +45,11 @@ func (c *scheduleClock) Now() time.Time { return time.Unix(c.at.Load(), 0) }
 // scheduleStarter stands in for the Manager: it stores the conversation of each start with the ops that go with it, in
 // one write as the Manager's Commit does, and starts no process.
 type scheduleStarter struct {
-	t      *testing.T
-	st     *store.Store
-	starts []StartRequest
+	linked    map[string]string
+	placement HostPlacer
+	t         *testing.T
+	st        *store.Store
+	starts    []StartRequest
 	// away and gone are the hosts that do not answer and the directories that do not exist. dropped are the hosts that the
 	// configuration no longer names.
 	away, gone, dropped map[string]bool
@@ -56,6 +59,18 @@ type scheduleStarter struct {
 	blocked map[string]chan struct{}
 	// failing is returned by Start, which then stores nothing.
 	failing error
+}
+
+func (f *scheduleStarter) ScheduleProjectDir(ctx context.Context, host, dir string) string {
+	if primary := f.linked[dir]; primary != "" {
+		return primary
+	}
+	m := Manager{files: hostexec.Map{testHostName: hostexec.NewLocal()}}
+	return m.ScheduleProjectDir(ctx, host, dir)
+}
+
+func (f *scheduleStarter) DefaultHost() string {
+	return (&Manager{placement: f.placement}).DefaultHost()
 }
 
 func (f *scheduleStarter) ResolveSelection(selection schedule.Selection) (schedule.Selection, error) {
@@ -795,6 +810,7 @@ func TestScheduleProjectsAreDistinct(t *testing.T) {
 	pauseAll(
 		"Alpha of "+testHostName+":"+alphaDir, "Beta of "+testHostName+":"+betaDir, "Remote alpha of remote:"+alphaDir,
 	)
+	rig.starter.linked = map[string]string{alphaDir + ".worktrees/topic": alphaDir}
 	resp, titles := list("", &orreryv1.ScheduleProject{Dir: alphaDir + ".worktrees/topic"})
 	if len(titles) != 1 || resp.GetSchedules()[0].GetId() != alpha.GetId() ||
 		resp.GetProject().GetDir() != alphaDir || resp.GetProject().GetHost() != testHostName {

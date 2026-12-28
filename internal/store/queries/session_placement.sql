@@ -22,3 +22,7 @@ AND kind LIKE 'engine_%' ORDER BY seq DESC LIMIT $3;
 
 -- name: PlacementContext :one
 SELECT first_prompt_text, conversation_summary, latest_reply FROM sessions WHERE id = $1;
+
+-- name: SetPlacementReason :exec
+INSERT INTO session_placement_reasons (session_id, reason) VALUES ($1, $2)
+ON CONFLICT (session_id) DO UPDATE SET reason = excluded.reason;

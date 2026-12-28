@@ -124,7 +124,7 @@ class WorkspaceTest {
         book.resize(1.2f)
         val place = ReadingPlace("reply:42", 23, "stream", 20)
         book.bookmark(first, place)
-        book.draft(first).change("unfinished")
+        book.draft(first).change("unfinished") { "answer-a" }
         book.draft(second).change("different")
         val again = WorkspaceBook(context, "server")
         assertEquals(listOf(first, second), again.tabs.map { it.target })
@@ -134,7 +134,9 @@ class WorkspaceTest {
         assertEquals(1.2f, again.scale)
         assertEquals(place, again.place(first))
         assertEquals("unfinished", again.draft(first).text)
+        assertEquals("answer-a", again.draft(first).observedPromptId)
         assertEquals("different", again.draft(second).text)
+        assertEquals("", again.draft(second).observedPromptId)
         assertNull(again.place(second))
         val other = WorkspaceBook(context, "elsewhere")
         assertTrue(other.tabs.isEmpty())

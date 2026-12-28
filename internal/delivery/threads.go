@@ -1,0 +1,599 @@
+package delivery
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func schedulerID() string { return protocol.ServiceID("scheduler") }
+
+func (c *Controller) notifyScheduler() {
+	if c.ThreadChanges != nil {
+		c.ThreadChanges(0, []string{schedulerID()})
+	}
+}
+
+func (c *Controller) notifyShipper(repository string) {
+	if c.ThreadChanges != nil && repository != "" {
+		c.ThreadChanges(0, []string{localProject(repository).threadID()})
+	}
+}
+
+// A controller repository is the exact queue identity in the agreement.
+// Unmapped remote directories live in their own namespace and have no queue.
+type projectLocation struct{ host, dir string }
+
+func digestID(parts ...string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", parts))
+	return hex.EncodeToString(sum[:16])
+}
+
+func (p projectLocation) key() string      { return digestID("project", p.host, p.dir) }
+func (p projectLocation) threadID() string { return protocol.ServiceID("shipper/" + p.key()) }
+
+// Cache immutable snapshots by their database version. Listing an idle
+// project never opens history, executes commands or touches release selection.
+type threadIndex struct {
+	sync.Mutex
+	records    map[string]threadRecord
+	discovered map[string]projectLocation
+	changes    sync.Map
+	checkouts  map[string]map[string]string // last reported checkout roots by host
+	timers     map[string]roleTimer
+	stopped    bool
+}
+
+type threadRecord struct {
+	version int64
+	record  *v1.DeliveryRecord
+	closed  bool
+}
+
+type projectView struct {
+	location    projectLocation
+	repository  string
+	conflicting bool
+	lane        *v1.ShippingLane
+	designs     []*state
+	members     []string // original receipt targets of materialized Shippers
+	latest      store.ConversationProject
+}
+
+type threadDirectory struct {
+	projects     map[string]*projectView
+	aliases      map[string]projectLocation
+	roots        map[projectLocation]projectLocation
+	rows         map[string]store.ConversationProject
+	repositories map[string]string
+	panes        map[string]string
+	resolved     map[projectLocation]projectLocation
+}
+
+func (d *threadDirectory) add(p projectLocation) *projectView {
+	id := p.threadID()
+	if d.projects[id] == nil {
+		d.projects[id] = &projectView{location: p, repository: p.dir}
+	}
+	return d.projects[id]
+}
+
+func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord, error) {
+	idx := &c.threadIndex
+	idx.Lock()
+	defer idx.Unlock()
+	rows, err := c.db.ServiceSources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("index service sources: %w", err)
+	}
+	next := make(map[string]threadRecord, len(rows))
+	for _, row := range rows {
+		if last, ok := idx.records[row.ID]; ok && last.version == row.Version {
+			next[row.ID] = last
+			continue
+		}
+		saved, ok, readErr := c.db.Delivery(ctx, row.ID)
+		if readErr != nil {
+			return nil, fmt.Errorf("read service source: %w", readErr)
+		}
+		if !ok {
+			continue
+		}
+		record := new(v1.DeliveryRecord)
+		if err = proto.Unmarshal(saved.Data, record); err != nil {
+			return nil, fmt.Errorf("decode service source: %w", err)
+		}
+		if saved.Closed {
+			// A closed Design contributes only recorded workspace associations.
+			// Never project its obligations or put it back into reconciliation.
+			record = workspaceRecord(record.GetDesign())
+		}
+		next[row.ID] = threadRecord{saved.Version, record, saved.Closed}
+	}
+	idx.records = next
+	return next, nil
+}
+
+func workspaceRecord(design *v1.Design) *v1.DeliveryRecord {
+	d := &v1.Design{}
+	if agreements := design.GetAgreements(); len(agreements) > 0 {
+		d.Agreements = []*v1.AgreeRequest{{Repository: agreements[len(agreements)-1].Repository}}
+		for _, inv := range design.Invocations {
+			if inv.Workspace != "" {
+				d.Invocations = append(d.Invocations, &v1.Invocation{Host: inv.Host, Workspace: inv.Workspace})
+			}
+		}
+	}
+	return &v1.DeliveryRecord{Design: d}
+}
+
+func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
+	return c.projectDirectory(ctx, "", false)
+}
+
+func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly bool) (*threadDirectory, error) {
+	d := &threadDirectory{
+		projects:     map[string]*projectView{},
+		aliases:      map[string]projectLocation{},
+		roots:        map[projectLocation]projectLocation{},
+		rows:         map[string]store.ConversationProject{},
+		repositories: map[string]string{},
+		panes:        map[string]string{},
+		resolved:     map[projectLocation]projectLocation{},
+	}
+	// An ordinary conversation can predate the reservation of role IDs.
+	// Its stored kind determines whether a targeted read needs host roots.
+	shipperID := id != schedulerID() && protocol.ServiceThread(id)
+	var rows []store.ConversationProject
+	if !panesOnly {
+		var err error
+		rows, err = c.db.ConversationProjects(ctx, id, shipperID)
+		if err != nil {
+			return nil, fmt.Errorf("read projects: %w", err)
+		}
+	}
+	ordinary := id != "" &&
+		slices.ContainsFunc(
+			rows,
+			func(r store.ConversationProject) bool { return r.ID == id && r.Kind == store.KindEngine },
+		)
+	if ordinary || id != schedulerID() {
+		sources, err := c.threadSources(ctx)
+		if err != nil {
+			return nil, err
+		}
+		d.indexSources(c, sources)
+		if failure := d.indexHosts(ctx, c, id == ""); failure != nil {
+			return nil, failure
+		}
+	}
+	if panesOnly {
+		return d, nil
+	}
+	d.indexRows(c, rows)
+	return c.discoverShippers(ctx, d, id, shipperID && !ordinary)
+}
+
+// Only virtual unconfigured Shippers need a reverse lookup. A restart
+// can lose this index, but never the address of a materialized thread.
+func (c *Controller) discoverShippers(
+	ctx context.Context,
+	d *threadDirectory,
+	id string,
+	virtual bool,
+) (*threadDirectory, error) {
+	idx := &c.threadIndex
+	if id == "" {
+		found := make(map[string]projectLocation, len(d.projects))
+		for key, p := range d.projects {
+			found[key] = p.location
+		}
+		idx.Lock()
+		idx.discovered = found
+		idx.Unlock()
+	} else if virtual && d.shipper(id) == nil {
+		idx.Lock()
+		p, ok := idx.discovered[id]
+		idx.Unlock()
+		if !ok {
+			return c.directory(ctx)
+		}
+		d.addAddress(p)
+	}
+	return d, nil
+}
+
+// A host report can group its own checkouts but cannot grant access to a
+// controller queue. Only a recorded invocation binds a remote workspace.
+func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes bool) error {
+	reports, err := c.db.HostReports(ctx)
+	if err != nil {
+		return fmt.Errorf("read reported workspaces: %w", err)
+	}
+	for _, report := range reports {
+		var hb fleetv1.Heartbeat
+		if proto.Unmarshal(report.Heartbeat, &hb) != nil {
+			continue
+		}
+		if report.Host != c.host && report.Host != "" {
+			d.indexCheckouts(report.Host, hb.Checkouts)
+		}
+		if panes {
+			for _, entry := range hb.Panes {
+				dir := entry.GetPane().GetCwd()
+				if dir == "" {
+					continue
+				}
+				p := d.addAddress(c.location(report.Host, dir))
+				d.panes[report.Host+"\x00"+dir] = p.location.key()
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Controller) location(host, dir string) projectLocation {
+	if host == c.host {
+		host = ""
+	}
+	return projectLocation{host, dir}
+}
+
+func localProject(dir string) projectLocation {
+	if root := workspace.ProjectRoot(dir); root != "" {
+		dir = root
+	}
+	return projectLocation{dir: dir}
+}
+
+func (d *threadDirectory) resolve(p projectLocation) projectLocation {
+	if result, ok := d.resolved[p]; ok {
+		return result
+	}
+	result := d.root(p)
+	d.resolved[p] = result
+	return result
+}
+
+func (d *threadDirectory) root(p projectLocation) projectLocation {
+	if !filepath.IsAbs(p.dir) {
+		return p
+	}
+	for at := p; ; at.dir = filepath.Dir(at.dir) {
+		if root, ok := d.roots[at]; ok {
+			return root
+		}
+		if at.host == "" {
+			if view := d.projects[at.threadID()]; view != nil && (view.lane != nil || len(view.designs) > 0) {
+				return at
+			}
+			if root := workspace.ProjectRoot(at.dir); root != "" {
+				return projectLocation{dir: root}
+			}
+		}
+		if filepath.Dir(at.dir) == at.dir {
+			return p
+		}
+	}
+}
+
+func (p *projectView) status(c *Controller) string {
+	if p.location.host != "" {
+		return "Unconfigured · no repository mapping on this host"
+	}
+	if p.conflicting {
+		return "Multiple shipping queues for this checkout. Review the exact repository in owner controls."
+	}
+	l := &lane{ShippingLane: &v1.ShippingLane{Repository: p.repository}, id: laneID(p.repository)}
+	if p.lane != nil {
+		l.ShippingLane = proto.CloneOf(p.lane)
+	}
+	l.adopt(p.designs)
+	c.armRole(p.location.threadID(), l, p.designs)
+	for _, s := range p.designs {
+		s.project = l.projectMandate()
+	}
+	return c.shipperStatus(l, p.designs)
+}
+
+func (c *Controller) roleRow(d *threadDirectory, id string) *public.HeadlessSession {
+	r := d.rows[id]
+	if p := d.shipper(id); p != nil && p.latest.ID != "" && r.State != "working" {
+		r = p.latest
+	}
+	stamp := func(text string) int64 {
+		unix, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return 0
+		}
+		return unix
+	}
+	row := &public.HeadlessSession{
+		Id:          id,
+		Host:        c.host,
+		State:       r.State,
+		Changed:     stamp(r.Changed),
+		Seen:        stamp(r.Seen),
+		Started:     r.Started,
+		NewestReply: r.NewestReplyAt,
+		Summary:     r.LatestReply,
+	}
+	if row.State == "" {
+		row.State = "idle"
+	}
+	return row
+}
+
+// Project serves the read-only private projection. A missing conversation has
+// a virtual empty transcript until Inbox.Send admits the first owner turn.
+func (c *Controller) Project(
+	ctx context.Context,
+	req *connect.Request[v1.ProjectRequest],
+) (*connect.Response[v1.ProjectResponse], error) {
+	id := req.Msg.Id
+	d, err := c.projectDirectory(ctx, id, req.Msg.PanesOnly)
+	if err != nil {
+		return nil, refuse(connect.CodeUnavailable, "service status unavailable")
+	}
+	out := &v1.ProjectResponse{Repositories: d.repositories}
+	if req.Msg.PanesOnly {
+		return connect.NewResponse(&v1.ProjectResponse{PaneRepositories: d.panes}), nil
+	}
+	if id == "" || id == schedulerID() {
+		row := c.roleRow(d, schedulerID())
+		row.Label, row.Headline, row.ServiceRole = "Scheduler", "Scheduler", "scheduler"
+		summary, hosts, readErr := c.schedulerStatus(ctx)
+		if readErr != nil {
+			summary = "Scheduling status unavailable"
+			hosts = nil
+		}
+		row.RoleStatus = summary
+		for _, h := range hosts {
+			row.SchedulerHosts = append(row.SchedulerHosts, &public.SchedulerHostStatus{Name: h.Name, Status: h.Status})
+		}
+		out.Threads = append(out.Threads, row)
+	}
+	var keys []string
+	if id == "" {
+		keys = slices.Sorted(maps.Keys(d.projects))
+	} else if p := d.shipper(id); p != nil {
+		out.HistoryIds = p.historyIDs(id)
+		keys = []string{id}
+	}
+	for _, key := range keys {
+		p := d.shipper(key)
+		row := c.roleRow(d, key)
+		row.Label, row.Headline, row.ServiceRole = shipper, shipper, "shipper"
+		row.Dir, row.RepositoryId = p.location.dir, p.location.key()
+		if p.location.host != "" {
+			row.Host = p.location.host
+		}
+		row.RoleStatus = p.status(c)
+		out.Threads = append(out.Threads, row)
+	}
+	return connect.NewResponse(out), nil
+}
+
+// The display key follows the physical checkout. The exact path in the
+// agreement remains the sole identity used to read or change a queue.
+func (d *threadDirectory) queue(repository string) *projectView {
+	p := d.add(localProject(repository))
+	if (p.lane != nil || len(p.designs) > 0) && p.repository != repository {
+		p.conflicting = true
+	}
+	p.repository = repository
+	return p
+}
+
+func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadRecord) {
+	ids := slices.Sorted(maps.Keys(sources))
+	for _, id := range ids {
+		r := sources[id]
+		if l := r.record.Lane; l != nil && id == laneID(l.Repository) {
+			d.queue(l.Repository).lane = l
+			continue
+		}
+		design := r.record.Design
+		if len(design.GetAgreements()) == 0 {
+			continue
+		}
+		s := &state{controller: c, id: id, Design: design, record: r.record, version: r.version}
+		repo := s.agreement().Repository
+		if repo != "" && !r.closed {
+			p := d.queue(repo)
+			p.designs = append(p.designs, s)
+		}
+	}
+	// A reused workspace is ambiguous if the records disagree. Never
+	// let iteration order choose which project inherits its conversation.
+	for _, id := range ids {
+		d.indexWorkspaces(c, sources[id])
+	}
+}
+
+// A discovery can refine an address after the first send. Keep the original
+// events and receipts in place. Only the resolved project appears in List.
+func (d *threadDirectory) addAddress(loc projectLocation) *projectView {
+	p := d.add(d.resolve(loc))
+	if p.location != loc {
+		d.aliases[loc.threadID()] = loc
+	}
+	return p
+}
+
+func (d *threadDirectory) shipper(id string) *projectView {
+	if p := d.projects[id]; p != nil {
+		return p
+	}
+	if loc, ok := d.aliases[id]; ok {
+		return d.projects[d.resolve(loc).threadID()]
+	}
+	return nil
+}
+
+func (p *projectView) historyIDs(id string) []string {
+	ids := append(slices.Clone(p.members), id, p.location.threadID())
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) == 1 {
+		return nil
+	}
+	return ids
+}
+
+func (d *threadDirectory) indexRows(c *Controller, rows []store.ConversationProject) {
+	for _, row := range rows {
+		loc := c.location(row.Host, row.Dir)
+		if row.Kind == store.KindService {
+			d.rows[row.ID] = row
+			if row.ID != schedulerID() && loc.threadID() == row.ID {
+				p := d.addAddress(loc)
+				p.members = append(p.members, row.ID)
+				// An interrupted prompt must not displace the last completed
+				// reply when evaluating the owner's reference on recovery.
+				if row.ReplySeq > p.latest.ReplySeq {
+					p.latest = row
+				}
+			}
+		} else if loc.dir != "" {
+			p := d.addAddress(loc)
+			d.repositories[row.ID] = p.location.key()
+		}
+	}
+}
+
+func (d *threadDirectory) indexCheckouts(host string, checkouts map[string]string) {
+	for path, root := range checkouts {
+		loc := projectLocation{host, path}
+		if _, mapped := d.roots[loc]; !mapped && filepath.IsAbs(root) {
+			target := projectLocation{host, root}
+			// The host cannot claim an address already bound to a controller
+			// repository by reporting it as another checkout's common root.
+			if bound, ok := d.roots[target]; ok && bound.host == "" {
+				target = loc
+			}
+			d.roots[loc] = target
+		}
+	}
+}
+
+func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
+	design := r.record.Design
+	if len(design.GetAgreements()) == 0 || len(design.Invocations) == 0 {
+		return
+	}
+	repo := design.Agreements[len(design.Agreements)-1].Repository
+	if repo == "" {
+		return
+	}
+	loc := localProject(repo)
+	if r.closed && d.projects[loc.threadID()] == nil {
+		return
+	}
+	for _, inv := range design.Invocations {
+		if inv.Workspace != "" {
+			at := c.location(inv.Host, inv.Workspace)
+			if existing, ok := d.roots[at]; ok && existing != loc {
+				d.roots[at] = at
+				delete(d.aliases, at.threadID())
+				continue
+			}
+			d.roots[at] = loc
+			// The owner may have opened the reported root between discovery
+			// and association, without sending from that address.
+			if at.host != "" {
+				d.aliases[at.threadID()] = at
+			}
+		}
+	}
+}
+
+// ReportCheckouts runs after the node's heartbeat commits. Include materialized
+// threads even after the ordinary session moves away. A reader never contacts a node or waits
+// for it, including when an agent predates checkout reporting.
+func (c *Controller) ReportCheckouts(ctx context.Context, host string, roots map[string]string) ([]string, error) {
+	if host == "" || host == c.host {
+		return nil, nil
+	}
+	rows, err := c.db.HostConversationDirs(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("list directories on %s: %w", host, err)
+	}
+	idx := &c.threadIndex
+	idx.Lock()
+	if idx.checkouts == nil {
+		idx.checkouts = make(map[string]map[string]string)
+	}
+	previous := idx.checkouts[host]
+	idx.checkouts[host] = roots
+	idx.Unlock()
+
+	changed := !maps.Equal(previous, roots)
+	var before, after threadDirectory
+	if changed {
+		before.roots = make(map[projectLocation]projectLocation)
+		after.roots = make(map[projectLocation]projectLocation)
+		before.indexCheckouts(host, previous)
+		after.indexCheckouts(host, roots)
+	}
+	var dirs, wakes []string
+	for len(rows) > 0 {
+		loc := projectLocation{host, rows[0].Dir}
+		dirs = append(dirs, loc.dir)
+		refresh := changed && before.root(loc) != after.root(loc)
+		if refresh {
+			// Refresh the directory even without a transcript event.
+			wakes = append(wakes, after.root(loc).threadID())
+		}
+		for len(rows) > 0 && rows[0].Dir == loc.dir {
+			if refresh {
+				wakes = append(wakes, rows[0].ID)
+			}
+			rows = rows[1:]
+		}
+	}
+	if len(wakes) != 0 && c.ThreadChanges != nil {
+		c.ThreadChanges(0, wakes)
+	}
+	return dirs, nil
+}
+
+// ServiceSeen marks the materialized histories behind the requested Shipper.
+// Going through the same directory as Project also covers a virtual root.
+// No alias, empty address or queue is created by this read.
+func (c *Controller) ServiceSeen(ctx context.Context, id string) error {
+	d, err := c.projectDirectory(ctx, id, false)
+	if err != nil {
+		return fmt.Errorf("resolve Shipper history: %w", err)
+	}
+	p := d.shipper(id)
+	if p == nil || len(p.members) == 0 {
+		return nil
+	}
+	now := c.now()
+	seen := strconv.FormatInt(now.Unix(), 10)
+	ops := make([]store.EngineOp, 0, len(p.members))
+	for _, member := range p.members {
+		ops = append(ops, store.ServiceSeen{ID: member, Seen: seen})
+	}
+	if err = c.db.ApplyEngine(ctx, ops, now); err != nil {
+		return fmt.Errorf("mark Shipper history seen: %w", err)
+	}
+	return nil
+}

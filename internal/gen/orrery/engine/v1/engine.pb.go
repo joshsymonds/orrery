@@ -35,14 +35,19 @@ type StartRequest struct {
 	Id string `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`
 	// The client that sent the request, such as orrery-android. Empty means none.
 	Client string `protobuf:"bytes,5,opt,name=client,proto3" json:"client,omitempty"`
-	// The orrery name of the host the session runs on, a host hosts.toml names or the controller's own. Empty means the
-	// controller's.
+	// The orrery name of the host the session runs on. Empty takes the configured default or the controller.
 	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	// The new conversation's title. Empty means none.
 	Title string `protobuf:"bytes,8,opt,name=title,proto3" json:"title,omitempty"`
 	// The requested harness (claude or codex). Empty selects the default harness.
-	Harness       string    `protobuf:"bytes,14,opt,name=harness,proto3" json:"harness,omitempty"`
-	Goal          *GoalSpec `protobuf:"bytes,15,opt,name=goal,proto3" json:"goal,omitempty"`
+	Harness string    `protobuf:"bytes,14,opt,name=harness,proto3" json:"harness,omitempty"`
+	Goal    *GoalSpec `protobuf:"bytes,15,opt,name=goal,proto3" json:"goal,omitempty"`
+	// Control requests admission on the configured default after resolving a retry by id.
+	// Host pins the value serve showed to the client.
+	PageDefault bool `protobuf:"varint,16,opt,name=page_default,json=pageDefault,proto3" json:"page_default,omitempty"`
+	// Folder awaiting admission by the daemon after replay lookup. Control
+	// leaves dir empty so a daemon without admission support cannot launch it.
+	PageDir       string `protobuf:"bytes,17,opt,name=page_dir,json=pageDir,proto3" json:"page_dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -138,6 +143,20 @@ func (x *StartRequest) GetGoal() *GoalSpec {
 		return x.Goal
 	}
 	return nil
+}
+
+func (x *StartRequest) GetPageDefault() bool {
+	if x != nil {
+		return x.PageDefault
+	}
+	return false
+}
+
+func (x *StartRequest) GetPageDir() string {
+	if x != nil {
+		return x.PageDir
+	}
+	return ""
 }
 
 // StartResponse names the started session.
@@ -1850,8 +1869,10 @@ type Placement struct {
 	State                string                 `protobuf:"bytes,13,opt,name=state,proto3" json:"state,omitempty"`
 	StateReason          string                 `protobuf:"bytes,14,opt,name=state_reason,json=stateReason,proto3" json:"state_reason,omitempty"`
 	Reachable            bool                   `protobuf:"varint,15,opt,name=reachable,proto3" json:"reachable,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Why actual.host was selected, independent of pending moves or failures.
+	PlacementReason string `protobuf:"bytes,16,opt,name=placement_reason,json=placementReason,proto3" json:"placement_reason,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Placement) Reset() {
@@ -1987,6 +2008,13 @@ func (x *Placement) GetReachable() bool {
 		return x.Reachable
 	}
 	return false
+}
+
+func (x *Placement) GetPlacementReason() string {
+	if x != nil {
+		return x.PlacementReason
+	}
+	return ""
 }
 
 type SessionLocation struct {
@@ -2217,7 +2245,7 @@ var File_orrery_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\x1a\x1correry/engine/v1/goals.proto\"\xc9\x02\n" +
+	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\x1a\x1correry/engine/v1/goals.proto\"\x87\x03\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -2227,7 +2255,9 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x04host\x18\x06 \x01(\tR\x04host\x12\x14\n" +
 	"\x05title\x18\b \x01(\tR\x05title\x12\x18\n" +
 	"\aharness\x18\x0e \x01(\tR\aharness\x12.\n" +
-	"\x04goal\x18\x0f \x01(\v2\x1a.orrery.engine.v1.GoalSpecR\x04goalJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
+	"\x04goal\x18\x0f \x01(\v2\x1a.orrery.engine.v1.GoalSpecR\x04goal\x12!\n" +
+	"\fpage_default\x18\x10 \x01(\bR\vpageDefault\x12\x19\n" +
+	"\bpage_dir\x18\x11 \x01(\tR\apageDirJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
 	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eR\x05aboutR\vdescriptionR\x04codeR\x06colourR\fplace_columnR\tplace_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +
@@ -2320,7 +2350,7 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\fMoveResponse\x129\n" +
 	"\tplacement\x18\x01 \x01(\v2\x1b.orrery.engine.v1.PlacementR\tplacement\"S\n" +
 	"\x16InspectSessionResponse\x129\n" +
-	"\tplacement\x18\x01 \x01(\v2\x1b.orrery.engine.v1.PlacementR\tplacement\"\xc4\x04\n" +
+	"\tplacement\x18\x01 \x01(\v2\x1b.orrery.engine.v1.PlacementR\tplacement\"\xef\x04\n" +
 	"\tPlacement\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x12\x1e\n" +
@@ -2341,7 +2371,8 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x13checkpoint_revision\x18\f \x01(\tR\x12checkpointRevision\x12\x14\n" +
 	"\x05state\x18\r \x01(\tR\x05state\x12!\n" +
 	"\fstate_reason\x18\x0e \x01(\tR\vstateReason\x12\x1c\n" +
-	"\treachable\x18\x0f \x01(\bR\treachable\"g\n" +
+	"\treachable\x18\x0f \x01(\bR\treachable\x12)\n" +
+	"\x10placement_reason\x18\x10 \x01(\tR\x0fplacementReason\"g\n" +
 	"\x0fSessionLocation\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x18\n" +

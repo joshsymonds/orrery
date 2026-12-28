@@ -23,6 +23,7 @@ public  final class HostStatusResponse extends
     stats_ = emptyProtobufList();
     pageBuild_ = "";
     hosts_ = emptyProtobufList();
+    defaultHost_ = "";
   }
   public static final int HOST_FIELD_NUMBER = 1;
   private java.lang.String host_;
@@ -437,6 +438,73 @@ public  final class HostStatusResponse extends
   private void removeHosts(int index) {
     ensureHostsIsMutable();
     hosts_.remove(index);
+  }
+
+  public static final int DEFAULT_HOST_FIELD_NUMBER = 5;
+  private java.lang.String defaultHost_;
+  /**
+   * <pre>
+   * Configured default even when offline. Empty uses the controller.
+   * </pre>
+   *
+   * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+   * @return The defaultHost.
+   */
+  @java.lang.Override
+  public java.lang.String getDefaultHost() {
+    return defaultHost_;
+  }
+  /**
+   * <pre>
+   * Configured default even when offline. Empty uses the controller.
+   * </pre>
+   *
+   * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+   * @return The bytes for defaultHost.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDefaultHostBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(defaultHost_);
+  }
+  /**
+   * <pre>
+   * Configured default even when offline. Empty uses the controller.
+   * </pre>
+   *
+   * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+   * @param value The defaultHost to set.
+   */
+  private void setDefaultHost(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    defaultHost_ = value;
+  }
+  /**
+   * <pre>
+   * Configured default even when offline. Empty uses the controller.
+   * </pre>
+   *
+   * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+   */
+  private void clearDefaultHost() {
+
+    defaultHost_ = getDefaultInstance().getDefaultHost();
+  }
+  /**
+   * <pre>
+   * Configured default even when offline. Empty uses the controller.
+   * </pre>
+   *
+   * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+   * @param value The bytes for defaultHost to set.
+   */
+  private void setDefaultHostBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    defaultHost_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse parseFrom(
@@ -983,6 +1051,75 @@ public  final class HostStatusResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Configured default even when offline. Empty uses the controller.
+     * </pre>
+     *
+     * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+     * @return The defaultHost.
+     */
+    @java.lang.Override
+    public java.lang.String getDefaultHost() {
+      return instance.getDefaultHost();
+    }
+    /**
+     * <pre>
+     * Configured default even when offline. Empty uses the controller.
+     * </pre>
+     *
+     * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+     * @return The bytes for defaultHost.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDefaultHostBytes() {
+      return instance.getDefaultHostBytes();
+    }
+    /**
+     * <pre>
+     * Configured default even when offline. Empty uses the controller.
+     * </pre>
+     *
+     * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+     * @param value The defaultHost to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDefaultHost(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDefaultHost(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Configured default even when offline. Empty uses the controller.
+     * </pre>
+     *
+     * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDefaultHost() {
+      copyOnWrite();
+      instance.clearDefaultHost();
+      return this;
+    }
+    /**
+     * <pre>
+     * Configured default even when offline. Empty uses the controller.
+     * </pre>
+     *
+     * <code>string default_host = 5 [json_name = "defaultHost"];</code>
+     * @param value The bytes for defaultHost to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDefaultHostBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDefaultHostBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HostStatusResponse)
   }
   @java.lang.Override
@@ -1005,10 +1142,11 @@ public  final class HostStatusResponse extends
             "pageBuild_",
             "hosts_",
             io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry.class,
+            "defaultHost_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0002\u0000\u0001\u0208\u0002\u001b" +
-              "\u0003\u0208\u0004\u001b";
+              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0002\u0000\u0001\u0208\u0002\u001b" +
+              "\u0003\u0208\u0004\u001b\u0005\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

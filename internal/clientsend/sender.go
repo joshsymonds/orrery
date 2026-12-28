@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/protocol"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -91,6 +93,16 @@ func (s *Sender) send(
 	if err != nil {
 		return nil, refusal(connect.CodeInvalidArgument, err)
 	}
+	service, err := s.serviceTarget(ctx, msg.GetSay().GetId())
+	if err != nil {
+		return nil, s.internal(ctx, err)
+	}
+	if kind == KindSay && service {
+		if s.cfg.OwnerPeer == nil || !s.cfg.OwnerPeer(ctx) {
+			return nil, refusal(connect.CodePermissionDenied, errors.New("send service messages from an owner client"))
+		}
+		kind = store.ServiceSay
+	}
 	if msg.GetId() == "" {
 		return nil, refusal(connect.CodeInvalidArgument, errors.New("the message's id is empty"))
 	}
@@ -130,6 +142,28 @@ func (s *Sender) send(
 		return nil, s.internal(ctx, err)
 	}
 	return &orreryv1.InboxSendResponse{Receipt: receipt}, nil
+}
+
+// serviceTarget preserves engine and step sessions created before the prefix was
+// reserved. Stores without engine rows still require owner admission for the prefix.
+func (s *Sender) serviceTarget(ctx context.Context, id string) (bool, error) {
+	if !protocol.ServiceThread(id) {
+		return false, nil
+	}
+	reader, ok := s.cfg.Store.(interface {
+		EngineSession(context.Context, string) (store.EngineRow, error)
+	})
+	if !ok {
+		return true, nil
+	}
+	_, err := reader.EngineSession(ctx, id)
+	if errors.Is(err, store.ErrNoEngineSession) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read send target %s: %w", id, err)
+	}
+	return false, nil
 }
 
 // checkDevice refuses a caller whose device no registry knows, which is failed_precondition, or whose device belongs to
@@ -199,10 +233,26 @@ func (s *Sender) storeMessage(
 		)
 	case err != nil:
 		return store.ClientMessage{}, s.internal(ctx, fmt.Errorf("store message %s: %w", row.ID, err))
+	case existed && (stored.Kind == store.ServiceSay || row.Kind == store.ServiceSay) && !sameServiceSay(stored, row):
+		return store.ClientMessage{}, refusal(
+			connect.CodeAlreadyExists,
+			errors.New("message ID already used for a different message"),
+		)
 	case !existed:
 		s.dispatch(ctx, stored)
 	}
 	return stored, nil
+}
+
+// A reconnect can recompose the timestamp or recover a new device
+// sequence. Keep the stored receipt and compare the actual owner intent.
+func sameServiceSay(stored, row store.ClientMessage) bool {
+	if stored.Kind != row.Kind || stored.Target != row.Target {
+		return false
+	}
+	a, b := new(orreryv1.ClientMessage), new(orreryv1.ClientMessage)
+	return proto.Unmarshal(stored.Body, a) == nil && proto.Unmarshal(row.Body, b) == nil &&
+		a.GetSay() != nil && proto.Equal(a.GetSay(), b.GetSay())
 }
 
 // Start resumes the stored client messages after a restart, in stored order. It queues the receipt of each change of

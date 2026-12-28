@@ -12,6 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/rollout"
@@ -29,6 +32,10 @@ const expiredBeforeLaunch = "The deadline passed before the command started."
 
 type job struct {
 	Design     string             `json:"design,omitempty"`
+	Source     *transport.Source  `json:"source,omitempty"`
+	RootID     string             `json:"rootId,omitempty"`
+	Closure    string             `json:"closure,omitempty"`
+	Outputs    []string           `json:"outputs,omitempty"`
 	RequestDir string             `json:"requestDir"`
 	OnNode     bool               `json:"onNode"`
 	Disposable bool               `json:"disposable"`
@@ -52,26 +59,45 @@ type preparation struct {
 }
 
 type receipt struct {
-	Execution      string            `json:"execution"`
-	Result         capture.Result    `json:"result"`
-	Ended          int64             `json:"ended"`
-	Manifest       *v1.InputManifest `json:"manifest"`
-	Limit          string            `json:"limit"`
-	Setup          []preparation     `json:"setup"`
-	BindingMissing bool              `json:"bindingMissing"`
-	Missing        string            `json:"missing"`
+	Acknowledged   int64                   `json:"acknowledged,omitempty"`
+	Prepared       int64                   `json:"prepared,omitempty"`
+	CPU            int64                   `json:"cpu,omitempty"`
+	Fence          int64                   `json:"fence,omitempty"`
+	Boot           string                  `json:"boot,omitempty"`
+	Closure        string                  `json:"closure,omitempty"`
+	Artifacts      []*wire.CommandArtifact `json:"artifacts,omitempty"`
+	Execution      string                  `json:"execution"`
+	Result         capture.Result          `json:"result"`
+	Ended          int64                   `json:"ended"`
+	Manifest       *v1.InputManifest       `json:"manifest"`
+	Limit          string                  `json:"limit"`
+	Setup          []preparation           `json:"setup"`
+	BindingMissing bool                    `json:"bindingMissing"`
+	Missing        string                  `json:"missing"`
+	// Replace says when a placed run may be started again: replaceNever or replaceLost.
+	Replace string `json:"replace"`
 }
+
+const (
+	// replaceNever means that nothing of the run ever began, so a replacement repeats no effect.
+	replaceNever = "never started"
+	// replaceLost means that its effects are unknown. Only repeatable work may start again.
+	replaceLost = "lost"
+)
 
 func lostReceipt(reason string) *receipt {
 	return &receipt{Result: capture.Result{ExitCode: capture.NoExit}, Limit: reason}
 }
+
+// writingPrefix begins the name of a private record that is not complete.
+const writingPrefix = ".writing-"
 
 func persist(path string, value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("encode private record: %w", err)
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".writing-*")
+	f, err := os.CreateTemp(filepath.Dir(path), writingPrefix+"*")
 	if err != nil {
 		return fmt.Errorf("create private record: %w", err)
 	}
@@ -95,7 +121,13 @@ func syncDirectory(dir string) error {
 }
 
 func readPrivate(path string, value any) error {
-	b, err := os.ReadFile(filepath.Clean(path))
+	// Resolve the record within its spool, including any symbolic links.
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("open private record directory: %w", err)
+	}
+	b, err := root.ReadFile(filepath.Base(path))
+	err = errors.Join(err, root.Close())
 	if err == nil {
 		err = json.Unmarshal(b, value)
 	}
@@ -173,7 +205,21 @@ func work(dir string) error {
 // carryOut runs the command, leaves its receipt and watches over the result if
 // that was planned.
 func (j *job) carryOut(ctx context.Context, clk clock.Clock, dir string) error {
+	var ack int64
+	if j.Source != nil {
+		if err := j.validateStart(ctx); err != nil {
+			return persist(filepath.Join(dir, "receipt"), j.failure(clk, err.Error()))
+		}
+		ack = clk.Now().UnixMilli()
+		if err := persist(filepath.Join(dir, "launch"), ack); err != nil {
+			return err
+		}
+	}
 	result := j.execute(ctx, clk)
+	if j.Source != nil {
+		result.Acknowledged = ack
+		result.CPU = cpuUsed()
+	}
 	if err := persist(filepath.Join(dir, "receipt"), result); err != nil {
 		return err
 	}
@@ -208,6 +254,8 @@ func exists(dir, name string) bool {
 func (j *job) failure(clk clock.Clock, why string) *receipt {
 	r := lostReceipt(why)
 	r.Execution = j.Attempt.Execution
+	r.Fence = j.Attempt.Placement.GetFence()
+	r.Boot = j.Attempt.Placement.GetBoot()
 	r.Ended = clk.Now().UnixMilli()
 	return r
 }
@@ -406,6 +454,13 @@ func (c *Controller) spawnWorker(ctx context.Context, dir string, lock *os.File)
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binary, args...)
 	cmd.Dir = dir
 	cmd.Env = capture.HostEnvironment()
+	var j job
+	if failure := readPrivate(filepath.Join(dir, "request"), &j); failure != nil {
+		return failure
+	}
+	if j.Source != nil {
+		cmd.Env = append(cmd.Env, capture.WorkerMark(filepath.Base(dir)))
+	}
 	for _, key := range []string{clock.Env, "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
 		if value, ok := os.LookupEnv(key); ok {
 			cmd.Env = append(cmd.Env, key+"="+value)

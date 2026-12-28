@@ -652,3 +652,28 @@ func TestJointInputsMustAgree(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+// A readback that settles live publication cannot use a prior result.
+func TestShipperSchedulingAndReadback(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	y.design("list", y.commit(y.base, map[string]string{"notes": "private"}), intended(publicationRequired))
+	y.allowProject("list", "deliver", 0)
+	y.settle()
+	const read = `{"capture":{"argv":["cat","notes"],"readback":true,"schedule":{"cpus":1,"memoryMib":128%s}}}`
+	_, err := y.deliveryAction("list", "cached", fmt.Sprintf(read, `,"reuse":true`))
+	if err == nil || !strings.Contains(err.Error(), "fresh") {
+		t.Fatal("scheduled publication readback must be fresh", err)
+	}
+	a := y.deliveryStep("list", "fresh", fmt.Sprintf(read, "")).Attempt
+	o := &order{Design: "list", Attempt: a.Id}
+	o.Request.ID = a.Execution
+	if wanted, err := y.Controller.wanted(t.Context(), o); err != nil || !wanted {
+		t.Fatal("authorized readback not queued", wanted, err)
+	}
+	y.tell("list", "stop", &v1.ShippingInstruction{Withdraw: "deliver"})
+	if wanted, err := y.Controller.wanted(t.Context(), o); err != nil || wanted {
+		t.Fatal("withdrawn readback still eligible", wanted, err)
+	}
+}

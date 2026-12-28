@@ -19,26 +19,27 @@ import (
 // none. Harness and Effort are the launch choices; Model follows any later model change. Empty Harness means Claude.
 // NativeThread is a native harness's resume id and ledger key. Only ClaudeSession is used for Claude routing.
 type EngineRow struct {
-	Harness       string
-	Model         string
-	Effort        string
-	ID            string
-	Dir           string
-	State         string
-	Question      string
-	ClaudeSession string
-	NativeThread  string
-	Reason        string
-	Kind          string
-	Host          string
-	Tracked       bool
-	Consumed      int64
-	ReplayFrom    int64
-	Background    bool
-	Awaited       bool
-	TurnOutput    string
-	Held          bool
-	LatestReply   string
+	Harness         string
+	Model           string
+	Effort          string
+	ID              string
+	Dir             string
+	State           string
+	Question        string
+	ClaudeSession   string
+	NativeThread    string
+	Reason          string
+	Kind            string
+	Host            string
+	PlacementReason string
+	Tracked         bool
+	Consumed        int64
+	ReplayFrom      int64
+	Background      bool
+	Awaited         bool
+	TurnOutput      string
+	Held            bool
+	LatestReply     string
 }
 
 // HolderPrompt is a prompt sent to an engine session that its holder has not yet consumed: the prompt's write id
@@ -171,7 +172,7 @@ func (s *Store) EngineSessions(ctx context.Context) ([]EngineRow, error) {
 // EngineSession returns the engine session row with id. It returns an error matching ErrNoEngineSession when no
 // engine row has that id.
 func (s *Store) EngineSession(ctx context.Context, id string) (EngineRow, error) {
-	row, err := sqlcgen.New(s.read).GetEngineSession(ctx, id)
+	row, err := sqlcgen.New(s.read).GetPlacedEngineSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EngineRow{}, fmt.Errorf("engine session %s: %w", id, ErrNoEngineSession)
 	}
@@ -207,12 +208,13 @@ func (s *Store) QuietSessions(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-func toEngineRow(row sqlcgen.Session) EngineRow {
+func toEngineRow(row sqlcgen.PlacedSession) EngineRow {
 	return EngineRow{
 		Harness: row.Harness, Model: row.Model, Effort: row.Effort, NativeThread: row.NativeThread,
 		ID: row.ID, Dir: row.Dir, State: row.State, Question: row.Question,
 		ClaudeSession: row.ClaudeSession, Reason: row.Reason, Kind: row.Kind, Host: row.Host,
-		Tracked: row.Consumed.Valid, Consumed: row.Consumed.Int64, ReplayFrom: row.ReplayFrom,
+		PlacementReason: row.PlacementReason,
+		Tracked:         row.Consumed.Valid, Consumed: row.Consumed.Int64, ReplayFrom: row.ReplayFrom,
 		Background: row.Background, Awaited: row.Awaited, TurnOutput: row.TurnOutput, Held: row.Held,
 		LatestReply: row.LatestReply,
 	}

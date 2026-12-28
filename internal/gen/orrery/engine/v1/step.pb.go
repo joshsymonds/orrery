@@ -464,9 +464,11 @@ type Step struct {
 	// The session harness (claude or codex). Empty on records predating harness selection.
 	Harness string `protobuf:"bytes,35,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The model selected for this session, when known.
-	Model         string `protobuf:"bytes,36,opt,name=model,proto3" json:"model,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Model string `protobuf:"bytes,36,opt,name=model,proto3" json:"model,omitempty"`
+	// Why this host was selected at launch.
+	PlacementReason string `protobuf:"bytes,37,opt,name=placement_reason,json=placementReason,proto3" json:"placement_reason,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Step) Reset() {
@@ -691,6 +693,13 @@ func (x *Step) GetHarness() string {
 func (x *Step) GetModel() string {
 	if x != nil {
 		return x.Model
+	}
+	return ""
+}
+
+func (x *Step) GetPlacementReason() string {
+	if x != nil {
+		return x.PlacementReason
 	}
 	return ""
 }
@@ -1586,7 +1595,7 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x11StepStatusRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"@\n" +
 	"\x12StepStatusResponse\x12*\n" +
-	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\x90\a\n" +
+	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\xbb\a\n" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1c\n" +
@@ -1617,7 +1626,8 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\fprompt_bytes\x18! \x01(\x03R\vpromptBytes\x12L\n" +
 	"\x0fprompt_sections\x18\" \x03(\v2#.orrery.engine.v1.StepPromptSectionR\x0epromptSections\x12\x18\n" +
 	"\aharness\x18# \x01(\tR\aharness\x12\x14\n" +
-	"\x05model\x18$ \x01(\tR\x05modelJ\x04\b\x0e\x10\x11J\x04\b\x17\x10\x1aJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x05doingR\x04epicR\x04taskR\tgate_nameR\x12gate_limit_secondsR\bverdictsR\fred_evidenceR\x0egreen_evidence\"=\n" +
+	"\x05model\x18$ \x01(\tR\x05model\x12)\n" +
+	"\x10placement_reason\x18% \x01(\tR\x0fplacementReasonJ\x04\b\x0e\x10\x11J\x04\b\x17\x10\x1aJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x05doingR\x04epicR\x04taskR\tgate_nameR\x12gate_limit_secondsR\bverdictsR\fred_evidenceR\x0egreen_evidence\"=\n" +
 	"\x11StepPromptSection\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\"\x7f\n" +

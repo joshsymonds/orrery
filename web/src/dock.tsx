@@ -126,7 +126,8 @@ export function Dock(props: {
   intent?: string;
   now: number; // unix seconds, for the state line's ages and clocks
   session?: { id: string; says: Outbox["says"] };
-  send: (text: string, promptId: string, draft?: SayDraft) => Promise<SendOutcome>;
+  visiblePrompt?: () => string;
+  send: (text: string, promptId: string, draft?: SayDraft, observed?: string) => Promise<SendOutcome>;
   host?: string; // the row's host, named by a queued send's note and a refused Say's line
   hostEntry?: HostEntry; // the row's host as the page holds it, judged offline at now or not
   pull: (() => Promise<string>) | null; // null: no pull for this row (sessions)
@@ -186,17 +187,23 @@ export function Dock(props: {
   // sends and parent redraws without rebuilding the dock on each keystroke.
   const draft = useRef(desktop?.pane.draft ?? "");
   const [edit, redraw] = useState(0);
-  const record = (value: string) => {
+  // Pin the reply once, even when no reply was visible. A retained or
+  // restored draft must never pick up a newer answer on edit or Send.
+  const observed = useRef(desktop?.pane.draftPromptId);
+  const record = (value: string, returned?: string) => {
     if (draft.current === value) return;
     forgetRetry();
+    if (!value) observed.current = undefined;
+    else if (!draft.current) observed.current = returned ?? props.visiblePrompt?.();
+    else if (returned !== undefined && returned !== observed.current) observed.current = "";
     draft.current = value;
-    desktop?.onDraft(value);
+    desktop?.onDraft(value, observed.current);
   };
-  const setText = (next: string | ((current: string) => string)) => {
+  const setText = (next: string | ((current: string) => string), returned?: string) => {
     if (!mounted.current) return;
     const value = typeof next === "string" ? next : next(draft.current);
     if (draft.current === value && !caret.current) return;
-    record(value);
+    record(value, returned);
     redraw((n) => n + 1);
   };
   const scrollFrame = useRef<number>();
@@ -246,9 +253,9 @@ export function Dock(props: {
   const caret = useRef<{ box: HTMLTextAreaElement; at: number } | null>(null);
 
   // append puts texts in the box after its text, joined by blank lines.
-  const append = (texts: string[]) => {
+  const append = (texts: string[], reference?: string) => {
     const returned = texts.join("\n\n");
-    setText((current) => (current === "" ? returned : `${current}\n\n${returned}`));
+    setText((current) => (current === "" ? returned : `${current}\n\n${returned}`), reference);
   };
 
   // The page holds the handle while this dock is mounted, and drops it when the dock unmounts. Its append also notes
@@ -354,16 +361,17 @@ export function Dock(props: {
     if (!session) return;
     const restore = async () => {
       for (const say of session.says.list(session.id, desktop?.pane.id ?? "")) {
+        const reference = props.visiblePrompt ? say.observedPromptId ?? "" : undefined;
         if (say.accepted) {
           if (held(say.id)) {
             session.says.forget(say.id);
           } else if (say.final === "failed") {
-            append([say.text]);
+            append([say.text], reference);
             setError(dockLines.sendRefused);
             session.says.forget(say.id);
           } else {
             onSending?.({ text: say.text, promptId: say.id });
-            follow(say.id, say.text);
+            follow(say.id, say.text, reference);
           }
           continue;
         }
@@ -379,6 +387,7 @@ export function Dock(props: {
         if (!mounted.current || saved !== draft.current) return;
         // Leave the underlying pane draft intact until the owner edits or sends it.
         draft.current = text;
+        observed.current = reference;
         redraw((n) => n + 1);
         retryable.current = { text, promptId: say.id };
         if (say.final || held(say.id)) {
@@ -398,6 +407,7 @@ export function Dock(props: {
     if (inFlight.current || sent.trim() === "") {
       return;
     }
+    const reference = observed.current;
     flash();
     inFlight.current = true;
     let retry: SayDraft | undefined;
@@ -423,7 +433,7 @@ export function Dock(props: {
       setLocal((current) => [...current, { promptId, text: sent, wasQueued: false }]);
     }
     try {
-      const outcome = await send(sent, promptId, retry);
+      const outcome = await send(sent, promptId, retry, reference);
       desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent);
       retryable.current = null;
       setWaitsCleared(pendingKey(pending));
@@ -432,7 +442,7 @@ export function Dock(props: {
       if (outcome.queued && host !== undefined) {
         setNote(dockLines.sendQueued(host));
       }
-      if (!checking) follow(promptId, sent);
+      if (!checking) follow(promptId, sent, reference);
     } catch (failure) {
       // A failed receipt leaves no id to reuse, so the next send of the text mints a new one. A send that got no answer
       // keeps its id, so its repeat carries the same message.
@@ -455,7 +465,7 @@ export function Dock(props: {
   // message away, puts its draft back in the box after any text typed since, and shows the refused line. A failed one
   // after the dock is gone leaves the message as it is, since no box is left to take its text. Nothing is followed
   // without settled.
-  function follow(promptId: string, original: string): void {
+  function follow(promptId: string, original: string, reference?: string): void {
     if (settled === undefined) {
       return;
     }
@@ -473,7 +483,7 @@ export function Dock(props: {
       session?.says.forget(promptId);
       onUnsent?.(promptId);
       setLocal((current) => current.filter((entry) => entry.promptId !== promptId));
-      if (!session || draft.current !== original) append([original]);
+      if (!session || draft.current !== original) append([original], reference);
       setNote("");
       setError(dockLines.sendRefused);
     });

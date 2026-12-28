@@ -14,6 +14,7 @@ class SessionSender(
     private val client: OrreryClient,
     private val sessionId: String,
     private val draft: DockDraft = DockDraft(),
+    private val observedPromptId: String = "",
     private val newPromptId: () -> String = { UUID.randomUUID().toString() },
 ) {
     /** A kept notification reply names its own [id]. [announce] hears the id before the send goes out. */
@@ -25,12 +26,14 @@ class SessionSender(
         }
         val promptId = retry?.message?.id ?: id ?: newPromptId()
         announce(promptId)
-        val message = retry?.message ?: client.receipts.prepare(client.sayMessage(sessionId, text, promptId), promptId)
+        val message = retry?.message ?: client.receipts.prepare(
+            client.sayMessage(sessionId, text, promptId, observedPromptId), promptId,
+        )
         draft.keepSay(PendingSay(client.controllerKey, device, message))
         val receipt = client.receipts.sendPrepared(message)
         val failed = receipt.state == ReceiptState.FAILED
-        draft.settleSay(promptId, failed)
+        val draftSettled = draft.settleSay(promptId, failed)
         if (failed) throw failure(receipt)
-        return SentMessage(id = promptId, queued = receipt.queued)
+        return SentMessage(id = promptId, queued = receipt.queued, draftSettled = draftSettled)
     }
 }

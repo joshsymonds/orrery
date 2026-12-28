@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { couldNotTell, nothingChanged, runWrite, type WriteOutcome } from "../accountswrite";
 import type { Clients } from "../actions";
 import { RenameField } from "../renamefield";
-import type { Row } from "../rows";
+import { serviceName, type Row } from "../rows";
 import accents from "./accents.json";
 import type { AppInputs, ViewContext } from "./context";
 import { appId, version, type DesktopBridge, type Tab, type Target, type Workspace } from "./contracts";
@@ -105,7 +105,9 @@ function conversation(target: Target, rows: Row[]) {
 }
 
 export function sourceTitle(tab: Tab, app: Pick<AppInputs, "rows">, fallback: string) {
-  return conversation(tab.panes[0].target, app.rows)?.label || fallback;
+  const selected = tab.panes.find(pane => pane.id === tab.selectedPane)!;
+  const row = conversation(selected.target, app.rows);
+  return serviceName(row?.serviceRole) || row?.label || fallback;
 }
 
 export function copySuffix(tab: Tab) {

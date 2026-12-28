@@ -200,6 +200,9 @@ func (w *urlWatch) read(ctx context.Context, events orreryv1connect.EventsClient
 func (w *urlWatch) write(stream *connect.ServerStreamForClient[orreryv1.WatchResponse]) error {
 	for stream.Receive() {
 		msg := stream.Msg()
+		if directoryRefresh(msg) {
+			continue
+		}
 		w.after = msg.GetSeq()
 		w.messages++
 		if msg.GetSessionId() == w.id {

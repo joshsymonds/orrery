@@ -6,13 +6,15 @@ import { useStartedSessions } from "../started";
 import { waitsOnYou } from "../rows";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
-import { durableSession, rowTarget, type Pane, type Tab, type Target, type Workspace } from "./contracts";
+import { durableSession, rowTarget, setPaneDraft, type Pane, type Tab, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
 import { closePane, renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
 import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, selectedPane, tabActions as TabActions, type StripProps } from "./tabs";
 
 interface HistoryEntry {
+  // Keep the source row across the conversation → Inbox remount and Back/Forward.
+  projectSource?: string;
   address: Address;
   target: Target;
 }
@@ -105,7 +107,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
   const draw = (next: Workspace) => {
     latest.current = next;
     setLayout(JSON.stringify(next.windows, (key, value) =>
-      key === "draft" || key === "anchor" ? undefined : value));
+      key === "draft" || key === "draftPromptId" || key === "anchor" ? undefined : value));
   };
   const snapshot = latest.current;
   const textSize = useTextSize();
@@ -239,17 +241,21 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
       const row = result.availability === "ready" ? result.row : undefined;
       const stack = history.current.get(pane.id) ?? {entries:[{address:addressOf(row),target:pane.target}],index:0};
       if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
+      // Keep the source Inbox available when visiting a service, including
+      // the temporary Inbox drawn before an empty window has a saved tab.
+      const select = (target: Target) => void controls.open(target, "select",
+        resolveRow(target, app.rows)?.serviceRole ? {home} : {inbox:tab.id});
       const navigate = (target: Target) => {
         report(message => message === unavailable ? "" : message);
         if (pane.target.kind === "inbox" && target.kind !== "inbox") {
-          void controls.open(target, "select", {inbox:tab.id});
+          select(target);
           return;
         }
         update(p => {
           if (JSON.stringify(p.target) !== JSON.stringify(target)) {
             p.target = target;
             p.anchor = null;
-            p.draft = "";
+            setPaneDraft(p, "");
           }
           p.availability = "ready";
         });
@@ -271,6 +277,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
       };
       const local: ViewContext["history"] = {
         address: row ? addressOf(row) : stack.entries[stack.index].address,
+        projectSource: stack.entries[stack.index].projectSource,
         back: () => step(-1), forward: () => step(1),
         onAddress(address,mode) {
           if (!owns) return;
@@ -280,7 +287,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
           if (!next && (entry?.kind === "session" || entry?.kind === "pane")) return;
           const target: Target = next ? rowTarget(next) : {kind:"inbox"};
           if (mode === "push") stack.entries.splice(++stack.index);
-          stack.entries[stack.index] = {address,target};
+          stack.entries[stack.index] = {address,target,projectSource:entry?.kind === "project" ? row?.key : undefined};
           navigate(target);
         },
       };
@@ -301,7 +308,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
           if (!next.delete(pane.id)) next.add(pane.id);
           return next;
         }),
-        openConversation: row => void controls.open(rowTarget(row), "select", {inbox:tab.id}),
+        openConversation: row => select(rowTarget(row)),
         onArchived: row => {
           app.onRetry?.();
           const matches = (t: Tab) => t.id === tab.id && t.panes.some(p =>
@@ -336,11 +343,11 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
         onRename: (...args) => session.onRename?.(...args),
         onDelivery: (event, sent) => {
           session.onDelivery?.(event);
-          if (event.phase === "accepted") update(p => { if (p.draft === sent) p.draft = ""; });
+          if (event.phase === "accepted") update(p => { if (p.draft === sent) setPaneDraft(p, ""); });
         },
         onReading: anchor => update(p => { p.anchor = anchor; }, "anchor"),
         flushDraft: controls.flush,
-        onDraft: draft => update(p => { p.draft = draft; }, "draft"),
+        onDraft: (text, observed) => update(p => setPaneDraft(p, text, observed), "draft"),
       };
       views.push(view);
       const flex = tab.panes.length === 1 ? 1 : pane === tab.panes[0] ? tab.divider : 1 - tab.divider;

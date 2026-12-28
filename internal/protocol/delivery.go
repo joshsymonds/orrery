@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 )
 
@@ -51,4 +52,17 @@ func DeliveryRoleHint(id string) string {
 	}
 	const start = len(deliverySessionPrefix)
 	return deliveryHints()[id[start:start+2]]
+}
+
+// ServiceThread identifies the reserved address space for durable service
+// conversations. Membership is a routing hint only.
+func ServiceThread(id string) bool {
+	return DeliverySession(id) && id[len(deliverySessionPrefix):len(deliverySessionPrefix)+2] == "f0"
+}
+
+// ServiceID derives a stable address from a controller-owned identity.
+func ServiceID(key string) string {
+	const prefix = deliverySessionPrefix + "f0"
+	sum := sha256.Sum256([]byte(key))
+	return prefix + hex.EncodeToString(sum[:])[:deliverySessionLen-len(prefix)]
 }

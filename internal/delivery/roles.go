@@ -69,7 +69,7 @@ func (c *Controller) roleReady(ctx context.Context, s *state, i *v1.Invocation) 
 
 func (s *state) usingWorkspace(i *v1.Invocation) bool {
 	return slices.ContainsFunc(s.Attempts, func(a *v1.CommandAttempt) bool {
-		return a.Actor == i.Id && a.Origin == workspaceCapture && a.Ended == 0
+		return a.Actor == i.Id && a.Origin == workspaceCapture && a.Schedule == nil && a.Ended == 0
 	})
 }
 

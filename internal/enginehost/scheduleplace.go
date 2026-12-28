@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/schedule"
@@ -117,17 +119,24 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 		)
 	}
 	if host == f.Controller {
-		if !filepath.IsAbs(f.Home) || filepath.Clean(f.Home) == string(filepath.Separator) {
+		home, err := hostexec.NewLocal().EvalSymlinks(ctx, f.Home)
+		if err != nil || !filepath.IsAbs(f.Home) || home == string(filepath.Separator) {
 			return "", outside("the controller has no home directory")
 		}
-		folder, err := node.CheckFolder([]string{f.Home}, dir)
+		folder, err := node.CheckFolder([]string{home}, dir)
 		if err != nil {
 			return "", outside(err.Error())
 		}
 		return folder, nil
 	}
 	away := fmt.Errorf("host %s is not answering: %w", host, ErrHostUnreachable)
-	if place, known := f.Hosts[host]; !known || f.Work == nil || !hostReachable(place) {
+	place, known := f.Hosts[host]
+	if !known || f.Work == nil {
+		return "", away
+	}
+	ctx, cancel := whileReachable(ctx, place)
+	defer cancel()
+	if ctx.Err() != nil {
 		return "", away
 	}
 	result, err := f.Work.Call(ctx, host, &fleetv1.Work{
@@ -142,4 +151,58 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 		return "", outside(cmp.Or(result.GetDetail(), "the host refused it"))
 	}
 	return result.GetFolder(), nil
+}
+
+// ScheduleProjectDir preserves the old grouping of linked worktrees and their
+// corresponding subdirectories only when this host confirms both Git links.
+// A name alone, a copied .git file or an unavailable node grants no access.
+func (m *Manager) ScheduleProjectDir(ctx context.Context, host, dir string) string {
+	candidate := schedule.ProjectDir(dir)
+	if candidate == dir || m.files == nil {
+		return dir
+	}
+	files, err := m.files.Host(host)
+	if err != nil {
+		return dir
+	}
+	if h := m.hosts[host]; h != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = whileReachable(ctx, h)
+		defer cancel()
+		if ctx.Err() != nil {
+			return dir
+		}
+	}
+	return verifiedScheduleDir(ctx, files, dir, candidate)
+}
+
+func verifiedScheduleDir(ctx context.Context, files hostexec.Files, dir, candidate string) string {
+	// The nearest marker decides, including an independent nested checkout.
+	for at, primary := dir, candidate; ; at, primary = filepath.Dir(at), filepath.Dir(primary) {
+		data, readErr := files.ReadRooted(ctx, at, ".git")
+		if errors.Is(readErr, fs.ErrNotExist) && filepath.Base(at) == filepath.Base(primary) && at != filepath.Dir(at) {
+			continue
+		}
+		admin, ok := gitLink(at, data, "gitdir: ")
+		if readErr != nil || !ok || filepath.Dir(admin) != filepath.Join(primary, ".git", "worktrees") {
+			return dir
+		}
+		back, backErr := files.ReadRooted(ctx, admin, "gitdir")
+		marker, ok := gitLink(admin, back, "")
+		if backErr != nil || !ok || marker != filepath.Join(at, ".git") {
+			return dir
+		}
+		return candidate
+	}
+}
+
+func gitLink(base string, data []byte, prefix string) (string, bool) {
+	path, ok := strings.CutPrefix(strings.TrimSuffix(string(data), "\n"), prefix)
+	if !ok || path == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(base, path)
+	}
+	return filepath.Clean(path), true
 }

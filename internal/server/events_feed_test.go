@@ -17,6 +17,7 @@ import (
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -329,20 +330,26 @@ func TestEventsWatchStreamFeedReopenReadsOnce(t *testing.T) {
 	rig := eventsFeedSetup(t)
 	eventsFeedAddPane(t, rig.store)
 	eventsFeedChange(t, rig.store, 1)
-	const streams = 2
-	opened := make([]*eventsFeedStream, 0, streams)
-	for range streams {
-		opened = append(opened, eventsFeedOpen(t, rig, 2))
-	}
-	eventsFeedAwaitReads(rig.reader, streams)
-
+	firstStream := eventsFeedOpen(t, rig, 2)
+	eventsFeedAwaitReads(rig.reader, 1)
 	first := <-rig.changes.calls
+	first.msgs <- &enginev1.ChangesWatchResponse{Opened: true}
+	eventsFeedAwaitReads(rig.reader, 1)
+	eventsFeedWantRefresh(t, firstStream, 2)
+
+	joined := eventsFeedOpen(t, rig, 2)
+	eventsFeedAwaitReads(rig.reader, 1)
+	eventsFeedWantRefresh(t, joined, 2)
 	close(first.end)
 	timer := <-rig.timers.armed
 	if timer.after != feedRetry {
 		t.Fatalf("retry timer armed for %v, want %v", timer.after, feedRetry)
 	}
-	// The feed is down, so this append wakes no stream.
+	// A Watch registered during the outage must wait for the next Opened.
+	waiting := eventsFeedOpen(t, rig, 2)
+	eventsFeedAwaitReads(rig.reader, 1)
+	opened := []*eventsFeedStream{firstStream, joined, waiting}
+	// Neither a quiet service change nor this append can wake a stream while disconnected.
 	eventsFeedChange(t, rig.store, 2)
 	timer.fire <- time.Time{}
 
@@ -350,9 +357,10 @@ func TestEventsWatchStreamFeedReopenReadsOnce(t *testing.T) {
 	reopened.msgs <- &enginev1.ChangesWatchResponse{Opened: true}
 	for _, st := range opened {
 		eventsFeedWantSeq(t, st, 3)
+		eventsFeedWantRefresh(t, st, 3)
 	}
-	if got, want := rig.reader.count.Load(), int64(2*streams); got != want {
-		t.Fatalf("store reads: %d, want %d: one opening read per stream, then one read per stream after the reopen",
+	if got, want := rig.reader.count.Load(), int64(2*len(opened)+1); got != want {
+		t.Fatalf("store reads: %d, want %d: one per stream at registration and reopen, plus the first Opened",
 			got, want)
 	}
 
@@ -361,5 +369,24 @@ func TestEventsWatchStreamFeedReopenReadsOnce(t *testing.T) {
 	reopened.msgs <- eventsFeedChangeMsg(4)
 	for _, st := range opened {
 		eventsFeedWantSeq(t, st, 4)
+	}
+
+	// A second outage can hide only service changes, with no log entry
+	// to replay. Every subscriber still needs a refresh at the same cursor.
+	close(reopened.end)
+	(<-rig.timers.armed).fire <- time.Time{}
+	quiet := <-rig.changes.calls
+	quiet.msgs <- &enginev1.ChangesWatchResponse{Opened: true}
+	for _, st := range opened {
+		eventsFeedWantRefresh(t, st, 4)
+	}
+}
+
+func eventsFeedWantRefresh(t *testing.T, st *eventsFeedStream, cursor int64) {
+	t.Helper()
+	msg := eventsFeedNext(t, st)
+	if msg.GetSessionId() != protocol.ServiceID("scheduler") || msg.GetSeq() != cursor ||
+		msg.GetAt() != 0 || msg.GetEngineChanged() == nil {
+		t.Fatalf("got %v, want service refresh at cursor %d", msg, cursor)
 	}
 }

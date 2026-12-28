@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
+
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clock"
@@ -84,28 +86,48 @@ func (j *job) run(ctx context.Context, clk clock.Clock, r *receipt) error {
 }
 
 func (j *job) runProject(ctx context.Context, clk clock.Clock, r *receipt) error {
-	m := r.Manifest
 	var p profile
 	if failure := j.loadProfile(r, &p, j.Attempt.Host); failure != nil {
 		return failure
 	}
 
-	if j.Attempt.Origin != workspaceCapture {
-		if err := workspace.Checkout(ctx, j.Repo, j.Dir, m.Revision); err != nil {
-			return fmt.Errorf("checkout: %w", err)
-		}
+	if failure := j.checkoutProject(ctx, &p, r); failure != nil {
+		return failure
+	}
+	if j.Source != nil || j.Attempt.Origin != workspaceCapture {
 		defer func() {
 			if !j.Prepare || r.Missing != "" {
 				eraseFiles(j.Dir, j.spool())
 			}
 		}()
-	} else if failure := j.identify(ctx, &p, r); failure != nil {
+	}
+	return j.runEnvironment(ctx, clk, &p, r)
+}
+func (j *job) checkoutProject(ctx context.Context, p *profile, r *receipt) error {
+	m := r.Manifest
+	if j.Source != nil {
+		if err := transport.Checkout(ctx, j.Dir, filepath.Join(filepath.Dir(j.Dir), packFile), *j.Source); err != nil {
+			return fmt.Errorf("realize command source: %w", err)
+		}
+		return nil
+	}
+	if j.Attempt.Origin != workspaceCapture {
+		if err := workspace.Checkout(ctx, j.Repo, j.Dir, m.Revision); err != nil {
+			return fmt.Errorf("checkout: %w", err)
+		}
+	} else if failure := j.identify(ctx, p, r); failure != nil {
 		return failure
 	}
 	m.Tree = workspace.Object(ctx, j.Dir, m.Revision, "")
-	env, err := j.environment(ctx, &p, r)
+	return nil
+}
+func (j *job) runEnvironment(ctx context.Context, clk clock.Clock, p *profile, r *receipt) error {
+	env, err := j.environment(ctx, p, r)
+	if err == nil && j.Source != nil {
+		err = j.verifyClosure(ctx, r)
+	}
 	if err == nil && (j.Attempt.Origin != workspaceCapture || j.Disposable) {
-		err = j.prepare(ctx, clk, &p, env, r)
+		err = j.prepare(ctx, clk, p, env, r)
 	}
 	if err != nil {
 		r.Missing = capture.Sanitize(err.Error()).Text
@@ -115,7 +137,19 @@ func (j *job) runProject(ctx context.Context, clk clock.Clock, r *receipt) error
 		r.Result.ExitCode = 0
 		return nil
 	}
-	return j.runPrepared(ctx, clk, env, r)
+	if j.Source != nil {
+		if failure := transport.Verify(ctx, j.Dir, *j.Source, true); failure != nil {
+			return fmt.Errorf("changed source: %w", failure)
+		}
+		r.Prepared = clk.Now().UnixMilli()
+	}
+	if failure := j.runPrepared(ctx, clk, env, r); failure != nil {
+		return failure
+	}
+	if j.Source != nil && r.Result.ExitCode == 0 {
+		return j.collectOutputs(ctx, r, env.Private)
+	}
+	return nil
 }
 
 func (j *job) runPrepared(ctx context.Context, clk clock.Clock, env capture.Environment, r *receipt) error {
@@ -130,7 +164,7 @@ func (j *job) runPrepared(ctx context.Context, clk clock.Clock, env capture.Envi
 		}
 	}
 	r.Result, err = env.Run(ctx, j.Dir, j.Argv)
-	if j.Attempt.Origin == workspaceCapture {
+	if j.Attempt.Origin == workspaceCapture && j.Source == nil {
 		j.after(ctx, r)
 	}
 	if err != nil {
@@ -152,8 +186,17 @@ func (j *job) after(ctx context.Context, r *receipt) {
 	}
 }
 
+// Host tools share the scheduled execution mark without inheriting activated
+// paths or private bindings.
+func (j *job) hostEnvironment() capture.Environment {
+	if j.Source != nil {
+		return capture.Environment{Execution: j.Attempt.Execution}
+	}
+	return capture.Environment{}
+}
+
 func (j *job) environment(ctx context.Context, p *profile, r *receipt) (capture.Environment, error) {
-	var env capture.Environment
+	env := j.hostEnvironment()
 	m := r.Manifest
 	tmp := filepath.Join(j.Root, "commands", j.Attempt.Execution, "tmp")
 	if err := os.MkdirAll(tmp, 0o700); err != nil {

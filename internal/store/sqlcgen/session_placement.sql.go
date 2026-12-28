@@ -118,6 +118,21 @@ func (q *Queries) PlacementHistory(ctx context.Context, arg PlacementHistoryPara
 	return items, nil
 }
 
+const setPlacementReason = `-- name: SetPlacementReason :exec
+INSERT INTO session_placement_reasons (session_id, reason) VALUES ($1, $2)
+ON CONFLICT (session_id) DO UPDATE SET reason = excluded.reason
+`
+
+type SetPlacementReasonParams struct {
+	SessionID string
+	Reason    string
+}
+
+func (q *Queries) SetPlacementReason(ctx context.Context, arg SetPlacementReasonParams) error {
+	_, err := q.db.ExecContext(ctx, setPlacementReason, arg.SessionID, arg.Reason)
+	return err
+}
+
 const switchSession = `-- name: SwitchSession :execrows
 UPDATE sessions SET host = $2, dir = $3, harness = $4, model = $5, effort = $6,
 claude_session = CASE WHEN $7::boolean THEN claude_session ELSE '' END,

@@ -142,6 +142,8 @@ type Config struct {
 	// HostName is the controller's orrery name. Each pane call that names it is served by this controller's own panes,
 	// and each pane it lists names it as its host. Empty takes os.Hostname.
 	HostName string
+	// DefaultHost names the configured session default, even while offline.
+	DefaultHost string
 	// Hosts holds the orrery name of each hosts.toml host, in file order. A pane call that names one of them goes to that
 	// host through Fleet. While Hosts is empty, a pane call that names no host is served by this controller's own panes.
 	Hosts []string
@@ -175,7 +177,8 @@ type Config struct {
 	// closes, or is nil to leave streams open.
 	Shutdown <-chan struct{}
 	// Engine forwards the Control API to orreryd's engine socket, or is nil, which answers unavailable.
-	Engine enginev1connect.EngineClient
+	Engine  enginev1connect.EngineClient
+	Threads enginev1connect.ServiceThreadsClient
 	// ControlTimeout bounds each forward to orreryd, or is zero for the default.
 	ControlTimeout time.Duration
 	// Steps is orreryd's Steps client. The Steps API forwards to it, Control asks it before it forwards a session
@@ -237,7 +240,7 @@ func New(cfg Config) (http.Handler, error) {
 	tokens := &pickerTokens{entries: make(map[string]pickerEntry)}
 	changes := newChangeHub(cfg.Changes, cfg.NewTimer)
 	sessionsPath, sessions := newSessionsHandler(
-		cfg.Sessions, cfg.Home, now, cfg.Steps, changes, cfg.NewTimer, conversationKeepalive, sendTimeout,
+		cfg.Sessions, cfg.Home, now, cfg.Steps, cfg.Threads, changes, cfg.NewTimer, conversationKeepalive, sendTimeout,
 		cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(sessionsPath, sessions)
@@ -245,7 +248,7 @@ func New(cfg Config) (http.Handler, error) {
 	eventsPath, events := newEventsHandler(cfg.Sessions, changes, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...)
 	mux.Handle(eventsPath, events)
 	controlPath, control := newControlHandler(
-		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, cfg.Hosts,
+		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, cfg.Hosts, cfg.DefaultHost,
 		cfg.HandlerOptions...,
 	)
 	mux.Handle(controlPath, control)
@@ -257,10 +260,25 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle(schedulesPath, schedules)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	panesPath, panesService := newPanesRouter(
-		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
+		cfg.Sessions,
+		cfg.Threads,
+		now,
+		hostName,
+		cfg.Hosts,
+		cfg.Fleet,
+		sendTimeout,
+		cfg.Shutdown,
+		cfg.HandlerOptions...,
 	)
 	mux.Handle(panesPath, panesService)
-	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)
+	hostPath, hostService := newHostHandler(
+		cfg.Web,
+		hostName,
+		cfg.DefaultHost,
+		cfg.Sessions,
+		now,
+		cfg.Hosts,
+		cfg.HandlerOptions...)
 	mux.Handle(hostPath, hostService)
 	presencePath := registerPresence(mux, cfg, now)
 	devicesPath, inboxPath := registerClientInbox(mux, cfg)

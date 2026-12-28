@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -13,14 +14,14 @@ import (
 const clientMessageSay = "say"
 
 // ClientMessagePrompts returns the set of the prompt ids among promptIDs that are client messages of kind say whose
-// target is target, the client-message target of a session (as clientsend.SessionTarget builds it). A session message
+// target is among targets, the client-message targets of this conversation (see clientsend.SessionTarget). A message
 // uses its id as its prompt id, so an id in the set is the id of the client message that made the prompt. A prompt id
 // that is not such a message, such as a Control.Say prompt id, is not in the set. An empty promptIDs
 // makes no read. It does the reads in one read transaction on a connection it opens and closes. A store that is
 // unavailable (see ErrUnavailable) yields an empty set and no error.
 func (r *Reader) ClientMessagePrompts(
 	ctx context.Context,
-	target string,
+	targets []string,
 	promptIDs []string,
 ) (map[string]bool, error) {
 	if len(promptIDs) == 0 {
@@ -30,7 +31,7 @@ func (r *Reader) ClientMessagePrompts(
 	if err != nil {
 		return nil, err
 	}
-	found, err := readClientMessagePrompts(ctx, db, target, promptIDs)
+	found, err := readClientMessagePrompts(ctx, db, targets, promptIDs)
 	if closeErr := closeDB(); closeErr != nil {
 		err = errors.Join(err, fmt.Errorf("close store reader: %w", closeErr))
 	}
@@ -44,11 +45,11 @@ func (r *Reader) ClientMessagePrompts(
 }
 
 // readClientMessagePrompts reads each of promptIDs as a client message in one read transaction on db, and returns the
-// set of those that are say messages to session. A prompt id with no client message is skipped.
+// set of those that are say messages to one of targets. A prompt id with no client message is skipped.
 func readClientMessagePrompts(
 	ctx context.Context,
 	db *sql.DB,
-	session string,
+	targets []string,
 	promptIDs []string,
 ) (map[string]bool, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -65,7 +66,8 @@ func readClientMessagePrompts(
 		if getErr != nil {
 			return nil, errors.Join(fmt.Errorf("read client message %s: %w", id, getErr), tx.Rollback())
 		}
-		if message.Kind == clientMessageSay && message.Target == session {
+		if (message.Kind == clientMessageSay || message.Kind == ServiceSay) &&
+			slices.Contains(targets, message.Target) {
 			found[id] = true
 		}
 	}

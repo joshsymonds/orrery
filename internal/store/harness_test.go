@@ -11,10 +11,19 @@ func TestHarnessIdentitySurvivesRestart(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
-	caller := EngineAdd{ID: "caller", Harness: "codex", Model: "caller-model", Effort: "high"}
-	step := EngineAdd{ID: "worker", Kind: KindStep, Harness: "codex", Model: "step-model", Effort: "medium"}
+	caller := EngineAdd{
+		ID:              "caller",
+		PlacementReason: "Default",
+		Harness:         "codex",
+		Model:           "caller-model",
+		Effort:          "high",
+	}
+	step := EngineAdd{ID: "worker", Kind: KindStep, PlacementReason: "Caller",
+		Harness: "codex", Model: "step-model", Effort: "medium"}
+	worker := stepAddOf(step.ID)
+	worker.Caller.Session = caller.ID
 	ops := []EngineOp{
-		caller, step, stepAddOf(step.ID),
+		caller, step, worker,
 		EngineSet{ID: caller.ID, Changes: EngineChanges{NativeThread: strOf("thread-caller")}},
 		EngineSet{ID: caller.ID, Changes: EngineChanges{State: strOf("idle"), Reason: strOf("cleared")}},
 		EngineClearReason{ID: caller.ID, Prefix: "clear"},
@@ -44,36 +53,50 @@ func TestHarnessIdentitySurvivesRestart(t *testing.T) {
 	reader := NewReader(path)
 	for i, want := range []EngineAdd{caller, step} {
 		row, err := s.EngineSession(ctx, want.ID)
-		if err != nil || row != rows[i] || row.Harness != want.Harness || row.Model != want.Model ||
+		if err != nil || row != rows[i] || row.PlacementReason != want.PlacementReason ||
+			row.Harness != want.Harness || row.Model != want.Model ||
 			row.Effort != want.Effort {
 			t.Errorf("EngineSession %q: %+v, listed %+v, %v; want %+v", want.ID, row, rows[i], err, want)
 		}
 		history, err := reader.EngineHistory(ctx, want.ID, 0, 10)
-		if err != nil || history.Harness != want.Harness || history.Model != want.Model ||
+		if err != nil || history.PlacementReason != want.PlacementReason ||
+			history.Harness != want.Harness || history.Model != want.Model ||
 			history.Effort != want.Effort {
 			t.Errorf("EngineHistory %q: %+v, %v; want %+v", want.ID, history, err, want)
 		}
 	}
 	listed, err := reader.HeadlessSessions(ctx, 0)
-	if err != nil || len(listed) != 1 || listed[0].Harness != caller.Harness || listed[0].Model != caller.Model ||
+	if err != nil || len(listed) != 1 || listed[0].PlacementReason != caller.PlacementReason ||
+		listed[0].Harness != caller.Harness || listed[0].Model != caller.Model ||
 		listed[0].Effort != caller.Effort || listed[0].ClaudeSession != "" {
 		t.Errorf("HeadlessSessions: %+v, %v; want %+v without a Claude session", listed, err, caller)
 	}
 	checkStepHarness(t, s, step)
+	listings, err := s.RunningStepListings(ctx)
+	if err != nil || len(listings) != 1 || listings[0].PlacementReason != step.PlacementReason {
+		t.Errorf("RunningStepListings: %+v, %v", listings, err)
+	}
+	listings, err = s.CallerStepListings(ctx, caller.ID)
+	if err != nil || len(listings) != 1 || listings[0].PlacementReason != step.PlacementReason {
+		t.Errorf("CallerStepListings: %+v, %v", listings, err)
+	}
 }
 
 func checkStepHarness(t *testing.T, s *Store, want EngineAdd) {
 	t.Helper()
 	ctx := t.Context()
 	row, err := s.Step(ctx, want.ID)
-	if err != nil || row.Harness != want.Harness || row.Model != want.Model {
+	if err != nil || row.PlacementReason != want.PlacementReason ||
+		row.Harness != want.Harness || row.Model != want.Model {
 		t.Errorf("Step: harness %q model %q, %v; want %+v", row.Harness, row.Model, err, want)
 	}
 	open, err := s.OpenSteps(ctx)
-	if err != nil || len(open) != 1 || open[0].Harness != want.Harness || open[0].Model != want.Model {
+	if err != nil || len(open) != 1 || open[0].PlacementReason != want.PlacementReason ||
+		open[0].Harness != want.Harness || open[0].Model != want.Model {
 		t.Errorf("OpenSteps: %+v, %v; want %+v", open, err, want)
 	}
-	if listing := row.Listing(); listing.Harness != want.Harness || listing.Model != want.Model {
+	if listing := row.Listing(); listing.PlacementReason != want.PlacementReason ||
+		listing.Harness != want.Harness || listing.Model != want.Model {
 		t.Errorf("StepRow.Listing: %+v; want %+v", listing, want)
 	}
 }

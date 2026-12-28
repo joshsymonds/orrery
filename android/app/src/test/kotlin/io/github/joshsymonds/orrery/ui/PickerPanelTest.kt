@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performTextReplacement
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.Reply
@@ -50,7 +52,7 @@ class PickerPanelTest {
         const val FULL_FOLDER = "/home/user/projects/synthetic-workspace/nested/deeper/folder-that-is-long"
         const val OTHER_FOLDER = "/home/user/projects/synthetic-workspace/another-folder"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
-        const val START_FAILED = "The session did not start."
+        const val START_FAILED = "server text"
         const val PROMPT = "fix the test"
         val ID_FORM = Regex("^[0-9a-f]{32}$")
     }
@@ -188,6 +190,36 @@ class PickerPanelTest {
     }
 
     @Test
+    fun failedStatusRetryLetsTheServerAdmitTheExplicitHostAndFullPath() {
+        FakeOrreryServer().use { server ->
+            val statusPath = "/orrery.v1.Host/Status"
+            server.respond(statusPath, HostStatusResponse.newBuilder().setHost("A")
+                .addHosts(HostEntry.newBuilder().setName("B").setReachable(false)).build())
+            composeRule.setContent {
+                PickerPanel(OrreryClient(server.baseUrl), { started.set(it) }, {}, startIn = "/work", startHost = "B")
+            }
+            composeRule.onNodeWithTag("picker-text").performTextInput(PROMPT)
+            composeRule.awaitUntil { composeRule.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithTag("start-submit").assertIsNotEnabled()
+
+            server.fail(statusPath, Code.UNAVAILABLE, "status unavailable")
+            server.respond(START_PATH, StartResponse.newBuilder().setId(ANSWERED_ID).build())
+            composeRule.onNodeWithText("Retry").performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.awaitUntil {
+                composeRule.onAllNodesWithText("Machine list unavailable", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("start-submit").assertIsEnabled()
+            tap("start-submit")
+            composeRule.awaitUntil { started.get() == ANSWERED_ID }
+
+            val request = StartRequest.parseFrom(postsTo(server, START_PATH).single().body)
+            assertEquals("B", request.host)
+            assertEquals("/work", request.dir)
+            assertEquals(PROMPT, request.prompt)
+        }
+    }
+
+    @Test
     fun directStartPostsFolderPromptAndIdThenReportsTheAnsweredId() {
         FakeOrreryServer().use { server ->
             server.respond(START_PATH, StartResponse.newBuilder().setId(ANSWERED_ID).build())
@@ -198,7 +230,7 @@ class PickerPanelTest {
             assertEquals(1, starts.size)
             val request = StartRequest.parseFrom(starts.single().body)
             assertEquals(FULL_FOLDER, request.dir)
-            assertEquals("halyard", request.host)
+            assertEquals("", request.host)
             assertEquals(PROMPT, request.prompt)
             assertEquals("", request.harness)
             assertEquals("", request.model)

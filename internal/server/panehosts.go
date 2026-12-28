@@ -11,6 +11,8 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -25,6 +27,7 @@ import (
 // not_found. List names no host: it lists each host's panes from the report that the host last stored. SendText and
 // SendKeys are refused: a send goes through Inbox.Send, and each host's node types the send's Work from its own inbox.
 type panesRouter struct {
+	threads enginev1connect.ServiceThreadsClient
 	// reader holds the stored reports that List lists the hosts' panes from, and the put offs of the panes.
 	reader *store.Reader
 	now    func() time.Time
@@ -45,8 +48,15 @@ type panesRouter struct {
 // call. A relayed send is bounded by sendTimeout, and the streams end when shutdown closes. The handler runs under
 // withResponseWriter, so a stream reaches its connection.
 func newPanesRouter(
-	reader *store.Reader, now func() time.Time, hostName string, hosts []string, fleet fleetv1connect.HostsClient,
-	sendTimeout time.Duration, shutdown <-chan struct{}, opts ...connect.HandlerOption,
+	reader *store.Reader,
+	threads enginev1connect.ServiceThreadsClient,
+	now func() time.Time,
+	hostName string,
+	hosts []string,
+	fleet fleetv1connect.HostsClient,
+	sendTimeout time.Duration,
+	shutdown <-chan struct{},
+	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	names := make(map[string]bool, len(hosts)+1)
 	names[hostName] = true
@@ -55,7 +65,7 @@ func newPanesRouter(
 	}
 	listed := append([]string{hostName}, hosts...)
 	router := panesRouter{
-		reader: reader, now: now, listed: listed, names: names, fleet: fleet,
+		reader: reader, threads: threads, now: now, listed: listed, names: names, fleet: fleet,
 		sendTimeout: sendTimeout, shutdown: shutdown,
 	}
 	path, handler := orreryv1connect.NewPanesHandler(router, opts...)
@@ -156,6 +166,16 @@ func (r panesRouter) List(
 	}
 	if markErr := markPanePutOff(ctx, r.reader, panes); markErr != nil {
 		return nil, markErr
+	}
+	var keys map[string]string
+	if r.threads != nil && len(panes) > 0 {
+		projection, readErr := r.threads.Project(ctx, connect.NewRequest(&enginev1.ProjectRequest{PanesOnly: true}))
+		if readErr == nil {
+			keys = projection.Msg.PaneRepositories
+		}
+	}
+	for _, pane := range panes {
+		pane.RepositoryId = keys[pane.Host+"\x00"+pane.Cwd]
 	}
 	return connect.NewResponse(&v1.PanesListResponse{Panes: panes}), nil
 }

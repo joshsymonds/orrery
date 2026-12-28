@@ -18,9 +18,8 @@ public interface SessionsClientInterface {
   public suspend fun list(request: ListRequest, headers: Headers = emptyMap()): ResponseMessage<ListResponse>
 
   /**
-   *  ListHeadless returns the headless sessions of the last 14 days, each row's text derived when it is read. Every
-   *  listed row is a conversation: a session of kind engine, whether the owner, a client or Talk started it. A row is
-   *  never a step's session.
+   *  ListHeadless returns service conversations and ordinary sessions active in the last 14 days.
+   *  A service can be listed before its first message. Steps are omitted.
    */
   public suspend fun listHeadless(request: ListHeadlessRequest, headers: Headers = emptyMap()): ResponseMessage<ListHeadlessResponse>
 

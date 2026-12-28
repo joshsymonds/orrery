@@ -53,7 +53,7 @@ export function search(projects: readonly Project[], words: readonly string[]): 
   const kept: Project[] = [];
   for (const project of projects) {
     const matching = ({ row }: Convo) =>
-      matches([row.label, row.state, row.host, project.name, project.path], needles);
+      matches([row.label, row.state, row.host, row.project, row.roleStatus ?? "", project.name, project.path], needles);
     const convos = project.convos.filter(matching);
     const ended = project.ended.filter(matching);
     // A project held in the tree by its scheduled work alone is found by its own words.

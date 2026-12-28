@@ -422,4 +422,24 @@ public interface PaneOrBuilder extends
    */
   com.google.protobuf.ByteString
       getConversationSummaryBytes();
+
+  /**
+   * <pre>
+   * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+   * </pre>
+   *
+   * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+   * @return The repositoryId.
+   */
+  java.lang.String getRepositoryId();
+  /**
+   * <pre>
+   * Controller-mapped opaque project key shared with HeadlessSession, or empty when unknown.
+   * </pre>
+   *
+   * <code>string repository_id = 27 [json_name = "repositoryId"];</code>
+   * @return The bytes for repositoryId.
+   */
+  com.google.protobuf.ByteString
+      getRepositoryIdBytes();
 }

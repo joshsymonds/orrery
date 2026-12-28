@@ -18,6 +18,7 @@ import (
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -233,7 +234,7 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openFilledEventStore(t, path, "state", replayCount, writeStateEvents)
-	_, changes := startChanges(t, s)
+	feed, changes := startChanges(t, s)
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 0)
@@ -244,6 +245,7 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 		}
 	}
 
+	w.wantRefresh(t, replayCount+1)
 	writeState(t, s, replayCount+1)
 	msg := w.next(t)
 	if want := int64(replayCount + 2); msg.GetSeq() != want {
@@ -251,6 +253,21 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 	}
 	if got := msg.GetSessionChanged().GetState(); got != fmt.Sprintf("state-%d", replayCount+1) {
 		t.Fatalf("followed message state: got %q", got)
+	}
+	id := protocol.ServiceID("scheduler")
+	feed.Publish(0, []string{id, id})
+	select {
+	case hint := <-w.msgs:
+		if hint.GetSessionId() != id || hint.GetSeq() != msg.Seq || hint.GetAt() != 0 ||
+			!proto.Equal(hint.GetEngineChanged(), &orreryv1.EngineChanged{}) {
+			t.Fatal("missing cursor-preserving refresh", hint)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("quiet role refresh lost")
+	}
+	writeState(t, s, replayCount+2)
+	if next := w.next(t); next.Seq != msg.Seq+1 || next.GetSessionChanged() == nil {
+		t.Fatal("refresh consumed or duplicated an event", next)
 	}
 }
 
@@ -269,10 +286,19 @@ func TestWatchAfterCursorResumesAtNextSeq(t *testing.T) {
 		}
 	}
 
+	w.wantRefresh(t, 6)
 	writeState(t, s, 6)
 	if got := w.next(t).GetSeq(); got != 7 {
 		t.Fatalf("message after the replay: seq %d, want 7 with nothing earlier", got)
 	}
+}
+
+func (w *watch) wantRefresh(t *testing.T, cursor int64) {
+	t.Helper()
+	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+		Seq: cursor, SessionId: protocol.ServiceID("scheduler"),
+		Event: &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}},
+	})
 }
 
 func TestWatchAfterListReceivesOnlyLaterWrites(t *testing.T) {
@@ -280,7 +306,7 @@ func TestWatchAfterListReceivesOnlyLaterWrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 3)
-	_, changes := startChanges(t, s)
+	feed, changes := startChanges(t, s)
 	url := startServer(t, path, changes)
 	sessions := orreryv1connect.NewSessionsClient(guardedHTTPClient(), url)
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), url)
@@ -293,10 +319,18 @@ func TestWatchAfterListReceivesOnlyLaterWrites(t *testing.T) {
 		t.Fatalf("List seq: got %d, want 4", list.Msg.GetSeq())
 	}
 
+	// The status changed after List, before any subscriber could hear it.
+	feed.Publish(0, []string{protocol.ServiceID("scheduler")})
 	w := openWatch(t, events, list.Msg.GetSeq())
+	w.wantRefresh(t, 4)
+	// The second Watch joins the live feed without another private Opened.
+	joined := openWatch(t, events, list.Msg.GetSeq())
+	joined.wantRefresh(t, 4)
 	writeState(t, s, 4)
-	if got := w.next(t).GetSeq(); got != 5 {
-		t.Fatalf("first message after List: seq %d, want 5 with nothing earlier", got)
+	for _, stream := range []*watch{w, joined} {
+		if got := stream.next(t); got.GetSeq() != 5 || got.GetSessionChanged() == nil {
+			t.Fatalf("after refresh: got %v, want only the write at seq 5", got)
+		}
 	}
 }
 
@@ -494,6 +528,7 @@ func TestWatchReachesPaneEventsAfterMoreThanOnePageOfEngineEvents(t *testing.T) 
 		t.Fatalf("pane event after engine events: seq %d, want %d", got, replayCount+3)
 	}
 
+	w.wantRefresh(t, replayCount+3)
 	writeState(t, s, 2)
 	if got := w.next(t).GetSeq(); got != replayCount+4 {
 		t.Fatalf("followed pane event: seq %d, want %d", got, replayCount+4)
@@ -520,6 +555,7 @@ func TestWatchUnavailableWhenStoreIsRemoved(t *testing.T) {
 	for range seq {
 		w.next(t)
 	}
+	w.wantRefresh(t, seq)
 	if err := os.Remove(path + ".postgres"); err != nil {
 		t.Fatalf("remove store: %v", err)
 	}
@@ -564,5 +600,41 @@ func TestWatchRequiresGuard(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code == http.StatusForbidden {
 		t.Fatal("admitted Watch request: status = 403, want the Connect handler to answer")
+	}
+}
+
+func TestWatchRefusesGapAfterRetainedServiceTurn(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	at := time.Unix(eventAt, 0)
+	if err := s.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: "role", Kind: store.KindService, State: "working"},
+		store.EnginePrompt{
+			ID:            "role",
+			OwnerVerified: true,
+			Sender:        store.PromptSenderOwner,
+			PromptID:      "turn",
+			Text:          "Why?",
+		},
+		store.ServiceReply{ID: "role", Message: "turn", Text: "Held"},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	seedEvents(t, s, 1) // Pane added at 4, changed at 5.
+	later := at.Add(store.EventRetention + time.Hour)
+	if err := s.SyncPane(ctx, "-L a", store.Pane{ID: "fresh", Pane: "%2"}, later); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prune(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	if got := openWatch(t, events, 5).next(t).GetSeq(); got != 6 {
+		t.Fatalf("resume at gap boundary got %d, want 6", got)
+	}
+	for _, after := range []int64{4, 2} {
+		wantCode(t, openWatch(t, events, after).finish(t), connect.CodeOutOfRange)
 	}
 }

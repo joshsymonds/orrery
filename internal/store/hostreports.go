@@ -120,3 +120,16 @@ func (r *Reader) HostReports(ctx context.Context) ([]HostReport, error) {
 func hostReportOf(row sqlcgen.HostReport) HostReport {
 	return HostReport{Host: row.Host, Heard: time.Unix(row.Heard, 0), Heartbeat: row.Heartbeat}
 }
+
+// HostReports reads the controller's latest passive fleet reports in host order.
+func (s *Store) HostReports(ctx context.Context) ([]HostReport, error) {
+	rows, err := sqlcgen.New(s.read).ListHostReports(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read host reports: %w", err)
+	}
+	reports := make([]HostReport, len(rows))
+	for i, row := range rows {
+		reports[i] = hostReportOf(row)
+	}
+	return reports, nil
+}

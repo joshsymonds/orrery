@@ -421,4 +421,110 @@ public interface HeadlessSessionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getGoalHistoryBytes(int index);
+
+  /**
+   * <pre>
+   * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+   * </pre>
+   *
+   * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+   * @return The serviceRole.
+   */
+  java.lang.String getServiceRole();
+  /**
+   * <pre>
+   * Empty on ordinary sessions, "scheduler" for the fleet, "shipper" for a repository.
+   * </pre>
+   *
+   * <code>string service_role = 33 [json_name = "serviceRole"];</code>
+   * @return The bytes for serviceRole.
+   */
+  com.google.protobuf.ByteString
+      getServiceRoleBytes();
+
+  /**
+   * <pre>
+   * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+   * </pre>
+   *
+   * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+   * @return The repositoryId.
+   */
+  java.lang.String getRepositoryId();
+  /**
+   * <pre>
+   * Opaque server grouping key. Send only to id, never to this key, host, dir or label.
+   * </pre>
+   *
+   * <code>string repository_id = 34 [json_name = "repositoryId"];</code>
+   * @return The bytes for repositoryId.
+   */
+  com.google.protobuf.ByteString
+      getRepositoryIdBytes();
+
+  /**
+   * <pre>
+   * Current operational summary, independent of the conversation's last reply.
+   * </pre>
+   *
+   * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+   * @return The roleStatus.
+   */
+  java.lang.String getRoleStatus();
+  /**
+   * <pre>
+   * Current operational summary, independent of the conversation's last reply.
+   * </pre>
+   *
+   * <code>string role_status = 35 [json_name = "roleStatus"];</code>
+   * @return The bytes for roleStatus.
+   */
+  com.google.protobuf.ByteString
+      getRoleStatusBytes();
+
+  /**
+   * <pre>
+   * Why this host was selected.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @return The placementReason.
+   */
+  java.lang.String getPlacementReason();
+  /**
+   * <pre>
+   * Why this host was selected.
+   * </pre>
+   *
+   * <code>string placement_reason = 36 [json_name = "placementReason"];</code>
+   * @return The bytes for placementReason.
+   */
+  com.google.protobuf.ByteString
+      getPlacementReasonBytes();
+
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus> 
+      getSchedulerHostsList();
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus getSchedulerHosts(int index);
+  /**
+   * <pre>
+   * Scheduler only. Ordered policy labels, independent of network reachability.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
+   */
+  int getSchedulerHostsCount();
 }

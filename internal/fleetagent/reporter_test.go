@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -211,7 +213,7 @@ func fullListing(panes ...node.PaneSnapshot) node.PaneEvent {
 
 // checkHeartbeat fails the test unless hb carries the test host's state: its full pane listing, each pane with its
 // tmux server and transcript, its folders and roots, its build and the protocol version.
-func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
+func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat, repo string) {
 	t.Helper()
 	wantPanes := []*fleetv1.HostPane{
 		{
@@ -237,10 +239,13 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
 			t.Errorf("pane %d = %v, want %v", i, panes[i], wantPanes[i])
 		}
 	}
-	if want := []string{"/work/a", "/work/a/api"}; !slices.Equal(hb.GetFolders(), want) {
+	if len(hb.Checkouts) != 1 || hb.Checkouts[repo] != repo {
+		t.Errorf("checkout roots = %v, want just %s", hb.Checkouts, repo)
+	}
+	if want := []string{repo, filepath.Join(repo, "api")}; !slices.Equal(hb.GetFolders(), want) {
 		t.Errorf("folders = %v, want %v", hb.GetFolders(), want)
 	}
-	if want := []string{"/work"}; !slices.Equal(hb.GetRoots(), want) {
+	if want := []string{filepath.Dir(repo)}; !slices.Equal(hb.GetRoots(), want) {
 		t.Errorf("roots = %v, want %v", hb.GetRoots(), want)
 	}
 	if hb.GetBuild() != testBuild {
@@ -260,7 +265,17 @@ func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
 	clock := newFakeClock()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- fleetagent.Report(ctx, testConfig(panes, fleet, clock)) }()
+	cfg := testConfig(panes, fleet, clock)
+	root := t.TempDir()
+	repo := filepath.Join(root, "a")
+	for _, name := range []string{".git", "api"} {
+		if err := os.MkdirAll(filepath.Join(repo, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg.Roots = []string{root}
+	cfg.Folders = nil
+	go func() { done <- fleetagent.Report(ctx, cfg) }()
 
 	<-panes.delivered
 	const beats = 3
@@ -274,7 +289,7 @@ func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
 		if hb == nil {
 			t.Fatalf("beat %d carries no heartbeat", beat)
 		}
-		checkHeartbeat(t, hb)
+		checkHeartbeat(t, hb, repo)
 		if (<-fleet.reports).GetHealth() == nil {
 			t.Fatalf("beat %d carries no health", beat)
 		}

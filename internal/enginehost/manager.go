@@ -179,6 +179,10 @@ type Store interface {
 // means a loss that needs a judgement tells the owner instead. HostLoad returns the latest load and memory of the host
 // it names, which a LossJudge is shown for a lost session.
 type Config struct {
+	// ServiceSeen marks all current members of a Shipper conversation.
+	ServiceSeen   func(context.Context, string) error
+	Placement     HostPlacer
+	Folders       PageFolders
 	Files         hostexec.Hosts
 	NativeUsage   *ledger.Ledger
 	Shell         string
@@ -198,9 +202,7 @@ type Config struct {
 	PutOffs       PutOffStore
 	Panes         PaneQuestions
 
-	// HostName is the orrery name of the controller's own host. It resolves through Hosts like any host's name: a session
-	// a start names no host for runs on Hosts[HostName], and its row and each step's row store this name. Empty names no
-	// host.
+	// HostName names the controller. Existing rows without a host retain this locality.
 	HostName string
 	// Hosts holds the hosts sessions run on, by orrery name, the controller's own, HostName, among them. A session that
 	// runs on one is launched through its holderhost.Host.
@@ -311,6 +313,7 @@ type liveSession struct {
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
 // events through the Writer. Close stops every session and waits for the pumps.
 type Manager struct {
+	serviceSeen                    func(context.Context, string) error
 	files                          hostexec.Hosts
 	moves                          *housekeepWake
 	generations, moving, transfers sync.Map
@@ -321,8 +324,10 @@ type Manager struct {
 	holderScope                    string
 	// hostName and hosts are Config.HostName and Config.Hosts, which resolveHost names a start's host from. The controller's
 	// own host is one of hosts, under hostName.
-	hostName string
-	hosts    map[string]holderhost.Host
+	placement HostPlacer
+	folders   PageFolders
+	hostName  string
+	hosts     map[string]holderhost.Host
 	// holderVersion is the holder wire version the controller speaks when it re-adopts a holder.
 	holderVersion int
 	// attachTimeout bounds a re-adoption's attach in place of holder.AttachTimeout when it is not zero. Tests set it.
@@ -438,7 +443,8 @@ type Manager struct {
 // NewManager returns a Manager for cfg.
 func NewManager(cfg Config) *Manager {
 	manager := &Manager{
-		files: cfg.Files, moves: newHousekeepWake(nil),
+		serviceSeen: cfg.ServiceSeen,
+		files:       cfg.Files, moves: newHousekeepWake(nil),
 		actionCounts:  map[string]int{},
 		nativeUsage:   cfg.NativeUsage,
 		processLocks:  make(map[string]*processLock),
@@ -446,6 +452,8 @@ func NewManager(cfg Config) *Manager {
 		environ:       cfg.Environ,
 		holderScope:   cfg.HolderScope,
 		hostName:      cfg.HostName,
+		placement:     cfg.Placement,
+		folders:       cfg.Folders,
 		hosts:         cfg.Hosts,
 		holderVersion: cfg.HolderVersion,
 		writer:        cfg.Writer,
@@ -583,32 +591,34 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 // StartRequest is what Start needs: the directory the session runs in, its first prompt, and the model alias it runs.
 // An empty Harness and Model select the controller's conversation default. An empty ID mints a session id.
 // Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the orrery
-// name of the host the session runs on: empty or the controller's own name runs it on the controller, and a name in
-// Config.Hosts runs it there (see resolveHost).
+// name of the host the session runs on. Empty selects the configured default or the controller.
 //
 // Title titles the session, and Effort replaces the effort that the harness and model select, when they are set. With is
 // stored in the write that creates the session, so either both are stored or neither is. An op of With must not fail on
 // what the store holds: the Writer would send the write again and hold up every session.
 type StartRequest struct {
-	Goal          *v1.GoalSpec
-	OwnerVerified bool
-	Harness       string
-	Dir           string
-	Prompt        string
-	Model         string
-	ID            string
-	Client        string
-	Host          string
-	Title         string
-	Effort        string
-	With          []store.EngineOp
+	PlacementReason string
+	PageDefault     bool
+	PageFolder      bool
+	Goal            *v1.GoalSpec
+	OwnerVerified   bool
+	Harness         string
+	Dir             string
+	Prompt          string
+	Model           string
+	ID              string
+	Client          string
+	Host            string
+	Title           string
+	Effort          string
+	With            []store.EngineOp
 }
 
 // Start starts a session as req describes and returns its id. An empty req.ID mints one. A non-empty req.ID must be 32
 // lowercase hex digits, or Start returns an error matching ErrBadID before it stores anything. A req.Host that names no
 // host this controller runs sessions on returns an error matching ErrUnknownHost before it stores anything. A non-empty
 // req.ID runs as one attempt: while an attempt for it runs, a Start with that id waits for the attempt and returns its
-// result, and starts nothing. Once begun, the attempt finishes even if ctx ends, and a Start whose ctx ends returns ctx's
+// result, and starts nothing. After folder admission, recording finishes even if ctx ends. A Start whose ctx ends returns ctx's
 // error. With no attempt running, a req.ID that already has an engine row returns that id and does nothing else. An
 // attempt that fails after it stores the row keeps its error, and a later Start with that id returns the error and does
 // nothing else.
@@ -628,13 +638,16 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (string, error) {
 		return "", err
 	}
 	return m.keyed(ctx, attemptKey{session: req.ID},
-		func(ctx context.Context) (string, error) {
-			_, err := m.engineRow(ctx, req.ID)
+		func(attemptCtx context.Context) (string, error) {
+			_, err := m.engineRow(attemptCtx, req.ID)
 			switch {
 			case err == nil:
 				return req.ID, nil
 			case !errors.Is(err, ErrNoSession):
 				return "", err
+			case protocol.ServiceThread(req.ID):
+				// Reserve new IDs only. Older sessions can already have this prefix.
+				return "", ErrBadID
 			}
 			return m.start(ctx, req.ID, req)
 		},
@@ -726,15 +739,27 @@ func (m *Manager) recordUnlaunched(ctx context.Context, id, dir string, host hol
 // checkStart checks the absolute path without accessing another host's filesystem. A launch
 // for an unreachable host waits in its inbox until the host answers.
 func (m *Manager) start(ctx context.Context, id string, req StartRequest) (string, error) {
-	place, hostErr := m.resolveHost(req.Host)
 	if err := checkStart(req); err != nil {
 		return "", err
 	}
-	if hostErr != nil {
-		return "", hostErr
+	// A stalled folder check must leave with the initiating RPC. Once
+	// admitted, a keyed write and launch survive a lost reply.
+	place, err := m.placeStart(ctx, &req)
+	if failure := ctx.Err(); failure != nil {
+		return "", fmt.Errorf("admit session: %w", failure)
 	}
-	if err := m.checkOpen(); err != nil {
+	if err != nil {
 		return "", err
+	}
+	if req.ID != "" {
+		ctx = context.WithoutCancel(ctx)
+	}
+	return m.recordStart(ctx, id, req, place)
+}
+
+func (m *Manager) recordStart(ctx context.Context, id string, req StartRequest, place placedHost) (string, error) {
+	if failure := m.checkOpen(); failure != nil {
+		return "", failure
 	}
 	from := m.now()
 	sp, err := m.sessionSpawn(req.Harness, req.Model)
@@ -756,14 +781,15 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	// Re-adoption can then send the original write if the holder missed it.
 	lock := m.lockSession(id)
 	add := store.EngineAdd{
-		ManagedGoals: true,
-		ID:           id,
-		Dir:          req.Dir,
-		State:        string(protocol.StateWorking),
-		Host:         place.name,
-		Harness:      sp.harness,
-		Model:        sp.model,
-		Effort:       sp.effort,
+		ManagedGoals:    true,
+		PlacementReason: req.PlacementReason,
+		ID:              id,
+		Dir:             req.Dir,
+		State:           string(protocol.StateWorking),
+		Host:            place.name,
+		Harness:         sp.harness,
+		Model:           sp.model,
+		Effort:          sp.effort,
 	}
 	launch := store.EngineLaunch{ID: id, Model: sp.model, Effort: sp.effort}
 	prompt := store.EnginePrompt{
@@ -883,8 +909,17 @@ func (m *Manager) dropKeptLocked(id string) {
 // the session's notice. It returns an error wrapping ErrNoSession when no engine row has that id.
 func (m *Manager) Seen(ctx context.Context, id string) error {
 	defer m.calls.enter()()
-	if _, err := m.engineRow(ctx, id); err != nil {
-		return fmt.Errorf("mark session %s seen: %w", id, err)
+	_, lookupErr := m.engineRow(ctx, id)
+	if errors.Is(lookupErr, ErrNoSession) && protocol.ServiceThread(id) {
+		if m.serviceSeen != nil && id != protocol.ServiceID("scheduler") {
+			return m.serviceSeen(ctx, id)
+		}
+		// An empty service conversation has no session or holder yet.
+		seen := strconv.FormatInt(m.now().Unix(), 10)
+		return m.writer.Commit(ctx, id, store.ServiceSeen{ID: id, Seen: seen})
+	}
+	if lookupErr != nil {
+		return fmt.Errorf("mark session %s seen: %w", id, lookupErr)
 	}
 	now := m.now()
 	seen := strconv.FormatInt(now.Unix(), 10)
@@ -3259,13 +3294,17 @@ func (m *Manager) checkOpen() error {
 	return nil
 }
 
-// newSessionID returns 128 random bits in hex.
+// newSessionID returns a random hex ID outside the reserved service range.
 func newSessionID() (string, error) {
 	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", fmt.Errorf("session id: %w", err)
+	for {
+		if _, err := rand.Read(raw[:]); err != nil {
+			return "", fmt.Errorf("session id: %w", err)
+		}
+		if id := hex.EncodeToString(raw[:]); !protocol.ServiceThread(id) {
+			return id, nil
+		}
 	}
-	return hex.EncodeToString(raw[:]), nil
 }
 
 // newWriteID returns the write id of a prompt about to be sent: a random version-4 UUID, which the prompt is also sent

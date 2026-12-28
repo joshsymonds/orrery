@@ -35,6 +35,8 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// DeliveryFleetProcedure is the fully-qualified name of the Delivery's Fleet RPC.
+	DeliveryFleetProcedure = "/orrery.engine.v1.Delivery/Fleet"
 	// DeliveryAgreeProcedure is the fully-qualified name of the Delivery's Agree RPC.
 	DeliveryAgreeProcedure = "/orrery.engine.v1.Delivery/Agree"
 	// DeliveryControlProcedure is the fully-qualified name of the Delivery's Control RPC.
@@ -53,6 +55,7 @@ const (
 
 // DeliveryClient is a client for the orrery.engine.v1.Delivery service.
 type DeliveryClient interface {
+	Fleet(context.Context, *connect.Request[v1.FleetRequest]) (*connect.Response[v1.FleetResponse], error)
 	Agree(context.Context, *connect.Request[v1.AgreeRequest]) (*connect.Response[v1.AgreeResponse], error)
 	Control(context.Context, *connect.Request[v1.ControlRequest]) (*connect.Response[v1.ControlResponse], error)
 	Act(context.Context, *connect.Request[v1.ActRequest]) (*connect.Response[v1.ActResponse], error)
@@ -72,6 +75,12 @@ func NewDeliveryClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 	baseURL = strings.TrimRight(baseURL, "/")
 	deliveryMethods := v1.File_orrery_engine_v1_delivery_proto.Services().ByName("Delivery").Methods()
 	return &deliveryClient{
+		fleet: connect.NewClient[v1.FleetRequest, v1.FleetResponse](
+			httpClient,
+			baseURL+DeliveryFleetProcedure,
+			connect.WithSchema(deliveryMethods.ByName("Fleet")),
+			connect.WithClientOptions(opts...),
+		),
 		agree: connect.NewClient[v1.AgreeRequest, v1.AgreeResponse](
 			httpClient,
 			baseURL+DeliveryAgreeProcedure,
@@ -107,11 +116,17 @@ func NewDeliveryClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 
 // deliveryClient implements DeliveryClient.
 type deliveryClient struct {
+	fleet   *connect.Client[v1.FleetRequest, v1.FleetResponse]
 	agree   *connect.Client[v1.AgreeRequest, v1.AgreeResponse]
 	control *connect.Client[v1.ControlRequest, v1.ControlResponse]
 	act     *connect.Client[v1.ActRequest, v1.ActResponse]
 	inspect *connect.Client[v1.InspectRequest, v1.InspectResponse]
 	guide   *connect.Client[v1.GuideRequest, v1.GuideResponse]
+}
+
+// Fleet calls orrery.engine.v1.Delivery.Fleet.
+func (c *deliveryClient) Fleet(ctx context.Context, req *connect.Request[v1.FleetRequest]) (*connect.Response[v1.FleetResponse], error) {
+	return c.fleet.CallUnary(ctx, req)
 }
 
 // Agree calls orrery.engine.v1.Delivery.Agree.
@@ -141,6 +156,7 @@ func (c *deliveryClient) Guide(ctx context.Context, req *connect.Request[v1.Guid
 
 // DeliveryHandler is an implementation of the orrery.engine.v1.Delivery service.
 type DeliveryHandler interface {
+	Fleet(context.Context, *connect.Request[v1.FleetRequest]) (*connect.Response[v1.FleetResponse], error)
 	Agree(context.Context, *connect.Request[v1.AgreeRequest]) (*connect.Response[v1.AgreeResponse], error)
 	Control(context.Context, *connect.Request[v1.ControlRequest]) (*connect.Response[v1.ControlResponse], error)
 	Act(context.Context, *connect.Request[v1.ActRequest]) (*connect.Response[v1.ActResponse], error)
@@ -156,6 +172,12 @@ type DeliveryHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewDeliveryHandler(svc DeliveryHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	deliveryMethods := v1.File_orrery_engine_v1_delivery_proto.Services().ByName("Delivery").Methods()
+	deliveryFleetHandler := connect.NewUnaryHandler(
+		DeliveryFleetProcedure,
+		svc.Fleet,
+		connect.WithSchema(deliveryMethods.ByName("Fleet")),
+		connect.WithHandlerOptions(opts...),
+	)
 	deliveryAgreeHandler := connect.NewUnaryHandler(
 		DeliveryAgreeProcedure,
 		svc.Agree,
@@ -188,6 +210,8 @@ func NewDeliveryHandler(svc DeliveryHandler, opts ...connect.HandlerOption) (str
 	)
 	return "/orrery.engine.v1.Delivery/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case DeliveryFleetProcedure:
+			deliveryFleetHandler.ServeHTTP(w, r)
 		case DeliveryAgreeProcedure:
 			deliveryAgreeHandler.ServeHTTP(w, r)
 		case DeliveryControlProcedure:
@@ -206,6 +230,10 @@ func NewDeliveryHandler(svc DeliveryHandler, opts ...connect.HandlerOption) (str
 
 // UnimplementedDeliveryHandler returns CodeUnimplemented from all methods.
 type UnimplementedDeliveryHandler struct{}
+
+func (UnimplementedDeliveryHandler) Fleet(context.Context, *connect.Request[v1.FleetRequest]) (*connect.Response[v1.FleetResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Delivery.Fleet is not implemented"))
+}
 
 func (UnimplementedDeliveryHandler) Agree(context.Context, *connect.Request[v1.AgreeRequest]) (*connect.Response[v1.AgreeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Delivery.Agree is not implemented"))

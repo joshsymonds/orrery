@@ -2,22 +2,24 @@ import type { JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { start as startSession, newStartId, type Clients } from "./actions";
 import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
+import { outcomeOf } from "./refusal";
 import { harnesses } from "./harness";
 import { Icon } from "./glyphs";
 
 export function Starter({
-  clients, hosts, folder, host, sheet, onStarted, onClose,
+  clients, hosts, defaultHost, folder, host, sheet, onStarted, onClose,
 }: {
   clients: Clients;
   hosts: string[];
+  defaultHost: string;
   folder?: string;
   host?: string;
   sheet: boolean;
-  onStarted: (session: string, host: string, folder: string) => void;
+  onStarted: (session: string) => void;
   onClose: () => void;
 }): JSX.Element {
   const [prompt, setPrompt] = useState("");
-  const [machine, setMachine] = useState(host || hosts[0] || "");
+  const [machine, setMachine] = useState(host ?? "");
   const [directory, setDirectory] = useState(folder ?? "");
   const [inventory, setInventory] = useState<HostEntry[]>([]);
   const [readFailed, setReadFailed] = useState(false);
@@ -43,9 +45,9 @@ export function Starter({
   }, [clients]);
 
   // An explicit project host stays selected even when offline. Never silently run its path elsewhere.
-  const machines = hosts;
-  const chosen = machine || machines[0] || "";
-  const available = machines.includes(chosen);
+  // Empty means resolve on the server. The displayed default only scopes folder suggestions.
+  const chosen = machine || defaultHost;
+  const available = hosts.includes(chosen);
   const folders = (name: string) => inventory.find(entry => entry.name === name)?.folders ?? [];
   const query = directory.trim().toLowerCase();
   const prefix = (path: string) => path.slice(path.lastIndexOf("/") + 1).toLowerCase().startsWith(query);
@@ -64,12 +66,15 @@ export function Starter({
     submitting.current = true;
     setStarting(true);
     setStartError("");
-    void startSession(clients, directory, prompt, startId, chosen, { harness, model: model.trim() }).then(
-      session => onStarted(session, chosen, directory),
-      () => {
+    void startSession(clients, directory, prompt, startId, machine, { harness, model: model.trim() }).then(
+      onStarted,
+      error => {
         submitting.current = false;
         setStarting(false);
-        setStartError("The session did not start.");
+        const result = outcomeOf(error);
+        setStartError(result.outcome === "refused"
+          ? `Could not start on ${chosen}. ${result.message} Check the directory or choose another machine and retry.`
+          : "No start confirmation. Retry to check the same session.");
       },
     );
   };
@@ -83,19 +88,24 @@ export function Starter({
           <span class="t-label">Machine</span>
           <span class="field host-choice">
             <Icon name="host" />
-            <select aria-label="Host" value={chosen} disabled={starting}
+            <select aria-label="Host" value={machine} disabled={starting}
               onChange={event => {
                 const name = event.currentTarget.value;
-                if (directory.startsWith("/") && !folders(name).includes(directory)) setDirectory("");
+                const next = name || defaultHost;
+                if (next !== chosen && directory.startsWith("/") && !folders(next).includes(directory)) setDirectory("");
                 setMachine(name);
                 setActive(-1);
                 input.current?.focus();
               }}>
-              {!available && <option disabled value={chosen}>{chosen ? chosen + " (offline)" : "No live machines"}</option>}
-              {machines.map(name => <option key={name} value={name}>{name}</option>)}
+              <option value="">Default · {defaultHost || "Unknown"}{defaultHost && !hosts.includes(defaultHost) && " (offline)"}</option>
+              {machine && !available && <option disabled value={machine}>{machine} (offline)</option>}
+              {hosts.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
             <Icon name="chevronDown" />
           </span>
+          {!available && <span class="inote error" role="alert">
+            {chosen ? `${chosen} is offline.` : "Machine list unavailable."} Wait for it to reconnect or choose another machine.
+          </span>}
         </label>
         <div class="form-row">
           <span class="t-label">Directory</span>
