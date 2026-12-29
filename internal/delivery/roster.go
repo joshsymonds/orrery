@@ -599,9 +599,6 @@ func hostState(st fleet.HostStatus) string {
 	return "ready"
 }
 
-// projectOf is the stable identity of an approved source. Grants, budgets and sharing never cross it.
-func projectOf(e *v1.ProjectEnvironment) string { return sourceKey(e) }
-
 // policyOf reads the project's current policy, whichever Design asks. A revoked grant applies at once.
 func (c *Controller) policyOf(project string) (*v1.SchedulingPolicy, error) {
 	var env v1.ProjectEnvironment
