@@ -231,17 +231,33 @@ func (c *Controller) snapshotCheckout(
 	comparison, pack string,
 	checkout **wire.CheckoutIdentity,
 ) (transport.Source, error) {
+	var (
+		src transport.Source
+		id  *wire.CheckoutIdentity
+		err error
+	)
 	if i.Host == "" || i.Host == c.host {
-		src, id, err := captureCheckout(ctx, i.Workspace, n, comparison, pack, false)
-		if checkout != nil {
-			*checkout = id
-		}
-		return src, errors.Join(err)
+		src, id, err = captureCheckout(ctx, i.Workspace, n, comparison, pack, false)
+	} else {
+		src, id, err = c.snapshotRemote(ctx, i, n, comparison, pack, nil)
 	}
+	if checkout != nil {
+		*checkout = id
+	}
+	return src, errors.Join(err)
+}
+
+func (c *Controller) snapshotRemote(
+	ctx context.Context,
+	i *v1.Invocation,
+	n *v1.Schedule,
+	comparison, pack string,
+	placed *copiedRole,
+) (transport.Source, *wire.CheckoutIdentity, error) {
 	var src transport.Source
 	target, err := c.target(i.Host)
 	if err != nil {
-		return src, err
+		return src, nil, err
 	}
 	q := &wire.CommandWork{
 		Execution:  rand.Text(),
@@ -255,30 +271,34 @@ func (c *Controller) snapshotCheckout(
 	select {
 	case packTransfer <- struct{}{}:
 	case <-ctx.Done():
-		return src, errors.Join(ctx.Err())
+		return src, nil, errors.Join(ctx.Err())
 	}
 	answer, err := target.send(ctx, q)
 	if err != nil {
 		<-packTransfer
-		return src, errors.Join(fmt.Errorf("remote source: %w", err), removeSnapshot(ctx, target, q.Execution, ""))
+		return src, nil, errors.Join(fmt.Errorf("remote source: %w", err), removeSnapshot(ctx, target, q.Execution, ""))
 	}
 	dir := filepath.Join(answer.Root, "commands", q.Execution)
 	snapshot := decodeSource(answer.Source)
-	err = receiveSnapshot(ctx, target, dir, pack, snapshot)
+	// Check the identity bound to these bytes before downloading the pack.
+	// A separate lookup of the workspace path could see a different checkout.
+	id := answer.Source.GetCheckout()
+	if placed != nil && (id.GetCommonId() != placed.Common || id.GetAdminId() != placed.Admin) {
+		err = stale("remote workspace identity changed or missing; place the role again")
+	} else {
+		err = receiveSnapshot(ctx, target, dir, pack, snapshot)
+	}
 	<-packTransfer
 	if failure := removeSnapshot(ctx, target, q.Execution, answer.Root); failure != nil {
 		if err == nil {
-			return src, errors.Join(failure, os.Remove(pack))
+			return src, nil, errors.Join(failure, os.Remove(pack))
 		}
-		return src, errors.Join(err, failure)
+		return src, nil, errors.Join(err, failure)
 	}
 	if err != nil {
-		return src, err
+		return src, nil, err
 	}
-	if checkout != nil {
-		*checkout = answer.Source.Checkout
-	}
-	return *snapshot, nil
+	return *snapshot, id, nil
 }
 
 // Remote snapshots precede admission and can arrive from many Designs at
