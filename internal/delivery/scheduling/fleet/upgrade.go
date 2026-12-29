@@ -108,3 +108,44 @@ func (u *identityUpgrade) history(s *state) error {
 	}
 	return nil
 }
+
+// Only active requests need immediate recovery when a source reappears.
+// Index them once per committed version, so settling or withdrawing the
+// final request stops the retries even if another controller wrote it.
+type projectRecovery interface {
+	PendingProjects() bool
+	UnresolvedProject(string) bool
+	RecoverProjects(context.Context, []string, bool) (bool, error)
+}
+
+func (r *record) recoverProjects(ctx context.Context, parts Parts, u projectRecovery) (*record, error) {
+	if r.projects == nil {
+		s, err := r.state()
+		if err != nil {
+			return nil, err
+		}
+		keys := map[string]bool{}
+		for _, e := range s.Queue {
+			keys[e.Request.Project] = true
+		}
+		for _, records := range []map[string]*holding{s.Live, s.Unanswered} {
+			for _, h := range records {
+				keys[h.Request.Project] = true
+			}
+		}
+		r.projects = []string{}
+		for key := range keys {
+			if u.UnresolvedProject(key) {
+				r.projects = append(r.projects, key)
+			}
+		}
+	}
+	changed, err := u.RecoverProjects(ctx, r.projects, len(r.settled) != 0)
+	if err != nil {
+		return nil, fmt.Errorf("recover fleet projects: %w", err)
+	}
+	if changed {
+		return loadParts(ctx, parts, r)
+	}
+	return r, nil
+}
