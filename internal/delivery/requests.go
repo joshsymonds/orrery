@@ -628,13 +628,18 @@ func (c *Controller) enqueueOrder(ctx context.Context, s *state, a *v1.CommandAt
 	if !known {
 		c.wakeFleet()
 	}
-	if p.Outcome == joinedRun && v.action == fleet.ActionBlocked && run.Budget != o.Request.Budget {
+	if p.Outcome == joinedRun && v.action == fleet.ActionBlocked &&
+		scheduledPayer(run.Budget) != scheduledPayer(o.Request.Budget) {
 		return c.askAnew(ctx, s, a, o)
 	}
 	return nil
 }
 
 func (c *Controller) queueRun(ctx context.Context, run fleet.Request) error {
+	// Preserve the original spool identity for existing reuse claims. Replay
+	// its placement against the same identities as the recovered ledger.
+	run.Project = c.scheduledProject(run.Project)
+	run.Budget = scheduledPayer(run.Budget)
 	policy, err := c.policyOf(policyKey(run))
 	if err != nil {
 		return err

@@ -163,7 +163,16 @@ func checkLegacyAccount(t *testing.T, phase string) {
 	if err := f.observeHost(ctx, "builder"); err != nil {
 		t.Fatal(err)
 	}
-	spent := f.advanceLegacy(t, phase)
+	spent := f.advanceLegacyAccount(t, phase)
+	var pending *flight
+	if phase == "pending" {
+		r, ok, err := f.ledger.Lookup(ctx, old.ID)
+		if err != nil || !ok {
+			t.Fatal(r, err)
+		}
+		pending = &flight{Reservation: r}
+		pending.Target.Host = r.Host
+	}
 	want := old
 	want.Project = projectOf(s.Environment)
 	want.Budget = budgetOf(old.Project, old.Design)
@@ -172,6 +181,18 @@ func checkLegacyAccount(t *testing.T, phase string) {
 		c.steps = f.steps
 		if phase == "queued" || phase == "reserved" {
 			submit(c, "one")
+		}
+		if pending != nil {
+			o, err := readRecord[order](c.flightDir(old.ID), orderFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = c.launchPermission(ctx, pending, o); err != nil {
+				t.Fatal(err)
+			}
+			if err = c.ledger.BeginProbe(ctx, pending.Reservation.Ticket); err != nil {
+				t.Fatal(err)
+			}
 		}
 		checkRecoveredAccount(t, c, phase, want, spent)
 		if phase == "settled" || phase == "pruned" {
@@ -185,7 +206,7 @@ func checkLegacyAccount(t *testing.T, phase string) {
 	}
 }
 
-func (f *captureFixture) advanceLegacy(t *testing.T, phase string) int64 {
+func (f *captureFixture) advanceLegacyAccount(t *testing.T, phase string) int64 {
 	t.Helper()
 	if phase == "queued" {
 		return 0
@@ -229,13 +250,15 @@ func (f *captureFixture) advanceLegacy(t *testing.T, phase string) int64 {
 
 func checkRecoveredAccount(t *testing.T, c *Controller, phase string, want fleet.Request, spent int64) {
 	t.Helper()
+	const limit = 120
 	ctx := t.Context()
 	snap, err := c.ledger.Snapshot(ctx)
 	if err != nil || len(snap.Budgets) != 1 || snap.Totals.CostMicros != spent {
 		t.Fatal(snap.Budgets, snap.Totals, err)
 	}
 	b := snap.Budgets[0]
-	if b.ID != want.Budget || b.SpentMicros != spent || b.LimitMicros != 120 || b.CommittedMicros != int64(len(snap.Live))*120 {
+	if b.ID != want.Budget || b.SpentMicros != spent || b.LimitMicros != limit ||
+		b.CommittedMicros != int64(len(snap.Live))*limit {
 		t.Fatal(b)
 	}
 	if phase == "pruned" {
