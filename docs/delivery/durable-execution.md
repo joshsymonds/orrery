@@ -7,14 +7,14 @@ participants and [evidence](evidence.md) explains how to judge a result.
 ## Approve the source
 
 Save drafts freely. First authorization selects the local source checkout named by the agreement.
-Orrery identifies its host, Git common directory and worktree administrative directory, including
+Vada identifies its host, Git common directory and worktree administrative directory, including
 their filesystem identities. It looks for an approved profile there, an explicit host selection
 or a local compatibility command. Without one, the owner gets one prerequisite. Work stays queued.
 Inspect the proposal and configure the Design on the private session socket.
 
 ```sh
-echo '{"designId":"list","part":"environment"}' | orrery delivery inspect
-echo '{"designId":"list","generation":1,"operationId":"plain","environment":{"activate":"host"}}' | orrery delivery control
+echo '{"designId":"list","part":"environment"}' | vada delivery inspect
+echo '{"designId":"list","generation":1,"operationId":"plain","environment":{"activate":"host"}}' | vada delivery control
 ```
 
 For a plain source you can also set `git config --local orrery.environment host` before commissioning.
@@ -22,7 +22,7 @@ Run the following kind of control from the selected project context to register 
 Use only test-scoped values appropriate for everyone who can run project code.
 
 ```sh
-orrery delivery control <<'JSON'
+vada delivery control <<'JSON'
 {
   "designId":"list", "generation":1, "operationId":"provision-2",
   "environment":{
@@ -61,7 +61,7 @@ the exact `approvedRevision` chosen by the owner. Compare a changed input with
 | `host` | Reduced host tools. No implicit setup from local Git settings. |
 | `flake` | Use system `nix develop` with the selected `shell` and no lock update. Check flake.nix and flake.lock. |
 | `devenv` | Use system `devenv shell` with the approved devenv.nix, devenv.yaml and devenv.lock. |
-| `direnv` | Check .envrc and conventional flake and devenv inputs. Supply declared files and use `direnv export json`. The host must authorize the target. Orrery never runs allow. |
+| `direnv` | Check .envrc and conventional flake and devenv inputs. Supply declared files and use `direnv export json`. The host must authorize the target. Vada never runs allow. |
 
 The worker reduces the inherited environment, sets checkout and temporary paths, activates the
 project and applies explicit exports. Conflicts and protected control names are refused. System
@@ -88,9 +88,9 @@ revision. To trust the shipped set for subsequent Designs, send this private own
 current generation and the full published commit ID. For a combined Release use the combined revision.
 
 ```sh
-echo '{"designId":"list","part":"releases"}' | orrery delivery inspect
-echo '{"designId":"list","part":"environment"}' | orrery delivery inspect
-orrery delivery control <<'JSON'
+echo '{"designId":"list","part":"releases"}' | vada delivery inspect
+echo '{"designId":"list","part":"environment"}' | vada delivery inspect
+vada delivery control <<'JSON'
 {
   "designId":"list", "generation":1, "operationId":"trust-list-release",
   "environment":{"activate":"reuse-release","approvedRevision":"0123456789abcdef0123456789abcdef01234567"}

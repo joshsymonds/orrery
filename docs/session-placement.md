@@ -16,10 +16,10 @@ existing schedules keep their selections.
 Use the owner's private controller socket. These verbs return JSON.
 
 ```sh
-orrery session inspect "$id"
-orrery session move "$id" --host builder
-orrery session move "$id" --host builder --harness codex --model "$model"
-orrery session inspect "$id"
+vada session inspect "$id"
+vada session move "$id" --host builder
+vada session move "$id" --host builder --harness codex --model "$model"
+vada session inspect "$id"
 ```
 
 The ID continues to name one conversation. A move accepts a desired placement asynchronously.
@@ -49,7 +49,7 @@ the controller and the MCP binary must support placement generations.
   a remaining holder, an unanswerable adoption or a failed copy leaves the source assigned.
   Unknown destinations are refused before draining. Answer open questions on the same
   session as usual. The old process can already have stopped.
-- **To withdraw a pending move**, run `orrery session move "$id" --host ORIGINAL`
+- **To withdraw a pending move**, run `vada session move "$id" --host ORIGINAL`
   with the host in `actual` and no overrides. To redirect it, name another allowed host.
   Both supersede the pending generation and retain queued input. The original source
   must still be safe to use. An obsolete transfer cannot install its result.

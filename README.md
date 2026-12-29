@@ -1,8 +1,8 @@
-# orrery
+# Vada
 
 [Install the standalone Linux Wayland app](docs/linux-desktop.md) to use the served Inbox in native windows.
 
-Orrery is a harness for coding-agent sessions. Follow Claude Code panes in tmux,
+Vada is a harness for coding-agent sessions. Follow Claude Code panes in tmux,
 run conversations and standalone steps on your hosts, and use the terminal, web,
 Android or desktop client to see what is working, waiting or finished.
 
@@ -10,23 +10,23 @@ Use [manual delivery](docs/delivery/operator.md) on a private controller to agre
 Design, inspect work and evidence, or pause execution. The [specification](docs/delivery.md)
 describes the responsibilities from agreement to observed fulfillment.
 
-![orrery tree: projects with panes marked working, waiting, or done, and a preview of the selected pane](docs/img/tree.png)
+![vada tree: projects with panes marked working, waiting, or done, and a preview of the selected pane](docs/img/tree.png)
 
-Each host's `orrery node` watches Claude Code's session registry and transcripts
-and updates the pane's tmux options. `orrery tree` and `orrery list` read those
-options. The controller, `orreryd`, routes notices to your desk or phone. With
+Each host's `vada node` watches Claude Code's session registry and transcripts
+and updates the pane's tmux options. `vada tree` and `vada list` read those
+options. The controller, `vadad`, routes notices to your desk or phone. With
 `--sessions`, it runs headless conversations and steps on the hosts they name.
 Conversations can start steps through the [MCP tools](docs/engine-protocol.md#14-step-tools).
 
 ## Architecture
 
-Orrery ships two binaries. `orrery` is the command-line client, and `orrery node`
+Vada ships two binaries. `vada` is the command-line client, and `vada node`
 is the host agent that runs on every machine that runs work, the controller's own
 included. The node binds the local daemon socket and `notices.sock` and runs the
-machine's sessions and steps. `orreryd` stores its state in PostgreSQL 18 and
-serves sessions over `sessions.sock`. `orrery serve` reads the store and forwards
-control calls to `orreryd`, and the web page and the Android app reach it over
-Connect.
+machine's sessions and steps. `vadad` stores its state in PostgreSQL 18 and
+serves sessions over `sessions.sock`. `vada serve` reads the store and forwards
+control calls to `vadad`, and the web page and the Android app reach it over
+Connect. You can also run the client as `orrery` and the controller as `orreryd`.
 
 The controller connects over a private local Unix socket. Provision the database
 before starting sessions. The [PostgreSQL README](internal/store/postgres/README.md)
@@ -37,19 +37,19 @@ The independent request ledger stays in SQLite.
 flowchart LR
   subgraph tmuxSrv ["tmux server on each machine"]
     pane["Claude Code in a pane"]
-    opts["pane options at orrery"]
+    opts["tmux pane options (@orrery_*)"]
   end
-  hook["orrery hook cron"]
-  node["orrery node per machine: daemon socket and notices.sock"]
-  holder["orrery holder per session, on its host"]
+  hook["vada hook cron"]
+  node["vada node per machine: daemon socket and notices.sock"]
+  holder["vada holder per session, on its host"]
   child["provider process"]
-  sess["orreryd sessions.sock services"]
+  sess["vadad sessions.sock services"]
   store[("PostgreSQL 18 on the controller")]
   router["notice router"]
   desk["desk stream notices.sock on each machine"]
   pushes["Web Push publisher"]
   relay["push endpoint"]
-  serve["orrery serve Connect over HTTP"]
+  serve["vada serve Connect over HTTP"]
   page["web page"]
   app["Android app"]
 
@@ -73,18 +73,18 @@ flowchart LR
   app -- "Connect" --> serve
 ```
 
-Arrows point the way data moves. `orreryd` is the store's only writer, so
-`orrery serve` reads the store and never writes it. The diagram leaves out
+Arrows point the way data moves. `vadad` is the store's only writer, so
+`vada serve` reads the store and never writes it. The diagram leaves out
 the CLI; [docs/architecture.md](docs/architecture.md) has the full
 component diagram, the sequence of one turn, and the data model.
 
 ## Quick start
 
-Run the commands below from the root of a clone of this repository, inside the
-devenv shell (`devenv shell`; see [CONTRIBUTING.md](CONTRIBUTING.md#dev-shell)).
+Clone [Vada](https://github.com/joshsymonds/vada) and run `devenv shell` at the
+repository root (see [CONTRIBUTING.md](CONTRIBUTING.md#dev-shell)).
 This example starts a private tmux server and sets a synthetic pane state directly.
-No provider, daemon, database or running Orrery installation is needed. Normally
-the node writes the state; plain `orrery hook` no longer reports pane events.
+No provider, daemon, database or running Vada installation is needed. Normally
+the node writes the state; plain `vada hook` no longer reports pane events.
 
 ```sh
 (
@@ -99,14 +99,14 @@ the node writes the state; plain `orrery hook` no longer reports pane events.
 )
 ```
 
-`orrery list --json` prints one object per pane. For the demo pane, `state` is
+`vada list --json` prints one object per pane. For the demo pane, `state` is
 `working` and `session` is `demo`. The field list is in
-[section 3 of docs/reference.md](docs/reference.md#3-orrery-list---json).
+[section 3 of docs/reference.md](docs/reference.md#3-vada-list---json).
 
 ## Install
 
-Add this repository's flake as an input named `orrery`, then turn the module on in
-your home-manager configuration:
+Add `inputs.orrery.url = "github:joshsymonds/vada";` to your flake. Enable the
+module in your Home Manager configuration.
 
 ```nix
 {
@@ -127,9 +127,9 @@ your home-manager configuration:
 }
 ```
 
-The module installs `orrery` and the `p` launcher, and it sources the tmux plugin
+The module installs `vada` and the `p` launcher, and it sources the tmux plugin
 through `programs.tmux.extraConfig`, which is why tmux must be enabled. It does not
-start `orreryd` and does not register hooks. Register `orrery hook cron` for the cron
+start `vadad` and does not register hooks. Register `vada hook cron` for the cron
 tools yourself; the settings are in
 [Claude Code hook settings](docs/reference.md#claude-code-hook-settings).
 
@@ -148,10 +148,10 @@ are listed in section 11.
 
 ## Daily use
 
-`orrery help` prints this card, with the live tmux prefix when a server is reachable. `orrery help --html` writes it as a static page.
+`vada help` prints this card, with the live tmux prefix when a server is reachable. `vada help --html` writes it as a static page.
 
 ```text
-orrery daily use
+vada daily use
 
 p
   p             attach the most recently active session, then open the tree
@@ -166,7 +166,7 @@ tmux
   prefix s      open the shell popup for the current pane's directory
 
 terminal
-  your key      run p from a key your terminal config binds; orrery binds none
+  your key      run p from a key your terminal config binds; vada binds none
 
 tree
   j, down       move the cursor one row down
@@ -184,11 +184,13 @@ tree
   esc, q        close the tree
 ```
 
-The picker offers the directories orrery knows (live sessions', closed panes' in the archive, orreryd's engine sessions' and step workspaces', and the children of `$HOME/Personal`) and the directories under the roots declared in `programs.orrery.roots`. The roots file is documented in [section 11 of `docs/reference.md`](docs/reference.md#11-commands-and-configuration).
+The picker lists directories from live sessions, archived panes, headless sessions
+and step workspaces. It also lists the children of `$HOME/Personal` and directories
+under the roots in `programs.orrery.roots`. See the [roots file](docs/reference.md#roots).
 
 ## Phone service and Android app
 
-`orrery serve` exposes the pane list, pane screens and input over HTTP, along with
+`vada serve` exposes the pane list, pane screens and input over HTTP, along with
 headless sessions and notices, so a phone can read and drive them. It
 listens on a loopback address and sits behind a proxy such as `tailscale serve`,
 which sets the login header that `--allow-login` checks. Each request also carries

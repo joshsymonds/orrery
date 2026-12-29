@@ -4,7 +4,7 @@
 where, and what matters along the way. The Shipper works out how to get there and how to tell.
 The Director judges whether the result fulfills the Design.
 
-> Deploy Orrery to all fleet members. Keep my sessions alive.
+> Deploy Vada to all fleet members. Keep my sessions alive.
 
 > Put Savecraft in production. Existing users should still be able to use their saves.
 
@@ -143,7 +143,7 @@ tradeoff outside delegated judgment. Never equate a quiet dashboard with proof t
 
 ### Three examples of the same decision
 
-**Orrery across the fleet.** Resolve “all” against enrolled deployment targets at the start of the
+**Vada across the fleet.** Resolve “all” against enrolled deployment targets at the start of the
 Release. Show the membership and when it was observed. Include offline members and exclude temporary
 compute workers unless the project defines them as installations. Reconcile membership changes
 explicitly. A host joining afterwards creates no perpetual deployment obligation. If Gnomon is
@@ -178,7 +178,7 @@ The same inspection should work even when the project has no publisher configura
 For example, a request covering all enrolled hosts could produce this view.
 
 ```text
-Orrery    Install the accepted revision on every fleet member and preserve sessions
+Vada      Install the accepted revision on every fleet member and preserve sessions
 Scope     3 enrolled hosts at selection
 Observed  Vermissian and Ultraviolet running the revision, session continuity verified
 Owed      Gnomon offline, installation and desktop health unverified
@@ -255,7 +255,7 @@ same revision. It cannot reactivate, adopt a changed destination or authorize a 
 A model can judge whether the evidence answers the question. Only an actual observation can
 establish a fact, including an attributable owner report for behavior only the owner can see.
 
-## Worked example · Orrery’s own releases
+## Worked example · Vada’s own releases
 
 For v0.96.0, the operator published signed merge `e6cd82b9f` and its tag, advanced `nix-config`
 to `d93ee93c`, distributed one package and switched two different systems. The following two-host
@@ -285,7 +285,7 @@ choice, retain the signed objects and never silently increment or overwrite a co
    Read back main, tag object and peeled commit. Start the existing hosted check for that revision
    immediately. **Hosted CI never gates deployment.** A late failure goes to the responsible Engineer
    while authorized. After Delivered, retain it as historical evidence without reopening the Design.
-3. **Advance the fleet pin.** In a separate clean checkout, update only Orrery’s input and lock
+3. **Advance the fleet pin.** In a separate clean checkout, update only the `orrery` flake input and lock
    entry. Resolve the tag to the confirmed commit, verify the diff and sign the configuration commit.
    Publish against the expected configuration head and read it back. If that head moved, reassess
    the pin on the new base. Keep the source release intact. Record which hosts can pick up
@@ -293,7 +293,7 @@ choice, retain the signed objects and never silently increment or overwrite a co
    warn on the Release and in the owner alert. Offer a forward pin reversal when authorized.
    Without permission leave the pin and warning in place. Reconcile the current head before
    any reversal and verify the resulting pin before clearing the warning.
-4. **Prepare the hosts.** Build or reuse the production Orrery package on Vermissian once per
+4. **Prepare the hosts.** Build or reuse the production Vada package on Vermissian once per
    distinct build input and platform. Confirm its embedded revision, store path and content hash.
    Distribute through Attic and check the recipients’ hashes. Each host needs its own NixOS system
    closure. Realize it with the same applicable package, retain the previous closure, inspect the
@@ -332,7 +332,7 @@ Each Director judges fulfillment from the shared evidence and its own Blueprints
 the Design’s outstanding work and wakes. Preserve the [state](state.md), [communication](interfaces.md)
 and [evidence](evidence.md) contracts throughout.
 
-### Deciding whether to promote Orrery
+### Deciding whether to promote Vada
 
 Use one real node as a canary. Vermissian exercises the new node against the old controller.
 That tells us about mixed versions and remote work. It cannot establish that a new controller
@@ -344,7 +344,7 @@ risks of this release and explains material choices in the preview. Routine tran
 advance automatically when the evidence satisfies the agreed conditions and permission is
 still current. Send ambiguous observations to the Shipper for assessment.
 
-| Decision | Evidence for Orrery |
+| Decision | Evidence for Vada |
 |---|---|
 | Safe to try the canary | Confirm the prior systems, expected package, intended activation diff and usable recovery path. Establish a baseline for the same remote operation if current evidence is missing. A broken baseline is a pre-existing blocker, with no claim about the new release. |
 | Safe to replace the controller | Observe the intended running Vermissian process, its registration with the old controller and a fresh remote operation with its recoverable receipt. Recheck the running identity after the probe. If that pairing is incompatible, use a separately planned coordinated upgrade. |
@@ -393,7 +393,7 @@ even if the Shipper died, no Director is running or the Release spans multiple D
 
 For example, the owner could receive this before the controller is touched.
 
-> **Orrery v0.97.0 stopped on Vermissian**
+> **Vada v0.97.0 stopped on Vermissian**
 >
 > The new node registered, but the remote command receipt could not be recovered. The tag and
 > fleet pin are published. Ultraviolet is still on v0.96.0. Promotion is paused, but an
@@ -403,7 +403,7 @@ For example, the owner could receive this before the controller is touched.
 
 ### When the controller itself is unreachable
 
-The current Alertmanager route ends at `orreryd` on Ultraviolet. Before an unattended controller
+The current Alertmanager route ends at `vadad` on Ultraviolet. Before an unattended controller
 switch, arm a one-shot watch on Vermissian with the operation ID, deadline, expected controller
 identity and a tested owner alert route independent of Ultraviolet. Give it a way to read the
 host supervisor's result. If that route is absent, show the gap before activation and offer a
@@ -412,7 +412,7 @@ supervised switch. The watch has no publication authority.
 If the new controller cannot report, the watch reports the last confirmed state and the recovery
 reference through the independent route. A network partition is an unknown outcome. Do not infer
 that rollback is safe. Reconcile the incident with the inbox on recovery using the same identifier.
-If the independent alert was delivered, record it quietly in Orrery to avoid a second page.
+If the independent alert was delivered, record it quietly in Vada to avoid a second page.
 Disarm on verified completion or transfer to explicit recovery. No permanent second controller.
 
 ## Acceptance journeys
@@ -451,7 +451,7 @@ against the work each case requires. Use negative controls that would fail if a 
 Use deterministic fixtures for authority, effects and recovery. Separately give a Shipper the
 same loose brief against different simulated conditions. Judge whether it discovers the problem,
 respects authority and reaches a justified conclusion. Accept different valid routes. Rehearse
-Orrery against a disposable two-host installation.
+Vada against a disposable two-host installation.
 Ship the capability and trusted helpers through the current operator path once. A subsequent agreement
 based on that revision can select them. Preview the exact plan, obtain scoped grants and use the next
-authorized Orrery release as the first live trial. Creating this Design changes no live policy.
+authorized Vada release as the first live trial. Creating this Design changes no live policy.

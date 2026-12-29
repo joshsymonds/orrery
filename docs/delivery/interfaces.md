@@ -62,7 +62,7 @@ data, never as new authority.
 
 For example, the Engineer need only say: “Decode fragmented provider events against the shared stream interface.
 Preserve partial output on cancellation. Use the conformance examples in this checkout.” Workspace, host, ownership,
-profile and base belong to the start operation. Orrery knows which step ran, its model, host, commits, changed paths,
+profile and base belong to the start operation. Vada knows which step ran, its model, host, commits, changed paths,
 observed commands, checks and usage. Read those facts from their sources. If something was not captured, show the gap.
 
 ### Conversational submission
@@ -85,9 +85,9 @@ answer questions and judge fulfillment with `delivery_act`. Use `delivery_inspec
 Designs and `delivery_director_inspect` for detailed role reads. The controller sends notices to the session
 across harness replacements and host moves. It starts no separate Director for these Designs.
 
-Private `orrery delivery agree` can name an existing owner conversation with `directorSession`.
+Private `vada delivery agree` can name an existing owner conversation with `directorSession`.
 Without a binding, the owner receives notices until they attach a conversation with
-`orrery delivery control`. No step can take the Director role. A shared Release uses a member's
+`vada delivery control`. No step can take the Director role. A shared Release uses a member's
 conversation for assembly and Review decisions. Each member retains its own fulfillment decision.
 On upgrade, open Designs with a recorded origin return to it once any old Director turn settles.
 A transfer preserves the agreement, execution intent, outstanding questions, Review and publication authority.
@@ -139,7 +139,7 @@ Examples of useful returns:
 
 No required arrays, nullable placeholders, formatted prose, file inventories, repeated explanations, manufactured
 confidence scores, copied command output, commit hashes or lists of questions. Before adding a field, name its reader,
-what that reader does differently with it and why Orrery cannot supply it. Test the actual supported model profiles
+what that reader does differently with it and why Vada cannot supply it. Test the actual supported model profiles
 against the schema. Do not hide a second parser in the instructions for `summary`.
 
 ## Record knowledge before return
@@ -154,7 +154,7 @@ A role can record one thing when it learns it. These are **capabilities**, not p
 - **Ask:** explicitly request a decision from the responsible party. Identify any work that depends on the answer.
   Route genuine owner decisions through the Director. A question in prose alone never changes execution state.
 
-Orrery supplies authenticated attribution, subject, revision and time from the operation context. If a reference is
+Vada supplies authenticated attribution, subject, revision and time from the operation context. If a reference is
 ambiguous, let the caller inspect or select the right one. A nonexistent command cannot become a verified receipt.
 Previously recorded material survives a crashed process, malformed final return or reassignment.
 
@@ -175,7 +175,7 @@ a defect. A correction can use retained work in a fresh context without replayin
 | Missing evidence, invalid reference or unauthorized operation | Distinguish a gap in knowledge from an invalid operation. Refuse only the invalid action, explain the remedy and preserve legitimate material. |
 | Process exits or reply is lost | Record what is known. Recover the outstanding responsibility and inspect effects before retrying. Never synthesize a model verdict. |
 
-These are [interface test cases](evidence.md#test-orrery-at-three-levels). Test the communication independently of
+These are [interface test cases](evidence.md#test-vada-at-three-levels). Test the communication independently of
 whether the engineering answer is any good.
 
 ### Handing back a blocked Change

@@ -1,8 +1,8 @@
-# Orrery
+# Vada
 
-Orrery is a harness for coding-agent sessions: session controls, provider and model integration, conversations, the
+Vada is a harness for coding-agent sessions: session controls, provider and model integration, conversations, the
 terminal, web, Android and desktop frontends, and a standalone MCP server. Conversations can start independent steps
-through the step tools. It ships two binaries, `orrery` and `orreryd`.
+through the step tools. It ships two binaries, `vada` and `vadad`.
 
 How to build and test is in [CONTRIBUTING.md](CONTRIBUTING.md). The behaviour is specified in
 [docs/reference.md](docs/reference.md), and [docs/architecture.md](docs/architecture.md) explains the processes and what
@@ -20,7 +20,7 @@ for every structured return field. Released records publication. Delivered ends 
 
 ## Verification
 
-Deploy Orrery as soon as required local checks pass and rollout prerequisites are met. Do not wait for hosted CI.
+Deploy Vada as soon as required local checks pass and rollout prerequisites are met. Do not wait for hosted CI.
 Keep hosted checks running in parallel. Investigate failures and verify the running revision and rollout health.
 
 Start with what changed since the last applicable result, including inputs outside the tree and interactions introduced
@@ -31,9 +31,9 @@ changed external inputs. See [resuming local coverage](CONTRIBUTING.md#resuming-
 
 ## Principles
 
-- **Judgements belong to the model.** Where Orrery asks a model to judge, such as whether a `done` needs the owner, give
+- **Judgements belong to the model.** Where Vada asks a model to judge, such as whether a `done` needs the owner, give
   it the information it needs and carry out its answer. Prefer that to a fixed list of causes in code.
-- **Every offered choice is carried out.** A question may offer only choices that Orrery performs when chosen.
-- **Nothing specific to one repository in the engine.** Orrery runs sessions in other projects.
+- **Every offered choice is carried out.** A question may offer only choices that Vada performs when chosen.
+- **Nothing specific to one repository in the engine.** Vada runs sessions in other projects.
 - **Small prompts, with tools to dig further.** Give a compact index and a tool for the detail.
 - **Refuse only what is unsafe or the owner's to decide,** and say in the refusal what is possible instead.

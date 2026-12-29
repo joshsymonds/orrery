@@ -1,12 +1,12 @@
 # LLM accounts, groups, pins and routes
 
-This document specifies the LLM accounts orrery sends requests under, the groups they sit in, the directory pins and the default that choose the account a request uses, and the route registry the gateway serves: the seats a request may be sent to, the contexts that pick a seat, the bindings inside each context, and the default context. It is the reference for account pins and the round 9 web and Android clients. It defines what is stored, who writes and who reads each part, how a request picks its account, which rules a change must pass, and which questions the owner is asked.
+This document specifies the LLM accounts Vada sends requests under, the groups they sit in, the directory pins and the default that choose the account a request uses, and the route registry the gateway serves: the seats a request may be sent to, the contexts that pick a seat, the bindings inside each context, and the default context. It is the reference for account pins and the round 9 web and Android clients. It defines what is stored, who writes and who reads each part, how a request picks its account, which rules a change must pass, and which questions the owner is asked.
 
 It does not define how the screens look, how the limits probe samples a limit, or how the gateway's request code is organised. Those belong to the changes that build them. Code is named by symbol, never by line.
 
 ## Terms
 
-- **Account**: one LLM account orrery may send a request under. Each account is of one kind.
+- **Account**: one LLM account Vada may send a request under. Each account is of one kind.
 - **Subscription account**: an account of kind `subscription`. It holds a token, and a forward seat sends that token.
 - **Billed account**: an account of kind `billed`. It names one metered inject or sigv4 seat, and has no token and no key. Its seat serves the requests its directories send to forward seats.
 - **Group**: an owner-named set of accounts, with a colour and a place in the order. An account is in one group or in none.
@@ -22,30 +22,30 @@ It does not define how the screens look, how the limits probe samples a limit, o
 
 ## Owners and interfaces
 
-`orreryd` is the one writer of the store. Every write to an account, a group, a pin, the default, a limit answer or the route registry runs in orreryd, and nothing else opens the store for writing.
+`vadad` is the one writer of the store. Every write to an account, a group, a pin, the default, a limit answer or the route registry runs in vadad, and nothing else opens the store for writing.
 
-`orrery serve` reads accounts, groups, pins, the default, limit questions and routes from the store and the ledger, through `store.Reader` and `ledger.Reader`. It answers each read itself, with the resolver in `internal/accountroute`. It forwards each write to orreryd over the engine `Accounts` service on orreryd's session socket, and waits for orreryd's answer before it replies. Serve never writes the store or the ledger.
+`vada serve` reads accounts, groups, pins, the default, limit questions and routes from the store and the ledger, through `store.Reader` and `ledger.Reader`. It answers each read itself, with the resolver in `internal/accountroute`. It forwards each write to vadad over the engine `Accounts` service on vadad's session socket, and waits for vadad's answer before it replies. Serve never writes the store or the ledger.
 
-`orrery gateway` on 127.0.0.1:4110 reads the route registry, the account routing state and the account tokens in one read, `store.Reader.RoutesSnapshot`. For each request that may fail over, it also reads the limit readings the ledger holds, through `ledger.Reader.Readings`. It writes the request rows and the seat key fingerprints to the ledger.
+`vada gateway` on 127.0.0.1:4110 reads the route registry, the account routing state and the account tokens in one read, `store.Reader.RoutesSnapshot`. For each request that may fail over, it also reads the limit readings the ledger holds, through `ledger.Reader.Readings`. It writes the request rows and the seat key fingerprints to the ledger.
 
 | Interface | Symbol | Used by |
 | --- | --- | --- |
-| Public accounts | `proto/orrery/v1/accounts.proto: Accounts`, with `Add` (which takes a seat as well as a token), `List`, `Rename`, `Remove`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetGroup`, `SetDefault`, `LimitQuestions` and `AnswerLimit` | clients of `orrery serve`: the accounts and groups screens, the account band, the limit question |
-| Public pins | `proto/orrery/v1/accounts.proto: Pins`, with `List`, `Put` (with `from`), `Remove` and `Resolve` | clients of `orrery serve`: the directory pin flow and the account band's reason |
-| Public routes | `proto/orrery/v1/accounts.proto: Routes`, with `Get` and `Replace` | clients of `orrery serve`, through the routes screen |
-| Writer | `proto/orrery/engine/v1/accounts.proto: Accounts`, with `AddAccount` (which takes a seat as well as a token), `RenameAccount`, `RemoveAccount`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetAccountGroup`, `SetDefault`, `PutPin`, `RemovePin`, `AnswerLimit` and `ReplaceRoutes` | `orrery serve` only, on orreryd's session socket; never on the public orrery serve API |
+| Public accounts | `proto/orrery/v1/accounts.proto: Accounts`, with `Add` (which takes a seat as well as a token), `List`, `Rename`, `Remove`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetGroup`, `SetDefault`, `LimitQuestions` and `AnswerLimit` | clients of `vada serve`: the accounts and groups screens, the account band, the limit question |
+| Public pins | `proto/orrery/v1/accounts.proto: Pins`, with `List`, `Put` (with `from`), `Remove` and `Resolve` | clients of `vada serve`: the directory pin flow and the account band's reason |
+| Public routes | `proto/orrery/v1/accounts.proto: Routes`, with `Get` and `Replace` | clients of `vada serve`, through the routes screen |
+| Writer | `proto/orrery/engine/v1/accounts.proto: Accounts`, with `AddAccount` (which takes a seat as well as a token), `RenameAccount`, `RemoveAccount`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetAccountGroup`, `SetDefault`, `PutPin`, `RemovePin`, `AnswerLimit` and `ReplaceRoutes` | `vada serve` only, on vadad's session socket; never on the public vada serve API |
 | Notice key | `proto/orrery/v1/notice.proto: NoticeKey.account` | the in-app notices, for a limit question |
-| Tables | `internal/store/postgres/baseline.sql` (section "Tables") | orreryd writes them; `store.Reader` reads them |
+| Tables | `internal/store/postgres/baseline.sql` (section "Tables") | vadad writes them; `store.Reader` reads them |
 | Routing read | `store.Reader.RoutesSnapshot` | the gateway |
-| Resolver | `internal/accountroute` | the gateway, orreryd and `orrery serve`. It holds the rules for directories, pins, the default, failover, headroom and the limit question. It opens no store. |
+| Resolver | `internal/accountroute` | the gateway, vadad and `vada serve`. It holds the rules for directories, pins, the default, failover, headroom and the limit question. It opens no store. |
 
-The engine service has no read rpc. Reads come from the store and the ledger, and writes go to orreryd. A read that the owner's clients need, such as `Pins.Resolve` or `Accounts.LimitQuestions`, is answered by serve through the resolver, so that the rules are written once.
+The engine service has no read rpc. Reads come from the store and the ledger, and writes go to vadad. A read that the owner's clients need, such as `Pins.Resolve` or `Accounts.LimitQuestions`, is answered by serve through the resolver, so that the rules are written once.
 
 ## Account
 
 An account has these fields.
 
-- **id**: opaque, 32 lowercase hex characters, minted by orreryd when the account is added. A caller never chooses it. Stored as `llm_accounts.id`.
+- **id**: opaque, 32 lowercase hex characters, minted by vadad when the account is added. A caller never chooses it. Stored as `llm_accounts.id`.
 - **name**: as the owner gave it. Required. Rename changes it and nothing else.
 - **kind**: `subscription` or `billed`. Stored as `llm_accounts.kind`. Section "Kinds" says what each kind takes.
 - **provider**: a subscription account's provider is `anthropic`, and Add refuses any other. A billed account's provider is the name of the service its seat bills, as the owner gives it. It is free text and required.
@@ -53,8 +53,8 @@ An account has these fields.
 - **token**: the bearer a `claude setup-token` run prints, pasted by the owner. It is for a subscription account only. It must start `sk-ant-oat`, which is what `claude setup-token` prints. An `sk-ant-api` API key is refused as one, and any other token that does not start `sk-ant-oat` is refused as not a setup-token. Required on a subscription account, and kept as given. It is stored in plain text in the `token` column of `llm_accounts` in the store. A billed account stores `''`. Encryption is deferred. When it lands, this section changes with it.
 - **seat**: a billed account only. The id of the one metered inject or sigv4 seat the account names. Stored as `llm_accounts.seat`, and `''` on a subscription account.
 - **group**: the group the account is in, or none. Stored as `llm_accounts.group_id`, NULL when the account is in none.
-- **fingerprint**: a subscription account's is the first 12 lowercase hex characters of the SHA-256 of its token, computed by orreryd when the account is added. A billed account's is its seat's key fingerprint, which the ledger holds and usage.md section 2.3 defines. It is empty until the gateway has read the seat's key. It is the only thing any list or answer shows of a token or key.
-- **created**: the unix second orreryd stored the account, as `llm_accounts.created`.
+- **fingerprint**: a subscription account's is the first 12 lowercase hex characters of the SHA-256 of its token, computed by vadad when the account is added. A billed account's is its seat's key fingerprint, which the ledger holds and usage.md section 2.3 defines. It is empty until the gateway has read the seat's key. It is the only thing any list or answer shows of a token or key.
+- **created**: the unix second vadad stored the account, as `llm_accounts.created`.
 
 ### Kinds
 
@@ -73,7 +73,7 @@ The rules that keep the token where it belongs are these.
 
 The account operations are these.
 
-- **Add** takes a name, a provider, a plan, and either a token or a seat. It checks that the name is present. For a subscription account it checks that the provider is `anthropic`, that the token is present with no interior whitespace, and then that the trimmed token starts `sk-ant-oat`: a token that starts `sk-ant-api` is refused as an API key, and any other token is refused as not a setup-token. The token check runs after the name, provider and whitespace checks. For a billed account it checks that the provider is present and that the seat meets the kind rule above. orreryd mints the id, computes the fingerprint of a subscription account, stores the row and returns the account without its token.
+- **Add** takes a name, a provider, a plan, and either a token or a seat. It checks that the name is present. For a subscription account it checks that the provider is `anthropic`, that the token is present with no interior whitespace, and then that the trimmed token starts `sk-ant-oat`: a token that starts `sk-ant-api` is refused as an API key, and any other token is refused as not a setup-token. The token check runs after the name, provider and whitespace checks. For a billed account it checks that the provider is present and that the seat meets the kind rule above. vadad mints the id, computes the fingerprint of a subscription account, stores the row and returns the account without its token.
 - **List** returns every account, created ascending and then by id, each with its kind, group, seat, provider, plan, fingerprint and created time. Serve reads it from the store, and reads a billed account's fingerprint from the ledger.
 - **Rename** gives the named account a new name and returns it as it stands. An id that names no account is refused.
 - **Remove** deletes the named account. It refuses an account that the default or a pin names, or that a standing limit answer names as the account it is for or the account it sends to. The refusal names the default, the pin directories or the answer, and the account stays stored. The owner first moves the default, the pins or the answer, then removes the account.
@@ -83,7 +83,7 @@ The account operations are these.
 
 A group has these fields.
 
-- **id**: opaque, 32 lowercase hex characters, minted by orreryd when the group is added. Stored as `account_groups.id`.
+- **id**: opaque, 32 lowercase hex characters, minted by vadad when the group is added. Stored as `account_groups.id`.
 - **name**: a name no other group has, compared without regard to case. Required, and stored after trimming surrounding whitespace.
 - **colour**: a colour from blue, teal, green, lavender, maroon and rosewater. Two groups may share a colour. Stored as `account_groups.colour`.
 - **place in the order**: the group's position among the groups. Stored as `account_groups.position`. The groups are listed in position order, and the clients draw a labeled divider between one group and the next.
@@ -124,19 +124,19 @@ The pin operations are these.
 - **Remove** deletes the named directory's pin, so the directory falls back to the next holding pin or to the default. It refuses a directory with no pin of its own.
 - **Resolve** takes a directory and answers the account the directory uses and the reason, which is the pin's directory or `default`. It reads the pins and the default as the store holds them at the call, and its live fallback is the default: a directory no pin holds is answered with the default read at that same call. The gateway does not call Resolve. It resolves from its snapshot, within the interval in section "When a change applies."
 
-The engine writer's **PutPin** and **RemovePin** apply Put and Remove for serve, with the same rules, and orreryd checks each against the store it writes.
+The engine writer's **PutPin** and **RemovePin** apply Put and Remove for serve, with the same rules, and vadad checks each against the store it writes.
 
 ### Directory pin flow
 
-The client's pin flow offers the directories orrery knows, from the store's directory listing, and offers each parent of the conversation's directory up to `~`. The rules above decide what a pin holds. A Put with `from` set to `''` on a directory that already has a pin is refused by the compare-and-set, so the client reads the pin first and offers to remove it or to move it.
+The client's pin flow offers the directories Vada knows, from the store's directory listing, and offers each parent of the conversation's directory up to `~`. The rules above decide what a pin holds. A Put with `from` set to `''` on a directory that already has a pin is refused by the compare-and-set, so the client reads the pin first and offers to remove it or to move it.
 
 ## The directory a request resolves to
 
 The gateway resolves each request to one directory, or to none. It takes the first of these that applies.
 
-1. **An orrery call's directory.** Orrery's own calls about a conversation, the summaries and the done-judge calls, name its directory in the base URL they send requests to. The directory is a leading `/dir/<path-escaped directory>` segment of the path, before any `/ctx/<name>` segment. The escaped directory is one segment, so a slash inside the directory never ends the segment. The gateway reads the segment in its escaped form. A directory's own `/ctx/` names no context, because the segment is read whole. The segment is honoured only from a loopback peer. From any other peer the gateway removes the segment from the path, never sends it upstream, and takes no directory from it. The segment applies to every path the gateway serves, the model listing included. Only orrery's own calls gain the segment. No session's base URL or settings change.
-2. **A conversation's directory.** The request's Claude session is looked up in the store. An orrery session that carries it gives the directory: a pane's cwd (`internal/paneregistry/entry.go: Entry.Cwd`), a headless session's directory (`internal/store/postgres/baseline.sql: CREATE TABLE sessions`), or a step's workspace. For a step, the directory is its workspace, not its worktree. The lookup reads the store and returns no token.
-3. **On a miss, the working directory the system prompt names.** When no orrery session carries the request's Claude session, the gateway reads the working directory the request's system prompt names, the value of its `Primary working directory:` line. When that directory is a step's worktree, the directory is that step's workspace.
+1. **A Vada call's directory.** Vada's own calls about a conversation, the summaries and the done-judge calls, name its directory in the base URL they send requests to. The directory is a leading `/dir/<path-escaped directory>` segment of the path, before any `/ctx/<name>` segment. The escaped directory is one segment, so a slash inside the directory never ends the segment. The gateway reads the segment in its escaped form. A directory's own `/ctx/` names no context, because the segment is read whole. The segment is honoured only from a loopback peer. From any other peer the gateway removes the segment from the path, never sends it upstream, and takes no directory from it. The segment applies to every path the gateway serves, the model listing included. Only Vada's own calls gain the segment. No session's base URL or settings change.
+2. **A conversation's directory.** The request's Claude session is looked up in the store. A Vada session that carries it gives the directory: a pane's cwd (`internal/paneregistry/entry.go: Entry.Cwd`), a headless session's directory (`internal/store/postgres/baseline.sql: CREATE TABLE sessions`), or a step's workspace. For a step, the directory is its workspace, not its worktree. The lookup reads the store and returns no token.
+3. **On a miss, the working directory the system prompt names.** When no Vada session carries the request's Claude session, the gateway reads the working directory the request's system prompt names, the value of its `Primary working directory:` line. When that directory is a step's worktree, the directory is that step's workspace.
 4. **None.** When none of these gives a directory, the request has no directory. The default account holds it.
 
 The directory is cleaned, and it is recorded on the request row as `directory` (usage.md section 2). `pinned_by` and `resolved_account` record the pin decision, and section "How a request picks its account" gives the rest.
@@ -186,7 +186,7 @@ The reason of a failover request is `failover <claim> until <reset>`, where `<re
 
 ## The owner's question
 
-**When it is raised.** Orreryd asks once per limited subscription account a conversation on the serving host resolves to, when no standing answer covers its reset and no failover target exists. This includes ungrouped accounts.
+**When it is raised.** `vadad` asks once per limited subscription account a conversation on the serving host resolves to, when no standing answer covers its reset and no failover target exists. This includes ungrouped accounts.
 
 **What it says.** The notice key `NoticeKey.account` is `<account id>@<claim>@<reset>` with the reset in unix seconds. The notice names the account, the limited claim and its reset, and its choices.
 
@@ -204,7 +204,7 @@ The reason of a failover request is `failover <claim> until <reset>`, where `<re
 ## When a change applies
 
 - Groups, kinds, billed seats, pins, the default and limit answers are read in `RoutesSnapshot`. A change to any of them applies within the gateway's re-read interval, `gateway.DefaultInterval` in `internal/gateway/gateway.go`. A failed re-read keeps the last snapshot.
-- Failover and headroom come from the readings at each request, so they change at the next request that reads them. The limit question follows the readings as orreryd reads them.
+- Failover and headroom come from the readings at each request, so they change at the next request that reads them. The limit question follows the readings as vadad reads them.
 - A session moves to a new pin or default on its next request after the re-read.
 
 ## Seat
@@ -291,11 +291,11 @@ Before any registry is stored, `route_registry` has no row and the registry read
 
 ## Validation Routes.Replace applies
 
-Routes.Replace stores the whole registry or refuses it whole. The rules below are ported from the gateway's registry validation in patchbay, `internal/registry/validate.go` at 4c28c9f, and the registry rules run in the order listed. The first failed rule refuses the registry. Each rule that is not a port from the gateway is marked (orrery).
+Routes.Replace stores the whole registry or refuses it whole. The rules below are ported from the gateway's registry validation in patchbay, `internal/registry/validate.go` at 4c28c9f, and the registry rules run in the order listed. The first failed rule refuses the registry. Each rule that is not a port from the gateway is marked (Vada).
 
-1. **Ids.** A context id, a seat id and the default context id each match `^[a-z0-9][a-z0-9-]*$`. An id is refused when it is empty, and a seat id or context id that appears twice is refused. (orrery: the duplicate rule, because the store keys each by id.)
+1. **Ids.** A context id, a seat id and the default context id each match `^[a-z0-9][a-z0-9-]*$`. An id is refused when it is empty, and a seat id or context id that appears twice is refused. (Vada: the duplicate rule, because the store keys each by id.)
 2. **Default context.** `default_context` names a context in the registry.
-3. **Seat fields by mode.** Each seat's `auth_mode` is `forward`, `inject` or `sigv4`. Each field the seat sets is one its mode takes, as the table in the seat section says. (orrery: the mode rule as a whole. The gateway refuses these pairings one field at a time.)
+3. **Seat fields by mode.** Each seat's `auth_mode` is `forward`, `inject` or `sigv4`. Each field the seat sets is one its mode takes, as the table in the seat section says. (Vada: the mode rule as a whole. The gateway refuses these pairings one field at a time.)
 4. **Upstream.** For a forward or inject seat, `upstream` is an absolute URL with a scheme and a host. It has no user information, no query and no fragment. Its scheme is `https`, or `http` only for the host `127.0.0.1` or `localhost`. An `http` upstream on any other host needs `insecure`, and `insecure` is refused for an `https` upstream and for a loopback `http` upstream. A sigv4 seat sets no `upstream`, because its endpoint comes from `aws_region`.
 5. **Forward seats.** `upstream` is exactly `https://api.anthropic.com`. The seat sets no `api_key_env_file` and no AWS field.
 6. **Inject seats.** `api_key_env_file` is set and matches `^[A-Za-z_][A-Za-z0-9_]*$`. `model`, when set, does not contain `claude` in any letter case. `billing` is set, and it is one of `subscription`, `metered` or `self_hosted`.
@@ -308,21 +308,21 @@ Routes.Replace stores the whole registry or refuses it whole. The rules below ar
 13. **Context default seat.** `default_seat` names a seat.
 14. **Subagents.** When a context has `subagents`, its `default_seat` names a seat, and each seat it routes to is a valid subagent destination. Each `agent_types` key is a header-observable agent type, 1 to 256 bytes of printable, non-space ASCII, and names a seat. Each `models` selector is non-empty and names a seat.
 15. **Subagent destinations.** A subagent destination that is an inject seat needs a non-empty `model`, and that `model` does not contain `claude` in any letter case.
-16. **Billed seats.** Each billed account's seat is a seat of the registry that is a metered inject seat or a sigv4 seat. The registry is refused when it drops such a seat or changes it to another kind, and the refusal names the billed account. (orrery: a billed account must keep a seat to serve it.)
+16. **Billed seats.** Each billed account's seat is a seat of the registry that is a metered inject seat or a sigv4 seat. The registry is refused when it drops such a seat or changes it to another kind, and the refusal names the billed account. (Vada: a billed account must keep a seat to serve it.)
 
 A refusal names the context, the seat, the selector or the account at fault, and never a token. Because the registry carries no token, a refusal cannot carry one.
 
 ## Importing a routes file
 
-`orrery routes import FILE` stores a routes file as the route registry. The file is the registry JSON document that patchbay reads: `default_context`, and `seats` and `contexts` as objects keyed by id. Its seat and context members are the ones this document defines, and a context's `subagents` takes `default_seat`, `agent_types` and `models`. A routes file carries no token and names no account: a context's `account` is no longer a member, so a file that names one is refused. `import` takes no flags: a help flag after it prints the usage and exits 0, and any other flag in place of `FILE` exits 2 and reads no file (`cmd/orrery.routesCommand`).
+`vada routes import FILE` stores a routes file as the route registry. The file is the registry JSON document that patchbay reads: `default_context`, and `seats` and `contexts` as objects keyed by id. Its seat and context members are the ones this document defines, and a context's `subagents` takes `default_seat`, `agent_types` and `models`. A routes file carries no token and names no account: a context's `account` is no longer a member, so a file that names one is refused. `import` takes no flags: a help flag after it prints the usage and exits 0, and any other flag in place of `FILE` exits 2 and reads no file (`cmd/orrery.routesCommand`).
 
-The command parses the file, then calls `Accounts.ReplaceRoutes` on orreryd's session socket. orreryd holds the parsed registry to the rules above, and replaces every stored route in one write. A file the parser or those rules refuse stores nothing, and the stored routes stay as they were. The parser refuses the whole file when:
+The command parses the file, then calls `Accounts.ReplaceRoutes` on vadad's session socket. vadad holds the parsed registry to the rules above, and replaces every stored route in one write. A file the parser or those rules refuse stores nothing, and the stored routes stay as they were. The parser refuses the whole file when:
 
 - a member name repeats within one object, so a repeated name cannot silently shadow the value above it;
 - data follows the registry document;
 - a required member is missing;
 - a member has the wrong type; or
-- a member orrery does not store is present. That covers `extra_body`, `max_output_tokens` and `capture_bodies`, which patchbay reads and orrery does not keep, a context's `account`, which is retired, and any other member that is not one of this document's.
+- a member Vada does not store is present. That covers `extra_body`, `max_output_tokens` and `capture_bodies`, which patchbay reads and Vada does not keep, a context's `account`, which is retired, and any other member that is not one of this document's.
 
 On success the command prints the number of seats and contexts the store holds, and exits 0. A refusal prints its error and exits 1.
 
@@ -355,7 +355,7 @@ The limits probe reads no token. It pins each request it sends with the `X-Orrer
 | Default | the default row of the accounts screen, through Accounts.SetDefault; the existing Use action, until the round 9 clients ship, sets the default in place of a context's account | gateway, through `RoutesSnapshot`; `Pins.Resolve`; round 9 web and Android, for the default chip |
 | Pin | pin flow, through Pins.Put and Pins.Remove | gateway, through `RoutesSnapshot`; `Pins.List` and `Pins.Resolve`, for the account band's reason |
 | Limit reading | gateway in `Finish` and the limits probes (usage.md section 3) | the resolver, for headroom and limited claims; `Accounts.LimitQuestions`; the inbox band |
-| Limit question and its notice (`NoticeKey.account`) | orreryd, through the resolver, from the readings | round 9 web and Android notices; `Accounts.LimitQuestions` |
+| Limit question and its notice (`NoticeKey.account`) | vadad, through the resolver, from the readings | round 9 web and Android notices; `Accounts.LimitQuestions` |
 | Limit answer | `Accounts.AnswerLimit`, from the question's notice or list | gateway, through `RoutesSnapshot`; `Accounts.LimitQuestions`, which lists no answered question |
 | Seat (route registry) | accounts and routes screens, through Routes.Replace | gateway, through `RoutesSnapshot`; the Accounts.Add seat choice, which lists the metered and sigv4 seats |
 | Context and binding | accounts and routes screens, through Routes.Replace | gateway, through `RoutesSnapshot` |

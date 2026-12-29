@@ -1,15 +1,15 @@
-# Software delivery in Orrery
+# Software delivery in Vada
 
 **Agreed design · 23 December 2026 · Target for the first version.** This specifies what to build. See the
 [operator guide](delivery/operator.md) for the private backend and its limits, the [architecture](architecture.md)
 for the controller and the [reference](reference.md) for commands. The screens described here remain design targets.
 
 An owner should be able to open a Design and answer: **What did I ask for? What changed? How do we know? What reached
-me? What does Orrery still owe me?** The answers must survive losing every model context.
+me? What does Vada still owe me?** The answers must survive losing every model context.
 
 A commission has an end. **Released** means the Shipper established what was published and where. **Delivered** means
 the Director has assessed the actual result against the whole agreed Design and recorded fulfillment. At Delivered,
-Orrery's job on that Design is over. The record stays readable. No more checks, wakes, repairs or spending for it.
+Vada's job on that Design is over. The record stays readable. No more checks, wakes, repairs or spending for it.
 
 | Read next | Decision it specifies |
 |---|---|
@@ -18,10 +18,10 @@ Orrery's job on that Design is over. The record stays readable. No more checks, 
 | [Communication contracts](delivery/interfaces.md) | What crosses each boundary, what the model returns and what the framework enforces |
 | [Bounded parallel Review](delivery/bounded-review.md) | Discovery scope, independent stages, correction, closure and limits |
 | [Shipping across Designs](delivery/shipping.md) | The release queue of a repository, its policy, combinations, rollout and the owner's controls |
-| [Orrery's own source and pin](delivery/orrery-source.md) | The project helper that signs a release and moves or reverses its pin, and what a caller must do |
-| [Switching Orrery's own hosts](delivery/orrery-fleet.md) | The project helper that distributes one package and switches each host under an independent supervisor, its watch, recovery and gaps |
-| [Probes for an Orrery rollout](delivery/orrery-probes.md) | What the project probe establishes before each promotion, what counts as a lost session, and how a policy reads its verdict |
-| [Evidence and evaluation](delivery/evidence.md) | What the owner sees, how to challenge a Candidate and how to tell whether Orrery helps |
+| [Vada's own source and pin](delivery/orrery-source.md) | The project helper that signs a release and moves or reverses its pin, and what a caller must do |
+| [Switching Vada's own hosts](delivery/orrery-fleet.md) | The project helper that distributes one package and switches each host under an independent supervisor, its watch, recovery and gaps |
+| [Probes for a Vada rollout](delivery/orrery-probes.md) | What the project probe establishes before each promotion, what counts as a lost session, and how a policy reads its verdict |
+| [Evidence and evaluation](delivery/evidence.md) | What the owner sees, how to challenge a Candidate and how to tell whether Vada helps |
 
 ## The nouns
 
@@ -129,8 +129,8 @@ scarce model use through acceptance, including supervision and correction. [Meas
 
 ## Principles for implementation
 
-- Orrery manages commitments, resources, observations and delivery. Engineers manage engineering.
-- Orrery preserves what happened. Its intelligences determine what that establishes.
+- Vada manages commitments, resources, observations and delivery. Engineers manage engineering.
+- Vada preserves what happened. Its intelligences determine what that establishes.
 - Responsibility is durable. Model contexts are replaceable. Preserve intent and work without requiring a transcript replay.
 - Keep prompts small. Give a compact index and tools to retrieve relevant detail. Every offered operation must work.
 - Collect knowledge during the work. Never ask a model to reproduce a fact the framework already possesses.

@@ -56,7 +56,7 @@ Queued work shows a pending decision until the controller has planned it.
 
 ## Owner controls
 
-Use the private session socket. Each line below is a separate JSON input to `orrery delivery fleet`.
+Use the private session socket. Each line below is a separate JSON input to `vada delivery fleet`.
 An empty object reads current state. Give each change its own stable operation ID.
 
 ```json
@@ -95,7 +95,7 @@ work, ask the Scheduler to exclude a project or dedicate a host to one project. 
 placement during migration if you need to establish restrictions before new starts.
 Direct placement and its separate `commandHosts` rules are unchanged.
 
-Use `orrery delivery control` on the owner socket to approve a complete project recipe
+Use `vada delivery control` on the owner socket to approve a complete project recipe
 when you need activation, output collection, private bindings or spending authority.
 For example, a locked flake with a report output can use
 
@@ -124,7 +124,7 @@ approve a command or host that cannot be trusted with the inputs.
 
 ## Request and read
 
-Run these calls through MCP or as JSON on stdin to `orrery tool run_command`.
+Run these calls through MCP or as JSON on stdin to `vada tool run_command`.
 Run from a committed Git workspace root. An ordinary local or remote session needs no Design,
 project registration, mapping or host list. The source node reports its Git checkout identity
 with the snapshot. An unconfigured checkout uses host tools. For optional resource defaults
@@ -153,7 +153,7 @@ or add `await` to wait for a result or a prerequisite that needs attention. Add 
 to withdraw your request. The same submission recovers the original operation, even if
 the session has moved. Use another ID to request another run.
 
-Orrery identifies an Engineer's commission from the session and records an Observation
+Vada identifies an Engineer's commission from the session and records an Observation
 against it. A conversation directing a Design includes both `designId` and `generation`
 on every evidence call and can set `revision` to an accepted Candidate ID.
 Here an Engineer allows reuse and then waits for the result.

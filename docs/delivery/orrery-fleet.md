@@ -1,10 +1,10 @@
-# Switching Orrery's own hosts
+# Switching Vada's own hosts
 
 [Delivery assurance](project-publishers.md) · Behavior of `scripts/delivery/fleet` and `.orrery/helpers/fleet`,
 25 December 2026.
 
-`orrery-fleet` distributes one Orrery package, prepares each NixOS host and switches it under a supervisor that
-survives Orrery. It is this project's helper, and the engine knows nothing about it. It carries out authorized requests
+`orrery-fleet` distributes one Vada package, prepares each NixOS host and switches it under a supervisor that
+survives Vada. It is this project's helper, and the engine knows nothing about it. It carries out authorized requests
 and answers with what it observed. It does not choose a version, publish source or a pin, or judge a Design.
 
 The [delivery guide](../../.orrery/delivery.md) gives the rollout order and checks. The journeys below use
@@ -58,7 +58,7 @@ stores it with the same request.
 | `unpin ID` | | Lets the garbage collector have the systems of a settled operation |
 
 `configRef` is a flake reference at a full commit. The package comes from the *configuration's* attribute, because
-`nix-config` gives Orrery its own nixpkgs and Orrery's flake output is therefore another store path.
+`nix-config` gives Vada its own nixpkgs and Vada's flake output is therefore another store path.
 
 `prepare` answers `pending` while the cache lacks the package, and never builds it. It answers `stopped` for another hash,
 another package or a change that the host's `expect` list does not name. The answer has the full diff. Somebody who
@@ -131,7 +131,7 @@ listed in `refusals`.
 
 **Restoration is automatic only when this host observed a failure itself**, and only with a `restore` permit for exactly
 these two systems. The failed system must still be in place, and the store must have a schema named in `storage`.
-`unknown` never restores, so a partition cannot. An activation that complains while Orrery works is `failed` and
+`unknown` never restores, so a partition cannot. An activation that complains while Vada works is `failed` and
 restores nothing.
 
 ## Recovery
@@ -166,7 +166,7 @@ unless the receiver confirms it. Give it a later deadline than the operation, so
 |---|---|
 | `disarmed` | The switch was healthy or refused. Nobody was paged |
 | `notified` | The owner was told once, with the last confirmed state and the recovery command |
-| `transferred` | Orrery owns the page, its inbox already had the incident, or `watch-disarm` handed it over |
+| `transferred` | Vada owns the page, its inbox already had the incident, or `watch-disarm` handed it over |
 | `reconciled` | The host was read again. `final` has its outcome |
 
 After a settled outcome of a host that answered, the watch keeps asking the inbox for `graceMillis` of `fleet.json`, two
@@ -192,7 +192,7 @@ A request cannot add one.
 | `authority` | Gets the whole operation on standard input. Exit 0 permits its switch now. Without this command, no switch runs |
 | `probes` | Each has a `name`, `argv`, `seconds` and `baseline`. See [the probe handoff](#the-probe-handoff) |
 | `receiver` | Gets `{"id", "kind": "test" or "alert", "host", "operation", "outcome", "text", "confirmed", "recovery"}` on standard input. Answers `{"id", "receipt"}` with the same ID, and delivers one ID once |
-| `inbox` | Gets an incident key. Exit 0 means that Orrery has raised it |
+| `inbox` | Gets an incident key. Exit 0 means that Vada has raised it |
 | `storage` | Prints the identity of the store's schema. Here it is the digest that `OpenController` requires |
 | `launch` | Starts a process outside the caller. `{unit}` becomes its name |
 | `reach` | Prefix that runs a command on the host as root. Exit 255 means not reached |
@@ -306,7 +306,7 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   with `--adopt`: once the rollout has switched the host itself, it changes nothing.
 - `orrery-rollout` uses the exit codes [above](#using-it) in the same way. An error that it did not expect exits 75. The
   engine reads that as unknown, and the writes may continue.
-- The operation keeps Orrery's identity on the host. A repeated call finds it, and so does a controller that replaced
+- The operation keeps Vada's identity on the host. A repeated call finds it, and so does a controller that replaced
   itself. `orrery-fleet … status operation-…` shows it while the controller is down.
 - `healthy` asks for the evidence of exactly this operation and its latest window. An earlier pass, or one of another
   rollout, does not count. It exits 1 only for a contradiction that the helper reported, or a probe that printed
@@ -335,8 +335,8 @@ operation of this helper. It reads the `ORRERY_*` variables, and `ORRERY_START_B
   receipt. A later occurrence needs its own key.
 - `switch` ends when the supervisor has settled. The plan's probe therefore needs no `retrySeconds`. Give the transition a
   `deadlineSeconds` that is longer than `seconds` in the bindings.
-- The watch uses the key of the incident that Orrery would raise, so the owner hears of a stopped switch once.
-  Orrery names it in `ORRERY_INCIDENT`. After an answered stop the next attempt has a new key and a new watch. If the
+- The watch uses the key of the incident that Vada would raise, so the owner hears of a stopped switch once.
+  Vada names it in `ORRERY_INCIDENT`. After an answered stop the next attempt has a new key and a new watch. If the
   host already has the operation, it keeps its first watch, and `told` reads what that one reports from then on.
 - Calling a stopped attempt again keeps the deadline it was given, so the watch it armed still matches. Once that deadline
   has passed, the call stops and asks for another rollout name. A retry that answers the stop gets a deadline of its own.

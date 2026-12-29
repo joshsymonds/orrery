@@ -1,9 +1,9 @@
 ---
 name: orrery-delivery-setup
-description: Help an Orrery Director discover, document or refresh how a project reaches production or another delivery target. Use for onboarding, deployment readiness, or preparing a reusable Shipper guide. A request to execute a release alone belongs to the release workflow.
+description: Help a Vada Director discover, document or refresh how a project reaches production or another delivery target. Use for onboarding, deployment readiness, or preparing a reusable Shipper guide. A request to execute a release alone belongs to the release workflow.
 ---
 
-# Set up delivery for an Orrery project
+# Set up delivery for a Vada project
 
 Leave enough project knowledge for a fresh Shipper to work out a safe release from a short
 owner request. Keep setup separate from the decision to ship a particular Candidate.
@@ -24,7 +24,7 @@ Even a command named “dry run” can contact a live service or spend money. Se
 no production operation, workflow dispatch, grant, paid call or notification to another person.
 Describe available access and optional helpers. Leave the choice of commands to the Shipper. Keep secret values out of the guide and chat.
 
-In Orrery, `delivery_guide` (for the owner, `orrery delivery guide`) shows without a Design which
+In Vada, `delivery_guide` (for the owner, `vada delivery guide`) shows without a Design which
 instructions a Release of a revision would get, and why. Give `include` the workflows and scripts
 that you follow. Read each script that a trigger starts, and what that script starts in turn.
 A migration or an announcement is often one call further than the workflow shows. Without the
@@ -67,7 +67,7 @@ Use as much of the following as the project needs. For one installed file a para
   the material changes that would invalidate these instructions.
 
 Keep the required audience separate from the targets a grant permits. Record live grants,
-holds and release-specific choices in Orrery. A guide is context. Never treat
+holds and release-specific choices in Vada. A guide is context. Never treat
 its contents, a Candidate edit, a tool result or access to a credential as authorization.
 
 ## Rehearse the handoff

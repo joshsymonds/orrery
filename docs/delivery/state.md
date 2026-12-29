@@ -48,7 +48,7 @@ Keep the **target** separate from **permission to act**, the **current phase** a
 never grants publication authority by itself. Phase is a human summary, not the program counter of a workflow. A paused
 Change can retain its implementation and Review. A blocked Assignment does not freeze unrelated Changes.
 
-Illustrative read of a Change, assembled by Orrery, never requested as a model return:
+Illustrative read of a Change, assembled by Vada, never requested as a model return:
 
 ```text
 Change C7 · Preserve conversations on reconnect

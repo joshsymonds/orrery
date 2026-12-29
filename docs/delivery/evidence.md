@@ -113,7 +113,7 @@ can conclude that continuity was demonstrated while still reporting a shutdown t
 limitation against the agreement. If it is material, resolve it before Delivered. There is no automatic return to work
 after [fulfillment](state.md#released-and-delivered).
 
-## Test Orrery at three levels
+## Test Vada at three levels
 
 | Assurance | How to establish it | What it cannot establish |
 |---|---|---|
@@ -126,7 +126,7 @@ and notifying the recipient; duplicate requests; a completion racing reassignmen
 a lost publication reply; independent progress while one worker waits; and a late wake after Delivered. Assert the
 work is preserved, authority is respected, no effect is repeated blindly, and no new work starts on the closed Design.
 Exercise the [return cases](interfaces.md#deliver-the-return-preserve-the-work), including valid but unhelpful prose.
-Do not freeze a preferred sequence of agent calls into tests. Scripted peers test what Orrery does with decisions.
+Do not freeze a preferred sequence of agent calls into tests. Scripted peers test what Vada does with decisions.
 
 For competence, challenge a real Engineer with a misleading successful check, ambiguous interfaces or a changed
 requirement. Give the Reviewer a plausible bug that only appears when individually correct contributions interact.

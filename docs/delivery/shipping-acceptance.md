@@ -58,7 +58,7 @@ the frozen project policy for multiple sources. A source may bring a branch that
 When their histories diverge, Git merges the accepted revisions onto the target. A file conflict goes to the
 Shipper. Unrelated histories have no common base and need a decision before assembly.
 
-Orrery merges in Git's object
+Vada merges in Git's object
 store, retains the result and checks it out in a worktree of its own. Source checkouts, branches and records
 are not touched. Commits are dated by their parents, so repeating an interrupted call finds the same
 revision. A plan repeated under its ID returns the first result. A different plan needs a new ID, so a
@@ -96,7 +96,7 @@ A project names the command that does this in its [policy](shipping.md#the-polic
 | Arguments added | Last line of the output |
 |---|---|
 | `suitable REVISION` | `yes` if the accepted or merged revision can be published as it is, or `no`. It can be asked more than once, so it should be a cheap local reading. |
-| `prepare PROPOSAL` | The full ID of the commit, which is in the repository already. `PROPOSAL` is JSON with `id`, `repository`, `base`, `sources`, `revision` and `tree`. The command publishes nothing. The same `id` can come again after an error or a crash, and should give the same commit. Orrery retains the commit. |
+| `prepare PROPOSAL` | The full ID of the commit, which is in the repository already. `PROPOSAL` is JSON with `id`, `repository`, `base`, `sources`, `revision` and `tree`. The command publishes nothing. The same `id` can come again after an error or a crash, and should give the same commit. Vada retains the commit. |
 
 It runs on the controller's host with that host's own tools, in a checkout of the policy's own commit. A Candidate can
 therefore neither replace the command nor its files. Any exit but 0 is an error, and its output is the reason shown.

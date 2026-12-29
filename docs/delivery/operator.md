@@ -29,7 +29,7 @@ After the owner says “Save list as a draft”, the session can use the followi
 same JSON to the MCP tool. The owner does not need to run a command.
 
 ```sh
-orrery tool delivery_submit <<'JSON'
+vada tool delivery_submit <<'JSON'
 {
   "designs": [{
     "operationId": "propose-list",
@@ -41,8 +41,8 @@ orrery tool delivery_submit <<'JSON'
   }]
 }
 JSON
-echo '{}' | orrery tool delivery_inspect
-echo '{"designId":"list","part":"agreement"}' | orrery tool delivery_inspect
+echo '{}' | vada tool delivery_inspect
+echo '{"designId":"list","part":"agreement"}' | vada tool delivery_inspect
 ```
 
 For an agreement, include an absolute `repository` on the **controller**, a full Git commit in `base`,
@@ -70,7 +70,7 @@ If the Design already has an origin, only that conversation can direct it.
 This preserves work, Review and open waits. It leaves a paused Design paused.
 
 ```sh
-echo '{"operationId":"return-list","designId":"list","generation":1,"directorSession":"SESSION_ID"}' | orrery delivery control
+echo '{"operationId":"return-list","designId":"list","generation":1,"directorSession":"SESSION_ID"}' | vada delivery control
 ```
 
 The Director can submit a decision in response to an owner message sent by
@@ -80,7 +80,7 @@ repository, model profiles and execution on its own host.
 
 For large records, use `delivery_inspect` with a part and an ID. To read a question, use `work`
 and the event as the ID. Record the answer with `delivery_act`. If the conversation finishes a turn
-without answering or recording a dependency, Orrery sends one reminder to the same conversation. A second missing
+without answering or recording a dependency, Vada sends one reminder to the same conversation. A second missing
 answer raises an owner notice. The original question stays open until answered.
 
 ### Optional Design Review
@@ -91,17 +91,17 @@ repository, full base commit and a `release` Blueprint. The owner then said “S
 The Director can use the same JSON over MCP or CLI.
 
 ```sh
-orrery tool delivery_submit <<'JSON'
+vada tool delivery_submit <<'JSON'
 {"designs":[{"designId":"deployment","operationId":"challenge","expectedDraft":"nightly",
  "decision":"DESIGN_DECISION_DRAFT","ownerInstruction":"Steelman the draft.",
  "review":{"ownerWords":["Deploy while I sleep."]}}]}
 JSON
-echo '{"designId":"deployment","part":"deliberation","await":true}' | orrery tool delivery_inspect
+echo '{"designId":"deployment","part":"deliberation","await":true}' | vada tool delivery_inspect
 ```
 
 Alternatively include complete draft content in that submission. Use the current `expectedGeneration` and
 `expectedDraft`. Quote only the request and explicit decisions in `ownerWords`. Optional `projectFacts`
-take a tracked `path` and verbatim `quote` of relevant existing behavior. Orrery checks provenance.
+take a tracked `path` and verbatim `quote` of relevant existing behavior. Vada checks provenance.
 The Director selects relevant excerpts and excludes review permission, proposals, implementation,
 solution tests and other findings. Keep the base and role configuration free of proposal material.
 
@@ -116,7 +116,7 @@ Compare the independent journeys with the proposal. Consolidate overlaps and res
 If the only Finding is `prep`, the Director can amend the Blueprint under the same instruction.
 
 ```sh
-orrery tool delivery_submit <<'JSON'
+vada tool delivery_submit <<'JSON'
 {"designs":[{"designId":"deployment","operationId":"revision","expectedDraft":"challenge",
  "decision":"DESIGN_DECISION_DRAFT","ownerInstruction":"Steelman the draft.",
  "synthesis":{"summary":"The second release must also finish while you sleep.",
@@ -141,13 +141,13 @@ in `expectedDraft` and omit replacement content. A complete replacement supersed
 
 Read the compact summary in `index`. For detail use `deliberation` with the original review operation
 as `id` (default latest), or `history` with a specific draft operation. Outside a session use
-`orrery delivery inspect` with the same read JSON.
+`vada delivery inspect` with the same read JSON.
 
 ## Private owner commands
 
 Run the owner commands on the Linux controller host in a shell outside a held session. They use
-`orreryd --sessions` and its private Unix socket. You can select a private daemon with
-`orrery --socket PATH delivery …`. The [protobuf definitions](../../proto/orrery/engine/v1/delivery.proto)
+`vadad --sessions` and its private Unix socket. You can select a private daemon with
+`vada --socket PATH delivery …`. The [protobuf definitions](../../proto/orrery/engine/v1/delivery.proto)
 give the complete request and response fields. The service accepts protobuf JSON through the CLI.
 
 ## Agree and authorize
@@ -157,7 +157,7 @@ This example records an agreement with execution paused and no publication grant
 absolute repository path and commit before calling it.
 
 ```sh
-orrery delivery agree <<'JSON'
+vada delivery agree <<'JSON'
 {
   "operationId": "agree-list",
   "designId": "list",
@@ -192,7 +192,7 @@ project limits in the instruction and each Design's outcome, audience and constr
 its agreement.
 
 ```sh
-orrery delivery control <<'JSON'
+vada delivery control <<'JSON'
 {"designId":"list","generation":1,"operationId":"deliver",
  "shipping":{"repository":true,"mandate":true,
              "text":"Deliver accepted work to our online services. Preserve their data."}}
@@ -206,7 +206,7 @@ authority qualify. Closing a Design ends its work. The next eligible Design in t
 repository can use a different procedure without another mandate or command approvals.
 
 For **one Design generation**, omit `repository` in the control above or set
-`delegateDelivery: true` in the private `orrery delivery agree` request. That decision takes
+`delegateDelivery: true` in the private `vada delivery agree` request. That decision takes
 precedence over the project default for this generation, even if withdrawn or expired.
 An amendment ends the generation's mandate. The project default still applies to an
 eligible new generation unless the owner gives it a separate mandate.
@@ -240,7 +240,7 @@ Use these action bodies inside `delivery_act` with the Design, generation and un
   and receipts. Optional `host` selects a permitted command host. Keep secrets in the configured
   environment or host credential store, never in argv, logs, notes or evidence. Use a trusted
   account with only the project's access. The worker is an ordinary process with that account's
-  privileges. Orrery cannot infer side effects from argv or sandbox an inspection by its label.
+  privileges. Vada cannot infer side effects from argv or sandbox an inspection by its label.
 - Inspect part `attempt` by operation ID with `await:true`, or wait for `capture:ID` and return
   blocked. Repeat the identical call to recover its receipt. After an uncertain write, inspect
   the real target and fence or reconcile prior writers before deciding whether to retry.
@@ -268,11 +268,11 @@ If the agreement names the artifact and Shipper but withholds destinations, you 
 authorize an accepted Candidate later without changing its agreement or repeating Review.
 
 ```sh
-echo '{"designId":"list","generation":2,"operationId":"allow","grant":{"candidate":"fixed","destinations":["/private/bin/list"]}}' | orrery delivery control
+echo '{"designId":"list","generation":2,"operationId":"allow","grant":{"candidate":"fixed","destinations":["/private/bin/list"]}}' | vada delivery control
 ```
 
 Set `expires` in the grant to end its authority at a time, in Unix milliseconds. Send `revoke` with the
-Candidate and `destinations` to withdraw it. Orrery checks both again before each write. The owner can also
+Candidate and `destinations` to withdraw it. Vada checks both again before each write. The owner can also
 hold, time and combine releases across Designs, and answer a stopped rollout. See
 [Shipping across Designs](shipping.md) for these controls and the project's shipping policy.
 
@@ -281,7 +281,7 @@ ends, an owner can issue a fresh grant for remaining or additional destinations 
 that accepted Candidate before Delivered. The new grant replaces the destination
 list. Prior attempts and receipts remain visible, even for destinations removed
 from the grant. Released applies once every currently requested destination is
-confirmed. Orrery rechecks the files when relying on earlier receipts after a retry or a fresh grant.
+confirmed. Vada rechecks the files when relying on earlier receipts after a retry or a fresh grant.
 A new agreement requires a current assessment or an
 explicit retention decision before publication.
 
@@ -289,7 +289,7 @@ Use a private destination directory that supports Linux unnamed temporary files 
 no-replace renames. The installer checks content under a directory lock and keeps staging files
 in that same directory. Reserve the `.orrery-publication-` prefix for it. Coordinate with any
 other writer to the directory. An unrelated writer can race replacement of an existing file.
-A Release capture runs the destination itself. Orrery verifies its identity and content before and
+A Release capture runs the destination itself. Vada verifies its identity and content before and
 after execution. Changes at either endpoint are detectable. A transient substitution in between
 that leaves no trace is outside this guarantee.
 
@@ -303,11 +303,11 @@ stored account for `[redacted]` if this distinction matters.
 ## Read, pause and recover
 
 ```sh
-echo '{}' | orrery delivery inspect
-echo '{"designId":"list"}' | orrery delivery inspect
-echo '{"designId":"list","part":"history"}' | orrery delivery inspect
-echo '{"designId":"list","part":"observations","id":"before"}' | orrery delivery inspect
-echo '{"designId":"list","generation":2,"operationId":"pause","execution":"EXECUTION_INTENT_PAUSED"}' | orrery delivery control
+echo '{}' | vada delivery inspect
+echo '{"designId":"list"}' | vada delivery inspect
+echo '{"designId":"list","part":"history"}' | vada delivery inspect
+echo '{"designId":"list","part":"observations","id":"before"}' | vada delivery inspect
+echo '{"designId":"list","generation":2,"operationId":"pause","execution":"EXECUTION_INTENT_PAUSED"}' | vada delivery control
 ```
 
 The first read lists open Designs. Naming a Design retrieves its record even after closure.
@@ -320,7 +320,7 @@ The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the 
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work and survives amendments to authorized work. Use `stop` with an execution ID
 to stop queued or running work, including a running step after withdrawal or Delivered. Withdrawal leaves confirmed external effects in place.
 Stopping an Implementer reports the partial result to the Engineer. Stopping an Engineer leaves the Change blocked until a decision to retry or reassign it.
-Orrery stops running work after withdrawal. At Delivered it stops omitted work and
+Vada stops running work after withdrawal. At Delivered it stops omitted work and
 lets the Director finish the closing turn. Running roles can record evidence, notes,
 waits, questions, answers, acknowledgments, assessments and dispositions during pause.
 A Director can record fulfillment from existing evidence. An Engineer can submit a committed revision. Review stays queued until resume.
@@ -339,7 +339,7 @@ A control can instead set `replaceEngineer` to a Change ID, `retry` to a failed,
 or `signal` to an object with the requested `event` and an explanatory `detail`. Repeat the same
 operation ID and request to recover a lost response. A different decision needs a new ID. Inspect
 uncertain publication attempts before requesting recovery. When no controller answers,
-[`orrery delivery recover`](guarded-operations.md#without-the-controller) shows on its own host what became of a guarded
+[`vada delivery recover`](guarded-operations.md#without-the-controller) shows on its own host what became of a guarded
 command. Installation compares the actual executable
 with the accepted Git blob before replacing anything. If a capture started and its outcome is
 unknown, inspect the command's effects before choosing a new operation. The controller will not
@@ -378,7 +378,7 @@ mandate. Later regressions require a new commission. Owner messages and reported
 Observations can still be recorded after closure without reopening work. For example,
 
 ```sh
-echo '{"designId":"list","generation":2,"operationId":"device-report","observe":{"text":"The phone displays []","subject":{"kind":"SUBJECT_KIND_RELEASE","id":"fixed"}}}' | orrery delivery control
+echo '{"designId":"list","generation":2,"operationId":"device-report","observe":{"text":"The phone displays []","subject":{"kind":"SUBJECT_KIND_RELEASE","id":"fixed"}}}' | vada delivery control
 ```
 
 The index gives a recent selection and the total Observation count. Use `observations`
@@ -460,7 +460,7 @@ The assembling Engineer submits a coherent commit with focused evidence. To chec
 before returning `ready`, select the Candidate ID in a capture. For example,
 `{"capture":{"revision":"fixed","async":true,"argv":["./project-check"]}}` uses a separate checkout
 of Candidate `fixed`. Report failures, pending work and gaps. Use a fresh operation ID for a deliberate
-retry. Orrery keeps both receipts and links matching retries through `previous`.
+retry. Vada keeps both receipts and links matching retries through `previous`.
 
 An accepting independent Review makes that Candidate **Accepted** immediately. Captures provide
 evidence. A timeout, a failure or a pending result cannot change the verdict or request a new Candidate.
@@ -477,7 +477,7 @@ preserves that assessment and leaves the new correction open until answered.
 An Implementer asks its Engineer first. A running asker gets a notice of an answer,
 and a wait that already has an answer returns it inline. A role can include source
 references in `artifacts` on an observation or finding. A reported source is attributed
-to its author. Orrery does not fetch arbitrary paths or treat the report as a capture.
+to its author. Vada does not fetch arbitrary paths or treat the report as a capture.
 
 Compare the timestamps in history for commission, submission, Review, capture and Release.
 Use invocation IDs as session IDs with the existing [usage ledger](../usage.md) and
@@ -498,8 +498,8 @@ returns the original receipt. Read replies and requests for decisions through hi
 and work. A message alone grants no authority and changes no agreement.
 
 ```sh
-echo 'How will the empty case behave?' | orrery delivery tell list 2 clarify-empty
-echo '{"designId":"list","part":"history"}' | orrery delivery inspect
+echo 'How will the empty case behave?' | vada delivery tell list 2 clarify-empty
+echo '{"designId":"list","part":"history"}' | vada delivery inspect
 ```
 
 When several questions share an event, select the ask operation with `questionId`.

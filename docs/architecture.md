@@ -1,6 +1,6 @@
-# orrery architecture
+# Vada architecture
 
-This document explains how orrery works in this tree: which processes run, what they share, and how a Claude Code session's state, a headless session's turn and a step move between them. It is written for an engineer who reads the code next. Links name the Go, Kotlin or TypeScript symbol or package that carries each behaviour, and point at the file that defines it.
+This document explains how Vada works in this tree: which processes run, what they share, and how a Claude Code session's state, a headless session's turn and a step move between them. It is written for an engineer who reads the code next. Links name the Go, Kotlin or TypeScript symbol or package that carries each behaviour, and point at the file that defines it.
 
 Wire formats, option values, file modes and exit codes live in [the reference](reference.md). This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.
 
@@ -80,13 +80,13 @@ inspection supplies the Observation behind the Shipper's confirmation. The contr
 ordering. The Shipper interprets the result. Privileged operations and independent supervision remain with
 the execution host and the project.
 
-## What orrery is
+## What Vada is
 
-orrery is built as two binaries from this tree:
+Vada is built as two binaries from this tree:
 
-- `orrery` ([`cmd/orrery`](../cmd/orrery/main.go)) is the client. Claude Code uses `hook cron` for cron tools. Plain `hook` discards stdin. People run its other subcommands, among them `tree`, `list`, `open`, `send`, `seen`, `session`, `tool`, `mcp`, `serve`, `events`, `notices`, `desk` and `node`.
-- `orrery node` is the host agent, and every machine that runs work runs one, the controller's own included. It binds the machine's daemon socket and `notices.sock`, applies session registry updates to local tmux panes, runs the machine's holders, sessions, steps and work, and takes that work from the controller. On the controller's machine it runs in the controller form (`--session-socket`), which dials the controller's `sessions.sock` directly, with no relay and no secret file. Every other machine runs the remote form, which reaches the controller through its relay: the node's own `sessions.sock` forwards each call there ([`hostrelay.Forward`](../internal/hostrelay/forward.go)). A call made while the controller cannot be dialed, as while `orreryd` restarts, waits in the forwarder until the controller is back or its caller goes.
-- `orreryd` ([`cmd/orreryd`](../cmd/orreryd/main.go)) is the controller. It binds only `sessions.sock`, keeps a PostgreSQL store, routes notices to the desk and the phone, and sends each host its work through that host's inbox. With `--sessions` it also runs headless sessions and steps, each on the host it names. It drives no holder and no host work on its own machine, and no tmux there except to read and decline the questions of the controller's own panes. The reference's [orreryd](reference.md#orreryd) section names that exception.
+- `vada` ([`cmd/orrery`](../cmd/orrery/main.go)) is the client. Claude Code uses `hook cron` for cron tools. Plain `hook` discards stdin. People run its other subcommands, among them `tree`, `list`, `open`, `send`, `seen`, `session`, `tool`, `mcp`, `serve`, `events`, `notices`, `desk` and `node`.
+- `vada node` is the host agent, and every machine that runs work runs one, the controller's own included. It binds the machine's daemon socket and `notices.sock`, applies session registry updates to local tmux panes, runs the machine's holders, sessions, steps and work, and takes that work from the controller. On the controller's machine it runs in the controller form (`--session-socket`), which dials the controller's `sessions.sock` directly, with no relay and no secret file. Every other machine runs the remote form, which reaches the controller through its relay: the node's own `sessions.sock` forwards each call there ([`hostrelay.Forward`](../internal/hostrelay/forward.go)). A call made while the controller cannot be dialed, as while `vadad` restarts, waits in the forwarder until the controller is back or its caller goes.
+- `vadad` ([`cmd/orreryd`](../cmd/orreryd/main.go)) is the controller. It binds only `sessions.sock`, keeps a PostgreSQL store, routes notices to the desk and the phone, and sends each host its work through that host's inbox. With `--sessions` it also runs headless sessions and steps, each on the host it names. It drives no holder and no host work on its own machine, and no tmux there except to read and decline the questions of the controller's own panes. The reference's [vadad](reference.md#vadad) section names that exception.
 
 ## Components
 
@@ -94,22 +94,22 @@ orrery is built as two binaries from this tree:
 flowchart LR
   subgraph tmuxSrv ["tmux server on each machine"]
     pane["Claude Code in a pane"]
-    opts["pane options at orrery"]
+    opts["tmux pane options (@orrery_*)"]
   end
-  hook["orrery hook cron"]
-  node["orrery node per machine: daemon socket, notices.sock, panes and work"]
-  holder["orrery holder per session, on its host"]
+  hook["vada hook cron"]
+  node["vada node per machine: daemon socket, notices.sock, panes and work"]
+  holder["vada holder per session, on its host"]
   child["provider process"]
-  sess["orreryd sessions.sock services"]
+  sess["vadad sessions.sock services"]
   store[("PostgreSQL store")]
   router["notice router"]
   desk["desk stream notices.sock on each machine"]
   pushes["Web Push publisher"]
   relay["push endpoint"]
-  serve["orrery serve Connect over HTTP"]
+  serve["vada serve Connect over HTTP"]
   page["web page"]
   app["Android app"]
-  cli["orrery events and orrery session"]
+  cli["vada events and vada session"]
 
   pane -- "hook JSON on stdin" --> hook
   hook -- "cron RPC via sessions.sock" --> sess
@@ -134,11 +134,11 @@ flowchart LR
   cli -- "Connect" --> serve
 ```
 
-Arrows point the way data moves. The store has one writer, `orreryd`. The serve process reads the store and never writes it, so every change to a session or a step passes through `orreryd`. The controller's own machine has its node, which is a host like any other: its panes, sessions and work reach `orreryd` through the node's reports and inbox, under the controller's one name, which is the name `hosts.toml` gives, or the machine's host name when the file sets none. The phone and the web page both reach `orrery serve` over Connect, and `serve` runs on a loopback address behind a proxy.
+Arrows point the way data moves. The store has one writer, `vadad`. The serve process reads the store and never writes it, so every change to a session or a step passes through `vadad`. The controller's own machine has its node, which is a host like any other: its panes, sessions and work reach `vadad` through the node's reports and inbox, under the controller's one name, which is the name `hosts.toml` gives, or the machine's host name when the file sets none. The phone and the web page both reach `vada serve` over Connect, and `serve` runs on a loopback address behind a proxy.
 
 ## CLI and hook
 
-A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session's transcript, which orrery watches under inotify, so no hook event reports state. An entry that reads `busy` after its transcript shows the turn ended is held: Claude Code keeps the entry busy while a background agent, workflow or teammate runs, so the pane stays `working` with `@orrery_held` set and no turn running, until the turn that task's end starts ends (`state.held`). The only hook the user's settings register is `orrery hook cron`, which answers the cron tools (see [Claude Code hook settings](reference.md#claude-code-hook-settings)). Plain `orrery hook` is a no-op kept for one release: it reads its stdin to the end, prints nothing, sends no frame and exits 0.
+A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session's transcript, which Vada watches under inotify, so no hook event reports state. An entry that reads `busy` after its transcript shows the turn ended is held: Claude Code keeps the entry busy while a background agent, workflow or teammate runs, so the pane stays `working` with `@orrery_held` set and no turn running, until the turn that task's end starts ends (`state.held`). The only hook the user's settings register is `vada hook cron`, which answers the cron tools (see [Claude Code hook settings](reference.md#claude-code-hook-settings)). Plain `vada hook` is a no-op kept for one release: it reads its stdin to the end, prints nothing, sends no frame and exits 0.
 
 [`state.ApplyPane`](../internal/state/pane.go) maps each session registry update to a pane state:
 
@@ -151,23 +151,23 @@ A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session
 
 The full rules, including what a pane stores as its question, are in [Pane state](reference.md#1-pane-state) and [Per-pane tmux options](reference.md#2-per-pane-tmux-options).
 
-Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmuxctl/tmuxctl.go). It runs the `tmux` binary with an argument vector and never through a shell, and `-L` or `-S` selects the server. `orrery mcp` serves the step, schedule, Goal and model tools to an agent session over MCP on stdin and stdout ([`stepmcp`](../internal/stepmcp/tools.go)).
+Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmuxctl/tmuxctl.go). It runs the `tmux` binary with an argument vector and never through a shell, and `-L` or `-S` selects the server. `vada mcp` serves the step, schedule, Goal and model tools to an agent session over MCP on stdin and stdout ([`stepmcp`](../internal/stepmcp/tools.go)).
 
-## orreryd and the store
+## vadad and the store
 
-The [`orreryd` serve path](../cmd/orreryd/main.go) opens the push store and the notice log, and serves `sessions.sock`, which is the only unix socket it binds. It binds no daemon socket and no `notices.sock`: each machine's `orrery node` binds those, and the controller's node binds them on the controller's machine, beside `sessions.sock`, and dials it directly. Once the store is open, `orreryd` renames each row stored under the machine's host name to the controller's one name, and names each row that reads no host, before anything reads them. It then attaches the store to the notices and the router. With `--sessions` it then starts the session services on `sessions.sock`, which listens only after the store is open. Shutdown runs the same steps in reverse, and the desk hub closes last, after the notices that post to it.
+The [`vadad` serve path](../cmd/orreryd/main.go) opens the push store and the notice log, and serves `sessions.sock`, which is the only unix socket it binds. It binds no daemon socket and no `notices.sock`: each machine's `vada node` binds those, and the controller's node binds them on the controller's machine, beside `sessions.sock`, and dials it directly. Once the store is open, `vadad` renames each row stored under the machine's host name to the controller's one name, and names each row that reads no host, before anything reads them. It then attaches the store to the notices and the router. With `--sessions` it then starts the session services on `sessions.sock`, which listens only after the store is open. Shutdown runs the same steps in reverse, and the desk hub closes last, after the notices that post to it.
 
 The store is a dedicated PostgreSQL 18 database on a private local Unix socket ([`store.Open`](../internal/store/store.go)). The reference's [Store](reference.md#store) section gives its location file and roles. [`store.ErrTooNew`](../internal/store/store.go) refuses a database whose schema the binary does not accept. The store has three kinds of reader and writer:
 
-- The hosts' reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. It does not prune. No pane row is read from tmux by `orreryd`. Once its start has succeeded, `orreryd`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest, and the settled inbox rows and stale engine sessions past the same cutoff, in batches.
+- The hosts' reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. It does not prune. No pane row is read from tmux by `vadad`. Once its start has succeeded, `vadad`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest, and the settled inbox rows and stale engine sessions past the same cutoff, in batches.
 - The engine writer. [`enginehost.Writer`](../internal/enginehost/writer.go) is the one goroutine that stores headless session ops. It stores every queued op each tick, in one call, so sessions never hold the store's locks.
-- Readers. `orrery serve` uses a read-only PostgreSQL pool through [`store.NewPooledReader`](../internal/store/reader.go). Serve's reader holds connections to the store. Stop serve before restoring PostgreSQL. Stop orreryd before replacing the database. Start both after verifying the restored controller.
+- Readers. `vada serve` uses a read-only PostgreSQL pool through [`store.NewPooledReader`](../internal/store/reader.go). Serve's reader holds connections to the store. Stop serve before restoring PostgreSQL. Stop orreryd before replacing the database. This is the controller service that runs `vadad`. Start both after verifying the restored controller.
 
 ## tmux panes
 
-A pane's state is stored in `@orrery_*` options on the pane, set with `set-option -p`. The one session-scoped option is `@orrery_dir`, which records a project session's directory. [Per-pane tmux options](reference.md#2-per-pane-tmux-options) lists each option, and the [data model](#data-model) below repeats the list with the store columns that mirror them. tmux owns the panes, so these options survive a restart of the node that writes them. Every reader on a machine, such as the tree and `orrery list`, reads the same values from that machine's tmux server. `serve` reads each host's panes from the reports that host's node stored, and never from tmux.
+A pane's state is stored in `@orrery_*` options on the pane, set with `set-option -p`. The one session-scoped option is `@orrery_dir`, which records a project session's directory. [Per-pane tmux options](reference.md#2-per-pane-tmux-options) lists each option, and the [data model](#data-model) below repeats the list with the store columns that mirror them. tmux owns the panes, so these options survive a restart of the node that writes them. Every reader on a machine, such as the tree and `vada list`, reads the same values from that machine's tmux server. `serve` reads each host's panes from the reports that host's node stored, and never from tmux.
 
-The pane tree, which `orrery tree` runs ([`tui.Run`](../internal/tui/tui.go)), groups panes by project and marks each with its state. Its keys are in [Tree keys](reference.md#tree-keys). `orrery open` finds a project's session through `@orrery_dir` and creates the session when none exists. Several other pieces act on panes on the machine the pane runs on:
+The pane tree, which `vada tree` runs ([`tui.Run`](../internal/tui/tui.go)), groups panes by project and marks each with its state. Its keys are in [Tree keys](reference.md#tree-keys). `vada open` finds a project's session through `@orrery_dir` and creates the session when none exists. Several other pieces act on panes on the machine the pane runs on:
 
 - [`closer.Close`](../internal/closer/closer.go) archives each Claude pane before the pane closes, so the conversation can be resumed later. [`archive`](../internal/archive/archive.go) keeps those records.
 - [`autoseen.Viewing`](../internal/autoseen/autoseen.go) marks a pane seen when it finishes while a client shows its window with input in the last 30 seconds.
@@ -196,21 +196,21 @@ generation. Previously running work keeps its original identity.
 
 ## Headless sessions
 
-With `--sessions`, `orreryd` runs Claude Code itself, each session on the host its row names. Each session is one `claude` process in stream-json mode, started with `-p`, `--permission-prompt-tool stdio` and the `bypassPermissions` mode ([`session.Command`](../internal/engine/session/command.go), [`holderhost.PermissionMode`](../internal/holderhost/local.go)). A question or permission request arrives as a stream event that the host answers. The session never waits on a terminal.
+With `--sessions`, `vadad` runs Claude Code itself, each session on the host its row names. Each session is one `claude` process in stream-json mode, started with `-p`, `--permission-prompt-tool stdio` and the `bypassPermissions` mode ([`session.Command`](../internal/engine/session/command.go), [`holderhost.PermissionMode`](../internal/holderhost/local.go)). A question or permission request arrives as a stream event that the host answers. The session never waits on a terminal.
 
-Each child runs under its own holder on its host, the process that `orrery holder` runs ([`holder.Launch`](../internal/holder/launch.go)), which the host's `orrery node` starts. The holder spools the child's stdout to disk and keeps the child's stdin open for writes from its node. The node attaches at an offset, acknowledges what it has consumed, and attaches again after a restart ([`holder.Reattach`](../internal/holder/reattach.go), [`holder.Spool`](../internal/holder/spool.go)). The controller never opens a holder's spool itself. [`enginehost.Manager`](../internal/enginehost/manager.go) owns the live sessions on the controller. It starts and resumes each session through its host's inbox, sends prompts, pumps each stdout line that the host's follow delivers into the store, and stops sessions that stay idle.
+Each child runs under its own holder on its host, the process that `vada holder` runs ([`holder.Launch`](../internal/holder/launch.go)), which the host's `vada node` starts. The holder spools the child's stdout to disk and keeps the child's stdin open for writes from its node. The node attaches at an offset, acknowledges what it has consumed, and attaches again after a restart ([`holder.Reattach`](../internal/holder/reattach.go), [`holder.Spool`](../internal/holder/spool.go)). The controller never opens a holder's spool itself. [`enginehost.Manager`](../internal/enginehost/manager.go) owns the live sessions on the controller. It starts and resumes each session through its host's inbox, sends prompts, pumps each stdout line that the host's follow delivers into the store, and stops sessions that stay idle.
 
 A headless session is in one of seven states. `working`, `waiting` and `done` are also pane states. `stopped`, `failed`, `interrupted` and `lost` belong to sessions only ([States](reference.md#states)).
 
 ### One turn
 
-The sequence below follows one prompt from a client to the streamed reply. The web page and the phone send the prompt through `Control.Say`. `orrery session say` sends the same call to the session socket directly. The prompt is stored before it is sent, and each stdout line is stored in one write with its consumed offset, so a crash stores a line completely or not at all.
+The sequence below follows one prompt from a client to the streamed reply. The web page and the phone send the prompt through `Control.Say`. `vada session say` sends the same call to the session socket directly. The prompt is stored before it is sent, and each stdout line is stored in one write with its consumed offset, so a crash stores a line completely or not at all.
 
 ```mermaid
 sequenceDiagram
   participant C as Client page or CLI
-  participant S as orrery serve
-  participant D as orreryd Engine service
+  participant S as vada serve
+  participant D as vadad Engine service
   participant M as session manager
   participant W as engine writer
   participant DB as store
@@ -244,19 +244,19 @@ sequenceDiagram
 
 ## Connect surface
 
-`orrery serve` answers HTTP on a loopback address. [`server.Listen`](../internal/server/server.go) refuses any address whose host is not a loopback IP literal. A proxy such as `tailscale serve` sets the `Tailscale-User-Login` header, and the guard in [`server.New`](../internal/server/server.go) admits only the logins that `--allow-login` names. Every Connect request must also carry the `X-Orrery-Client` header ([`server.HeaderClient`](../internal/server/server.go)). The server sends no CORS headers, so a page on another origin cannot add that header. The guard runs before routing, and each refusal gets a 403 with no Connect response.
+`vada serve` answers HTTP on a loopback address. [`server.Listen`](../internal/server/server.go) refuses any address whose host is not a loopback IP literal. A proxy such as `tailscale serve` sets the `Tailscale-User-Login` header, and the guard in [`server.New`](../internal/server/server.go) admits only the logins that `--allow-login` names. Every Connect request must also carry the `X-Orrery-Client` header ([`server.HeaderClient`](../internal/server/server.go)). The server sends no CORS headers, so a page on another origin cannot add that header. The guard runs before routing, and each refusal gets a 403 with no Connect response.
 
 The services split by where their data lives:
 
 - Read from the store: `orrery.v1.Sessions` and `orrery.v1.Events`. `Events` is the stream that clients resume from a cursor.
 - Served from the store, the hosts' reports, tmux, local files or the daemon socket: `orrery.v1.Panes` (every host's panes from the stored reports, and each pane's screen and transcript through that host's inbox), `orrery.v1.Host` (each host's stats from its stored health), `orrery.v1.Picker` (tmux on the controller's machine), `orrery.v1.Presence` (input reports, sent to the controller's machine's daemon socket) and `orrery.v1.Push` (subscriptions in `push.json`).
-- Forwarded to `orreryd` on `sessions.sock`: `orrery.v1.Control`, `orrery.v1.Schedules` and `orrery.v1.Steps`. [`controlServer.Say`](../internal/server/control.go) is one example. It refuses a step id and forwards the call with a timeout.
+- Forwarded to `vadad` on `sessions.sock`: `orrery.v1.Control`, `orrery.v1.Schedules` and `orrery.v1.Steps`. [`controlServer.Say`](../internal/server/control.go) is one example. It refuses a step id and forwards the call with a timeout.
 
-The schema is in [`orrery.v1`](../proto/orrery/v1/orrery.proto), with [`inbox.proto`](../proto/orrery/v1/inbox.proto), [`notice.proto`](../proto/orrery/v1/notice.proto) and the account and usage schemas beside it. The engine's own services, which `orreryd` serves on its private socket, are in [`proto/orrery/engine/v1`](../proto/orrery/engine/v1/engine.proto). `just generate` writes the Go clients to `internal/gen`, the TypeScript clients to `web/src/gen` and the Kotlin clients to the Android source tree. `just gen-diff` fails when any of them drifts from the schema.
+The schema is in [`orrery.v1`](../proto/orrery/v1/orrery.proto), with [`inbox.proto`](../proto/orrery/v1/inbox.proto), [`notice.proto`](../proto/orrery/v1/notice.proto) and the account and usage schemas beside it. The engine's own services, which `vadad` serves on its private socket, are in [`proto/orrery/engine/v1`](../proto/orrery/engine/v1/engine.proto). `just generate` writes the Go clients to `internal/gen`, the TypeScript clients to `web/src/gen` and the Kotlin clients to the Android source tree. `just gen-diff` fails when any of them drifts from the schema.
 
 ## Stream reconnect
 
-[`Events.Watch`](../internal/server/events.go) is the stream that tracks changes across the tree. Each stored change has a `seq`, and a client asks for everything after the last `seq` it wrote. [`eventsServer.watch`](../internal/server/events.go) reads up to 100 events per store read, sends each one, and then waits until orreryd's change feed reports a change before it reads again. Each stream subscribes before its first read, and all streams of a `serve` share one `Changes.Watch` call. When that call ends or fails, it is reopened after one second, and each stream reads once more from its own cursor. After a read that is not full, it also sends an `EngineText` for each open block whose text changed since the stream last sent it. Each send has a 10-second deadline, and a stream that cannot send ends alone.
+[`Events.Watch`](../internal/server/events.go) is the stream that tracks changes across the tree. Each stored change has a `seq`, and a client asks for everything after the last `seq` it wrote. [`eventsServer.watch`](../internal/server/events.go) reads up to 100 events per store read, sends each one, and then waits until vadad's change feed reports a change before it reads again. Each stream subscribes before its first read, and all streams of a `serve` share one `Changes.Watch` call. When that call ends or fails, it is reopened after one second, and each stream reads once more from its own cursor. After a read that is not full, it also sends an `EngineText` for each open block whose text changed since the stream last sent it. Each send has a 10-second deadline, and a stream that cannot send ends alone.
 
 Each store read is checked against the cursor before its events are sent. [`checkCursor`](../internal/server/events.go) answers `out_of_range` when the cursor is past the newest event, or when it is older than the log, which pruning makes possible after 14 days. When `serve` shuts down, each stream ends with `unavailable` and the message `serve is shutting down`, so a client knows to reconnect with its last `seq`.
 
@@ -265,7 +265,7 @@ The sequence below shows a stream that drops and resumes from its cursor.
 ```mermaid
 sequenceDiagram
   participant P as Web page
-  participant S as orrery serve
+  participant S as vada serve
   participant DB as store
   P->>S: Events Watch after seq 41
   S->>DB: read up to 100 events after 41
@@ -285,7 +285,7 @@ sequenceDiagram
 Each client handles its own reconnect:
 
 - The web page, in [`start`](../web/src/main.tsx), reopens the stream one second after an `Unavailable` end, from the last `seq` it delivered. Any other end leaves the stream to the five-second poll, which reloads the rows and reopens the stream from the newest `seq` it reads.
-- `orrery events` reopens after an `Unavailable` end from the last `seq` it wrote, for as long as 60 seconds pass with no message. `orrery session --url ... watch` also reopens from the last `seq` it wrote ([Connect API](reference.md#connect-api)).
+- `vada events` reopens after an `Unavailable` end from the last `seq` it wrote, for as long as 60 seconds pass with no message. `vada session --url ... watch` also reopens from the last `seq` it wrote ([Connect API](reference.md#connect-api)).
 - The Android session screen, in [`SessionScreen`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/SessionScreen.kt), reopens its conversation stream one second after any end, from the last delta it holds.
 
 A stream keeps no state that a reconnect would lose. The store holds every event that a cursor can name, and a new stream sends the text of each unfinished block on its first caught-up read.
@@ -307,7 +307,7 @@ A notice is a pane that turns `waiting` or `done`, a headless session that needs
 
 Each sink has its own transport:
 
-- The desk. Each machine's `orrery node` serves the desk stream on `notices.sock`, and it feeds the stream from the controller's `Fleet.WatchDesk`, which the controller's [`deskstream.Hub`](../internal/deskstream/deskstream.go) answers, so every machine's stream carries the notices of the whole fleet. `orrery notices` relays it over ssh to the desk machine, and `orrery desk` shows each notice with `notify-send` and plays its sound with `pw-play` ([`desk.Popup`](../internal/desk/popup.go)).
+- The desk. Each machine's `vada node` serves the desk stream on `notices.sock`, and it feeds the stream from the controller's `Fleet.WatchDesk`, which the controller's [`deskstream.Hub`](../internal/deskstream/deskstream.go) answers, so every machine's stream carries the notices of the whole fleet. `vada notices` relays it over ssh to the desk machine, and `vada desk` shows each notice with `notify-send` and plays its sound with `pw-play` ([`desk.Popup`](../internal/desk/popup.go)).
 - The web page. The alert inbox ([`alertinbox.Inbox`](../internal/alertinbox/alertinbox.go)) holds the open alerts that open pages show, and the page reads them through `orrery.v1.Inbox`.
 - The phone. The alert inbox ([`alertinbox.Inbox`](../internal/alertinbox/alertinbox.go)) pushes each alert once to each subscription in `push.json`, through its relay, [`push.Publisher`](../internal/push/publish.go). Each payload is one RFC 8291 `aes128gcm` record. A seen on any device sends one clear push to each subscription that has the alert's push.
 
@@ -317,7 +317,7 @@ Every routing event is written to `notices.jsonl`, one JSON line per ping, silen
 
 The web page is a Preact application in [`web/src`](../web/src/main.tsx). [`start`](../web/src/main.tsx) loads the panes with `Panes.List`, the sessions and their seq with `Sessions.List`, the headless sessions with `Sessions.ListHeadless` and the host status with `Host.Status`. It opens `Events.Watch` from the newest `seq` and reloads only what an event can change ([`affectsOf`](../web/src/refresh.ts)): a session event reloads the rows, and an agent's streaming text reloads nothing. While the tab is hidden it fetches nothing and closes `Events.Watch`, and showing it reloads once and reopens it. It reports the age of the newest input through `Presence.Report`. That report is how the router knows the owner is at the desk. It reads the alert inbox with `Inbox.List` once at load, and again only after a failed read, and takes it through one `Inbox.Take` stream, which feed the notice stack, the notice centre and the bell, and it sends its seen acks as `Inbox.Ack` alerts ([In-app notices](reference.md#in-app-notices)). [`client.ts`](../web/src/client.ts) builds the Connect transport and sends the `X-Orrery-Client` header on each call.
 
-`scripts/build-web.sh` bundles the page with esbuild into `web/build/page`. The flake copies that directory into `internal/webui/dist`, and [`webui.FS`](../internal/webui/webui.go) embeds it, so the `orrery` binary serves the page itself. `serve` returns `index.html` for `/` after the login check and sets a content security policy on each page response. The page's tests run in `just web-check`.
+`scripts/build-web.sh` bundles the page with esbuild into `web/build/page`. The flake copies that directory into `internal/webui/dist`, and [`webui.FS`](../internal/webui/webui.go) embeds it, so the `vada` binary serves the page itself. `serve` returns `index.html` for `/` after the login check and sets a content security policy on each page response. The page's tests run in `just web-check`.
 
 The page knows its own build. `scripts/build-web.sh` bundles the page once with an empty build, takes the sha256 of that `main.js` as the build, bundles it again with the build compiled in as `ORRERY_PAGE_BUILD`, and writes the build to `build.txt` beside it. `serve` reports that file in `Host.Status`, so a tab an earlier `serve` sent sees a build other than its own and reloads itself, once, at the first moment it is hidden and no text box on it holds unsent text ([`watchPageBuild`](../web/src/pagebuild.ts)).
 
@@ -373,16 +373,16 @@ Paths follow the XDG base directories, with the fallbacks that [`store.Path`](..
 
 | Path | Written by | What it holds |
 |---|---|---|
-| `$XDG_RUNTIME_DIR/orrery/orreryd.sock` | `orrery node` on each machine | The daemon socket of that machine. It takes seen, read and input reports and sessions questions, one JSON line each. |
-| `$XDG_RUNTIME_DIR/orrery/notices.sock` | `orrery node` on each machine | The desk stream. |
-| `$XDG_RUNTIME_DIR/orrery/sessions.sock` | `orreryd --sessions` | The session services, at mode `0600`. The controller's node dials it, and each remote host's node reaches it through the relay. |
-| `$XDG_STATE_HOME/orrery/orrery.db.postgres` | provisioning, read by `orreryd` and `serve` | The store's location: its socket, database, and reader and writer roles. |
-| `…/orrery/ledger.db` | `orreryd` and the gateway | The [usage ledger](usage.md) also stores execution observations. The gateway records HTTP attempts. The controller records holder, helper and step evidence and exposes the combined metrics once. |
-| `…/orrery/push.json` | `orrery serve` (`Push.Register`, `Push.Unregister`), read by `orreryd` | Web Push subscriptions. |
-| `…/orrery/notices.jsonl` | `orreryd` | The notice log. |
+| `$XDG_RUNTIME_DIR/orrery/orreryd.sock` | `vada node` on each machine | The daemon socket of that machine. It takes seen, read and input reports and sessions questions, one JSON line each. |
+| `$XDG_RUNTIME_DIR/orrery/notices.sock` | `vada node` on each machine | The desk stream. |
+| `$XDG_RUNTIME_DIR/orrery/sessions.sock` | `vadad --sessions` | The session services, at mode `0600`. The controller's node dials it, and each remote host's node reaches it through the relay. |
+| `$XDG_STATE_HOME/orrery/orrery.db.postgres` | provisioning, read by `vadad` and `serve` | The store's location: its socket, database, and reader and writer roles. |
+| `…/orrery/ledger.db` | `vadad` and the gateway | The [usage ledger](usage.md) also stores execution observations. The gateway records HTTP attempts. The controller records holder, helper and step evidence and exposes the combined metrics once. |
+| `…/orrery/push.json` | `vada serve` (`Push.Register`, `Push.Unregister`), read by `vadad` | Web Push subscriptions. |
+| `…/orrery/notices.jsonl` | `vadad` | The notice log. |
 | `…/orrery/archive.jsonl` | the tree's `X` and `D` keys | Closed Claude panes, for resume. |
-| `…/orrery/holders/<session>/` | `orrery holder` | `holder.sock`, `holder.lock`, `holder.json` (pids), `stdout-<offset>` segments and `exit.json`. |
-| `…/orrery/step-worktrees/` | `orreryd` | Git worktrees for steps. |
+| `…/orrery/holders/<session>/` | `vada holder` | `holder.sock`, `holder.lock`, `holder.json` (pids), `stdout-<offset>` segments and `exit.json`. |
+| `…/orrery/step-worktrees/` | `vadad` | Git worktrees for steps. |
 | `$XDG_CONFIG_HOME/orrery/role-definitions.toml` | the Nix module | Each role's harness, model, effort, prompt and tools. |
 
 `…` stands for the state directory, the directory that holds `orrery.db.postgres`.
@@ -400,7 +400,7 @@ Each row gives a decision, its reason, and the code that carries it. A reason is
 | `serve` reads the store and never writes it. | Only the daemon writes, so the rules and the locks for sessions and steps sit in one process. | [`store.NewReader`](../internal/store/reader.go), [`controlServer.Say`](../internal/server/control.go) |
 | One goroutine stores the engine's ops. | Sessions never hold the store's locks. | [`enginehost.Writer`](../internal/enginehost/writer.go) |
 | Claude runs in stream-json mode with permission requests sent to the host. | A question becomes an event that clients watch, and the host answers it through the session socket. | [`session.Command`](../internal/engine/session/command.go) |
-| Each child runs under its own holder process. | The child's output is spooled to disk, and the node of the next start's machine attaches at its replay offset, which the controller follows. With `--holder-scope` the holder outlives a shutdown, and keeps its child however long orreryd stays down, until the holder's directory under the state directory is removed or replaced. | [`holder.Launch`](../internal/holder/launch.go), [`holder.Reattach`](../internal/holder/reattach.go), [`holder.Run`](../internal/holder/holder.go) |
+| Each child runs under its own holder process. | The child's output is spooled to disk, and the node of the next start's machine attaches at its replay offset, which the controller follows. With `--holder-scope` the holder outlives a shutdown, and keeps its child however long vadad stays down, until the holder's directory under the state directory is removed or replaced. | [`holder.Launch`](../internal/holder/launch.go), [`holder.Reattach`](../internal/holder/reattach.go), [`holder.Run`](../internal/holder/holder.go) |
 | An idle session stops after ten minutes, and its row keeps its state. | The stop ends the session's process and records nothing, so the next `Say` resumes the session from its Claude id. | [`enginehost.Manager`](../internal/enginehost/manager.go) |
 | A notice goes to the desk while the owner is at it, and to the phone when away. | The desk window and the five-minute escalation keep the phone quiet while the owner is looking. | [`route.Router`](../internal/route/route.go) |
 | A plain `done` is judged before it pings the phone. | A `done` does not always need the owner. The judge decides which ones need the phone, and an unneeded one goes out quiet. | [`donejudge.Judge`](../internal/donejudge/judge.go) |
@@ -408,7 +408,7 @@ Each row gives a decision, its reason, and the code that carries it. A reason is
 | The server admits only loopback addresses, named logins and client headers. | The surface is reachable only through the local proxy, and a cross-origin page cannot add the client header. | [`server.Listen`](../internal/server/server.go), [`server.HeaderClient`](../internal/server/server.go) |
 | One proto schema generates the Go, TypeScript and Kotlin clients. | The clients share one source for each message's shape, and `gen-diff` fails when a generated client drifts from it. | [`orrery.v1`](../proto/orrery/v1/orrery.proto) |
 | A read-only step runs in a detached worktree at its start commit. | A checkout that moves during a read-only step fails its return, which is sent back to restore the checkout, so a reviewing step cannot change the tree it reviews unnoticed. A writing step never runs in the main working tree. | [`addReadOnlyStep`](../internal/enginehost/step.go) |
-| A pane closes only after its Claude conversation is archived. | The archive keeps the session id, so `orrery open` can resume the conversation after the pane is gone. | [`closer.Close`](../internal/closer/closer.go) |
+| A pane closes only after its Claude conversation is archived. | The archive keeps the session id, so `vada open` can resume the conversation after the pane is gone. | [`closer.Close`](../internal/closer/closer.go) |
 | Every routing event is logged as one JSON line. | An owner can see after the fact why a notice was held, sent, or ended. | [`route.Log`](../internal/route/log.go) |
 
 ## Goal reconciliation
@@ -439,7 +439,7 @@ can reach the owner independently and restart can resume routing.
 
 ## Project schedules
 
-`orreryd` starts each due run of a [project schedule](reference.md#project-schedules) from one loop
+`vadad` starts each due run of a [project schedule](reference.md#project-schedules) from one loop
 ([`enginehost.Schedules`](../internal/enginehost/schedules.go)). It shares nothing with the cron jobs of a session, which
 wake that session and end with it. The loop sleeps until the next due time, a change or a minute, whichever is first.
 

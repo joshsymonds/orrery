@@ -15,15 +15,15 @@ Design, including a draft at generation zero, to another configured host. The co
 own name selects local execution. Check the destination's roots before moving.
 
 ```sh
-orrery delivery move list --host build
-echo '{"designId":"list","part":"index"}' | orrery delivery inspect
+vada delivery move list --host build
+echo '{"designId":"list","part":"index"}' | vada delivery inspect
 ```
 
 The CLI reads the agreement generation and issues one owner Control operation. The equivalent JSON
 for a caller managing its own stable operation IDs is
 
 ```sh
-echo '{"designId":"list","generation":1,"operationId":"place-on-build","moveHost":"build"}' | orrery delivery control
+echo '{"designId":"list","generation":1,"operationId":"place-on-build","moveHost":"build"}' | vada delivery control
 ```
 
 The Design keeps its identity, agreement, execution intent, outstanding notices, retained revisions,
@@ -49,8 +49,8 @@ or the controller if no default is configured.
    A queued role can proceed on resume without a retry.
 
 ```sh
-echo '{"designId":"list","generation":1,"operationId":"resume","execution":"EXECUTION_INTENT_ACTIVE"}' | orrery delivery control
-echo '{"designId":"list","generation":1,"operationId":"continue-render","replaceEngineer":"render"}' | orrery delivery control
+echo '{"designId":"list","generation":1,"operationId":"resume","execution":"EXECUTION_INTENT_ACTIVE"}' | vada delivery control
+echo '{"designId":"list","generation":1,"operationId":"continue-render","replaceEngineer":"render"}' | vada delivery control
 ```
 
 ## What to inspect
@@ -83,7 +83,7 @@ tags on the selected commit and its ancestors. This includes tags added since pr
 Engineer correcting a Candidate starts from the reviewed revision. A pending return remains available by
 commit ID without bringing in tags unique to that later history. Use `git tag --merged HEAD` in the
 checkout to inspect the applicable tags. A conflicting tag stops placement for inspection, even when
-both tags point to the same commit. Orrery neither fetches tags from a remote nor selects a release version.
+both tags point to the same commit. Vada neither fetches tags from a remote nor selects a release version.
 
 The Director and independent Review roles run read-only. Mapping, discovery, materiality,
 verification, assessment, convergence and closure use the native Review handoffs. Remote role tools require a

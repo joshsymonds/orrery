@@ -8,7 +8,7 @@ This page covers the optional guarded route and recovery of existing operations.
 transition or effect grant.
 
 A Release can include work that is no file on a path: a push with its tag, a workflow that also migrates a database, a
-service switch on another machine. Each such step is one **transition**. A project keeps its own commands. Orrery decides
+service switch on another machine. Each such step is one **transition**. A project keeps its own commands. Vada decides
 whether one may run now, runs it once, and establishes by separate reads what it did. The
 [file rollout](shipping-effects.md) stays as it is for executables on this host, and one Release can have both.
 
@@ -32,7 +32,7 @@ none. The operation then waits until the owner permits its effects, and runs by 
 - Each resource gets its own receipt from its own read. Health is separate. A Design records **Released** once its required
   files and resources have receipts. A resource is owed even before a Shipper proposes its operation.
   Restoration reverses only the receipts of the resources it puts back. Nothing here sets **Delivered**.
-- What lacks a permission or stops is an incident. It reaches the owner's devices once, with the choices that Orrery can
+- What lacks a permission or stops is an incident. It reaches the owner's devices once, with the choices that Vada can
   carry out, such as exactly the missing permission.
 
 ## Approving a command
@@ -64,13 +64,13 @@ A write can name what it `exposes`: `"exposes": [{"resource": "service:api", "ho
 resource can take the new state up without the Release. When the Release stops, the incident names each one at risk until the
 write is taken back.
 
-The last three are promises by whoever approves the command. Orrery cannot check them, so read the command first.
+The last three are promises by whoever approves the command. Vada cannot check them, so read the command first.
 
 ## Permitting effects
 
 ```sh
-echo '{"designId":"list","generation":1,"operationId":"go","shipping":{"text":"Deploy the API and migrate","effects":[{"action":"deploy","kind":"service","id":"api"},{"action":"migrate","kind":"database","id":"main"}],"until":1798200000000}}' | orrery delivery control
-echo '{"designId":"list","generation":1,"operationId":"wait","shipping":{"text":"Not during the demo","hold":true,"effects":[{"action":"deploy","kind":"service","id":"*"}]}}' | orrery delivery control
+echo '{"designId":"list","generation":1,"operationId":"go","shipping":{"text":"Deploy the API and migrate","effects":[{"action":"deploy","kind":"service","id":"api"},{"action":"migrate","kind":"database","id":"main"}],"until":1798200000000}}' | vada delivery control
+echo '{"designId":"list","generation":1,"operationId":"wait","shipping":{"text":"Not during the demo","hold":true,"effects":[{"action":"deploy","kind":"service","id":"*"}]}}' | vada delivery control
 ```
 
 An `effects` grant covers the Design, one `change`, or the project with `repository`. A shared Release needs permission for
@@ -112,7 +112,7 @@ plan=$(render-plan "$ORRERY_OPERATION" "$ORRERY_CHANGES")   # the project's own 
 printf '%s' "$plan" | exec ./ops/apply
 ```
 
-Exit 0 is no proof. Orrery reads each resource afterwards with the read binding of the plan. It takes the whole output as
+Exit 0 is no proof. Vada reads each resource afterwards with the read binding of the plan. It takes the whole output as
 the identity, or one group of a `pattern`.
 
 ## A transition
@@ -129,7 +129,7 @@ Name that `step` when several change the same resource: without it the write wai
 | `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
 | `step` | The step of the plan that this carries out. It has to change every resource of `changes`. |
 | `probes` | Health checks by read-only commands |
-| `told` | A command with read-only access to rollout resources. It prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `ORRERY_…` variables of the operation. A delivery receipt makes the inbox alert quiet. A watch can record the handoff of paging responsibility for that incident. `pending` defers this page while the watch delivers. Orrery asks again. Any other answer or no answer in 15 seconds pages the owner. |
+| `told` | A command with read-only access to rollout resources. It prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `ORRERY_…` variables of the operation. A delivery receipt makes the inbox alert quiet. A watch can record the handoff of paging responsibility for that incident. `pending` defers this page while the watch delivers. Vada asks again. Any other answer or no answer in 15 seconds pages the owner. |
 | `replaces` | The refused or incomplete transitions that this one continues, as a list. The old intents stay on record. If the host of an old command still watches over it, that watch ends first. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left, and put back only what that one replaced. Another state is an operation of its own. |
 | `reverses` | The confirmed transition that this one undoes by a new state, after others have built on it |
@@ -155,14 +155,14 @@ stays able to propose either of these, each with a permission of its own.
 
 ## When it stops
 
-`orrery delivery inspect` with part `releases` lists the `transitions` of each Release with their state, readings,
+`vada delivery inspect` with part `releases` lists the `transitions` of each Release with their state, readings,
 grants and receipts. `next` names what a decision can do now:
 
 | `next` | `rollout` with `transition` | Effect |
 |---|---|---|
 | `retry` | | Looks again. The command runs again only if it is over and `repeatable`, also after its host restored the earlier state. If its host could not tell the health, and the desired state is there, the probes decide now. |
 | `verify` | `"verify": true` | Runs the probes of a confirmed transition again. It cannot write. |
-| `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. Orrery records a final reading before freeing the resources. A complete reading clears the write stop and leaves any required probes to run. A failed probe has its own incident. Partial or unreadable effects keep the uncertainty on the Release. A successor must check its own preconditions. |
+| `settle` | `"settled": "OBSERVATION"` | Records an Observation, made after the command, that shows it can have no further effect. Vada records a final reading before freeing the resources. A complete reading clears the write stop and leaves any required probes to run. A failed probe has its own incident. Partial or unreadable effects keep the uncertainty on the Release. A successor must check its own preconditions. |
 | `replace` | | A new transition with `replaces` |
 
 Settlement needs the original resource claim. An ended synchronous command has already settled even if its
@@ -210,11 +210,11 @@ more after it restored. That check looks for the new version, so the record quot
 earlier version unhealthy.
 
 Either the controller or the host judges, never both. The owner can ask on that machine at any time. This needs no
-controller, and is refused in an Orrery session:
+controller, and is refused in a Vada session:
 
 ```sh
-orrery delivery recover operation-3f…-1             # what this host knows
-orrery delivery recover operation-3f…-1 --restore   # put the earlier state back now
+vada delivery recover operation-3f…-1             # what this host knows
+vada delivery recover operation-3f…-1 --restore   # put the earlier state back now
 ```
 
 `--restore` keeps the same conditions, except that asking is the permission. It is refused once the controller has judged
@@ -244,7 +244,7 @@ judging one that has a `recovery`, which ends the host's watch and gives the res
 - The start limit is compared with the clock of the host that runs the command.
 - The operations of one Release are carried one after another. A host that is away holds up only its own, but a command that
   runs long delays the looks at the others, so give their verifications a deadline that allows for it.
-- Orrery serializes its own controllers. Against anybody else only the comparison in the write itself protects.
+- Vada serializes its own controllers. Against anybody else only the comparison in the write itself protects.
 - A plan or a decision about operations waits up to 30 seconds while one of the same Release runs, and is refused then. A
   transition cannot name a file destination in `after`.
 - Whether an action has an honest name is a matter of judgment. A reversal that the plan does not call one, and that

@@ -1,6 +1,6 @@
-# Orrery on Linux
+# Vada on Linux
 
-Orrery Desktop opens the real web UI from your Orrery service. It needs Wayland,
+Vada Desktop opens the real web UI from your Vada service. It needs Wayland,
 Nix with flakes and a reachable service running the matching web build. It
 doesn't start a daemon or a preview server. The ordinary web address still
 opens in a browser.
@@ -12,8 +12,8 @@ From a trusted checkout at the release you want, run
 ```sh
 profile="${XDG_STATE_HOME:-$HOME/.local/state}/orrery-desktop/profile"
 mkdir -p "$(dirname "$profile")"
-nix profile add --profile "$profile" .#orrery-desktop
-"$profile/bin/orrery-desktop" --version
+nix profile add --profile "$profile" .#vada-desktop
+"$profile/bin/vada-desktop" --version
 ```
 
 The package includes an icon and a desktop entry under
@@ -33,21 +33,21 @@ path or query in this file. Plain HTTP is limited to loopback for local use.
 ```sh
 config="${XDG_CONFIG_HOME:-$HOME/.config}/io.github.joshsymonds.Orrery"
 mkdir -p -m 700 "$config"
-printf '%s\n' https://orrery.example.ts.net > "$config/service"
-"$profile/bin/orrery-desktop"
+printf '%s\n' https://vada.example.ts.net > "$config/service"
+"$profile/bin/vada-desktop"
 ```
 
 For a single launch, set `ORRERY_URL` to override the file and
 `ORRERY_PROFILE` to choose a separate local profile (default
 `default`). Use a distinct profile per login even on the same service.
 The app isolates storage by origin and profile under that config directory.
-If the server is unreachable, Orrery checks again every second and opens
+If the server is unreachable, Vada checks again every second and opens
 your workspace as soon as the inbox responds. **Reconnect** retries immediately.
 If the server refuses access, check your Tailscale login and device access
 before selecting **Reconnect**. A temporary interruption to tab sync leaves
 the current conversation open and clears its notice when sync resumes.
 Click a web link in a conversation to open it in your default browser.
-Middle-click and keyboard activation work too. Orrery keeps your conversation
+Middle-click and keyboard activation work too. Vada keeps your conversation
 open and blocks automatic popups, links containing login credentials and
 non-web destinations.
 
@@ -137,9 +137,9 @@ While following, each tab displays a recent page. Scroll up to bring earlier
 rows back into view. **Find in this conversation** searches the whole loaded
 transcript, including rows outside that page.
 
-New tabs show the desktop through an 80% Mocha tint (#1e1e2e) when transparency is available.
+New tabs show the desktop through an 80% Vada tint (#121419) when transparency is available.
 **Background** in the tab or conversation menu changes the current pane.
-Choose the swatch or enter a six-digit hex color. **Mocha** resets the tint.
+Choose the swatch or enter a six-digit hex color. The reset button restores the Vada tint.
 Lower opacity reveals more of the desktop. Text stays fully opaque.
 Gnomon applies Kitty’s blur through niri to the desktop behind the window.
 **Set as default for new tabs** leaves existing tabs alone. **Use default**

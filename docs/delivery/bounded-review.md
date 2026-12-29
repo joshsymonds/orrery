@@ -182,7 +182,7 @@ clients. A bounded Design cannot switch back. Keep the controller and role tools
 On the controller, use a full owner inspection and the local accounting ledger.
 
 ```sh
-echo '{"designId":"list"}' | orrery delivery inspect |
+echo '{"designId":"list"}' | vada delivery inspect |
   python3 scripts/delivery/review_report.py --ledger ~/.local/state/orrery/ledger.db
 ```
 

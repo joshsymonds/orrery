@@ -1,6 +1,6 @@
 # Command placement
 
-Use `run_command` over MCP or `orrery run` on the CLI. Both call `Commands.RunCommand` on the
+Use `run_command` over MCP or `vada run` on the CLI. Both call `Commands.RunCommand` on the
 session socket. The caller's session determines the workspace and authority. Upgrade the controller,
 client and target node together.
 
@@ -18,22 +18,22 @@ Use the configured fleet name for a pin. An unknown target is refused. If the se
 unavailable, the request can stay pending. A pin does not authorize a substitute.
 
 Each new operation runs **fresh by default**. For scheduled work only, set **top-level** `"reuse":true`
-or pass `--reuse` if equivalent evidence will answer your question. Orrery can join an eligible live
+or pass `--reuse` if equivalent evidence will answer your question. Vada can join an eligible live
 execution or return an eligible completed result. Otherwise it runs the command. Only the caller opts
 in. No command name or allowlist implies reuse. Keep timing measurements, checks of changing external
 state and commands with effects fresh. A new measurement needs a new operation ID.
 
 Use positive CPU and memory amounts together. For the full schedule use MCP or send the same JSON
-to `orrery tool run_command` on stdin. For example, `quiet` reserves a host for an isolated measurement.
+to `vada tool run_command` on stdin. For example, `quiet` reserves a host for an isolated measurement.
 See [scheduling](delivery/fleet-scheduling.md) for resources, project rules and source selectors.
 
 ```sh
-orrery run -- git status --short
-orrery run --host builder -- git rev-parse HEAD
-orrery run --id unit-1 --async --cpus 4 --memory-mib 8192 --reuse -- go test ./internal/example
-orrery run --id unit-1
-orrery run --id unit-1 --await
-orrery run --id unit-1 --cancel
+vada run -- git status --short
+vada run --host builder -- git rev-parse HEAD
+vada run --id unit-1 --async --cpus 4 --memory-mib 8192 --reuse -- go test ./internal/example
+vada run --id unit-1
+vada run --id unit-1 --await
+vada run --id unit-1 --cancel
 ```
 
 ## Submit and recover
@@ -61,7 +61,7 @@ that ID is refused. Reuse across operations is a separate choice.
 
 ## Ordinary conversations
 
-Operation IDs follow the verified conversation across moves. An owner outside Orrery on the controller
+Operation IDs follow the verified conversation across moves. An owner outside Vada on the controller
 has a separate namespace. Ordinary steps have no command tool. The source is the session's recorded
 directory, optionally a relative MCP subdirectory, or the local owner CLI's current directory.
 
@@ -70,7 +70,7 @@ Asynchronous commands report completion to the conversation even without a Goal.
 results or wake on the first success. A synchronous submission needs no extra wake.
 
 For unscheduled work on the same host the command runs there and can change it. Across hosts
-Orrery copies the Git checkout at staging, including history, index, unstaged edits and nonignored
+Vada copies the Git checkout at staging, including history, index, unstaged edits and nonignored
 untracked files. A nested working directory stays nested. Keep the source available through staging.
 The destination copy is disposable. Its changes do not flow back. A cross-host command needs a Git
 workspace. Avoid untracked credentials. Arguments are literal, stdin is closed and the worker uses
@@ -80,7 +80,7 @@ a reduced environment. Ordinary commands receive no Delivery bindings.
 
 At the root of a committed Git checkout, supply CPU and memory to run with host tools.
 Even a remote checkout can schedule directly without registration, a Design, a host list
-or a controller checkout. For example, use `orrery run --cpus 2 --memory-mib 2048 -- ./test`.
+or a controller checkout. For example, use `vada run --cpus 2 --memory-mib 2048 -- ./test`.
 
 To set resource defaults or activate a specific environment, commit `.orrery.toml` at the
 Git root and open the conversation there.
@@ -110,7 +110,7 @@ says “Schedule the tests for this project.” the submission can be
 The equivalent CLI flag inside the conversation is
 `--owner-instruction 'Schedule the tests for this project.'`. A message can establish a grant
 for one checkout. If setup fails before the command is recorded, retry with the same message.
-Subsequent commands can omit `ownerInstruction` or use `orrery run --schedule -- ./test`.
+Subsequent commands can omit `ownerInstruction` or use `vada run --schedule -- ./test`.
 The owner's own command on the controller also authorizes first use. A new configured checkout
 or changed activation settings or inputs need a fresh request. Explicit resource amounts
 override the defaults. An existing explicit Delivery environment takes precedence.
@@ -135,7 +135,7 @@ conversation. The placement generation in the session header is independent of t
 ```
 
 ```sh
-orrery run --id probe-2 --design-id example --generation 2 --revision accepted-1 -- ./probe
+vada run --id probe-2 --design-id example --generation 2 --revision accepted-1 -- ./probe
 ```
 
 Use the returned attempt and Observation as evidence. Engineers can compare against the agreed base

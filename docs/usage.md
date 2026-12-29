@@ -1,6 +1,6 @@
 # Usage ledger
 
-This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes its requests. For native Codex sessions, `orreryd` writes provider usage and subscription windows directly, even with no gateway running. The limits probes write limit readings through the gateway. The accounts-pins resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The web and Android clients consume the account and directory reads of section 6.
+This document specifies Vada's LLM ledger: the record of each LLM request that Vada carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes its requests. For native Codex sessions, `vadad` writes provider usage and subscription windows directly, even with no gateway running. The limits probes write limit readings through the gateway. The accounts-pins resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The web and Android clients consume the account and directory reads of section 6.
 
 The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql), [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql), [`00005_codex_usage.sql`](../internal/ledger/migrations/00005_codex_usage.sql), [`00006_reading_order.sql`](../internal/ledger/migrations/00006_reading_order.sql) and the independent observation storage described in §1.1. The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
@@ -36,7 +36,7 @@ The ledger is `ledger.db`, its own SQLite file in the directory of the store's p
 
 [Migration 10](../internal/ledger/migrations/00010_observability.sql) extends the existing file. It leaves historical requests and cursors intact. There is no backfill. A reader can still read model and session totals before upgrade. Stop writers and back up the ledger with SQLite's backup facility before a rollback. The migration's Down removes all new evidence and counters, leaving the previous accounting tables. A binary that predates the migration refuses the newer file.
 
-Use `orrery usage --url URL --json` for totals. `requests` remains the only source of spend. The request count is a count of **accounting rows**. It can include a refusal after resolution, a Codex cumulative advance, a provider turn summary or a model completion. Neither that count nor tokens divided by elapsed time establishes the number or latency of upstream model calls.
+Use `vada usage --url URL --json` for totals. `requests` remains the only source of spend. The request count is a count of **accounting rows**. It can include a refusal after resolution, a Codex cumulative advance, a provider turn summary or a model completion. Neither that count nor tokens divided by elapsed time establishes the number or latency of upstream model calls.
 
 For individual observations open the controller's ledger read-only, for example with `sqlite3 -readonly /path/to/ledger.db`. Set `:step` to an ordinary step ID using a bound text parameter. These queries also work from any SQLite client.
 
@@ -164,7 +164,7 @@ A native Codex app-server sends cumulative `thread/tokenUsage/updated` readings.
 
 The ledger subtracts the preceding reading on that thread. Cached input is part of input, so only the remainder counts as uncached input. Reasoning is part of output and adds no extra charge. No cache writes are reported. The rate card prices each delta at its reported model, using the thread's started model if that reading omits it. The prompt tier depends on the delta's whole input, including cached input, not the lifetime total. An unrecognized model leaves list costs NULL. The native protocol gives no billed amount, so the billed cost stays NULL.
 
-`context` names the Orrery session. For a step, `agent_id` and `agent_type` hold its id and role. `directory` is the working directory; `requested_model` and `reasoning_effort` carry the launch settings. The direct process uses no gateway pin or failover. [`recordNativeUsage`](../internal/enginehost/nativeusage.go) handles only the attached Codex harness: a Claude session routed through a gateway to the same model remains gateway traffic. The controller logs ledger open and write failures.
+`context` names the Vada session. For a step, `agent_id` and `agent_type` hold its id and role. `directory` is the working directory; `requested_model` and `reasoning_effort` carry the launch settings. The direct process uses no gateway pin or failover. [`recordNativeUsage`](../internal/enginehost/nativeusage.go) handles only the attached Codex harness: a Claude session routed through a gateway to the same model remains gateway traffic. The controller logs ledger open and write failures.
 
 ## 3. Limit readings
 
@@ -262,7 +262,7 @@ While visible, the page recomputes ages and expiration on Unix second boundaries
 
 #### Desktop account controls and pings
 
-Each provider opens its own accounts in the desktop usage bar. A row can show both a provider's current login and Orrery's routing default. **Use** sets the default for unpinned directories after confirmation. Stored accounts without a reading remain manageable. **Add account** opens the Claude subscription form. Removing a default requires switching or explicitly clearing the default first. Directory pins still protect the accounts they name.
+Each provider opens its own accounts in the desktop usage bar. A row can show both a provider's current login and Vada's routing default. **Use** sets the default for unpinned directories after confirmation. Stored accounts without a reading remain manageable. **Add account** opens the Claude subscription form. Removing a default requires switching or explicitly clearing the default first. Directory pins still protect the accounts they name.
 
 The gateway records each completed, honored subscription pin in the same transaction as the request. Migration `00009_account_pings.sql` retains the latest check per stored account, ordered by completion second and request ID. The ledger stores only the classification alongside those identifiers and time. A successful response means active. A 401 authentication error explicitly reporting an expired token means expired. Other 401s mean rejected. Other results leave access unknown. Checks without quota headers count, including failures. Normal unpinned traffic, elapsed quota windows and failed attempts that never reach the gateway do not advance the ping.
 
@@ -299,9 +299,9 @@ A request whose `reason` is not `''` ran on an account other than its `resolved_
 
 ## 5. The session join
 
-A ledger request joins to an Orrery session by the provider's id. The store's `usage_key` is `sessions.native_thread` when nonempty, otherwise `sessions.claude_session`. Codex stores its thread separately so it never becomes a Claude routing id. The ledger's `requests.claude_session` column holds the matching key for either harness.
+A ledger request joins to a Vada session by the provider's id. The store's `usage_key` is `sessions.native_thread` when nonempty, otherwise `sessions.claude_session`. Codex stores its thread separately so it never becomes a Claude routing id. The ledger's `requests.claude_session` column holds the matching key for either harness.
 
-- **Orrery sessions only.** A request with no matching session has no session view. Empty keys join nothing.
+- **Vada sessions only.** A request with no matching session has no session view. Empty keys join nothing.
 - **No SQL across files.** A session view reads the key from the store, then calls [`ExecutionTotals`](../internal/ledger/read_session.go) on `ledger.db` with that key.
 - **The serving controller only.** The controller records native usage from sessions it manages, including holders on remote hosts. It reads its own ledger, not another controller's file.
 
@@ -349,14 +349,14 @@ Both reads take the window as `Spend` does. The reader groups the rows by `seat`
 
 Unlike the per-kind totals of section 2.1, these sums skip NULL rather than going unknown, and the two counts say how many rows they skipped. A span over many sessions is a sum over many models' requests, and one unpriced model would otherwise leave the whole total unknown.
 
-The Usage API's `ModelTotals(from, to)` groups these totals by use. Native reports with execution evidence retain their original role. For other rows, for each provider key it reads from the store the orrery session that carries it, through [`store.Reader.SessionUses`](../internal/store/sessionusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one provider key, the one with the least id answers. The read binds at most 500 session keys in one `IN` list and runs as many queries as it needs in one read transaction. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
+The Usage API's `ModelTotals(from, to)` groups these totals by use. Native reports with execution evidence retain their original role. For other rows, for each provider key it reads from the store the Vada session that carries it, through [`store.Reader.SessionUses`](../internal/store/sessionusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one provider key, the one with the least id answers. The read binds at most 500 session keys in one `IN` list and runs as many queries as it needs in one read transaction. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
 
-- **Session kind** is `step`, `engine` or `pane`, the last for a session whose `sessions.kind` is `''`. It is `''` when no orrery session carries the provider key, or when the requests carry none.
+- **Session kind** is `step`, `engine` or `pane`, the last for a session whose `sessions.kind` is `''`. It is `''` when no Vada session carries the provider key, or when the requests carry none.
 - **Role** is the step's agent for a step session, and `''` for every other kind.
 
 The API exposes `reasoning_tokens` as a subset of output and `reasoning_reports` as the number of contributing rows, including reported zeroes. `complete_usage`, `partial_usage` and `missing_usage` count classified rows. The difference from `requests` is unclassified history. Token totals sum known counts, so consult completeness before interpreting zero as measured.
 
-Each answer is one `UsageModelTotal`, in model, session kind then role order. A window that ends before it starts is invalid argument, and a missing ledger or store reader is unavailable. `orrery usage` prints this read (reference.md, the CLI).
+Each answer is one `UsageModelTotal`, in model, session kind then role order. A window that ends before it starts is invalid argument, and a missing ledger or store reader is unavailable. `vada usage` prints this read (reference.md, the CLI).
 
 ### 6.4 In-flight requests
 
@@ -368,10 +368,10 @@ So an in-flight request is in no sum and is not an unknown-cost request either: 
 
 | Part | Written by | Read by |
 |---|---|---|
-| The request row (section 2) | gateway through `Start` and `Finish`; `orreryd` through `RecordCodex` | session views, through `SessionTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the web and Android clients, through those reads; `orrery usage`, through `ModelSessionTotals` |
-| `codex_usage` (section 2.4) | `orreryd` through `RecordCodex` | the next native reading for the thread |
+| The request row (section 2) | gateway through `Start` and `Finish`; `vadad` through `RecordCodex` | session views, through `SessionTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the web and Android clients, through those reads; `vada usage`, through `ModelSessionTotals` |
+| `codex_usage` (section 2.4) | `vadad` through `RecordCodex` | the next native reading for the thread |
 | `request_claims` (section 2) | gateway, in `Finish`, only what the answer reported | `Readings`, with the source request, to verify a legacy marked observation |
-| `limit_readings` (section 3) | `orreryd` in `RecordCodexLimit`; gateway including pinned probes in `Finish`, never for an omitted claim | `Usage.Readings` for the inbox band; the accounts-pins resolver for limits, headroom and questions, through the same ledger reader |
+| `limit_readings` (section 3) | `vadad` in `RecordCodexLimit`; gateway including pinned probes in `Finish`, never for an omitted claim | `Usage.Readings` for the inbox band; the accounts-pins resolver for limits, headroom and questions, through the same ledger reader |
 | `limit_claim_models` (section 3) | gateway, in `Finish` | `Readings`, to check the carrier of a legacy marked observation |
 | `request_sources`, `usage_sources`, `usage_windows`, `usage_withdrawals`, `usage_generation` (§1.1) | gateway and native ledger transactions | `Usage.Readings` field 2, not routing or spend |
 | `seat_keys` (section 2.3) | gateway, each time it reads an inject seat's key | serve, through the ledger's reader, for a billed account's fingerprint |

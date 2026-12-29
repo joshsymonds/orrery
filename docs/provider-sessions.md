@@ -3,9 +3,9 @@
 Choose **Google Antigravity** or **Meta Muse Code** in the web or Android conversation starter. Select the host where you signed in. Leave Model blank for the provider default or enter an exact ID reported on that host. The command line uses the same fields.
 
 ```sh
-echo '{}' | orrery tool model_list
-orrery session start --host studio --harness antigravity --model gemini-4-neon-high . 'Review the parser'
-orrery session start --host studio --harness muse --model muse-ember-1.1 . 'Explain the failing test'
+echo '{}' | vada tool model_list
+vada session start --host studio --harness antigravity --model gemini-4-neon-high . 'Review the parser'
+vada session start --host studio --harness muse --model muse-ember-1.1 . 'Explain the failing test'
 ```
 
 ## Delegate from an existing conversation
@@ -36,7 +36,7 @@ Use `step_start` with a named `agent`, or give it a `harness` and optional `mode
 }
 ```
 
-The ad hoc assignment defaults to an object with string fields `status` and `result`. Supply a custom step schema when needed. Wait for the ordinary step notification and use `step_result`. The adapter requests a JSON answer, then Orrery checks it against the step schema. The ordinary ownership and commit checks apply.
+The ad hoc assignment defaults to an object with string fields `status` and `result`. Supply a custom step schema when needed. Wait for the ordinary step notification and use `step_result`. The adapter requests a JSON answer, then Vada checks it against the step schema. The ordinary ownership and commit checks apply.
 
 For repeatable assignments, add named profiles to the controller's role definitions and pass the name as `agent`. Neither registration changes the default for new conversations.
 
@@ -64,7 +64,7 @@ HOME="$state/muse-home" muse login
 
 Keep credit overages off. Muse launches with Contributor mode off. The node does not forward login files to the controller. Upgrade the controller and node together. A node that only understands Codex native launches refuses the new harnesses.
 
-Conversations and writing steps have node-user authority. Use trusted workspaces. Unmanaged project configuration and unsupported tool lists are refused at launch. Read-only work requires Linux Landlock support and `setpriv` with Landlock options. Writes are restricted to the provider home and temporary directory, with output to the null device allowed. The assigned step receives the restricted Orrery MCP server and its own session identity. User interaction goes through Orrery tools or ordinary conversation messages. Provider-specific interactive dialogs are unsupported.
+Conversations and writing steps have node-user authority. Use trusted workspaces. Unmanaged project configuration and unsupported tool lists are refused at launch. Read-only work requires Linux Landlock support and `setpriv` with Landlock options. Writes are restricted to the provider home and temporary directory, with output to the null device allowed. The assigned step receives the restricted Vada MCP server and its own session identity. User interaction goes through Vada tools or ordinary conversation messages. Provider-specific interactive dialogs are unsupported.
 
 The holder runs a node adapter with `agy acp` or `muse serve` over stdio. The adapter owns pending messages, sends one turn at a time, and handles cancellation. A controller reconnect replays normalized output. A new process resumes the saved native thread on the same provider. The service stores that thread separately from Claude session IDs.
 
@@ -72,4 +72,4 @@ The holder runs a node adapter with `agy acp` or `muse serve` over stdio. The ad
 
 The node reads the two CLIs' structured subscription commands on startup and every five minutes. Both bars show **percent used**. Google reports remaining fractions by model group. Muse reports a current window and a weekly window. A missing reading is distinct from zero and an epoch placeholder means the reset is unknown. A failed refresh marks retained data unavailable. A reading without another update becomes stale after ten minutes. Sources are labeled by host and group, without inferring a verified login or creating an account pin.
 
-Google reports per-turn usage. Muse reports per-completion usage with cached input included. Orrery separates cache reads and writes, keeps reasoning within output, and records each completion once across holder replay. It leaves unreported prices unknown.
+Google reports per-turn usage. Muse reports per-completion usage with cached input included. Vada separates cache reads and writes, keeps reasoning within output, and records each completion once across holder replay. It leaves unreported prices unknown.

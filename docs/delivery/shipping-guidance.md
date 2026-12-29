@@ -3,7 +3,7 @@
 [Shipping](shipping.md) · Running behavior, 26 December 2026. The design is in
 [Which instructions travel with a Release](project-publishers.md#which-instructions-travel-with-a-release).
 
-A project can explain its own delivery in `.orrery/delivery.md`. When a Release gets its first Shipper, Orrery selects
+A project can explain its own delivery in `.orrery/delivery.md`. When a Release gets its first Shipper, Vada selects
 the instructions that apply and records them on the Release. Every later Shipper continues from that record, on any host.
 **Guidance is context. It grants nothing.** The [policy](shipping.md#the-policy-file), grants, holds, approvals and
 checks are read where they always were, and `.orrery/shipping.json` is never guidance, even if a guide links to it.
@@ -24,9 +24,9 @@ since their common base. A shared Release uses the assembled revision. A linked 
 
 The age of a commit decides nothing, and an unrelated commit changes nothing. The integration branch is the policy's
 `base`, or else the default branch of `origin`, `main` or `master`. Of a local branch and its remote-tracking branch, the
-one that contains the other counts, and the published one if they diverged. Orrery does not fetch. Credentials that it
+one that contains the other counts, and the published one if they diverged. Vada does not fetch. Credentials that it
 recognizes are masked, and a file that is not text keeps only its Git identity. For a source over 64 KiB the selection gives its size and blob ID without reading its contents.
-Keep the guide that links to other files within this size so Orrery can follow its links. A guide preview lists
+Keep the guide that links to other files within this size so Vada can follow its links. A guide preview lists
 linked sources even when their texts would exceed 64 KiB. Name a linked file explicitly to request its text.
 
 ## For the Shipper
@@ -69,12 +69,12 @@ sources and digests. Request one path for its stored text, including after the b
 
 ## For the owner and a Director
 
-A project can be explored without a Design or a policy. `orrery delivery guide` answers the owner, and conversations
+A project can be explored without a Design or a policy. `vada delivery guide` answers the owner, and conversations
 use `delivery_guide`.
 
 ```sh
-echo '{"repository":"/srv/src/app","revision":"feature"}' | orrery delivery guide
-jq -Rs '{repository:"/srv/src/app",proposal:.}' guide.md | orrery delivery guide | jq -r .proposal.patch
+echo '{"repository":"/srv/src/app","revision":"feature"}' | vada delivery guide
+jq -Rs '{repository:"/srv/src/app",proposal:.}' guide.md | vada delivery guide | jq -r .proposal.patch
 ```
 
 The first call shows what a Release of `feature` would get. `include` adds other tracked files, such as workflows and the

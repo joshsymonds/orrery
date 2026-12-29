@@ -1,6 +1,6 @@
-# Probes for an Orrery rollout
+# Probes for a Vada rollout
 
-`scripts/delivery/probes/orrery-probe` answers one question at each step of an [Orrery rollout](project-publishers.md#deciding-whether-to-promote-orrery):
+`scripts/delivery/probes/orrery-probe` answers one question at each step of a [Vada rollout](project-publishers.md#deciding-whether-to-promote-vada):
 do the observed facts support the next step? It belongs to this project. The engine knows nothing of its criteria. It
 switches, restores, publishes and alerts nothing. The fleet activation and its supervisor do that, and read its verdict.
 
@@ -8,7 +8,7 @@ It needs Python 3, `psql`, `git` and Linux. The store and `/proc` stay readable 
 
 **Run it as the owner, on the controller's host.** It submits a command and reads Designs, which the controller allows
 only its owner. It refuses a session and any process that the controller started, and the probe then exits 2 at once. A
-supervisor that runs the probe must therefore be started by the owner or by a service of its own, never by `orreryd` or a
+supervisor that runs the probe must therefore be started by the owner or by a service of its own, never by `vadad` or a
 delivery role. What a policy runs [reads the recorded verdict](#under-a-shipping-policy) instead.
 
 ```sh
@@ -103,7 +103,7 @@ the controller's socket are.
  "after": [{"host": "builder", "operation": "switch-7", "outcome": "healthy", "settled": 1798249900000, "seen": 1798249990000}]}
 ```
 
-`package` is the real store path of the Orrery package, not the system closure. `host` is Orrery's name. Times are Unix
+`package` is the real store path of the Vada package, not the system closure. `host` is Vada's name. Times are Unix
 milliseconds. `window` is a whole number from 0, and 0 if left out. The answer repeats every field but `rollout`,
 `since` and `after`, and adds `outcome`, `detail` and `observed`. The probe needs
 `after` only for the controller's `baseline`, and reads neither `settled` nor `seen`.
@@ -168,7 +168,7 @@ up the rollout. The owner then runs `orrery-probe results` with the same plan an
 
 What each supervisor's service needs:
 
-- To run as the owner, outside `orreryd` and the node, with no `ORRERY_SESSION` in its environment.
+- To run as the owner, outside `vadad` and the node, with no `ORRERY_SESSION` in its environment.
 - On the controller's host: `python3`, `psql`, `git`, `systemctl`, `ssh` and, for `hash`, `nix-store` on `PATH`,
   `XDG_RUNTIME_DIR` for user units, and `ssh` access to the canary without a prompt.
 - On the canary: `ssh` access to the owner's account on the controller's host without a prompt.
@@ -224,7 +224,7 @@ and is gone is a loss. A Candidate may change batches or reopen publication for 
 }
 ```
 
-- Host names are Orrery's own. List every host that holds sessions, or the holders there read as gone.
+- Host names are Vada's own. List every host that holds sessions, or the holders there read as gone.
 - `shell` runs one command string on the host, as `ssh` does. Without it the command runs locally.
 - `package` is the real store path, since `/proc` reports real paths. `revision` is what its `share/orrery/commit` holds.
 - `hash` is optional. It is compared with `nix-store --query --hash` on that host.

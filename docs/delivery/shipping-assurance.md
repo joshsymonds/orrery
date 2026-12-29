@@ -54,7 +54,7 @@ These are the points that other parts of this Design use:
 - **A [guarded operation](guarded-operations.md)** waits until the claims of its step are met. This is asked before the
   intent is recorded and again right before the trigger. Part `assurance` asks the same gates for each step and resource.
 - **The file publisher** asks `delivery.Controller.permitStep` for each write.
-- **`capture` is for observation.** Its brief says so, and nothing in Orrery can tell a probe from a trigger. A project
+- **`capture` is for observation.** Its brief says so, and nothing in Vada can tell a probe from a trigger. A project
   that holds credentials on the host must keep them out of the reach of `capture`.
 - **Prior failures** are a reading of other Releases, with the last effect and the observations that show it. They are not
   incident records.

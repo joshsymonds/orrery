@@ -2,7 +2,7 @@
 
 [Delivery specification](../delivery.md) · Running behavior, 25 December 2026.
 
-A project with a delivery mandate or a shipping policy gets one release queue per repository. Orrery decides from the current
+A project with a delivery mandate or a shipping policy gets one release queue per repository. Vada decides from the current
 records which accepted Candidates ship next, when, and why. The Shipper carries out that decision. Each Director
 still judges fulfillment alone.
 
@@ -30,7 +30,7 @@ node reports the same Git checkout identity. A replacement at that path gets its
 The agreed base supplies the environment. [Public scheduling](fleet-scheduling.md) follows the
 original checkout’s project rules on compatible enrolled hosts. Later Designs refresh that
 automatic configuration. An explicit Delivery environment takes precedence and remains under
-owner control. When the policy names a branch under `refs/heads/` or `refs/remotes/`, Orrery
+owner control. When the policy names a branch under `refs/heads/` or `refs/remotes/`, Vada
 stages the branch tip on submission and advances the shared ref only upon agreement. A divergent branch requires reconciliation. The optional
 `.orrery/shipping.json` still controls queue policy. Neither configuration file grants publication
 authority. Starting a Design and delegating publication retain their existing owner controls.
@@ -167,7 +167,7 @@ is defined.
 
 ## The policy file
 
-Track `.orrery/shipping.json` in the project. Orrery reads it **at the base of an agreed Design**, never from a
+Track `.orrery/shipping.json` in the project. Vada reads it **at the base of an agreed Design**, never from a
 Candidate, so a Candidate cannot widen its own permissions. The newest agreed base that descends from the one in
 force supplies the policy for the whole repository. The view names its Git blob as the version.
 
@@ -203,7 +203,7 @@ force supplies the policy for the whole repository. The view names its Git blob 
 | `base` | The full name of a ref whose commit a Candidate must contain | The revision that each destination has from here. Work that would need two unrelated ones waits, and the view asks for a `base`. |
 | `local` | Array of shell commands required for each source and combined revision before publication | None |
 | `interface` | Additional checks required when combining sources. Each has a unique ID, a command and an assertion. | No additional checks |
-| `stages` | The [destinations](shipping-effects.md#a-destination) in rollout order. The path identifies one, and `id` is optional. Leave out `expect`: Orrery reads it. | No publisher, so nothing ships |
+| `stages` | The [destinations](shipping-effects.md#a-destination) in rollout order. The path identifies one, and `id` is optional. Leave out `expect`: Vada reads it. | No publisher, so nothing ships |
 | `artifact` | How to get an executable Git does not track. `trusted` is a directory of accepted packages named by their SHA-256. | Only a tracked executable ships |
 | `hosted` | Commands that run beside the rollout and never hold it back | None |
 | `integrator` | The command that makes [the commit to publish](shipping-acceptance.md#a-commit-that-the-project-prepared), for a project that signs its releases | An accepted revision ships as it is |
@@ -228,16 +228,16 @@ The policy's commands run as the controller user on this host. Agree only on bas
 
 ## The owner's controls
 
-All go through `orrery delivery control` with the usual Design, generation and operation ID.
+All go through `vada delivery control` with the usual Design, generation and operation ID.
 
 ```sh
-echo '{"designId":"list","part":"shipping"}' | orrery delivery inspect
-echo '{"designId":"list","generation":1,"operationId":"freeze","shipping":{"text":"Nothing before the demo","hold":true,"repository":true,"until":1798200000000}}' | orrery delivery control
-echo '{"designId":"list","generation":1,"operationId":"thaw","shipping":{"text":"The demo is over","withdraw":"freeze"}}' | orrery delivery control
-echo '{"designId":"list","generation":1,"operationId":"urgent","shipping":{"text":"Ship outside the window","ignoreWindows":true}}' | orrery delivery control
-echo '{"designId":"list","generation":1,"operationId":"apart","shipping":{"text":"Ship these one by one","dissolve":"ship-1f0c…-batch-2"}}' | orrery delivery control
-echo '{"designId":"list","generation":1,"operationId":"later","audience":{"source":"The laptop is away until Monday","members":[{"target":"laptop","state":"AUDIENCE_STATE_DEFERRED","reason":"Away until Monday"}]}}' | orrery delivery control
-echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candidate":"fixed","reason":"Smoke fails","rollback":["/srv/canary/app"]}}' | orrery delivery control
+echo '{"designId":"list","part":"shipping"}' | vada delivery inspect
+echo '{"designId":"list","generation":1,"operationId":"freeze","shipping":{"text":"Nothing before the demo","hold":true,"repository":true,"until":1798200000000}}' | vada delivery control
+echo '{"designId":"list","generation":1,"operationId":"thaw","shipping":{"text":"The demo is over","withdraw":"freeze"}}' | vada delivery control
+echo '{"designId":"list","generation":1,"operationId":"urgent","shipping":{"text":"Ship outside the window","ignoreWindows":true}}' | vada delivery control
+echo '{"designId":"list","generation":1,"operationId":"apart","shipping":{"text":"Ship these one by one","dissolve":"ship-1f0c…-batch-2"}}' | vada delivery control
+echo '{"designId":"list","generation":1,"operationId":"later","audience":{"source":"The laptop is away until Monday","members":[{"target":"laptop","state":"AUDIENCE_STATE_DEFERRED","reason":"Away until Monday"}]}}' | vada delivery control
+echo '{"designId":"list","generation":1,"operationId":"back","rollout":{"candidate":"fixed","reason":"Smoke fails","rollback":["/srv/canary/app"]}}' | vada delivery control
 ```
 
 | Control | What it does |
@@ -261,12 +261,12 @@ repository still owes, and `scopes` its audience, member by member, with what ea
 ## What the roles do
 
 - **A Director or an Engineer** records with `relate` that a Change ships with another (`companion`), after it
-  (`requires`) or apart from it (`conflicts`). The same role can end one with `withdraw`. Orrery infers no relation from
+  (`requires`) or apart from it (`conflicts`). The same role can end one with `withdraw`. Vada infers no relation from
   timing or file names.
 - **An Engineer or a Shipper** reads what a Candidate lacks with part `acceptance` and its ID, and asks for it with
   `request`. A repeated request starts nothing.
 - **A Shipper** starts when a write is permitted, not when the work is accepted. One `publish` carries the plan as far
-  as it can go, through every stage. Orrery continues after a wait without another model turn. For a stopped rollout
+  as it can go, through every stage. Vada continues after a wait without another model turn. For a stopped rollout
   the Shipper has `rollout`, within the approvals that exist. For more than a routine install it records a
   [plan and judges its claims](shipping-assurance.md).
 
@@ -277,7 +277,7 @@ target, result and evidence under its ID. A batch grants no authority. Each sour
 every required project check must pass on the revision to publish and the Release must satisfy all its grants.
 A new signature, a merge or a moving target does not commission another Review.
 
-Orrery prepares a clean merge directly. For a conflict or failed check the Shipper uses a writable Engineer
+Vada prepares a clean merge directly. For a conflict or failed check the Shipper uses a writable Engineer
 turn to resolve the problem and submit the result. That turn cannot publish. The publication turn checks
 the integration, including affected interactions and the project's own instructions. Seek independent
 judgment on specific uncertainties. Directors resolve incompatible requirements and involve the owner for
@@ -299,12 +299,12 @@ unreadable, or no single base may contain what its destinations hold. If other w
 batch is set `aside` and the target goes to that work. An earlier batch that was set aside goes before new work. The
 batch comes back, with everything it has done, as soon as it can go on and the target is free or held by a batch that
 cannot. During a second correction it keeps its place, so that later work cannot move the base under it again and again.
-A hold or a pause still takes the place away, because the correction cannot go on then. Orrery looks once a minute
+A hold or a pause still takes the place away, because the correction cannot go on then. Vada looks once a minute
 whether a build or a destination that blocked a batch was repaired. The batch's `detail` says what it waits for.
 
 A batch is set aside only while it has written nothing. Its Release is then withdrawn and planned again when it comes
 back, so that it replaces what the destinations hold by then. Its acceptance stands and is not repeated. Its Shipper ends
-with that Release: Orrery stops it, refuses to retry it, and starts a new one for the new plan. A stopped rollout keeps
+with that Release: Vada stops it, refuses to retry it, and starts a new one for the new plan. A stopped rollout keeps
 its plan until it is decided.
 
 A single Candidate is also combined with the target when the target moved past its base. If the base moves while a
@@ -334,7 +334,7 @@ ship again until one of them changes or the owner grants one again. If some dest
 names it, and it stays the base there.
 
 A Release also finishes what it began after its Design was amended and its Candidate retained. If a Design ends while the
-result of a write is unknown, Orrery reads the destination and records the result, and writes nothing.
+result of a write is unknown, Vada reads the destination and records the result, and writes nothing.
 
 ## Release incidents
 
@@ -381,7 +381,7 @@ ID that a stop of that effect would have: `<effect>/stopped/<decisions so far>`,
 controller is back, record the delivery before anything else.
 
 ```sh
-echo '{"designId":"list","generation":1,"operationId":"watch","deliveredElsewhere":{"incident":"effect-1f0c…/stopped/0","candidate":"fixed","route":"standby-watch","detail":"no answer by the deadline","delivered":1798200000000}}' | orrery delivery control
+echo '{"designId":"list","generation":1,"operationId":"watch","deliveredElsewhere":{"incident":"effect-1f0c…/stopped/0","candidate":"fixed","route":"standby-watch","detail":"no answer by the deadline","delivered":1798200000000}}' | vada delivery control
 ```
 
 The incident then reaches the inbox quietly and rings no phone. If the controller finds the stop itself, both are the same incident.
@@ -406,9 +406,9 @@ neither. Historical agreements can still show retired commands. Those commands n
 A command that exits with 75 found nothing to report. That is `no result`, not a failure: the owner gets a notice and no
 Engineer does. A combination stays open until its hosted checks end.
 
-## Shipping Orrery itself
+## Shipping Vada itself
 
-Orrery's [policy](../../.orrery/shipping.json) uses [`orrery-release`](orrery-source.md#binding-it-to-a-release)
+Vada's [policy](../../.orrery/shipping.json) uses [`orrery-release`](orrery-source.md#binding-it-to-a-release)
 as integrator and binds the signed source, tag and pin operations. Its guarded service stages run in order
 on Vermissian, Gnomon and Ultraviolet through [`orrery-rollout`](orrery-fleet.md#binding-it-to-a-release).
 The owner approves and installs the [host configuration](../../.orrery/helpers/fleet/site.md) separately.
@@ -438,7 +438,7 @@ of the revision and then follows it. Investigate failures in parallel with deplo
 - A batch waits in place while its Review simply runs. Only one that needs somebody is set aside, or whose commit the
   project's `integrator` cannot examine. That one is examined again each minute, and its owner is told once for each
   cause, whatever detail the tool prints.
-- A named package is tied to its source by the Engineer's submission and the Review. Orrery verifies its digest only.
+- A named package is tied to its source by the Engineer's submission and the Review. Vada verifies its digest only.
 - A moved base is noticed at the next record change or before a write. No ref is watched.
 - A destination that is offline is looked for once a minute. No incident says that its window is about to close.
 - An alert names its Release and Design. The clients have no Release page to open from it.

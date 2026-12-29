@@ -1,6 +1,10 @@
-# Contributing to orrery
+# Contributing to Vada
 
-This file explains how to work on orrery as the tree stands: the dev shell, the `just` targets, the lint and coverage standard, CI, generated code, the test conventions, and how fixtures are recorded. The commands named here are recipes in `justfile`, scripts in `scripts/`, or tools the dev shell provides. Running `just` with no argument lists the recipes.
+This file explains how to work on Vada as the tree stands: the dev shell, the `just` targets, the lint and coverage standard, CI, generated code, the test conventions, and how fixtures are recorded. The commands named here are recipes in `justfile`, scripts in `scripts/`, or tools the dev shell provides. Running `just` with no argument lists the recipes.
+
+The `vada` client builds from `cmd/orrery` and the `vadad` controller from `cmd/orreryd`.
+Go uses the directory names for binaries built without an explicit output name.
+The packaged commands also work as `orrery` and `orreryd`.
 
 ## Documenting software delivery
 
@@ -10,7 +14,7 @@ points when a capability changes from proposed to available. A design example al
 
 For changes to a handoff, identify the sender, reader, action, durable subject and failure behavior. Follow the
 [communication contracts](docs/delivery/interfaces.md) and the generation rules below. Exercise recovery and imperfect
-model returns independently of whether an implementation fulfills its objective. The [evaluation guide](docs/delivery/evidence.md#test-orrery-at-three-levels)
+model returns independently of whether an implementation fulfills its objective. The [evaluation guide](docs/delivery/evidence.md#test-vada-at-three-levels)
 separates mechanical tests, model competence and actual delivery outcomes. All mandatory checks still apply.
 
 ## Dev shell
@@ -23,7 +27,7 @@ devenv shell
 
 The shell provides the Go 1.27 toolchain, golangci-lint, buf, sqlc, goose, just, tmux, rsync, Python 3, the protoc plugins for Go and Connect, and the web tools (node, esbuild, typescript).
 
-- Go's module and build caches live under `$HOME/.cache/orrery`, shared by every checkout on the machine. `GOFLAGS` carries `-trimpath`, so a package compiled in one checkout is reused by every other at the same source. Without it Go keys each compiled package by its checkout's directory, and each new worktree rebuilds the module. File paths in stack traces and test output are module paths, such as `github.com/joshsymonds/orrery/internal/store/store.go`.
+- Go's module and build caches live under `$HOME/.cache/orrery`, shared by every checkout on the machine. `GOFLAGS` carries `-trimpath`, so a package compiled in one checkout is reused by every other at the same source. Without it Go keys each compiled package by its checkout's directory, and each new worktree rebuilds the module. File paths in stack traces and test output are module paths, such as `github.com/joshsymonds/vada/internal/store/store.go`.
 - cgo writes each package's source path into its generated files' `//line` directives, and `-trimpath` keeps that path out of the build cache's keys, so without help one checkout's cached output names another checkout's files. A cgo package therefore names `${SRCDIR}` in a `#cgo CFLAGS` line, which keys its output by its directory, and `just lint-cache-test` checks that every cgo package does.
 - golangci-lint's cache is shared by every checkout on the machine, under `$HOME/.cache/orrery/golangci-lint` beside Go's caches (`GOLANGCI_LINT_CACHE`). It keys each package's results by the package's content, not by its checkout path, so a checkout reuses another's results only for a package whose source and dependencies match, and a change in any checkout is analysed and reported. Two checkouts may lint at once. A cgo package's key names its directory (see above), so it, and the packages that import it, are analysed again in each checkout. `just lint-cache-test` checks the sharing against a fixture module.
 - The shell sets `SHELL` to bash. Tests that attach tmux clients through script(1) run their command with `$SHELL`.
@@ -129,7 +133,7 @@ complete merged profile.
 - `sloglint` requires static log messages, snake_case keys and no global logger.
 - `godot` requires declaration comments to end with a period.
 
-Formatting is part of the same configuration. `goimports` groups imports from `github.com/joshsymonds/orrery` apart from the rest, and `golines` wraps at 120 columns. `golangci-lint fmt` applies both, and `golangci-lint fmt --diff` shows the changes without writing them.
+Formatting is part of the same configuration. `goimports` groups imports from `github.com/joshsymonds/vada` apart from the rest, and `golines` wraps at 120 columns. `golangci-lint fmt` applies both, and `golangci-lint fmt --diff` shows the changes without writing them.
 
 `just cover` runs `go test -count=1 -race -covermode=atomic -coverpkg=./... ./...`, with the flags that write the coverage profile and the test artifacts, and with the deadline wrapper described below. `-coverpkg=./...` attributes coverage across packages, so a test counts toward every package it exercises. The recipe then:
 
@@ -311,7 +315,7 @@ These conventions are enforced by the lint configuration, the recipes, or a test
 - Test files are exempt from a list of linters, among them `errcheck`, `wrapcheck`, `funlen`, `cyclop`, `gocognit` and `gosec`, and from `forbidigo`'s messages other than `time.Sleep` and `runtime.Gosched`, which it still reports in test files. The `exclusions` block of `.golangci.yml` has the full list.
 - Recorded and hand-written test data use invented values only: `/home/user/project` for paths, `example-*` for names, `example.test` for email addresses, `192.0.2.0/24` for IPv4 addresses, and the fixed UUID form `00000000-0000-4000-8000-00000000000N` for ids. `TestEngineHoldsNoPrivateDetail` (`internal/engine/leak_test.go`) scans every file under `internal/engine`, testdata included. It fails on any other home path, a tailnet host name, an IPv4 address outside 127.0.0.0/8 and 192.0.2.0/24, an email address outside `example.test`, a UUID outside the fixed form, an `sk-ant-` token, or a `msg_` id. It prints each finding with its file and line.
 - Golden files hold the expected output of some tests: `internal/cli/testdata/list.golden.json`, `internal/help/testdata/card.golden` and `page.golden`, `internal/tmuxconf/testdata/plugin.golden`, and the five frames in `internal/tui/testdata/`. No test has a flag or environment variable that rewrites a golden file. To change one, write the new output into the file yourself. `checkGolden` in `internal/tui/tui_test.go` expects the frame followed by one newline.
-- The help card is checked in two more places. `TestHelpPrintsCardWithServerPrefix` in `internal/integration` compares the output of `orrery help` with `card.golden`. `TestReadmeDailyUseMatchesCard` in `internal/help` requires the `Daily use` block of `README.md` to equal `help.Card`. Changing the card therefore means changing `README.md` too.
+- The help card is checked in two more places. `TestHelpPrintsCardWithServerPrefix` in `internal/integration` compares the output of `vada help` with `card.golden`. `TestReadmeDailyUseMatchesCard` in `internal/help` requires the `Daily use` block of `README.md` to equal `help.Card`. Changing the card therefore means changing `README.md` too.
 - A test waits on a signal, never on time. A wait blocks on a one-slot wake channel, `make(chan struct{}, 1)`, that the notifier sends to without blocking, so a signal sent before the wait is held for it. Two notifications serve: `Keeper.OnQueued`, which is told the host and id of each item the Keeper queues in a host's inbox, and `fleetagent.Config.RecordsRemoved`, which is told the id of each Work whose records the agent removes. A fake's own signal serves too. The wait's loop checks its condition, then selects on the wake and `waittest.Guard(t)`, and checks the condition again after each wake, so it reads its condition once per signal. The guard is the wait's only duration: `waittest.Guard` reserves up to `waittest.GuardReserve` before the test binary's deadline to report what stalled. If less than twice that time remains when a wait starts, the guard splits the remaining time between the wait and diagnostics. A wait for goroutines to block uses `Wait` from `testing/synctest`, inside a `synctest.Test` bubble. A test counts a wait's reads of its condition, never the time the wait takes. There are no sleeps, `runtime.Gosched` spins or polling loops in a test, and lint refuses `time.Sleep` and `runtime.Gosched` in test files and `cmd/`. Not yet converted: `waittest.Until` and `waittest.UntilIdle`, which poll a ticker, and the other ticker and `time.After` waits in the suite. A new wait does not copy them. The shape of a wait is information for reviewers; lint enforces only the ban on `time.Sleep` and `runtime.Gosched`.
 - The store has one baseline schema and no migrations. A release that changes it takes an offline [cutover](internal/store/postgres/README.md#cut-over-to-a-new-schema), which `TestCutoverKeepsConversationsAndSteps` rehearses. The request ledger keeps its migrations in `internal/ledger/migrations`. A migration's test starts from the version just before the migration. It reaches that version by stepping the newest migrated ledger down through the migration's own `Down` (and the `Down` of any newer migration above it), then runs the migration's `Up` and checks the result. It never walks up from an older version.
 

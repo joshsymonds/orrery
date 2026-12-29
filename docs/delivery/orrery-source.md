@@ -1,11 +1,11 @@
-# Publishing Orrery's source and its pin
+# Publishing Vada's source and its pin
 
-[Delivery specification](../delivery.md) · [Worked example](project-publishers.md#worked-example--orrerys-own-releases) ·
+[Delivery specification](../delivery.md) · [Worked example](project-publishers.md#worked-example--vadas-own-releases) ·
 Behavior of [`orrery-source`](../../.orrery/helpers/source/orrery-source), 25 December 2026.
 
 `orrery-source` is a project helper. It turns an accepted Candidate into a signed release, moves the pin in `nix-config`
 to it, and can take that pin back. The engine knows nothing about it. It builds, tests and activates nothing, and grants
-nothing. [`orrery-release`](../../.orrery/helpers/source/orrery-release) lets Orrery's controller call it.
+nothing. [`orrery-release`](../../.orrery/helpers/source/orrery-release) lets Vada's controller call it.
 The [shipping policy](../../.orrery/shipping.json) uses `orrery-release` as integrator. A delegated
 Shipper can invoke `orrery-source` directly with the site's signing configuration. Earlier guarded
 Releases use the operation adapter described below.
@@ -49,7 +49,7 @@ abbreviation of it is refused. `orrery-release` and `orrery-source` both stop wi
 {
   "store": "/home/user/.local/state/orrery-source",
   "signers": ["0123456789ABCDEF0123456789ABCDEF01234567"],
-  "source": {"remote": "git@github.com:example/orrery.git", "branch": "main"},
+  "source": {"remote": "git@github.com:example/vada.git", "branch": "main"},
   "config": {"remote": "git@github.com:example/nix-config.git", "branch": "main", "input": "orrery"}
 }
 ```
