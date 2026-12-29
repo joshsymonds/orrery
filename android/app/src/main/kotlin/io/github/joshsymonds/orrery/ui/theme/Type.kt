@@ -7,6 +7,11 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import io.github.joshsymonds.orrery.R
 
+internal val VadaSans = FontFamily(
+    Font(R.font.vada_black, FontWeight.Black),
+    Font(R.font.vada_bold, FontWeight.Bold),
+)
+
 val OrreryMono = FontFamily(
     Font(R.font.orrery_mono_regular, FontWeight.Normal, FontStyle.Normal),
     Font(R.font.orrery_mono_bold, FontWeight.Bold, FontStyle.Normal),

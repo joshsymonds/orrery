@@ -13,6 +13,10 @@ import androidx.compose.ui.graphics.toArgb
 internal class TabAccent(val color: Color, val glyph: String)
 
 // Indices are stored on the phone. Append colours here and keep the order for new tabs separate.
+internal val vadaRibbon = with(OrreryTokens.Palette) {
+    listOf(bandPink, bandOrange, bandGold, bandGreen, bandBlue, bandViolet)
+}
+
 internal val tabPalette = with(OrreryTokens.Palette) {
     listOf(
         TabAccent(tabRose, "M1 4L8.6 18Q12 24 15.4 18L23 4M5.4 4L11 14Q12 16 13 14L18.6 4M9.7 4L12 8L14.3 4"),

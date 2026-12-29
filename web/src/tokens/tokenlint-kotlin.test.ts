@@ -130,16 +130,18 @@ test("TypeFaces: a FontFamily( built outside ui/theme fails, and one built in ui
   assert.deepEqual(where(theme, text), []);
 });
 
-test("TypeFaces: an R.font resource other than orrery_mono_* or inter_* fails, and both faces pass", () => {
+test("TypeFaces: only the three approved font families pass", () => {
   const text = fixture(
     "Font(R.font.roboto_regular)",
+    "Font(R.font.vada_black)",
+    "Font(R.font.vada_bold)",
     "Font(R.font.orrery_mono_bold)",
     "ResourcesCompat.getFont(context, R.font.inter_italic)",
   );
   assert.deepEqual(where(screen, text), [`${screen}:1`]);
   assert.match(
     lintKotlin(screen, text)[0].reason,
-    /^R\.font\.roboto_regular is a font resource other than orrery_mono_\* or inter_\*/,
+    /^R\.font\.roboto_regular is a font resource outside the approved/,
   );
 });
 

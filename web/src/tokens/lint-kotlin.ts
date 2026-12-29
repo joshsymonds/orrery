@@ -56,12 +56,12 @@ const rules: Rule[] = [
   },
   {
     pattern: /\bFontFamily\(/,
-    why: "a font family built outside ui/theme; take Orrery Mono or Inter from the theme",
+    why: "a font family built outside ui/theme; take Vada Sans, Orrery Mono or Inter from the theme",
     applies: outsideTheme,
   },
   {
-    pattern: /\bR\.font\.(?!(?:orrery_mono|inter)_)\w+/,
-    why: "a font resource other than orrery_mono_* or inter_*; the faces are Orrery Mono and Inter",
+    pattern: /\bR\.font\.(?!(?:orrery_mono|inter)_|vada_(?:black|bold)\b)\w+/,
+    why: "a font resource outside the approved Vada Sans, Orrery Mono and Inter faces",
   },
   {
     pattern: /\bMaterialTheme\.(?:typography|colorScheme)\b/,
