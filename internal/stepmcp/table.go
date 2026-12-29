@@ -74,8 +74,10 @@ func NewTable(steps enginev1connect.StepsClient, opts ...Option) (*Table, error)
 	}
 	forStep := stepInstructions
 	if len(wakes) > 0 {
-		instructions += wakeInstructions
-		forStep += wakeInstructions + "\nWhile waiting, yield without a final structured return. A final return retires waits."
+		instructions += "\nSteps and async commands report back by default." + wakeInstructions
+		forStep += wakeInstructions +
+			"\nUse child steps or time here. Commands and Designs require a conversation. " +
+			"While waiting, yield without a final structured return. A final return retires waits."
 	}
 	return sortedTable(
 		slices.Concat(stepList, cronList, conversation, goals, wakes, runs, placement, schedules),

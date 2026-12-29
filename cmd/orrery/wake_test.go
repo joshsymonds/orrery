@@ -105,3 +105,35 @@ func TestWakeInvalidArguments(t *testing.T) {
 		t.Errorf("sent %d invalid wake requests", len(calls))
 	}
 }
+
+func TestWakeGuidance(t *testing.T) {
+	t.Parallel()
+	for _, session := range []string{"", "conversation"} {
+		getenv := envFrom(map[string]string{protocol.EnvSession: session})
+		result := runToolCommand(t, getenv, "/tmp/private.sock", "", "schedule_create", "--help")
+		if result.code != exitOK || strings.Contains(result.stdout, "wake_when") != (session != "") {
+			t.Errorf("schedule guidance in %q does not match available wake tools", session)
+		}
+	}
+}
+
+func TestWakeRefused(t *testing.T) {
+	t.Parallel()
+	const refusal = "choose a Design you direct"
+	socket := startToolDaemon(t, &toolFake{failPath: enginev1connect.GoalsApplyGoalProcedure, failMsg: refusal})
+	getenv := envFrom(map[string]string{protocol.EnvSession: "conversation"})
+	cmd := startCallerRun(t, getenv, "--socket", socket, "mcp")
+	cmd.send(mcpInitialize)
+	requireResult(t, cmd.receive(), 1)
+	cmd.send(mcpInitialized)
+	const input = `{"id":"design","designId":"other"}`
+	mcp := callMCPTool(t, cmd, firstToolCallID, "wake_when", json.RawMessage(input))
+	cli := runToolCommand(t, getenv, socket, input, "wake_when")
+	if !mcp.isError || !strings.Contains(mcp.text, refusal) || cli.code != exitFailure ||
+		cli.stdout != "" || cli.stderr != mcp.text+"\n" {
+		t.Errorf("refusal MCP %+v CLI %+v", mcp, cli)
+	}
+	if code := cmd.finish(); code != exitOK {
+		t.Fatalf("mcp exit %d", code)
+	}
+}
