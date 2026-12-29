@@ -16,6 +16,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/inotify"
 )
 
+const (
+	gitMarker    = ".git"
+	commonMarker = "commondir"
+)
+
 // Git reopens the worktree, admin and common directories across commands.
 // Watch paths through every link and ancestor so a temporary rename
 // followed by restoration cannot fool the final identity comparison.
@@ -41,10 +46,10 @@ func withCheckout(
 	if problem := watchCheckoutChildren(w, before.Admin); problem != nil {
 		return nil, problem
 	}
-	if problem := watchGitEntry(w, root, ".git", "gitdir: ", before.Admin); problem != nil {
+	if problem := watchGitEntry(w, root, gitMarker, "gitdir: ", before.Admin); problem != nil {
 		return nil, problem
 	}
-	if problem := watchGitEntry(w, before.Admin, "commondir", "", before.Common); problem != nil {
+	if problem := watchGitEntry(w, before.Admin, commonMarker, "", before.Common); problem != nil {
 		return nil, problem
 	}
 	if problem := use(root); problem != nil {
@@ -65,7 +70,7 @@ func watchGitEntry(w *inotify.Inotify, dir, name, prefix, expected string) error
 	marker := filepath.Join(dir, name)
 	_, err := os.Lstat(marker)
 	if errors.Is(err, os.ErrNotExist) {
-		if expected == dir || name == ".git" {
+		if expected == dir || name == gitMarker {
 			return nil // The worktree and admin paths are already watched.
 		}
 		_, err = watchCheckoutPath(w, "/", expected)
@@ -124,7 +129,7 @@ func checkoutChanged(w *inotify.Inotify) (bool, error) {
 		for _, e := range events {
 			// Self events and queue overflow have no entry name. Ignore
 			// unrelated edits and Git's own transient lock files.
-			if e.Name == "" || e.Name == ".git" || e.Name == "commondir" {
+			if e.Name == "" || e.Name == gitMarker || e.Name == commonMarker {
 				return true, nil
 			}
 		}
