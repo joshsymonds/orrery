@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	jsonwire "encoding/json/v2"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -13,8 +15,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
+type wakeCase struct {
+	name, input, reply string
+}
+
 type wakePeer struct {
-	t *testing.T
+	t     *testing.T
+	cases []wakeCase
 }
 
 func (p wakePeer) ApplyGoal(
@@ -24,15 +31,46 @@ func (p wakePeer) ApplyGoal(
 		req.Header().Get(protocol.HeaderGeneration) != "9" {
 		p.t.Errorf("wake caller headers = %v", req.Header())
 	}
-	// Reflect what the daemon received so each entry point must preserve both the request and the reply.
-	return connect.NewResponse(&v1.ApplyGoalResponse{
-		Result: `{"tool":"` + req.Msg.Tool + `","request":` + req.Msg.Arguments + `}`,
-	}), nil
+	var got map[string]any
+	if err := jsonwire.Unmarshal([]byte(req.Msg.Arguments), &got); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	for _, tc := range p.cases {
+		if tc.name != req.Msg.Tool {
+			continue
+		}
+		var want map[string]any
+		if err := jsonwire.Unmarshal([]byte(tc.input), &want); err != nil {
+			p.t.Errorf("decode %s example: %v", tc.name, err)
+			continue
+		}
+		if reflect.DeepEqual(got, want) {
+			return connect.NewResponse(&v1.ApplyGoalResponse{Result: tc.reply}), nil
+		}
+	}
+	p.t.Errorf("unexpected wake request: %s %s", req.Msg.Tool, req.Msg.Arguments)
+	return connect.NewResponse(&v1.ApplyGoalResponse{}), nil
 }
 
 func TestWakeClients(t *testing.T) {
 	t.Parallel()
-	_, handler := enginev1connect.NewGoalsHandler(wakePeer{t})
+	cases := []wakeCase{
+		{
+			"wake_when",
+			`{"id":"batch","steps":["a","b"],"commands":["build"],"mode":"all","orBlocked":true,"reconsiderAt":"2030-04-01T11:00:00Z"}`,
+			`{"id": "batch", "status": "pending", "mode": "all"}`,
+		},
+		{
+			"wake_when",
+			`{"id":"race","commands":["a","b"],"outcome":"success","at":"2030-04-01T12:00:00Z"}`,
+			`{"id": "race", "status": "pending"}`,
+		},
+		{"wake_when", `{"id":"review","designId":"example"}`, `{"id": "review", "status": "pending"}`},
+		{"wake_inspect", `{}`, `{"waits": [{"id": "batch", "status": "pending"}]}`},
+		{"wake_inspect", `{"id":"batch"}`, `{"id": "batch", "status": "pending"}`},
+		{"wake_cancel", `{"id":"batch"}`, `{"id": "batch", "status": "cancelled"}`},
+	}
+	_, handler := enginev1connect.NewGoalsHandler(wakePeer{t, cases})
 	socket := startToolDaemon(t, handler)
 	getenv := envFrom(map[string]string{protocol.EnvSession: "conversation", protocol.EnvGeneration: "9"})
 	cmd := startCallerRun(t, getenv, "--socket", socket, "mcp")
@@ -42,22 +80,14 @@ func TestWakeClients(t *testing.T) {
 	if !strings.Contains(string(initResult), "wake_when") {
 		t.Error("initialize lacks wake guidance")
 	}
-	for i, tc := range []struct{ name, input string }{
-		{"wake_when", `{"id":"batch","steps":["a","b"],"commands":["build"],"mode":"all","orBlocked":true,"reconsiderAt":"2030-04-01T11:00:00Z"}`},
-		{"wake_when", `{"id":"race","commands":["a","b"],"outcome":"success","at":"2030-04-01T12:00:00Z"}`},
-		{"wake_when", `{"id":"review","designId":"example"}`},
-		{"wake_inspect", `{}`},
-		{"wake_inspect", `{"id":"batch"}`},
-		{"wake_cancel", `{"id":"batch"}`},
-	} {
-		want := `{"tool":"` + tc.name + `","request":` + tc.input + `}`
+	for i, tc := range cases {
 		cli := runToolCommand(t, getenv, socket, tc.input, tc.name)
-		if cli.code != exitOK || cli.stdout != want+"\n" {
-			t.Fatalf("%s CLI %+v, want %s", tc.name, cli, want)
+		if cli.code != exitOK || cli.stdout != tc.reply+"\n" {
+			t.Errorf("%s CLI %+v, want %q", tc.name, cli, tc.reply+"\n")
 		}
 		mcp := callMCPTool(t, cmd, firstToolCallID+i, tc.name, json.RawMessage(tc.input))
-		if mcp.isError || mcp.text != want {
-			t.Fatalf("%s MCP %+v, want %s", tc.name, mcp, want)
+		if mcp.isError || mcp.text != tc.reply {
+			t.Errorf("%s MCP %+v, want %q", tc.name, mcp, tc.reply)
 		}
 	}
 	if code := cmd.finish(); code != exitOK {
