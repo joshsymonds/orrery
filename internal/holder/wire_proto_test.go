@@ -18,7 +18,7 @@ import (
 	holderv1 "github.com/joshsymonds/vada/internal/gen/vada/holder/v1"
 )
 
-// rawMessage reads one length-framed frame from raw and decodes it as an vada.holder.v1 Frame, without FrameReader, so
+// rawMessage reads one length-framed frame from raw and decodes it as a vada.holder.v1 Frame, without FrameReader, so
 // the check is of the bytes a holder sends.
 func rawMessage(t *testing.T, raw *bufio.Reader) *holderv1.Frame {
 	t.Helper()

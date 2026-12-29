@@ -176,7 +176,7 @@ func startFakeUpstream(t *testing.T) (string, <-chan http.Header) {
 	return upstream.URL, seen
 }
 
-// gatewayRun is an `vada gateway` the test started in process on 127.0.0.1:0.
+// gatewayRun is a `vada gateway` the test started in process on 127.0.0.1:0.
 type gatewayRun struct {
 	addr   string
 	out    *gatewayOutput
