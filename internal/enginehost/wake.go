@@ -396,20 +396,21 @@ func (c *Goals) cancelWake(ctx context.Context, actor, id string, now time.Time)
 	if w == nil {
 		return wakeView{}, errors.New("unknown wake id")
 	}
-	if w.Status == wakePending {
-		if len(w.Steps) > 0 {
-			if e := c.refreshPendingSteps(ctx, w); e != nil {
-				return wakeView{}, e
-			}
+	if w.Status != wakePending {
+		return c.visibleWake(ctx, w)
+	}
+	if len(w.Steps) > 0 {
+		if e := c.refreshPendingSteps(ctx, w); e != nil {
+			return wakeView{}, e
 		}
-		w.Status, w.Reason = wakeCancelled, "wait cancelled"
-		if saveErr := c.saveWake(ctx, w, now, true); saveErr != nil {
-			return wakeView{}, saveErr
-		}
-		c.Wake()
-		if c.WakeCaller != nil {
-			c.WakeCaller()
-		}
+	}
+	w.Status, w.Reason = wakeCancelled, "wait cancelled"
+	if saveErr := c.saveWake(ctx, w, now, true); saveErr != nil {
+		return wakeView{}, saveErr
+	}
+	c.Wake()
+	if c.WakeCaller != nil {
+		c.WakeCaller()
 	}
 	return c.visibleWake(ctx, w)
 }
