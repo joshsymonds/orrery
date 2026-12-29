@@ -10,15 +10,15 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 // nodeImportPath is the import path of the internal/node package, which panehosts.go must not import.
-const nodeImportPath = "github.com/joshsymonds/orrery/internal/node"
+const nodeImportPath = "github.com/joshsymonds/vada/internal/node"
 
 // inboxRow is one row of a host's inbox, as the store file holds it: the item's id and the name of its kind, the
 // marshaled Result of the item, nil until one settles it, and the time the item settled, which is NULL until then.

@@ -9,8 +9,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // Answer runs the host-work item work and returns the Result it answers with. It serves the host-work kinds from launch

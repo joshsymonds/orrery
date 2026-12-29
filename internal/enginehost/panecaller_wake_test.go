@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/fleettest"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/fleettest"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // Synthetic values only. The controller, the agent of host b and the tmux socket are invented.

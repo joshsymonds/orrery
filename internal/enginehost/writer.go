@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/telemetry"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
 const (

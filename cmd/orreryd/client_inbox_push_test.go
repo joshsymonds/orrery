@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clientinbox"
-	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
-	"github.com/joshsymonds/orrery/internal/push"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/clientinbox"
+	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
+	"github.com/joshsymonds/vada/internal/push"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestDeviceForgottenKeepsSubscription checks that a tidy tick forgets a device with its items but leaves the device's

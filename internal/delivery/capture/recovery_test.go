@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // The worker loses its direct child to the parent-death signal. The worker's

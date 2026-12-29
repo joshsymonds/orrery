@@ -3,8 +3,8 @@ package palette_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/palette"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/palette"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 func TestColourValues(t *testing.T) {

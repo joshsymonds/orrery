@@ -6,9 +6,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/store"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // SessionTotals answers the totals of the requests one orrery session made, for each account, model and agent type, the

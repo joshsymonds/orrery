@@ -13,7 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // TestStoreReadHandleReadsWhileAWriteHoldsTheWriter holds the writer inside writeDB until the deferred

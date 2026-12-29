@@ -14,11 +14,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/goal"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/wake"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/goal"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/wake"
 )
 
 const (

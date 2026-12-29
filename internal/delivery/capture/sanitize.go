@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/redact"
+	"github.com/joshsymonds/vada/internal/redact"
 )
 
 const (

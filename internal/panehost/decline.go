@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/cli"
-	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/vada/internal/cli"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 // DeclinePane declines the open question of pane on the host's DefaultServer by sending it a guarded Escape, through

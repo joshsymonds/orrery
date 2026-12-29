@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepEndTestOpen is the opening tag of a step_end block of step s1 by the implementer agent, ended done and passed.

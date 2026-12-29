@@ -11,9 +11,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // checkStarted is the History cause of each run of a check, committed before

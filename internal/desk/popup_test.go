@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/desk"
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/desk"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // fakeTools puts a fake notify-send and pw-play first on PATH. Each records its argv NUL-separated

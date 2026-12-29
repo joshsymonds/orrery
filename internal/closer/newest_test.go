@@ -3,7 +3,7 @@ package closer
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // TestNewestOtherSessionPicksTheMostRecentlyActiveKeptSession checks the session a closing client moves to, on

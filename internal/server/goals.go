@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/goal"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/goal"
 )
 
 func showGoal(row *v1.HeadlessSession, data []byte, now time.Time, detail bool) {

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // TestStopThenDrainKillsAHolderThatGaveNoAnswerWithoutAskingAgain hands stopThenDrain a holder whose attach failed for

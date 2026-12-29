@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 // int64Ptr returns a pointer to v, for an optional count or cost.

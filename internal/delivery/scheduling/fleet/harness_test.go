@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 )
 
 const gib = int64(1) << 30

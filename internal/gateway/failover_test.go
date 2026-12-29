@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // The accounts, tokens, directories and sessions the failover tests serve are invented. work-1, work-2 and work-3 are

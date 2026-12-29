@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // passRounds is a CallerPass that counts the rounds of the pass it wraps, each counted once the pass has returned. A test

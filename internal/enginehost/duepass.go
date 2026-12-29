@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // LedgerDueAccounts names the account of a due row from the ledger: the account of the newest request of the Claude

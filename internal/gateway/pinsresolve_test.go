@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // The accounts, tokens and directories the Pins.Resolve gateway test names. They are invented. The alpha pin holds

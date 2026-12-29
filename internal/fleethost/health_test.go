@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/vada/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 // healthReceivedAt returns the time the controller received the health that the tests' host sends.

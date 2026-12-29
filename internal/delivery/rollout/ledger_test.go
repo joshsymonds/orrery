@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
 )
 
 var errCrashed = errors.New("the controller died here")

@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/wake"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/wake"
 )
 
 func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {

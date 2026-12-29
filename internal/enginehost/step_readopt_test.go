@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepsRig is a manager and the Steps that start its steps, over one store. The manager's sessions hold their holders

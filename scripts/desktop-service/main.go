@@ -15,11 +15,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/push"
-	"github.com/joshsymonds/orrery/internal/server"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/push"
+	"github.com/joshsymonds/vada/internal/server"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 const login = "capture@example.invalid"

@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clientinbox"
-	"github.com/joshsymonds/orrery/internal/clientsend"
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/clientinbox"
+	"github.com/joshsymonds/vada/internal/clientsend"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // errNoClientSender is the error a pane message's Result is settled with when no client sender is set to settle it.

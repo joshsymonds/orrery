@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // A held fire remains inspectable even after a one-shot leaves the queue.

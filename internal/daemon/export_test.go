@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // EndGoneSessions runs the gone check on server, with observers as the observers of the state changes it makes.

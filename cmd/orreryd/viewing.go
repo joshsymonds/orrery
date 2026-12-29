@@ -4,8 +4,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/notice"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // viewWindow is how long after its input a viewing report holds the notice for the key it names.

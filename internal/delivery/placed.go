@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/portable"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/portable"
 )
 
 type commandNode interface {

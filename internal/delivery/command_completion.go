@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // A conversational Director can submit both ordinary and Design commands.

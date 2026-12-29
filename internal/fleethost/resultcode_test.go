@@ -8,10 +8,10 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/node"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 // TestFleetIsProtobufResultCodeMapsHolderErrors checks that each result_code a failed holder op can carry gives the error that

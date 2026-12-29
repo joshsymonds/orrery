@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // LinkedProject checks a linked checkout's registration on its own host.

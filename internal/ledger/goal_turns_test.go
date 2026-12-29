@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 func TestGoalUsageMixedPriority(t *testing.T) {

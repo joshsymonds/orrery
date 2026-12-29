@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // recordingRig is a manager whose writer applies to a store the test reads and writes too. The applier records every

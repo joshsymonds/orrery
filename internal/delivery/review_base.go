@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // A plan's first marker identifies the comparison used for Reviewer diffs.

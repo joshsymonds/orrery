@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/route"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/route"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // writeReadFrame writes one read report of pane, read at the unix seconds read, to the daemon socket at path, as the

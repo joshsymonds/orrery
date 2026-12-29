@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // VerificationPage keeps each inspection as small as a list in the brief.

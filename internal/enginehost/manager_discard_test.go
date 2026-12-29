@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // promptStatesOf returns the prompt states of session id in the store at path, failing the test when the read fails.

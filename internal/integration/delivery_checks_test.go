@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // holdFirstCheck commits a mandatory check that builds in its checkout and

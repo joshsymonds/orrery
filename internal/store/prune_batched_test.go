@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // openPruneStore opens a migrated store at a new path, with opts, and returns it and its path. It closes when the test

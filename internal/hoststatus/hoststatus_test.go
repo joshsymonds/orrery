@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/hoststatus"
 )
 
 const validOutput = `[{"label":"cpu","value":"12%","percent":12.5,"level":"ok"},` +

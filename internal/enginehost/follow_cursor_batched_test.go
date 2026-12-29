@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // batchApplier stores ops in s as the store does, and counts the calls that store. When holdNext has armed it, its next call

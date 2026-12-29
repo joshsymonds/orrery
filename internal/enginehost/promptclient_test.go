@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // promptWithClient is what a test reads of an engine_prompt event: its text, prompt id, sender and client.

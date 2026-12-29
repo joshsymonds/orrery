@@ -7,13 +7,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/rpcretry"
-	"github.com/joshsymonds/orrery/internal/store"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/rpcretry"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // routesReadMessage is the internal message of a route registry read the store fails to answer.

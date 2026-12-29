@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ErrNoGroup reports that no account group has the id asked for.

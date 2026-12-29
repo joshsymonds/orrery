@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/engine/session"
 )
 
 // goalTurn reports whether the Goal handles this turn and whether the step stays open.

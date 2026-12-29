@@ -11,7 +11,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/goal"
+	"github.com/joshsymonds/vada/internal/goal"
 )
 
 const goalListVerb = "list"

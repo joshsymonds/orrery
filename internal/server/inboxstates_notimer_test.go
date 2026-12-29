@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Conversation ids of the no-timer tests, 32 hex digits each as session ids are. The two cases share one store, so the

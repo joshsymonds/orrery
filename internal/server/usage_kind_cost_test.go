@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/server"
-	"github.com/joshsymonds/orrery/internal/store"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/server"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // kindFinish is the finish of a request that completed as model, with listCost as its billed and list cost. Its

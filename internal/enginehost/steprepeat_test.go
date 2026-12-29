@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/engine/session"
 )
 
 // stepLoopRepeatRounds is how many returns that fail alike end a step checks_failed: the first is sent back, and the

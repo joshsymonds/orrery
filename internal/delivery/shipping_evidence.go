@@ -6,8 +6,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/knowledge"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // carryEvidence lets the agents of a combination read what the agents of its sources, and of an earlier combination

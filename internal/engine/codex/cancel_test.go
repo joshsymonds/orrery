@@ -7,8 +7,8 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/joshsymonds/orrery/internal/engine/codex"
-	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/engine/codex"
+	"github.com/joshsymonds/vada/internal/engine/session"
 )
 
 // A fleet follow can lose reach while its write waits for the holder's acknowledgement.

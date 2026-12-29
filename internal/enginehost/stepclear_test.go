@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // serveStopSpy replaces the socket of the live holder in dir, whose processes pids records, with one that answers each

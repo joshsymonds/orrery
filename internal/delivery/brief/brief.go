@@ -10,9 +10,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/delivery/assurance"
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/assurance"
+	"github.com/joshsymonds/vada/internal/delivery/obligation"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // A brief carries the text its reader works from, extracts of the rest and the latest few of each list, and says where

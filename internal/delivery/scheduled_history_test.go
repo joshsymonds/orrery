@@ -9,9 +9,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/inotify"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/inotify"
 )
 
 func TestLegacyRetiredProfiles(t *testing.T) {

@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/store/postgres"
+	"github.com/joshsymonds/vada/internal/store/postgres"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ErrUnavailable reports a missing or unavailable controller database.

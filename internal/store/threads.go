@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // KindService shares the conversation event log but has no holder to adopt,

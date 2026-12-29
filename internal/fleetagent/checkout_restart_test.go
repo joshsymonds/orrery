@@ -9,9 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 type checkoutFleet struct {

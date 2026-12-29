@@ -6,17 +6,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/server"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/server"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // execStoreRow runs one insert of an invented row on raw, and fails the test on error.

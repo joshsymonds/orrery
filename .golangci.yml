@@ -16,7 +16,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/joshsymonds/orrery
+        - github.com/joshsymonds/vada
 
     golines:
       max-len: 120
@@ -381,19 +381,19 @@ linters:
         # Bubble Tea's Update returns the tea.Model interface by the framework's contract.
         - charm.land/bubbletea/v2.Model
         # paneregistry.SystemProc returns the Proc interface, the process view that tests substitute, by its contract.
-        - github.com/joshsymonds/orrery/internal/paneregistry.Proc
+        - github.com/joshsymonds/vada/internal/paneregistry.Proc
         # holderhost.Host's OpenGone returns the Gone interface, the gone session's view that a holder on any host
         # satisfies, by the Host contract.
-        - github.com/joshsymonds/orrery/internal/holderhost.Gone
+        - github.com/joshsymonds/vada/internal/holderhost.Gone
         # node.Tailnet returns the WhoIs interface, which the tailscaled client satisfies, by the node package's contract.
-        - github.com/joshsymonds/orrery/internal/node.WhoIs
+        - github.com/joshsymonds/vada/internal/node.WhoIs
         # hostexec's constructors return its Host, Hosts and Held interfaces, which engine code is handed by its contract.
-        - github.com/joshsymonds/orrery/internal/hostexec.Host
-        - github.com/joshsymonds/orrery/internal/hostexec.Hosts
-        - github.com/joshsymonds/orrery/internal/hostexec.Held
+        - github.com/joshsymonds/vada/internal/hostexec.Host
+        - github.com/joshsymonds/vada/internal/hostexec.Hosts
+        - github.com/joshsymonds/vada/internal/hostexec.Held
         # fleethost.Keeper's Feed returns the FollowFeed interface, the reader of a follow's pushes that the Keeper hands
         # out by its contract, and fleetctl.Keeper answers it with the same interface.
-        - github.com/joshsymonds/orrery/internal/fleethost.FollowFeed
+        - github.com/joshsymonds/vada/internal/fleethost.FollowFeed
 
     wrapcheck:
       ignore-sigs:

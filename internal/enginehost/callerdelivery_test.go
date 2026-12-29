@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // armedRetry is a retry timer the fake NewTimer of a callerRun armed: its duration, and the channel the test fires it on.

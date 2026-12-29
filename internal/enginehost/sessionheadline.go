@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // sessionHeadlineSchema is the structured output a headline call must return: a headline and a conversation summary.

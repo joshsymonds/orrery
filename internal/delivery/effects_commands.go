@@ -13,12 +13,12 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // offeredMark is left before a node is told of a guarded command, so that a

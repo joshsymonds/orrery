@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/publication"
 )
 
 const (

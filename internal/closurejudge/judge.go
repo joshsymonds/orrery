@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Instruction asks whether a conversation is closed. It answers closed true only when the user decisively ended the

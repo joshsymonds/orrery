@@ -14,13 +14,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/push"
-	"github.com/joshsymonds/orrery/internal/route"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/deskstream"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/push"
+	"github.com/joshsymonds/vada/internal/route"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // fakePanes is a PaneQuestions over the panes in panes, by id. A pane it does not hold is one tmux lists no pane with.

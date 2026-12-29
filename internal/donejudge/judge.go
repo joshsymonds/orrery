@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/route"
 )
 
 const instruction = "Judge whether a coding agent's final message at the end of its turn needs its user. Answer needed true when it asks anything, offers choices, reports a failure, error, blocker or unfinished work, or asks for a review, decision or action, and whenever unsure. Answer needed false only when it reports finished work that needs nothing. Answer why in one short sentence."

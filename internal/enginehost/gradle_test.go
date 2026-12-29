@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // fakeGradleScript stands in for gradle. Its build runs until gradle.release exists in its working directory. As Gradle

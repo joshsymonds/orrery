@@ -9,15 +9,15 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/clientsend"
-	"github.com/joshsymonds/orrery/internal/fleetctl"
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/clientsend"
+	"github.com/joshsymonds/vada/internal/fleetctl"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // panesRouter answers orrery.v1.Panes by the host that each call names. Every call goes to its host through the Hosts

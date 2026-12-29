@@ -11,10 +11,10 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
 // nodeLaunchKeeper is the Keeper of a host whose node carries out its launches. A launch Work goes to the node in its wire form,

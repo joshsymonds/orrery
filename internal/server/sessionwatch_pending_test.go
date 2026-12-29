@@ -9,8 +9,8 @@ import (
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // The waits labels a card carries, as PendingEvent.waits names them.

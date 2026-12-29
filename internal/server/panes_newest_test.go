@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Fixed transcript stamps and their unix seconds, for the newest_reply fixtures.

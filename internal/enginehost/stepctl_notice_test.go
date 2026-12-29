@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepCtlDropApplier stores engine ops through db, except the StepEnd of dropID, which it refuses as a step row that is

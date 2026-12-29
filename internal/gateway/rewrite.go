@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/llmroutes"
 )
 
 // Request fields the rewrite reads or writes, at the top level or nested in a cache_control marker.

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // A failed receipt ends sender recovery. Close only its outstanding prompt

@@ -210,9 +210,9 @@ const file_orrery_engine_v1_goals_proto_rawDesc = "" +
 	"\x11ApplyGoalResponse\x12\x16\n" +
 	"\x06result\x18\x01 \x01(\tR\x06result2]\n" +
 	"\x05Goals\x12T\n" +
-	"\tApplyGoal\x12\".orrery.engine.v1.ApplyGoalRequest\x1a#.orrery.engine.v1.ApplyGoalResponseB\xca\x01\n" +
+	"\tApplyGoal\x12\".orrery.engine.v1.ApplyGoalRequest\x1a#.orrery.engine.v1.ApplyGoalResponseB\xc8\x01\n" +
 	"\x14com.orrery.engine.v1B\n" +
-	"GoalsProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"GoalsProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_goals_proto_rawDescOnce sync.Once

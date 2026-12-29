@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Rename sets the title of the headless session id to title, the owner's words. The title is cleaned by

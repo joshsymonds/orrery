@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // sessionWatchPoll is how often watch reads the store for new events.

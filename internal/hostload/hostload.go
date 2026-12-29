@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 // Read reads proc/loadavg and proc/meminfo from fsys and returns the load of the host they describe over cpus CPUs.

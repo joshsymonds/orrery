@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // The controller can serve owner edits and resume probes before the first

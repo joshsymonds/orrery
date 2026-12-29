@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // stepCheck is the result of one check of a step's done return.

@@ -11,10 +11,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	engine "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	engine "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func TestSessionDefaultPlacement(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/conversation"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/conversation"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 )
 
 // contextCache serves the context figure of a row's transcript to the Sessions lists. A transcript is read once per

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/closurejudge"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/closurejudge"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Synthetic values only; no test reaches the real claude binary or a real clock.

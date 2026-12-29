@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // intentHelperEnv, set to 1, makes TestRunClaudeHelperProcess run when the test binary re-runs as its helper.

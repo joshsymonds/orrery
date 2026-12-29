@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/route"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/vada/internal/notice"
+	"github.com/joshsymonds/vada/internal/route"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // secondsPerDay is a day in unix seconds, the unit the history's times are counted in.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
 )
 
 // stallSendTimeout is the Watch send deadline of the blocked-send tests. It is far longer than the test binary's

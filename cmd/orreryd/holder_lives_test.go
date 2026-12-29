@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // TestHolderLivesWhileItsLockIsHeld checks that a holder counts as running from the moment it holds its session lock.

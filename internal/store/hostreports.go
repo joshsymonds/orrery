@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // HostReport is the last heartbeat a host reported. Host is the orrery name of the host, Heard the time the controller

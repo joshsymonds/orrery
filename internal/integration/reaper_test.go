@@ -15,10 +15,10 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/childproc"
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/childproc"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // Every process a test starts must die with the test binary, however it dies. A test binary that go test's timeout

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/gateway/awssig"
+	"github.com/joshsymonds/vada/internal/gateway/awssig"
 )
 
 // stringHeaderType is the event-stream header value type for a UTF-8 string, which is the only type Bedrock's own

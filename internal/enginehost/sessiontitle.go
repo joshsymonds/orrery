@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // sessionTitleSchema is the structured output a title call must return.

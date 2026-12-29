@@ -18,9 +18,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery"
-	"github.com/joshsymonds/orrery/internal/delivery/artifacts"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery"
+	"github.com/joshsymonds/vada/internal/delivery/artifacts"
 )
 
 const (

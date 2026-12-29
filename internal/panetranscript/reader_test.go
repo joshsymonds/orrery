@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/conversation"
+	"github.com/joshsymonds/vada/internal/conversation"
 )
 
 // stamp returns the RFC 3339 timestamp of the unix second s, in UTC.

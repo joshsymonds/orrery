@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stdinLines returns the lines the fake claude in dir has read from its stdin, in order.

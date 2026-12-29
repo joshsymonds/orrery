@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // gradleHomeName is the directory under the state directory that GradleEnviron makes the GRADLE_USER_HOME of every child

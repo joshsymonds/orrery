@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 func (j *job) activate(

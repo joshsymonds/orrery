@@ -8,9 +8,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/orrery/internal/rpcretry"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
 // stepResultArgs is the arguments of step_result. Field names one top-level field of the step's result, and Item one

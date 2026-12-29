@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/summary"
+	"github.com/joshsymonds/vada/internal/summary"
 )
 
 // HostChoice is a host that a proposal may place a session on: its name, its load and memory use as percentages, and

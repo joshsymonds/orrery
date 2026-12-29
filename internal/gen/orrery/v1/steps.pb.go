@@ -394,9 +394,9 @@ const file_orrery_v1_steps_proto_rawDesc = "" +
 	"\x04Hold\x12\x1b.orrery.v1.StepsHoldRequest\x1a\x1c.orrery.v1.StepsHoldResponse\x12D\n" +
 	"\x05Nudge\x12\x1c.orrery.v1.StepsNudgeRequest\x1a\x1d.orrery.v1.StepsNudgeResponse\x12A\n" +
 	"\x04Stop\x12\x1b.orrery.v1.StepsStopRequest\x1a\x1c.orrery.v1.StepsStopResponse\x12G\n" +
-	"\x06Result\x12\x1d.orrery.v1.StepsResultRequest\x1a\x1e.orrery.v1.StepsResultResponseB\x9f\x01\n" +
+	"\x06Result\x12\x1d.orrery.v1.StepsResultRequest\x1a\x1e.orrery.v1.StepsResultResponseB\x9d\x01\n" +
 	"\rcom.orrery.v1B\n" +
-	"StepsProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
+	"StepsProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
 var (

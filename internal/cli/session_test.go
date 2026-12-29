@@ -15,10 +15,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/cli"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/cli"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // sessionFakeID is the id the fake Engine returns from Start.

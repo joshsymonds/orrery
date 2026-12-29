@@ -8,9 +8,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/delivery/assurance"
-	"github.com/joshsymonds/orrery/internal/delivery/guidance"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/assurance"
+	"github.com/joshsymonds/vada/internal/delivery/guidance"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // A member's own Release resumes what a shared one planned and failed on. A

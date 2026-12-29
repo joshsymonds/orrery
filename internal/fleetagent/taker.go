@@ -9,9 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/rpcretry"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
 // Take holds the controller's Take stream open for the host and carries out each Work the stream delivers. Each Work is

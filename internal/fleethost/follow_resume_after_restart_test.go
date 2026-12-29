@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // pendingFeed is a FollowFeed that gives its bytes once, in order, and never settles.

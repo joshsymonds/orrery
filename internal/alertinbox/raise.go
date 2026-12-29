@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/clientinbox"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/push"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/clientinbox"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/notice"
+	"github.com/joshsymonds/vada/internal/push"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // supersededReason is the reason an alert is cleared when a newer alert of its key is raised.

@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 // dirLedgerCaller and dirLedgerSession are the caller's account uuid and Claude session the directory ledger tests send

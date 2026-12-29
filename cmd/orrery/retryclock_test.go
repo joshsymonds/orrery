@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/rpcretry"
+	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
 // retryClock is an rpcretry.Clock whose time moves only when a retry waits: each wait advances the time by the wait.

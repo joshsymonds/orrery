@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // The caller key, the wrong key and the household key are invented. patchbayKeyHeader is the header a caller presents

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // LastTurnEnds maps each session id to the at of its newest session_changed event whose payload sets state to

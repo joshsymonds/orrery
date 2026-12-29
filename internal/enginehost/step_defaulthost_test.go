@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/fleettest"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/fleettest"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // defaultHostRig is a Steps over a fleet of hosts a and b. The fleet's controller is the Steps' own host, and defaultHost

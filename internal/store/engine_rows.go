@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // EngineRow is one headless engine session row, copied from its sessions columns. Tracked is set when the row's

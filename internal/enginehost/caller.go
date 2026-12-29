@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // callerOf returns the session or pane that header names as the caller, and false when it names neither. An

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepWireFixture is a Steps configured with a Haiku caller and a clock the test sets by hand.

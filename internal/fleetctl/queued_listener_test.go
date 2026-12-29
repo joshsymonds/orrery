@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/fleetctl"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 // queuedItem is one call of the hook OnQueued sets: the host and the store id of the item the Keeper queued.

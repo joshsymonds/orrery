@@ -1,7 +1,7 @@
 package push
 
 import (
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Wanted reports whether a transition into to sends a Web Push. Waiting and done always do. Other states never do.

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Synthetic host names and times. The times are fixed, so no test reads a real clock. hostHealthAlpha sorts before

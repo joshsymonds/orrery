@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/paneregistry"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/vada/internal/paneregistry"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // tmuxCountScript is a tmux that appends its argv, on one line with its newlines made spaces, to the file CALLS, then

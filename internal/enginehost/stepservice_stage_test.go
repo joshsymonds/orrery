@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestStepMessageCarriesStage checks that stepMessage fills the stage and its start.

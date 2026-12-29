@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
-	"github.com/joshsymonds/orrery/internal/telemetry"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
+	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
 // inboxNowUnix is the unix second the inbox gauge's clock reads in TestInboxFullnessGaugePerHeardHost.

@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 func partialDiscovery() (*state, *v1.Review, *v1.Invocation) {

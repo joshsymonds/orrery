@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // A Reviewer experiments in its own scratch checkout, then gives a valid verdict.

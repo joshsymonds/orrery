@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // deliveryLate is the valid return the script gives on any turn after the last one an execution may take, so a turn

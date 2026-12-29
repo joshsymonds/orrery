@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // TestTreePIDsMatchOnlyTheTestsServer forces the order that killed another test's tree: a tree for a pts runs on one

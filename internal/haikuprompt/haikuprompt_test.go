@@ -3,7 +3,7 @@ package haikuprompt_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
 )
 
 // TestInputPutsTheMaterialFirstAndTheInstructionLast lays out two parts and an instruction: each part in its tag, in

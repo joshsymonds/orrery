@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/server"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/server"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // watchReadsWanted is the number of reads a stream held open must report: one at its first step and three more, one

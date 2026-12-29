@@ -6,8 +6,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/node"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 // writeSettler is the part of a HostWork that keeps the write ids of its follows. SettleWrite names a write whose Result

@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 const (

@@ -9,7 +9,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // Write writes the role file of configHome, <configHome>/orrery/role-definitions.toml, with one table per role in rs,

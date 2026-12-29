@@ -5,8 +5,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // TestInitNamesAgent covers the rule the init event's agents list must meet for a step to run its agent.

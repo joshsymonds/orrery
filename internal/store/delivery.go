@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ErrDeliveryConflict reports a SaveDeliveryVersion that does not follow the stored record: its version is not the next one,

@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/inotify"
+	"github.com/joshsymonds/vada/internal/inotify"
 )
 
 // The driven clock is a directory the Driver owns. In it, the file named clockName holds the clock's time in unix

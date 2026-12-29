@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // GoalTurnWrites lists prompt and answer identities from the turn in which

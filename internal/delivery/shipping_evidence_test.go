@@ -13,10 +13,10 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
-	"github.com/joshsymonds/orrery/internal/delivery/guidance"
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/acceptance"
+	"github.com/joshsymonds/vada/internal/delivery/guidance"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // ran counts how often commands appended a line to a file.

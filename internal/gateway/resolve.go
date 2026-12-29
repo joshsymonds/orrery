@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/llmroutes"
 )
 
 // ErrNoContext is returned when the route registry holds no context a request names.

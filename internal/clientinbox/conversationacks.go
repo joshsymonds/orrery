@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // ConversationAckStore is the store a device's acks of its place in conversations are written to. *store.Store

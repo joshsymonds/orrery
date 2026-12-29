@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/paneregistry"
-	"github.com/joshsymonds/orrery/internal/panetranscript"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/state"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/paneregistry"
+	"github.com/joshsymonds/vada/internal/panetranscript"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/state"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // interruptTool is the @orrery_tool value of a Bash call that a turn started and no end event has cleared.

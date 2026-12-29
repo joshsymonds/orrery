@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // fakeClaudeScript stands in for claude. It writes the path it runs as and then its arguments, one to a line, to a file

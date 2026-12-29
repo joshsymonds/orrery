@@ -10,7 +10,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // Call is one call a Recorder received.

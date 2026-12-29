@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
-	"github.com/joshsymonds/orrery/internal/wake"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/wake"
 )
 
 func TestWakeAggregateReplay(t *testing.T) {

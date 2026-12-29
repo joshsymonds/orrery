@@ -9002,8 +9002,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x06Picker\x124\n" +
 	"\x03Ask\x12\x15.orrery.v1.AskRequest\x1a\x16.orrery.v1.AskResponse\x124\n" +
 	"\x03Run\x12\x15.orrery.v1.RunRequest\x1a\x16.orrery.v1.RunResponse\x12@\n" +
-	"\aPropose\x12\x19.orrery.v1.ProposeRequest\x1a\x1a.orrery.v1.ProposeResponseB\xa0\x01\n" +
-	"\rcom.orrery.v1B\vOrreryProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
+	"\aPropose\x12\x19.orrery.v1.ProposeRequest\x1a\x1a.orrery.v1.ProposeResponseB\x9e\x01\n" +
+	"\rcom.orrery.v1B\vOrreryProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
 var (

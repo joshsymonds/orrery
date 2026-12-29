@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // Exec is the git and file-system operations of one remote host. It has the methods of hostexec.Host, which it runs

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/codex"
-	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/engine/codex"
+	"github.com/joshsymonds/vada/internal/engine/session"
 )
 
 func TestResumeHistorySuppressesAppliedPrompt(t *testing.T) {

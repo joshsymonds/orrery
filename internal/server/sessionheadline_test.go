@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // fixedHeadlineHaiku is a haiku caller that answers every call with the same headline.

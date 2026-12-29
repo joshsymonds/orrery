@@ -13,21 +13,21 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery/artifacts"
-	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
-	"github.com/joshsymonds/orrery/internal/delivery/peer"
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery/artifacts"
+	"github.com/joshsymonds/vada/internal/delivery/knowledge"
+	"github.com/joshsymonds/vada/internal/delivery/peer"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 const (

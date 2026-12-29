@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
 )
 
 // link makes name a symbolic link to target, as Git records it.

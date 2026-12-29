@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // TestGatewayCapacityFlag checks that --capacity sets how many requests the gateway serves at once, that it defaults

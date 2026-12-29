@@ -10,10 +10,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/server"
-	"github.com/joshsymonds/orrery/internal/store"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/server"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepSessionName is the id of the step the watch tests stream, and stepStatusAbsent the id of a step session the fake

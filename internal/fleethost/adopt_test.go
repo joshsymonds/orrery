@@ -5,9 +5,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
 // holderLiveResult returns the Result that a host answers a launch with when the session's holder is live already.

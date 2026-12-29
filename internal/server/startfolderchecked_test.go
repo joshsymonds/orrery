@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // TestStartFolderCheckedQueuesOneCheckAndForwardsResolved starts a session on host b in a folder under b's root,

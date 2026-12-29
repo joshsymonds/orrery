@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/alertinbox"
-	"github.com/joshsymonds/orrery/internal/alerts"
-	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/push"
-	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/vada/internal/alertinbox"
+	"github.com/joshsymonds/vada/internal/alerts"
+	"github.com/joshsymonds/vada/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/notice"
+	"github.com/joshsymonds/vada/internal/push"
+	"github.com/joshsymonds/vada/internal/route"
 )
 
 const (

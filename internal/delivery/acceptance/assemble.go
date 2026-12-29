@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
 )
 
 // Integrate merges accepted Candidates, in the order given, on the target's current base. The result is a new

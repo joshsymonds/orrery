@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/joshsymonds/orrery/internal/engine/capture"
+	"github.com/joshsymonds/vada/internal/engine/capture"
 )
 
 func main() {

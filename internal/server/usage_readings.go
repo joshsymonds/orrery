@@ -5,7 +5,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 )
 
 // Readings answers the usage limit readings the ledger holds, one for each account and claim. A nil ledger answers

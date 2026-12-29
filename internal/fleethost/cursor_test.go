@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/fleettest"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/fleettest"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
 // reattachLines is the number of lines the child of TestSessionOutputPushedReattachBelowConsumed writes. Each line is eight

@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestSettledHostWorkClearedAtSettle queues a git, a file, a launch and a send-text item for one host. SettleWork settles

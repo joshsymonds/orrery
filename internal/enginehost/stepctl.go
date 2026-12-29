@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/startctx"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/startctx"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepStoppedEnd is the end a step ended by Stop stores.

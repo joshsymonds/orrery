@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/goal"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
-	"github.com/joshsymonds/orrery/internal/storetest"
-	"github.com/joshsymonds/orrery/internal/wake"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/goal"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/storetest"
+	"github.com/joshsymonds/vada/internal/wake"
 )
 
 func TestWakeHeldRecovery(t *testing.T) {

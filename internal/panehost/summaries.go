@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/daemon"
-	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/summary"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/daemon"
+	"github.com/joshsymonds/vada/internal/node"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/summary"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // serverSummarizer is the summarizer of one tmux server, as the host calls it. Its methods are held as func values, so

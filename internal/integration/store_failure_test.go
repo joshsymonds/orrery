@@ -11,12 +11,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
-	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // storeUnavailableLog is the message orreryd logs when it serves hooks and notifications without its store.

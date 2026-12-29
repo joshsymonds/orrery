@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/fleetagent"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/fleetagent"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 // removedTell is what the records-removed listener of a test is told of one Work: the id of the Work, and the errors of

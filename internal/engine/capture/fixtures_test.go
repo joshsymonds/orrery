@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/wire"
+	"github.com/joshsymonds/vada/internal/engine/wire"
 )
 
 // fixtureDir holds the recorded probe fixtures, relative to this package.

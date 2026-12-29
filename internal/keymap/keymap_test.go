@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/keymap"
+	"github.com/joshsymonds/vada/internal/keymap"
 )
 
 // treeOrder returns the expected display order of the tree surface, one key per entry, with the action each key runs.

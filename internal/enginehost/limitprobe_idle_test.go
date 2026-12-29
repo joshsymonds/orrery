@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // The invented ids and fixed values of the idle-probe tests. The gateway URL is never reached, since the Exec seam

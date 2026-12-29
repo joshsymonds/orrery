@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // errTreeRead is the error the fake git runner gives for a read of a writing step's HEAD tree that it fails.

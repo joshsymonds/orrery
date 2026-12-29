@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // A plan refers only to retained blobs. Rebuilding the index from the two

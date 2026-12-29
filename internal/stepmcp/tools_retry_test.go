@@ -14,11 +14,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/cli"
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/exectest"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/cli"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/exectest"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
 )
 
 // testClock is the retry clock of a test. Its time moves only when a retry waits, so a retry costs no real time. onWait,

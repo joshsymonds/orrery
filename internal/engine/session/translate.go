@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/wire"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/engine/wire"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Wire spellings of the message roles, content blocks, stream events and deltas the translator reads.

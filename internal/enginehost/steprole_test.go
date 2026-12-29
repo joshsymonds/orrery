@@ -13,16 +13,16 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/roles"
-	"github.com/joshsymonds/orrery/internal/roles/rolestest"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/roles"
+	"github.com/joshsymonds/vada/internal/roles/rolestest"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepRoleMarker opens each start's record in the file the recording claude writes.

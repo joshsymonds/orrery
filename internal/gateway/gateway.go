@@ -17,11 +17,11 @@ import (
 
 	"golang.org/x/sync/semaphore"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/gateway/awssig"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/gateway/awssig"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // DefaultCapacity limits simultaneous upstream requests across proxy and model endpoints.

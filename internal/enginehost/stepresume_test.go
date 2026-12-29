@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // writeResumeFiles writes fakeclaude.next, which makes the resume prompt play READDONE, and fakeclaude.release, which

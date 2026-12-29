@@ -3,7 +3,7 @@ package delivery
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
 )
 
 func TestCaptureWithoutExitRemainsUnknown(t *testing.T) {

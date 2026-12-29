@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // RoutesSnapshot is the route registry with the default account, the token of each account and the directories the

@@ -7,10 +7,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/server"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/server"
 )
 
 // promptClientTransport sends every request as allowedLogin, with the client header set to client.

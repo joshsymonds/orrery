@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/acceptance"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // A crash after Git finished and before the Ledger was stored leaves the same combination to find.

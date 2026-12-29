@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestFailedServiceReceipt(t *testing.T) {

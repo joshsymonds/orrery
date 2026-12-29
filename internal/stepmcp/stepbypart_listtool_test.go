@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // listingAsk is one CallerListings call the listing daemon received, with the caller it named.

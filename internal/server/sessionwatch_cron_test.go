@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestCronDeliverPromptLeavesSpeakLabel records an owner interrupt on eventEngine, which labels the pending event

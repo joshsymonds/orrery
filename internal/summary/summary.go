@@ -15,12 +15,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/childproc"
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/stamp"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/childproc"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/stamp"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // DefaultTimeout bounds one summary run when Config.Timeout is zero.

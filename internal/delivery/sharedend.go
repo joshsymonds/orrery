@@ -11,8 +11,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
 )
 
 // The result store can be away for a while, and shared runs go on without it. The private directories of the requests

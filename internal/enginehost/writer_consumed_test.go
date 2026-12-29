@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // consumedAt returns an EngineConsumed of session id that sets only the consumed offset.

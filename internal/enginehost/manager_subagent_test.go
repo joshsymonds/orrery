@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // subagentBlocks returns the number of engine_block events in history whose parent tool use is parent.

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // CronFireStore is the set of cron job operations the cron scheduler fires jobs from. *store.Store satisfies it.

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/fleettest"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/fleettest"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // stdinEnv names the environment variable that holds the file the child of the write tests appends its stdin to.

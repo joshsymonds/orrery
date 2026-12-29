@@ -9,11 +9,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/rpcretry"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
 // stepNotFound is the fixed message for a Steps call on an id that is not a step.

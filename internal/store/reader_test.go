@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // openWriterAt opens the daemon's writer at path and closes it when the test ends. A path with no file yet starts as a

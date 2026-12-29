@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/node"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // The host launched the process but its first answer was lost. The controller gets only the duplicate's reply.

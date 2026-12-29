@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 // hostInboxFollowIndexName is the index host_inbox_follow, over each host's items by follow column and then id.

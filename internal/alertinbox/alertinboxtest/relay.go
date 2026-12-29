@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/alertinbox"
-	"github.com/joshsymonds/orrery/internal/push"
+	"github.com/joshsymonds/vada/internal/alertinbox"
+	"github.com/joshsymonds/vada/internal/push"
 )
 
 // ErrRefused is the error a Relay returns for a publish it was told to refuse.

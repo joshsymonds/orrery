@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/joshsymonds/orrery/internal/tmuxtest"
+	"github.com/joshsymonds/vada/internal/tmuxtest"
 )
 
 func main() {

@@ -3,7 +3,7 @@ package store_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // hostileEventText holds each character a caller event block escapes, and the closing tag itself.

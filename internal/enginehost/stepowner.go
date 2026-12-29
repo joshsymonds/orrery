@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // ErrStepNoTurn reports a hold of a step whose session has no turn running, so there is nothing to interrupt.

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/wire"
+	"github.com/joshsymonds/vada/internal/engine/wire"
 )
 
 // userLine is one user prompt line as the engine host writes it to claude's stdin.

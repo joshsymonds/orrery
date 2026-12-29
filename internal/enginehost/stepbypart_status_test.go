@@ -6,8 +6,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestStepByPartStatusRPCKeepsFullStep checks that the StepStatus RPC still answers the whole step: the stored result

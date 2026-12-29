@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 func TestReviewDiffPages(t *testing.T) {

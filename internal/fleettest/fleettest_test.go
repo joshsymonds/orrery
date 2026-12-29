@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 func TestFleetGitRunsOnEachAgent(t *testing.T) {

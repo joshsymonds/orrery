@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/childproc"
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/childproc"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // helperEnv picks how TestHelperProcess starts its child when the test binary re-runs as the parent.

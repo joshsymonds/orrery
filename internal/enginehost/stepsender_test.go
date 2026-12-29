@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // storedPrompt is an engine_prompt event of a session: its text, and the sender and round it stores.

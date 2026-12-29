@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // writtenPrompts returns the text of each prompt the session wrote, in order: the engine_prompt events of history.

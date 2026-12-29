@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
 )
 
 func TestReviewPackets(t *testing.T) {

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 const definedDestination = `{"stages":[{"name":"local","destinations":[{"path":"/srv/app","publisher":"local-executable"}]}]`

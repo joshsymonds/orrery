@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/summary"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/summary"
 )
 
 // TestSummarizerSummarySyncShutdown checks that a run whose context is cancelled after it writes its pane's options

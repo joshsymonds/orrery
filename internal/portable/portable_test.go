@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/fleettest"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/portable"
+	"github.com/joshsymonds/vada/internal/fleettest"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/portable"
 )
 
 func must(t *testing.T, err error) {

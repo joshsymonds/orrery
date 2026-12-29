@@ -9,14 +9,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/push"
-	"github.com/joshsymonds/orrery/internal/route"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/notice"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/push"
+	"github.com/joshsymonds/vada/internal/route"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // limitQuestionEvery is how long the limit questions wait between checks when nothing wakes them. A limit that lifts, or a

@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/inotify"
+	"github.com/joshsymonds/vada/internal/inotify"
 )
 
 // transcriptFileEvents are the inotify events a pane stream takes from its transcript file: a write, and the file's

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
-	"github.com/joshsymonds/orrery/internal/delivery/records"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/obligation"
+	"github.com/joshsymonds/vada/internal/delivery/records"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 const (

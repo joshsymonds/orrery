@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
 )
 
 // phoneProcedures lists the Connect procedures of the phone services: Sessions (including the WatchConversation

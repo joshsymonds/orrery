@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/joshsymonds/orrery/internal/doccites"
+	"github.com/joshsymonds/vada/internal/doccites"
 )
 
 func main() {

@@ -3,7 +3,7 @@ package clientinbox
 import (
 	"context"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 )
 
 // EmptyRegistry is the Registry of an orreryd with no client inbox. It knows no device.

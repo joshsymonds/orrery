@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/goal"
+	"github.com/joshsymonds/vada/internal/goal"
 )
 
 func startGoal(t *testing.T, now time.Time) goal.State {

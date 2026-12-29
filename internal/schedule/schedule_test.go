@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/schedule"
+	"github.com/joshsymonds/vada/internal/schedule"
 )
 
 func at(t *testing.T, text string) time.Time {

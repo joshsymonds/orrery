@@ -14,8 +14,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/desk"
-	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/desk"
+	"github.com/joshsymonds/vada/internal/deskstream"
 )
 
 const (

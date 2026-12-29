@@ -11,7 +11,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/deskstream"
 )
 
 const (

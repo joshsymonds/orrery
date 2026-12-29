@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // grandchildClaude is a fake claude that records the session marker and its arguments in argv, starts

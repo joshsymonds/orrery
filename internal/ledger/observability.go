@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/engine/session"
 )
 
 const usageMissing = "missing"

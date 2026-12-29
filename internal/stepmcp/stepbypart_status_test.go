@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestStepByPartStatusToolIsStateOnly checks that step_status answers a step's state only: the object has exactly the

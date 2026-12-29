@@ -23,10 +23,10 @@ import (
 	"github.com/prometheus/common/model"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
-	"github.com/joshsymonds/orrery/internal/telemetry"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
+	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
 // Synthetic values only. The metrics address is a loopback port the test picks, and the rules file is the repository's.

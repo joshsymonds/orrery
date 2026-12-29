@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ClosureVerdict is the newest closure verdict of one pane or headless session: its Changed stamp, Closed flag and Why.

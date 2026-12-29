@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/roles/rolestest"
+	"github.com/joshsymonds/vada/internal/roles/rolestest"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestExecutionTraceRestart(t *testing.T) {

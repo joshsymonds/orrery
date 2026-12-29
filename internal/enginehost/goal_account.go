@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/goal"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/goal"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // A mixed answer is one unit for accounting and progress, even if its

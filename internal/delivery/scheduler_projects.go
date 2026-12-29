@@ -9,9 +9,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // Only names cross the model boundary. The controller binds an owner's literal

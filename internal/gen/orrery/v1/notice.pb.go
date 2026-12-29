@@ -674,8 +674,8 @@ const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\x05Watch\x12\x1e.orrery.v1.NoticesWatchRequest\x1a\x1f.orrery.v1.NoticesWatchResponse0\x01\x12E\n" +
 	"\x04Seen\x12\x1d.orrery.v1.NoticesSeenRequest\x1a\x1e.orrery.v1.NoticesSeenResponse\x12E\n" +
 	"\x04List\x12\x1d.orrery.v1.NoticesListRequest\x1a\x1e.orrery.v1.NoticesListResponse\x12N\n" +
-	"\aReadAll\x12 .orrery.v1.NoticesReadAllRequest\x1a!.orrery.v1.NoticesReadAllResponseB\xa0\x01\n" +
-	"\rcom.orrery.v1B\vNoticeProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
+	"\aReadAll\x12 .orrery.v1.NoticesReadAllRequest\x1a!.orrery.v1.NoticesReadAllResponseB\x9e\x01\n" +
+	"\rcom.orrery.v1B\vNoticeProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
 var (

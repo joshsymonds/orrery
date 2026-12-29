@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/acceptance"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
-	"github.com/joshsymonds/orrery/internal/delivery/selection"
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/acceptance"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/delivery/selection"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // policyFile is the project's shipping policy, tracked in its repository.

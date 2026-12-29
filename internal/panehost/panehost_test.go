@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/panehost"
-	"github.com/joshsymonds/orrery/internal/paneregistry"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
-	"github.com/joshsymonds/orrery/internal/tmuxtest"
+	"github.com/joshsymonds/vada/internal/node"
+	"github.com/joshsymonds/vada/internal/panehost"
+	"github.com/joshsymonds/vada/internal/paneregistry"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/tmuxtest"
 )
 
 // noConfig is the tmux config that startServer gives tmux in place of the user's.

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/engine/wire"
+	"github.com/joshsymonds/vada/internal/engine/wire"
 )
 
 // SendSetPermissionMode writes one caller-correlated request that switches the permission mode.

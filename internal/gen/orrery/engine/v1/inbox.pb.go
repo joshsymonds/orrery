@@ -7,7 +7,7 @@
 package enginev1
 
 import (
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -720,9 +720,9 @@ const file_orrery_engine_v1_inbox_proto_rawDesc = "" +
 	"\x04Take\x12\".orrery.engine.v1.InboxTakeRequest\x1a#.orrery.engine.v1.InboxTakeResponse0\x01\x12L\n" +
 	"\x03Ack\x12!.orrery.engine.v1.InboxAckRequest\x1a\".orrery.engine.v1.InboxAckResponse\x12O\n" +
 	"\x04Send\x12\".orrery.engine.v1.InboxSendRequest\x1a#.orrery.engine.v1.InboxSendResponse\x12O\n" +
-	"\x04List\x12\".orrery.engine.v1.InboxListRequest\x1a#.orrery.engine.v1.InboxListResponseB\xca\x01\n" +
+	"\x04List\x12\".orrery.engine.v1.InboxListRequest\x1a#.orrery.engine.v1.InboxListResponseB\xc8\x01\n" +
 	"\x14com.orrery.engine.v1B\n" +
-	"InboxProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"InboxProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_inbox_proto_rawDescOnce sync.Once

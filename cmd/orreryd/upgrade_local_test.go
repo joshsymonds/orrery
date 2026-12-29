@@ -8,14 +8,14 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/node"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/storetest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // upgradeHost is the invented host name of the controller, which --host names and the store stamps on the rows the

@@ -15,7 +15,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
 )
 
 // rawMessage reads one length-framed frame from raw and decodes it as an orrery.holder.v1 Frame, without FrameReader, so

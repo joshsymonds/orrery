@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
+	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // The reader only needs to open the completed pack within this window.

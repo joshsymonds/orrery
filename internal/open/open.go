@@ -12,11 +12,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/archive"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/stamp"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/archive"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/stamp"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // Config holds the tmux client, the claude binary, and the defaults and sources that Resolve and Intent need.

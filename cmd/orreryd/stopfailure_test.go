@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/donejudge"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/vada/internal/donejudge"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/route"
 )
 
 // Synthetic values only. The panes are the controller's node's, and the hooks are written here.

@@ -8,13 +8,13 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/closurejudge"
-	"github.com/joshsymonds/orrery/internal/daemon"
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/stamp"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/telemetry"
+	"github.com/joshsymonds/vada/internal/closurejudge"
+	"github.com/joshsymonds/vada/internal/daemon"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/stamp"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
 // verdictStore writes a closure verdict. *store.Store satisfies it.

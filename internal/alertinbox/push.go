@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clientinbox"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/push"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/clientinbox"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/push"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // pushKey names one push's retry loop: the push of an alert to a device's endpoint.

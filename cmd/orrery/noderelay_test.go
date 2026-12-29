@@ -16,12 +16,12 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	"github.com/joshsymonds/orrery/internal/cli"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/orrery/internal/hostrelay"
-	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/cli"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/hostrelay"
+	"github.com/joshsymonds/vada/internal/hosts"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // nodeLogin is the owner's login. nodeSessionC is a session that runs on host c.

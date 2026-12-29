@@ -12,8 +12,8 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestAwaitStoppingAfterPumpEnd gives the waiter a turn to run with only the pump finished. Waiting on done instead

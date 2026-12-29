@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
 )
 
 // lossSchema is the structured output a loss call must return: one of the three choices, the host load and memory a

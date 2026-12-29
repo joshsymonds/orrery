@@ -3,7 +3,7 @@ package fleetctl_test
 import (
 	"context"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 
 	"slices"
 	"testing"
@@ -11,9 +11,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // inboxRowCount returns how many host_inbox rows hold the id, read from the store file at path, settled or not.

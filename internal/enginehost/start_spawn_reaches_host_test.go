@@ -5,13 +5,13 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/fleetctl"
-	"github.com/joshsymonds/orrery/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/startctx"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/fleetctl"
+	"github.com/joshsymonds/vada/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/startctx"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Synthetic names of the start-spawn tests. spawnRemote is the remote host that has not yet taken, and

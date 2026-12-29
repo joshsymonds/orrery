@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // Main installs cmd/orrery into a fresh temporary directory, puts that directory first on PATH, runs the tests,
@@ -111,7 +111,7 @@ func installHolder(dir, shared string) error {
 }
 
 func buildHolder(dir string) error {
-	build := exec.CommandContext(context.Background(), "go", "install", "github.com/joshsymonds/orrery/cmd/orrery")
+	build := exec.CommandContext(context.Background(), "go", "install", "github.com/joshsymonds/vada/cmd/orrery")
 	build.Env = append(os.Environ(), "GOBIN="+dir)
 	out, err := build.CombinedOutput()
 	if err != nil {

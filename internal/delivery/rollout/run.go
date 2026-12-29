@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/vada/internal/delivery/publication"
 )
 
 // run is one call of an Engine on one State.

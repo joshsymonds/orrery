@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/roles"
+	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // Refresh is the interval between node subscription samples.

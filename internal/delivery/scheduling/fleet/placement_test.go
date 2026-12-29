@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 )
 
 func wantPlaced(t *testing.T, r fleet.Round, want map[string]string) {

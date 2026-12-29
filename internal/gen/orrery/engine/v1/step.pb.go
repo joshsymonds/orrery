@@ -1690,8 +1690,8 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\bHoldStep\x12!.orrery.engine.v1.HoldStepRequest\x1a\".orrery.engine.v1.HoldStepResponse\x12T\n" +
 	"\tNudgeStep\x12\".orrery.engine.v1.NudgeStepRequest\x1a#.orrery.engine.v1.NudgeStepResponse\x12W\n" +
 	"\n" +
-	"ResumeStep\x12#.orrery.engine.v1.ResumeStepRequest\x1a$.orrery.engine.v1.ResumeStepResponseB\xc9\x01\n" +
-	"\x14com.orrery.engine.v1B\tStepProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"ResumeStep\x12#.orrery.engine.v1.ResumeStepRequest\x1a$.orrery.engine.v1.ResumeStepResponseB\xc7\x01\n" +
+	"\x14com.orrery.engine.v1B\tStepProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_step_proto_rawDescOnce sync.Once

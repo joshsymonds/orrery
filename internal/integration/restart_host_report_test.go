@@ -10,13 +10,13 @@ import (
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/joshsymonds/orrery/internal/cli"
-	"github.com/joshsymonds/orrery/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/cli"
+	"github.com/joshsymonds/vada/internal/fleetctl"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func testHostHeard(reports []store.HostReport) time.Time {

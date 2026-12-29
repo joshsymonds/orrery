@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // A Design's internal progress is not a repository status change. Compare

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/archive"
+	"github.com/joshsymonds/vada/internal/archive"
 )
 
 func env(vars map[string]string) func(string) string {

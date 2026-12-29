@@ -3,7 +3,7 @@ package delivery
 import (
 	"slices"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // Keep the question identity across a transfer of Release responsibility.

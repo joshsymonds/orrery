@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holdertest"
+	"github.com/joshsymonds/vada/internal/holdertest"
 )
 
 // TestMain builds orrery and puts it first on PATH, since a session runs under orrery's holder (see holdertest.Main).

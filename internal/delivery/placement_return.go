@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/portable"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/portable"
 )
 
 func (s *state) remote(i *v1.Invocation) bool {

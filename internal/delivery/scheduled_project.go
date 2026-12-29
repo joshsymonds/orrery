@@ -10,12 +10,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/portable"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/portable"
 )
 
 // A project groups linked checkouts for placement and fairness. It carries

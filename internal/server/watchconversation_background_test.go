@@ -9,7 +9,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 )
 
 // paneBgAt returns the time of second s on 2026-11-09 at 10:00 UTC, which the transcripts of these tests stamp their

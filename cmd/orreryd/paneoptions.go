@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"path/filepath"
 
-	"github.com/joshsymonds/orrery/internal/daemon"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/push"
+	"github.com/joshsymonds/vada/internal/daemon"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/push"
 )
 
 // askUserQuestionTool is the tool name the state package stores for an AskUserQuestion question.

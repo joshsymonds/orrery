@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 // Run re-reads the route registry and the usage limit readings every interval until ctx ends, and returns when it ends.

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // scriptedHaiku is a haikuCaller that fails its first failures calls and answers each later call with reply.

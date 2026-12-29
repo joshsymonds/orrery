@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 )
 
 // writeToolCountsConversation writes a transcript whose edit result carries an invented patch that adds four lines

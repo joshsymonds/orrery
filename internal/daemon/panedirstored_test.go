@@ -3,9 +3,9 @@ package daemon_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/daemon"
-	"github.com/joshsymonds/orrery/internal/paneregistry"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/daemon"
+	"github.com/joshsymonds/vada/internal/paneregistry"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Synthetic working directories of registry updates, as the pane keeps them in its @orrery_cwd option.

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // enteredTurnEnd is an Applier that stores through inner, and closes entered when the first batch holding a turn's end

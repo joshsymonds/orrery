@@ -1,4 +1,4 @@
-module github.com/joshsymonds/orrery
+module github.com/joshsymonds/vada
 
 go 1.27.3
 

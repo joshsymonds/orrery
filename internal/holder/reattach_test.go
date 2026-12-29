@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/proc"
+	"github.com/joshsymonds/vada/internal/engine/proc"
 )
 
 const (

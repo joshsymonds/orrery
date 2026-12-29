@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/fleetctl"
 )
 
 // newClockDriver returns the Driver of a test's driven clock. The clock is a file in a directory the test owns, and

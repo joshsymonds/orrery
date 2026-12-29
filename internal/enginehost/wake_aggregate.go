@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/goal"
-	"github.com/joshsymonds/orrery/internal/wake"
+	"github.com/joshsymonds/vada/internal/goal"
+	"github.com/joshsymonds/vada/internal/wake"
 )
 
 func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule, ids []string) ([]wake.Result, error) {

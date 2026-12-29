@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepMemoryRun starts a step in dir with environ, waits for its first turn end, and returns the argv the fake claude

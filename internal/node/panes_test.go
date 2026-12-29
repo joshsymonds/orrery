@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 // fakePane is the pane that the decline tests decline.

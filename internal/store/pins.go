@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ErrNoPin reports that no directory pin is on the directory asked for.

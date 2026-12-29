@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/cli"
-	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/cli"
+	"github.com/joshsymonds/vada/internal/deskstream"
 )
 
 // noticesOutput collects what the command writes to stdout. Each write signals wrote without blocking, so a test waits

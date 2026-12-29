@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stdinProcess is a fake process whose stdin keeps what is written to it, so a test sees a prompt or an interrupt the manager

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestLimitsProbeSettingsEnv checks that a probe's --settings carries the gateway as ANTHROPIC_BASE_URL and its

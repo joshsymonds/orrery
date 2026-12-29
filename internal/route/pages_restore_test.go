@@ -6,9 +6,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/route"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/route"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // raisedRowStored records a notice in testPane over a new store, then restarts: it returns the store reopened, holding

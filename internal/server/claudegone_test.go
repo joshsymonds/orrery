@@ -6,8 +6,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // TestPanesRefuseAPaneWhoseClaudeIsGone sends text, keys and a pull to a live pane with a queued message whose

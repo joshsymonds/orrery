@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // A result that could not be saved is still owed after withdrawal. No

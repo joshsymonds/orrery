@@ -12,7 +12,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
 )
 
 // fixture is a private repository with one commit, and a place outside it for worktrees.

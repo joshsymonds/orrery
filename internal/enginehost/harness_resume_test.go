@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/roles"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/roles"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestSessionResumeKeepsItsSelection resumes an interrupted session of each harness on its own thread, with the model its

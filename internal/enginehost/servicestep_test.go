@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepIDs is a StepCommands whose Status treats a listed id as a step and every other id as ErrNoStep. A non-nil

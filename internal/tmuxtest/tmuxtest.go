@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // SocketPath returns the socket path tmux gives a -L name server. The directory is the symlink-resolved absolute

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/cron"
+	"github.com/joshsymonds/vada/internal/cron"
 )
 
 // layout formats the fire times the tests compare, as wall-clock date, hour and minute.

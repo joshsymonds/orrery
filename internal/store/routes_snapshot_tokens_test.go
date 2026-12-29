@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestRoutesSnapshotAccountTokensHoldsUnnamedAccount(t *testing.T) {

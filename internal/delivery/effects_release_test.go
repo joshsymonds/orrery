@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // again withdraws the Release of a Design and gives its Candidate another one in

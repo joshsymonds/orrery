@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/joshsymonds/orrery/internal/alertinbox"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/alertinbox"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func (ent *entry) committedEvent() bool {

@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/store"
+	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Done conversation ids of the inbox tidy tests, 32 hex digits each as session ids are. Each test writes its own store,

@@ -7,8 +7,8 @@ import (
 	"io/fs"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // git answers with the result of the git run that spec describes, which the agent's Local runs inside its allowed

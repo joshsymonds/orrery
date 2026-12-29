@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // structuredOutputTool is the tool claude returns a --json-schema result through. A step that returns its result through a

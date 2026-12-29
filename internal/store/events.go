@@ -9,7 +9,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // EventPage is one page of the event log, in seq order, with the oldest and newest seq the log holds. Earliest and

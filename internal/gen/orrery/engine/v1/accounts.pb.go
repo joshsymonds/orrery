@@ -7,7 +7,7 @@
 package enginev1
 
 import (
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -1468,8 +1468,8 @@ const file_orrery_engine_v1_accounts_proto_rawDesc = "" +
 	"\x06PutPin\x12\x1f.orrery.engine.v1.PutPinRequest\x1a .orrery.engine.v1.PutPinResponse\x12T\n" +
 	"\tRemovePin\x12\".orrery.engine.v1.RemovePinRequest\x1a#.orrery.engine.v1.RemovePinResponse\x12Z\n" +
 	"\vAnswerLimit\x12$.orrery.engine.v1.AnswerLimitRequest\x1a%.orrery.engine.v1.AnswerLimitResponse\x12`\n" +
-	"\rReplaceRoutes\x12&.orrery.engine.v1.ReplaceRoutesRequest\x1a'.orrery.engine.v1.ReplaceRoutesResponseB\xcd\x01\n" +
-	"\x14com.orrery.engine.v1B\rAccountsProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"\rReplaceRoutes\x12&.orrery.engine.v1.ReplaceRoutesRequest\x1a'.orrery.engine.v1.ReplaceRoutesResponseB\xcb\x01\n" +
+	"\x14com.orrery.engine.v1B\rAccountsProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_accounts_proto_rawDescOnce sync.Once

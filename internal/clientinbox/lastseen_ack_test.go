@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/vada/internal/clientinbox"
 )
 
 // TestDeviceLastSeenCoalescedByAck checks that the device's last seen is written by the acknowledgement and not by the

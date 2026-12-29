@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // TestFakeClaudeWrapperPutsGitOnPathAndRunsTheScript runs the wrapper under an environment whose PATH holds no git, as a

@@ -11,7 +11,7 @@ import (
 	"time"
 	_ "time/tzdata" // A stored zone must load on a host without zone files.
 
-	"github.com/joshsymonds/orrery/internal/cron"
+	"github.com/joshsymonds/vada/internal/cron"
 )
 
 // ErrTiming is matched by each error that says why a timing cannot be scheduled. Its text is for the person who wrote it.

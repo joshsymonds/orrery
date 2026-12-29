@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestOwnerInterruptQuietsCallerEventsUntilHisSay runs an owner's turn until an interrupt (HANG), which the owner's

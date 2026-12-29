@@ -6,9 +6,9 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // accountPinHeader is the header a loopback caller names a stored account with, to pin the account its forward request

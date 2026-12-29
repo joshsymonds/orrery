@@ -6,7 +6,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // carriedStateOf returns the newest state of the prompt whose text is text in session id, or "" when the store holds no such

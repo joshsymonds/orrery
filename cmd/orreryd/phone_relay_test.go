@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/vada/internal/route"
 )
 
 // The relays of this file route their notices to the desk alone: each builds its router with no inbox, as a router

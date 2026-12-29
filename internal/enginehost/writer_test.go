@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
-	"github.com/joshsymonds/orrery/internal/storetest"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/storetest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // recordingApplier forwards to a real store and records every ApplyEngine call, failed ones included.

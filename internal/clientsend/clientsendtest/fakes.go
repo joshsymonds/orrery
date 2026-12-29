@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/clientsend"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/clientsend"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stateDelivered and stateFailed are the states of a client message that settle it: a settled message is not pending.

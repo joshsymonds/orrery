@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/node"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 // Persist directory hints and previously verified self mappings. Never

@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // interruptMarkState is the state of eventEngine as addEngine writes it, in state, with its interrupting mark as given.

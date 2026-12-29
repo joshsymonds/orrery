@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // lineWriter sends each write on lines, so a test waits for a writer's first line without polling.

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // sessionClock is the clock of a manager whose unanswered notices and idle deadlines a test reads. Now is its time, and AfterFunc arms

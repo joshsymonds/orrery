@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/portable"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/portable"
 )
 
 // A private remote checkout and its independent copy belong to one invocation.

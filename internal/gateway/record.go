@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/ratecard"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/ratecard"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // answerCaptureBytes caps the answer one request keeps for its ledger row, at 16 MiB. A stream reports its usage at its

@@ -144,8 +144,8 @@ const file_orrery_engine_v1_cron_proto_rawDesc = "" +
 	"\x10CronCallResponse\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason2Z\n" +
 	"\x05Crons\x12Q\n" +
-	"\bCronCall\x12!.orrery.engine.v1.CronCallRequest\x1a\".orrery.engine.v1.CronCallResponseB\xc9\x01\n" +
-	"\x14com.orrery.engine.v1B\tCronProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"\bCronCall\x12!.orrery.engine.v1.CronCallRequest\x1a\".orrery.engine.v1.CronCallResponseB\xc7\x01\n" +
+	"\x14com.orrery.engine.v1B\tCronProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_cron_proto_rawDescOnce sync.Once

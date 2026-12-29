@@ -9,8 +9,8 @@ import (
 
 	"google.golang.org/protobuf/encoding/prototext"
 
-	"github.com/joshsymonds/orrery/internal/delivery/selection"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/selection"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // A record in the controller's own shape: a refused Candidate, its replacement under Review with a lost publication

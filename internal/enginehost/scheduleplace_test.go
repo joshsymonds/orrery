@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/schedule"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/schedule"
 )
 
 // scheduleAwayHost is the remote host of the placement tests. Its reach is the test's to set: Flip sets it and closes the

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/fleettest"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/portable"
+	"github.com/joshsymonds/vada/internal/fleettest"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/portable"
 )
 
 // Lose the add reply or disconnect before Git sees the move.

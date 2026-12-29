@@ -14,9 +14,9 @@ import (
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/telemetry"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/telemetry"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // manualClock is a WriterConfig.Now that moves only when a test advances it. It counts its reads, so a test can wait

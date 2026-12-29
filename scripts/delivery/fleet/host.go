@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/redact"
+	"github.com/joshsymonds/vada/internal/redact"
 )
 
 var (

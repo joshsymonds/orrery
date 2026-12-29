@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestPromptClientPromptItemCarriesTheSendingClient checks that a session's prompt item carries the client of the

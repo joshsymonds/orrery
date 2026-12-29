@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // callerEventRetry is how long a CallerEvents waits before it runs a round again after a round failed, when its Retry

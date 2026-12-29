@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/vada/internal/clock"
 )
 
 // Config supplies what a Service works with.

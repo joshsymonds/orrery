@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // ErrBadPutOff reports a NotNow or BringBack that names no question it can address: a kind other than headless or pane,

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/ratecard"
+	"github.com/joshsymonds/vada/internal/ratecard"
 )
 
 // The stream event types the summary is read from, and the framing a server-sent event uses.

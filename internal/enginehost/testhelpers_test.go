@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/vada/internal/fleetctl"
 )
 
 // fleetReacher is the Reacher of the host named host in a fleet: its reach as the fleet's Keeper reads it.

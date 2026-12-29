@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/vada/internal/delivery/publication"
 )
 
 // absent is the identity of a resource that is not there.

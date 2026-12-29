@@ -3,7 +3,7 @@ package accountroute
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 // failoverNow is the instant the failover tests judge at, in unix seconds. Resets after it are ahead; resets at or

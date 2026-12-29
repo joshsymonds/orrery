@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // ErrBadResultRead reports a ReadStepResult request that names no part of the result: a field or item the result does

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // failedHeadlessID is the id of the headless session the failed tests make exit failing, 32 hex digits as session ids

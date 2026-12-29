@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/fleetctl"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/fleetctl"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // reachTimers is the After of a test Keeper. Each timer it starts is a channel that the test fires by closing it, so no

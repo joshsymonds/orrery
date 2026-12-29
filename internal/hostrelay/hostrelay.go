@@ -17,9 +17,9 @@ import (
 	"connectrpc.com/connect"
 	"tailscale.com/tailcfg"
 
-	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/hosts"
+	"github.com/joshsymonds/vada/internal/node"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // whoIsTimeout bounds each WhoIs that the relay asks of tailscaled, so that a hung tailscaled holds only the connection

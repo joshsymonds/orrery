@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
 )
 
 // Interrupt one side of the two durable writes. Losing the reply to Free

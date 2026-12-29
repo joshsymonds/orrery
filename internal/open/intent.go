@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/childproc"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/stamp"
-	"github.com/joshsymonds/orrery/internal/summary"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/childproc"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/stamp"
+	"github.com/joshsymonds/vada/internal/summary"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // ActionKind is the kind of an Intent action.

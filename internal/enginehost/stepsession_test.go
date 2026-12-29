@@ -1,7 +1,7 @@
 package enginehost
 
 import (
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 
 	"errors"
 	"os"
@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/roles"
-	"github.com/joshsymonds/orrery/internal/roles/rolestest"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/roles"
+	"github.com/joshsymonds/vada/internal/roles/rolestest"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepSchema is a JSON schema with no spaces, so it stays one field of the fake claude's argument line.

@@ -7,12 +7,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
 )
 
 // feedRetry is how long the hub waits before it reopens a Changes call that ended or failed while subscribers remain.

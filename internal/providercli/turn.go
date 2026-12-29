@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 const (

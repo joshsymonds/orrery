@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holdertest"
+	"github.com/joshsymonds/vada/internal/holdertest"
 )
 
 const (

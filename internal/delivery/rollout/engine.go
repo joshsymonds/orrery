@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery/publication"
 )
 
 // Hooks is what the controller supplies.

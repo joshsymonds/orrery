@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 const incompletePrior = "prior investigation incomplete, explicit discovery authorization required"

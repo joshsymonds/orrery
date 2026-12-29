@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 )
 
 // stagedCluster is a private cluster provision.sh or cutover.sh staged, with a locator a store opens it through.

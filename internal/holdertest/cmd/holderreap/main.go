@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/joshsymonds/orrery/internal/holdertest"
+	"github.com/joshsymonds/vada/internal/holdertest"
 )
 
 func main() {

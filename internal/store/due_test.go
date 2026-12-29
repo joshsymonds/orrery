@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // dueResetA is the earlier known reset of the due tests and dueResetB a later one, as unix seconds.

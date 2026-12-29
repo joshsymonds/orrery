@@ -14,8 +14,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/conversation"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/conversation"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Turn is the turn of a pane as its transcript shows it at the last Read. A field is zero when the transcript does

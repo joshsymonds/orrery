@@ -8,10 +8,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/alertinbox"
-	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/startctx"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/alertinbox"
+	"github.com/joshsymonds/vada/internal/notice"
+	"github.com/joshsymonds/vada/internal/startctx"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // storeDeadline is the bound each store call the Router makes is armed with. A write whose bound fires before it

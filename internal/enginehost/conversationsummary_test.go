@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestConversationSummaryHeadlessAsks covers the call's input and schema: the input holds the summary instruction, the

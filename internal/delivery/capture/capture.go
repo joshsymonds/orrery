@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/childproc"
-	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/vada/internal/childproc"
+	"github.com/joshsymonds/vada/internal/clock"
 )
 
 const (

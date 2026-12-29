@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/engine/session"
 )
 
 // Replay only the old last statement of Finish against synthetic, already finalized requests.

@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // deliverNowSummary is the summary of the step end the DeliverNow tests send, as addEndedCallerStep stores it.

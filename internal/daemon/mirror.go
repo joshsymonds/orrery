@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // mirrorSeparator splits the one-command option read. tmux prints it raw, and it cannot appear in a

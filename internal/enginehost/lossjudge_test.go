@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 // lossFakeHaiku is a haikuCaller that answers its one call with reply and err, and records the schema and input of each

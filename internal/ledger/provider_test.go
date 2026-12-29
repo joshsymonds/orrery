@@ -3,9 +3,9 @@ package ledger_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 func TestSubscriptionInventory(t *testing.T) {

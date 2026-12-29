@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 )
 
 func replayExample(arrivals ...time.Duration) world {

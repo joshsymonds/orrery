@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // WorktreeSweep is what SweepWorktrees did with the entries of a host's step worktrees directory.

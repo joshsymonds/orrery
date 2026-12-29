@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/providercli"
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/providercli"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // RecordCompletion records provider deltas only. Subscription prices are unknown,

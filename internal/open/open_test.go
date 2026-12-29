@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/archive"
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
-	"github.com/joshsymonds/orrery/internal/tmuxtest"
+	"github.com/joshsymonds/vada/internal/archive"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/tmuxtest"
 )
 
 // Every test tmux server starts with -f /dev/null so the user's tmux config never applies.

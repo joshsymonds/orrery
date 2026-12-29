@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	"github.com/joshsymonds/orrery/internal/fleettest"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/fleettest"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 // Reconstruct the old spool and ledger independently of the current enqueue path.

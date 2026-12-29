@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepStageRig is a manager and the Steps that start its steps, over one store, on a fake clock that the Steps and its

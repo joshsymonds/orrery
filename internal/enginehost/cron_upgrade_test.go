@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/goal"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/goal"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func cronUpgradeGoal(t *testing.T, db *store.Store, status string) *Goals {

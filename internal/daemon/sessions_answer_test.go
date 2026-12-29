@@ -7,8 +7,8 @@ import (
 	"net"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/daemon"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/daemon"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // sessionsQuestion returns a sessions question. It names a pane and a tmux socket, so a question that wrongly fell

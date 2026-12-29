@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 )
 
 // switchHost stands in for a system switch: it makes one disposable host run

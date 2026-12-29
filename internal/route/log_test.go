@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/vada/internal/route"
 )
 
 const (

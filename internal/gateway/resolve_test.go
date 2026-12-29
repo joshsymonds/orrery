@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/llmroutes"
 )
 
 // testRegistry is a route registry with invented seat ids and hosts. Its main context is the default, and its side

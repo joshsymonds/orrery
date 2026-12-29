@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // cliFakeSession is the session id the fake claude reports. A sanitized fixture must not contain it.

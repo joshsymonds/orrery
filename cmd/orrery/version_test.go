@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/buildinfo"
+	"github.com/joshsymonds/vada/internal/buildinfo"
 )
 
 // TestVersionCLI runs the orrery that holdertest.Main installs, hard-linked into an install of its own with the build

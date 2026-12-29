@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/keymap"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/shell"
-	"github.com/joshsymonds/orrery/internal/tmuxconf"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
-	"github.com/joshsymonds/orrery/internal/tmuxtest"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/keymap"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/shell"
+	"github.com/joshsymonds/vada/internal/tmuxconf"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/tmuxtest"
 )
 
 const (

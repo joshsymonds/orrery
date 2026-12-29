@@ -16,8 +16,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // holderPollInterval is how often a test checks for a file or a socket the holder makes on its own.

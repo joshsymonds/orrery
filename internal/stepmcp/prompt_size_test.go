@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestPromptSizeStepObjectCarriesRoleBytesAndSections checks that the step object returned by step_status carries a

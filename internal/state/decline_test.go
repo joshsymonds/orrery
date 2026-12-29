@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // declineQuestion is the @orrery_question value of a waiting pane whose pending call is the synthetic Bash command.

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // heldRow reports whether the store row of session id is held, as m's store reads it.

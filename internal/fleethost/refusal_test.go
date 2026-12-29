@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holderhost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
 // refusalSegment is the size of a holder's spool segment, so a holder acked at this replay-from has trimmed its first segment and

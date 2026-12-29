@@ -3,8 +3,8 @@ package ledger_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 func TestGoalUsage(t *testing.T) {

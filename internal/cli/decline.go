@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // ErrPaneInMode is returned by Decline when the pane is in a tmux mode, such as copy mode, which takes the

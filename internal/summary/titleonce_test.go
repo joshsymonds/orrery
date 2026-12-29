@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // TestTitleWrittenOncePane checks that a pane labeled at its first Stop keeps that label through later Stop runs whose

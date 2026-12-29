@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestManagerReceiptSeparatesOwnerAndEvent(t *testing.T) {

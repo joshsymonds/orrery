@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // titleFakeHaiku is a haikuCaller that answers every call with reply and err, and records the schema and input of each

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
 // readyHost is a host whose readiness the test sets, as a fleet host's Keeper reports it: Set changes it and closes the

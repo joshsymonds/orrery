@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/joshsymonds/orrery/internal/wake"
+	"github.com/joshsymonds/vada/internal/wake"
 )
 
 const (

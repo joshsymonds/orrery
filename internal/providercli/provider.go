@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // Provider identifies the executable and dedicated subscription home on this node.

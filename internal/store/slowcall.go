@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/postgres"
+	"github.com/joshsymonds/vada/internal/store/postgres"
 )
 
 // slowCallThreshold is how long a store call may take before the store logs it and counts it as slow.

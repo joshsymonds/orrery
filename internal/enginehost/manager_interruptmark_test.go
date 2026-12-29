@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // interruptMarks returns the turning flag of each engine_interrupt in history, in seq order.

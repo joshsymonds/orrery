@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 )
 
 func TestForecastRequiresUncommittedBudget(t *testing.T) {

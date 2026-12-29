@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ErrNoEngineSession reports that no headless engine session has the id asked for. A pane session's id matches it

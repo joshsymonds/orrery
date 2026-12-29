@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/accountroute"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/accountroute"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // LimitAnswer is the owner's answer to the limit question of one account at one reset. Account is the account's id, and

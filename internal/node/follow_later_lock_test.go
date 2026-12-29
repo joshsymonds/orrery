@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // TestFollowSettlesHolderEndedMidRetry follows a holder whose first attach fails while the holder is still ending: its socket is

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestDrainOwesSaySentBeforeStoredTurnEndWhileOldHolderHolds sends a Say while a READDONE turn runs, then releases that

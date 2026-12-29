@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/joshsymonds/orrery/internal/engine/transport"
+	"github.com/joshsymonds/vada/internal/engine/transport"
 )
 
 // CodexMetadataEnv is a launch-only offer, ignored by older holder binaries.

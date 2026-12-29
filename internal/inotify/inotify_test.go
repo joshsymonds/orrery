@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/inotify"
+	"github.com/joshsymonds/vada/internal/inotify"
 )
 
 // open returns a new instance, closed at cleanup.

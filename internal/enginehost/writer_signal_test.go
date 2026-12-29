@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // writerSignalRetry is the Retry the refusing signal test configures, so its fake timer's duration is a known value.

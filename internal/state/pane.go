@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/paneregistry"
-	"github.com/joshsymonds/orrery/internal/panetranscript"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/paneregistry"
+	"github.com/joshsymonds/vada/internal/panetranscript"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // Pane is what one session registry update says of a pane. Status and WaitingFor are the registry entry's status and

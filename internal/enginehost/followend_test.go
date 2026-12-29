@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestHolderEndMessageEndedReadsNoSpool re-adopts a session on b over its follow, then ends the holder while the follow is

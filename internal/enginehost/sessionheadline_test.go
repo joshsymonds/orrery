@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // headlineFakeHaiku is a haikuCaller that answers each call with its current reply and error, and records the schema

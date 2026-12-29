@@ -13,7 +13,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
 )
 
 // repository runs git in one directory with a fixed environment.

@@ -11,8 +11,8 @@ import (
 	"slices"
 	"syscall"
 
-	"github.com/joshsymonds/orrery/internal/engine/codex"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/engine/codex"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // maxSignal is the highest signal number childStatus looks for. Linux numbers its real-time signals up to 64.

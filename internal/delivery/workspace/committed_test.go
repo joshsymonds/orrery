@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
 )
 
 // retainCommittedErr is retainErr for RetainCommitted.

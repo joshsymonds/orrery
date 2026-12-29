@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/joshsymonds/orrery/internal/rpcretry"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/rpcretry"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // paneWakeCutLine is the line that paneWakeCut puts where the rest of a text was cut.

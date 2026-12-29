@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // goneSeparator splits the fields of goneFormat. tmux prints it raw, and it cannot appear in a single-line option value

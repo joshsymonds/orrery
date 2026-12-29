@@ -12,8 +12,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/inotify"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/inotify"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // watchMask is the set of events on the registry directory that can change an entry: its creation, a write in place, a

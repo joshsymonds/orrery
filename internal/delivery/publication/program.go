@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
 )
 
 // Capture observes the installed behavior, including path-dependent behavior.

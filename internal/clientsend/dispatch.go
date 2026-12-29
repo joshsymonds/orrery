@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // dispatcher carries the messages of one target out one at a time, in the order they were stored. Its cancel ends its

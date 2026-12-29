@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/wire"
+	"github.com/joshsymonds/vada/internal/engine/wire"
 )
 
 const (

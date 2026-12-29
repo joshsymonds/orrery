@@ -10,10 +10,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/inotify"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/inotify"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // inotifyHangGuard bounds each wait of the inotify tests for a message, so a stream that is never woken fails its test

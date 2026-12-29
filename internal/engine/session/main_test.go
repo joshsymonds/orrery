@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holdertest"
+	"github.com/joshsymonds/vada/internal/holdertest"
 )
 
 // holderClaude is a fake claude that writes its own pid to claude.pid in its working directory, under a

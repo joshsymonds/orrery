@@ -17104,8 +17104,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\aDesigns\x12`\n" +
 	"\rSubmitDesigns\x12&.orrery.engine.v1.SubmitDesignsRequest\x1a'.orrery.engine.v1.SubmitDesignsResponse\x12W\n" +
 	"\n" +
-	"ReadDesign\x12#.orrery.engine.v1.ReadDesignRequest\x1a$.orrery.engine.v1.ReadDesignResponseB\xcd\x01\n" +
-	"\x14com.orrery.engine.v1B\rDeliveryProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"ReadDesign\x12#.orrery.engine.v1.ReadDesignRequest\x1a$.orrery.engine.v1.ReadDesignResponseB\xcb\x01\n" +
+	"\x14com.orrery.engine.v1B\rDeliveryProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_delivery_proto_rawDescOnce sync.Once

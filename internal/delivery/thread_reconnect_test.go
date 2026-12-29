@@ -7,8 +7,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	public "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func (c threadClient) exchange(t *testing.T, id, msg, words, observed string, seq int64) string {

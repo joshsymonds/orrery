@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 func holderPromptsUnanswered(t *testing.T, s *Store, id string) int {

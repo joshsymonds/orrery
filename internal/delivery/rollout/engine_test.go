@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/publication"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/delivery/publication"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
 )
 
 // betweenStages is the controller's Hooks, with one change made once, after the first stage is recorded as healthy and

@@ -16,7 +16,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
 )
 
 // ErrGone means a write was made to the stdin of a session whose holder has ended, so no child reads it.

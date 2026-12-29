@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // The scopes a route binding may hold: the model a context routes, the agent type its subagents route, and the model its

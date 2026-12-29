@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // A remote launch can take longer than the whole control request. The owner

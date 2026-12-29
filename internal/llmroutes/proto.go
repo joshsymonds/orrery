@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 )
 
 // FromProto converts a route registry from its protobuf form. Seats and contexts keep their order, and maps and slices

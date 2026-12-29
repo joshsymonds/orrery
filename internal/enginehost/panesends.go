@@ -9,7 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // PaneSendRecorder is the store the PaneSends service records each send in. *store.Store satisfies it.

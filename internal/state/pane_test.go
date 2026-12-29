@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/paneregistry"
-	"github.com/joshsymonds/orrery/internal/panetranscript"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/state"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/paneregistry"
+	"github.com/joshsymonds/vada/internal/panetranscript"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/state"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // registryStamp returns the RFC 3339 timestamp of the unix second s, in UTC.

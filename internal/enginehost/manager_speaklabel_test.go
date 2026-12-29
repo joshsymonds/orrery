@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestSpeakLabelSayWrittenAtOnceStoresOwnerSender interrupts an idle session and then has the owner Say to it. The Say

@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
 )
 
 // filesTestMode is the mode the contract requires of both the lock file and the exit file: only the holder's user

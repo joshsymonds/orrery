@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestDeliveryRoutingGitPath(t *testing.T) {

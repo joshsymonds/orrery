@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // The lifecycle states of a prompt sent to an engine session, stored as the state of each record of the prompt.

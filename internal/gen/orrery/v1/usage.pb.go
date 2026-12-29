@@ -2282,9 +2282,9 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\vModelTotals\x12\".orrery.v1.UsageModelTotalsRequest\x1a#.orrery.v1.UsageModelTotalsResponse\x12M\n" +
 	"\bReadings\x12\x1f.orrery.v1.UsageReadingsRequest\x1a .orrery.v1.UsageReadingsResponse\x12\\\n" +
 	"\rSessionTotals\x12$.orrery.v1.UsageSessionTotalsRequest\x1a%.orrery.v1.UsageSessionTotalsResponse\x12D\n" +
-	"\x05Spend\x12\x1c.orrery.v1.UsageSpendRequest\x1a\x1d.orrery.v1.UsageSpendResponseB\x9f\x01\n" +
+	"\x05Spend\x12\x1c.orrery.v1.UsageSpendRequest\x1a\x1d.orrery.v1.UsageSpendResponseB\x9d\x01\n" +
 	"\rcom.orrery.v1B\n" +
-	"UsageProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
+	"UsageProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
 var (

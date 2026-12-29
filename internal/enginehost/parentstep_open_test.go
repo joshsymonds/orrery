@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // handClock is the clock a parent rig reads. The test moves it with advance, so an idle check sees time pass without a

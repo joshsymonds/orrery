@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // promptIDsOf returns the promptId of each engine_prompt event of history in seq order, and "" for a prompt stored

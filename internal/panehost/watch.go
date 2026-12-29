@@ -7,9 +7,9 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/daemon"
-	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/daemon"
+	"github.com/joshsymonds/vada/internal/node"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // watcher is the queue of one Watch call. The host pushes each event to it in order, and the call sends the queued

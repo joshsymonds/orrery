@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/postgres"
+	"github.com/joshsymonds/vada/internal/store/postgres"
 )
 
 //go:embed scratch.sh

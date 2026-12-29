@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // waitingPaneOptions returns the options of a waiting pane that began waiting at newestUnix0900, asking synthQuestion,

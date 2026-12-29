@@ -11,10 +11,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/stepmcp"
-	"github.com/joshsymonds/orrery/internal/store"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/stepmcp"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Stand in only for the authenticated transport. Exercise the role tool, the

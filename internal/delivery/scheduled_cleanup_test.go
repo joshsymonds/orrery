@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
-	"github.com/joshsymonds/orrery/internal/exectest"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
+	"github.com/joshsymonds/vada/internal/exectest"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 func cleanupJob(t *testing.T) *job {

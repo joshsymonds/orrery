@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // ReadStepCheck implements enginev1connect.StepsHandler. It records the request as "Check ID CHECK round=R" and

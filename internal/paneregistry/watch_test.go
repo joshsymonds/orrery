@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/inotify"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/inotify"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Invented values the watch tests write: the home directory, the working directory of their sessions, the tmux server

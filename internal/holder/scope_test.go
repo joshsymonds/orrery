@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // daemonChildScript is a launch test child's script that starts a daemon with its stdio closed that it leaves running,

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // callResult is the outcome of a control call that ran on its own goroutine.

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/engine/wire"
+	"github.com/joshsymonds/vada/internal/engine/wire"
 )
 
 // Report is the outcome of checking one probe's stdout. Missing lists each expectation that matched

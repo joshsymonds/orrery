@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/proc"
+	"github.com/joshsymonds/vada/internal/engine/proc"
 )
 
 const probeTimeout = 120 * time.Second

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // CallerKindStepEnd is the kind of the caller event of a step's end, as its <orrery-event> block names it.

@@ -3,8 +3,8 @@ package fleetctl
 import (
 	"fmt"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holderhost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
 // StartAwaitError is the error a Keeper answers an await with when the await runs under orreryd's start context: the start

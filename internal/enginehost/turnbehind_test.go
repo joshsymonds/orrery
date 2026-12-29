@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // recordedPromptStates returns every state recorded for the prompt that carries writeID in session id, in the order they

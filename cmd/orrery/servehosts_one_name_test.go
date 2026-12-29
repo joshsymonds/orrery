@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/server"
+	"github.com/joshsymonds/vada/internal/server"
 )
 
 // oneNameServeHostsName is the top-level name the hosts file of TestControllerOneNameServeListing gives the controller. It

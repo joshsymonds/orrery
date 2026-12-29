@@ -5,7 +5,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // lateRunScript is a fake claude whose summary run starts a sleep of half a second, records the sleep's pid in

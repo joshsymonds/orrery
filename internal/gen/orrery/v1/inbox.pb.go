@@ -1522,9 +1522,9 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\x04Take\x12\x1b.orrery.v1.InboxTakeRequest\x1a\x1c.orrery.v1.InboxTakeResponse0\x01\x12>\n" +
 	"\x03Ack\x12\x1a.orrery.v1.InboxAckRequest\x1a\x1b.orrery.v1.InboxAckResponse\x12A\n" +
 	"\x04Send\x12\x1b.orrery.v1.InboxSendRequest\x1a\x1c.orrery.v1.InboxSendResponse\x12A\n" +
-	"\x04List\x12\x1b.orrery.v1.InboxListRequest\x1a\x1c.orrery.v1.InboxListResponseB\x9f\x01\n" +
+	"\x04List\x12\x1b.orrery.v1.InboxListRequest\x1a\x1c.orrery.v1.InboxListResponseB\x9d\x01\n" +
 	"\rcom.orrery.v1B\n" +
-	"InboxProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
+	"InboxProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
 var (

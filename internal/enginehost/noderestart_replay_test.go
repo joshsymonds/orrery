@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // startOutcome is the answer of a Manager.Start that a test runs on its own goroutine.

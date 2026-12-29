@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // requireResumePromptEngine checks that the stored history of session id holds exactly one prompt of resumePrompt, and

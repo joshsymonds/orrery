@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clientinbox"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/clientinbox"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Registry is a fake clientinbox.Registry. A test sets its devices and foreground, and EndStream and SetForeground tell

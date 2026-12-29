@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/storetest"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/storetest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // startStacksArm is the start watch's timer as a test holds it: the delay serve armed the watch for, and the function

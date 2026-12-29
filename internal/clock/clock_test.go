@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/vada/internal/clock"
 )
 
 // testStart is the time a test's driven clock begins at.

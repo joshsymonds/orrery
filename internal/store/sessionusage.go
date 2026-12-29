@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // SessionClaude returns the ledger key of the sessions row with id, of any kind, and true. It returns "" and false,

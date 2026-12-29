@@ -13,8 +13,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // List writes every pane of client's server to out as one compact JSON array followed by a newline.

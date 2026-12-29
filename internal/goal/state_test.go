@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/goal"
+	"github.com/joshsymonds/vada/internal/goal"
 )
 
 func TestBudget(t *testing.T) {

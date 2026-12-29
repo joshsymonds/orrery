@@ -11,17 +11,17 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/alertinbox"
-	"github.com/joshsymonds/orrery/internal/alertinbox/alertinboxtest"
-	"github.com/joshsymonds/orrery/internal/clientinbox"
-	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/alertinbox"
+	"github.com/joshsymonds/vada/internal/alertinbox/alertinboxtest"
+	"github.com/joshsymonds/vada/internal/clientinbox"
+	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // inappPackage is the in-app hub's package, which orreryd no longer builds.
-const inappPackage = "github.com/joshsymonds/orrery/internal/inapp"
+const inappPackage = "github.com/joshsymonds/vada/internal/inapp"
 
 // TestOldNoticeCallsGoneInbox checks that a notice orreryd routes reaches a registered device's inbox, and that the
 // build holds no in-app hub. It wires the alert inbox and the router as serve does, without the hub, registers a device
@@ -96,7 +96,7 @@ func TestOldNoticeCallsGoneInbox(t *testing.T) {
 		t.Fatalf("go list -deps ./cmd/orreryd: %v", err)
 	}
 	deps := strings.Fields(string(out))
-	if !slices.Contains(deps, "github.com/joshsymonds/orrery/internal/alertinbox") {
+	if !slices.Contains(deps, "github.com/joshsymonds/vada/internal/alertinbox") {
 		t.Fatalf("go list -deps ./cmd/orreryd names %d packages and not the alert inbox, so it is not orreryd's list",
 			len(deps))
 	}

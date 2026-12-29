@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	loopback "github.com/joshsymonds/orrery/internal/integration/testdata"
+	loopback "github.com/joshsymonds/vada/internal/integration/testdata"
 )
 
 // TestLoopbackIdentity gives the disposable relay a private proc tree. Two clients can use the same local port

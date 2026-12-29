@@ -14,13 +14,13 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/alertinbox"
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
-	"github.com/joshsymonds/orrery/internal/delivery/selection"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/vada/internal/alertinbox"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/obligation"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/delivery/selection"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/notice"
 )
 
 // The conditions of a Release that need somebody.

@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/state"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/state"
 )
 
 // TestConversationSummaryUnsetOnSessionEnd checks that an unbound update unsets the pane's conversation summary, as it

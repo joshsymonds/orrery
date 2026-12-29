@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ErrNoAccount reports that no LLM account has the id asked for.

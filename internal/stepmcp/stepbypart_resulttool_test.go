@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // resultSteps is the daemon's steps for the result tool. Its Status answers row, and no other command is reached.

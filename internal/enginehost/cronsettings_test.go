@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // cronHookSettings is the part of a headless session's --settings that the cron takeover tests read back.

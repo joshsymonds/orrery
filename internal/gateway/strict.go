@@ -7,7 +7,7 @@ import (
 	"io"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/llmroutes"
 )
 
 // strictToolName is the tool a strict seat marks. Claude Code names its structured-output tool this way.

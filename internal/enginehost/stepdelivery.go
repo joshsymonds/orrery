@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // ErrDeliveryStarted reports a delivery start whose execution id is taken: a step or another session is stored under

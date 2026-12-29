@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/promptsize"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/promptsize"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // refusalBlockingReason and refusalPTLReason are the reasons a step refused as too long ends with: the terminal reason,

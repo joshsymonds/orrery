@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"sync"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/node"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/node"
 )
 
 // HostWork is the host's side of the host-work kinds of Work. Answer runs every kind except follow, and returns the Result

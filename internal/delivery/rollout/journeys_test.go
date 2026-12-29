@@ -13,9 +13,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/delivery/publication"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/delivery/publication"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // TestJourney1Singleton: a tracked executable is published at once, verified once, and left alone afterwards.

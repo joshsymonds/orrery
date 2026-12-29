@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 // failoverClaims returns the usage limit claims a subscription account is limited on, in the order a tie between their

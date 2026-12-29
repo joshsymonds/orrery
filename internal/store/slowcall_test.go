@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // slowCallClock is a clock that moves only when a test advances it.

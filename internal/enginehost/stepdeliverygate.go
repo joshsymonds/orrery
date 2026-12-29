@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // continuationGate is a StepObserver that says whether its step may be sent another prompt. The manager asks it for the

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 func TestCursorBackpressureSurvivesReconnect(t *testing.T) {

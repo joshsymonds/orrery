@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/artifacts"
+	"github.com/joshsymonds/vada/internal/delivery/artifacts"
 )
 
 // Journeys 1 and 7 with an accepted package. One retrieval serves every use and nothing is built.

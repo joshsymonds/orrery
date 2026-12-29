@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/gateway/awssig"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/gateway/awssig"
 )
 
 // exportedDocument is the credential document a fake aws CLI prints for the work profile. Every key and secret in it is

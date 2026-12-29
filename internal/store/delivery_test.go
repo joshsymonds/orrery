@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 )
 
 func saveDelivery(t *testing.T, s *Store, record DeliveryRecord) {

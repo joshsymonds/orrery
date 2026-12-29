@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestQueuedAtRecord checks that each prompt a headless session that is not a step is sent is stored queued in the write

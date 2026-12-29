@@ -1,6 +1,6 @@
 package brief
 
-import v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+import v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 
 func (p *page) assembly(v view, ids []string) {
 	if len(ids) == 0 {

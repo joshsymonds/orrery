@@ -7,8 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/joshsymonds/orrery/internal/open"
-	"github.com/joshsymonds/orrery/internal/palette"
+	"github.com/joshsymonds/vada/internal/open"
+	"github.com/joshsymonds/vada/internal/palette"
 )
 
 // barWidth is the window width the cursor-bar tests send.

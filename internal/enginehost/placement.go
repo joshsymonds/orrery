@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/fleethost"
+	"github.com/joshsymonds/vada/internal/fleethost"
 )
 
 var errStartPlacement = errors.New("cannot start session")

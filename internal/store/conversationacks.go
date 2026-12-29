@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ConversationAck is one device's ack of a conversation's transcript: Seq is the seq of the last conversation item the

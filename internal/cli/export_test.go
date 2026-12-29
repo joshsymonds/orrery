@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/joshsymonds/orrery/internal/rpcretry"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/rpcretry"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // SendWithClock is Send with clock timing the typed send's pauses, so the cli_test package drives them without

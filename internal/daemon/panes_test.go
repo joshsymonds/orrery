@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/daemon"
-	"github.com/joshsymonds/orrery/internal/paneregistry"
-	"github.com/joshsymonds/orrery/internal/panetranscript"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/daemon"
+	"github.com/joshsymonds/vada/internal/paneregistry"
+	"github.com/joshsymonds/vada/internal/panetranscript"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Synthetic transcript lines with fixed times: a prompt at second 1, then assistant lines at seconds 2 and 3.

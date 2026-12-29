@@ -11,10 +11,10 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/inotify"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/inotify"
 )
 
 const (

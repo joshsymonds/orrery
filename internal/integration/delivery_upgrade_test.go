@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // Supply the previous release binary explicitly. Both daemons use the

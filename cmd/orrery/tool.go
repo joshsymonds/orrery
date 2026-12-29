@@ -9,7 +9,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/stepmcp"
+	"github.com/joshsymonds/vada/internal/stepmcp"
 )
 
 // toolsListed ends every usage error about a tool: it says where the tools are listed.

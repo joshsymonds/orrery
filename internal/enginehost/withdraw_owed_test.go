@@ -6,7 +6,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestWithdrawOwedNotLiveWithTheProcessDead holds the owner's line queued behind a hanging turn, and lets the fake

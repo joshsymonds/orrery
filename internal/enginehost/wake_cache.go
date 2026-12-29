@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/wake"
+	"github.com/joshsymonds/vada/internal/wake"
 )
 
 // WakeCommandRead is for pending scheduler evaluation only. Disclosure,

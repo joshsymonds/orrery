@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // ErrNotGit is returned when a directory is outside any git work tree.

@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // TestStaleSocketRefusesADial: StaleSocket leaves a socket file, and a dial of it is refused.

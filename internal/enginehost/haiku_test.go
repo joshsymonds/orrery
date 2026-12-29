@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // haikuSchema is the JSON schema every test passes; it holds no newline so the argv file records it on one line.

@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // optionsAsk is a stored AskUserQuestion with one question that is not multiSelect and three invented options.

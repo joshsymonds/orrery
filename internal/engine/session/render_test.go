@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // testRole is a full claude role: a model, an effort, a prompt, an allow list and a deny list.

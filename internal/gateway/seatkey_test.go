@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // The seat key tests' rotated key is invented. The fingerprints are the first 12 hex characters of the SHA-256 of each

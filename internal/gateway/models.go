@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // modelsPath is the path the model listing answers, and the prefix of the path one model answers, beneath any

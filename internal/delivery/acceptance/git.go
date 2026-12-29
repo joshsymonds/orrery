@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // gitEnvironment keeps a merge a function of its commits. Personal and system configuration, replacement objects and

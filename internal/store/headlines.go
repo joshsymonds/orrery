@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // conversationSummaryRunes is the most runes of a conversation summary the store keeps.

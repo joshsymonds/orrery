@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // A role lookup never consults the workspace, home, plugin list or built-ins, even on a missing role.

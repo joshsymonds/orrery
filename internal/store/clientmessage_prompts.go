@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // clientMessageSay is the kind of a client message that a device sends as a say to a session.

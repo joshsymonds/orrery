@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // plantFailingTransmit stops session id, then plants its stopped entry back in the live set. The next Say to id claims that

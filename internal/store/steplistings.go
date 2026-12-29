@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // StepListing is a step as a list of steps reads it, from the step_session_listings view: the fields of its row a listed

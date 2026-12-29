@@ -1095,8 +1095,8 @@ const file_orrery_holder_v1_holder_proto_rawDesc = "" +
 	"\fholder_start\x18\x02 \x01(\tR\vholderStart\x12\x14\n" +
 	"\x05child\x18\x03 \x01(\x03R\x05child\x12\x1f\n" +
 	"\vchild_start\x18\x04 \x01(\tR\n" +
-	"childStartB\xcb\x01\n" +
-	"\x14com.orrery.holder.v1B\vHolderProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/holder/v1;holderv1\xa2\x02\x03OHX\xaa\x02\x10Orrery.Holder.V1\xca\x02\x10Orrery\\Holder\\V1\xe2\x02\x1cOrrery\\Holder\\V1\\GPBMetadata\xea\x02\x12Orrery::Holder::V1b\x06proto3"
+	"childStartB\xc9\x01\n" +
+	"\x14com.orrery.holder.v1B\vHolderProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/holder/v1;holderv1\xa2\x02\x03OHX\xaa\x02\x10Orrery.Holder.V1\xca\x02\x10Orrery\\Holder\\V1\xe2\x02\x1cOrrery\\Holder\\V1\\GPBMetadata\xea\x02\x12Orrery::Holder::V1b\x06proto3"
 
 var (
 	file_orrery_holder_v1_holder_proto_rawDescOnce sync.Once

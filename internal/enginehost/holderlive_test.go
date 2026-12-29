@@ -11,7 +11,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 const (

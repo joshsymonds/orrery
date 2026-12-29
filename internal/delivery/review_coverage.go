@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // A slash is outside validID, so an assignment question can never collide

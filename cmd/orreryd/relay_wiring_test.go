@@ -14,7 +14,7 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // Synthetic values only. relayAgentName is the hosts.toml agent the relay admits, relayAgentFQDN is the node that agent

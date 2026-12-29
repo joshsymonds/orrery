@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/proc"
+	"github.com/joshsymonds/vada/internal/engine/proc"
 )
 
 // DefaultGrace is how long a stopped child may run after each signal of its stop before the next: after SIGQUIT before

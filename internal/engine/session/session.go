@@ -9,7 +9,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/engine/transport"
+	"github.com/joshsymonds/vada/internal/engine/transport"
 )
 
 // The request id and write id of the initialize request, and the longest write id a write may carry in bytes.

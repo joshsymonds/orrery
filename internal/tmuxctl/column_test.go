@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // TestPaneWakeColumnRoundTripsEachServerKind checks that Column and ServerOfColumn invert each other for a named

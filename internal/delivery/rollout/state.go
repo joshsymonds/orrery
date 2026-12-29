@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/vada/internal/delivery/publication"
 )
 
 // Action is what an effect is for.

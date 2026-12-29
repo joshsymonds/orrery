@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // stepStampRemoteHome is the HOME of the step's host in TestStepStampIsReadOnTheStepsHost. No such path exists on

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Counting returns the store option that makes a store report its calls to a Counter, and the Counter. A test opens its

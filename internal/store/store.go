@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/postgres"
+	"github.com/joshsymonds/vada/internal/store/postgres"
 )
 
 // ErrTooNew is retained for callers which classify incompatible stores.

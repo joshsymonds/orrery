@@ -3,7 +3,7 @@ package enginehost
 import (
 	"context"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/vada/internal/store/pgtest"
 
 	"encoding/json"
 	"errors"
@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // restartRow is one engine row the reconcile tests seed, with the state, question and reason it starts with. As an

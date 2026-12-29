@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
 )
 
 // startWithin bounds the time between a permit and the start of the command it is for.

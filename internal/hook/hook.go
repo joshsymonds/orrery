@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // reportDeadline bounds how long one seen or read report waits on a daemon that is not reading it.

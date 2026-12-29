@@ -31,7 +31,7 @@ pkgs.runCommand "orrery-fleet"
     cd source
     export HOME="$TMPDIR" GOTOOLCHAIN=local GOFLAGS="-trimpath -buildvcs=false"
     # The helper needs only the standard library, so it is built without the module's dependencies.
-    printf 'module github.com/joshsymonds/orrery\n\ngo 1.27\n' > go.mod
+    printf 'module github.com/joshsymonds/vada\n\ngo 1.27\n' > go.mod
     mkdir -p "$out/bin" "$out/libexec" "$out/share"
     go build -o "$out/libexec/orrery-fleet" ./scripts/delivery/fleet
     cp ${./fleet.json} "$out/share/fleet.json"

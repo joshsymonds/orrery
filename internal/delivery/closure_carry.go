@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // Trust only the independent lead's complete ledger for this frozen revision.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/summary"
+	"github.com/joshsymonds/vada/internal/summary"
 )
 
 const excerptLongLineBytes = 100 * 1024

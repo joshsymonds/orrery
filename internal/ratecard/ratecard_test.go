@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/ratecard"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/ratecard"
 )
 
 // cardUsage is a request's tokens with every kind present, the 5-minute and 1-hour cache writes at different counts.

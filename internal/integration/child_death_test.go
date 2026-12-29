@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/vada/internal/exectest"
 )
 
 // heldSummaryScript is a fake claude whose summary run records its pid in held.pid beside it, then becomes a sleep

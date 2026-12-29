@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/deskstream"
 )
 
 const (

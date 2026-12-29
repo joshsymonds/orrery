@@ -3,7 +3,7 @@ package enginehost
 import (
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // callLongs is the stuck clocks of a session's main-conversation tool calls, held by its liveSession. armed holds the clock

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 func TestQuotas(t *testing.T) {

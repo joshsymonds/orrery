@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/enginehost"
 )
 
 // sweepWiringHost is the invented name of the host that becomes ready.

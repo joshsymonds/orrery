@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/proc"
+	"github.com/joshsymonds/vada/internal/engine/proc"
 )
 
 // LaunchTimeout is how long Launch waits for a holder to serve its socket.

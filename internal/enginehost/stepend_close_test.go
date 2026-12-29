@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestStepEndStopsHostWorkWhenStepsClose checks that a step whose host never answers, ending as its Steps closes, does

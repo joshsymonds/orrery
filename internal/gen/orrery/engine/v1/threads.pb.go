@@ -7,7 +7,7 @@
 package enginev1
 
 import (
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -180,8 +180,8 @@ const file_orrery_engine_v1_threads_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012`\n" +
 	"\x0eServiceThreads\x12N\n" +
-	"\aProject\x12 .orrery.engine.v1.ProjectRequest\x1a!.orrery.engine.v1.ProjectResponseB\xcc\x01\n" +
-	"\x14com.orrery.engine.v1B\fThreadsProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"\aProject\x12 .orrery.engine.v1.ProjectRequest\x1a!.orrery.engine.v1.ProjectResponseB\xca\x01\n" +
+	"\x14com.orrery.engine.v1B\fThreadsProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_threads_proto_rawDescOnce sync.Once

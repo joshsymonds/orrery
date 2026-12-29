@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // readyFar is the remote host the readiness tests run a session on. Its session runs for real under its holder, which a

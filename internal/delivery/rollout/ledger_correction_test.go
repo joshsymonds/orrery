@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
 )
 
 // guardedSwitch is a watched switch that its host may put back by itself.

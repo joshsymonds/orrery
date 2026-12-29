@@ -3,8 +3,8 @@ package enginehost
 import (
 	"context"
 
-	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/node"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stateLost is the state of an engine row whose session's process was lost with its holder while its host answered. A

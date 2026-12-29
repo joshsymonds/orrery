@@ -17,7 +17,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
 )
 
 // WireVersion is the protocol version this holder speaks. It is raised only by an incompatible change. Version 2 is the

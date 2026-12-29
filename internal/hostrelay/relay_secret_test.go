@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect"
 	"tailscale.com/tailcfg"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // otherSecret is a fleet secret that is not the relay's.

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/push"
+	"github.com/joshsymonds/vada/internal/push"
 )
 
 // TestStoreDeviceSubscription checks that a subscription keeps the device it was added with, that Attach sets the

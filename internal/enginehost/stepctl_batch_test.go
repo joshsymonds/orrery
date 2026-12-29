@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // restartEndApplier stores ops through inner and records each ApplyEngine call. An op that ends the step dropID is

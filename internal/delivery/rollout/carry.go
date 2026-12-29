@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
 )
 
 // carry takes one transition as far as it can go now.

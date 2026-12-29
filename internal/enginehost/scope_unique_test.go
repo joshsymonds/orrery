@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // launchedScopeUnits returns the unit name each launch recorded in argv, the arguments the fake systemd-run recorded for

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // StepEndStore lists undelivered ends and reads the corresponding steps.

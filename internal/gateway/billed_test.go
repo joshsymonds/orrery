@@ -3,7 +3,7 @@ package gateway
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/llmroutes"
 )
 
 // fakeAnswer summarizes a fake upstream's JSON answer the way the gateway reads a captured one.

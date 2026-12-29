@@ -303,8 +303,8 @@ const file_orrery_v1_tabs_proto_rawDesc = "" +
 	"\x10TabsSyncResponse\x12(\n" +
 	"\x04tabs\x18\x01 \x03(\v2\x14.orrery.v1.SharedTabR\x04tabs2G\n" +
 	"\x04Tabs\x12?\n" +
-	"\x04Sync\x12\x1a.orrery.v1.TabsSyncRequest\x1a\x1b.orrery.v1.TabsSyncResponseB\x9e\x01\n" +
-	"\rcom.orrery.v1B\tTabsProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
+	"\x04Sync\x12\x1a.orrery.v1.TabsSyncRequest\x1a\x1b.orrery.v1.TabsSyncResponseB\x9c\x01\n" +
+	"\rcom.orrery.v1B\tTabsProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
 var (

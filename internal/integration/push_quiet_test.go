@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // TestOrrerydWebPushHoldsBackgroundAgentTurnEnds drives one orreryd with a session per pane, each ending its turn as its

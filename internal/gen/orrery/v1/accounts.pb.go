@@ -2969,8 +2969,8 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\x04List\x12\x1a.orrery.v1.PinsListRequest\x1a\x1b.orrery.v1.PinsListResponse\x12<\n" +
 	"\x03Put\x12\x19.orrery.v1.PinsPutRequest\x1a\x1a.orrery.v1.PinsPutResponse\x12E\n" +
 	"\x06Remove\x12\x1c.orrery.v1.PinsRemoveRequest\x1a\x1d.orrery.v1.PinsRemoveResponse\x12H\n" +
-	"\aResolve\x12\x1d.orrery.v1.PinsResolveRequest\x1a\x1e.orrery.v1.PinsResolveResponseB\xa2\x01\n" +
-	"\rcom.orrery.v1B\rAccountsProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
+	"\aResolve\x12\x1d.orrery.v1.PinsResolveRequest\x1a\x1e.orrery.v1.PinsResolveResponseB\xa0\x01\n" +
+	"\rcom.orrery.v1B\rAccountsProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
 var (

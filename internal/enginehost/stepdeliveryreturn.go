@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // deliveryFormatKey is the repeat key of the round whose malformed return a delivery execution was asked to correct. It

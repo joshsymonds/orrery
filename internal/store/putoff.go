@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // The kinds of a put-off mark: a headless session's question, named by its request_id, or a pane's question, named by

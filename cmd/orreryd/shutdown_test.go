@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // logBuffer is a log sink that a test reads while the code under test still writes to it.

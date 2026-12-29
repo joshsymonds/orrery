@@ -9,8 +9,8 @@ import (
 	"io/fs"
 	"path/filepath"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/portable"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/portable"
 )
 
 // Only static Review uses the shared tree. An experiment can capture commands

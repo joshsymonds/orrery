@@ -12,9 +12,9 @@ import (
 
 	"golang.org/x/sync/semaphore"
 
-	"github.com/joshsymonds/orrery/internal/store/postgres"
+	"github.com/joshsymonds/vada/internal/store/postgres"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // Event kinds appended to the events table. Each payload is fixed per kind.

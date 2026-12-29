@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestTitleWrittenOnceHeadless checks that a headless session is titled once, from its first prompt. A later wake makes

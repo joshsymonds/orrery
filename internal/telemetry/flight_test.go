@@ -13,7 +13,7 @@ import (
 
 	xtrace "golang.org/x/exp/trace"
 
-	"github.com/joshsymonds/orrery/internal/telemetry"
+	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
 // flightThreshold is the lowered threshold the tests run under. Observe takes the duration as a value, so no test

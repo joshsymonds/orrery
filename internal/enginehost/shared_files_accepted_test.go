@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // TestSharedFilesAcceptedOwnedCheckStillFails: a file another task holds is accepted in a task's own files, but the

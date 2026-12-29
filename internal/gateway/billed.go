@@ -1,8 +1,8 @@
 package gateway
 
 import (
-	"github.com/joshsymonds/orrery/internal/llmroutes"
-	"github.com/joshsymonds/orrery/internal/ratecard"
+	"github.com/joshsymonds/vada/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/ratecard"
 )
 
 // The billing names a seat may carry that bill nothing to the gateway's ledger. They are the names llmroutes validates

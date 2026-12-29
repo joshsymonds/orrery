@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // chosenID is a valid client-chosen session id: 32 lowercase hex digits.

@@ -5,7 +5,7 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/joshsymonds/orrery/internal/buildinfo"
+	"github.com/joshsymonds/vada/internal/buildinfo"
 )
 
 // unknownCommit is what `orrery version` prints when the installed build records no usable commit.

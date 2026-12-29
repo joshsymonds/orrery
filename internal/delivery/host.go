@@ -12,14 +12,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
-	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
+	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 
-	"github.com/joshsymonds/orrery/internal/clock"
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/clock"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // WorkerFlag is private to the local command host. The working directory is the spool. The host owns the process group, timeout and terminal receipt.

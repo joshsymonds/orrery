@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
 )
 
 func (f *fixture) sweep() reuse.Swept {

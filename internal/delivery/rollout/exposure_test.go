@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/rollout"
+	"github.com/joshsymonds/vada/internal/delivery/rollout"
 )
 
 // TestExposures: what a shared pin offers stays at risk while the pin may name this version, whether the write was

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 )
 
 // The replay runs one synthetic backlog under three placement policies on the same simulated hosts. The Scheduler run

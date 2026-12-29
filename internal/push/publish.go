@@ -13,8 +13,8 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/telemetry"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
 // Notification is one pane event sent to every registered subscription. Options are the option labels in answer

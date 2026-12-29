@@ -11,9 +11,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/joshsymonds/orrery/internal/delivery/capture"
-	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/delivery/capture"
+	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 func cpuUsed() int64 {

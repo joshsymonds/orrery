@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/joshsymonds/orrery/internal/engine/transport"
+	"github.com/joshsymonds/vada/internal/engine/transport"
 )
 
 // stream is an in-memory byte stream. Writes never block. Reads block until bytes arrive, the stream

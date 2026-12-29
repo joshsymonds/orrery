@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 // readAboveRootsFixture is an agent whose one root lies two folders below a home, with a managed settings directory

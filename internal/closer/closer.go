@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/archive"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/shell"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/archive"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/shell"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // Plan is what Close does for a pane or a project and the client that invoked it.

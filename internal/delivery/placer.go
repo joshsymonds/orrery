@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
 )
 
 const (

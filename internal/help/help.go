@@ -10,9 +10,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/keymap"
-	"github.com/joshsymonds/orrery/internal/palette"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/keymap"
+	"github.com/joshsymonds/vada/internal/palette"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // labelWidth is the column where a row's text starts, counted after its two-space indent.

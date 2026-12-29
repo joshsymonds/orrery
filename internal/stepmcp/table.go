@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/orrery/internal/rpcretry"
+	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
 // ErrUnknownTool is wrapped by the error Table.Call returns for a name that no tool of the table has. Such a call

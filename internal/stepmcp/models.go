@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/joshsymonds/orrery/internal/providercli"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/providercli"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func modelList(ctx context.Context, call Call) (ToolResult, error) {

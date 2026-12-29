@@ -10,8 +10,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // stepMCPDecoded is the --mcp-config document a step takes, as a test reads it back. Env is read so that a server with

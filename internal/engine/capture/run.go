@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/proc"
-	"github.com/joshsymonds/orrery/internal/engine/transport"
-	"github.com/joshsymonds/orrery/internal/engine/wire"
+	"github.com/joshsymonds/vada/internal/engine/proc"
+	"github.com/joshsymonds/vada/internal/engine/transport"
+	"github.com/joshsymonds/vada/internal/engine/wire"
 )
 
 const (

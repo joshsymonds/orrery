@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/autoseen"
-	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/autoseen"
+	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // SeenReporter tells orreryd that pane was seen at seen, the time Seen wrote to the pane's option.

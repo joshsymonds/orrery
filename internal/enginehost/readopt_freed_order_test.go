@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // heldClear holds the first clear of a wait's reason that reads an awaiting reason (see Manager.clearHeld). The clear is held between its

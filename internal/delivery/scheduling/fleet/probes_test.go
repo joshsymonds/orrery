@@ -3,7 +3,7 @@ package fleet_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 )
 
 func TestProbePinBesideLiveWork(t *testing.T) {

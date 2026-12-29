@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // scopeDaemon returns the pid of the daemon the fake claude in dir started for a DAEMON prompt, once it is checked to be

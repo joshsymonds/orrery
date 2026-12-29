@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestUnstoredWritesRetryInKeyOrderAndStopAtTheFirstRefusal keeps three values, has the store refuse the second, and

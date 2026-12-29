@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // CronJob is a cron job of a headless session, which orreryd keeps so the session can sleep between fires. ID is the

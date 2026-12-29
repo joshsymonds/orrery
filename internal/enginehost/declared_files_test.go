@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // TestDeclaredFilesCommitCheckAcceptsADeclaredPath: a commit that changes a file outside the owned list passes the

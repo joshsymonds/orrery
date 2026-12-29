@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/store/postgres"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/postgres"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ErrClientMessageTaken is the error a client message method returns for a message whose id or device sequence number

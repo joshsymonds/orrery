@@ -5,7 +5,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/joshsymonds/orrery/internal/server"
+	"github.com/joshsymonds/vada/internal/server"
 )
 
 // TestOldNoticeCallsGoneServe checks that serve no longer serves the orrery.v1.Notices calls. It builds the handler the

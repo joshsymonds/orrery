@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
 // launchCounter is a holderhost.Host that counts the launches it is asked to make, and otherwise is its Local.

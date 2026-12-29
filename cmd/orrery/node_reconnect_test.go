@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/exectest"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // takeDelivery is one Work that a Take of the tracked host sent: the number of that Take, and the Work.

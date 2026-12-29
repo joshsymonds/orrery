@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // stepWorktreeTestWorktrees returns the output of git worktree list --porcelain in dir.

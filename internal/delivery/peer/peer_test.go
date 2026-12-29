@@ -20,10 +20,10 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/peer"
-	"github.com/joshsymonds/orrery/internal/engine/proc"
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/delivery/peer"
+	"github.com/joshsymonds/vada/internal/engine/proc"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // The test binary also runs as the processes of the fixture, named by its first argument.

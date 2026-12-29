@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // dueNamespace starts the parts every due row id hashes, so the ids are this package's.

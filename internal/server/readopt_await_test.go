@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestReadoptAwaitsLateHolderSummary checks that a session whose row records its wait for its holder's answer lists that wait as its

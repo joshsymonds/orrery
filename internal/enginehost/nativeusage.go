@@ -3,9 +3,9 @@ package enginehost
 import (
 	"context"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 // recordNativeUsage writes before the holder cursor advances. Only the attached driver identifies

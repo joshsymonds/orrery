@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // paneCallerServer is the tmux server column the pane caller tests sync their rows under.

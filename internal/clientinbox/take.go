@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/store"
+	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // Take streams the device's unsettled inbox items after req's sequence number to send, in sequence order, until ctx

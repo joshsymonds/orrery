@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
+	"github.com/joshsymonds/vada/internal/gateway"
 )
 
 // The directory an orrery call names in its base URL is the directory of its conversation: a pane in dirAcctAcme, which

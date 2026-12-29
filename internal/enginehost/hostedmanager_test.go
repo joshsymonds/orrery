@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
 // testHostName is the name of the controller's host a test's Manager runs on when its Config names no HostName.

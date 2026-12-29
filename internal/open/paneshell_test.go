@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/exectest"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // paneMarker is the variable the probe shell exports. A pane that runs through the probe has it in its environment.

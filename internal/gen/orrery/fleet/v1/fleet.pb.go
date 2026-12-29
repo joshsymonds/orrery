@@ -7,8 +7,8 @@
 package fleetv1
 
 import (
-	v11 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	v11 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -7694,9 +7694,9 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04List\x12!.orrery.fleet.v1.HostsListRequest\x1a\".orrery.fleet.v1.HostsListResponse\x12M\n" +
 	"\x04Call\x12!.orrery.fleet.v1.HostsCallRequest\x1a\".orrery.fleet.v1.HostsCallResponse\x12M\n" +
 	"\x04Send\x12!.orrery.fleet.v1.HostsSendRequest\x1a\".orrery.fleet.v1.HostsSendResponse\x12R\n" +
-	"\x05Watch\x12\".orrery.fleet.v1.HostsWatchRequest\x1a#.orrery.fleet.v1.HostsWatchResponse0\x01B\xc3\x01\n" +
+	"\x05Watch\x12\".orrery.fleet.v1.HostsWatchRequest\x1a#.orrery.fleet.v1.HostsWatchResponse0\x01B\xc1\x01\n" +
 	"\x13com.orrery.fleet.v1B\n" +
-	"FleetProtoP\x01ZBgithub.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1;fleetv1\xa2\x02\x03OFX\xaa\x02\x0fOrrery.Fleet.V1\xca\x02\x0fOrrery\\Fleet\\V1\xe2\x02\x1bOrrery\\Fleet\\V1\\GPBMetadata\xea\x02\x11Orrery::Fleet::V1b\x06proto3"
+	"FleetProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1;fleetv1\xa2\x02\x03OFX\xaa\x02\x0fOrrery.Fleet.V1\xca\x02\x0fOrrery\\Fleet\\V1\xe2\x02\x1bOrrery\\Fleet\\V1\\GPBMetadata\xea\x02\x11Orrery::Fleet::V1b\x06proto3"
 
 var (
 	file_orrery_fleet_v1_fleet_proto_rawDescOnce sync.Once

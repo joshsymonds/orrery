@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/vada/internal/ledger"
 )
 
 // WaitChoice is the choice a standing answer stores to keep an account's requests on it until its limit lifts. An

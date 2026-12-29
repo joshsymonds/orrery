@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/push"
+	"github.com/joshsymonds/vada/internal/push"
 )
 
 // serveFlagArgs is the least `orrery serve` takes: a listen address and one login.

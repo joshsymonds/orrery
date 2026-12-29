@@ -19,7 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/joshsymonds/orrery/internal/childproc"
+	"github.com/joshsymonds/vada/internal/childproc"
 )
 
 // executableMode is the mode Git records for an executable file.

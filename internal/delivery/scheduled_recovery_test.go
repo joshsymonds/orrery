@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // These write faults start after the cold-learning boundary exercised in

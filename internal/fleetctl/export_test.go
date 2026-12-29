@@ -4,7 +4,7 @@ import (
 	"context"
 	"strconv"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
 )
 
 // QueueUnwaited queues work in host's inbox with no caller waiting for its Result, and returns the item's id. It wakes the open

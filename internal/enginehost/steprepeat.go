@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/failtext"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/failtext"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // stepLoopRepeat is what a failed round's repeat key is a SHA-256 of: the lines its failed checks are compared by and,

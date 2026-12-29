@@ -516,8 +516,8 @@ const file_orrery_engine_v1_commands_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012c\n" +
 	"\bCommands\x12W\n" +
 	"\n" +
-	"RunCommand\x12#.orrery.engine.v1.RunCommandRequest\x1a$.orrery.engine.v1.RunCommandResponseB\xcd\x01\n" +
-	"\x14com.orrery.engine.v1B\rCommandsProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"RunCommand\x12#.orrery.engine.v1.RunCommandRequest\x1a$.orrery.engine.v1.RunCommandResponseB\xcb\x01\n" +
+	"\x14com.orrery.engine.v1B\rCommandsProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_commands_proto_rawDescOnce sync.Once

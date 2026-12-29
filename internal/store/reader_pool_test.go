@@ -8,7 +8,7 @@ import (
 
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // closeReader closes r when the test ends, and fails the test when the close fails.

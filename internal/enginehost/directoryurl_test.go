@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/donejudge"
+	"github.com/joshsymonds/vada/internal/donejudge"
 )
 
 // haikuDoneSuccessLine is a success result line whose structured output is a done judge's verdict.

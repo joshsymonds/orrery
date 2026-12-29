@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/delivery/brief"
+	"github.com/joshsymonds/vada/internal/delivery/brief"
 )
 
 func vocabulary() map[string][]string {

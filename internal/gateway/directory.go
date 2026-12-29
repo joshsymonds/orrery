@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // sessionHeader is the header Claude Code names a request's Claude session with.

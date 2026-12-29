@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestPendingWorkHoldsCallerEndConversationReceivesEndAsPrompt checks that a headless conversation caller receives the end of

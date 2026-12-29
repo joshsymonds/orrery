@@ -11,8 +11,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/gateway/awssig"
-	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/vada/internal/gateway/awssig"
+	"github.com/joshsymonds/vada/internal/llmroutes"
 )
 
 // The Bedrock request shape. anthropic_version is the field Bedrock requires in place of the model and stream fields it

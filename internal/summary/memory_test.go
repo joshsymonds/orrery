@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // TestStepMemoryExcluded checks that a pane summary call names the user CLAUDE.md under claudeMdExcludes, the one the

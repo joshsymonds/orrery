@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // NoticeRow is one pending notice. Exactly one of Pane and Session names what it is about. Host is the orrery name of the pane's host, set with Pane and only with Pane. Time is the unix second the notice was recorded. Due is the

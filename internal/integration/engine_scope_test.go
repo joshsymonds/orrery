@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holdertest"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/holder"
+	"github.com/joshsymonds/vada/internal/holdertest"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // scopedFixture returns the fixture of a test whose sessions run their holders under the test's fake systemd-run

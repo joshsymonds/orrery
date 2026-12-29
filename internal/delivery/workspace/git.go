@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec"
 )
 
 // environment returns the environment every git here runs in. Variables that point git at another repository, index,

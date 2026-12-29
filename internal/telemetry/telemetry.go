@@ -21,9 +21,9 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
-	"github.com/joshsymonds/orrery/internal/fleetctl"
-	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/fleetctl"
+	"github.com/joshsymonds/vada/internal/ledger"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // shutdownWait bounds how long Serve waits for in-flight scrapes once its context ends.
@@ -188,7 +188,7 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 			return nil, fmt.Errorf("register ledger metrics: %w", err)
 		}
 	}
-	meter := p.meterProvider.Meter("github.com/joshsymonds/orrery/internal/telemetry")
+	meter := p.meterProvider.Meter("github.com/joshsymonds/vada/internal/telemetry")
 	startGauge, err := meter.Float64Gauge(
 		"orrery_start_timestamp_seconds",
 		metric.WithDescription("Unix time at which the process started."),

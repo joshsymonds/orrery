@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestTurnClaudeStartsByItselfUnderAHoldRecordsWorkingThroughItsEnd runs BGSELFHELD: its first turn ends while two

@@ -3,8 +3,8 @@ package route_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/notice"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestSeenDuringEventCommit(t *testing.T) {

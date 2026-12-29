@@ -7,8 +7,8 @@ import (
 	"connectrpc.com/connect"
 	"tailscale.com/tailcfg"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
 )
 
 // TestRelayRefusesHostsThroughOrreryd checks that a --sessions orreryd with --relay-listen and a hosts file that lists

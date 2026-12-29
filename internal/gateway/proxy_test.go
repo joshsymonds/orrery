@@ -13,7 +13,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
+	"github.com/joshsymonds/vada/internal/gateway"
 )
 
 // unreachableUpstream is an upstream URL no listener can hold: a dial of port 0 is refused at once. A port a test

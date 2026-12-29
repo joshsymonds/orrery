@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 )
 
 // hostSample is what a host has used since it booted. The controller compares two samples, so that use between them

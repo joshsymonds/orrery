@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/store/postgres"
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/postgres"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // KindEngine is the sessions.kind of a headless engine session. Pane sessions have kind "".

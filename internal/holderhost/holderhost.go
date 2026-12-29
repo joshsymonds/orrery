@@ -9,8 +9,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 // ErrUnreachable means the host could not be reached: a remote host's agent did not answer, or the connection to it

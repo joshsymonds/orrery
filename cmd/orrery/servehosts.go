@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/server"
+	"github.com/joshsymonds/vada/internal/hosts"
+	"github.com/joshsymonds/vada/internal/node"
+	"github.com/joshsymonds/vada/internal/server"
 )
 
 // setServeHosts sets the controller's orrery name and the orrery name of each host of the hosts file, in file order, on

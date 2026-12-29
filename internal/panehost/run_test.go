@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/panehost"
-	"github.com/joshsymonds/orrery/internal/panewatch"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/panehost"
+	"github.com/joshsymonds/vada/internal/panewatch"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // newRunHost returns a Host whose registry watch is watch, and whose Run takes its ticks from ticks. No tmux server

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/engine/wire"
+	"github.com/joshsymonds/vada/internal/engine/wire"
 )
 
 // controlErrorSubtype is the subtype of a control response that refuses its request.

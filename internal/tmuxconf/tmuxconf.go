@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/keymap"
-	"github.com/joshsymonds/orrery/internal/palette"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/keymap"
+	"github.com/joshsymonds/vada/internal/palette"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // shellGlob matches the names of shell sessions in a #{m:...} format.

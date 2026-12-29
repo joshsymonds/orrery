@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/delivery/obligation"
+	"github.com/joshsymonds/vada/internal/delivery/obligation"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
 // The delivery roles, spelled as the record and the owner's profiles spell them.

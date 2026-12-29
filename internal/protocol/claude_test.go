@@ -3,7 +3,7 @@ package protocol_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 func TestOptionCommandName(t *testing.T) {

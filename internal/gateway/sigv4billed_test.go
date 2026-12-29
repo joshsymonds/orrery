@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/gateway"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/vada/internal/gateway"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 // The sigv4 billing tests serve a sigv4 seat against a fake Bedrock. sigV4BilledPricedModel is named by the rate card, so

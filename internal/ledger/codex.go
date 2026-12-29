@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/ratecard"
+	"github.com/joshsymonds/vada/internal/engine/session"
+	"github.com/joshsymonds/vada/internal/ratecard"
 )
 
 // RecordCodex records the advance of a native thread's cumulative usage as one completed request.

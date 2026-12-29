@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
 )
 
 type fixture struct {

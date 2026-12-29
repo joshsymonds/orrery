@@ -1739,8 +1739,8 @@ const file_orrery_v1_schedules_proto_rawDesc = "" +
 	"\x05Pause\x12 .orrery.v1.SchedulesPauseRequest\x1a!.orrery.v1.SchedulesPauseResponse\x12O\n" +
 	"\x06Resume\x12!.orrery.v1.SchedulesResumeRequest\x1a\".orrery.v1.SchedulesResumeResponse\x12O\n" +
 	"\x06Cancel\x12!.orrery.v1.SchedulesCancelRequest\x1a\".orrery.v1.SchedulesCancelResponse\x12O\n" +
-	"\x06RunNow\x12!.orrery.v1.SchedulesRunNowRequest\x1a\".orrery.v1.SchedulesRunNowResponseB\xa3\x01\n" +
-	"\rcom.orrery.v1B\x0eSchedulesProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
+	"\x06RunNow\x12!.orrery.v1.SchedulesRunNowRequest\x1a\".orrery.v1.SchedulesRunNowResponseB\xa1\x01\n" +
+	"\rcom.orrery.v1B\x0eSchedulesProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
 var (

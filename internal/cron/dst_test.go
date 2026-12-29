@@ -5,8 +5,8 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/joshsymonds/orrery/internal/cron"
-	"github.com/joshsymonds/orrery/internal/waittest"
+	"github.com/joshsymonds/vada/internal/cron"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 // TestNextCrossesClockChanges checks that Next returns across the hour a zone skips, midnight included, and finds the

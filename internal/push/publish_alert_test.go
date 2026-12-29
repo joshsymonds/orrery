@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // pubAlertName is a synthetic alert name in the form the engine records it.

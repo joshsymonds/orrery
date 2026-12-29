@@ -2408,8 +2408,8 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x10SessionPlacement\x12E\n" +
 	"\x04Move\x12\x1d.orrery.engine.v1.MoveRequest\x1a\x1e.orrery.engine.v1.MoveResponse\x12c\n" +
 	"\x0eInspectSession\x12'.orrery.engine.v1.InspectSessionRequest\x1a(.orrery.engine.v1.InspectSessionResponse\x12c\n" +
-	"\x0eSessionHistory\x12'.orrery.engine.v1.SessionHistoryRequest\x1a(.orrery.engine.v1.SessionHistoryResponseB\xcb\x01\n" +
-	"\x14com.orrery.engine.v1B\vEngineProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
+	"\x0eSessionHistory\x12'.orrery.engine.v1.SessionHistoryRequest\x1a(.orrery.engine.v1.SessionHistoryResponseB\xc9\x01\n" +
+	"\x14com.orrery.engine.v1B\vEngineProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
 	file_orrery_engine_v1_engine_proto_rawDescOnce sync.Once

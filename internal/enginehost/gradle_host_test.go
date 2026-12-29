@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/vada/internal/hostexec"
+	"github.com/joshsymonds/vada/internal/hostexec/hostexectest"
 )
 
 // TestGradleEnvironThroughHost makes the Gradle home through a Host that records its calls. The home is made with

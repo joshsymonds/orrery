@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/archive"
+	"github.com/joshsymonds/vada/internal/archive"
 )
 
 func TestChoicesExactSessionIsOneJumpToActivePane(t *testing.T) {

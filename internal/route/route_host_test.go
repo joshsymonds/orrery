@@ -3,8 +3,8 @@ package route_test
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/vada/internal/notice"
+	"github.com/joshsymonds/vada/internal/route"
 )
 
 // hostedNotice is a watched pane notice for key, whose pane is testPane whatever its host.

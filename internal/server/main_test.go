@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/holdertest"
+	"github.com/joshsymonds/vada/internal/holdertest"
 )
 
 // TestMain gives the package's tests private provider settings, and builds orrery once for the package when a run

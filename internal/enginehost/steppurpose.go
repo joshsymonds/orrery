@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/haikuprompt"
+	"github.com/joshsymonds/vada/internal/haikuprompt"
 )
 
 // stepPurposeSchema is the structured output a purpose call must return.

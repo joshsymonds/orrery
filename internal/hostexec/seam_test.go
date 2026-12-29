@@ -15,7 +15,7 @@ import (
 )
 
 // seamHolderPath is the import path of the holder package, which only the session manager and its drain may import.
-const seamHolderPath = "github.com/joshsymonds/orrery/internal/holder"
+const seamHolderPath = "github.com/joshsymonds/vada/internal/holder"
 
 // seamPackages returns the engine packages the scan covers, each a directory under internal/.
 func seamPackages() []string {
@@ -62,7 +62,7 @@ import (
 	fp "path/filepath"
 	"syscall"
 
-	h "github.com/joshsymonds/orrery/internal/holder" // want import "github.com/joshsymonds/orrery/internal/holder"
+	h "github.com/joshsymonds/vada/internal/holder" // want import "github.com/joshsymonds/vada/internal/holder"
 )
 
 var (

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/vada/internal/hosts"
 )
 
 // envWith returns the environment that names config as XDG_CONFIG_HOME.

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/vada/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 const (

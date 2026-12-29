@@ -9,8 +9,8 @@ import (
 
 	dto "github.com/prometheus/client_model/go"
 
-	"github.com/joshsymonds/orrery/internal/promptsize"
-	"github.com/joshsymonds/orrery/internal/telemetry"
+	"github.com/joshsymonds/vada/internal/promptsize"
+	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
 // TestPromptMetricAbsentBeforeObservation registers the daemon series and scrapes them before any prompt is observed:

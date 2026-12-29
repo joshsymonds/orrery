@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/delivery/publication"
+	"github.com/joshsymonds/vada/internal/delivery/publication"
 )
 
 // LocalExecutable is the publisher that replaces one executable file on this machine in one step.

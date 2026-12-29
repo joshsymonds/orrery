@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/panetranscript"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/vada/internal/panetranscript"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // PaneUpdate is one update of a pane from the session registry and its transcript: the registry entry that binds the

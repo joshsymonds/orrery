@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/delivery/scheduling/reuse"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
 )
 
 func reader() reuse.Reader { return reuse.Reader{Consumer: "a", Principal: "engineer"} }

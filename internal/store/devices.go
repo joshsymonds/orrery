@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // ErrDeviceNotFound reports that no devices row has the id asked for.
