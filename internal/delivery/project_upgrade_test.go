@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +23,6 @@ type checkoutProbe struct {
 func (n *checkoutProbe) RunCommand(ctx context.Context, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 	if q.Operation == snapshotCommand {
 		n.packed = true
-		return nil, errors.New("unexpected snapshot")
 	}
 	return NodeCommand(ctx, n.root, "", q)
 }
@@ -322,6 +320,9 @@ func legacyRetainedProject(t *testing.T) (*yard, *state, string) {
 func TestLegacyClosedRemote(t *testing.T) {
 	y, s, remote := legacyRetainedProject(t)
 	y.edit(s.id, func(s *state) { s.Delivered = &v1.Fulfillment{Explanation: "done"} })
+	if !y.state(s.id).rowClosed {
+		t.Fatal("Design still open")
+	}
 	y.checkOfflineClone(remote)
 }
 
@@ -341,10 +342,16 @@ func TestLegacyRetainedProject(t *testing.T) {
 	y.steps = placementSteps(hostexec.Map{})
 	y.recoverSources(ctx)
 	y.steps = online
-	q := &v1.RunCommandRequest{Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
-	env, _, err := y.sessionProject(ctx, "", "desk", y.repo, q)
-	if err != nil || y.placementProject(env) != want {
-		t.Fatal("ordinary submission after reconnect", env, err)
+	q := &v1.RunCommandRequest{
+		OperationId: "reconnect", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
+	}
+	plan, err := y.planSession(ctx, "@run-reconnect", "", "desk", y.repo, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := readRecord[order](y.flightDir(plan.Attempts[0].Execution), orderFile)
+	if err != nil || o.Request.Project != want {
+		t.Fatal("ordinary submission after reconnect", o, err)
 	}
 	if err := y.checkScheduledGrant("builder", p); err != nil {
 		t.Error("ordinary submission did not restore Design dispatch", err)

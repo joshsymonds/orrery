@@ -276,8 +276,8 @@ func (c *Controller) bareProject(
 	}
 	// Keep the discovered host profile only for a genuinely bare checkout.
 	if env.Host == c.host {
-		key := sourceWithIDs(env, project.Checkout.CommonId, project.Checkout.AdminId)
-		if p := c.sourceProfile(key); p != nil && p.FromHost {
+		local := sourceWithIDs(env, project.Checkout.CommonId, project.Checkout.AdminId)
+		if p := c.sourceProfile(local); p != nil && p.FromHost {
 			if err := c.checkOrigin(env.Version, "", ""); err != nil {
 				return nil, err
 			}
