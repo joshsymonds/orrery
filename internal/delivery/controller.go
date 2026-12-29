@@ -72,6 +72,7 @@ type Controller struct {
 	// CommandChanged schedules a wake check after committing a terminal result.
 	CommandChanged func()
 	commandWake    chan struct{}
+	liveCommands   sync.Map // session command key to whether scheduled, until settled
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
 	// Integrator prepares the commits that a project publishes. New has it run the command of the agreed policy. Another

@@ -37,6 +37,7 @@ func normalizeCommand(q *v1.RunCommandRequest) error {
 const planFile = "scheduled"
 
 type sessionPlan struct {
+	Notify      bool
 	Request     *v1.RunCommandRequest
 	Source      string
 	Directory   string
@@ -115,6 +116,7 @@ func (c *Controller) planSession(
 		Directory: ".", Environment: env.Version, Argv: displayArgs(q.Argv),
 	}}
 	plan := &sessionPlan{Request: proto.CloneOf(q), Attempt: a, Source: source, Directory: dir, Environment: env}
+	plan.Notify = actor != "" && !q.Await
 	plan.Request.Await = false
 	s := plan.owner(id)
 	i := s.Invocations[0]
@@ -277,12 +279,17 @@ func (p *sessionPlan) view() *v1.RunCommandResponse {
 }
 
 func (c *Controller) advancePlan(ctx context.Context, s *state) error {
-	a := s.sessionPlan.Attempt
+	p := s.sessionPlan
+	a := p.Attempt
+	key := strings.TrimPrefix(s.id, "@")
+	if err := c.trackCommand(ctx, key, a.Actor, p.Request.OperationId, p.Notify, true); err != nil {
+		return err
+	}
 	if err := c.placeCapture(ctx, s, a); err != nil {
 		return err
 	}
 	if a.Ended != 0 {
-		return markOnce(c.planDir(s.id), "settled")
+		return c.settleCommand(key, a.Actor)
 	}
 	return nil
 }

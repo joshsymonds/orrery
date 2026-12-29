@@ -31,6 +31,7 @@ const refresh = 100 * time.Millisecond
 const expiredBeforeLaunch = "The deadline passed before the command started."
 
 type job struct {
+	Notify     bool               `json:"notify,omitempty"` // initial asynchronous session submission
 	Design     string             `json:"design,omitempty"`
 	Source     *transport.Source  `json:"source,omitempty"`
 	RootID     string             `json:"rootId,omitempty"`
