@@ -378,7 +378,7 @@ func checkProbeConsent(t *testing.T, removeHost bool) {
 	}
 }
 
-func stageJointDelivery(t *testing.T) (*yard, *order, *flight) {
+func stageJointDelivery(t *testing.T, earlyAdoption bool) (*yard, *order, *flight) {
 	t.Helper()
 	y := newYard(t)
 	ctx := t.Context()
@@ -428,6 +428,20 @@ func stageJointDelivery(t *testing.T) (*yard, *order, *flight) {
 	}
 	y.pass(id)
 	dir, o, fl, target, _ := grantAuthorityFlight(t, y.Controller, y.spool(a))
+	if earlyAdoption {
+		// Replay the interval after LaunchFor committed but before track
+		// replaced the reserved flight on disk. Only the ledger knows the start.
+		reserved := *fl
+		reserved.Reservation.Phase = fleet.Reserved
+		reserved.Reservation.LaunchedAt = time.Time{}
+		if err := persist(filepath.Join(dir, flightFile), &reserved); err != nil {
+			t.Fatal(err)
+		}
+		y.pass(id)
+		if err := y.track(dir, fl, fl.Reservation); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if wanted, err := y.Controller.wanted(ctx, o); err != nil || !wanted {
 		t.Fatal("joint mandate not live", err)
 	}
@@ -446,17 +460,21 @@ func stageJointDelivery(t *testing.T) (*yard, *order, *flight) {
 }
 
 func TestAdoptedShipperProjectExclusion(t *testing.T) {
-	t.Run("active", func(t *testing.T) { checkAdoptedExclusion(t, false) })
-	t.Run("mandate expired", func(t *testing.T) { checkAdoptedExclusion(t, true) })
+	t.Run("active", func(t *testing.T) { checkAdoptedExclusion(t, false, false) })
+	t.Run("before track", func(t *testing.T) { checkAdoptedExclusion(t, true, false) })
+	t.Run("mandate expired", func(t *testing.T) { checkAdoptedExclusion(t, false, true) })
 }
 
-func checkAdoptedExclusion(t *testing.T, expired bool) {
+func checkAdoptedExclusion(t *testing.T, earlyAdoption, expired bool) {
 	t.Helper()
-	y, o, fl := stageJointDelivery(t)
+	y, o, fl := stageJointDelivery(t, earlyAdoption)
 	ctx := t.Context()
-	y.pass(o.Design)
+	if !earlyAdoption {
+		y.pass(o.Design)
+	}
 	a := y.state(o.Design).attempt(o.Attempt)
-	if a.Host != "builder" || a.Started == 0 || a.Placement.Launches != 0 {
+	if a.Host != "builder" || a.Started == 0 || a.Placement.Launches != 0 ||
+		a.Placement.Fence != fl.Reservation.Ticket.Fence || a.Placement.Host != a.Host {
 		t.Fatal("expected adopted host before acknowledgment", a)
 	}
 	snap := schedulerSnapshot(t, y.Controller)
@@ -497,7 +515,7 @@ func checkAdoptedExclusion(t *testing.T, expired bool) {
 }
 
 func TestJointStagedMandateRecovery(t *testing.T) {
-	y, o, fl := stageJointDelivery(t)
+	y, o, fl := stageJointDelivery(t, false)
 	ctx := t.Context()
 	id, dir, steps := o.Design, y.flightDir(o.Request.ID), y.steps
 	y.skew += 2 * time.Hour

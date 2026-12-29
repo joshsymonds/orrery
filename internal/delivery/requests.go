@@ -367,6 +367,9 @@ func (c *Controller) adopt(ctx context.Context, s *state, a *v1.CommandAttempt, 
 		}
 	}
 	a.Started, a.Host, a.Manifest.Environment = r.LaunchedAt.UnixMilli(), r.Host, o.Environment
+	// LaunchFor can commit before track updates the flight file. A Shipper
+	// must see the matching ticket as soon as it sees the adopted host.
+	showTicket(a.Placement, r)
 	assess(a.Status, running, "starting on "+r.Host, a.Execution, c.now().UnixMilli())
 	return nil
 }
@@ -739,6 +742,10 @@ func (c *Controller) showFlight(a *v1.CommandAttempt) {
 	}
 }
 
+func showTicket(p *v1.ProcessPlacement, r *fleet.Reservation) {
+	p.Host, p.Boot, p.Fence, p.NextWake = r.Host, r.Boot, r.Ticket.Fence, 0
+}
+
 // showUse copies where the run is and what it has used. Only the request that answers for the start carries its cost.
 func (c *Controller) showUse(a *v1.CommandAttempt, f *flight) {
 	p, r := a.Placement, f.Reservation
@@ -747,7 +754,7 @@ func (c *Controller) showUse(a *v1.CommandAttempt, f *flight) {
 		// It left before the start, which others went on to cause.
 		return
 	}
-	p.Host, p.Boot, p.Fence, p.NextWake = r.Host, r.Boot, r.Ticket.Fence, 0
+	showTicket(p, &r)
 	p.QueueMillis = max(0, r.LaunchedAt.Sub(time.UnixMilli(a.Submitted)).Milliseconds())
 	if !r.StartedAt.IsZero() {
 		p.QueueMillis = max(0, r.StartedAt.Sub(time.UnixMilli(a.Submitted)).Milliseconds())

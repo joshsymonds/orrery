@@ -14,12 +14,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/portable"
 )
 
-// Lose the connection after the controller records the registration, before
-// Git sees the move. Cleanup cannot reach the worker either.
+// Lose the add reply or disconnect before Git sees the move.
 type interruptedStage struct {
 	hostexec.Host
-	cancel context.CancelFunc
-	stage  string
+	cancel  context.CancelFunc
+	stage   string
+	loseAdd bool
 }
 
 func (h *interruptedStage) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
@@ -31,10 +31,25 @@ func (h *interruptedStage) Git(ctx context.Context, call hostexec.GitCall) ([]by
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	return h.Host.Git(ctx, call)
+	out, err := h.Host.Git(ctx, call)
+	if h.loseAdd && err == nil && strings.HasSuffix(call.Dir, "-source") && len(args) >= 2 {
+		path := args[len(args)-2]
+		if strings.HasPrefix(filepath.Base(path), ".orrery-") && filepath.Dir(path) == filepath.Dir(call.Dir) {
+			h.stage = path
+			h.cancel()
+			return nil, ctx.Err()
+		}
+	}
+	return out, err
 }
 
 func TestPlacementStageRetry(t *testing.T) {
+	t.Run("before move", func(t *testing.T) { checkStageRetry(t, false) })
+	t.Run("lost add reply", func(t *testing.T) { checkStageRetry(t, true) })
+}
+
+func checkStageRetry(t *testing.T, loseAdd bool) {
+	t.Helper()
 	ctx := t.Context()
 	repo := t.TempDir()
 	roleGit(t, repo, "init", "-q")
@@ -55,12 +70,12 @@ func TestPlacementStageRetry(t *testing.T) {
 	env := &v1.ProjectEnvironment{Version: "example", Repository: filepath.Join(repo, ".git")}
 	lost, cancel := context.WithCancel(ctx)
 	defer cancel()
-	h := &interruptedStage{Host: src.Host, cancel: cancel}
+	h := &interruptedStage{Host: src.Host, cancel: cancel, loseAdd: loseAdd}
 	first := src
 	first.Host = h
 	err := copyRole(lost, first, repo, dir, base, c.trackRole("build", dir, env))
-	if !errors.Is(err, context.Canceled) || h.stage == "" {
-		t.Fatalf("expected interrupted move, got %v", err)
+	if !errors.Is(err, context.Canceled) || h.stage == "" || loseAdd && !strings.Contains(err.Error(), "add role worktree") {
+		t.Fatalf("expected interrupted staging, got %v", err)
 	}
 	before, err := identifyCheckout(ctx, h.stage)
 	if err != nil {
@@ -74,6 +89,9 @@ func TestPlacementStageRetry(t *testing.T) {
 	after, err := identifyCheckout(ctx, dir)
 	if err != nil || before.AdminId != after.AdminId || before.CommonId != after.CommonId {
 		t.Errorf("retry replaced registration: %v, %v, %v", before, after, err)
+	}
+	if err = c.bindRole("build", dir, nil, after); err != nil {
+		t.Fatal("recovered identity was not recorded", err)
 	}
 	if err = c.removeRemote(ctx, "build", dir, base, ""); err != nil {
 		t.Error(err)

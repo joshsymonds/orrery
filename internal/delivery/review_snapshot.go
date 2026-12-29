@@ -54,7 +54,7 @@ func (c *Controller) placeSnapshot(
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		track := c.trackRole(host, to.Dir, s.Environment)
-		if failure := portable.CopyTracked(ctx, localSource(repo), to, i.Base, track.source()); failure != nil {
+		if failure := portable.CopyTracked(ctx, localSource(repo), to, i.Base, track.source("")); failure != nil {
 			return fmt.Errorf("copy review snapshot: %w", failure)
 		}
 	case err != nil:

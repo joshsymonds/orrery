@@ -213,13 +213,43 @@ const restore = `
  echo "$1 $2 $3" > .git/orrery-copy
 `
 
-// AddWorktree reports the device and inode of the new Git registration
-// in the same host operation that creates it, before the caller moves it.
+const addWorktree = `git worktree add -q --detach "$1" "$2"
+ admin=$(git -C "$1" rev-parse --absolute-git-dir)
+ id=$(stat -c '%d-%i' -- "$admin")
+`
+
+// AddWorktree reports the device and inode of the new Git registration.
 func (l Location) AddWorktree(ctx context.Context, dir, revision string) (string, error) {
-	out, err := l.run(ctx, nil, `git worktree add -q --detach "$1" "$2"
- stat -c '%d-%i' -- "$(git -C "$1" rev-parse --absolute-git-dir)"`, dir, revision)
+	return l.add(ctx, dir, revision, addWorktree)
+}
+
+// StageWorktree leaves the creation-time identity in the private source
+// before replying. A lost reply must not turn a subsequent inspection
+// of a possibly replaced registration into proof of its original identity.
+func (l Location) StageWorktree(ctx context.Context, dir, revision string) (string, error) {
+	return l.add(ctx, dir, revision, `test ! -e .git/orrery-stage || fail "staged registration already recorded"
+`+addWorktree+`set -C
+ printf '%s\n' "${1##*/}" "$id" > .git/orrery-stage
+`)
+}
+
+func (l Location) add(ctx context.Context, dir, revision, script string) (string, error) {
+	out, err := l.run(ctx, nil, script+`printf '%s\n' "$id"`, dir, revision)
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// StageIdentity reads the original registration for a controller-selected stage.
+func (l Location) StageIdentity(ctx context.Context, name string) (string, error) {
+	data, err := l.Host.ReadRooted(ctx, l.Dir, ".git/orrery-stage")
+	if err != nil {
+		return "", fmt.Errorf("read staged registration: %w", err)
+	}
+	stage, id, ok := strings.Cut(strings.TrimSuffix(string(data), "\n"), "\n")
+	if !ok || name == "" || stage != name || id == "" || strings.Contains(id, "\n") {
+		return "", errors.New("unexpected staged registration")
+	}
+	return id, nil
 }

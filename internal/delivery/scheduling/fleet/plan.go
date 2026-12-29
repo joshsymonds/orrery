@@ -156,9 +156,12 @@ type start struct {
 }
 
 // score ranks plans that start the same requests. Earlier fields decide first and lower is better.
-type score [11]int64
+type score [12]int64
 
-const preference = 5
+const (
+	lostPeer   = 5
+	preference = lostPeer + 1
+)
 
 // plan is one feasible outcome for an ordered set of requests. started has one element per request.
 type plan struct {
@@ -188,6 +191,7 @@ type planner struct {
 	budget map[string]int64
 	free   bool // refuse priced hosts
 
+	peers     []start // sole-fit peers just outside joint search
 	order     []*job
 	best      *plan
 	cur       plan
@@ -469,6 +473,36 @@ func (pl *planner) contested() (first, rest []*job) {
 	return ready[:n], ready[n:]
 }
 
+// Only an oversized first turn can split a preference from a tied peer.
+// Keep the first sole-fit waiter per preferred lane in view when scoring
+// equal starts. They stay in rank order for fill and never enlarge an Offer.
+func (pl *planner) deferredPeers(first, rest []*job) []start {
+	if len(first) == 0 || len(rest) == 0 || !sameTurn(first[0], rest[0]) {
+		return nil
+	}
+	lanes := map[int]bool{}
+	for _, j := range first {
+		if j.preferred && len(j.seats) > 1 {
+			for _, st := range j.seats {
+				if st.preferred {
+					lanes[st.lane] = true
+				}
+			}
+		}
+	}
+	var peers []start
+	for _, j := range rest {
+		if len(lanes) == 0 || !sameTurn(first[0], j) {
+			break
+		}
+		if st, count := pl.bestOpen(j, []*planner{pl}); count == 1 && lanes[st.seat.lane] {
+			peers = append(peers, st)
+			delete(lanes, st.seat.lane)
+		}
+	}
+	return peers
+}
+
 // solve finds the best plan for jobs in the given order. An earlier request that can start always does. Among plans
 // that start the same requests, score decides.
 func (pl *planner) solve(order []*job, free bool) *plan {
@@ -519,6 +553,12 @@ func (pl *planner) search(i int) {
 // another feasible plan with the same starts, deadlines, spend, risk,
 // protected wait and light-work penalty. Never infer this from policy later.
 func (pl *planner) consider() {
+	pl.cur.score[lostPeer] = 0
+	for _, peer := range pl.peers {
+		if !pl.open(peer.job, peer.seat) {
+			pl.cur.score[lostPeer]++
+		}
+	}
 	best, other := pl.best, &pl.cur
 	if best == nil ||
 		cmp.Or(compareStarted(other.started, best.started), slices.Compare(other.score[:], best.score[:])) < 0 {
@@ -589,6 +629,7 @@ func (ln *lane) cost(st seat) score {
 		st.risk,
 		0,
 		st.lightLoad,
+		0, // lostPeer depends on the complete plan
 		preference,
 		st.scarce,
 		st.slower,

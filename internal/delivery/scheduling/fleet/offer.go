@@ -71,6 +71,7 @@ func (pl *planner) decide() ([]start, string) {
 func (pl *planner) choices() ([]*variant, []*job, string) {
 	const ranked = "ranked first among work that fits"
 	first, rest := pl.contested()
+	pl.peers = pl.deferredPeers(first, rest)
 	for len(first) > 0 {
 		chosen := pl.variant(first, false)
 		options := []*variant{chosen}

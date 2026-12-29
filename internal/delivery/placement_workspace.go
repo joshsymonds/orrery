@@ -164,7 +164,8 @@ func (c *Controller) sendInputs(ctx context.Context, s *state, i *v1.Invocation,
 func copyRole(ctx context.Context, source portable.Location, repo, dir, base string, track roleTracking) error {
 	var record func(string) error
 	fresh := false
-	if save := track.source(); save != nil {
+	name := ".orrery-" + rand.Text()
+	if save := track.source(name); save != nil {
 		record = func(id string) error {
 			fresh = true
 			return save(id)
@@ -188,17 +189,13 @@ func copyRole(ctx context.Context, source portable.Location, repo, dir, base str
 	}
 	var stage string
 	var err error
-	if !fresh {
+	if fresh {
+		stage, err = addRoleStage(ctx, source, base, track, name)
+	} else {
 		stage, err = recoverRoleStage(ctx, source, base, track)
-		if err != nil {
-			return err
-		}
 	}
-	if stage == "" {
-		stage, err = addRoleStage(ctx, source, base, track)
-		if err != nil {
-			return err
-		}
+	if err != nil {
+		return err
 	}
 	// A lost reply can mean either path is live. Leave the registration
 	// intact for the next attempt to resolve.
@@ -207,21 +204,19 @@ func copyRole(ctx context.Context, source portable.Location, repo, dir, base str
 }
 
 // Record the new registration before the public workspace name can refer to it.
-func addRoleStage(ctx context.Context, source portable.Location, base string, track roleTracking) (string, error) {
-	stage := filepath.Join(filepath.Dir(source.Dir), ".orrery-"+rand.Text())
-	admin, err := source.AddWorktree(ctx, stage, base)
+func addRoleStage(
+	ctx context.Context, source portable.Location, base string, track roleTracking, name string,
+) (string, error) {
+	stage := filepath.Join(filepath.Dir(source.Dir), name)
+	admin, err := source.StageWorktree(ctx, stage, base)
 	if err != nil {
 		return "", fmt.Errorf("add role worktree: %w", err)
 	}
-	if err = track.link(admin); err != nil {
-		_, cleanup := roleCommand(ctx, source, "worktree", "remove", stage)
-		return "", errors.Join(err, cleanup)
-	}
-	return stage, nil
+	return stage, track.link(admin)
 }
 
-// Git remembers the private path. Only the controller's creation-time IDs
-// can identify the registration. Never rebind a replacement on retry.
+// The controller records the stage name before add. Git remembers its path.
+// A lost add reply leaves the worker's creation receipt in the original source.
 func recoverRoleStage(ctx context.Context, source portable.Location, base string, track roleTracking) (string, error) {
 	var saved copiedRole
 	if err := readPrivate(track.path, &saved); err != nil {
@@ -237,12 +232,36 @@ func recoverRoleStage(ctx context.Context, source portable.Location, base string
 	// The first entry is the source itself. A restart can precede the add.
 	entries := strings.Split(strings.TrimSuffix(list, "\x00\x00"), "\x00\x00")
 	if len(entries) == 1 && saved.Common == saved.Admin {
-		return "", nil
+		if saved.Stage == "" { // Source copied before stage names were recorded.
+			saved.Stage = ".orrery-" + rand.Text()
+			if err = persist(track.path, saved); err != nil {
+				return "", err
+			}
+		}
+		return addRoleStage(ctx, source, base, track, saved.Stage)
 	}
-	if len(entries) != 2 || saved.Common == saved.Admin {
+	if len(entries) != 2 {
 		return "", errors.New("unexpected role worktree registrations")
 	}
-	return verifyRoleStage(ctx, source, entries[1], base, saved)
+	if saved.Common != saved.Admin {
+		return verifyRoleStage(ctx, source, entries[1], base, saved)
+	}
+	return recoverStageReply(ctx, source, entries[1], base, track, saved)
+}
+
+func recoverStageReply(
+	ctx context.Context, source portable.Location, entry, base string, track roleTracking, saved copiedRole,
+) (string, error) {
+	var err error
+	saved.Admin, err = source.StageIdentity(ctx, saved.Stage)
+	if err != nil {
+		return "", err
+	}
+	stage, err := verifyRoleStage(ctx, source, entry, base, saved)
+	if err == nil {
+		err = track.link(saved.Admin)
+	}
+	return stage, err
 }
 
 func verifyRoleStage(
@@ -261,7 +280,8 @@ func verifyRoleStage(
 		return "", fmt.Errorf("resolve role source: %w", err)
 	}
 	if !ok || filepath.Clean(stage) != stage || filepath.Dir(stage) != filepath.Dir(root) ||
-		!strings.HasPrefix(filepath.Base(stage), ".orrery-") {
+		!strings.HasPrefix(filepath.Base(stage), ".orrery-") ||
+		saved.Stage != "" && filepath.Base(stage) != saved.Stage {
 		return "", errors.New("unexpected role staging path")
 	}
 	if _, failure := workspace.LinkedProject(ctx, source.Host, stage, root); failure != nil {
@@ -350,6 +370,7 @@ type roleTracking struct {
 
 type copiedRole struct {
 	Source, Common, Admin string
+	Stage                 string `json:",omitempty"`
 }
 
 func (c *Controller) roleRecord(host, dir string) string {
@@ -364,7 +385,7 @@ func (c *Controller) trackRole(host, dir string, env *v1.ProjectEnvironment) rol
 	return t
 }
 
-func (t roleTracking) source() func(string) error {
+func (t roleTracking) source(stage string) func(string) error {
 	if t.path == "" {
 		return nil
 	}
@@ -372,7 +393,7 @@ func (t roleTracking) source() func(string) error {
 		if err := holder.PrepareDir(filepath.Dir(t.path)); err != nil {
 			return fmt.Errorf("prepare checkout records: %w", err)
 		}
-		return persist(t.path, copiedRole{Source: t.sourceKey, Common: id, Admin: id})
+		return persist(t.path, copiedRole{Source: t.sourceKey, Common: id, Admin: id, Stage: stage})
 	}
 }
 
@@ -384,6 +405,6 @@ func (t roleTracking) link(admin string) error {
 	if err := readPrivate(t.path, &copyID); err != nil {
 		return err
 	}
-	copyID.Admin = admin
+	copyID.Admin, copyID.Stage = admin, ""
 	return persist(t.path, copyID)
 }

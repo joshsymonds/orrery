@@ -630,18 +630,29 @@ func TestPreferredTurnAfterJointStarts(t *testing.T) {
 
 func TestPreferenceLeavesDeviceAfterJointStarts(t *testing.T) {
 	t.Parallel()
-	for _, n := range []int64{9, 10} {
+	for _, tc := range []struct {
+		pins int64
+		tied bool
+	}{{9, false}, {10, false}, {9, true}} {
+		n := tc.pins
 		for _, reverse := range []bool{false, true} {
 			y := newYard(t)
 			a, z := hostA(), hostB()
 			a.Slots = 1
+			if tc.tied {
+				a.Capacity = size(4, 8, 1)
+			}
 			z.ID, z.Capacity = "z", size(n, n, 0)
 			y.join(a, hostB(), z)
 			y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "frame")))
 			want := map[string]string{"device": "a", "frame": "b"}
 			for i := range n {
 				id := fmt.Sprint(i)
-				y.enqueue(job(id, size(1, 1, 0), urgentJob, pinnedTo("z")))
+				rank := urgentJob
+				if tc.tied {
+					rank = project(id)
+				}
+				y.enqueue(job(id, size(1, 1, 0), rank, pinnedTo("z")))
 				want[id] = "z"
 			}
 			first, second := job("device", size(4, 8, 1)), job("frame", size(4, 8, 0), project("frame"))
