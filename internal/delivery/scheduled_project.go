@@ -263,7 +263,11 @@ func (c *Controller) localSessionProfile(
 	return c.hostToolsProfile(c.host, id, "")
 }
 
-func (c *Controller) hostToolsProfile(host string, id *wire.CheckoutIdentity, name string) (*v1.ProjectEnvironment, error) {
+func (c *Controller) hostToolsProfile(
+	host string,
+	id *wire.CheckoutIdentity,
+	name string,
+) (*v1.ProjectEnvironment, error) {
 	if id.GetCommonId() == "" || id.GetAdminId() == "" || !filepath.IsAbs(id.Common) || !filepath.IsAbs(id.Admin) {
 		return nil, invalid("source node must report the Git checkout identity")
 	}

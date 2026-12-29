@@ -339,7 +339,12 @@ func TestSchedulerProjectStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The node's Git directory has a different parent from its workspace.
-	id := &wire.CheckoutIdentity{Common: "/state/metadata", Admin: "/state/metadata", CommonId: "remote", AdminId: "remote"}
+	id := &wire.CheckoutIdentity{
+		Common:   "/state/metadata",
+		Admin:    "/state/metadata",
+		CommonId: "remote",
+		AdminId:  "remote",
+	}
 	remote, err := y.sessionEnvironment(ctx, "source", "/work/repo", id)
 	if err != nil {
 		t.Fatal(err)

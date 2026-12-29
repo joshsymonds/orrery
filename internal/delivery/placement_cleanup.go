@@ -48,7 +48,7 @@ func (c *Controller) removeRemote(ctx context.Context, host, dir, base, retained
 	if _, err = roleCommand(ctx, source, "worktree", "remove", dir); err != nil {
 		return err
 	}
-	if err := discardSource(ctx, source, base); err != nil {
+	if err = discardSource(ctx, source, base); err != nil {
 		return err
 	}
 	return c.forgetRole(host, dir)
@@ -74,7 +74,7 @@ func (c *Controller) forgetRole(host, dir string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove checkout mapping: %w", err)
 	}
-	if err := os.Remove(path); err != nil {
+	if err = os.Remove(path); err != nil {
 		return fmt.Errorf("remove checkout record: %w", err)
 	}
 	return nil

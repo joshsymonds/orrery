@@ -334,8 +334,7 @@ func checkProbeConsent(t *testing.T, removeHost bool) {
 	}
 	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
 	ctx := t.Context()
-	approve := func(bindings, scheduling bool) {
-		s := f.state(t)
+	approve := func(s *state, bindings, scheduling bool) {
 		recipe := s.Environment.Recipe
 		recipe.BindingHosts = nil
 		if bindings {
@@ -351,7 +350,7 @@ func checkProbeConsent(t *testing.T, removeHost bool) {
 			t.Fatal(err)
 		}
 	}
-	approve(true, true)
+	approve(f.state(t), true, true)
 	dir, o, fl, target, _ := f.authorityFlight(t)
 	a := o.workerAttempt(fl)
 	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
@@ -365,7 +364,7 @@ func checkProbeConsent(t *testing.T, removeHost bool) {
 		t.Fatal("expected a private binding in the staged job")
 	}
 	// Publication precedes the probe, but the fleet has not refreshed its trust.
-	approve(!removeHost, removeHost)
+	approve(f.state(t), !removeHost, removeHost)
 	if err := f.ledger.CheckStart(ctx, fl.Reservation.Ticket); err != nil {
 		t.Fatal("expected stale ledger permission", err)
 	}
