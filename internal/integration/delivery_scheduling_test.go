@@ -632,14 +632,28 @@ func (p *deliveryProject) destinationCheckout(t *testing.T) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// portableNode puts this directory first on the node's PATH.
+	// portableNode puts this directory first on the node's PATH. Supply
+	// discovery defaults without repairing a conflicting checkout binding.
 	bin := filepath.Join(p.root, "destination", "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!%s
-if [ "$1" = -C ] && [ "$2" = %s ]; then
-    export GIT_DIR=%s GIT_WORK_TREE="$2"
+dir=$PWD
+prev=
+for arg do
+    [ "$arg" = -- ] && break
+    [ "$prev" = -C ] && dir=$arg
+    prev=$arg
+done
+if [ "$dir" = %s ]; then
+    admin=%s
+    : "${GIT_DIR=$admin}" "${GIT_WORK_TREE=$dir}"
+    if [ "$GIT_DIR" != "$admin" ] || [ "$GIT_WORK_TREE" != "$dir" ]; then
+        echo "unexpected destination checkout: GIT_DIR=$GIT_DIR GIT_WORK_TREE=$GIT_WORK_TREE" >&2
+        exit 1
+    fi
+    export GIT_DIR GIT_WORK_TREE
 fi
 exec %s "$@"
 `, p.shell, shellQuote(dir), shellQuote(admin), shellQuote(git)), 0o700)
