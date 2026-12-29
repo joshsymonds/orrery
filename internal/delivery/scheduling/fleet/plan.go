@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -114,6 +115,8 @@ type job struct {
 	preferred   bool
 	seats       []seat // best first
 	blocked     bool   // no enrolled host could run it as things stand
+
+	projectRefusal string
 }
 
 func (j *job) id() string { return j.e.Request.ID }
@@ -262,18 +265,7 @@ func (pl *planner) prepare(e *entry) *job {
 			j.priority = int(int64(q.Priority) + steps)
 		}
 	}
-	for i, ln := range pl.lanes {
-		need := pl.s.demand(q, ln.m)
-		if len(pl.s.unfit(ln.m, q, need, pl.now)) > 0 {
-			continue
-		}
-		j.blocked = false
-		if pl.s.PlacementOff || len(pl.s.unready(pl.p, ln.m, q, need, pl.now)) > 0 ||
-			e.declines(ln.m.Host.ID, pl.now) {
-			continue
-		}
-		j.seats = append(j.seats, pl.seat(j, i, need))
-	}
+	pl.prepareSeats(j)
 	j.sortSeats()
 	// Pressing work misses its deadline unless it starts soon.
 	if len(j.seats) > 0 && !q.Deadline.IsZero() {
@@ -281,6 +273,32 @@ func (pl *planner) prepare(e *entry) *job {
 		j.pressing = !latest.After(pl.now.Add(pl.p.AgeStep)) && !q.Deadline.Before(pl.now.Add(j.seats[0].est.expected))
 	}
 	return j
+}
+
+// Keep the owner's rule for hosts that would otherwise have been available
+// at planning time. A pin, missing device or busy host can rule one out on its own.
+func (pl *planner) prepareSeats(j *job) {
+	q := j.e.Request
+	var refused []string
+	for i, ln := range pl.lanes {
+		need := pl.s.demand(q, ln.m)
+		reasons := pl.s.unfit(ln.m, q, need, pl.now)
+		if len(reasons) == 0 {
+			j.blocked = false
+		} else if len(reasons) != 1 || reasons[0].Code != ReasonProject || len(refused) == reasonsKept {
+			continue
+		}
+		if pl.s.PlacementOff || len(pl.s.unready(pl.p, ln.m, q, need, pl.now)) > 0 ||
+			j.e.declines(ln.m.Host.ID, pl.now) {
+			continue
+		}
+		if len(reasons) == 0 {
+			j.seats = append(j.seats, pl.seat(j, i, need))
+		} else if ln.fits(pl.vector(need), q.Quiet, pl.now, pl.now.Add(j.occupies)) {
+			refused = append(refused, ". On "+reasons[0].Host+", "+reasons[0].Detail)
+		}
+	}
+	j.projectRefusal = strings.Join(refused, "")
 }
 
 func (j *job) sortSeats() {
@@ -593,6 +611,10 @@ func (pl *planner) take(j *job, st seat) {
 func (pl *planner) undo(j *job, st seat) {
 	pl.cur.started = pl.cur.started[:len(pl.cur.started)-1]
 	pl.cur.starts = pl.cur.starts[:len(pl.cur.starts)-1]
+	pl.vacate(j, st)
+}
+
+func (pl *planner) vacate(j *job, st seat) {
 	pl.lanes[st.lane].pop()
 	pl.lanes[st.lane].left += st.ceiling
 	pl.budget[j.e.Request.Budget] += st.ceiling
@@ -715,7 +737,7 @@ func (pl *planner) fillTurn(out []start, turn []*job, plans []*planner, preferre
 		if j == nil || preferred && !j.preferred {
 			continue
 		}
-		st, ok := pl.bestOpen(j, plans)
+		st, ok := pl.fillChoice(j, turn, plans)
 		if preferred && !st.seat.preferred && (ok || !pl.preferredWait(j)) {
 			continue
 		}
@@ -759,13 +781,46 @@ func clearStartedPeers(starts []start) {
 	}
 }
 
-func (pl *planner) bestOpen(j *job, plans []*planner) (start, bool) {
+// A preference wins a contested slot, but cannot cost a tied peer its
+// only start if both can run. Try that peer first in every open option.
+// A fallback still waits for its ordinary rank in fillTurn.
+func (pl *planner) fillChoice(j *job, turn []*job, plans []*planner) (start, bool) {
+	st, count := pl.bestOpen(j, plans)
+	if !st.seat.preferred || count < 2 {
+		return st, count > 0
+	}
+	for _, peer := range turn {
+		if peer == nil || peer == j {
+			continue
+		}
+		only, n := pl.bestOpen(peer, plans)
+		if n != 1 || only.seat.lane != st.seat.lane {
+			continue
+		}
+		for _, p := range plans {
+			p.occupy(peer, only.seat)
+		}
+		withPeer, remaining := pl.bestOpen(j, plans)
+		for _, p := range plans {
+			p.vacate(peer, only.seat)
+		}
+		if remaining > 0 && withPeer.seat.lane != st.seat.lane {
+			return withPeer, true
+		}
+	}
+	return st, true
+}
+
+// bestOpen returns the best start and the number of hosts open in every option.
+func (pl *planner) bestOpen(j *job, plans []*planner) (start, int) {
+	count := 0
 	var best score
 	var st start
 	for _, candidate := range j.seats {
 		if slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, candidate) }) {
 			continue
 		}
+		count++
 		cost := pl.lanes[candidate.lane].cost(candidate)
 		if st.job == nil || slices.Compare(cost[:], best[:]) < 0 {
 			st, best = start{job: j, seat: candidate}, cost
@@ -780,7 +835,7 @@ func (pl *planner) bestOpen(j *job, plans []*planner) (start, bool) {
 			return slices.Equal(cost[:preference], best[:preference])
 		})
 	}
-	return st, st.job != nil
+	return st, count
 }
 
 func (st *start) protect(at time.Time) {

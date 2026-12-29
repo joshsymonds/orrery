@@ -243,6 +243,7 @@ func (st *start) placement() Placement {
 	case !slices.ContainsFunc(j.seats, func(s seat) bool { return s.lane != st.seat.lane && s.available }):
 		p.Why = ". " + p.Host + " was the only feasible host"
 	}
+	p.Why += j.projectRefusal
 	return p
 }
 

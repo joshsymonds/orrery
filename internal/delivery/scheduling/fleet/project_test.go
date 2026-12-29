@@ -155,6 +155,42 @@ func TestPreferredSoleFitIsNotATie(t *testing.T) {
 	}
 }
 
+func TestPlacedProjectRefusalSurvivesRestart(t *testing.T) {
+	t.Parallel()
+	for _, rule := range []struct{ action, project, detail string }{
+		{"exclude", "frame", "owner excluded project frame"},
+		{"only", "atlas", "owner permits only project atlas"},
+	} {
+		y := newYard(t)
+		ctx := t.Context()
+		h := hostB()
+		h.ID = "builder"
+		y.join(h, hostB())
+		y.must(y.ApplyPolicy(ctx, y.changeProject(h.ID, rule.action, rule.project)))
+		y.enqueue(job("run", h.Capacity, project("frame")))
+		a := admitted(t, y.round(), "run")
+		y.launch(a)
+		y.must(y.ApplyPolicy(ctx, y.changeProject(h.ID, "un"+rule.action, rule.project)))
+		y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
+		why := y.snapshot().Live[0].Why
+		if a.Host != "b" || why != a.Why || !strings.Contains(why, h.ID) || !strings.Contains(why, rule.detail) {
+			t.Errorf("%s placed on %s with reason %q, restored %q", rule.action, a.Host, a.Why, why)
+		}
+	}
+}
+
+func TestPlacementIgnoresUnrelatedExclusion(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	y.join(hostA(), hostB())
+	y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "exclude", "frame")))
+	y.enqueue(job("device", size(4, 8, 1), project("frame")))
+	a := admitted(t, y.round(), "device")
+	if a.Host != "a" || strings.Contains(a.Why, "excluded") {
+		t.Fatal(a.Host, a.Why)
+	}
+}
+
 func TestPaidProjectBackfillAndLease(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -588,6 +624,36 @@ func TestPreferredTurnAfterJointStarts(t *testing.T) {
 		if len(r.Admitted) != n+1 || placed(r)["frame"] != "b" ||
 			!strings.Contains(admitted(t, r, "frame").Why, "prefer") {
 			t.Errorf("%d prior starts, got %v", n, placed(r))
+		}
+	}
+}
+
+func TestPreferenceLeavesDeviceAfterJointStarts(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int64{9, 10} {
+		for _, reverse := range []bool{false, true} {
+			y := newYard(t)
+			a, z := hostA(), hostB()
+			a.Slots = 1
+			z.ID, z.Capacity = "z", size(n, n, 0)
+			y.join(a, hostB(), z)
+			y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "frame")))
+			want := map[string]string{"device": "a", "frame": "b"}
+			for i := range n {
+				id := fmt.Sprint(i)
+				y.enqueue(job(id, size(1, 1, 0), urgentJob, pinnedTo("z")))
+				want[id] = "z"
+			}
+			first, second := job("device", size(4, 8, 1)), job("frame", size(4, 8, 0), project("frame"))
+			if reverse {
+				first, second = second, first
+			}
+			y.enqueue(first, second)
+			r := y.round()
+			wantPlaced(t, r, want)
+			if why := admitted(t, r, "frame").Why; strings.Contains(why, "prefer") {
+				t.Fatal(why)
+			}
 		}
 	}
 }
