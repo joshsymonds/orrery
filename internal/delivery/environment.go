@@ -72,6 +72,14 @@ func sourceKey(e *v1.ProjectEnvironment) string {
 
 func (c *Controller) source(ctx context.Context, s *state) *v1.ProjectEnvironment {
 	repo := s.agreement().Repository
+	// Retention isolates the release queue. The local checkout's existing
+	// environment remains authoritative for commands and owner controls.
+	if src := s.Checkout; src != nil && src.Host == c.host && src.Repository == repo {
+		if src.CheckoutId == "" || workspace.CheckoutID(src.Directory) != src.CheckoutId {
+			return &v1.ProjectEnvironment{Host: c.host}
+		}
+		repo = src.Directory
+	}
 	common, admin, err := workspace.Source(ctx, repo)
 	if err != nil {
 		admin = repo
@@ -83,6 +91,10 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 	env := c.source(ctx, s)
 	repo := s.agreement().Repository
 	s.Environment = env
+	if env.Repository == "" {
+		c.prerequisite(s, "restore the agreed project checkout")
+		return
+	}
 	c.sourceMu.Lock()
 	defer c.sourceMu.Unlock()
 	if err := c.recoverSource(ctx, sourceKey(env)); err != nil {
@@ -92,6 +104,9 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 	var saved v1.ProjectEnvironment
 	if readPrivate(profilePath(c.root, sourceKey(env)), &saved) == nil && !c.refreshCheckout(s, &saved) {
 		s.Environment = &saved
+		if s.Checkout != nil {
+			s.observedSource = &saved
+		}
 		return
 	}
 	if s.GetCheckout().GetRepository() == repo && s.Checkout != nil {
@@ -593,10 +608,30 @@ type sourcePublication struct {
 
 const publicationPrefix = ".pending-"
 
+func (c *Controller) checkObservedSource(ctx context.Context, prior *v1.ProjectEnvironment) error {
+	key := sourceKey(prior)
+	if err := c.recoverSource(ctx, key); err != nil {
+		return err
+	}
+	current := c.sourceProfile(key)
+	if current == nil || !proto.Equal(prior, current.Public) {
+		return stale("project policy changed before commit; retry the submission")
+	}
+	return nil
+}
+
 // Another Design may have approved the source since discovery. Resolve any
 // interrupted approval and adopt the winner before encoding our snapshot.
 // The caller holds sourceMu through publication.
 func (c *Controller) reconcileDiscovery(ctx context.Context, s *state) error {
+	if prior := s.observedSource; prior != nil {
+		if err := c.checkObservedSource(ctx, prior); err != nil {
+			return err
+		}
+	}
+	if s.publishProfile == nil || !s.publishProfile.automatic {
+		return nil
+	}
 	key := s.publishProfile.Source
 	if err := c.recoverSource(ctx, key); err != nil {
 		return err

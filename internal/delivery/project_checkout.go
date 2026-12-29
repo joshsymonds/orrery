@@ -137,6 +137,7 @@ func (c *Controller) configureCheckout(ctx context.Context, s *state, previous s
 		recipe.ApprovedRevision = ""
 		if withinProject(prior, &next) && proto.Equal(prior.Public.Recipe.Scheduling, recipe.Scheduling) {
 			s.Environment = prior.Public
+			s.observedSource = prior.Public
 			return nil
 		}
 		recipe.ApprovedRevision = a.Base

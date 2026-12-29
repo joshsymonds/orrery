@@ -747,9 +747,6 @@ func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTa
 	if err := c.verifyTarget(ctx, target, j.scheduledTarget(), root, true); err != nil {
 		return err
 	}
-	if err := c.checkScheduledGrant(j, j.Profile); err != nil {
-		return err
-	}
 	return c.transferPermission(ctx, j)
 }
 
@@ -758,7 +755,12 @@ func (c *Controller) transferPermission(ctx context.Context, j *job) error {
 	if errors.Is(err, fleet.ErrFenced) {
 		return errors.Join(err, markOnce(c.spool(j.Attempt), "reserved"))
 	}
-	return errors.Join(err)
+	if err != nil {
+		return errors.Join(err)
+	}
+	// Both the ledger and the remote directory creation can block.
+	// Re-read project permission as the last step before sending bytes.
+	return c.checkScheduledGrant(j, j.Profile)
 }
 
 func validateAnswer(a *v1.CommandAttempt, answer *wire.CommandAnswer) error {

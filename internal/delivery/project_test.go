@@ -419,7 +419,16 @@ func TestLocalProjectReplacement(t *testing.T) {
 	prepare := func(id, data string) *state {
 		y.write(projectFile, data)
 		y.git("add", ".")
-		y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "configure")
+		y.git(
+			"-c",
+			"user.name=Example",
+			"-c",
+			"user.email=a@example.test",
+			"commit",
+			"--allow-empty",
+			"-qm",
+			"configure",
+		)
 		s := y.state(id)
 		a := &v1.AgreeRequest{DesignId: id, Base: y.git("rev-parse", "HEAD")}
 		if err := y.selectCheckout(t.Context(), s, "talk", a); err != nil {
@@ -437,6 +446,24 @@ func TestLocalProjectReplacement(t *testing.T) {
 	}
 	if err := y.save(ctx, concurrent); err == nil {
 		t.Fatal("concurrent agreement inherited another base's policy")
+	}
+	reused := prepare("reused", projectTOML)
+	if reused.observedSource == nil {
+		t.Fatal("missing automatic profile read")
+	}
+	if err := y.configure(ctx, first, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.save(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.save(ctx, reused); err == nil {
+		t.Fatal("committed a superseded automatic profile")
+	}
+	explicit := prepare("explicit", projectTOML)
+	if explicit.Environment.Version != first.Environment.Version ||
+		len(explicit.Environment.Recipe.GetScheduling().GetHosts()) != 0 {
+		t.Fatal("retention bypassed the original checkout policy")
 	}
 	old := first.agreement().Repository
 	d, err := y.directory(ctx)

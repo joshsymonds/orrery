@@ -135,6 +135,7 @@ type state struct {
 	savedEntries   int
 	retiring       []string // shelved ledgers whose claims must end before this save
 	operation      string
+	observedSource *v1.ProjectEnvironment
 	publishProfile *profile
 	publishBranch  *v1.ProjectCheckout
 	project        *v1.ShippingInstruction // current lane mandate, never saved on another Design
@@ -255,13 +256,11 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 			i.State = retired
 		}
 	}
-	if s.publishProfile != nil || s.publishBranch != nil {
+	if s.publishProfile != nil || s.publishBranch != nil || s.observedSource != nil {
 		c.sourceMu.Lock()
 		defer c.sourceMu.Unlock()
-		if s.publishProfile != nil && s.publishProfile.automatic {
-			if err := c.reconcileDiscovery(ctx, s); err != nil {
-				return fmt.Errorf("resolve discovered source: %w", err)
-			}
+		if err := c.reconcileDiscovery(ctx, s); err != nil {
+			return fmt.Errorf("resolve discovered source: %w", err)
 		}
 	}
 	history, err := s.newHistory()
@@ -316,6 +315,7 @@ func (c *Controller) commitSnapshot(
 	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil
 	s.record.Outputs = record.Outputs
 	s.version++
+	s.observedSource = nil
 	s.rowClosed = row.Closed
 	c.indexDirector(s)
 	s.cancelObsoleteNotice()
