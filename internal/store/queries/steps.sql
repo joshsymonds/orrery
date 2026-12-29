@@ -211,7 +211,13 @@ SELECT COUNT(*) FROM caller_events WHERE event = $1 AND session = $2;
 
 -- name: UnmarkEventOfWrite :exec
 DELETE FROM caller_events
-WHERE caller_events.session = sqlc.arg(session_id) AND caller_events.event IN (
+WHERE caller_events.session = sqlc.arg(session_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM caller_events AS aggregate_mark
+    WHERE caller_events.event LIKE 'step:%' AND aggregate_mark.session = caller_events.session
+      AND aggregate_mark.event = 'aggregate/' || caller_events.event
+  )
+  AND caller_events.event IN (
     SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(session_id) AND prompts.kind = 'engine_prompt'
       AND prompts.write_id <> '' AND prompts.write_id = sqlc.arg(write_id)
@@ -221,7 +227,13 @@ WHERE caller_events.session = sqlc.arg(session_id) AND caller_events.event IN (
 
 -- name: UnmarkUnstartedEvents :exec
 DELETE FROM caller_events
-WHERE caller_events.session = sqlc.arg(id) AND caller_events.event IN (
+WHERE caller_events.session = sqlc.arg(id)
+  AND NOT EXISTS (
+    SELECT 1 FROM caller_events AS aggregate_mark
+    WHERE caller_events.event LIKE 'step:%' AND aggregate_mark.session = caller_events.session
+      AND aggregate_mark.event = 'aggregate/' || caller_events.event
+  )
+  AND caller_events.event IN (
     SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
       AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))

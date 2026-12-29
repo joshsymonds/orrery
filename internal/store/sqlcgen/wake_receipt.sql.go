@@ -7,7 +7,110 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/lib/pq"
 )
+
+const markPriorStepWrites = `-- name: MarkPriorStepWrites :many
+WITH writes AS (
+    SELECT unnest($1::text[]) AS prompt_id, unnest($2::text[]) AS write_id
+), sent AS (
+    SELECT DISTINCT w.prompt_id
+    FROM writes w
+    LEFT JOIN LATERAL (
+        SELECT s.state, bool_or(s.state IN ('started', 'completed')) OVER () AS started
+        FROM prompt_states AS s
+        WHERE s.session_id = $3 AND s.write_id = w.write_id
+        ORDER BY s.seq DESC LIMIT 1
+    ) AS latest ON true
+    WHERE COALESCE(latest.state, '') NOT IN ('canceled', 'discarded') OR latest.started
+), marked AS (
+    INSERT INTO caller_events(event, session, at)
+    SELECT prompt_id, $3, $4 FROM sent
+    ON CONFLICT DO NOTHING
+)
+SELECT prompt_id::text FROM sent
+`
+
+type MarkPriorStepWritesParams struct {
+	Prompts   []string
+	Writes    []string
+	SessionID string
+	At        int64
+}
+
+// Check state and mark in the same transaction so a concurrent discard
+// either prevents the mark or removes it. Match WakeReceipt across retries.
+func (q *Queries) MarkPriorStepWrites(ctx context.Context, arg MarkPriorStepWritesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, markPriorStepWrites,
+		pq.Array(arg.Prompts),
+		pq.Array(arg.Writes),
+		arg.SessionID,
+		arg.At,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var prompt_id string
+		if err := rows.Scan(&prompt_id); err != nil {
+			return nil, err
+		}
+		items = append(items, prompt_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const priorStepWrites = `-- name: PriorStepWrites :many
+SELECT (orrery_internal.project_json(p.payload)->>'promptId')::text AS prompt_id, p.write_id
+FROM events AS p
+WHERE p.session_id = $1 AND p.seq > 0 AND p.kind = 'engine_prompt'
+  AND orrery_internal.project_json(p.payload)->>'promptId' = ANY($2::text[])
+  AND orrery_internal.project_json(p.payload)->>'sender' = 'event'
+`
+
+type PriorStepWritesParams struct {
+	SessionID string
+	Prompts   []string
+}
+
+type PriorStepWritesRow struct {
+	PromptID string
+	WriteID  string
+}
+
+// Read the caller's history once, outside the writer. Only matching event
+// writes need a state check before their lost marks can be restored.
+func (q *Queries) PriorStepWrites(ctx context.Context, arg PriorStepWritesParams) ([]PriorStepWritesRow, error) {
+	rows, err := q.db.QueryContext(ctx, priorStepWrites, arg.SessionID, pq.Array(arg.Prompts))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PriorStepWritesRow
+	for rows.Next() {
+		var i PriorStepWritesRow
+		if err := rows.Scan(&i.PromptID, &i.WriteID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const promptWriteBy = `-- name: PromptWriteBy :one
 SELECT p.write_id, (orrery_internal.project_json(p.payload)->>'text')::text AS text
