@@ -11,8 +11,11 @@ func (g *State) wait(c Command, now time.Time) error {
 	if c.Dependency != "" && c.WakeID != "" {
 		return errors.New("choose either dependency or wakeId")
 	}
-	if strings.TrimSpace(c.Dependency) != c.Dependency || strings.TrimSpace(c.WakeID) != c.WakeID {
-		return errors.New("use the exact step or wake ID")
+	if strings.TrimSpace(c.Dependency) != c.Dependency {
+		return errors.New("use the exact step ID")
+	}
+	if c.WakeID != "" && strings.TrimSpace(c.WakeID) == "" {
+		return errors.New("wakeId cannot be blank")
 	}
 	var at time.Time
 	if c.Dependency != "" && c.ReconsiderAt == "" {
