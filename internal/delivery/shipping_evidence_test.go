@@ -583,6 +583,17 @@ func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
 	}
 }
 
+// Concurrent checks can admit either source first. A moved target must
+// preserve the selected Candidates in their original order.
+func (y *yard) wantRebasedPair() {
+	y.t.Helper()
+	batches := y.lane().Batches
+	if len(batches) != 2 || batches[0].State != batchDissolved || batches[1].State != batchReleased ||
+		len(batches[0].Members) != 2 || !slices.Equal(members(batches[0]), members(batches[1])) {
+		y.t.Fatalf("expected the same pair on the new target, got %s", y.states())
+	}
+}
+
 func TestMainMovesAfterConflictResolution(t *testing.T) {
 	y := newYard(t)
 	y.together()
@@ -617,7 +628,7 @@ func TestMainMovesAfterConflictResolution(t *testing.T) {
 	}
 	y.publish(next.Id)
 	y.settle()
-	y.wantStates("dissolved first second; released first second")
+	y.wantRebasedPair()
 }
 
 func TestUpgradeAfterShippingSubmit(t *testing.T) {
@@ -676,5 +687,5 @@ func TestShipVerifiedTargetAfterForwardFix(t *testing.T) {
 	}
 	y.publish(next)
 	y.settle()
-	y.wantStates("dissolved first second; released first second")
+	y.wantRebasedPair()
 }

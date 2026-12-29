@@ -269,8 +269,8 @@ func TestHeldBatchLetsOtherWorkShip(t *testing.T) {
 	}
 }
 
-// A Candidate that main already has cannot be combined with it. The owner
-// learns it once, and other work goes on.
+// When main contains a Candidate, the Shipper verifies its changes survived.
+// Other work can proceed while that verification is outstanding.
 func TestIncludedCandidateFreesTheTarget(t *testing.T) {
 	y := newYard(t)
 	y.policy["base"] = "refs/heads/main"
@@ -280,15 +280,18 @@ func TestIncludedCandidateFreesTheTarget(t *testing.T) {
 	y.design("list", revision, nil)
 	y.settle()
 	b := y.lane().Batches[0]
-	if n := y.notices(b.Host, "combination not assembled"); b.Host != b.Id || n != 1 {
-		t.Fatalf("want one notice about %v, got %d", b, n)
+	s := y.state(b.Host)
+	ch := s.change(combinationChange)
+	if b.Host != b.Id || ch == nil || ch.Engineer == "" || len(s.Releases) != 0 || len(s.Reviews) != 0 {
+		t.Fatalf("expected the Shipper to verify the integrated target, history %v", s.History)
 	}
 	y.base = y.git("rev-parse", "main")
 	y.design("notes", y.commit(y.base, map[string]string{"notes": "two\n"}), nil)
 	y.settle()
 	y.wantStates("aside list; active notes")
-	if n := y.notices(b.Host, "combination not assembled"); n != 1 {
-		t.Fatalf("the owner was told %d times", n)
+	if y.state(b.Host).change(combinationChange).Engineer != ch.Engineer ||
+		y.notices(b.Host, "combination not assembled") != 0 {
+		t.Fatal("expected the same Shipper to continue verification without an assembly failure notice")
 	}
 }
 
