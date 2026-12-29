@@ -140,6 +140,11 @@ const (
 )
 
 func (i schedulerIntent) projectChange(p schedulerProjects, owner fleet.OwnerPolicy) (string, string) {
+	// An absent checkout is shown by its ledger ID. Accept that exact
+	// reference only to lift the corresponding rule on this host.
+	if p[i.Project].name == "" && i.removesRule(owner) {
+		return i.Project, ""
+	}
 	id, reply := p.resolve(i.Project)
 	if reply != "" {
 		return "", reply
@@ -154,6 +159,18 @@ func (i schedulerIntent) projectChange(p schedulerProjects, owner fleet.OwnerPol
 		return "", "No change. Which exclusive rule did you mean?"
 	}
 	return id, ""
+}
+
+func (i schedulerIntent) removesRule(owner fleet.OwnerPolicy) bool {
+	switch i.Action {
+	case unonlyProject:
+		return owner.Only == i.Project
+	case unexcludeProject:
+		return slices.Contains(owner.Excluded, i.Project)
+	case unpreferProject:
+		return slices.Contains(owner.Preferred, i.Project)
+	}
+	return false
 }
 
 func (p schedulerProjects) policyLabels(o fleet.OwnerPolicy) []string {

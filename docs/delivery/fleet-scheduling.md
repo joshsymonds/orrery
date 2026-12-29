@@ -27,7 +27,8 @@ is unconfirmed, check the reply and retry once it is resolved.
 
 Use the familiar checkout name. Spaces, hyphens, underscores and case do not distinguish
 projects. If names overlap, repeat the instruction with the qualified name from the
-reply. Quoting the project name is fine. Reporting someone else's instruction or
+reply. If a checkout disappears, use the project ID shown on its rule to remove it.
+Quoting the project name is fine. Reporting someone else's instruction or
 quoting the whole request leaves policy unchanged.
 
 Ask for a standing preference such as “Keep the media server lightly loaded.” The planner
