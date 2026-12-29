@@ -107,7 +107,7 @@ func checkoutVersion(host string, id *wire.CheckoutIdentity) string {
 func (c *Controller) rememberCheckout(
 	ctx context.Context,
 	h hostexec.Host,
-	host, dir string,
+	host, dir, repo, base string,
 	env *v1.ProjectEnvironment,
 ) {
 	node, ok := h.(commandNode)
@@ -115,10 +115,10 @@ func (c *Controller) rememberCheckout(
 		return
 	}
 	answer, err := node.RunCommand(ctx, &wire.CommandWork{
-		Operation: wire.CommandOperation_COMMAND_OPERATION_CHECKOUT, Execution: rand.Text(), Directory: dir,
+		Operation: wire.CommandOperation_COMMAND_OPERATION_CHECKOUT, Execution: rand.Text(), Directory: dir, Repository: repo, Comparison: base,
 	})
 	id := answer.GetSource().GetCheckout()
-	if err == nil && id.GetCommonId() != "" && id.GetAdminId() != "" {
+	if err == nil && answer.GetSource().GetRevision() == base && id.GetCommonId() != "" && id.GetAdminId() != "" {
 		err = persist(
 			profilePath(c.root, "mapped-"+checkoutVersion(host, id)),
 			mappedSource{Workspace: dir, Source: sourceKey(env)},

@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -171,24 +169,19 @@ func captureCheckout(
 	comparison, pack string,
 	remote bool,
 ) (transport.Source, *wire.CheckoutIdentity, error) {
-	before, err := identifyCheckout(ctx, dir)
-	if err != nil {
-		return transport.Source{}, nil, err
-	}
-	src, err := localSnapshot(ctx, dir, n, comparison, pack, remote)
-	if err != nil {
-		return src, nil, err
-	}
-	if !remote && src.Pack == "" {
-		if err = workspace.Pin(ctx, dir, src.Revision); err != nil {
-			return src, nil, errors.Join(err)
+	var src transport.Source
+	id, err := withCheckout(ctx, dir, func(root string) error {
+		var failure error
+		src, failure = localSnapshot(ctx, root, n, comparison, pack, remote)
+		if failure != nil {
+			return failure
 		}
-	}
-	after, err := identifyCheckout(ctx, dir)
-	if err != nil || !proto.Equal(before, after) {
-		return src, nil, stale("source checkout changed during capture")
-	}
-	return src, after, nil
+		if !remote && src.Pack == "" {
+			return errors.Join(workspace.Pin(ctx, root, src.Revision))
+		}
+		return nil
+	})
+	return src, id, err
 }
 
 func localSnapshot(
