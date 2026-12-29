@@ -6,16 +6,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/inotify"
 )
 
 // Git reopens the worktree, admin and common directories across commands.
-// Watch the resolved paths, including ancestors, so a temporary rename
+// Watch paths through every link and ancestor so a temporary rename
 // followed by restoration cannot fool the final identity comparison.
 func withCheckout(
 	ctx context.Context, dir string, use func(string) error,
@@ -29,23 +31,21 @@ func withCheckout(
 		return nil, fmt.Errorf("monitor checkout: %w", err)
 	}
 	defer func() { failure = errors.Join(failure, w.Close()) }()
-	if problem := watchWorktree(w, root); problem != nil {
+	if problem := watchCheckoutChildren(w, root); problem != nil {
 		return nil, problem
 	}
 	before, err := identifyCheckout(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	if problem := watchCheckoutPath(w, before.Common); problem != nil {
-		return nil, problem
-	}
 	if problem := watchCheckoutChildren(w, before.Admin); problem != nil {
 		return nil, problem
 	}
-	if before.Admin != before.Common {
-		if problem := watchCheckoutPath(w, filepath.Join(before.Admin, "commondir")); problem != nil {
-			return nil, problem
-		}
+	if problem := watchGitEntry(w, root, ".git", "gitdir: ", before.Admin); problem != nil {
+		return nil, problem
+	}
+	if problem := watchGitEntry(w, before.Admin, "commondir", "", before.Common); problem != nil {
+		return nil, problem
 	}
 	if problem := use(root); problem != nil {
 		return nil, problem
@@ -58,25 +58,49 @@ func withCheckout(
 	return before, nil
 }
 
-// A node can supply a separate Git directory. In that case there need
-// not be a .git entry. Always watch the worktree and Git's actual paths.
-func watchWorktree(w *inotify.Inotify, root string) error {
-	if err := watchCheckoutPath(w, root); err != nil {
+// Watch the entry and the unexpanded path it names. A gitfile can point
+// through symlinks outside both the worktree and the resolved Git directory.
+// An externally supplied Git directory may have no marker at all.
+func watchGitEntry(w *inotify.Inotify, dir, name, prefix, expected string) error {
+	marker := filepath.Join(dir, name)
+	_, err := os.Lstat(marker)
+	if errors.Is(err, os.ErrNotExist) {
+		if expected == dir || name == ".git" {
+			return nil // The worktree and admin paths are already watched.
+		}
+		_, err = watchCheckoutPath(w, "/", expected)
 		return err
 	}
-	if err := watchCheckoutChildren(w, root); err != nil {
+	if err != nil {
+		return fmt.Errorf("inspect Git marker: %w", err)
+	}
+	actual, err := watchCheckoutPath(w, dir, name)
+	if err != nil {
 		return err
 	}
-	dot := filepath.Join(root, ".git")
-	if _, err := os.Lstat(dot); errors.Is(err, os.ErrNotExist) {
+	if actual == expected {
 		return nil
 	}
-	return watchCheckoutEntry(w, dot)
+	target, err := workspace.GitPathTarget(actual, prefix)
+	if err != nil {
+		return fmt.Errorf("inspect Git directory pointer: %w", err)
+	}
+	actual, err = watchCheckoutPath(w, dir, target)
+	if err != nil {
+		return err
+	}
+	if actual != expected {
+		return stale("source checkout changed during capture")
+	}
+	return nil
 }
 
 // Watch the directory entry even when it starts absent. A nested .git
 // can temporarily change discovery without moving either watched root.
 func watchCheckoutChildren(w *inotify.Inotify, dir string) error {
+	if _, err := watchCheckoutPath(w, "/", dir); err != nil {
+		return err
+	}
 	const changes = unix.IN_CREATE | unix.IN_DELETE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO
 	if _, err := w.Add(dir, changes|unix.IN_MASK_ADD|unix.IN_ONLYDIR); err != nil {
 		return fmt.Errorf("monitor Git directory entries: %w", err)
@@ -107,29 +131,65 @@ func checkoutChanged(w *inotify.Inotify) (bool, error) {
 	}
 }
 
-func watchCheckoutPath(w *inotify.Inotify, path string) error {
-	if parent := filepath.Dir(path); parent != path {
-		if err := watchCheckoutPath(w, parent); err != nil {
-			return err
+// Expand one component at a time. Cleaning a path before following
+// a link can discard a link/.. pair that changes the destination.
+func watchCheckoutPath(w *inotify.Inotify, base, path string) (string, error) {
+	active := make(map[string]bool)
+	var walk func(string, string) (string, error)
+	walk = func(dir, remaining string) (string, error) {
+		if filepath.IsAbs(remaining) {
+			dir = "/"
 		}
+		for part := range strings.SplitSeq(remaining, "/") {
+			if part == "" || part == "." {
+				continue
+			}
+			next := filepath.Join(dir, part)
+			link, err := watchCheckoutEntry(w, next)
+			if err != nil {
+				return "", err
+			}
+			if link == "" {
+				dir = next
+				continue
+			}
+			if active[next] {
+				return "", invalid("cyclic checkout symlink")
+			}
+			active[next] = true
+			dir, err = walk(dir, link)
+			delete(active, next)
+			if err != nil {
+				return "", err
+			}
+		}
+		return dir, nil
 	}
-	return watchCheckoutEntry(w, path)
+	return walk(base, path)
 }
 
-func watchCheckoutEntry(w *inotify.Inotify, path string) error {
+func watchCheckoutEntry(w *inotify.Inotify, path string) (string, error) {
 	mask := uint32(unix.IN_MOVE_SELF | unix.IN_DELETE_SELF | unix.IN_DONT_FOLLOW | unix.IN_MASK_ADD)
-	// A linked worktree uses regular files for .git and commondir.
 	info, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("inspect checkout: %w", err)
+		return "", fmt.Errorf("inspect checkout: %w", err)
 	}
-	if !info.IsDir() {
-		mask |= unix.IN_MODIFY
+	if info.IsDir() {
+		mask |= unix.IN_ONLYDIR
+	} else {
+		mask |= unix.IN_MODIFY | unix.IN_ATTRIB
 	}
 	if _, err = w.Add(path, mask); err != nil {
-		return fmt.Errorf("monitor checkout: %w", err)
+		return "", fmt.Errorf("monitor checkout: %w", err)
 	}
-	return nil
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, failure := os.Readlink(path)
+		if failure != nil {
+			return "", fmt.Errorf("read checkout symlink: %w", failure)
+		}
+		return target, nil
+	}
+	return "", nil
 }
 
 // Return the identity only for the exact checkout that passed the role
