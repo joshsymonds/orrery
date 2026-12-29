@@ -16,8 +16,8 @@ export interface WindowHost {
 }
 
 function configuration(): Profile {
-  const input = process.env.ORRERY_URL ?? readFileSync(join(app.getPath("appData"), appId, "service"), "utf8").trim();
-  const profile = process.env.ORRERY_PROFILE ?? "default";
+  const input = process.env.VADA_URL ?? process.env.ORRERY_URL ?? readFileSync(join(app.getPath("appData"), appId, "service"), "utf8").trim();
+  const profile = process.env.VADA_PROFILE ?? process.env.ORRERY_PROFILE ?? "default";
   if (!profile.trim()) throw new Error("Missing profile");
   return { service: serviceOrigin(input), profile };
 }

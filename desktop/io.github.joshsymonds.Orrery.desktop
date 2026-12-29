@@ -2,7 +2,7 @@
 Type=Application
 Name=Vada
 Comment=Open your Vada workspace
-Exec=orrery-desktop
+Exec=vada-desktop
 Icon=io.github.joshsymonds.Orrery
 StartupWMClass=io.github.joshsymonds.Orrery
 Terminal=false

@@ -37,18 +37,18 @@ const scenario: Scenario = {
     const output = run("nix", "build", "--no-link", "--print-out-paths", ".#vada-desktop");
     const revision = run("git", "rev-parse", "HEAD");
     assert("clean flake build", /^[a-f0-9]{40}$/.test(revision) &&
-      output.endsWith("-" + revision) && /^\/nix\/store\/[a-z0-9]{32}-orrery-desktop-[.\w-]+$/.test(output));
-    const executable = output + "/bin/orrery-desktop";
-    const launcher = output + "/bin/vada-desktop";
-    const version = run(launcher, "--version");
+      output.endsWith("-" + revision) && /^\/nix\/store\/[a-z0-9]{32}-vada-desktop-[.\w-]+$/.test(output));
+    const executable = output + "/bin/vada-desktop";
+    const legacy = output + "/bin/orrery-desktop";
+    const version = run(executable, "--version");
     const profile = join(process.env.HOME!, "profile");
     const entry = readFileSync(join(profile, "share/applications", appId + ".desktop"), "utf8");
     assert("private installation", realpathSync(join(profile, "bin/orrery-desktop")) === executable &&
       realpathSync(join(profile, "bin/vada-desktop")) === executable &&
       entry.split("\n").includes("Name=Vada") && entry.split("\n").includes("Exec=" + executable) &&
-      version === "vada-desktop 1.0.0-" + revision && run(executable, "--version") === "orrery-desktop 1.0.0-" + revision &&
+      version === "vada-desktop 1.0.0-" + revision && run(legacy, "--version") === "orrery-desktop 1.0.0-" + revision &&
       existsSync(join(profile, "share/icons/hicolor/scalable/apps", appId + ".svg")));
-    console.log(launcher, version);
+    console.log(executable, version);
 
     const url = "http://192.0.2.1:19423/?view=demo&n=2#split";
     const second = "https://example.org/path?q=one%20two#more";

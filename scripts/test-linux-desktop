@@ -60,7 +60,7 @@ export __EGL_VENDOR_LIBRARY_FILENAMES=${vendors[0]} RUST_LOG=error
 esbuild web/desktop-test/runner.ts --alias:desktop-scenario="./web/desktop-test/$1.ts" --bundle --platform=node --packages=external --outfile="$root/run.cjs"
 export NODE_PATH=$PWD/web/node_modules
 if [[ $1 != harness ]]; then
-    output=$(nix build --no-link --print-out-paths .#orrery-desktop)
+    output=$(nix build --no-link --print-out-paths .#vada-desktop)
     nix profile install --profile "$root/profile" "$output"
     export PATH="$root/profile/bin:$PATH"
 fi
