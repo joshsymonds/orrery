@@ -78,54 +78,57 @@ func TestWakeOrdinaryStep(t *testing.T) {
 }
 
 func TestWakeOrdinaryCommand(t *testing.T) {
-	t.Parallel()
+	p := newDeliveryProject(t)
+	hold, held := p.gateway(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+
 	for _, tc := range []struct {
+		op    string
 		phase string
 		exit  int32
+		turns int
 	}{
-		{"passed", 0},
-		{"failed", 7},
+		{"check-parser", "passed", 0, 2},
+		{"check-build", "failed", 7, 4},
 	} {
-		t.Run(tc.phase, func(t *testing.T) {
-			p := newDeliveryProject(t)
-			hold, held := p.gateway(t)
-			daemon := p.startOrreryd(t, true)
-			defer func() { wantExit(t, daemon.stop(t), 0) }()
-			d := p.conversation(t, "Run checks")
+		t.Logf("running %s, expecting %s", tc.op, tc.phase)
+		d := p.conversation(t, "Run checks")
+		if tc.exit == 0 {
 			syncResult := d.runMCPCommand(t, fields{
 				"operationId": "inline", "argv": []string{"echo", "inline result"}, "await": true,
 			})
 			if syncResult.Phase != "passed" || syncResult.Output != "inline result\n" {
 				t.Fatal(syncResult)
 			}
-			const op = "check-parser"
-			cmd := p.launching(op, hold+"; echo checked; exit "+strconv.Itoa(int(tc.exit)))
-			start := d.runMCPCommand(t, fields{"operationId": op, "argv": cmd})
-			if start.OperationId != op || start.Execution == "" || start.ExitCode != nil {
-				t.Fatal(start)
+		}
+		op := tc.op
+		cmd := p.launching(op, hold+"; echo checked; exit "+strconv.Itoa(int(tc.exit)))
+		start := d.runMCPCommand(t, fields{"operationId": op, "argv": cmd})
+		if start.OperationId != op || start.Execution == "" || start.ExitCode != nil {
+			t.Fatal(start)
+		}
+		gate := takeHeld(t, held)
+		if tc.exit == 0 {
+			p.yieldWake(t, d, "Checking")
+			gate.Close()
+		} else {
+			// A later await must not erase the original async obligation.
+			gate.Close()
+			end := d.runMCPCommand(t, fields{"operationId": op, "await": true})
+			if end.Phase != tc.phase || end.GetExitCode() != tc.exit {
+				t.Fatal(end)
 			}
-			gate := takeHeld(t, held)
-			if tc.exit == 0 {
-				p.yieldWake(t, d, "Checking")
-				gate.Close()
-			} else {
-				// A later await must not erase the original async obligation.
-				gate.Close()
-				end := d.runMCPCommand(t, fields{"operationId": op, "await": true})
-				if end.Phase != tc.phase || end.GetExitCode() != tc.exit {
-					t.Fatal(end)
-				}
-				p.yieldWake(t, d, "Read check log")
-			}
-			next := p.wakeEvent(t, d.Session, "command_end", op, tc.phase)
-			got := next.runMCPCommand(t, fields{"operationId": op})
-			if got.Execution != start.Execution || got.ExitCode == nil || got.GetExitCode() != tc.exit ||
-				got.Phase != tc.phase || got.Output != "checked\n" || p.launchesOf(t, op) != 1 {
-				t.Fatal(got)
-			}
-			p.yieldWake(t, next, "Check finished")
-			p.assertGoalTurns(t, 2)
-		})
+			p.yieldWake(t, d, "Read check log")
+		}
+		next := p.wakeEvent(t, d.Session, "command_end", op, tc.phase)
+		got := next.runMCPCommand(t, fields{"operationId": op})
+		if got.Execution != start.Execution || got.ExitCode == nil || got.GetExitCode() != tc.exit ||
+			got.Phase != tc.phase || got.Output != "checked\n" || p.launchesOf(t, op) != 1 {
+			t.Fatal(got)
+		}
+		p.yieldWake(t, next, "Check finished")
+		p.assertGoalTurns(t, tc.turns)
 	}
 }
 
