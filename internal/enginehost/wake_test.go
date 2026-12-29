@@ -38,7 +38,8 @@ func TestWakeAggregateReplay(t *testing.T) {
 	}
 	c := create()
 	req := wake.Request{ID: "all", Mode: "all"}
-	ops := []store.EngineOp{store.EngineAdd{ID: actor, ManagedGoals: true}}
+	ops := make([]store.EngineOp, 0, 301)
+	ops = append(ops, store.EngineAdd{ID: actor, ManagedGoals: true})
 	for i := range 100 {
 		id := fmt.Sprintf("result-%03d", i)
 		req.Steps = append(req.Steps, id)
@@ -108,7 +109,7 @@ func TestWakeCommandCoverage(t *testing.T) {
 	c := Goals{
 		DB:      db,
 		Wake:    func() {},
-		Command: func(_ context.Context, actor, op string) (string, error) { return states[op], nil },
+		Command: func(_ context.Context, _, op string) (string, error) { return states[op], nil },
 		DeliverEvent: func(ctx context.Context, r DeliverRequest) error {
 			texts = append(texts, r.Text)
 			return db.ApplyEngine(

@@ -26,6 +26,7 @@ const goalOwner = "owner"
 const goalCancelled = "cancelled"
 const goalControl = "goal_control"
 const goalResume = "resume"
+const goalBlocked = "blocked"
 const goalActive = "active"
 const goalLimited = "limited"
 const goalWaiting = "waiting"
@@ -97,7 +98,7 @@ func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
 			ops = append(ops, partial)
 		}
 	}
-	return errors.Join(c.DB.ApplyEngine(ctx, ops, time.Now()))
+	return c.commitGoal(ctx, g, ops)
 }
 
 // Preserve a validated non-success return with the limit decision. Stop still
@@ -450,7 +451,7 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	}
 	version := g.Revision
 	if err != nil {
-		g.Change("blocked", err.Error(), now)
+		g.Change(goalBlocked, err.Error(), now)
 	} else {
 		// The prompt event is the durable receipt, even across a crash before save.
 		if e := c.observe(ctx, g, now); e != nil {
@@ -507,7 +508,7 @@ func (r *stepRun) goalTurn(ctx context.Context, ended session.TurnEnded) (bool, 
 	if g.Status == goalLimited {
 		return true, true
 	}
-	if g.Status == "blocked" {
+	if g.Status == goalBlocked {
 		if len(ended.StructuredOutput) > 0 && !r.Done(ended) {
 			return true, r.checkReturn(ctx, r.round+1, ended)
 		}

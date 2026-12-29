@@ -39,7 +39,7 @@ func (c *Goals) goalNotice(ctx context.Context, g *goal.State) (Notice, error) {
 	switch g.Status {
 	case noticeGoalComplete:
 		detail = g.Evidence
-	case "blocked", goalLimited:
+	case goalBlocked, goalLimited:
 		detail = g.Reason
 	default:
 		return Notice{}, nil

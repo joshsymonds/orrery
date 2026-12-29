@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/portable"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -460,7 +459,7 @@ func (m *Manager) absentHolders(ctx context.Context, id string, src, d store.Ses
 			clearCtx, cancel := context.WithTimeout(ctx, holderStopWait)
 			clearErr := h.host.Clear(clearCtx, id)
 			cancel()
-			if clearErr != nil && !errors.Is(clearErr, holder.ErrGone) {
+			if clearErr != nil && !holderGone(clearErr) {
 				return fmt.Errorf("confirm source retirement on %s: %w", name, clearErr)
 			}
 		}

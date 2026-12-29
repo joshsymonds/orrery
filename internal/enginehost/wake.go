@@ -40,8 +40,11 @@ type wakeView struct {
 }
 type wakeSchedule struct {
 	wakeView
-	Actor, Kind, Goal, Design string
-	version                   int64
+	Actor   string `json:"actor"`
+	Kind    string `json:"kind"`
+	Goal    string `json:"goal,omitempty"`
+	Design  string `json:"design,omitempty"`
+	version int64
 }
 
 func wakeKey(actor, kind, id string) string {
@@ -149,25 +152,8 @@ func (c *Goals) wakeRPC(
 }
 
 func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Request) (any, error) {
-	if actor == "" || protocol.DeliverySession(actor) {
-		return nil, errors.New("use a conversation or an ordinary step that can yield")
-	}
-	row, err := c.DB.EngineSession(ctx, actor)
-	if err != nil {
-		return nil, fmt.Errorf("wake session: %w", err)
-	}
-	switch row.Kind {
-	case store.KindEngine:
-		if ok, e := c.DB.ManagedGoals(ctx, actor); e != nil || !ok {
-			return nil, errors.New("use a managed conversation")
-		}
-	case store.KindStep:
-		step, e := c.DB.Step(ctx, actor)
-		if e != nil || step.End != "" {
-			return nil, errors.New("use an open ordinary step")
-		}
-	default:
-		return nil, errors.New("this session cannot yield")
+	if err := c.authorizeWake(ctx, actor); err != nil {
+		return nil, err
 	}
 	now := time.Now()
 	if tool == "wake_when" {
@@ -179,10 +165,14 @@ func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Reque
 	if tool == "wake_cancel" {
 		return c.cancelWake(ctx, actor, r.ID, now)
 	}
-	if r.ID != "" {
-		w, e := c.readWake(ctx, actor, wakeExplicit, r.ID)
+	return c.inspectWake(ctx, actor, r.ID)
+}
+
+func (c *Goals) inspectWake(ctx context.Context, actor, id string) (any, error) {
+	if id != "" {
+		w, e := c.readWake(ctx, actor, wakeExplicit, id)
 		if w == nil && e == nil {
-			w, e = c.readWake(ctx, actor, wakeDigest, r.ID)
+			w, e = c.readWake(ctx, actor, wakeDigest, id)
 		}
 		if e != nil || w == nil {
 			return nil, errors.New("unknown wake id")
@@ -237,31 +227,11 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 		return wakeView{}, err
 	}
 	w.Results = results
-	var ops []store.EngineOp
-	if r.ReconsiderAt != "" {
-		g, e := c.load(ctx, actor)
-		if e != nil {
-			return wakeView{}, e
-		}
-		version := g.Revision
-		if g.Status != goalActive || g.Expire(now) {
-			return wakeView{}, errors.New("reconsiderAt needs an active Goal")
-		}
-		if e = g.Report(goal.Command{Status: goalWaiting, WakeID: r.ID, ReconsiderAt: r.ReconsiderAt}, now); e != nil {
-			return wakeView{}, fmt.Errorf("goal wait: %w", e)
-		}
-		g.WorkWrites, e = c.claimGoalTurn(ctx, &g, g.WorkWrites)
-		if e != nil {
-			return wakeView{}, e
-		}
-		op, e := goalWrite(&g, version)
-		if e != nil {
-			return wakeView{}, e
-		}
-		w.Goal = g.ID
-		ops = append(ops, op)
+	ops, err := c.bindGoal(ctx, w, now)
+	if err != nil {
+		return wakeView{}, err
 	}
-	if err = c.saveWake(ctx, w, now, false, ops...); err != nil {
+	if err := c.saveWake(ctx, w, now, false, ops...); err != nil {
 		return wakeView{}, err
 	}
 	c.Wake()
@@ -278,7 +248,7 @@ func (c *Goals) cancelWake(ctx context.Context, actor, id string, now time.Time)
 	}
 	if w.Status == wakePending {
 		w.Status, w.Reason = wakeCancelled, "wait cancelled"
-		if err = c.saveWake(ctx, w, now, true); err != nil {
+		if err := c.saveWake(ctx, w, now, true); err != nil {
 			return wakeView{}, err
 		}
 		c.Wake()
@@ -306,9 +276,60 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 		Kind:     wakeCommand,
 		wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending},
 	}
-	if err = c.saveWake(ctx, w, time.Now(), false); err != nil {
+	if err := c.saveWake(ctx, w, time.Now(), false); err != nil {
 		return err
 	}
 	c.Wake()
 	return nil
+}
+
+func (c *Goals) authorizeWake(ctx context.Context, actor string) error {
+	if actor == "" || protocol.DeliverySession(actor) {
+		return errors.New("use a conversation or an ordinary step that can yield")
+	}
+	row, err := c.DB.EngineSession(ctx, actor)
+	if err != nil {
+		return fmt.Errorf("wake session: %w", err)
+	}
+	switch row.Kind {
+	case store.KindEngine:
+		if ok, e := c.DB.ManagedGoals(ctx, actor); e != nil || !ok {
+			return errors.New("use a managed conversation")
+		}
+	case store.KindStep:
+		step, e := c.DB.Step(ctx, actor)
+		if e != nil || step.End != "" {
+			return errors.New("use an open ordinary step")
+		}
+	default:
+		return errors.New("this session cannot yield")
+	}
+	return nil
+}
+
+func (c *Goals) bindGoal(ctx context.Context, w *wakeSchedule, now time.Time) ([]store.EngineOp, error) {
+	if w.ReconsiderAt == "" {
+		return nil, nil
+	}
+	g, e := c.load(ctx, w.Actor)
+	if e != nil {
+		return nil, e
+	}
+	version := g.Revision
+	if g.Status != goalActive || g.Expire(now) {
+		return nil, errors.New("reconsiderAt needs an active Goal")
+	}
+	if e = g.Report(goal.Command{Status: goalWaiting, WakeID: w.ID, ReconsiderAt: w.ReconsiderAt}, now); e != nil {
+		return nil, fmt.Errorf("goal wait: %w", e)
+	}
+	g.WorkWrites, e = c.claimGoalTurn(ctx, &g, g.WorkWrites)
+	if e != nil {
+		return nil, e
+	}
+	op, e := goalWrite(&g, version)
+	if e != nil {
+		return nil, e
+	}
+	w.Goal = g.ID
+	return []store.EngineOp{op}, nil
 }

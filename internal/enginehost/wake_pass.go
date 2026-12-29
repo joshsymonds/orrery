@@ -15,26 +15,11 @@ import (
 func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
 	out := make([]wake.Result, 0, len(w.Steps)+len(w.Commands))
 	if len(w.Steps) > 0 {
-		rows, err := c.DB.WakeSteps(ctx, w.Actor, w.Steps)
-		if err != nil {
-			return nil, fmt.Errorf("wake results: %w", err)
+		steps, e := c.stepResults(ctx, w)
+		if e != nil {
+			return nil, e
 		}
-		if len(rows) != len(w.Steps) {
-			return nil, errors.New("select steps you commissioned")
-		}
-		for _, row := range rows {
-			result := wake.StepResult(row)
-			if !result.Terminal && !row.LoopHeld && !row.LoopLimited && (w.OrBlocked || w.Outcome == "blocked") {
-				child, e := c.load(ctx, row.ID)
-				if e != nil {
-					return nil, e
-				}
-				if child.Status == "blocked" {
-					result.Blocked, result.Phase = true, "blocked"
-				}
-			}
-			out = append(out, result)
-		}
+		out = append(out, steps...)
 	}
 	for _, id := range w.Commands {
 		phase, err := c.Command(ctx, w.Actor, id)
@@ -116,12 +101,7 @@ func (c *Goals) advanceWake(ctx context.Context, w *wakeSchedule, now time.Time)
 		}
 	}
 	if w.Status == wakePending {
-		next, e := c.decideWake(ctx, w, now)
-		if e != nil || w.Status == wakePending || w.Reason == "covered by mandatory Design notice" ||
-			w.Status == wakeCancelled ||
-			w.Goal != "" {
-			return next, e
-		}
+		return c.decideWake(ctx, w, now, row.Kind)
 	}
 	return time.Time{}, c.deliverWake(ctx, w, now, row.Kind)
 }
@@ -137,7 +117,7 @@ func (c *Goals) withdrawWake(ctx context.Context, w *wakeSchedule, now time.Time
 	return nil
 }
 
-func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
+func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
 	if w.Kind == wakeCommand {
 		handled, e := c.DB.CallerEventMarked(ctx, "command:"+w.ID, w.Actor)
 		if e != nil {
@@ -166,30 +146,19 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time) 
 	w.Results = results
 	w.Status, w.Reason = wake.Evaluate(w.Request, now, results, changed)
 	if w.Status == wakePending {
-		if w.Goal != "" {
-			g, e := c.load(ctx, w.Actor)
-			if e != nil {
-				return time.Time{}, e
-			}
-			if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
-				w.Status, w.Reason = wakeFired, "reconsider: "+w.summary()
-				return time.Time{}, c.saveWake(ctx, w, now, true)
-			}
-		}
-		if w.At == "" {
-			return time.Time{}, nil
-		}
-		due, e := time.Parse(time.RFC3339, w.At)
-		return due, errors.Join(e)
+		return c.nextWake(ctx, w, now)
 	}
 	if mandatory && w.Goal == "" {
 		w.Reason = "covered by mandatory Design notice"
-		if err = c.saveWake(ctx, w, now, true); err != nil {
+		if err := c.saveWake(ctx, w, now, true); err != nil {
 			return time.Time{}, err
 		}
 		return time.Time{}, nil
 	}
-	return time.Time{}, c.saveWake(ctx, w, now, w.Goal != "")
+	if err := c.saveWake(ctx, w, now, w.Goal != ""); err != nil || w.Goal != "" {
+		return time.Time{}, err
+	}
+	return time.Time{}, c.deliverWake(ctx, w, now, kind)
 }
 
 func (w *wakeSchedule) prompt() DeliverRequest {
@@ -256,7 +225,7 @@ func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time,
 }
 
 func (w *wakeSchedule) summary() string {
-	var states []string
+	states := make([]string, 0, len(w.Results))
 	for _, r := range w.Results {
 		states = append(states, r.Ref+" "+r.Phase)
 	}
@@ -286,4 +255,49 @@ func (c *Goals) awaitingWake(ctx context.Context, actor string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
+	out := make([]wake.Result, 0, len(w.Steps))
+	rows, err := c.DB.WakeSteps(ctx, w.Actor, w.Steps)
+	if err != nil {
+		return nil, fmt.Errorf("wake results: %w", err)
+	}
+	if len(rows) != len(w.Steps) {
+		return nil, errors.New("select steps you commissioned")
+	}
+	for _, row := range rows {
+		result := wake.StepResult(row)
+		if !result.Terminal && !row.LoopHeld && !row.LoopLimited && (w.OrBlocked || w.Outcome == goalBlocked) {
+			child, e := c.load(ctx, row.ID)
+			if e != nil {
+				return nil, e
+			}
+			if child.Status == goalBlocked {
+				result.Blocked, result.Phase = true, goalBlocked
+			}
+		}
+		out = append(out, result)
+	}
+	return out, nil
+}
+
+func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
+
+	if w.Goal != "" {
+		g, e := c.load(ctx, w.Actor)
+		if e != nil {
+			return time.Time{}, e
+		}
+		if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
+			w.Status, w.Reason = wakeFired, "reconsider: "+w.summary()
+			return time.Time{}, c.saveWake(ctx, w, now, true)
+		}
+	}
+	if w.At == "" {
+		return time.Time{}, nil
+	}
+	due, e := time.Parse(time.RFC3339, w.At)
+	return due, errors.Join(e)
+
 }

@@ -11,7 +11,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/wake"
 )
 
-// Preserve ends stranded by the old whole-session hold before the first
+const digestMinimum = 2
+
+// PrepareWakes preserves ends stranded by the old whole-session hold before the first
 // caller pass. No automatic turn is authorized by this migration. Later
 // starts see the marker even if the owner never explicitly recovers them.
 func (c *Goals) PrepareWakes(ctx context.Context) error {
@@ -111,23 +113,26 @@ func (c *Goals) routeSteps(ctx context.Context, rows []store.OwedStepEnd) ([]sto
 		}
 		ready = append(ready, row)
 	}
+	return c.batchSteps(ctx, ready)
+}
+func (c *Goals) batchSteps(ctx context.Context, ready []store.OwedStepEnd) ([]store.OwedStepEnd, error) {
 	groups := groupEnds(ready)
 	for actor, ids := range groups {
-		if len(ids) < 2 {
+		if len(ids) < digestMinimum {
 			continue
 		}
 		w, e := c.digest(ctx, actor, ids)
 		if e != nil {
 			return nil, e
 		}
-		if e = c.saveWake(ctx, w, time.Now(), false); e != nil {
+		if e := c.saveWake(ctx, w, time.Now(), false); e != nil {
 			return nil, e
 		}
 		c.Wake()
 	}
 	out := ready[:0]
 	for _, row := range ready {
-		if len(groups[row.Caller.ID]) < 2 {
+		if len(groups[row.Caller.ID]) < digestMinimum {
 			out = append(out, row)
 		}
 	}

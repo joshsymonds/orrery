@@ -43,7 +43,7 @@ func internalPrompt(p store.NoticePrompt) bool {
 		return false
 	}
 	switch kind {
-	case "step", "wake", "command":
+	case "step", "wake", "command", "digest":
 		return p.Sender == store.PromptSenderEvent
 	case "goal":
 		return p.Sender == store.PromptSenderCron || p.Sender == store.PromptSenderEvent

@@ -26,8 +26,11 @@ const (
 // Result describes one selected operation. A step's Goal can signal a
 // blocker before the step ends.
 type Result struct {
-	Ref, Phase                 string
-	Terminal, Success, Blocked bool
+	Ref      string `json:"ref"`
+	Phase    string `json:"phase"`
+	Terminal bool   `json:"terminal"`
+	Success  bool   `json:"success"`
+	Blocked  bool   `json:"blocked"`
 }
 
 // StepResult uses the end recorded after checks. Result may still contain
