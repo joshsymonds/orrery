@@ -117,6 +117,11 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		Budget:        budgetOf(sourceKey(s.Environment), s.id),
 		NonRepeatable: !n.Repeatable,
 	}
+	// Session plan IDs are opaque spool keys. Name the caller's operation
+	// in Scheduler explanations without exposing arbitrary paths or argv.
+	if plan := s.sessionPlan; plan != nil && validID(plan.Request.OperationId) {
+		o.Request.Title = plan.Request.OperationId
+	}
 	if n.Deadline > 0 {
 		o.Request.Deadline = time.UnixMilli(n.Deadline).UTC()
 	}
