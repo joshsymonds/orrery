@@ -28,12 +28,9 @@ func scopedFixture(t *testing.T) (*engineFixture, string, string) {
 	return f, scope, argsFile
 }
 
-// TestEngineHolderScopeSurvivesStop proves the --holder-scope path end to end. A session an vadad started with the flag
-// runs its holder under the fake systemd-run, with the scope's argv, and vadad's state
-// directory. Stopping that vadad
-// detaches the session and records nothing for it, so its fake claude keeps running and its row stays working with its
-// unfinished text. A restarted vadad re-adopts the session at its reconcile: the fake still runs, the row is working with
-// the same text, and the session stops when it is asked to.
+// TestEngineHolderScopeSurvivesStop checks that vadad starts the holder under the fake systemd-run with
+// the expected scope arguments and state directory. Stopping vadad detaches the session and leaves its fake
+// claude running. After restart, vadad re-adopts the session with its unfinished text and can stop it.
 func TestEngineHolderScopeSurvivesStop(t *testing.T) {
 	t.Parallel()
 	f, scope, argsFile := scopedFixture(t)
@@ -47,13 +44,12 @@ func TestEngineHolderScopeSurvivesStop(t *testing.T) {
 	f.waitForUnfinishedText(t, id)
 	pid := fakeClaudePID(t, dir)
 
-	vadaBin := filepath.Join(os.Getenv(binDirEnv), "vada")
 	argv := recordedArgv(t, argsFile)
 	unit := scopeUnitOf(t, argv, id)
 	wantPrefix := []string{
 		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue",
 		"--unit", unit,
-		vadaBin, "holder", "--session", id, "--state-dir", stateDir, "--",
+		vadaPath(), "holder", "--session", id, "--state-dir", stateDir, "--",
 	}
 	if len(argv) <= len(wantPrefix) || !slices.Equal(argv[:len(wantPrefix)], wantPrefix) {
 		t.Fatalf("systemd-run argv %q does not start with %q", argv, wantPrefix)

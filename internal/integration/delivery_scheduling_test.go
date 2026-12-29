@@ -190,7 +190,7 @@ func (p *deliveryProject) fleet(t *testing.T, input fields) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := runCommand(t, "vada", string(raw), p.env, "delivery", "fleet")
+	got := runCommand(t, vadaExe, string(raw), p.env, "delivery", "fleet")
 	wantExit(t, got, 0)
 }
 func (p *deliveryProject) capacity(t *testing.T, busy int) {
@@ -202,7 +202,7 @@ func (p *deliveryProject) capacity(t *testing.T, busy int) {
 }
 func (p *deliveryProject) readFleet(t *testing.T) *v1.FleetResponse {
 	t.Helper()
-	got := runCommand(t, "vada", "{}", p.env, "delivery", "fleet")
+	got := runCommand(t, vadaExe, "{}", p.env, "delivery", "fleet")
 	wantExit(t, got, 0)
 	r := new(v1.FleetResponse)
 	if err := protojson.Unmarshal([]byte(got.stdout), r); err != nil {

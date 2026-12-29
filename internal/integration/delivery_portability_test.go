@@ -20,7 +20,7 @@ import (
 // writes the witness file, independent of what the controller reports.
 func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *vadaProcess {
 	t.Helper()
-	return portableNodeFrom(t, p, "vada", addr, secret, "destination")
+	return portableNodeFrom(t, p, vadaExe, addr, secret, "destination")
 }
 
 // portableNodeFrom runs the node of the canary host from the binary bin, which is named relative to the test binaries. The
@@ -147,7 +147,7 @@ ln -s "$2" "$4"
 	node := portableNode(t, p, addr, secret)
 	defer func() { wantExit(t, node.stop(t), 0) }()
 	move := func(host string) outcome {
-		return runCommand(t, "vada", "", p.env, "delivery", "move", "list", "--host", host)
+		return runCommand(t, vadaExe, "", p.env, "delivery", "move", "list", "--host", host)
 	}
 	wantExit(t, move("destination"), 0)
 	if bad := move("unknown"); bad.code == 0 {
@@ -248,7 +248,7 @@ func portableController(t *testing.T, p *deliveryProject, secret string) (func()
 	}, addr
 }
 
-// relayController builds an vadad that has the fixture identity, once for the test binaries, and returns its name among
+// relayController builds vadad with the fixture identity, once for the test binaries, and returns its name among
 // them.
 func relayController(t *testing.T) string {
 	t.Helper()

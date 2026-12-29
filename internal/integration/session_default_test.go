@@ -30,7 +30,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	daemon := start()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	startServe := func() *vadaProcess {
-		return startBinary(t, "vada", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
+		return startBinary(t, vadaExe, p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
 			"--allow-login", exampleLogin, "--fleet-secret", secret)
 	}
 	serve := startServe()

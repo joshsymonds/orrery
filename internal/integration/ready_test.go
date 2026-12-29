@@ -120,7 +120,7 @@ func (f *engineFixture) startReady(t *testing.T, env []string, claude string, se
 	if sessions {
 		args = append(args, "--sessions", "--session-shell", f.shell)
 	}
-	daemon := startBinary(t, "vadad", env, args...)
+	daemon := startBinary(t, vadadExe, env, args...)
 	daemon.waitForListener(t, f.socket)
 	return daemon
 }

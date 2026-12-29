@@ -75,7 +75,7 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 		stepReadoptWrite(t, filepath.Join(p.repo, ".env.local"), localFile)
 		got := runCommand(
 			t,
-			"vada",
+			vadaExe,
 			string(raw),
 			append(p.env, "SELECTED="+selected, "EXTRA=unrelated"),
 			"delivery",
@@ -645,7 +645,7 @@ func TestDeliveryRecipe(t *testing.T) {
 		t.Error(body)
 	}
 	raw := `{"designId":"list","generation":1,"operationId":"approve","environment":{"recipe":".vada.json","export":["PROJECT_REGION"]}}`
-	got := runCommand(t, "vada", raw, append(p.env, "PROJECT_REGION=example-binding"), "delivery", "control")
+	got := runCommand(t, vadaExe, raw, append(p.env, "PROJECT_REGION=example-binding"), "delivery", "control")
 	wantExit(t, got, 0)
 	p.next(t, "Director", "agreement")
 	stepReadoptWrite(t, file, `{"activate":"host","share":true}`)
@@ -682,7 +682,7 @@ func TestDeliveryLostBinding(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	raw := `{"designId":"list","generation":1,"operationId":"profile","environment":{"activate":"host","export":["SELECTED"]}}`
-	got := runCommand(t, "vada", raw, append(p.env, "SELECTED=example"), "delivery", "control")
+	got := runCommand(t, vadaExe, raw, append(p.env, "SELECTED=example"), "delivery", "control")
 	wantExit(t, got, 0)
 	d := p.next(t, "Director", "agreement")
 	version := p.inspect(t, 0).Design.Environment.Version

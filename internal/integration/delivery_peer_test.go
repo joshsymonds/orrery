@@ -88,7 +88,7 @@ func (p *deliveryProject) script(t *testing.T) {
 			python,
 			script,
 			sock,
-			filepath.Join(os.Getenv(binDirEnv), "vada"),
+			vadaPath(),
 		),
 		0o700,
 	); err != nil {

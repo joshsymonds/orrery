@@ -74,7 +74,7 @@ func (p *deliveryProject) owner(t *testing.T, operation string, input fields) ou
 	if err != nil {
 		t.Fatal(err)
 	}
-	return runCommand(t, "vada", string(raw), p.env, "delivery", operation)
+	return runCommand(t, vadaExe, string(raw), p.env, "delivery", operation)
 }
 
 // stops defines two Designs that ship together, with a canary whose health

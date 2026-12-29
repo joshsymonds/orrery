@@ -75,7 +75,7 @@ func (f *storeFixture) startVadad(t *testing.T, extra ...string) *vadaProcess {
 		"-L", f.server, "--socket", f.socket, "--host", f.host,
 		"--claude", f.fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel,
 	}, extra...)...)
-	daemon := startBinary(t, "vadad", scrubbedEnv("XDG_STATE_HOME="+f.stateHome, "HOME="+f.home), args...)
+	daemon := startBinary(t, vadadExe, scrubbedEnv("XDG_STATE_HOME="+f.stateHome, "HOME="+f.home), args...)
 	daemon.waitForListener(t, f.socket)
 	f.notices = startNoticeReader(t, scrubbedEnv(), f.socket)
 	return daemon

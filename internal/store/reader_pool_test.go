@@ -101,6 +101,7 @@ func restoreOrderStatements() []string {
 		"serve's reader holds connections to the store",
 		"stop serve before restoring postgresql",
 		"stop vadad before replacing the database",
+		"controller service that runs `vadad`",
 		"start both after verifying the restored controller",
 	}
 }

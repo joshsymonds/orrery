@@ -22,7 +22,7 @@ import (
 )
 
 // Every process a test starts must die with the test binary, however it dies. A test binary that go test's timeout
-// kills, or that anything SIGKILLs, runs no cleanup, so the vadad, holders and fake claudes its tests started would
+// kills, or that anything SIGKILLs, runs no cleanup, so the daemon, holders and fake claudes its tests started would
 // live on and hold what they held, such as a lock. Two mechanisms end them. Each binary a test starts runs
 // under childproc's Pdeathsig, so the kernel kills it with the test binary. The holders and their children are started
 // by vadad and outlive it by design, so the reaper ends them: a process the test binary starts before any test, which
@@ -145,7 +145,7 @@ func processEnded(pid int) bool {
 const reaperHelperEnv = "INTEGRATION_REAPER_HELPER_PIDS"
 
 // TestReaperHelper is not a test. TestKilledTestBinaryEndsItsProcesses runs the test binary with reaperHelperEnv set,
-// and this then starts an vadad with a session that stalls in a turn under its holder, writes the pids of the
+// and this then starts vadad with a session that stalls in a turn under its holder, writes the pids of the
 // vadad, the holder, the fake claude and its own reaper to the file the variable names, and blocks until it is
 // killed.
 func TestReaperHelper(t *testing.T) {
@@ -171,10 +171,10 @@ func TestReaperHelper(t *testing.T) {
 }
 
 // TestKilledTestBinaryEndsItsProcesses proves that a test binary that dies by SIGKILL, as one go test's timeout ends
-// does, leaves none of the processes its tests started. The helper run of the test binary starts an vadad whose
+// does, leaves none of the processes its tests started. The helper run of the test binary starts a daemon whose
 // session runs under a holder with a fake claude stalled in its turn, and reports their pids and its reaper's. The
 // helper is SIGKILLed once it has reported them, so it runs no cleanup. Its reaper's stdin then closes; the reaper kills
-// every process of the helper's run and exits. Once the reaper has ended, the vadad, the holder and the fake claude
+// every process of the helper's run and exits. Once the reaper has ended, the daemon, the holder and the fake claude
 // must all have ended too.
 func TestKilledTestBinaryEndsItsProcesses(t *testing.T) {
 	t.Parallel()

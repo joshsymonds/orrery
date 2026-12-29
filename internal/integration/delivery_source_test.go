@@ -365,6 +365,10 @@ func TestDeliverySourceSingleton(t *testing.T) {
 	if p.ref(t, p.source, sourceMain) != candidate || p.ref(t, p.source, sourceTag) != plan.Refs[sourceTag].Desired {
 		t.Fatal("the remote does not hold the retained commit and tag object")
 	}
+	subject := p.command(t, p.dir, "git", "--git-dir", p.source, "for-each-ref", "--format=%(subject)", sourceTag)
+	if subject != "Vada v0.2.0 — Keep the list" {
+		t.Fatalf("unexpected signed tag subject %q", subject)
+	}
 	if again := p.run(t, 0, "publish", permit(plan, "push-2")); again.Origin != "reconciled" || again.Dispatched {
 		t.Fatalf("a repeated publication: %+v", again)
 	}

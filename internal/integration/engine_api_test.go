@@ -43,7 +43,7 @@ func (f *engineFixture) homeSessionDir(t *testing.T) string {
 // own choosing. It returns the process and the base URL of the API at the address serve bound.
 func startAPIServe(t *testing.T, env []string, name string) (*vadaProcess, string) {
 	t.Helper()
-	p := startBinary(t, "vada", env, "-L", name, "serve", "--listen", loopbackListen(t),
+	p := startBinary(t, vadaExe, env, "-L", name, "serve", "--listen", loopbackListen(t),
 		"--control-timeout", controlTimeout, "--allow-login", exampleLogin)
 	addr := p.serveAddr(t)
 	return p, "http://" + addr
@@ -185,8 +185,8 @@ func TestEngineAPIStartOutsideHomeInvalid(t *testing.T) {
 
 // TestEngineAPIStartWithoutSessionsUnavailable proves that with vadad running without --sessions, a Start under HOME
 // answers unavailable. Devices are served on the session socket, which only --sessions starts, so the device is
-// registered through an vadad with sessions. That vadad then stops, and vadad without sessions runs on a socket of
-// its own, which serve reaches. The vadad with sessions leaves a child that holds its socket and the notices socket
+// registered through a daemon with sessions. That daemon then stops, and vadad without sessions runs on a socket of
+// its own, which serve reaches. The daemon with sessions leaves a child that holds its socket and the notices socket
 // beside it, so the new vadad keeps its own socket apart from them.
 func TestEngineAPIStartWithoutSessionsUnavailable(t *testing.T) {
 	t.Parallel()
@@ -204,7 +204,7 @@ func TestEngineAPIStartWithoutSessionsUnavailable(t *testing.T) {
 	}
 	socket := filepath.Join(plain, "vadad.sock")
 	env := append(slices.Clone(f.env), "VADA_SOCKET="+socket)
-	daemon := startBinary(t, "vadad", env, "-L", f.server, "--socket", socket, "--claude", f.fakeClaude)
+	daemon := startBinary(t, vadadExe, env, "-L", f.server, "--socket", socket, "--claude", f.fakeClaude)
 	daemon.waitForListener(t, socket)
 	serve, base := startAPIServe(t, env, f.server)
 	dir := f.homeSessionDir(t)
@@ -238,7 +238,7 @@ func TestEngineAPIStartWhenVadaAway(t *testing.T) {
 }
 
 // TestEngineAPIServeStartsWithoutDaemonSocket proves that when no daemon socket resolves, serve still starts and a
-// Start answers unavailable. The device is registered by an vadad whose socket serve reaches, and the store it wrote
+// Start answers unavailable. The device is registered by a daemon whose socket serve reaches, and the store it wrote
 // is the one serve reads once no socket resolves.
 func TestEngineAPIServeStartsWithoutDaemonSocket(t *testing.T) {
 	t.Parallel()

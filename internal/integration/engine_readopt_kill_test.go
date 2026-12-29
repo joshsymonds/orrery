@@ -145,7 +145,7 @@ func TestEngineHolderScopeSigkillKeepsHeldPromptOnce(t *testing.T) {
 	// while that say is pending, as startUnstoredTurn does.
 	wantExit(t, f.vada(t, "session", "say", id, "TRICKLEHELD"), 0)
 	f.waitForBlock(t, id, "fake trickle 2.1")
-	say := startBinary(t, "vada", f.env, "session", "say", id, "BIG "+strings.Repeat("x", 96<<10))
+	say := startBinary(t, vadaExe, f.env, "session", "say", id, "BIG "+strings.Repeat("x", 96<<10))
 	f.waitForEvent(t, id, store.EventEnginePrompt, `"text":"BIG `)
 	if n := promptsStoredWith(t, f.historyOf(t, id), "BIG "); n != 1 {
 		t.Fatalf("engine_prompt events of the BIG prompt in %s before the kill = %d, want 1", id, n)
@@ -229,7 +229,7 @@ func startUnstoredTurn(
 	before := newestWriteID(t, inbox)
 	resume := pauseHolder(t, holderPID(t, holderDir))
 	// The say reads driver's clock, so the retry window it waits out after the kill passes once the test advances the clock.
-	say := startBinary(t, "vada", clockEnv(f.env, driver), "session", "say", id, prompt)
+	say := startBinary(t, vadaExe, clockEnv(f.env, driver), "session", "say", id, prompt)
 	f.waitForEvent(t, id, store.EventEnginePrompt, fmt.Sprintf(`"text":"%s"`, prompt))
 	waitUntil(t, func() bool { return writeTakenAfter(t, inbox, before) })
 	release := holdWriteLock(t, f.dbPath)

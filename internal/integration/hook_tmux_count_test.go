@@ -59,7 +59,7 @@ func TestRegistryUpdateTmuxInvocations(t *testing.T) {
 	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
 	stateHome := t.TempDir()
 	storetest.Seed(t, filepath.Join(stateHome, "vada", "vada.db"))
-	daemon := startBinary(t, "vadad",
+	daemon := startBinary(t, vadadExe,
 		scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir, "PATH="+path),
 		"-L", name, "--socket", socket, "--judge-delay", "1h")
 	daemon.waitForListener(t, socket)

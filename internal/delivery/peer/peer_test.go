@@ -264,7 +264,7 @@ func startScoped(t *testing.T, stateDir, session, sock, systemdRun string) provi
 		t.Fatal(err)
 	}
 	p, err := holder.Launch(t.Context(), holder.LaunchConfig{
-		Vada: self, Scope: systemdRun, StateDir: stateDir, Session: session,
+		Binary: self, Scope: systemdRun, StateDir: stateDir, Session: session,
 		Child: proc.Config{Path: self, Args: []string{providerMode, sock}, Dir: t.TempDir()},
 	})
 	if err != nil {
@@ -345,7 +345,7 @@ func TestOwner(t *testing.T) {
 	want(t, askOwner(t, sock, "role"), http.StatusForbidden)
 }
 
-// An vada session's processes inherit the marker that names it. It is evidence against an owner wherever the process
+// A Vada session's processes inherit the marker that names it. It is evidence against an owner wherever the process
 // has gone since, unless the controller itself runs in that session, as one under test can.
 func TestInheritedMarker(t *testing.T) {
 	t.Setenv(protocol.EnvSession, "outer")

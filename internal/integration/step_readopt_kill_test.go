@@ -195,7 +195,7 @@ func (r *stepReadoptRig) step(t *testing.T, id string) *v1.Step {
 	return resp.Msg.GetStep()
 }
 
-// awaitEnd polls until step id has ended, and returns its row. daemon is the vadad that runs the step, the one producer
+// awaitEnd polls until step id has ended, and returns its row. daemon is the process that runs the step, the one producer
 // of its end: the wait fails, naming daemon's log, once daemon has exited with the step still open. It has no deadline of
 // its own; a wait the test binary's timeout ends leaves daemon's log on disk.
 func (r *stepReadoptRig) awaitEnd(t *testing.T, daemon *vadaProcess, id string) *v1.Step {

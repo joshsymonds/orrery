@@ -25,12 +25,12 @@ const (
 type probeFleet struct {
 	*deliveryProject
 	secret, addr string
-	relay        string            // the vadad that packages hold, among the test binaries
+	relay        string            // the vadad binary in each package, among the test binaries
 	packages     map[string]string // by build
 	controller   *vadaProcess
 	local        *vadaProcess // the controller host's node
 	remote       *vadaProcess // the canary's node
-	args         []string       // the controller's flags
+	args         []string     // the controller's flags
 	plan         fields
 	record       string
 }
@@ -64,7 +64,7 @@ func newProbeFleet(t *testing.T) *probeFleet {
 	pid := func(name string) string { return filepath.Join(f.root, name+".pid") }
 	f.plan = fields{
 		"operation": "example-release", "socket": f.socket, "store": f.dbPath,
-		"vada":     filepath.Join(os.Getenv(binDirEnv), "vada"),
+		"vada":       vadaPath(),
 		"controller": testHost, "canary": probeCanary, "deadlineSeconds": 120, "retrySeconds": 0.5,
 		"hosts": fields{
 			testHost: fields{"package": f.packages[shippedBuild], "revision": shippedBuild, "services": []fields{

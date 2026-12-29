@@ -1456,6 +1456,7 @@ func TestDeliveryFleetOutage(t *testing.T) {
 	s.alerted(t, op).want(t, "notified", fleetStops)
 	alerts := s.received(t, "alert")
 	if len(alerts) != 1 || alerts[0]["id"] != op["incident"] || alerts[0]["outcome"] != "failed" ||
+		!strings.HasPrefix(fmt.Sprint(alerts[0]["text"]), "Vada's switch on controller is failed. ") ||
 		!strings.Contains(fmt.Sprint(alerts[0]["recovery"]), "recover op-down") {
 		t.Fatalf("the owner received %v", alerts)
 	}

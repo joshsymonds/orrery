@@ -36,9 +36,10 @@ func CapTurnText() {}
 const Limit = 1
 `,
 		"internal/store/store_test.go": "package store\n\nfunc TestStore() {}\n",
-		"cmd/vadad/main.go":          "package main\n\nfunc startSessions() {}\n",
+		"cmd/vadad/main.go":            "package main\n\nfunc startSessions() {}\n",
 		"docs/spec.md": "Cites `store.Store.SaveRow`, `store.SaveRow`, `store.Store.Close`, `store.Store.Path`, " +
-			"`store.Host.Git`, `store.CapTurnText`, `store.Limit`, `store.TestStore` and `cmd/vadad.startSessions`.\n" +
+			"`store.Host.Git`, `store.CapTurnText`, `store.Limit` and `store.TestStore`. " +
+			"The `vadad` command starts sessions in `cmd/vadad.startSessions`.\n" +
 			"Names files `store.go` and `hosts.toml`, an unknown package `other.Thing`, and a span `store.X == y`.\n" +
 			"Broken: `store.capTurnText`, `store.Store.Gone` and `cmd/vadad.startNodeChecks`.\n" +
 			"## 13. Freeze\n\n" +

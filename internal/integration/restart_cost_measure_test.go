@@ -64,7 +64,7 @@ func acceptedAt(t *testing.T, daemon *vadaProcess, path string, deadline time.Ti
 	}
 }
 
-// TestMeasureRestartCost measures how soon an vadad with --sessions restarting on a store of restartRowCount engine
+// TestMeasureRestartCost measures how soon vadad with --sessions restarting on a store of restartRowCount engine
 // rows serves: its sessions.sock must accept a connection within restartBound of its store-open line. The time counts
 // the restart's reconcile and its store writes, so it holds on an idle machine and is inflated by load; run it alone.
 func TestMeasureRestartCost(t *testing.T) {

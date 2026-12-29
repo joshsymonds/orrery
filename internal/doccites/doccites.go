@@ -1,8 +1,7 @@
 // Package doccites checks that the Go symbols docs/ cites still exist. A doc cites code by symbol, `package.Func`,
-// `package.Type.Method` or `package.Type.Field`, or with a command's path, `cmd/vadad.startSessions`, and a rename
-// that leaves the doc behind makes the cite point at nothing. Check reads the declarations of every Go package under
-// the repository's internal and cmd directories and reports each cite whose package is one of them and whose symbol is
-// not declared there.
+// `package.Type.Method` or `package.Type.Field`, or with a command's source path, as in `cmd/vadad.startSessions`
+// for vadad. Check reads declarations under internal and cmd. It reports each cite that names a known package
+// but a symbol the package does not declare.
 package doccites
 
 import (
@@ -85,8 +84,8 @@ func (b Broken) String() string {
 }
 
 // Load reads the Go packages under root's internal and cmd directories, test files included, since a doc may cite a
-// test. Each package is keyed by its name and, for a package under cmd, by its path too, so `cmd/vadad.x` resolves;
-// packages that share a name are read as one.
+// test. Each package is keyed by its name and, for a package under cmd, by its source path too.
+// Packages that share a name are read as one.
 func Load(root string) (map[string]*Package, error) {
 	packages := map[string]*Package{}
 	fset := token.NewFileSet()

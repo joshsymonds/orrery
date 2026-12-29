@@ -24,7 +24,7 @@ import (
 const limitKillPrompt = "LIMIT"
 
 // limitKillResets is the reset, in unix seconds, of the seven_day limit the LIMIT turn reports. It falls in March 2030.
-// The vadads' due passes read the system clock, so before then they never find the limit reset and resume the step:
+// Both daemons' due passes read the system clock, so before then they never find the limit reset and resume the step:
 // the test resumes it itself.
 const limitKillResets = 1900000000
 

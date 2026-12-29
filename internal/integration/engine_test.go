@@ -33,7 +33,7 @@ const noSuchSession = "no such session"
 // engineHistoryLimit is the most stored events one history read returns. The sessions these tests run store far fewer.
 const engineHistoryLimit = 1000
 
-// engineFixture is one private tmux server and the directories an vadad with sessions runs in. Each session starts in
+// engineFixture is one private tmux server and the directories a daemon with sessions runs in. Each session starts in
 // its own directory, because the fake claude writes its pid into the directory it starts in.
 type engineFixture struct {
 	nodeClock  *clock.Driver
@@ -128,7 +128,7 @@ func (f *engineFixture) startVadad(t *testing.T, sessions bool, extra ...string)
 		args = append(args, "--sessions", "--session-shell", f.shell)
 	}
 	args = append(args, extra...)
-	daemon := startProcess(t, "vadad", f.env, false, f.nodeClock, args...)
+	daemon := startProcess(t, vadadExe, f.env, false, f.nodeClock, args...)
 	daemon.waitForListener(t, f.socket)
 	if sessions {
 		// sessions.sock listens only after the store open, which has no bound, so the listen's wait limit starts at
@@ -142,7 +142,7 @@ func (f *engineFixture) startVadad(t *testing.T, sessions bool, extra ...string)
 // vada runs the built vada CLI with the fixture's environment.
 func (f *engineFixture) vada(t *testing.T, args ...string) outcome {
 	t.Helper()
-	return runCommand(t, "vada", "", f.env, args...)
+	return runCommand(t, vadaExe, "", f.env, args...)
 }
 
 // exitOnClock waits until the CLI process p exits, and returns its outcome. p reads the driven clock of driver, so each
@@ -358,7 +358,7 @@ func TestEngineSessionsOffByDefault(t *testing.T) {
 	// The CLI retries its call to the absent socket for rpcretry.Window on the clock it reads, so the test's driven clock
 	// runs that window, and the CLI exits once the window has passed on it.
 	driver := newClockDriver(t)
-	start := startBinary(t, "vada", clockEnv(f.env, driver), "session", "start", f.sessionDir(t, "off"), "hello")
+	start := startBinary(t, vadaExe, clockEnv(f.env, driver), "session", "start", f.sessionDir(t, "off"), "hello")
 	out := exitOnClock(t, driver, start)
 	if out.code == 0 {
 		t.Fatalf("session start exited 0 with sessions off; stdout %q", out.stdout)

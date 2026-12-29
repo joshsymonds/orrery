@@ -116,7 +116,7 @@ func (f *defaultFixture) startDaemon(t *testing.T) *vadaProcess {
 	claude := filepath.Join(f.dir, "fake-claude.sh")
 	writeFile(t, claude, fakeClaudeScript, 0o700)
 	env := defaultSocketEnv(f.tmuxTmp, "XDG_STATE_HOME="+f.stateHome, "HOME="+f.dir)
-	daemon := startBinary(t, "vadad", env, append(sessionFlags(t),
+	daemon := startBinary(t, vadadExe, env, append(sessionFlags(t),
 		"--socket", f.daemonSocket, "--claude", claude, "--summary-model", exampleContextName+"="+exampleModel)...)
 	daemon.waitForListener(t, f.daemonSocket)
 	return daemon

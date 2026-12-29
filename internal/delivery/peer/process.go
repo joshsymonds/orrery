@@ -126,7 +126,7 @@ func detached(line, root []process) bool {
 	}
 }
 
-// marked reports whether a process of line inherited the marker of an vada session. A marker that own, the
+// marked reports whether a process of line inherited the marker of a Vada session. A marker that own, the
 // controller's line, has as well is of a session the controller itself runs in, and tells nothing. An environment that
 // cannot be read, as a login's cannot, is no evidence.
 func marked(line, own []process) (bool, error) {
@@ -151,7 +151,7 @@ func marked(line, own []process) (bool, error) {
 	return false, nil
 }
 
-// marker returns the vada session in the environment process pid started with, or "".
+// marker returns the Vada session in the environment process pid started with, or "".
 func marker(pid int) string {
 	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
 	if err != nil {

@@ -55,7 +55,7 @@ func TestClockVadadRestart(t *testing.T) {
 		"--holder-scope",
 		r.scope,
 	}
-	restarted := startProcess(t, "vadad", clockEnv(r.f.env, driver), false, r.f.nodeClock, args...)
+	restarted := startProcess(t, vadadExe, clockEnv(r.f.env, driver), false, r.f.nodeClock, args...)
 	restarted.waitForListener(t, r.f.socket)
 	restarted.waitForStoreOpen(t)
 	restarted.waitForListener(t, r.f.sessions)

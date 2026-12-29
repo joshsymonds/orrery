@@ -56,7 +56,7 @@ func (p *deliveryProject) guide(t *testing.T, query fields) *v1.GuideResponse {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := runCommand(t, "vada", string(input), p.env, "delivery", "guide")
+	got := runCommand(t, vadaExe, string(input), p.env, "delivery", "guide")
 	wantExit(t, got, 0)
 	r := new(v1.GuideResponse)
 	if err = protojson.Unmarshal([]byte(got.stdout), r); err != nil {
@@ -178,7 +178,7 @@ func TestShippingGuidanceHandoff(t *testing.T) {
 	p.commits(t, map[string]string{workflowFile: "on: workflow_dispatch\n", "unrelated": "x\n"})
 	node := portableNode(t, p, addr, secret)
 	defer func() { wantExit(t, node.stop(t), 0) }()
-	wantExit(t, runCommand(t, "vada", "", p.env, "delivery", "move", "list", "--host", "destination"), 0)
+	wantExit(t, runCommand(t, vadaExe, "", p.env, "delivery", "move", "list", "--host", "destination"), 0)
 	p.control(t, "again", "retry", first.Session)
 	next := p.role(t, "list", "Shipper", "retry")
 	witness, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
@@ -221,7 +221,7 @@ func TestShippingGuidanceHandoff(t *testing.T) {
 	}
 	// The owner reads the history with the CLI.
 	for id, want := range map[string]string{"guidance-1": "on: push\n", "guidance-2": "on: workflow_dispatch\n"} {
-		got := runCommand(t, "vada", `{"designId":"list","part":"guidance","id":"list-candidate/`+id+`"}`, p.env,
+		got := runCommand(t, vadaExe, `{"designId":"list","part":"guidance","id":"list-candidate/`+id+`"}`, p.env,
 			"delivery", "inspect")
 		wantExit(t, got, 0)
 		if text := instruction(t, selection(t, got.stdout), workflowFile).Effective.Text; text != want {

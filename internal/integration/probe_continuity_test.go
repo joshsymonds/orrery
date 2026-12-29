@@ -60,7 +60,7 @@ type runReceipt struct {
 func (f *probeFleet) remoteCommand(t *testing.T, id string, args ...string) runReceipt {
 	t.Helper()
 	// Transfer the disposable project, including its configured environment.
-	out := runCommandIn(t, f.repo, "vada", "", f.env, append([]string{"run", "--id", id}, args...)...)
+	out := runCommandIn(t, f.repo, vadaExe, "", f.env, append([]string{"run", "--id", id}, args...)...)
 	wantExit(t, out, 0)
 	var r runReceipt
 	if err := json.Unmarshal([]byte(out.stdout), &r); err != nil {

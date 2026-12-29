@@ -1,5 +1,5 @@
-// Package integration_test builds the vada and vadad binaries and proves each vada subcommand
-// by running the built vada against private tmux servers and a listening test socket.
+// Package integration_test builds vada and vadad and exercises the CLI against private tmux servers
+// and a listening test socket.
 package integration_test
 
 import (
@@ -61,6 +61,10 @@ import (
 )
 
 const (
+	// go build -o DIR uses the source directory names for vada and vadad.
+	vadaExe  = "vada"
+	vadadExe = "vadad"
+
 	binDirEnv       = "VADA_TEST_BIN_DIR"
 	noConfig        = "/dev/null"
 	exampleQuestion = "example question? yes or no"
@@ -215,7 +219,7 @@ type outcome struct {
 // runVada runs the built vada with args, stdin, and env added to the test's environment.
 func runVada(t *testing.T, stdin string, env []string, args ...string) outcome {
 	t.Helper()
-	return runCommand(t, "vada", stdin, append(os.Environ(), env...), args...)
+	return runCommand(t, vadaExe, stdin, append(os.Environ(), env...), args...)
 }
 
 // runCommand runs the built binary name with args in the test's directory and env, which is the whole environment,
@@ -276,14 +280,13 @@ type vadaProcess struct {
 	waitErr error
 	asked   atomic.Bool
 	mayExit bool
-	// node is the controller's node beside an vadad, which runs the pane summaries and notices that the vadad's
-	// panes produce. It is nil for any other process, and for an vadad whose start found a node an earlier start of the
-	// test had launched.
+	// node runs pane summaries and notices for the controller. It is nil for processes other than vadad
+	// and when a node from an earlier start already serves the daemon socket.
 	node *vadaProcess
 }
 
 // stopIfFailed ends the test at once when it has already failed. Every wait that polls with no deadline of its own
-// calls it on each round, so a failure reported from another goroutine, such as an vadad that exited while the test
+// calls it on each round, so a failure reported from another goroutine, such as a daemon that exited while the test
 // still needed it, ends the wait in place of a hang until the test binary's timeout.
 func stopIfFailed(t *testing.T) {
 	t.Helper()
@@ -312,34 +315,32 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// startBinary starts the built binary name with args and env and kills it at cleanup if it is still running. An vadad
-// that exits before the test asks it to fails the test from its watcher, and the test's next poll ends it (see
-// stopIfFailed).
+// startBinary starts the built binary and stops it at cleanup. If vadad exits early, its watcher
+// fails the test and the next poll ends it (see stopIfFailed).
 func startBinary(t *testing.T, name string, env []string, args ...string) *vadaProcess {
 	t.Helper()
 	return startProcess(t, name, env, false, nil, args...)
 }
 
-// startExitingVadad is startBinary for an vadad the test expects to exit on its own, as one refused at start does.
-// Its exit fails nothing.
+// startExitingVadad runs vadad when the test expects it to exit on its own, as on a startup refusal.
 func startExitingVadad(t *testing.T, env []string, args ...string) *vadaProcess {
 	t.Helper()
-	return startProcess(t, "vadad", env, true, nil, args...)
+	return startProcess(t, vadadExe, env, true, nil, args...)
 }
 
 // runsUntilStopped reports whether the built binary name, run with args, serves until its test stops it, so that an exit
-// before then fails the test: vadad, vada serve, and the vada node beside an vadad.
+// before then fails the test: vadad, vada serve, and vada node alongside the daemon.
 func runsUntilStopped(name string, args []string) bool {
 	name = filepath.Base(name)
-	return name == "vadad" || (name == "vada" && (slices.Contains(args, "serve") || slices.Contains(args, "node")))
+	return name == vadadExe || (name == vadaExe && (slices.Contains(args, "serve") || slices.Contains(args, "node")))
 }
 
 // startNodeBeside starts the controller's node that serves the daemon socket, unless a node already serves it, and returns
-// the node it started, or nil when one already served it. A node outlives an vadad restart, as the controller's node
+// the node it started, or nil when one already served it. A node outlives a vadad restart, as the controller's node
 // does in production, so a restarted vadad finds the node its first start launched. The node runs as the controller's
 // machine runs it: vada node --controller testHost
 // --session-socket sessions.sock --root <the test's directory> (see nodeRoots), with the tmux server and daemon socket of
-// args and the environment of the vadad,
+// args and the environment of vadad,
 // except NOTIFY_SOCKET, which would make the node notify the test's systemd. vadad binds no hook socket and no notices
 // socket, so the node binds both, and the hooks, seen marks and desk of the controller's machine reach vadad through
 // it. With --sessions the node starts once sessions.sock listens: the node dials it, and vadad writes the Gradle
@@ -349,7 +350,7 @@ func runsUntilStopped(name string, args []string) bool {
 // leads with a claude that runs that binary.
 func startNodeBeside(t *testing.T, daemon *vadaProcess, socket string, env, args []string) *vadaProcess {
 	t.Helper()
-	return startNodeBesideFrom(t, "vada", daemon, socket, env, args)
+	return startNodeBesideFrom(t, vadaExe, daemon, socket, env, args)
 }
 
 // startNodeBesideFrom is startNodeBeside with the node run from the binary bin, named relative to the test binaries.
@@ -420,7 +421,7 @@ func nodeServes(t *testing.T, socket string) bool {
 	return true
 }
 
-// daemonSocketOf returns the daemon socket that an vadad started with args and env serves, as protocol.SocketPath
+// daemonSocketOf returns the daemon socket that vadad serves with args and env, as protocol.SocketPath
 // resolves it.
 func daemonSocketOf(t *testing.T, args, env []string) string {
 	t.Helper()
@@ -466,25 +467,24 @@ func withoutEnv(env []string, name string) []string {
 	return out
 }
 
-// startProcess starts the built binary name with args and env and kills it at cleanup if it is still running. mayExit is
-// whether it may exit before the test asks. An vadad that is not expected to exit gets the controller's node beside it,
-// which the test ends after the vadad. An vadad that exits before the test asks it to fails the test from its
-// watcher, and the test's next poll ends it (see stopIfFailed).
+// startProcess starts the built binary and stops it at cleanup. Unless mayExit is set, the watcher fails
+// the test if a long-running process exits early (see stopIfFailed). For a long-running vadad process,
+// the test also starts the controller's node and stops it after the daemon exits.
 func startProcess(
 	t *testing.T, name string, env []string, mayExit bool, nodeClock *clock.Driver, args ...string,
 ) *vadaProcess {
 	t.Helper()
-	if name == "vadad" {
+	if name == vadadExe {
 		// Every vadad a test starts names testHost as its host, so no desk line or notice carries the
 		// machine's own name.
 		args = append([]string{"--host", testHost}, args...)
 	}
 	var socket string
 	var node *vadaProcess
-	if name == "vadad" && !mayExit {
+	if name == vadadExe && !mayExit {
 		socket = daemonSocketOf(t, args, env)
-		// Registered before the vadad's own cleanup, so the cleanups run in the other order: the vadad ends first, and
-		// then the node this start launched, which outlives the vadad beside it. A start that found a node launches none.
+		// Cleanup runs in reverse order. Register the node first so it outlives vadad.
+		// A node left running by a previous start belongs to that start's cleanup.
 		t.Cleanup(func() {
 			if node != nil {
 				terminate(node)
@@ -560,7 +560,7 @@ func processLog(t *testing.T, name string) *os.File {
 }
 
 // terminate stops p when it is still running at its test's cleanup, as the test would have: SIGTERM, then the wait for
-// its exit. On SIGTERM an vadad stops its sessions and ends its summary and judge runs before it exits, so
+// its exit. On SIGTERM vadad stops its sessions and ends its summary and judge runs before it exits, so
 // none of them writes into the test's directories once terminate returns. SIGKILL would skip that, and a run still
 // writing then races the removal of the test's temporary directory. When p has not exited cleanupGrace after SIGTERM,
 // it gets SIGKILL.
@@ -1202,7 +1202,7 @@ type notice struct {
 	body  string
 }
 
-// noticeReader is an `vada notices` process relaying one daemon's notices socket. Its stdin is a pipe the test holds
+// noticeReader is a `vada notices` process relaying one daemon's notices socket. Its stdin is a pipe the test holds
 // open, so the process keeps relaying until the reader closes it. Each line it prints is queued on lines in order, and
 // lines closes once the process has exited, which it does when the stream ends.
 type noticeReader struct {
@@ -1221,7 +1221,7 @@ func startNoticeReader(t *testing.T, env []string, socket string) *noticeReader 
 	if err != nil {
 		t.Fatalf("make notices stdout: %v", err)
 	}
-	cmd := exec.Command(filepath.Join(os.Getenv(binDirEnv), "vada"), "--socket", socket, "notices")
+	cmd := exec.Command(vadaPath(), "--socket", socket, "notices")
 	cmd.Env = env
 	cmd.Stdin = stdinR
 	cmd.Stdout = stdoutW
@@ -1488,7 +1488,7 @@ func TestVadadDrivesHooksEndToEnd(t *testing.T) {
 
 	stateHome := t.TempDir()
 	storetest.Seed(t, filepath.Join(stateHome, "vada", "vada.db"))
-	daemon := startBinary(t, "vadad", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir),
+	daemon := startBinary(t, vadadExe, scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir),
 		append(sessionFlags(t), "-L", name, "--socket", socket, "--judge-delay", judgeDelay,
 			"--claude", fakeClaude, "--summary-model", exampleContextName+"="+exampleModel)...)
 	daemon.waitForListener(t, socket)
@@ -1567,7 +1567,7 @@ func writeFile(t *testing.T, path, content string, perm os.FileMode) {
 	exectest.WriteFile(t, path, []byte(content), perm)
 }
 
-// sessionFlags returns the flags that enable the session service of an vadad a test starts. Panes reach vadad only
+// sessionFlags returns the flags that enable the session service in vadad. Panes reach vadad only
 // through the controller's node, which reports them and reads the desk through sessions.sock, so a test that drives
 // hooks and expects their notices, summaries or desk streams starts its vadad with these.
 func sessionFlags(t *testing.T) []string {
@@ -1589,7 +1589,7 @@ func startSummaryDaemon(t *testing.T, server, script string) (*vadaProcess, stri
 	socket := filepath.Join(dir, "vadad.sock")
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's.
 	storetest.Seed(t, filepath.Join(dir, "vada", "vada.db"))
-	daemon := startBinary(t, "vadad", scrubbedEnv("XDG_STATE_HOME="+dir, "HOME="+dir),
+	daemon := startBinary(t, vadadExe, scrubbedEnv("XDG_STATE_HOME="+dir, "HOME="+dir),
 		slices.Concat([]string{"-L", server, "--socket", socket, "--judge-delay", judgeDelay,
 			"--claude", fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel}, sessionFlags(t))...)
 	daemon.waitForListener(t, socket)
@@ -1883,7 +1883,7 @@ func TestVadadUsageExitCodes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			out := runCommand(t, "vadad", "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), tc.args...)
+			out := runCommand(t, vadadExe, "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), tc.args...)
 			wantExit(t, out, 2)
 			if !strings.HasPrefix(out.stderr, "vadad: ") {
 				t.Fatalf("stderr %q, want vadad: prefix", out.stderr)
@@ -2136,7 +2136,7 @@ func TestShellRelativeDirExitsOneWithoutSession(t *testing.T) {
 func TestTmuxConfPrintsPluginForBinaryPath(t *testing.T) {
 	t.Parallel()
 	// os.Executable resolves symlinks, so the expected path is the resolved path of the built binary.
-	exe, err := filepath.EvalSymlinks(filepath.Join(os.Getenv(binDirEnv), "vada"))
+	exe, err := filepath.EvalSymlinks(vadaPath())
 	if err != nil {
 		t.Fatalf("resolve vada binary: %v", err)
 	}
@@ -2158,7 +2158,7 @@ func TestTmuxConfPrintsPluginForBinaryPath(t *testing.T) {
 func TestTmuxConfPluginSourcesOnPrivateServer(t *testing.T) {
 	t.Parallel()
 	// tmux binds prefix Space to next-layout by default, so only the plugin's binding names the binary.
-	exe, err := filepath.EvalSymlinks(filepath.Join(os.Getenv(binDirEnv), "vada"))
+	exe, err := filepath.EvalSymlinks(vadaPath())
 	if err != nil {
 		t.Fatalf("resolve vada binary: %v", err)
 	}
@@ -2456,8 +2456,7 @@ func setupTreeIn(t *testing.T, env openEnv) treeWorld {
 	newSession(t, client, "s3", t.TempDir())
 	other := attachClient(t, client, name, "s3", 100, 30)
 
-	vada := filepath.Join(os.Getenv(binDirEnv), "vada")
-	tree := env.splitPane(t, name, "s1", fmt.Sprintf("%s -L %s tree --client %s", vada, name, invoking))
+	tree := env.splitPane(t, name, "s1", fmt.Sprintf("%s -L %s tree --client %s", vadaPath(), name, invoking))
 	waitForCursor(t, client, tree, "waiting")
 	return treeWorld{
 		client: client, invoking: invoking, other: other, target: target, targetDir: targetDir, tree: tree,
@@ -2635,7 +2634,7 @@ func paneListed(t *testing.T, client *tmuxctl.Client, pane string) bool {
 
 // vadaPath returns the built vada binary.
 func vadaPath() string {
-	return filepath.Join(os.Getenv(binDirEnv), "vada")
+	return filepath.Join(os.Getenv(binDirEnv), vadaExe)
 }
 
 // openEnv is the environment an open or tree test gives each process it starts: a fake claude leads PATH, and HOME,
@@ -2721,7 +2720,7 @@ func (e openEnv) splitPane(t *testing.T, name, pane, command string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// writeRoots writes content to the vada roots file under env's XDG_CONFIG_HOME and returns the file's path.
+// writeRoots writes content to Vada's roots file under env's XDG_CONFIG_HOME and returns the file's path.
 func (e openEnv) writeRoots(t *testing.T, content string) string {
 	t.Helper()
 	if err := os.Mkdir(filepath.Join(e.configHome, "vada"), 0o700); err != nil {
@@ -3581,7 +3580,7 @@ func startPushDaemon(
 	}, sessionFlags(t), extra)
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's, whose live sessions would
 	// otherwise bind this server's panes.
-	daemon := startBinary(t, "vadad",
+	daemon := startBinary(t, vadadExe,
 		scrubbedEnv("XDG_STATE_HOME="+stateHome, "SSL_CERT_FILE="+roots, "HOME="+dir), args...)
 	daemon.waitForListener(t, socket)
 	return daemon, socket
@@ -3833,7 +3832,7 @@ func startServe(t *testing.T, stateHome, configHome, socket, name string, logins
 	}
 	args := slices.Concat([]string{"-L", name, "--socket", socket, "serve", "--listen", loopbackListen(t),
 		"--control-timeout", controlTimeout, "--push-host", servePushHost}, loginFlags)
-	p := startBinary(t, "vada", scrubbedEnv("XDG_STATE_HOME="+stateHome, "XDG_CONFIG_HOME="+configHome), args...)
+	p := startBinary(t, vadaExe, scrubbedEnv("XDG_STATE_HOME="+stateHome, "XDG_CONFIG_HOME="+configHome), args...)
 	addr := p.serveAddr(t)
 	return p, addr
 }
@@ -4021,7 +4020,7 @@ func startControllerDaemon(t *testing.T, server, dir, stateHome string) (*vadaPr
 	writeFile(t, fakeClaude, fakeClaudeScript, 0o700)
 	socket := filepath.Join(dir, "vadad.sock")
 	args := slices.Concat([]string{"-L", server, "--socket", socket, "--claude", fakeClaude}, sessionFlags(t))
-	daemon := startBinary(t, "vadad", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir), args...)
+	daemon := startBinary(t, vadadExe, scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir), args...)
 	daemon.waitForListener(t, socket)
 	return daemon, socket
 }
@@ -4083,7 +4082,7 @@ func TestServeRefusesNonLoopbackListen(t *testing.T) {
 			t.Parallel()
 			// The config is the test's own, so a hosts.toml on the machine cannot refuse serve before Listen does.
 			env := scrubbedEnv("XDG_STATE_HOME="+t.TempDir(), "XDG_CONFIG_HOME="+t.TempDir())
-			out := runCommand(t, "vada", "", env, "-L", unusedServer, "serve",
+			out := runCommand(t, vadaExe, "", env, "-L", unusedServer, "serve",
 				"--listen", listen, "--allow-login", exampleLogin)
 			wantExit(t, out, 1)
 			if !strings.Contains(out.stderr, "is not a loopback IP literal") {
@@ -4109,7 +4108,7 @@ func TestServeUsageExitCodes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			args := append([]string{"-L", unusedServer, "serve"}, tc.args...)
-			out := runCommand(t, "vada", "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), args...)
+			out := runCommand(t, vadaExe, "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), args...)
 			wantExit(t, out, 2)
 			if !strings.HasPrefix(out.stderr, "vada: ") || !strings.Contains(out.stderr, "  serve --listen ADDR") {
 				t.Fatalf("stderr %q, want a vada: message and usage text that lists serve", out.stderr)

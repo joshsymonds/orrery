@@ -127,12 +127,12 @@ func waitForAccept(t *testing.T, daemon *vadaProcess, path string) {
 	}
 }
 
-// startRestartDaemon seeds the fixture's store with restartRowCount engine rows and starts an vadad with --sessions on
+// startRestartDaemon seeds the fixture's store with restartRowCount engine rows and starts vadad with --sessions on
 // it, returning once the daemon has logged its store-open line.
 func startRestartDaemon(t *testing.T, f *engineFixture) *vadaProcess {
 	t.Helper()
 	seedRestartRows(t, f.dbPath, restartRowCount)
-	daemon := startBinary(t, "vadad", f.env,
+	daemon := startBinary(t, vadadExe, f.env,
 		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude,
 		"--sessions", "--session-shell", f.shell)
 	daemon.waitForStoreOpen(t)
@@ -146,7 +146,7 @@ func requireRestartSettled(t *testing.T, f *engineFixture) {
 	f.waitForHistory(t, restartRowID(0), func(h store.EngineHistory) bool { return h.State == "interrupted" })
 }
 
-// TestRestartServesSessionsOverALargeStore proves that an vadad with --sessions restarting on a store of
+// TestRestartServesSessionsOverALargeStore proves that vadad with --sessions restarting on a store of
 // restartRowCount engine rows serves sessions.sock, and that a working row the restart settles reads interrupted. How
 // soon it serves is the restart bound, which TestMeasureRestartCost measures on demand.
 func TestRestartServesSessionsOverALargeStore(t *testing.T) {

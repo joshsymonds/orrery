@@ -335,7 +335,7 @@ func (p *deliveryProject) page(t *testing.T, extra ...string) vadav1connect.Sche
 	t.Helper()
 	args := []string{"-L", p.server, "--socket", p.socket,
 		"serve", "--listen", loopbackListen(t), "--push-host", servePushHost, "--allow-login", exampleLogin}
-	serve := startBinary(t, "vada", withoutEnv(p.env, clock.Env), slices.Concat(args, extra)...)
+	serve := startBinary(t, vadaExe, withoutEnv(p.env, clock.Env), slices.Concat(args, extra)...)
 	base := "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
 	return vadav1connect.NewSchedulesClient(&http.Client{}, base)
