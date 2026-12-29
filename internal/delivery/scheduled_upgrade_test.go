@@ -113,12 +113,23 @@ func checkLegacyProbe(t *testing.T, action string, restore bool) {
 	}
 	c := f.restarted()
 	c.steps = f.steps
-	if restore {
-		restoreLegacyApproval(t, c, old.Project)
-	}
 	change := fleet.PolicyChange{
 		Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "rule",
 		Action: "exclude", Project: projectOf(f.state(t).Environment),
+	}
+	if restore && action == "pending" {
+		path := profilePath(c.root, old.Project)
+		if err := os.Rename(path, path+".saved"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.ledger.ApplyPolicy(ctx, change); !errors.Is(err, fleet.ErrBusy) {
+			t.Fatalf("exclusion bypassed unresolved probe: %v", err)
+		}
+		if err := os.Rename(path+".saved", path); err != nil {
+			t.Fatal(err)
+		}
+	} else if restore {
+		restoreLegacyApproval(t, c, old.Project)
 	}
 	if action == "pending" {
 		if err := c.ledger.ApplyPolicy(ctx, change); !errors.Is(err, fleet.ErrBusy) {

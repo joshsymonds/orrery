@@ -448,7 +448,10 @@ func checkFirstApproval(t *testing.T, committed bool) {
 	fresh := t.TempDir()
 	f.shell(t, "git clone -q . "+fresh+"; cd "+fresh+"; touch flake.nix flake.lock; git add .; "+commit)
 	got, err := f.runCommand(ctx, "actor", f.host, fresh, &v1.RunCommandRequest{
-		OperationId: "ordinary", Host: "builder", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
+		OperationId: "ordinary",
+		Host:        "builder",
+		Argv:        []string{"true"},
+		Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -493,7 +496,8 @@ func checkFirstApproval(t *testing.T, committed bool) {
 		t.Fatal(err)
 	}
 	r, err := f.sendScheduled(ctx, dir, a, target, fl)
-	if probes.Load() != 0 || err != nil || r == nil || r.Acknowledged != 0 || !strings.Contains(r.Limit, "approved project environment") {
+	if probes.Load() != 0 || err != nil || r == nil || r.Acknowledged != 0 ||
+		!strings.Contains(r.Limit, "approved project environment") {
 		t.Fatal("obsolete host tools probes", probes.Load(), r, err)
 	}
 }

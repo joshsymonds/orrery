@@ -351,7 +351,11 @@ func (c *Controller) checkFirstApproval(ctx context.Context, env *v1.ProjectEnvi
 		}
 		for _, h := range snap.Hosts {
 			if h.Host.ID == r.Host && slices.Contains(h.Owner.Probes, r.Ticket) {
-				return fmt.Errorf("%w: waiting for %s to confirm host tools start or cancellation", fleet.ErrBusy, r.Host)
+				return fmt.Errorf(
+					"%w: waiting for %s to confirm host tools start or cancellation",
+					fleet.ErrBusy,
+					r.Host,
+				)
 			}
 		}
 	}

@@ -192,7 +192,18 @@ func checkCheckoutReplacement(t *testing.T, restore bool) {
 		t.Fatal(err)
 	}
 	if restore {
-		roleGit(t, repo+"-new", "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-qm", "other")
+		roleGit(
+			t,
+			repo+"-new",
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.test",
+			"commit",
+			"--allow-empty",
+			"-qm",
+			"other",
+		)
 		t.Setenv("SWAP_BACK", "yes")
 	}
 	t.Setenv("REAL_GIT", git)
