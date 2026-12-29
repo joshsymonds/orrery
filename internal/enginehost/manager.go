@@ -163,8 +163,8 @@ type Store interface {
 // detached by Close whatever HolderScope is. HolderVersion is the holder wire version this controller speaks when it re-adopts a
 // holder, or zero for holder.WireVersion. Metrics counts each holder lost in re-adoption, or nil to count none.
 //
-// CronWake, when set, is called with a session id after the owner's Say to that session returns nil, and after a turn's
-// end that leaves a session which is not a step with no turn running is stored. It is called with "" whenever the
+// CronWake, when set, is called with a session id after the owner's Say to that session returns nil, after a held
+// attach ends and after storing a turn end that leaves a conversation idle. It is called with "" whenever the
 // process of a session that is not a step ends. Each call runs on its own goroutine, off the manager's locks (see
 // wakeCron).
 //
@@ -2605,9 +2605,12 @@ func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, r
 	if err != nil {
 		return "", err
 	}
-	err = m.sendUnwritten(ctx, live, prompts)
+	legacy, err := m.legacyGoalIDs(ctx, live, prompts)
 	if err != nil {
 		return "", err
+	}
+	if sendErr := m.sendPending(ctx, live, prompts, re, legacy); sendErr != nil {
+		return "", sendErr
 	}
 	return reply, nil
 }
@@ -2823,33 +2826,49 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 	return nil
 }
 
-// sendUnwritten sends each of prompts to live's session, in order. It is the one send path of the prompts a process is written
-// that were stored before it: the prompts a re-adopted holder has not written (see sealPrompts), and the owner messages a launch
-// carries (see resume). A prompt the holder applied is never sent again, since the holder forgets a write once it is settled, so
-// it would apply it twice. Each send is expected by the session, so it counts unanswered until a turn end answers it, and marks
-// the turn running. Each is observed as a step's continuation or a conversation's prompt, by live's kind.
+// sendUnwritten sends the opening prompt or owner messages a launch carries (see resume).
 func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, prompts []store.HolderPrompt) error {
+	return m.sendPending(ctx, live, prompts, nil, nil)
+}
+
+// sendPending sends stored prompts in order. A prompt the holder applied is never
+// sent again, since the holder forgets a write once settled. On re-adoption the
+// last discarded prompt may also release a provisional working state.
+func (m *Manager) sendPending(
+	ctx context.Context,
+	live *liveSession,
+	prompts []store.HolderPrompt,
+	re *readoption,
+	legacy map[string]string,
+) error {
 	role := promptRoleConversation
 	if live.step {
 		role = promptRoleContinue
 	}
-	for _, prompt := range prompts {
+	onlyDiscards := true
+	for i, prompt := range prompts {
 		// Native history can prove acceptance by a previous holder. Retire the carried
 		// write before its proof is trimmed, without marking a new turn in progress.
 		if live.sess.Applied(prompt.WriteID) {
+			onlyDiscards = false
 			op := store.EngineReconcilePrompt{ID: live.id, WriteID: prompt.WriteID}
 			if err := m.writer.Commit(ctx, live.id, op); err != nil {
 				return fmt.Errorf("reconcile carried prompt of session %s: %w", live.id, err)
 			}
 			continue
 		}
-		allowed, err := m.allowQueuedWake(ctx, live.id, prompt)
+		allowed, err := m.allowQueuedWake(ctx, live.id, prompt, legacy[prompt.WriteID])
 		if err != nil {
 			return err
 		}
 		if !allowed {
+			idle := onlyDiscards && i == len(prompts)-1 && re != nil && re.idleWithoutPrompts(live)
+			if discardErr := m.discardQueuedWake(ctx, live, prompt.WriteID, idle); discardErr != nil {
+				return discardErr
+			}
 			continue
 		}
+		onlyDiscards = false
 		live.sess.ExpectPrompt(prompt.WriteID)
 		m.setTurning(live, true)
 		m.metrics.PromptSent(ctx, role, "", int64(len(prompt.Text)))

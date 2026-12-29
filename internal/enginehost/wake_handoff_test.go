@@ -10,7 +10,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/wake"
@@ -246,11 +245,10 @@ func TestGoalDiscardReceipt(t *testing.T) {
 }
 
 type wakeQueueDriver struct {
-	session.Driver
+	appliedDriver
 	sent []string
 }
 
-func (*wakeQueueDriver) Applied(string) bool         { return false }
 func (*wakeQueueDriver) ExpectPrompt(string)         {}
 func (d *wakeQueueDriver) Prompt(id, _ string) error { d.sent = append(d.sent, id); return nil }
 
@@ -307,9 +305,12 @@ func TestWakeQueuedAccess(t *testing.T) {
 		t.Fatal(prompts, err)
 	}
 	d := &wakeQueueDriver{}
-	live := &liveSession{id: actor, sess: &session.Attached{Driver: d}}
-	if err = m.sendUnwritten(ctx, live, prompts); err != nil || len(d.sent) != 0 {
-		t.Fatalf("started %v during pause, %v", d.sent, err)
+	live := primeConversation(t, m, actor, d)
+	if len(d.sent) != 0 {
+		t.Fatalf("started %v during pause", d.sent)
+	}
+	if live.turning {
+		t.Error("discarded command still holds a turn")
 	}
 	paused = false
 	c.DeliverEvent = func(ctx context.Context, r DeliverRequest) error {
@@ -323,5 +324,8 @@ func TestWakeQueuedAccess(t *testing.T) {
 	}
 	if !slices.Equal(d.sent, []string{"command:private"}) {
 		t.Fatal(d.sent)
+	}
+	if err = m.DeliverCron(ctx, DeliverRequest{ID: actor, PromptID: "cron:due", Text: "independent"}); err != nil {
+		t.Fatalf("cron after discard: %v", err)
 	}
 }
