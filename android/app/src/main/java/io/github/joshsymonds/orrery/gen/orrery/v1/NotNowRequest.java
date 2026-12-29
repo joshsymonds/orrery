@@ -335,7 +335,7 @@ public  final class NotNowRequest extends
   private java.lang.String host_;
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    * </pre>
    *
@@ -348,7 +348,7 @@ public  final class NotNowRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    * </pre>
    *
@@ -362,7 +362,7 @@ public  final class NotNowRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    * </pre>
    *
@@ -377,7 +377,7 @@ public  final class NotNowRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    * </pre>
    *
@@ -389,7 +389,7 @@ public  final class NotNowRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    * </pre>
    *
@@ -822,7 +822,7 @@ public  final class NotNowRequest extends
 
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+     * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
      * controller's own host.
      * </pre>
      *
@@ -835,7 +835,7 @@ public  final class NotNowRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+     * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
      * controller's own host.
      * </pre>
      *
@@ -849,7 +849,7 @@ public  final class NotNowRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+     * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
      * controller's own host.
      * </pre>
      *
@@ -865,7 +865,7 @@ public  final class NotNowRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+     * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
      * controller's own host.
      * </pre>
      *
@@ -879,7 +879,7 @@ public  final class NotNowRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+     * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
      * controller's own host.
      * </pre>
      *

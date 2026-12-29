@@ -12,7 +12,7 @@ public interface UsageSessionTotalsRequestOrBuilder extends
 
   /**
    * <pre>
-   * The orrery session id.
+   * The Vada session id.
    * </pre>
    *
    * <code>string session = 1 [json_name = "session"];</code>
@@ -21,7 +21,7 @@ public interface UsageSessionTotalsRequestOrBuilder extends
   java.lang.String getSession();
   /**
    * <pre>
-   * The orrery session id.
+   * The Vada session id.
    * </pre>
    *
    * <code>string session = 1 [json_name = "session"];</code>

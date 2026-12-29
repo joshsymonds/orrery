@@ -26,7 +26,7 @@ public  final class StartProposal extends
   private java.lang.String host_;
   /**
    * <pre>
-   * The orrery name of the host the session would start on.
+   * The Vada name of the host the session would start on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -38,7 +38,7 @@ public  final class StartProposal extends
   }
   /**
    * <pre>
-   * The orrery name of the host the session would start on.
+   * The Vada name of the host the session would start on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -51,7 +51,7 @@ public  final class StartProposal extends
   }
   /**
    * <pre>
-   * The orrery name of the host the session would start on.
+   * The Vada name of the host the session would start on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -65,7 +65,7 @@ public  final class StartProposal extends
   }
   /**
    * <pre>
-   * The orrery name of the host the session would start on.
+   * The Vada name of the host the session would start on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -76,7 +76,7 @@ public  final class StartProposal extends
   }
   /**
    * <pre>
-   * The orrery name of the host the session would start on.
+   * The Vada name of the host the session would start on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -259,7 +259,7 @@ public  final class StartProposal extends
 
     /**
      * <pre>
-     * The orrery name of the host the session would start on.
+     * The Vada name of the host the session would start on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -271,7 +271,7 @@ public  final class StartProposal extends
     }
     /**
      * <pre>
-     * The orrery name of the host the session would start on.
+     * The Vada name of the host the session would start on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -284,7 +284,7 @@ public  final class StartProposal extends
     }
     /**
      * <pre>
-     * The orrery name of the host the session would start on.
+     * The Vada name of the host the session would start on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -299,7 +299,7 @@ public  final class StartProposal extends
     }
     /**
      * <pre>
-     * The orrery name of the host the session would start on.
+     * The Vada name of the host the session would start on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -312,7 +312,7 @@ public  final class StartProposal extends
     }
     /**
      * <pre>
-     * The orrery name of the host the session would start on.
+     * The Vada name of the host the session would start on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>

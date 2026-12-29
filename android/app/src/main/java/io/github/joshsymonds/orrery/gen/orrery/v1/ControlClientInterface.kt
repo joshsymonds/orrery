@@ -8,8 +8,8 @@ import com.connectrpc.Headers
 import com.connectrpc.ResponseMessage
 
 /**
- *  Control steers the headless Claude Code sessions orreryd runs; serve forwards each call to orreryd's session socket
- *  and answers unavailable when orreryd is not taking session commands.
+ *  Control steers the headless Claude Code sessions vadad runs; serve forwards each call to vadad's session socket
+ *  and answers unavailable when vadad is not taking session commands.
  */
 public interface ControlClientInterface {
   /**
@@ -63,7 +63,7 @@ public interface ControlClientInterface {
   public suspend fun withdraw(request: WithdrawRequest, headers: Headers = emptyMap()): ResponseMessage<WithdrawResponse>
 
   /**
-   *  NotNow takes the named open question off the owner's list until BringBack, kept by orreryd, refused unless that
+   *  NotNow takes the named open question off the owner's list until BringBack, kept by vadad, refused unless that
    *  question is open now.
    */
   public suspend fun notNow(request: NotNowRequest, headers: Headers = emptyMap()): ResponseMessage<NotNowResponse>

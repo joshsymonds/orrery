@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * ClientMessage is a message a device sends to orrery, as one of the requests the orrery.v1 calls take.
+ * ClientMessage is a message a device sends to Vada, as one of the requests the orrery.v1 calls take.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.ClientMessage}
@@ -577,7 +577,7 @@ public  final class ClientMessage extends
 
   /**
    * <pre>
-   * ClientMessage is a message a device sends to orrery, as one of the requests the orrery.v1 calls take.
+   * ClientMessage is a message a device sends to Vada, as one of the requests the orrery.v1 calls take.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.ClientMessage}

@@ -445,7 +445,7 @@ type HeadlessSession struct {
 	Ended bool `protobuf:"varint,13,opt,name=ended,proto3" json:"ended,omitempty"`
 	// The unix seconds the conversation ended (its change time), or 0 when it has not ended.
 	EndedAt int64 `protobuf:"varint,14,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
-	// The orrery name of the host the session runs on.
+	// The Vada name of the host the session runs on.
 	Host string `protobuf:"bytes,15,opt,name=host,proto3" json:"host,omitempty"`
 	// The unix seconds the session was created.
 	Started int64 `protobuf:"varint,17,opt,name=started,proto3" json:"started,omitempty"`
@@ -2551,7 +2551,7 @@ type DeclineRequest struct {
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The pane's Pane.question_hash. Empty for headless.
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
-	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
 	// controller's own host.
 	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3034,7 +3034,7 @@ type NotNowRequest struct {
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
 	// The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
 	Changed int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
-	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
 	// controller's own host.
 	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3163,7 +3163,7 @@ type BringBackRequest struct {
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
 	// The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
 	Changed int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
-	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
 	// controller's own host.
 	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3562,7 +3562,7 @@ type EngineAdded struct {
 	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
 	// The session's state when it was inserted.
 	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
-	// The session was launched with Orrery Goal controls.
+	// The session was launched with Vada Goal controls.
 	ManagedGoals  bool `protobuf:"varint,3,opt,name=managed_goals,json=managedGoals,proto3" json:"managed_goals,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4669,7 +4669,7 @@ func (x *PanesListResponse) GetPanes() []*Pane {
 	return nil
 }
 
-// Pane is one tracked pane: the seventeen keys of `orrery list --json`, then
+// Pane is one tracked pane: the seventeen keys of `vada list --json`, then
 // question_hash and newest_reply.
 type Pane struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -4964,7 +4964,7 @@ type ScreenRequest struct {
 	Ansi bool `protobuf:"varint,2,opt,name=ansi,proto3" json:"ansi,omitempty"`
 	// The scrollback lines to add above the visible screen.
 	History uint32 `protobuf:"varint,3,opt,name=history,proto3" json:"history,omitempty"`
-	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
@@ -5084,7 +5084,7 @@ type ConversationRequest struct {
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
 	// The number of newest items to answer with.
 	Limit uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
-	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
@@ -5580,7 +5580,7 @@ type WatchConversationRequest struct {
 	Transcript string `protobuf:"bytes,3,opt,name=transcript,proto3" json:"transcript,omitempty"`
 	// The seq the client holds for that transcript: the stream answers with the deltas after it.
 	After int64 `protobuf:"varint,4,opt,name=after,proto3" json:"after,omitempty"`
-	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
@@ -5771,7 +5771,7 @@ type OlderRequest struct {
 	// The number of items to answer with, at most. A page takes whole lines and stops before a line that would take it
 	// past limit, so it holds at most limit items unless its newest line alone holds more.
 	Limit uint32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
-	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
@@ -5916,7 +5916,7 @@ type PanesRenameRequest struct {
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
 	// The title the owner gave the pane, in the owner's words.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+	// The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
 	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6408,7 +6408,7 @@ type SendTextRequest struct {
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
 	// The text to send.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
@@ -6524,7 +6524,7 @@ type SendKeysRequest struct {
 	Keys []string `protobuf:"bytes,2,rep,name=keys,proto3" json:"keys,omitempty"`
 	// The question the keys answer. When set, the keys are sent only while the pane shows that question.
 	ExpectQuestion *string `protobuf:"bytes,3,opt,name=expect_question,json=expectQuestion,proto3,oneof" json:"expect_question,omitempty"`
-	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
@@ -6645,7 +6645,7 @@ type MarkSeenRequest struct {
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
 	// The unix seconds the user has read up to, or absent for now.
 	ReadUpTo *int64 `protobuf:"varint,2,opt,name=read_up_to,json=readUpTo,proto3,oneof" json:"read_up_to,omitempty"`
-	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
@@ -6756,7 +6756,7 @@ type PullQueuedRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The pane's id, % followed by digits.
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
-	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
@@ -7059,7 +7059,7 @@ func (x *HostStat) GetLevel() string {
 // HostEntry is the status of one host.
 type HostEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host: the controller's, or a hosts.toml host's.
+	// The Vada name of the host: the controller's, or a hosts.toml host's.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The one-minute load average over the host's online CPUs, times 100. It is not capped.
 	LoadPercent float64 `protobuf:"fixed64,2,opt,name=load_percent,json=loadPercent,proto3" json:"load_percent,omitempty"`
@@ -8116,7 +8116,7 @@ func (x *ProposeResponse) GetProposals() []*StartProposal {
 // StartProposal is one host and folder a session could start in.
 type StartProposal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host the session would start on.
+	// The Vada name of the host the session would start on.
 	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	// The directory the session would run in, on that host.
 	Dir           string `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`

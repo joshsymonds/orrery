@@ -29,7 +29,7 @@ const (
 	DeviceKind_DEVICE_KIND_UNSPECIFIED DeviceKind = 0
 	// A web page, open in a browser.
 	DeviceKind_DEVICE_KIND_WEB DeviceKind = 1
-	// The orrery Android app, on a phone.
+	// The Vada Android app, on a phone.
 	DeviceKind_DEVICE_KIND_ANDROID DeviceKind = 2
 )
 
@@ -521,7 +521,7 @@ func (x *AlertAck) GetTime() int64 {
 	return 0
 }
 
-// ClientMessage is a message a device sends to orrery, as one of the requests the orrery.v1 calls take.
+// ClientMessage is a message a device sends to Vada, as one of the requests the orrery.v1 calls take.
 type ClientMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The message's id, minted by the device.
@@ -767,7 +767,7 @@ type ConversationAck struct {
 	// The pane the conversation runs in, % followed by digits. Set with host, and empty when session names the
 	// conversation.
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
-	// The orrery name of the host the pane runs on. Set with pane, and empty when session names the conversation.
+	// The Vada name of the host the pane runs on. Set with pane, and empty when session names the conversation.
 	Host string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
 	// The id of the headless session the conversation is, when session alone names it.
 	Session string `protobuf:"bytes,3,opt,name=session,proto3" json:"session,omitempty"`

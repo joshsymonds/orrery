@@ -32,8 +32,8 @@ public interface UsageModelTotalOrBuilder extends
 
   /**
    * <pre>
-   * The kind of orrery session that made the requests: step, engine or pane; empty when the requests carry a Claude
-   * session no orrery session carries, or carry none.
+   * The kind of Vada session that made the requests: step, engine or pane; empty when the requests carry a Claude
+   * session no Vada session carries, or carry none.
    * </pre>
    *
    * <code>string session_kind = 2 [json_name = "sessionKind"];</code>
@@ -42,8 +42,8 @@ public interface UsageModelTotalOrBuilder extends
   java.lang.String getSessionKind();
   /**
    * <pre>
-   * The kind of orrery session that made the requests: step, engine or pane; empty when the requests carry a Claude
-   * session no orrery session carries, or carry none.
+   * The kind of Vada session that made the requests: step, engine or pane; empty when the requests carry a Claude
+   * session no Vada session carries, or carry none.
    * </pre>
    *
    * <code>string session_kind = 2 [json_name = "sessionKind"];</code>

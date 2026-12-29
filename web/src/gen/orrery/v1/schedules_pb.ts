@@ -21,7 +21,7 @@ export const file_orrery_v1_schedules: GenFile = /*@__PURE__*/
  */
 export type ScheduleProject = Message<"orrery.v1.ScheduleProject"> & {
   /**
-   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * The Vada name of the project's host. Empty in a request means the calling conversation's host, and the controller's
    * own for the owner.
    *
    * @generated from field: string host = 1;
@@ -95,7 +95,7 @@ export const ScheduleTimingSchema: GenMessage<ScheduleTiming> = /*@__PURE__*/
  */
 export type ScheduleSelection = Message<"orrery.v1.ScheduleSelection"> & {
   /**
-   * The orrery name of the host the conversation runs on.
+   * The Vada name of the host the conversation runs on.
    *
    * @generated from field: string host = 1;
    */
@@ -269,7 +269,7 @@ export type Schedule = Message<"orrery.v1.Schedule"> & {
 
   /**
    * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-   * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+   * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
    * nothing is wrong.
    *
    * @generated from field: string problem = 13;
@@ -376,7 +376,7 @@ export type ScheduleRun = Message<"orrery.v1.ScheduleRun"> & {
   started: bigint;
 
   /**
-   * How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+   * How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
    *
    * @generated from field: int64 missed = 6;
    */
@@ -435,7 +435,7 @@ export type SchedulesCreateRequest = Message<"orrery.v1.SchedulesCreateRequest">
   /**
    * The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
    * none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
-   * orrery does not see what it runs, so it must override both harness and model.
+   * Vada does not see what it runs, so it must override both harness and model.
    *
    * @generated from field: string creator = 2;
    */
@@ -928,8 +928,8 @@ export const SchedulesRunNowResponseSchema: GenMessage<SchedulesRunNowResponse> 
  * project with the saved prompt. A schedule belongs to its project, so stopping or archiving the conversation that
  * created it leaves it alone. The cron jobs a conversation schedules into itself are separate and never appear here.
  *
- * orreryd serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
- * both see the same schedules. orreryd verifies who calls. A conversation reaches only its own project's schedules, and one
+ * vadad serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
+ * both see the same schedules. vadad verifies who calls. A conversation reaches only its own project's schedules, and one
  * that names another project, or an id of another project, is refused. A conversation that a schedule started belongs to
  * that schedule's project, wherever an override runs it. The owner's clients reach every project.
  *

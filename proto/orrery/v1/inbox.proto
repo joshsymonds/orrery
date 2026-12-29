@@ -39,7 +39,7 @@ enum DeviceKind {
   // A web page, open in a browser.
   DEVICE_KIND_WEB = 1;
 
-  // The orrery Android app, on a phone.
+  // The Vada Android app, on a phone.
   DEVICE_KIND_ANDROID = 2;
 }
 
@@ -148,7 +148,7 @@ message AlertAck {
   int64 time = 3;
 }
 
-// ClientMessage is a message a device sends to orrery, as one of the requests the orrery.v1 calls take.
+// ClientMessage is a message a device sends to Vada, as one of the requests the orrery.v1 calls take.
 message ClientMessage {
   reserved 8, 9, 10, 11;
   reserved "epic_answer", "design_answer", "design_say", "contract_answer";
@@ -206,7 +206,7 @@ message ConversationAck {
   // conversation.
   string pane = 1;
 
-  // The orrery name of the host the pane runs on. Set with pane, and empty when session names the conversation.
+  // The Vada name of the host the pane runs on. Set with pane, and empty when session names the conversation.
   string host = 2;
 
   // The id of the headless session the conversation is, when session alone names it.

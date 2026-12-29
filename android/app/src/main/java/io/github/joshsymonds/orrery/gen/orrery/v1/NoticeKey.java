@@ -231,7 +231,7 @@ public  final class NoticeKey extends
   private java.lang.String host_;
   /**
    * <pre>
-   * The orrery name of the pane's host. It is set with pane and only with pane.
+   * The Vada name of the pane's host. It is set with pane and only with pane.
    * </pre>
    *
    * <code>string host = 6 [json_name = "host"];</code>
@@ -243,7 +243,7 @@ public  final class NoticeKey extends
   }
   /**
    * <pre>
-   * The orrery name of the pane's host. It is set with pane and only with pane.
+   * The Vada name of the pane's host. It is set with pane and only with pane.
    * </pre>
    *
    * <code>string host = 6 [json_name = "host"];</code>
@@ -256,7 +256,7 @@ public  final class NoticeKey extends
   }
   /**
    * <pre>
-   * The orrery name of the pane's host. It is set with pane and only with pane.
+   * The Vada name of the pane's host. It is set with pane and only with pane.
    * </pre>
    *
    * <code>string host = 6 [json_name = "host"];</code>
@@ -270,7 +270,7 @@ public  final class NoticeKey extends
   }
   /**
    * <pre>
-   * The orrery name of the pane's host. It is set with pane and only with pane.
+   * The Vada name of the pane's host. It is set with pane and only with pane.
    * </pre>
    *
    * <code>string host = 6 [json_name = "host"];</code>
@@ -281,7 +281,7 @@ public  final class NoticeKey extends
   }
   /**
    * <pre>
-   * The orrery name of the pane's host. It is set with pane and only with pane.
+   * The Vada name of the pane's host. It is set with pane and only with pane.
    * </pre>
    *
    * <code>string host = 6 [json_name = "host"];</code>
@@ -677,7 +677,7 @@ public  final class NoticeKey extends
 
     /**
      * <pre>
-     * The orrery name of the pane's host. It is set with pane and only with pane.
+     * The Vada name of the pane's host. It is set with pane and only with pane.
      * </pre>
      *
      * <code>string host = 6 [json_name = "host"];</code>
@@ -689,7 +689,7 @@ public  final class NoticeKey extends
     }
     /**
      * <pre>
-     * The orrery name of the pane's host. It is set with pane and only with pane.
+     * The Vada name of the pane's host. It is set with pane and only with pane.
      * </pre>
      *
      * <code>string host = 6 [json_name = "host"];</code>
@@ -702,7 +702,7 @@ public  final class NoticeKey extends
     }
     /**
      * <pre>
-     * The orrery name of the pane's host. It is set with pane and only with pane.
+     * The Vada name of the pane's host. It is set with pane and only with pane.
      * </pre>
      *
      * <code>string host = 6 [json_name = "host"];</code>
@@ -717,7 +717,7 @@ public  final class NoticeKey extends
     }
     /**
      * <pre>
-     * The orrery name of the pane's host. It is set with pane and only with pane.
+     * The Vada name of the pane's host. It is set with pane and only with pane.
      * </pre>
      *
      * <code>string host = 6 [json_name = "host"];</code>
@@ -730,7 +730,7 @@ public  final class NoticeKey extends
     }
     /**
      * <pre>
-     * The orrery name of the pane's host. It is set with pane and only with pane.
+     * The Vada name of the pane's host. It is set with pane and only with pane.
      * </pre>
      *
      * <code>string host = 6 [json_name = "host"];</code>

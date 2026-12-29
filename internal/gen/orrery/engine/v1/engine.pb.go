@@ -30,12 +30,12 @@ type StartRequest struct {
 	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	// The model to run. Empty takes the selected harness's default.
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
-	// A session id the client chooses, 32 lowercase hex digits. Empty means orreryd mints one. A start whose id names
+	// A session id the client chooses, 32 lowercase hex digits. Empty means vadad mints one. A start whose id names
 	// an existing session starts nothing and returns that id.
 	Id string `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`
 	// The client that sent the request, such as orrery-android. Empty means none.
 	Client string `protobuf:"bytes,5,opt,name=client,proto3" json:"client,omitempty"`
-	// The orrery name of the host the session runs on. Empty takes the configured default or the controller.
+	// The Vada name of the host the session runs on. Empty takes the configured default or the controller.
 	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	// The new conversation's title. Empty means none.
 	Title string `protobuf:"bytes,8,opt,name=title,proto3" json:"title,omitempty"`
@@ -521,7 +521,7 @@ type DeclineRequest struct {
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The pane's Pane.question_hash. Empty for headless.
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
-	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
 	// controller's own host.
 	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1005,7 +1005,7 @@ type NotNowRequest struct {
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
 	// The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
 	Changed int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
-	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
 	// controller's own host.
 	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1134,7 +1134,7 @@ type BringBackRequest struct {
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
 	// The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
 	Changed int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
-	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
 	// controller's own host.
 	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1535,7 +1535,7 @@ type PaneSendsRecordRequest struct {
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// The client that sent the text, such as orrery-android. Empty means none.
 	Client string `protobuf:"bytes,3,opt,name=client,proto3" json:"client,omitempty"`
-	// The orrery name of the host whose pane the text went to.
+	// The Vada name of the host whose pane the text went to.
 	Host          string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

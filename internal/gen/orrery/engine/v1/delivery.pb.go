@@ -11162,7 +11162,7 @@ func (x *ShippingWindow) GetZone() string {
 	return ""
 }
 
-// A judgement that one Change bears on another. Orrery never infers one.
+// A judgement that one Change bears on another. Vada never infers one.
 type ShippingRelation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

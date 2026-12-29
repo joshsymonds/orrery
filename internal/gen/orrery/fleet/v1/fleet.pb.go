@@ -3191,7 +3191,7 @@ func (x *ReportResponse) GetSessionDirs() []string {
 	return nil
 }
 
-// Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running orrery
+// Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running Vada
 // was built from.
 type Heartbeat struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3201,7 +3201,7 @@ type Heartbeat struct {
 	Folders []string `protobuf:"bytes,4,rep,name=folders,proto3" json:"folders,omitempty"`
 	// The absolute directories whose folders the host's agent reports.
 	Roots []string `protobuf:"bytes,5,rep,name=roots,proto3" json:"roots,omitempty"`
-	// The full commit the host's running orrery was built from, or empty when the host does not know it.
+	// The full commit the host's running Vada was built from, or empty when the host does not know it.
 	Build string `protobuf:"bytes,6,opt,name=build,proto3" json:"build,omitempty"`
 	// The version of this protocol the host speaks.
 	Protocol uint32 `protobuf:"varint,7,opt,name=protocol,proto3" json:"protocol,omitempty"`
@@ -3308,7 +3308,7 @@ type Health struct {
 	Readings *HostReadings `protobuf:"bytes,4,opt,name=readings,proto3" json:"readings,omitempty"`
 	// Why the readings are absent. Empty when the readings were read.
 	ReadingsUnread string `protobuf:"bytes,5,opt,name=readings_unread,json=readingsUnread,proto3" json:"readings_unread,omitempty"`
-	// The full commit the host's running orrery was built from, or empty when the host does not know it.
+	// The full commit the host's running Vada was built from, or empty when the host does not know it.
 	Build string `protobuf:"bytes,6,opt,name=build,proto3" json:"build,omitempty"`
 	// The version of this protocol the host speaks.
 	Protocol      uint32 `protobuf:"varint,7,opt,name=protocol,proto3" json:"protocol,omitempty"`
@@ -3769,7 +3769,7 @@ type Result struct {
 	Ok bool `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
 	// What the host reports about the outcome: the failure when ok is false.
 	Detail string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
-	// The full commit the host's running orrery was built from once the Work ran, or empty when the host does not know
+	// The full commit the host's running Vada was built from once the Work ran, or empty when the host does not know
 	// it.
 	Build string `protobuf:"bytes,4,opt,name=build,proto3" json:"build,omitempty"`
 	// The resolved directory a check_folder Work answers with.
@@ -5183,7 +5183,7 @@ func (*WatchDeskRequest) Descriptor() ([]byte, []int) {
 // notice_state, title, body and quiet set as the notice has them.
 type WatchDeskResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host the line comes from.
+	// The Vada name of the host the line comes from.
 	Host string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
 	// The notice's title; empty on a hello line.
 	Title string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
@@ -5357,11 +5357,11 @@ func (x *HostsListResponse) GetHosts() []*HostRecord {
 // HostRecord is one hosts.toml host as the controller knows it.
 type HostRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host, as hosts.toml names it.
+	// The Vada name of the host, as hosts.toml names it.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The unix seconds the host was last heard from, or 0 when it has never been heard.
 	Heard int64 `protobuf:"varint,2,opt,name=heard,proto3" json:"heard,omitempty"`
-	// The full commit the host's running orrery was built from, or empty when the host does not know it.
+	// The full commit the host's running Vada was built from, or empty when the host does not know it.
 	Build string `protobuf:"bytes,3,opt,name=build,proto3" json:"build,omitempty"`
 	// The version of this protocol the host speaks.
 	Protocol      uint32 `protobuf:"varint,4,opt,name=protocol,proto3" json:"protocol,omitempty"`
@@ -5430,7 +5430,7 @@ func (x *HostRecord) GetProtocol() uint32 {
 // HostsCallRequest asks for one Work to run on a host.
 type HostsCallRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host the Work runs on.
+	// The Vada name of the host the Work runs on.
 	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	// The Work to run.
 	Work          *Work `protobuf:"bytes,2,opt,name=work,proto3" json:"work,omitempty"`
@@ -5531,7 +5531,7 @@ func (x *HostsCallResponse) GetResult() *Result {
 // HostsSendRequest asks for one Work to be queued in a host's inbox.
 type HostsSendRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host whose inbox takes the Work.
+	// The Vada name of the host whose inbox takes the Work.
 	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	// The Work to queue.
 	Work          *Work `protobuf:"bytes,2,opt,name=work,proto3" json:"work,omitempty"`
@@ -5651,7 +5651,7 @@ func (x *HostsSendResponse) GetResult() *Result {
 // HostsWatchRequest asks for the deltas of one orrery.v1.Panes.WatchConversation request on a host.
 type HostsWatchRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host the pane runs on.
+	// The Vada name of the host the pane runs on.
 	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	// The request to stream, as orrery.v1.Panes.WatchConversation takes it.
 	Request       *v1.WatchConversationRequest `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`

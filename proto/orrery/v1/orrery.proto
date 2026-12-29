@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package orrery.v1;
 
-// Sessions reads the Claude Code sessions that orrery tracks.
+// Sessions reads the Claude Code sessions that Vada tracks.
 service Sessions {
   // List returns every tracked session.
   rpc List(ListRequest) returns (ListResponse);
@@ -29,8 +29,8 @@ service Events {
   rpc Watch(WatchRequest) returns (stream WatchResponse);
 }
 
-// Control steers the headless Claude Code sessions orreryd runs; serve forwards each call to orreryd's session socket
-// and answers unavailable when orreryd is not taking session commands.
+// Control steers the headless Claude Code sessions vadad runs; serve forwards each call to vadad's session socket
+// and answers unavailable when vadad is not taking session commands.
 service Control {
   // Start starts a headless session in a directory and sends it its first prompt.
   rpc Start(StartRequest) returns (StartResponse);
@@ -64,7 +64,7 @@ service Control {
   // already taken it in, when the session is not running, or when prompt_id is empty.
   rpc Withdraw(WithdrawRequest) returns (WithdrawResponse);
 
-  // NotNow takes the named open question off the owner's list until BringBack, kept by orreryd, refused unless that
+  // NotNow takes the named open question off the owner's list until BringBack, kept by vadad, refused unless that
   // question is open now.
   rpc NotNow(NotNowRequest) returns (NotNowResponse);
 
@@ -219,7 +219,7 @@ message HeadlessSession {
   // The unix seconds the conversation ended (its change time), or 0 when it has not ended.
   int64 ended_at = 14;
 
-  // The orrery name of the host the session runs on.
+  // The Vada name of the host the session runs on.
   string host = 15;
 
   // The unix seconds the session was created.
@@ -637,7 +637,7 @@ message DeclineRequest {
   // The pane's Pane.question_hash. Empty for headless.
   string question_hash = 4;
 
-  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
   // controller's own host.
   string host = 5;
 }
@@ -709,7 +709,7 @@ message NotNowRequest {
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
 
-  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
   // controller's own host.
   string host = 6;
 }
@@ -734,7 +734,7 @@ message BringBackRequest {
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
 
-  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
   // controller's own host.
   string host = 6;
 }
@@ -786,7 +786,7 @@ message EngineAdded {
   // The session's state when it was inserted.
   string state = 2;
 
-  // The session was launched with Orrery Goal controls.
+  // The session was launched with Vada Goal controls.
   bool managed_goals = 3;
 }
 
@@ -1021,7 +1021,7 @@ message EngineText {
   string text = 5;
 }
 
-// Panes reads and steers the tmux panes orrery tracks, one call for each thing the phone does with a pane.
+// Panes reads and steers the tmux panes Vada tracks, one call for each thing the phone does with a pane.
 service Panes {
   // List returns every tracked pane.
   rpc List(PanesListRequest) returns (PanesListResponse);
@@ -1057,14 +1057,14 @@ service Panes {
   rpc Rename(PanesRenameRequest) returns (PanesRenameResponse);
 }
 
-// Host reads the status of the machine orrery runs on.
+// Host reads the status of the machine Vada runs on.
 service Host {
   // Status returns the host's name and its stats.
   rpc Status(HostStatusRequest) returns (HostStatusResponse);
 }
 
 // Presence takes the web page's reports of its newest input. serve dates each by its own clock and forwards it to
-// orreryd.
+// vadad.
 service Presence {
   // Report records how long ago the page's newest input was, by the page's own clock.
   rpc Report(PresenceReportRequest) returns (PresenceReportResponse);
@@ -1100,7 +1100,7 @@ message PanesListResponse {
   repeated Pane panes = 1;
 }
 
-// Pane is one tracked pane: the seventeen keys of `orrery list --json`, then
+// Pane is one tracked pane: the seventeen keys of `vada list --json`, then
 // question_hash and newest_reply.
 message Pane {
   // The tmux pane id, such as %3.
@@ -1201,7 +1201,7 @@ message ScreenRequest {
   // The scrollback lines to add above the visible screen.
   uint32 history = 3;
 
-  // The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+  // The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 4;
@@ -1222,7 +1222,7 @@ message ConversationRequest {
   // The number of newest items to answer with.
   uint32 limit = 2;
 
-  // The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+  // The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 3;
@@ -1358,7 +1358,7 @@ message WatchConversationRequest {
   // The seq the client holds for that transcript: the stream answers with the deltas after it.
   int64 after = 4;
 
-  // The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+  // The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 5;
@@ -1409,7 +1409,7 @@ message OlderRequest {
   // past limit, so it holds at most limit items unless its newest line alone holds more.
   uint32 limit = 4;
 
-  // The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+  // The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 5;
@@ -1436,7 +1436,7 @@ message PanesRenameRequest {
   // The title the owner gave the pane, in the owner's words.
   string title = 2;
 
-  // The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+  // The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
   string host = 3;
 }
 
@@ -1569,7 +1569,7 @@ message SendTextRequest {
   // The text to send.
   string text = 2;
 
-  // The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+  // The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 3;
@@ -1594,7 +1594,7 @@ message SendKeysRequest {
   // The question the keys answer. When set, the keys are sent only while the pane shows that question.
   optional string expect_question = 3;
 
-  // The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+  // The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 4;
@@ -1616,7 +1616,7 @@ message MarkSeenRequest {
   // The unix seconds the user has read up to, or absent for now.
   optional int64 read_up_to = 2;
 
-  // The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+  // The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 3;
@@ -1634,7 +1634,7 @@ message PullQueuedRequest {
   // The pane's id, % followed by digits.
   string pane = 1;
 
-  // The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+  // The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 2;
@@ -1688,7 +1688,7 @@ message HostStat {
 
 // HostEntry is the status of one host.
 message HostEntry {
-  // The orrery name of the host: the controller's, or a hosts.toml host's.
+  // The Vada name of the host: the controller's, or a hosts.toml host's.
   string name = 1;
 
   // The one-minute load average over the host's online CPUs, times 100. It is not capped.
@@ -1885,7 +1885,7 @@ message ProposeResponse {
 
 // StartProposal is one host and folder a session could start in.
 message StartProposal {
-  // The orrery name of the host the session would start on.
+  // The Vada name of the host the session would start on.
   string host = 1;
 
   // The directory the session would run in, on that host.

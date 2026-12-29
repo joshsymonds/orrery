@@ -367,7 +367,7 @@ public  final class UsageReading extends
   private boolean dropped_;
   /**
    * <pre>
-   * Whether orrery dropped the reading.
+   * Whether Vada dropped the reading.
    * </pre>
    *
    * <code>bool dropped = 7 [json_name = "dropped"];</code>
@@ -379,7 +379,7 @@ public  final class UsageReading extends
   }
   /**
    * <pre>
-   * Whether orrery dropped the reading.
+   * Whether Vada dropped the reading.
    * </pre>
    *
    * <code>bool dropped = 7 [json_name = "dropped"];</code>
@@ -391,7 +391,7 @@ public  final class UsageReading extends
   }
   /**
    * <pre>
-   * Whether orrery dropped the reading.
+   * Whether Vada dropped the reading.
    * </pre>
    *
    * <code>bool dropped = 7 [json_name = "dropped"];</code>
@@ -855,7 +855,7 @@ public  final class UsageReading extends
 
     /**
      * <pre>
-     * Whether orrery dropped the reading.
+     * Whether Vada dropped the reading.
      * </pre>
      *
      * <code>bool dropped = 7 [json_name = "dropped"];</code>
@@ -867,7 +867,7 @@ public  final class UsageReading extends
     }
     /**
      * <pre>
-     * Whether orrery dropped the reading.
+     * Whether Vada dropped the reading.
      * </pre>
      *
      * <code>bool dropped = 7 [json_name = "dropped"];</code>
@@ -881,7 +881,7 @@ public  final class UsageReading extends
     }
     /**
      * <pre>
-     * Whether orrery dropped the reading.
+     * Whether Vada dropped the reading.
      * </pre>
      *
      * <code>bool dropped = 7 [json_name = "dropped"];</code>

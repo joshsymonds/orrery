@@ -22,7 +22,7 @@ public class NoticesClient(
   /**
    *  Watch streams the in-app notices: first one shown message for each notice showing now, then a shown message for
    *  each notice shown later and an ended message for each one that ends. A notice shown again under the same key
-   *  replaces the earlier one. The stream ends when serve or orreryd stops. With no orreryd to forward to, Watch is
+   *  replaces the earlier one. The stream ends when serve or vadad stops. With no vadad to forward to, Watch is
    *  unavailable.
    */
   override suspend fun watch(headers: Headers): ServerOnlyStreamInterface<NoticesWatchRequest, NoticesWatchResponse> = client.serverStream(
@@ -37,8 +37,8 @@ public class NoticesClient(
 
 
   /**
-   *  Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-   *  invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no orreryd to
+   *  Seen records that the owner opened the notice under key, as seen at vadad's own clock. A key that is not valid is
+   *  invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no vadad to
    *  forward to, Seen is unavailable.
    */
   override suspend fun seen(request: NoticesSeenRequest, headers: Headers): ResponseMessage<NoticesSeenResponse> = client.unary(
@@ -54,8 +54,8 @@ public class NoticesClient(
 
 
   /**
-   *  List returns the notices orreryd showed at the desk or sent away with their desk text built, timed within the last
-   *  14 days, newest first, each with its read mark. With no orreryd to forward to, List is unavailable.
+   *  List returns the notices vadad showed at the desk or sent away with their desk text built, timed within the last
+   *  14 days, newest first, each with its read mark. With no vadad to forward to, List is unavailable.
    */
   override suspend fun list(request: NoticesListRequest, headers: Headers): ResponseMessage<NoticesListResponse> = client.unary(
     request,
@@ -70,7 +70,7 @@ public class NoticesClient(
 
 
   /**
-   *  ReadAll marks every notice in the notice history read. With no orreryd to forward to, ReadAll is unavailable.
+   *  ReadAll marks every notice in the notice history read. With no vadad to forward to, ReadAll is unavailable.
    */
   override suspend fun readAll(request: NoticesReadAllRequest, headers: Headers): ResponseMessage<NoticesReadAllResponse> = client.unary(
     request,

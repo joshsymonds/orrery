@@ -12,7 +12,7 @@ import com.connectrpc.ServerOnlyStreamInterface
 import com.connectrpc.StreamType
 
 /**
- *  Sessions reads the Claude Code sessions that orrery tracks.
+ *  Sessions reads the Claude Code sessions that Vada tracks.
  */
 public class SessionsClient(
   private val client: ProtocolClientInterface,

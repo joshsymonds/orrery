@@ -120,7 +120,7 @@ public interface UsageReadingOrBuilder extends
 
   /**
    * <pre>
-   * Whether orrery dropped the reading.
+   * Whether Vada dropped the reading.
    * </pre>
    *
    * <code>bool dropped = 7 [json_name = "dropped"];</code>

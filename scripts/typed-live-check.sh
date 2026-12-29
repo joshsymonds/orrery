@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Live check: types real messages into a real Claude Code session with the
-# BUILT `orrery send`, and reports whether the session's transcript records them as typed.
+# BUILT `vada send`, and reports whether the session's transcript records them as typed.
 #
 # Run by hand only. It spends Haiku turns on the signed-in account, so nothing calls it:
 # not `just check`, not CI. Run it under
@@ -9,7 +9,7 @@
 #
 # Isolation: Claude Code runs on a private tmux server (its own -L name, -f /dev/null) in a
 # fresh throwaway directory, with hooks disabled through --settings, so nothing reaches
-# orreryd, the desk or the phone. Hooks also set the pane's @orrery_state, and with them off the
+# vadad, the desk or the phone. Hooks also set the pane's @orrery_state, and with them off the
 # script sets that option by hand before each send.
 #
 # Usage: scripts/typed-live-check.sh [agents|titled|overflow]
@@ -216,7 +216,7 @@ filler_line() {
 # with LF, which sendTypeable types.
 nine_line_text() {
     local lines=() i
-    lines+=("$(filler_line "Case 1 of the orrery live check, nine lines. Reply with only ${marker_nine} and nothing else. " 160)")
+    lines+=("$(filler_line "Case 1 of the Vada live check, nine lines. Reply with only ${marker_nine} and nothing else. " 160)")
     for i in 2 3 4 5 6 7 8 9; do
         lines+=("$(filler_line "Line $i of 9: " 105)")
     done
@@ -225,25 +225,25 @@ nine_line_text() {
 
 # long_line_text prints one line of 3,000 characters with no trailing newline.
 long_line_text() {
-    filler_line "Case 2 of the orrery live check, one 3000-character line. Reply with only ${marker_long} and nothing else. " 3000
+    filler_line "Case 2 of the Vada live check, one 3000-character line. Reply with only ${marker_long} and nothing else. " 3000
 }
 
 # mid_reply_text prints the message sent while the numbers reply streams.
 mid_reply_text() {
-    printf '%s' "Case 3 of the orrery live check, sent while a long reply streams. Reply with only ${marker_mid} and nothing else."
+    printf '%s' "Case 3 of the Vada live check, sent while a long reply streams. Reply with only ${marker_mid} and nothing else."
 }
 
 # set_state STATE sets @orrery_state on the pane by hand, because hooks are off and nothing
-# else sets it. `orrery send` types only when this state is working or done.
+# else sets it. `vada send` types only when this state is working or done.
 set_state() {
     tm set-option -p -t "$pane" @orrery_state "$1"
 }
 
-# send_message STATE TEXT sets the pane state, then runs the BUILT orrery send against the
-# private server. `orrery -L NAME` selects that server, so the send cannot reach another.
+# send_message STATE TEXT sets the pane state, then runs the BUILT vada send against the
+# private server. `vada -L NAME` selects that server, so the send cannot reach another.
 send_message() {
     set_state "$1"
-    "$build/orrery" -L "$server" send --pane "$pane" --text "$2"
+    "$build/vada" -L "$server" send --pane "$pane" --text "$2"
 }
 
 # pass and fail print one verdict line. A FAIL line also counts toward the exit status.
@@ -328,8 +328,8 @@ forks_at_least() {
 }
 
 # slash_send LINE types LINE at the pane with tmux keys and presses Enter, for a slash command
-# such as /subtask or /rename. It is setup for a case, not an orrery send, so it leaves the
-# pane's state alone. Enter goes after a pause, as orrery send does, so Claude Code reads it as
+# such as /subtask or /rename. It is setup for a case, not a vada send, so it leaves the
+# pane's state alone. Enter goes after a pause, as vada send does, so Claude Code reads it as
 # its own key.
 slash_send() {
     tm send-keys -t "$pane" -l "$1"
@@ -398,7 +398,7 @@ agents_case() {
         fail "fewer than two agent rows besides main listed at the send; listed: $(tr '\n' ' ' <<<"$names_before")"
     fi
 
-    text4=$(x_nine_text "$marker_agents" "Case 4 of the orrery live check, nine lines while two agents are listed.")
+    text4=$(x_nine_text "$marker_agents" "Case 4 of the Vada live check, nine lines while two agents are listed.")
     echo "agents: sending nine lines, ${#text4} characters, while the agents are listed"
     send_message "done" "$text4"
     echo "screen right after the send:"
@@ -432,7 +432,7 @@ titled_case() {
         fail "no full-width upper rule ending ' $titled_name ─' on screen at the send"
     fi
 
-    text5=$(x_nine_text "$marker_titled" "Case 5 of the orrery live check, nine lines while the session is titled.")
+    text5=$(x_nine_text "$marker_titled" "Case 5 of the Vada live check, nine lines while the session is titled.")
     echo "titled: sending nine lines, ${#text5} characters, under the titled rule"
     send_message "done" "$text5"
     echo "screen right after the send:"
@@ -469,7 +469,7 @@ overflow_case() {
         fail "no more row ends the agent list at the send"
     fi
 
-    text6=$(x_nine_text "$marker_overflow" "Case 6 of the orrery live check, nine lines while six subtasks are listed.")
+    text6=$(x_nine_text "$marker_overflow" "Case 6 of the Vada live check, nine lines while six subtasks are listed.")
     echo "overflow: sending nine lines, ${#text6} characters, while the agent list overflows"
     send_message "done" "$text6"
     echo "screen right after the send:"
@@ -564,7 +564,7 @@ fi
 
 echo "build: go build ./cmd/orrery"
 build=$(mktemp -d "$scratch_base/orrery-live-build-XXXXXX")
-(cd "$repo" && go build -o "$build/orrery" ./cmd/orrery)
+(cd "$repo" && go build -o "$build/vada" ./cmd/orrery)
 
 workdir=$(mktemp -d "$scratch_base/orrery-live-XXXXXX")
 workdir=$(cd "$workdir" && pwd -P)

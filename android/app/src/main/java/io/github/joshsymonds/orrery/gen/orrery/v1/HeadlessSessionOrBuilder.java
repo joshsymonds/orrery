@@ -231,7 +231,7 @@ public interface HeadlessSessionOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the host the session runs on.
+   * The Vada name of the host the session runs on.
    * </pre>
    *
    * <code>string host = 15 [json_name = "host"];</code>
@@ -240,7 +240,7 @@ public interface HeadlessSessionOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the host the session runs on.
+   * The Vada name of the host the session runs on.
    * </pre>
    *
    * <code>string host = 15 [json_name = "host"];</code>

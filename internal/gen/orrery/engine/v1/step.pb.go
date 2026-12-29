@@ -42,7 +42,7 @@ type StartStepRequest struct {
 	DoneValue string `protobuf:"bytes,10,opt,name=done_value,json=doneValue,proto3" json:"done_value,omitempty"`
 	// What the step is for. Optional: a start without one gets a model-written purpose.
 	Purpose string `protobuf:"bytes,16,opt,name=purpose,proto3" json:"purpose,omitempty"`
-	// The orrery name of the host the step runs on. Empty takes hosts.toml's default host, else the host the call arrived
+	// The Vada name of the host the step runs on. Empty takes hosts.toml's default host, else the host the call arrived
 	// as, else the controller.
 	Host string `protobuf:"bytes,17,opt,name=host,proto3" json:"host,omitempty"`
 	// An ad hoc native assignment instead of a named agent.
@@ -451,7 +451,7 @@ type Step struct {
 	// The string summary of the step's latest result. Empty when the result is not a JSON object, has no summary, or has
 	// one that is not a string. A key the result holds more than once is read at its last value.
 	Summary string `protobuf:"bytes,27,opt,name=summary,proto3" json:"summary,omitempty"`
-	// The orrery name of the host the step lives on.
+	// The Vada name of the host the step lives on.
 	Host string `protobuf:"bytes,30,opt,name=host,proto3" json:"host,omitempty"`
 	// What the step is for, as stored at its start; empty when none is stored.
 	Purpose string `protobuf:"bytes,31,opt,name=purpose,proto3" json:"purpose,omitempty"`

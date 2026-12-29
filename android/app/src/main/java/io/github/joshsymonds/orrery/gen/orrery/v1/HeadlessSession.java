@@ -805,7 +805,7 @@ public  final class HeadlessSession extends
   private java.lang.String host_;
   /**
    * <pre>
-   * The orrery name of the host the session runs on.
+   * The Vada name of the host the session runs on.
    * </pre>
    *
    * <code>string host = 15 [json_name = "host"];</code>
@@ -817,7 +817,7 @@ public  final class HeadlessSession extends
   }
   /**
    * <pre>
-   * The orrery name of the host the session runs on.
+   * The Vada name of the host the session runs on.
    * </pre>
    *
    * <code>string host = 15 [json_name = "host"];</code>
@@ -830,7 +830,7 @@ public  final class HeadlessSession extends
   }
   /**
    * <pre>
-   * The orrery name of the host the session runs on.
+   * The Vada name of the host the session runs on.
    * </pre>
    *
    * <code>string host = 15 [json_name = "host"];</code>
@@ -844,7 +844,7 @@ public  final class HeadlessSession extends
   }
   /**
    * <pre>
-   * The orrery name of the host the session runs on.
+   * The Vada name of the host the session runs on.
    * </pre>
    *
    * <code>string host = 15 [json_name = "host"];</code>
@@ -855,7 +855,7 @@ public  final class HeadlessSession extends
   }
   /**
    * <pre>
-   * The orrery name of the host the session runs on.
+   * The Vada name of the host the session runs on.
    * </pre>
    *
    * <code>string host = 15 [json_name = "host"];</code>
@@ -2776,7 +2776,7 @@ public  final class HeadlessSession extends
 
     /**
      * <pre>
-     * The orrery name of the host the session runs on.
+     * The Vada name of the host the session runs on.
      * </pre>
      *
      * <code>string host = 15 [json_name = "host"];</code>
@@ -2788,7 +2788,7 @@ public  final class HeadlessSession extends
     }
     /**
      * <pre>
-     * The orrery name of the host the session runs on.
+     * The Vada name of the host the session runs on.
      * </pre>
      *
      * <code>string host = 15 [json_name = "host"];</code>
@@ -2801,7 +2801,7 @@ public  final class HeadlessSession extends
     }
     /**
      * <pre>
-     * The orrery name of the host the session runs on.
+     * The Vada name of the host the session runs on.
      * </pre>
      *
      * <code>string host = 15 [json_name = "host"];</code>
@@ -2816,7 +2816,7 @@ public  final class HeadlessSession extends
     }
     /**
      * <pre>
-     * The orrery name of the host the session runs on.
+     * The Vada name of the host the session runs on.
      * </pre>
      *
      * <code>string host = 15 [json_name = "host"];</code>
@@ -2829,7 +2829,7 @@ public  final class HeadlessSession extends
     }
     /**
      * <pre>
-     * The orrery name of the host the session runs on.
+     * The Vada name of the host the session runs on.
      * </pre>
      *
      * <code>string host = 15 [json_name = "host"];</code>

@@ -11,7 +11,7 @@ import com.connectrpc.ResponseMessage
 import com.connectrpc.StreamType
 
 /**
- *  Usage answers from the LLM ledger orrery keeps, one record per request: the readings of the usage limits, the
+ *  Usage answers from the LLM ledger Vada keeps, one record per request: the readings of the usage limits, the
  *  totals of one session's requests, the spend of each seat and of each account, and the use of each account and
  *  directory over a span of time.
  */

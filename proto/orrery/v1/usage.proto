@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package orrery.v1;
 
-// Usage answers from the LLM ledger orrery keeps, one record per request: the readings of the usage limits, the
+// Usage answers from the LLM ledger Vada keeps, one record per request: the readings of the usage limits, the
 // totals of one session's requests, the spend of each seat and of each account, and the use of each account and
 // directory over a span of time.
 service Usage {
@@ -55,7 +55,7 @@ message UsageReading {
   // When the reading was observed, in unix seconds.
   int64 observed = 6;
 
-  // Whether orrery dropped the reading.
+  // Whether Vada dropped the reading.
   bool dropped = 7;
 }
 
@@ -143,7 +143,7 @@ message UsageAccountSnapshot {
 
 // UsageSessionTotalsRequest names the session whose requests are totalled.
 message UsageSessionTotalsRequest {
-  // The orrery session id.
+  // The Vada session id.
   string session = 1;
 }
 
@@ -354,8 +354,8 @@ message UsageModelTotal {
   // The model that answered the requests; empty when no answer named one.
   string model = 1;
 
-  // The kind of orrery session that made the requests: step, engine or pane; empty when the requests carry a Claude
-  // session no orrery session carries, or carry none.
+  // The kind of Vada session that made the requests: step, engine or pane; empty when the requests carry a Claude
+  // session no Vada session carries, or carry none.
   string session_kind = 2;
 
   // For a step session, the agent the step ran as; empty for every other kind.

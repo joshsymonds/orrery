@@ -34,7 +34,7 @@ public interface ConversationAckOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the host the pane runs on. Set with pane, and empty when session names the conversation.
+   * The Vada name of the host the pane runs on. Set with pane, and empty when session names the conversation.
    * </pre>
    *
    * <code>string host = 2 [json_name = "host"];</code>
@@ -43,7 +43,7 @@ public interface ConversationAckOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the host the pane runs on. Set with pane, and empty when session names the conversation.
+   * The Vada name of the host the pane runs on. Set with pane, and empty when session names the conversation.
    * </pre>
    *
    * <code>string host = 2 [json_name = "host"];</code>

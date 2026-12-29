@@ -9,7 +9,7 @@ import com.connectrpc.ResponseMessage
 import com.connectrpc.ServerOnlyStreamInterface
 
 /**
- *  Sessions reads the Claude Code sessions that orrery tracks.
+ *  Sessions reads the Claude Code sessions that Vada tracks.
  */
 public interface SessionsClientInterface {
   /**

@@ -76,7 +76,7 @@ export type UsageReading = Message<"orrery.v1.UsageReading"> & {
   observed: bigint;
 
   /**
-   * Whether orrery dropped the reading.
+   * Whether Vada dropped the reading.
    *
    * @generated from field: bool dropped = 7;
    */
@@ -406,7 +406,7 @@ export const UsageAccountSnapshot_RemovalSchema: GenMessage<UsageAccountSnapshot
  */
 export type UsageSessionTotalsRequest = Message<"orrery.v1.UsageSessionTotalsRequest"> & {
   /**
-   * The orrery session id.
+   * The Vada session id.
    *
    * @generated from field: string session = 1;
    */
@@ -1005,8 +1005,8 @@ export type UsageModelTotal = Message<"orrery.v1.UsageModelTotal"> & {
   model: string;
 
   /**
-   * The kind of orrery session that made the requests: step, engine or pane; empty when the requests carry a Claude
-   * session no orrery session carries, or carry none.
+   * The kind of Vada session that made the requests: step, engine or pane; empty when the requests carry a Claude
+   * session no Vada session carries, or carry none.
    *
    * @generated from field: string session_kind = 2;
    */
@@ -1176,7 +1176,7 @@ export const UsageModelTotalsResponseSchema: GenMessage<UsageModelTotalsResponse
   messageDesc(file_orrery_v1_usage, 22);
 
 /**
- * Usage answers from the LLM ledger orrery keeps, one record per request: the readings of the usage limits, the
+ * Usage answers from the LLM ledger Vada keeps, one record per request: the readings of the usage limits, the
  * totals of one session's requests, the spend of each seat and of each account, and the use of each account and
  * directory over a span of time.
  *

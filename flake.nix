@@ -77,7 +77,7 @@
               cp -r web/build/page/. internal/webui/dist/
             '';
             # The build records the commit it was built from, one line with the full commit id, or an empty file for a
-            # tree with no commit, such as a dirty one. orrery node reports it (buildinfo.CommitFile).
+            # tree with no commit, such as a dirty one. vada node reports it (buildinfo.CommitFile).
             postInstall =
               let
                 commit = if self ? rev then self.rev + "\n" else "";
@@ -107,7 +107,7 @@
             # The vendor tree also contains dependencies for other platforms.
             go list -e -f '{{if not .Incomplete}}{{.ImportPath}}{{end}}' ./vendor/... > packages
             # The generated protocol and the standard packages used only by
-            # Orrery and its tests are absent from the vendor import graph.
+            # Vada and its tests are absent from the vendor import graph.
             mkdir internal
             cp -r ${./internal/gen} internal/gen
             go build -o /dev/null $(cat packages) ./internal/gen/... go/types net/http/httputil net/http/httptest time/tzdata
@@ -134,8 +134,8 @@
           });
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          vada-desktop = self.packages.${pkgs.stdenv.hostPlatform.system}.orrery-desktop;
-          orrery-desktop = import ./nix/desktop.nix { inherit pkgs; rev = self.rev or "dirty"; };
+          orrery-desktop = self.packages.${pkgs.stdenv.hostPlatform.system}.vada-desktop;
+          vada-desktop = import ./nix/desktop.nix { inherit pkgs; rev = self.rev or "dirty"; };
         }
       );
 
@@ -150,8 +150,11 @@
           argvStub = pkgs.writeShellScriptBin "orrery" ''
             printf '%s\n' "$0" "$@"
           '';
+          vadaStub = pkgs.writeShellScriptBin "vada" ''
+            printf '%s\n' "$0" "$@"
+          '';
           homeFor =
-            orreryConfig:
+            vadaConfig:
             home-manager.lib.homeManagerConfiguration {
               inherit pkgs;
               modules = [
@@ -161,10 +164,10 @@
                   home.homeDirectory = "/home/example";
                   home.stateVersion = "25.05";
                   programs.tmux.enable = true;
-                  programs.orrery = {
+                  programs.vada = {
                     enable = true;
                   }
-                  // orreryConfig;
+                  // vadaConfig;
                 }
               ];
             };
@@ -273,7 +276,7 @@
 
           home-manager = pkgs.runCommand "orrery-home-manager-check" { } ''
             set -eu
-            fail() { echo "orrery home-manager check: $*" >&2; exit 1; }
+            fail() { echo "Vada home-manager check: $*" >&2; exit 1; }
 
             tmuxConf=${local.config.xdg.configFile."tmux/tmux.conf".source}
             sourced=$(sed -n 's/^source-file //p' "$tmuxConf")
@@ -306,6 +309,9 @@
             [ "$(sed -n 1p "$SSH_LOG")" = -t ] || fail "ssh first argument is not -t"
             [ "$(sed -n 2p "$SSH_LOG")" = example-host ] || fail "ssh host is not example-host"
             remoteCmd=$(sed -n 3p "$SSH_LOG")
+            remoteOut=$(PATH=${vadaStub}/bin:${argvStub}/bin:$PATH sh -c "$remoteCmd")
+            expected=$(printf '%s\n' "${vadaStub}/bin/vada" open --remote two words "a b")
+            [ "$remoteOut" = "$expected" ] || fail "remote Vada printed [$remoteOut], want [$expected]"
             remoteOut=$(PATH=${argvStub}/bin:$PATH sh -c "$remoteCmd")
             expected=$(printf '%s\n' "${argvStub}/bin/orrery" open --remote two words "a b")
             [ "$remoteOut" = "$expected" ] || fail "remote command printed [$remoteOut], want [$expected]"
@@ -323,15 +329,15 @@
 
             roleDefinitions=${withRoles.config.xdg.configFile."orrery/role-definitions.toml".source}
             status=0
-            ${orrery}/bin/orrery roles --file "$roleDefinitions" > roles.out || status=$?
-            [ "$status" -eq 0 ] || fail "orrery roles --file $roleDefinitions exited $status"
-            grep -qxF "role reviewer" roles.out || fail "orrery roles prints no role reviewer"
-            grep -qxF "role engineer" roles.out || fail "orrery roles prints no role engineer"
+            ${orrery}/bin/vada roles --file "$roleDefinitions" > roles.out || status=$?
+            [ "$status" -eq 0 ] || fail "vada roles --file $roleDefinitions exited $status"
+            grep -qxF "role reviewer" roles.out || fail "vada roles prints no role reviewer"
+            grep -qxF "role engineer" roles.out || fail "vada roles prints no role engineer"
             grep -qxF '  model: chatgpt/astra' roles.out || fail "Astra selector changed"
             grep -qxF '  effort: medium' roles.out || fail "missing engineer effort"
             grep -qxF '  tools.allow: none' roles.out || fail "explicit empty allow list was lost"
             roleField() {
-              grep -qxF "  $1: $2" roles.out || fail "orrery roles prints $1 as [$(sed -n "s/^  $1: //p" roles.out)], want [$2]"
+              grep -qxF "  $1: $2" roles.out || fail "vada roles prints $1 as [$(sed -n "s/^  $1: //p" roles.out)], want [$2]"
             }
             roleField harness claude
             roleField harness codex
@@ -341,7 +347,7 @@
             roleField tools.deny Bash
             promptWant=$(printf '  prompt:\n    Review the change.\n    Keep it short.')
             promptGot=$(sed -n '/^role reviewer$/,/^  tools.allow:/p' roles.out | sed -n '/^  prompt:$/,$p' | sed '$d')
-            [ "$promptGot" = "$promptWant" ] || fail "orrery roles prints prompt as [$promptGot], want [$promptWant]"
+            [ "$promptGot" = "$promptWant" ] || fail "vada roles prints prompt as [$promptGot], want [$promptWant]"
 
             status=0
             "$p_remote" . 2>err || status=$?
@@ -356,8 +362,8 @@
           # otherwise ship when the preBuild copy into internal/webui/dist is missing.
           embeds-web-page = pkgs.runCommand "orrery-embeds-web-page-check" { } ''
             set -eu
-            bin=${orrery}/bin/orrery
-            fail() { echo "orrery embed check: $*" >&2; exit 1; }
+            bin=${orrery}/bin/vada
+            fail() { echo "Vada embed check: $*" >&2; exit 1; }
 
             if grep -qF 'built without the web page' "$bin"; then
               fail "$bin embeds the committed stub internal/webui/dist/index.html, not the built page"

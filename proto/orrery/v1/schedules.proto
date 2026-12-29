@@ -6,8 +6,8 @@ package orrery.v1;
 // project with the saved prompt. A schedule belongs to its project, so stopping or archiving the conversation that
 // created it leaves it alone. The cron jobs a conversation schedules into itself are separate and never appear here.
 //
-// orreryd serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
-// both see the same schedules. orreryd verifies who calls. A conversation reaches only its own project's schedules, and one
+// vadad serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
+// both see the same schedules. vadad verifies who calls. A conversation reaches only its own project's schedules, and one
 // that names another project, or an id of another project, is refused. A conversation that a schedule started belongs to
 // that schedule's project, wherever an override runs it. The owner's clients reach every project.
 //
@@ -49,7 +49,7 @@ service Schedules {
 // ScheduleSelection. A directory inside `<repo>.worktrees/` or `<repo>-worktrees/` names `<repo>`, as the page groups
 // conversations.
 message ScheduleProject {
-  // The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+  // The Vada name of the project's host. Empty in a request means the calling conversation's host, and the controller's
   // own for the owner.
   string host = 1;
 
@@ -77,7 +77,7 @@ message ScheduleTiming {
 
 // ScheduleSelection says where and with what a run executes.
 message ScheduleSelection {
-  // The orrery name of the host the conversation runs on.
+  // The Vada name of the host the conversation runs on.
   string host = 1;
 
   // The absolute directory it runs in on that host.
@@ -149,7 +149,7 @@ message Schedule {
   ScheduleSelection effective = 12;
 
   // Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-  // until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+  // until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
   // nothing is wrong.
   string problem = 13;
 
@@ -193,7 +193,7 @@ message ScheduleRun {
   // The unix seconds the conversation was created.
   int64 started = 5;
 
-  // How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+  // How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
   int64 missed = 6;
 
   // The host, directory, harness and model it was started with.
@@ -217,7 +217,7 @@ message SchedulesCreateRequest {
 
   // The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
   // none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
-  // orrery does not see what it runs, so it must override both harness and model.
+  // Vada does not see what it runs, so it must override both harness and model.
   string creator = 2;
 
   // The title, 1 to 120 characters.

@@ -12,7 +12,7 @@ public interface StartProposalOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the host the session would start on.
+   * The Vada name of the host the session would start on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -21,7 +21,7 @@ public interface StartProposalOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the host the session would start on.
+   * The Vada name of the host the session would start on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>

@@ -2,8 +2,8 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
-// Changes serves the change feed of sessions, so a subscriber hears of a change instead of polling for it. orreryd
-// serves it on the private sessions socket, and never on the public orrery serve API.
+// Changes serves the change feed of sessions, so a subscriber hears of a change instead of polling for it. vadad
+// serves it on the private sessions socket, and never on the public vada serve API.
 service Changes {
   // Watch streams the changes to sessions. The first message has opened set and nothing else, and is sent once the
   // subscription is registered, so a subscriber that reads its sources after receiving it misses nothing. Each later

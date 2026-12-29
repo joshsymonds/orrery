@@ -9,7 +9,7 @@ import com.connectrpc.ResponseMessage
 import com.connectrpc.ServerOnlyStreamInterface
 
 /**
- *  Panes reads and steers the tmux panes orrery tracks, one call for each thing the phone does with a pane.
+ *  Panes reads and steers the tmux panes Vada tracks, one call for each thing the phone does with a pane.
  */
 public interface PanesClientInterface {
   /**

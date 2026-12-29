@@ -30,7 +30,7 @@ public  final class HostEntry extends
   private java.lang.String name_;
   /**
    * <pre>
-   * The orrery name of the host: the controller's, or a hosts.toml host's.
+   * The Vada name of the host: the controller's, or a hosts.toml host's.
    * </pre>
    *
    * <code>string name = 1 [json_name = "name"];</code>
@@ -42,7 +42,7 @@ public  final class HostEntry extends
   }
   /**
    * <pre>
-   * The orrery name of the host: the controller's, or a hosts.toml host's.
+   * The Vada name of the host: the controller's, or a hosts.toml host's.
    * </pre>
    *
    * <code>string name = 1 [json_name = "name"];</code>
@@ -55,7 +55,7 @@ public  final class HostEntry extends
   }
   /**
    * <pre>
-   * The orrery name of the host: the controller's, or a hosts.toml host's.
+   * The Vada name of the host: the controller's, or a hosts.toml host's.
    * </pre>
    *
    * <code>string name = 1 [json_name = "name"];</code>
@@ -69,7 +69,7 @@ public  final class HostEntry extends
   }
   /**
    * <pre>
-   * The orrery name of the host: the controller's, or a hosts.toml host's.
+   * The Vada name of the host: the controller's, or a hosts.toml host's.
    * </pre>
    *
    * <code>string name = 1 [json_name = "name"];</code>
@@ -80,7 +80,7 @@ public  final class HostEntry extends
   }
   /**
    * <pre>
-   * The orrery name of the host: the controller's, or a hosts.toml host's.
+   * The Vada name of the host: the controller's, or a hosts.toml host's.
    * </pre>
    *
    * <code>string name = 1 [json_name = "name"];</code>
@@ -1241,7 +1241,7 @@ public  final class HostEntry extends
 
     /**
      * <pre>
-     * The orrery name of the host: the controller's, or a hosts.toml host's.
+     * The Vada name of the host: the controller's, or a hosts.toml host's.
      * </pre>
      *
      * <code>string name = 1 [json_name = "name"];</code>
@@ -1253,7 +1253,7 @@ public  final class HostEntry extends
     }
     /**
      * <pre>
-     * The orrery name of the host: the controller's, or a hosts.toml host's.
+     * The Vada name of the host: the controller's, or a hosts.toml host's.
      * </pre>
      *
      * <code>string name = 1 [json_name = "name"];</code>
@@ -1266,7 +1266,7 @@ public  final class HostEntry extends
     }
     /**
      * <pre>
-     * The orrery name of the host: the controller's, or a hosts.toml host's.
+     * The Vada name of the host: the controller's, or a hosts.toml host's.
      * </pre>
      *
      * <code>string name = 1 [json_name = "name"];</code>
@@ -1281,7 +1281,7 @@ public  final class HostEntry extends
     }
     /**
      * <pre>
-     * The orrery name of the host: the controller's, or a hosts.toml host's.
+     * The Vada name of the host: the controller's, or a hosts.toml host's.
      * </pre>
      *
      * <code>string name = 1 [json_name = "name"];</code>
@@ -1294,7 +1294,7 @@ public  final class HostEntry extends
     }
     /**
      * <pre>
-     * The orrery name of the host: the controller's, or a hosts.toml host's.
+     * The Vada name of the host: the controller's, or a hosts.toml host's.
      * </pre>
      *
      * <code>string name = 1 [json_name = "name"];</code>

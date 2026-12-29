@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * Pane is one tracked pane: the seventeen keys of `orrery list --json`, then
+ * Pane is one tracked pane: the seventeen keys of `vada list --json`, then
  * question_hash and newest_reply.
  * </pre>
  *
@@ -1621,7 +1621,7 @@ public  final class Pane extends
 
   /**
    * <pre>
-   * Pane is one tracked pane: the seventeen keys of `orrery list --json`, then
+   * Pane is one tracked pane: the seventeen keys of `vada list --json`, then
    * question_hash and newest_reply.
    * </pre>
    *

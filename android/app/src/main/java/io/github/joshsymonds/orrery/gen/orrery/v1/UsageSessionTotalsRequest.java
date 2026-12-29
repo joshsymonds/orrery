@@ -25,7 +25,7 @@ public  final class UsageSessionTotalsRequest extends
   private java.lang.String session_;
   /**
    * <pre>
-   * The orrery session id.
+   * The Vada session id.
    * </pre>
    *
    * <code>string session = 1 [json_name = "session"];</code>
@@ -37,7 +37,7 @@ public  final class UsageSessionTotalsRequest extends
   }
   /**
    * <pre>
-   * The orrery session id.
+   * The Vada session id.
    * </pre>
    *
    * <code>string session = 1 [json_name = "session"];</code>
@@ -50,7 +50,7 @@ public  final class UsageSessionTotalsRequest extends
   }
   /**
    * <pre>
-   * The orrery session id.
+   * The Vada session id.
    * </pre>
    *
    * <code>string session = 1 [json_name = "session"];</code>
@@ -64,7 +64,7 @@ public  final class UsageSessionTotalsRequest extends
   }
   /**
    * <pre>
-   * The orrery session id.
+   * The Vada session id.
    * </pre>
    *
    * <code>string session = 1 [json_name = "session"];</code>
@@ -75,7 +75,7 @@ public  final class UsageSessionTotalsRequest extends
   }
   /**
    * <pre>
-   * The orrery session id.
+   * The Vada session id.
    * </pre>
    *
    * <code>string session = 1 [json_name = "session"];</code>
@@ -191,7 +191,7 @@ public  final class UsageSessionTotalsRequest extends
 
     /**
      * <pre>
-     * The orrery session id.
+     * The Vada session id.
      * </pre>
      *
      * <code>string session = 1 [json_name = "session"];</code>
@@ -203,7 +203,7 @@ public  final class UsageSessionTotalsRequest extends
     }
     /**
      * <pre>
-     * The orrery session id.
+     * The Vada session id.
      * </pre>
      *
      * <code>string session = 1 [json_name = "session"];</code>
@@ -216,7 +216,7 @@ public  final class UsageSessionTotalsRequest extends
     }
     /**
      * <pre>
-     * The orrery session id.
+     * The Vada session id.
      * </pre>
      *
      * <code>string session = 1 [json_name = "session"];</code>
@@ -231,7 +231,7 @@ public  final class UsageSessionTotalsRequest extends
     }
     /**
      * <pre>
-     * The orrery session id.
+     * The Vada session id.
      * </pre>
      *
      * <code>string session = 1 [json_name = "session"];</code>
@@ -244,7 +244,7 @@ public  final class UsageSessionTotalsRequest extends
     }
     /**
      * <pre>
-     * The orrery session id.
+     * The Vada session id.
      * </pre>
      *
      * <code>string session = 1 [json_name = "session"];</code>

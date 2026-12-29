@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * ListedNotice is one notice in the notice history: a notice orreryd showed at the desk or sent away with its desk text
+ * ListedNotice is one notice in the notice history: a notice vadad showed at the desk or sent away with its desk text
  * built.
  * </pre>
  *
@@ -454,7 +454,7 @@ public  final class ListedNotice extends
 
   /**
    * <pre>
-   * ListedNotice is one notice in the notice history: a notice orreryd showed at the desk or sent away with its desk text
+   * ListedNotice is one notice in the notice history: a notice vadad showed at the desk or sent away with its desk text
    * built.
    * </pre>
    *

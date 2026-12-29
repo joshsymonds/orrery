@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Reports the hosted CI result of the checked-out revision, once it has one. Orrery's shipping policy
+# Reports the hosted CI result of the checked-out revision, once it has one. Vada's shipping policy
 # (.orrery/shipping.json) runs it beside a rollout, which does not wait for it. It only reads from GitHub.
 #
 # The check can start before the commit is pushed, so it looks for a run for HOSTED_CI_WAIT seconds, 1800 by default.

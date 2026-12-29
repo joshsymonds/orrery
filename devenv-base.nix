@@ -1,6 +1,6 @@
 { pkgs, config, ... }:
 
-# The orrery Go dev shell. devenv.nix imports this module.
+# The Vada Go dev shell. devenv.nix imports this module.
 
 let
   # Connect-Kotlin's generator, pinned to its Maven Central jar. The jar is self-contained, and the wrapper runs it

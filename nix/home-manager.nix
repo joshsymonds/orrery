@@ -7,11 +7,13 @@
 }:
 let
   cfg = config.programs.orrery;
+  # Older package overrides may only ship the original command.
+  cli = if (cfg.package.meta.mainProgram or null) == "vada" then "vada" else "orrery";
 
-  # The plugin runs orrery through the profile's bin/orrery, which always points at the installed build, so a running
+  # The plugin runs Vada through the profile's bin/orrery, which always points at the installed build, so a running
   # tmux server's bindings and hooks keep working after an upgrade removes the build they were printed from.
   tmuxConf = pkgs.runCommand "orrery-tmux.conf" { } ''
-    ${cfg.package}/bin/orrery tmux-conf --binary ${config.home.profileDirectory}/bin/orrery > $out
+    ${cfg.package}/bin/${cli} tmux-conf --binary ${config.home.profileDirectory}/bin/orrery > $out
   '';
 
   # A role's table in the role file: the keys it sets and no others, so an unset field is left out. An allow list that is
@@ -33,7 +35,7 @@ let
   p = pkgs.writeShellScriptBin "p" (
     if cfg.remoteHost == null then
       ''
-        exec ${cfg.package}/bin/orrery open "$@"
+        exec ${cfg.package}/bin/${cli} open "$@"
       ''
     else
       ''
@@ -45,7 +47,7 @@ let
         for arg in "$@"; do
           remote="$remote $(printf '%q' "$arg")"
         done
-        exec ssh -t ${lib.escapeShellArg cfg.remoteHost} "orrery open --remote$remote"
+        exec ssh -t ${lib.escapeShellArg cfg.remoteHost} "if command -v vada >/dev/null; then exec vada open --remote$remote; else exec orrery open --remote$remote; fi"
       ''
   );
 
@@ -213,7 +215,7 @@ let
               (
                 if node.sessionSocket != null then
                   [
-                    "${cfg.package}/bin/orrery"
+                    "${cfg.package}/bin/${cli}"
                     "node"
                     "--controller"
                     node.controller
@@ -222,7 +224,7 @@ let
                   ]
                 else
                   [
-                    "${cfg.package}/bin/orrery"
+                    "${cfg.package}/bin/${cli}"
                     "node"
                     "--controller"
                     node.controller
@@ -258,7 +260,10 @@ let
   };
 in
 {
-  imports = [ fleet ];
+  imports = [
+    fleet
+    (lib.mkAliasOptionModule [ "programs" "vada" ] [ "programs" "orrery" ])
+  ];
 
   options.programs.orrery = {
     enable = lib.mkEnableOption "Vada coding agent workspace";
@@ -266,7 +271,7 @@ in
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "orrery's packages.<system>.default";
+      defaultText = lib.literalExpression "Vada's packages.<system>.default";
       description = "The Vada package to install and run.";
     };
 
@@ -275,8 +280,8 @@ in
       default = null;
       example = "dev-box";
       description = ''
-        SSH host that `p` opens sessions on, through `orrery open --remote`.
-        When null, `p` runs `orrery open` locally.
+        SSH host that `p` opens sessions on, through `vada open --remote`.
+        When null, `p` runs `vada open` locally.
       '';
     };
 
@@ -404,7 +409,7 @@ in
       description = ''
         Roles a step can run under, keyed by role name. Each role names its harness, and may name its model, effort,
         prompt and tools. Written to `$XDG_CONFIG_HOME/orrery/role-definitions.toml` (or
-        `~/.config/orrery/role-definitions.toml`), which `orrery roles` and orreryd read. Unset fields are left out of
+        `~/.config/orrery/role-definitions.toml`), which `vada roles` and vadad read. Unset fields are left out of
         the file. Empty writes no role file.
       '';
     };
@@ -423,10 +428,10 @@ in
     # TMUX_TMPDIR (NixOS runs it as a system service), so the servers are found by their sockets under both places tmux
     # puts them: $XDG_RUNTIME_DIR (or /run/user/UID) and $TMPDIR (or /tmp).
     home.activation.orreryTmuxPlugin = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      orreryUid="$(${pkgs.coreutils}/bin/id -u)"
-      for orrerySocket in "''${XDG_RUNTIME_DIR:-/run/user/$orreryUid}/tmux-$orreryUid"/* "''${TMPDIR:-/tmp}/tmux-$orreryUid"/*; do
-        if [ -S "$orrerySocket" ] && ${pkgs.tmux}/bin/tmux -S "$orrerySocket" info >/dev/null 2>&1; then
-          run ${pkgs.tmux}/bin/tmux -S "$orrerySocket" source-file ${tmuxConf} || true
+      vadaUid="$(${pkgs.coreutils}/bin/id -u)"
+      for vadaSocket in "''${XDG_RUNTIME_DIR:-/run/user/$vadaUid}/tmux-$vadaUid"/* "''${TMPDIR:-/tmp}/tmux-$vadaUid"/*; do
+        if [ -S "$vadaSocket" ] && ${pkgs.tmux}/bin/tmux -S "$vadaSocket" info >/dev/null 2>&1; then
+          run ${pkgs.tmux}/bin/tmux -S "$vadaSocket" source-file ${tmuxConf} || true
         fi
       done
     '';

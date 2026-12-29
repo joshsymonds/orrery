@@ -161,7 +161,7 @@ public  final class PanesRenameRequest extends
   private java.lang.String host_;
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+   * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
    * </pre>
    *
    * <code>string host = 3 [json_name = "host"];</code>
@@ -173,7 +173,7 @@ public  final class PanesRenameRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+   * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
    * </pre>
    *
    * <code>string host = 3 [json_name = "host"];</code>
@@ -186,7 +186,7 @@ public  final class PanesRenameRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+   * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
    * </pre>
    *
    * <code>string host = 3 [json_name = "host"];</code>
@@ -200,7 +200,7 @@ public  final class PanesRenameRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+   * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
    * </pre>
    *
    * <code>string host = 3 [json_name = "host"];</code>
@@ -211,7 +211,7 @@ public  final class PanesRenameRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+   * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
    * </pre>
    *
    * <code>string host = 3 [json_name = "host"];</code>
@@ -465,7 +465,7 @@ public  final class PanesRenameRequest extends
 
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+     * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
      * </pre>
      *
      * <code>string host = 3 [json_name = "host"];</code>
@@ -477,7 +477,7 @@ public  final class PanesRenameRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+     * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
      * </pre>
      *
      * <code>string host = 3 [json_name = "host"];</code>
@@ -490,7 +490,7 @@ public  final class PanesRenameRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+     * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
      * </pre>
      *
      * <code>string host = 3 [json_name = "host"];</code>
@@ -505,7 +505,7 @@ public  final class PanesRenameRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+     * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
      * </pre>
      *
      * <code>string host = 3 [json_name = "host"];</code>
@@ -518,7 +518,7 @@ public  final class PanesRenameRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+     * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
      * </pre>
      *
      * <code>string host = 3 [json_name = "host"];</code>

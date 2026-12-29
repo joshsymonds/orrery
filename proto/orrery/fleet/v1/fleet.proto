@@ -698,7 +698,7 @@ message ReportResponse {
   repeated string session_dirs = 3;
 }
 
-// Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running orrery
+// Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running Vada
 // was built from.
 message Heartbeat {
   reserved 2, 3, 8;
@@ -713,7 +713,7 @@ message Heartbeat {
   // The absolute directories whose folders the host's agent reports.
   repeated string roots = 5;
 
-  // The full commit the host's running orrery was built from, or empty when the host does not know it.
+  // The full commit the host's running Vada was built from, or empty when the host does not know it.
   string build = 6;
 
   // The version of this protocol the host speaks.
@@ -745,7 +745,7 @@ message Health {
   // Why the readings are absent. Empty when the readings were read.
   string readings_unread = 5;
 
-  // The full commit the host's running orrery was built from, or empty when the host does not know it.
+  // The full commit the host's running Vada was built from, or empty when the host does not know it.
   string build = 6;
 
   // The version of this protocol the host speaks.
@@ -862,7 +862,7 @@ message Result {
   // What the host reports about the outcome: the failure when ok is false.
   string detail = 3;
 
-  // The full commit the host's running orrery was built from once the Work ran, or empty when the host does not know
+  // The full commit the host's running Vada was built from once the Work ran, or empty when the host does not know
   // it.
   string build = 4;
 
@@ -1258,7 +1258,7 @@ message WatchDeskRequest {}
 // DESK_LINE_KIND_HELLO, with only host set; each later line is a notice, of line_kind DESK_LINE_KIND_NOTICE, with
 // notice_state, title, body and quiet set as the notice has them.
 message WatchDeskResponse {
-  // The orrery name of the host the line comes from.
+  // The Vada name of the host the line comes from.
   string host = 2;
 
   // The notice's title; empty on a hello line.
@@ -1332,13 +1332,13 @@ message HostsListResponse {
 
 // HostRecord is one hosts.toml host as the controller knows it.
 message HostRecord {
-  // The orrery name of the host, as hosts.toml names it.
+  // The Vada name of the host, as hosts.toml names it.
   string name = 1;
 
   // The unix seconds the host was last heard from, or 0 when it has never been heard.
   int64 heard = 2;
 
-  // The full commit the host's running orrery was built from, or empty when the host does not know it.
+  // The full commit the host's running Vada was built from, or empty when the host does not know it.
   string build = 3;
 
   // The version of this protocol the host speaks.
@@ -1351,7 +1351,7 @@ message HostRecord {
 
 // HostsCallRequest asks for one Work to run on a host.
 message HostsCallRequest {
-  // The orrery name of the host the Work runs on.
+  // The Vada name of the host the Work runs on.
   string host = 1;
 
   // The Work to run.
@@ -1366,7 +1366,7 @@ message HostsCallResponse {
 
 // HostsSendRequest asks for one Work to be queued in a host's inbox.
 message HostsSendRequest {
-  // The orrery name of the host whose inbox takes the Work.
+  // The Vada name of the host whose inbox takes the Work.
   string host = 1;
 
   // The Work to queue.
@@ -1388,7 +1388,7 @@ message HostsSendResponse {
 
 // HostsWatchRequest asks for the deltas of one orrery.v1.Panes.WatchConversation request on a host.
 message HostsWatchRequest {
-  // The orrery name of the host the pane runs on.
+  // The Vada name of the host the pane runs on.
   string host = 1;
 
   // The request to stream, as orrery.v1.Panes.WatchConversation takes it.

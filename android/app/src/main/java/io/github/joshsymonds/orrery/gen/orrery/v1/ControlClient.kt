@@ -11,8 +11,8 @@ import com.connectrpc.ResponseMessage
 import com.connectrpc.StreamType
 
 /**
- *  Control steers the headless Claude Code sessions orreryd runs; serve forwards each call to orreryd's session socket
- *  and answers unavailable when orreryd is not taking session commands.
+ *  Control steers the headless Claude Code sessions vadad runs; serve forwards each call to vadad's session socket
+ *  and answers unavailable when vadad is not taking session commands.
  */
 public class ControlClient(
   private val client: ProtocolClientInterface,
@@ -158,7 +158,7 @@ public class ControlClient(
 
 
   /**
-   *  NotNow takes the named open question off the owner's list until BringBack, kept by orreryd, refused unless that
+   *  NotNow takes the named open question off the owner's list until BringBack, kept by vadad, refused unless that
    *  question is open now.
    */
   override suspend fun notNow(request: NotNowRequest, headers: Headers): ResponseMessage<NotNowResponse> = client.unary(

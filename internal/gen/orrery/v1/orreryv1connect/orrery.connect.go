@@ -411,7 +411,7 @@ type ControlClient interface {
 	// (cancel_async_message). Its texts hold that message's text when Claude cancelled it, and none when Claude had
 	// already taken it in, when the session is not running, or when prompt_id is empty.
 	Withdraw(context.Context, *connect.Request[v1.WithdrawRequest]) (*connect.Response[v1.WithdrawResponse], error)
-	// NotNow takes the named open question off the owner's list until BringBack, kept by orreryd, refused unless that
+	// NotNow takes the named open question off the owner's list until BringBack, kept by vadad, refused unless that
 	// question is open now.
 	NotNow(context.Context, *connect.Request[v1.NotNowRequest]) (*connect.Response[v1.NotNowResponse], error)
 	// BringBack returns it and raises no notice.
@@ -635,7 +635,7 @@ type ControlHandler interface {
 	// (cancel_async_message). Its texts hold that message's text when Claude cancelled it, and none when Claude had
 	// already taken it in, when the session is not running, or when prompt_id is empty.
 	Withdraw(context.Context, *connect.Request[v1.WithdrawRequest]) (*connect.Response[v1.WithdrawResponse], error)
-	// NotNow takes the named open question off the owner's list until BringBack, kept by orreryd, refused unless that
+	// NotNow takes the named open question off the owner's list until BringBack, kept by vadad, refused unless that
 	// question is open now.
 	NotNow(context.Context, *connect.Request[v1.NotNowRequest]) (*connect.Response[v1.NotNowResponse], error)
 	// BringBack returns it and raises no notice.

@@ -353,7 +353,7 @@ export type HeadlessSession = Message<"orrery.v1.HeadlessSession"> & {
   endedAt: bigint;
 
   /**
-   * The orrery name of the host the session runs on.
+   * The Vada name of the host the session runs on.
    *
    * @generated from field: string host = 15;
    */
@@ -1489,7 +1489,7 @@ export type DeclineRequest = Message<"orrery.v1.DeclineRequest"> & {
   questionHash: string;
 
   /**
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    *
    * @generated from field: string host = 5;
@@ -1726,7 +1726,7 @@ export type NotNowRequest = Message<"orrery.v1.NotNowRequest"> & {
   changed: bigint;
 
   /**
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    *
    * @generated from field: string host = 6;
@@ -1798,7 +1798,7 @@ export type BringBackRequest = Message<"orrery.v1.BringBackRequest"> & {
   changed: bigint;
 
   /**
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    *
    * @generated from field: string host = 6;
@@ -1978,7 +1978,7 @@ export type EngineAdded = Message<"orrery.v1.EngineAdded"> & {
   state: string;
 
   /**
-   * The session was launched with Orrery Goal controls.
+   * The session was launched with Vada Goal controls.
    *
    * @generated from field: bool managed_goals = 3;
    */
@@ -2634,7 +2634,7 @@ export const PanesListResponseSchema: GenMessage<PanesListResponse> = /*@__PURE_
   messageDesc(file_orrery_v1_orrery, 62);
 
 /**
- * Pane is one tracked pane: the seventeen keys of `orrery list --json`, then
+ * Pane is one tracked pane: the seventeen keys of `vada list --json`, then
  * question_hash and newest_reply.
  *
  * @generated from message orrery.v1.Pane
@@ -2870,7 +2870,7 @@ export type ScreenRequest = Message<"orrery.v1.ScreenRequest"> & {
   history: number;
 
   /**
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    *
@@ -2929,7 +2929,7 @@ export type ConversationRequest = Message<"orrery.v1.ConversationRequest"> & {
   limit: number;
 
   /**
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    *
@@ -3254,7 +3254,7 @@ export type WatchConversationRequest = Message<"orrery.v1.WatchConversationReque
   after: bigint;
 
   /**
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    *
@@ -3375,7 +3375,7 @@ export type OlderRequest = Message<"orrery.v1.OlderRequest"> & {
   limit: number;
 
   /**
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    *
@@ -3448,7 +3448,7 @@ export type PanesRenameRequest = Message<"orrery.v1.PanesRenameRequest"> & {
   title: string;
 
   /**
-   * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+   * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
    *
    * @generated from field: string host = 3;
    */
@@ -3759,7 +3759,7 @@ export type SendTextRequest = Message<"orrery.v1.SendTextRequest"> & {
   text: string;
 
   /**
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    *
@@ -3826,7 +3826,7 @@ export type SendKeysRequest = Message<"orrery.v1.SendKeysRequest"> & {
   expectQuestion?: string | undefined;
 
   /**
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    *
@@ -3886,7 +3886,7 @@ export type MarkSeenRequest = Message<"orrery.v1.MarkSeenRequest"> & {
   readUpTo?: bigint | undefined;
 
   /**
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    *
@@ -3938,7 +3938,7 @@ export type PullQueuedRequest = Message<"orrery.v1.PullQueuedRequest"> & {
   pane: string;
 
   /**
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    *
@@ -4095,7 +4095,7 @@ export const HostStatSchema: GenMessage<HostStat> = /*@__PURE__*/
  */
 export type HostEntry = Message<"orrery.v1.HostEntry"> & {
   /**
-   * The orrery name of the host: the controller's, or a hosts.toml host's.
+   * The Vada name of the host: the controller's, or a hosts.toml host's.
    *
    * @generated from field: string name = 1;
    */
@@ -4669,7 +4669,7 @@ export const ProposeResponseSchema: GenMessage<ProposeResponse> = /*@__PURE__*/
  */
 export type StartProposal = Message<"orrery.v1.StartProposal"> & {
   /**
-   * The orrery name of the host the session would start on.
+   * The Vada name of the host the session would start on.
    *
    * @generated from field: string host = 1;
    */
@@ -4753,7 +4753,7 @@ export const PresenceReportResponseSchema: GenMessage<PresenceReportResponse> = 
   messageDesc(file_orrery_v1_orrery, 110);
 
 /**
- * Sessions reads the Claude Code sessions that orrery tracks.
+ * Sessions reads the Claude Code sessions that Vada tracks.
  *
  * @generated from service orrery.v1.Sessions
  */
@@ -4834,8 +4834,8 @@ export const Events: GenService<{
   serviceDesc(file_orrery_v1_orrery, 1);
 
 /**
- * Control steers the headless Claude Code sessions orreryd runs; serve forwards each call to orreryd's session socket
- * and answers unavailable when orreryd is not taking session commands.
+ * Control steers the headless Claude Code sessions vadad runs; serve forwards each call to vadad's session socket
+ * and answers unavailable when vadad is not taking session commands.
  *
  * @generated from service orrery.v1.Control
  */
@@ -4936,7 +4936,7 @@ export const Control: GenService<{
     output: typeof WithdrawResponseSchema;
   },
   /**
-   * NotNow takes the named open question off the owner's list until BringBack, kept by orreryd, refused unless that
+   * NotNow takes the named open question off the owner's list until BringBack, kept by vadad, refused unless that
    * question is open now.
    *
    * @generated from rpc orrery.v1.Control.NotNow
@@ -4990,7 +4990,7 @@ export const Control: GenService<{
   serviceDesc(file_orrery_v1_orrery, 2);
 
 /**
- * Panes reads and steers the tmux panes orrery tracks, one call for each thing the phone does with a pane.
+ * Panes reads and steers the tmux panes Vada tracks, one call for each thing the phone does with a pane.
  *
  * @generated from service orrery.v1.Panes
  */
@@ -5102,7 +5102,7 @@ export const Panes: GenService<{
   serviceDesc(file_orrery_v1_orrery, 3);
 
 /**
- * Host reads the status of the machine orrery runs on.
+ * Host reads the status of the machine Vada runs on.
  *
  * @generated from service orrery.v1.Host
  */
@@ -5122,7 +5122,7 @@ export const Host: GenService<{
 
 /**
  * Presence takes the web page's reports of its newest input. serve dates each by its own clock and forwards it to
- * orreryd.
+ * vadad.
  *
  * @generated from service orrery.v1.Presence
  */

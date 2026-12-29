@@ -41,7 +41,7 @@ export type NoticeKey = Message<"orrery.v1.NoticeKey"> & {
   alert: string;
 
   /**
-   * The orrery name of the pane's host. It is set with pane and only with pane.
+   * The Vada name of the pane's host. It is set with pane and only with pane.
    *
    * @generated from field: string host = 6;
    */
@@ -192,7 +192,7 @@ export const NoticesSeenResponseSchema: GenMessage<NoticesSeenResponse> = /*@__P
   messageDesc(file_orrery_v1_notice, 5);
 
 /**
- * ListedNotice is one notice in the notice history: a notice orreryd showed at the desk or sent away with its desk text
+ * ListedNotice is one notice in the notice history: a notice vadad showed at the desk or sent away with its desk text
  * built.
  *
  * @generated from message orrery.v1.ListedNotice
@@ -325,7 +325,7 @@ export const Notices: GenService<{
   /**
    * Watch streams the in-app notices: first one shown message for each notice showing now, then a shown message for
    * each notice shown later and an ended message for each one that ends. A notice shown again under the same key
-   * replaces the earlier one. The stream ends when serve or orreryd stops. With no orreryd to forward to, Watch is
+   * replaces the earlier one. The stream ends when serve or vadad stops. With no vadad to forward to, Watch is
    * unavailable.
    *
    * @generated from rpc orrery.v1.Notices.Watch
@@ -336,8 +336,8 @@ export const Notices: GenService<{
     output: typeof NoticesWatchResponseSchema;
   },
   /**
-   * Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-   * invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no orreryd to
+   * Seen records that the owner opened the notice under key, as seen at vadad's own clock. A key that is not valid is
+   * invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no vadad to
    * forward to, Seen is unavailable.
    *
    * @generated from rpc orrery.v1.Notices.Seen
@@ -348,8 +348,8 @@ export const Notices: GenService<{
     output: typeof NoticesSeenResponseSchema;
   },
   /**
-   * List returns the notices orreryd showed at the desk or sent away with their desk text built, timed within the last
-   * 14 days, newest first, each with its read mark. With no orreryd to forward to, List is unavailable.
+   * List returns the notices vadad showed at the desk or sent away with their desk text built, timed within the last
+   * 14 days, newest first, each with its read mark. With no vadad to forward to, List is unavailable.
    *
    * @generated from rpc orrery.v1.Notices.List
    */
@@ -359,7 +359,7 @@ export const Notices: GenService<{
     output: typeof NoticesListResponseSchema;
   },
   /**
-   * ReadAll marks every notice in the notice history read. With no orreryd to forward to, ReadAll is unavailable.
+   * ReadAll marks every notice in the notice history read. With no vadad to forward to, ReadAll is unavailable.
    *
    * @generated from rpc orrery.v1.Notices.ReadAll
    */

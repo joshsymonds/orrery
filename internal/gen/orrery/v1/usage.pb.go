@@ -73,7 +73,7 @@ type UsageReading struct {
 	Status string `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
 	// When the reading was observed, in unix seconds.
 	Observed int64 `protobuf:"varint,6,opt,name=observed,proto3" json:"observed,omitempty"`
-	// Whether orrery dropped the reading.
+	// Whether Vada dropped the reading.
 	Dropped       bool `protobuf:"varint,7,opt,name=dropped,proto3" json:"dropped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -287,7 +287,7 @@ func (x *UsageAccountSnapshot) GetRemovals() []*UsageAccountSnapshot_Removal {
 // UsageSessionTotalsRequest names the session whose requests are totalled.
 type UsageSessionTotalsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery session id.
+	// The Vada session id.
 	Session       string `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1372,8 +1372,8 @@ type UsageModelTotal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The model that answered the requests; empty when no answer named one.
 	Model string `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
-	// The kind of orrery session that made the requests: step, engine or pane; empty when the requests carry a Claude
-	// session no orrery session carries, or carry none.
+	// The kind of Vada session that made the requests: step, engine or pane; empty when the requests carry a Claude
+	// session no Vada session carries, or carry none.
 	SessionKind string `protobuf:"bytes,2,opt,name=session_kind,json=sessionKind,proto3" json:"session_kind,omitempty"`
 	// For a step session, the agent the step ran as; empty for every other kind.
 	Role string `protobuf:"bytes,3,opt,name=role,proto3" json:"role,omitempty"`

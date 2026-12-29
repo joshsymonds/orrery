@@ -47,17 +47,17 @@ const (
 type NoticesClient interface {
 	// Watch streams the in-app notices: first one shown message for each notice showing now, then a shown message for
 	// each notice shown later and an ended message for each one that ends. A notice shown again under the same key
-	// replaces the earlier one. The stream ends when serve or orreryd stops. With no orreryd to forward to, Watch is
+	// replaces the earlier one. The stream ends when serve or vadad stops. With no vadad to forward to, Watch is
 	// unavailable.
 	Watch(context.Context, *connect.Request[v1.NoticesWatchRequest]) (*connect.ServerStreamForClient[v1.NoticesWatchResponse], error)
-	// Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-	// invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no orreryd to
+	// Seen records that the owner opened the notice under key, as seen at vadad's own clock. A key that is not valid is
+	// invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no vadad to
 	// forward to, Seen is unavailable.
 	Seen(context.Context, *connect.Request[v1.NoticesSeenRequest]) (*connect.Response[v1.NoticesSeenResponse], error)
-	// List returns the notices orreryd showed at the desk or sent away with their desk text built, timed within the last
-	// 14 days, newest first, each with its read mark. With no orreryd to forward to, List is unavailable.
+	// List returns the notices vadad showed at the desk or sent away with their desk text built, timed within the last
+	// 14 days, newest first, each with its read mark. With no vadad to forward to, List is unavailable.
 	List(context.Context, *connect.Request[v1.NoticesListRequest]) (*connect.Response[v1.NoticesListResponse], error)
-	// ReadAll marks every notice in the notice history read. With no orreryd to forward to, ReadAll is unavailable.
+	// ReadAll marks every notice in the notice history read. With no vadad to forward to, ReadAll is unavailable.
 	ReadAll(context.Context, *connect.Request[v1.NoticesReadAllRequest]) (*connect.Response[v1.NoticesReadAllResponse], error)
 }
 
@@ -131,17 +131,17 @@ func (c *noticesClient) ReadAll(ctx context.Context, req *connect.Request[v1.Not
 type NoticesHandler interface {
 	// Watch streams the in-app notices: first one shown message for each notice showing now, then a shown message for
 	// each notice shown later and an ended message for each one that ends. A notice shown again under the same key
-	// replaces the earlier one. The stream ends when serve or orreryd stops. With no orreryd to forward to, Watch is
+	// replaces the earlier one. The stream ends when serve or vadad stops. With no vadad to forward to, Watch is
 	// unavailable.
 	Watch(context.Context, *connect.Request[v1.NoticesWatchRequest], *connect.ServerStream[v1.NoticesWatchResponse]) error
-	// Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-	// invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no orreryd to
+	// Seen records that the owner opened the notice under key, as seen at vadad's own clock. A key that is not valid is
+	// invalid_argument: a valid key sets exactly one of pane, session, alert and account. With no vadad to
 	// forward to, Seen is unavailable.
 	Seen(context.Context, *connect.Request[v1.NoticesSeenRequest]) (*connect.Response[v1.NoticesSeenResponse], error)
-	// List returns the notices orreryd showed at the desk or sent away with their desk text built, timed within the last
-	// 14 days, newest first, each with its read mark. With no orreryd to forward to, List is unavailable.
+	// List returns the notices vadad showed at the desk or sent away with their desk text built, timed within the last
+	// 14 days, newest first, each with its read mark. With no vadad to forward to, List is unavailable.
 	List(context.Context, *connect.Request[v1.NoticesListRequest]) (*connect.Response[v1.NoticesListResponse], error)
-	// ReadAll marks every notice in the notice history read. With no orreryd to forward to, ReadAll is unavailable.
+	// ReadAll marks every notice in the notice history read. With no vadad to forward to, ReadAll is unavailable.
 	ReadAll(context.Context, *connect.Request[v1.NoticesReadAllRequest]) (*connect.Response[v1.NoticesReadAllResponse], error)
 }
 

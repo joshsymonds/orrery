@@ -8,7 +8,7 @@ import com.connectrpc.Headers
 import com.connectrpc.ResponseMessage
 
 /**
- *  Accounts keeps the LLM accounts orrery stores, the groups they sit in, the default account and the limit questions
+ *  Accounts keeps the LLM accounts Vada stores, the groups they sit in, the default account and the limit questions
  *  about them. An account's token is given once, when it is added, and is never returned: every answer carries the
  *  account without it.
  */

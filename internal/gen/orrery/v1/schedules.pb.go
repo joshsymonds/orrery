@@ -26,7 +26,7 @@ const (
 // conversations.
 type ScheduleProject struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+	// The Vada name of the project's host. Empty in a request means the calling conversation's host, and the controller's
 	// own for the owner.
 	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	// The project's absolute directory on that host.
@@ -158,7 +158,7 @@ func (x *ScheduleTiming) GetTimeZone() string {
 // ScheduleSelection says where and with what a run executes.
 type ScheduleSelection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The orrery name of the host the conversation runs on.
+	// The Vada name of the host the conversation runs on.
 	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	// The absolute directory it runs in on that host.
 	Dir string `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
@@ -334,7 +334,7 @@ type Schedule struct {
 	// What the next run uses: the inherited selection with the overrides applied.
 	Effective *ScheduleSelection `protobuf:"bytes,12,opt,name=effective,proto3" json:"effective,omitempty"`
 	// Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-	// until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+	// until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
 	// nothing is wrong.
 	Problem string `protobuf:"bytes,13,opt,name=problem,proto3" json:"problem,omitempty"`
 	// The unix seconds the problem was first seen, or 0.
@@ -539,7 +539,7 @@ type ScheduleRun struct {
 	Due int64 `protobuf:"varint,4,opt,name=due,proto3" json:"due,omitempty"`
 	// The unix seconds the conversation was created.
 	Started int64 `protobuf:"varint,5,opt,name=started,proto3" json:"started,omitempty"`
-	// How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+	// How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
 	Missed int64 `protobuf:"varint,6,opt,name=missed,proto3" json:"missed,omitempty"`
 	// The host, directory, harness and model it was started with.
 	Selection *ScheduleSelection `protobuf:"bytes,7,opt,name=selection,proto3" json:"selection,omitempty"`
@@ -661,7 +661,7 @@ type SchedulesCreateRequest struct {
 	Project *ScheduleProject `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	// The conversation whose host, harness and model are inherited. A calling conversation is always its own creator. With
 	// none, runs take the project's host and the harness default. A conversation in a tmux pane has none either, because
-	// orrery does not see what it runs, so it must override both harness and model.
+	// Vada does not see what it runs, so it must override both harness and model.
 	Creator string `protobuf:"bytes,2,opt,name=creator,proto3" json:"creator,omitempty"`
 	// The title, 1 to 120 characters.
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`

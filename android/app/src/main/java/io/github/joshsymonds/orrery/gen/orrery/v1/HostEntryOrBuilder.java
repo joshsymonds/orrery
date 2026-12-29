@@ -12,7 +12,7 @@ public interface HostEntryOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the host: the controller's, or a hosts.toml host's.
+   * The Vada name of the host: the controller's, or a hosts.toml host's.
    * </pre>
    *
    * <code>string name = 1 [json_name = "name"];</code>
@@ -21,7 +21,7 @@ public interface HostEntryOrBuilder extends
   java.lang.String getName();
   /**
    * <pre>
-   * The orrery name of the host: the controller's, or a hosts.toml host's.
+   * The Vada name of the host: the controller's, or a hosts.toml host's.
    * </pre>
    *
    * <code>string name = 1 [json_name = "name"];</code>

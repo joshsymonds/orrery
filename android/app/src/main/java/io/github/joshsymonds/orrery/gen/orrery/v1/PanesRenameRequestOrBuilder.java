@@ -52,7 +52,7 @@ public interface PanesRenameRequestOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+   * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
    * </pre>
    *
    * <code>string host = 3 [json_name = "host"];</code>
@@ -61,7 +61,7 @@ public interface PanesRenameRequestOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+   * The Vada name of the host the pane runs on, as ScreenRequest.host gives it.
    * </pre>
    *
    * <code>string host = 3 [json_name = "host"];</code>

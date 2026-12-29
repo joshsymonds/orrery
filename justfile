@@ -29,7 +29,7 @@ measure-restart-cost:
 holder-scope-test:
     go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestScopeKeepsItsCommandLiteral$' -v ./internal/holder/
 
-# Replay the orrery alert rules against their promtool unit tests.
+# Replay the Vada alert rules against their promtool unit tests.
 alert-check:
     promtool test rules observability/orrery-rules.test.yml
 
@@ -179,7 +179,7 @@ web-check:
     # machine. The run as a whole has no budget.
     node --test --test-timeout=120000 $(find web/build -name '*.test.mjs' | sort)
 
-# Write the design tokens from tokens.json: tokens.css, web/src/tokens.css, web/src/tokens/rules.ts, accents.json and OrreryTokens.kt.
+# Write the design tokens from tokens.json: tokens.css, web/src/tokens.css, web/src/tokens/rules.ts, accents.json and VadaTokens.kt.
 tokens:
     node web/visual/system/gen-tokens.mjs
 
@@ -240,7 +240,7 @@ check-resume: check-setup check-lint check-generated cover-resume check-web chec
 reap-test-tmux:
     go run ./internal/tmuxtest/cmd/tmuxreap
 
-# Kill the orrery holders tests started and outlived: a test binary that is killed, times out or panics runs neither
+# Kill the Vada holders tests started and outlived: a test binary that is killed, times out or panics runs neither
 # its cleanup nor holdertest.Main's leak check, and a holder detaches and runs on until its idle timeout. Only a holder
 # run from orrery in a test scratch directory orrery-holder-bin-<pid>-<digits> whose test binary <pid> is gone is killed
 # (internal/holdertest.Reaper). check and check-changed run it first.
@@ -309,15 +309,15 @@ android-test:
     nix develop .#android -c gradle -p android assembleDebug lintDebug test
 
 # Build the debug APK and install it on the connected device. A fresh install
-# starts with $ORRERY_DEFAULT_SERVER as its server address (an install that
+# starts with $VADA_DEFAULT_SERVER (legacy $ORRERY_DEFAULT_SERVER) as its server address (an install that
 # saved one in settings keeps it); unset, the app asks for the server. The
 # build names itself by the newest tag, which Settings shows as the version.
 android-install:
     nix develop .#android -c bash -ceu '\
-        gradle -p android assembleDebug -Porrery.defaultServer="${ORRERY_DEFAULT_SERVER:-}" -Porrery.version="$(git describe --tags --abbrev=0)"; \
+        gradle -p android assembleDebug -Pvada.defaultServer="${VADA_DEFAULT_SERVER-${ORRERY_DEFAULT_SERVER:-}}" -Pvada.version="$(git describe --tags --abbrev=0)"; \
         adb install -r android/app/build/outputs/apk/debug/app-debug.apk'
 
-# Regenerate the Orrery Mono subsets (Regular, Bold, Italic) of Maple Mono NF from the flake's pinned nixpkgs, renamed
+# Regenerate the Vada Mono subsets (Regular, Bold, Italic) of Maple Mono NF from the flake's pinned nixpkgs, renamed
 # because the OFL reserves the name, and the Inter faces (inter_regular, inter_bold, inter_italic) from nixpkgs' Inter:
 # its variable faces instanced at wght 400 and 700 upright and 400 italic, every other axis pinned to its default.
 # Both are subset to the same unicodes.
@@ -336,8 +336,8 @@ android-font:
         pyftsubset "$src/share/fonts/truetype/MapleMono-NF-CN-$style.ttf" \
             --output-file="$tmp/$lower.ttf" --unicodes="$unicodes" --layout-features='*' --name-IDs='*'
         ttx -q -t name -f -o "$tmp/$lower.name.ttx" "$tmp/$lower.ttf"
-        sed -i -e 's/Maple Mono NF CN/Orrery Mono/g' -e 's/MapleMono-NF-CN-/OrreryMono-/g' "$tmp/$lower.name.ttx"
-        ttx -q --no-recalc-timestamp -m "$tmp/$lower.ttf" -o "$res/font/orrery_mono_$lower.ttf" "$tmp/$lower.name.ttx"
+        sed -i -e 's/Maple Mono NF CN/Vada Mono/g' -e 's/MapleMono-NF-CN-/VadaMono-/g' "$tmp/$lower.name.ttx"
+        ttx -q --no-recalc-timestamp -m "$tmp/$lower.ttf" -o "$res/font/vada_mono_$lower.ttf" "$tmp/$lower.name.ttx"
     done
     inter_src="$inter/share/fonts/truetype"
     fonttools varLib.instancer --static --no-recalc-timestamp "$inter_src/InterVariable.ttf" wght=400 -o "$tmp/inter-regular.ttf"
@@ -352,7 +352,7 @@ android-font:
 engine-accept *args:
     go run ./internal/engine/capture/cmd/enginecapture accept {{args}}
 
-# Regenerate docs/img/tree.png: the real `orrery tree`, built from this tree,
+# Regenerate docs/img/tree.png: the real `vada tree`, built from this tree,
 # full-frame in VHS's terminal (Catppuccin Mocha, Maple Mono NF) against the
 # private tmux server that docs/tui/fixture.sh start builds. Runs under the
 # tui-shots devenv profile, so vhs, ttyd and chromium stay out of the default

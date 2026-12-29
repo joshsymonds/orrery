@@ -817,7 +817,7 @@ public  final class Schedule extends
   /**
    * <pre>
    * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-   * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+   * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
    * nothing is wrong.
    * </pre>
    *
@@ -831,7 +831,7 @@ public  final class Schedule extends
   /**
    * <pre>
    * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-   * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+   * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
    * nothing is wrong.
    * </pre>
    *
@@ -846,7 +846,7 @@ public  final class Schedule extends
   /**
    * <pre>
    * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-   * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+   * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
    * nothing is wrong.
    * </pre>
    *
@@ -862,7 +862,7 @@ public  final class Schedule extends
   /**
    * <pre>
    * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-   * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+   * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
    * nothing is wrong.
    * </pre>
    *
@@ -875,7 +875,7 @@ public  final class Schedule extends
   /**
    * <pre>
    * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-   * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+   * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
    * nothing is wrong.
    * </pre>
    *
@@ -2140,7 +2140,7 @@ public  final class Schedule extends
     /**
      * <pre>
      * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-     * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+     * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
      * nothing is wrong.
      * </pre>
      *
@@ -2154,7 +2154,7 @@ public  final class Schedule extends
     /**
      * <pre>
      * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-     * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+     * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
      * nothing is wrong.
      * </pre>
      *
@@ -2169,7 +2169,7 @@ public  final class Schedule extends
     /**
      * <pre>
      * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-     * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+     * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
      * nothing is wrong.
      * </pre>
      *
@@ -2186,7 +2186,7 @@ public  final class Schedule extends
     /**
      * <pre>
      * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-     * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+     * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
      * nothing is wrong.
      * </pre>
      *
@@ -2201,7 +2201,7 @@ public  final class Schedule extends
     /**
      * <pre>
      * Why the due run has not started, such as an unknown host or a missing directory. The run stays due and is tried again
-     * until it starts, so fixing the cause or editing the selection is enough. Orrery never runs it elsewhere. Empty when
+     * until it starts, so fixing the cause or editing the selection is enough. Vada never runs it elsewhere. Empty when
      * nothing is wrong.
      * </pre>
      *

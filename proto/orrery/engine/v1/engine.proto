@@ -4,8 +4,8 @@ package orrery.engine.v1;
 
 import "orrery/engine/v1/goals.proto";
 
-// Engine drives headless Claude Code sessions. orreryd serves it on a private socket in the runtime directory, mode
-// 0600, and never on the public orrery serve API.
+// Engine drives headless Claude Code sessions. vadad serves it on a private socket in the runtime directory, mode
+// 0600, and never on the public vada serve API.
 service Engine {
   // Start starts a headless session in an existing absolute directory with a first prompt and returns once its row
   // exists and its process is spawned. A start that names an existing session's id returns that id and starts nothing.
@@ -42,13 +42,13 @@ service Engine {
   // session is not running, or when prompt_id is empty.
   rpc Withdraw(WithdrawRequest) returns (WithdrawResponse);
 
-  // NotNow has orreryd store the not-now mark on an open question, which keeps it off the owner's list until BringBack.
+  // NotNow has vadad store the not-now mark on an open question, which keeps it off the owner's list until BringBack.
   rpc NotNow(NotNowRequest) returns (NotNowResponse);
 
-  // BringBack has orreryd clear the not-now mark on an open question.
+  // BringBack has vadad clear the not-now mark on an open question.
   rpc BringBack(BringBackRequest) returns (BringBackResponse);
 
-  // Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
+  // Rename has vadad set a headless session's title to the owner's words, which no model write replaces.
   rpc Rename(RenameRequest) returns (RenameResponse);
 
   // ArchiveRow marks the list row of kind and id archived, at the time of the call. kind is session or headless.
@@ -60,7 +60,7 @@ service Engine {
 
 // PaneSends keeps the record of the texts serve sends to panes.
 service PaneSends {
-  // Record stores one text serve sent to a pane, stamped with orreryd's clock.
+  // Record stores one text serve sent to a pane, stamped with vadad's clock.
   rpc Record(PaneSendsRecordRequest) returns (PaneSendsRecordResponse);
 }
 
@@ -78,14 +78,14 @@ message StartRequest {
   // The model to run. Empty takes the selected harness's default.
   string model = 3;
 
-  // A session id the client chooses, 32 lowercase hex digits. Empty means orreryd mints one. A start whose id names
+  // A session id the client chooses, 32 lowercase hex digits. Empty means vadad mints one. A start whose id names
   // an existing session starts nothing and returns that id.
   string id = 4;
 
   // The client that sent the request, such as orrery-android. Empty means none.
   string client = 5;
 
-  // The orrery name of the host the session runs on. Empty takes the configured default or the controller.
+  // The Vada name of the host the session runs on. Empty takes the configured default or the controller.
   string host = 6;
 
   // The new conversation's title. Empty means none.
@@ -174,7 +174,7 @@ message DeclineRequest {
   // The pane's Pane.question_hash. Empty for headless.
   string question_hash = 4;
 
-  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
   // controller's own host.
   string host = 5;
 }
@@ -247,7 +247,7 @@ message NotNowRequest {
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
 
-  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
   // controller's own host.
   string host = 6;
 }
@@ -272,7 +272,7 @@ message BringBackRequest {
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
 
-  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
   // controller's own host.
   string host = 6;
 }
@@ -327,7 +327,7 @@ message PaneSendsRecordRequest {
   // The client that sent the text, such as orrery-android. Empty means none.
   string client = 3;
 
-  // The orrery name of the host whose pane the text went to.
+  // The Vada name of the host whose pane the text went to.
   string host = 4;
 }
 

@@ -72,7 +72,7 @@ public interface NoticeKeyOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the pane's host. It is set with pane and only with pane.
+   * The Vada name of the pane's host. It is set with pane and only with pane.
    * </pre>
    *
    * <code>string host = 6 [json_name = "host"];</code>
@@ -81,7 +81,7 @@ public interface NoticeKeyOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the pane's host. It is set with pane and only with pane.
+   * The Vada name of the pane's host. It is set with pane and only with pane.
    * </pre>
    *
    * <code>string host = 6 [json_name = "host"];</code>

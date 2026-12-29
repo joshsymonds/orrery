@@ -105,11 +105,11 @@ type EngineClient interface {
 	// texts hold that message's text when Claude cancelled it, and none when Claude had already taken it in, when the
 	// session is not running, or when prompt_id is empty.
 	Withdraw(context.Context, *connect.Request[v1.WithdrawRequest]) (*connect.Response[v1.WithdrawResponse], error)
-	// NotNow has orreryd store the not-now mark on an open question, which keeps it off the owner's list until BringBack.
+	// NotNow has vadad store the not-now mark on an open question, which keeps it off the owner's list until BringBack.
 	NotNow(context.Context, *connect.Request[v1.NotNowRequest]) (*connect.Response[v1.NotNowResponse], error)
-	// BringBack has orreryd clear the not-now mark on an open question.
+	// BringBack has vadad clear the not-now mark on an open question.
 	BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error)
-	// Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
+	// Rename has vadad set a headless session's title to the owner's words, which no model write replaces.
 	Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error)
 	// ArchiveRow marks the list row of kind and id archived, at the time of the call. kind is session or headless.
 	ArchiveRow(context.Context, *connect.Request[v1.ArchiveRowRequest]) (*connect.Response[v1.ArchiveRowResponse], error)
@@ -331,11 +331,11 @@ type EngineHandler interface {
 	// texts hold that message's text when Claude cancelled it, and none when Claude had already taken it in, when the
 	// session is not running, or when prompt_id is empty.
 	Withdraw(context.Context, *connect.Request[v1.WithdrawRequest]) (*connect.Response[v1.WithdrawResponse], error)
-	// NotNow has orreryd store the not-now mark on an open question, which keeps it off the owner's list until BringBack.
+	// NotNow has vadad store the not-now mark on an open question, which keeps it off the owner's list until BringBack.
 	NotNow(context.Context, *connect.Request[v1.NotNowRequest]) (*connect.Response[v1.NotNowResponse], error)
-	// BringBack has orreryd clear the not-now mark on an open question.
+	// BringBack has vadad clear the not-now mark on an open question.
 	BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error)
-	// Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
+	// Rename has vadad set a headless session's title to the owner's words, which no model write replaces.
 	Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error)
 	// ArchiveRow marks the list row of kind and id archived, at the time of the call. kind is session or headless.
 	ArchiveRow(context.Context, *connect.Request[v1.ArchiveRowRequest]) (*connect.Response[v1.ArchiveRowResponse], error)
@@ -531,7 +531,7 @@ func (UnimplementedEngineHandler) UnarchiveRow(context.Context, *connect.Request
 
 // PaneSendsClient is a client for the orrery.engine.v1.PaneSends service.
 type PaneSendsClient interface {
-	// Record stores one text serve sent to a pane, stamped with orreryd's clock.
+	// Record stores one text serve sent to a pane, stamped with vadad's clock.
 	Record(context.Context, *connect.Request[v1.PaneSendsRecordRequest]) (*connect.Response[v1.PaneSendsRecordResponse], error)
 }
 
@@ -567,7 +567,7 @@ func (c *paneSendsClient) Record(ctx context.Context, req *connect.Request[v1.Pa
 
 // PaneSendsHandler is an implementation of the orrery.engine.v1.PaneSends service.
 type PaneSendsHandler interface {
-	// Record stores one text serve sent to a pane, stamped with orreryd's clock.
+	// Record stores one text serve sent to a pane, stamped with vadad's clock.
 	Record(context.Context, *connect.Request[v1.PaneSendsRecordRequest]) (*connect.Response[v1.PaneSendsRecordResponse], error)
 }
 

@@ -12,8 +12,8 @@ import com.connectrpc.ResponseMessage
  *  project with the saved prompt. A schedule belongs to its project, so stopping or archiving the conversation that
  *  created it leaves it alone. The cron jobs a conversation schedules into itself are separate and never appear here.
  *
- *  orreryd serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
- *  both see the same schedules. orreryd verifies who calls. A conversation reaches only its own project's schedules, and one
+ *  vadad serves this service on its session socket for the agent tools, and serve forwards the page's calls to it, so
+ *  both see the same schedules. vadad verifies who calls. A conversation reaches only its own project's schedules, and one
  *  that names another project, or an id of another project, is refused. A conversation that a schedule started belongs to
  *  that schedule's project, wherever an override runs it. The owner's clients reach every project.
  *

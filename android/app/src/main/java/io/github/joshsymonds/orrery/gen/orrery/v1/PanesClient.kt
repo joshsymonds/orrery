@@ -12,7 +12,7 @@ import com.connectrpc.ServerOnlyStreamInterface
 import com.connectrpc.StreamType
 
 /**
- *  Panes reads and steers the tmux panes orrery tracks, one call for each thing the phone does with a pane.
+ *  Panes reads and steers the tmux panes Vada tracks, one call for each thing the phone does with a pane.
  */
 public class PanesClient(
   private val client: ProtocolClientInterface,

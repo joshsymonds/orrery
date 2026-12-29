@@ -28,7 +28,7 @@ public  final class ScheduleSelection extends
   private java.lang.String host_;
   /**
    * <pre>
-   * The orrery name of the host the conversation runs on.
+   * The Vada name of the host the conversation runs on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -40,7 +40,7 @@ public  final class ScheduleSelection extends
   }
   /**
    * <pre>
-   * The orrery name of the host the conversation runs on.
+   * The Vada name of the host the conversation runs on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -53,7 +53,7 @@ public  final class ScheduleSelection extends
   }
   /**
    * <pre>
-   * The orrery name of the host the conversation runs on.
+   * The Vada name of the host the conversation runs on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -67,7 +67,7 @@ public  final class ScheduleSelection extends
   }
   /**
    * <pre>
-   * The orrery name of the host the conversation runs on.
+   * The Vada name of the host the conversation runs on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -78,7 +78,7 @@ public  final class ScheduleSelection extends
   }
   /**
    * <pre>
-   * The orrery name of the host the conversation runs on.
+   * The Vada name of the host the conversation runs on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -395,7 +395,7 @@ public  final class ScheduleSelection extends
 
     /**
      * <pre>
-     * The orrery name of the host the conversation runs on.
+     * The Vada name of the host the conversation runs on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -407,7 +407,7 @@ public  final class ScheduleSelection extends
     }
     /**
      * <pre>
-     * The orrery name of the host the conversation runs on.
+     * The Vada name of the host the conversation runs on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -420,7 +420,7 @@ public  final class ScheduleSelection extends
     }
     /**
      * <pre>
-     * The orrery name of the host the conversation runs on.
+     * The Vada name of the host the conversation runs on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -435,7 +435,7 @@ public  final class ScheduleSelection extends
     }
     /**
      * <pre>
-     * The orrery name of the host the conversation runs on.
+     * The Vada name of the host the conversation runs on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>
@@ -448,7 +448,7 @@ public  final class ScheduleSelection extends
     }
     /**
      * <pre>
-     * The orrery name of the host the conversation runs on.
+     * The Vada name of the host the conversation runs on.
      * </pre>
      *
      * <code>string host = 1 [json_name = "host"];</code>

@@ -33,7 +33,7 @@ public enum DeviceKind
   DEVICE_KIND_WEB(1),
   /**
    * <pre>
-   * The orrery Android app, on a phone.
+   * The Vada Android app, on a phone.
    * </pre>
    *
    * <code>DEVICE_KIND_ANDROID = 2;</code>
@@ -60,7 +60,7 @@ public enum DeviceKind
   public static final int DEVICE_KIND_WEB_VALUE = 1;
   /**
    * <pre>
-   * The orrery Android app, on a phone.
+   * The Vada Android app, on a phone.
    * </pre>
    *
    * <code>DEVICE_KIND_ANDROID = 2;</code>

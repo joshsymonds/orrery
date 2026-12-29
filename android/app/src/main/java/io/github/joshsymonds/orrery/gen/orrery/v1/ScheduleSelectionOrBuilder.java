@@ -12,7 +12,7 @@ public interface ScheduleSelectionOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the host the conversation runs on.
+   * The Vada name of the host the conversation runs on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>
@@ -21,7 +21,7 @@ public interface ScheduleSelectionOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the host the conversation runs on.
+   * The Vada name of the host the conversation runs on.
    * </pre>
    *
    * <code>string host = 1 [json_name = "host"];</code>

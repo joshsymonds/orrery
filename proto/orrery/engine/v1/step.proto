@@ -4,7 +4,7 @@ package orrery.engine.v1;
 
 import "orrery/engine/v1/goals.proto";
 
-// Steps runs steps: agent loops that end with a checked status. orreryd serves it on the same private socket as Engine,
+// Steps runs steps: agent loops that end with a checked status. vadad serves it on the same private socket as Engine,
 // mode 0600. serve forwards the owner's HoldStep, NudgeStep and StopStep through orrery.v1.Steps, and never calls
 // StartStep.
 service Steps {
@@ -80,7 +80,7 @@ message StartStepRequest {
   // What the step is for. Optional: a start without one gets a model-written purpose.
   string purpose = 16;
 
-  // The orrery name of the host the step runs on. Empty takes hosts.toml's default host, else the host the call arrived
+  // The Vada name of the host the step runs on. Empty takes hosts.toml's default host, else the host the call arrived
   // as, else the controller.
   string host = 17;
 
@@ -189,7 +189,7 @@ message Step {
   // one that is not a string. A key the result holds more than once is read at its last value.
   string summary = 27;
 
-  // The orrery name of the host the step lives on.
+  // The Vada name of the host the step lives on.
   string host = 30;
 
   // What the step is for, as stored at its start; empty when none is stored.

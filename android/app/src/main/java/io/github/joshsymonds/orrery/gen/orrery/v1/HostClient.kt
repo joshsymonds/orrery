@@ -11,7 +11,7 @@ import com.connectrpc.ResponseMessage
 import com.connectrpc.StreamType
 
 /**
- *  Host reads the status of the machine orrery runs on.
+ *  Host reads the status of the machine Vada runs on.
  */
 public class HostClient(
   private val client: ProtocolClientInterface,

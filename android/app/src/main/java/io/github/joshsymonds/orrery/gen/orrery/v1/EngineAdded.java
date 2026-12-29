@@ -160,7 +160,7 @@ public  final class EngineAdded extends
   private boolean managedGoals_;
   /**
    * <pre>
-   * The session was launched with Orrery Goal controls.
+   * The session was launched with Vada Goal controls.
    * </pre>
    *
    * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
@@ -172,7 +172,7 @@ public  final class EngineAdded extends
   }
   /**
    * <pre>
-   * The session was launched with Orrery Goal controls.
+   * The session was launched with Vada Goal controls.
    * </pre>
    *
    * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
@@ -184,7 +184,7 @@ public  final class EngineAdded extends
   }
   /**
    * <pre>
-   * The session was launched with Orrery Goal controls.
+   * The session was launched with Vada Goal controls.
    * </pre>
    *
    * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
@@ -435,7 +435,7 @@ public  final class EngineAdded extends
 
     /**
      * <pre>
-     * The session was launched with Orrery Goal controls.
+     * The session was launched with Vada Goal controls.
      * </pre>
      *
      * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
@@ -447,7 +447,7 @@ public  final class EngineAdded extends
     }
     /**
      * <pre>
-     * The session was launched with Orrery Goal controls.
+     * The session was launched with Vada Goal controls.
      * </pre>
      *
      * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>
@@ -461,7 +461,7 @@ public  final class EngineAdded extends
     }
     /**
      * <pre>
-     * The session was launched with Orrery Goal controls.
+     * The session was launched with Vada Goal controls.
      * </pre>
      *
      * <code>bool managed_goals = 3 [json_name = "managedGoals"];</code>

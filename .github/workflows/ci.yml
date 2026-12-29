@@ -314,7 +314,7 @@ jobs:
           # image. Resolve them once before workers hit Maven in parallel.
           if [[ $WARM != true ]]; then
             source "$RUNNER_TEMP/android-env"
-            gradle -p android test -Porrery.testShard="0/$count"
+            gradle -p android test -Pvada.testShard="0/$count"
             start=1
           fi
           echo "shards=$(jq -cn --argjson start "$start" --argjson count "$count" '[range($start; $count) | "\(.)/\($count)"]')" >> "$GITHUB_OUTPUT"
@@ -359,7 +359,7 @@ jobs:
           JAVA_TOOL_OPTIONS: -XX:TieredStopAtLevel=1
         run: |
           source "$RUNNER_TEMP/android-env"
-          gradle -p android test -Porrery.testShard="$SHARD"
+          gradle -p android test -Pvada.testShard="$SHARD"
       - name: Show assertion details from failed Android tests
         if: failure() && matrix.shard != 'lint'
         run: grep -h '<failure ' android/app/build/test-results/*/TEST-*.xml || true

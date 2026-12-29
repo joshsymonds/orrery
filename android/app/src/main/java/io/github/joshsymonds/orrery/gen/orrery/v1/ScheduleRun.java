@@ -278,7 +278,7 @@ public  final class ScheduleRun extends
   private long missed_;
   /**
    * <pre>
-   * How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+   * How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
    * </pre>
    *
    * <code>int64 missed = 6 [json_name = "missed"];</code>
@@ -290,7 +290,7 @@ public  final class ScheduleRun extends
   }
   /**
    * <pre>
-   * How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+   * How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
    * </pre>
    *
    * <code>int64 missed = 6 [json_name = "missed"];</code>
@@ -302,7 +302,7 @@ public  final class ScheduleRun extends
   }
   /**
    * <pre>
-   * How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+   * How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
    * </pre>
    *
    * <code>int64 missed = 6 [json_name = "missed"];</code>
@@ -941,7 +941,7 @@ public  final class ScheduleRun extends
 
     /**
      * <pre>
-     * How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+     * How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
      * </pre>
      *
      * <code>int64 missed = 6 [json_name = "missed"];</code>
@@ -953,7 +953,7 @@ public  final class ScheduleRun extends
     }
     /**
      * <pre>
-     * How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+     * How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
      * </pre>
      *
      * <code>int64 missed = 6 [json_name = "missed"];</code>
@@ -967,7 +967,7 @@ public  final class ScheduleRun extends
     }
     /**
      * <pre>
-     * How many earlier matches this run stands in for, because orrery was away or the run was held up. They were not run.
+     * How many earlier matches this run stands in for, because Vada was away or the run was held up. They were not run.
      * </pre>
      *
      * <code>int64 missed = 6 [json_name = "missed"];</code>

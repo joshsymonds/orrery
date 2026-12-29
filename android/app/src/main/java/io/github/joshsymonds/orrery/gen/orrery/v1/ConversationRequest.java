@@ -132,7 +132,7 @@ public  final class ConversationRequest extends
   private java.lang.String host_;
   /**
    * <pre>
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
@@ -146,7 +146,7 @@ public  final class ConversationRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
@@ -161,7 +161,7 @@ public  final class ConversationRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
@@ -177,7 +177,7 @@ public  final class ConversationRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
@@ -190,7 +190,7 @@ public  final class ConversationRequest extends
   }
   /**
    * <pre>
-   * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+   * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
    * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
@@ -418,7 +418,7 @@ public  final class ConversationRequest extends
 
     /**
      * <pre>
-     * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+     * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
      * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
@@ -432,7 +432,7 @@ public  final class ConversationRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+     * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
      * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
@@ -447,7 +447,7 @@ public  final class ConversationRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+     * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
      * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
@@ -464,7 +464,7 @@ public  final class ConversationRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+     * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
      * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
@@ -479,7 +479,7 @@ public  final class ConversationRequest extends
     }
     /**
      * <pre>
-     * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
+     * The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
      * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>

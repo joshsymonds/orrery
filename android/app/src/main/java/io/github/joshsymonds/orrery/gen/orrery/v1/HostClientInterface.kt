@@ -8,7 +8,7 @@ import com.connectrpc.Headers
 import com.connectrpc.ResponseMessage
 
 /**
- *  Host reads the status of the machine orrery runs on.
+ *  Host reads the status of the machine Vada runs on.
  */
 public interface HostClientInterface {
   /**

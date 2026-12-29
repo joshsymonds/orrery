@@ -92,7 +92,7 @@ public interface DeclineRequestOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    * </pre>
    *
@@ -102,7 +102,7 @@ public interface DeclineRequestOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * The Vada name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
    * controller's own host.
    * </pre>
    *

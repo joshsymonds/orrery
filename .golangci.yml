@@ -572,7 +572,7 @@ linters:
         text: 'return both a `nil` error and an invalid value'
 
       # A desk link runs its caller-supplied stream command (ssh with the host after --, or the
-      # configured orrery) with argv and no shell, as for hoststatus.
+      # configured vada) with argv and no shell, as for hoststatus.
       - path: 'internal/desk/link\.go'
         linters:
           - gosec

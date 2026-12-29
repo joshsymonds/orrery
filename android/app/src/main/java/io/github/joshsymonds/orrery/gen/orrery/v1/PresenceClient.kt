@@ -12,7 +12,7 @@ import com.connectrpc.StreamType
 
 /**
  *  Presence takes the web page's reports of its newest input. serve dates each by its own clock and forwards it to
- *  orreryd.
+ *  vadad.
  */
 public class PresenceClient(
   private val client: ProtocolClientInterface,

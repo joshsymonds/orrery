@@ -31,7 +31,7 @@ type NoticeKey struct {
 	Session string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
 	// The alert's name.
 	Alert string `protobuf:"bytes,5,opt,name=alert,proto3" json:"alert,omitempty"`
-	// The orrery name of the pane's host. It is set with pane and only with pane.
+	// The Vada name of the pane's host. It is set with pane and only with pane.
 	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	// The limit question's account, as <account id>@<reset>: the account's id, and the limit's reset in unix seconds, 0
 	// when the limit names none.
@@ -383,7 +383,7 @@ func (*NoticesSeenResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_notice_proto_rawDescGZIP(), []int{5}
 }
 
-// ListedNotice is one notice in the notice history: a notice orreryd showed at the desk or sent away with its desk text
+// ListedNotice is one notice in the notice history: a notice vadad showed at the desk or sent away with its desk text
 // built.
 type ListedNotice struct {
 	state protoimpl.MessageState `protogen:"open.v1"`

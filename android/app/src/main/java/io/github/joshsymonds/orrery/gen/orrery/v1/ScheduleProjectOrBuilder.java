@@ -12,7 +12,7 @@ public interface ScheduleProjectOrBuilder extends
 
   /**
    * <pre>
-   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * The Vada name of the project's host. Empty in a request means the calling conversation's host, and the controller's
    * own for the owner.
    * </pre>
    *
@@ -22,7 +22,7 @@ public interface ScheduleProjectOrBuilder extends
   java.lang.String getHost();
   /**
    * <pre>
-   * The orrery name of the project's host. Empty in a request means the calling conversation's host, and the controller's
+   * The Vada name of the project's host. Empty in a request means the calling conversation's host, and the controller's
    * own for the owner.
    * </pre>
    *

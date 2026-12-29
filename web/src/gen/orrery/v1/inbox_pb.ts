@@ -218,7 +218,7 @@ export const AlertAckSchema: GenMessage<AlertAck> = /*@__PURE__*/
   messageDesc(file_orrery_v1_inbox, 3);
 
 /**
- * ClientMessage is a message a device sends to orrery, as one of the requests the orrery.v1 calls take.
+ * ClientMessage is a message a device sends to Vada, as one of the requests the orrery.v1 calls take.
  *
  * @generated from message orrery.v1.ClientMessage
  */
@@ -363,7 +363,7 @@ export type ConversationAck = Message<"orrery.v1.ConversationAck"> & {
   pane: string;
 
   /**
-   * The orrery name of the host the pane runs on. Set with pane, and empty when session names the conversation.
+   * The Vada name of the host the pane runs on. Set with pane, and empty when session names the conversation.
    *
    * @generated from field: string host = 2;
    */
@@ -691,7 +691,7 @@ export enum DeviceKind {
   WEB = 1,
 
   /**
-   * The orrery Android app, on a phone.
+   * The Vada Android app, on a phone.
    *
    * @generated from enum value: DEVICE_KIND_ANDROID = 2;
    */

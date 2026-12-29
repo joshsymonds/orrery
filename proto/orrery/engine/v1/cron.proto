@@ -2,8 +2,8 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
-// Crons answers the cron tools a headless session calls: CronCreate, CronDelete and CronList. The `orrery hook cron`
-// PreToolUse hook forwards each call here, so orreryd keeps the job and the session can sleep until it is due. The
+// Crons answers the cron tools a headless session calls: CronCreate, CronDelete and CronList. The `vada hook cron`
+// PreToolUse hook forwards each call here, so vadad keeps the job and the session can sleep until it is due. The
 // calling session travels in the Orrery-Session header, not in the message.
 service Crons {
   // CronCall answers one cron tool call. The reason is the full text the agent reads.

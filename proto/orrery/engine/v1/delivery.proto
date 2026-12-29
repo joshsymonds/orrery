@@ -1378,7 +1378,7 @@ message ShippingWindow {
   string zone = 4;
 }
 
-// A judgement that one Change bears on another. Orrery never infers one.
+// A judgement that one Change bears on another. Vada never infers one.
 message ShippingRelation {
   string id = 1;
   string actor = 2;
