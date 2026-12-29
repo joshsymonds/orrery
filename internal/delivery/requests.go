@@ -482,17 +482,35 @@ func (c *Controller) liveDemand(ctx context.Context, skip string, consumers []st
 		if !deliveryAttempt(a) {
 			return true, nil
 		}
-		// Release authority includes the project lane and controller-ordered receipts.
-		current, err := c.load(ctx, id)
-		if err != nil {
-			return false, err
-		}
-		cmd := current.attempt(name)
-		if current.demands(cmd, consumer) && c.authorizeDelivery(ctx, current, cmd, "") == nil {
-			return true, nil
+		if wanted, err := c.deliveryDemand(ctx, id, name, consumer); wanted || err != nil {
+			return wanted, err
 		}
 	}
 	return false, nil
+}
+
+// Release authority includes the project lane and controller-ordered receipts.
+func (c *Controller) deliveryDemand(ctx context.Context, id, name, consumer string) (bool, error) {
+	current, err := c.load(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	cmd := current.attempt(name)
+	if !current.demands(cmd, consumer) {
+		return false, nil
+	}
+	// Older controllers could save Started and Host before track without
+	// the ticket. Fleet recovery can reach the probe before showFlight.
+	if cmd.Started != 0 && cmd.Placement != nil && cmd.Placement.Fence == 0 {
+		r, failure := c.startedRun(ctx, cmd.Execution)
+		if failure != nil {
+			return false, failure
+		}
+		if r != nil && r.Host == cmd.Host && r.LaunchedAt.UnixMilli() == cmd.Started {
+			showTicket(cmd.Placement, r)
+		}
+	}
+	return c.authorizeDelivery(ctx, current, cmd, "") == nil, nil
 }
 
 func (s *state) demands(a *v1.CommandAttempt, consumer string) bool {
@@ -636,9 +654,36 @@ func (c *Controller) enqueueOrder(ctx context.Context, s *state, a *v1.CommandAt
 	if !known {
 		c.wakeFleet()
 	}
-	if p.Outcome == joinedRun && v.action == fleet.ActionBlocked &&
-		scheduledPayer(run.Budget) != scheduledPayer(o.Request.Budget) {
+	if p.Outcome != joinedRun || v.action != fleet.ActionBlocked {
+		return nil
+	}
+	return c.blockedJoin(ctx, s, a, o, run)
+}
+
+// LaunchFor keeps a transferred budget even on refusal. The producer's
+// spool still identifies the original enqueue.
+func (c *Controller) blockedJoin(
+	ctx context.Context,
+	s *state,
+	a *v1.CommandAttempt,
+	o *order,
+	run fleet.Request,
+) error {
+	payer, err := c.ledger.BlockedPayer(ctx, run.ID)
+	if err != nil {
+		return fmt.Errorf("read blocked payer: %w", err)
+	}
+	if payer == "" {
+		return nil
+	}
+	if payer != scheduledPayer(o.Request.Budget) {
 		return c.askAnew(ctx, s, a, o)
+	}
+	if payer != scheduledPayer(run.Budget) {
+		// queueRun refreshed only the producer's account. A policy
+		// change can make this subscriber's account affordable again.
+		_, err = c.bearerBudget(ctx, o.consumer(), run, run.Budget)
+		return err
 	}
 	return nil
 }
