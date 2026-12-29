@@ -17,13 +17,13 @@ import (
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// routesImportVerb is the verb of `orrery routes` that stores a routes file.
+// routesImportVerb is the verb of `vada routes` that stores a routes file.
 const routesImportVerb = "import"
 
-// routesForm is the form `orrery routes` takes, for the usage error of a wrong argument list.
+// routesForm is the form `vada routes` takes, for the usage error of a wrong argument list.
 const routesForm = "import FILE"
 
-// runRoutes runs `orrery routes import FILE`. It calls the Accounts service on the session socket beside the daemon
+// runRoutes runs `vada routes import FILE`. It calls the Accounts service on the session socket beside the daemon
 // socket, so the command opens no listener and no store.
 func runRoutes(ctx context.Context, opts globals, args []string, stdout io.Writer, getenv func(string) string) error {
 	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
@@ -35,9 +35,9 @@ func runRoutes(ctx context.Context, opts globals, args []string, stdout io.Write
 	return routesCommand(ctx, accounts, args, stdout)
 }
 
-// routesCommand implements `orrery routes`. Its one form, import FILE, parses the routes file FILE with
+// routesCommand implements `vada routes`. Its one form, import FILE, parses the routes file FILE with
 // llmroutes.ParseFile and stores the registry through ReplaceRoutes, which holds it to the rules of Routes.Replace. It
-// prints the seat and context counts of the registry the store holds. A file that the parser or orreryd refuses returns
+// prints the seat and context counts of the registry the store holds. A file that the parser or vadad refuses returns
 // an error and stores nothing. A wrong argument list is a usage error and calls nothing. import takes no flags, so a
 // help flag after it asks for the usage and any other flag is refused, rather than read as FILE.
 func routesCommand(
@@ -46,7 +46,7 @@ func routesCommand(
 	if len(args) == 0 || args[0] != routesImportVerb {
 		return usagef("routes: want %s", routesForm)
 	}
-	flags := flag.NewFlagSet("orrery routes import", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vada routes import", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	if err := flags.Parse(args[1:]); err != nil {
 		return usagef("routes import: %w", err)

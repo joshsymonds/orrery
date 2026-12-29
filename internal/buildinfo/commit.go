@@ -1,12 +1,12 @@
-// Package buildinfo holds the build marker in which a build of orrery records the commit it was built from, and the
+// Package buildinfo holds the build marker in which a build of Vada records the commit it was built from, and the
 // form of the full commit id it holds.
 package buildinfo
 
 import "regexp"
 
-// CommitFile is where a build of orrery records the commit it was built from, under the build's output: one line, the
+// CommitFile is where a build of Vada records the commit it was built from, under the build's output: one line, the
 // full commit id, or an empty file for a build from a tree with no commit. flake.nix writes it. It is read two
-// directories above an executable by orrery node to report its build and by orrery version to print it.
+// directories above an executable by vada node to report its build and by vada version to print it.
 const CommitFile = "share/orrery/commit"
 
 // commitPattern is the form of a full commit id, SHA-1 or SHA-256.

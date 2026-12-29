@@ -8,10 +8,10 @@ import (
 	"github.com/joshsymonds/vada/internal/buildinfo"
 )
 
-// unknownCommit is what `orrery version` prints when the installed build records no usable commit.
+// unknownCommit is what `vada version` prints when the installed build records no usable commit.
 const unknownCommit = "unknown"
 
-// versionCommand runs `orrery version`, which prints the full commit the installed orrery was built from, as nodeBuild
+// versionCommand runs `vada version`, which prints the full commit the installed Vada binary was built from, as nodeBuild
 // reads it from the build marker beside the executable, and never contacts the controller or reads the working
 // directory. A marker that is missing, unreadable or not one full SHA-1 or SHA-256 commit id prints unknown. Any
 // argument is a usage error.

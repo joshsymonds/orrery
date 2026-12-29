@@ -293,7 +293,7 @@ func TestSessionOffRefusesAtOnce(t *testing.T) {
 			clock := newRetryClock()
 			begin := clock.Now()
 			err := session(t.Context(), clock, daemon, tc.args, &strings.Builder{}, nil)
-			want := fmt.Sprintf("session %s: orreryd takes no session commands on %s; start it with --sessions",
+			want := fmt.Sprintf("session %s: vadad takes no session commands on %s; start it with --sessions",
 				tc.verb, protocol.SessionSocketPath(daemon))
 			if err == nil || err.Error() != want {
 				t.Errorf("error = %v, want %q", err, want)

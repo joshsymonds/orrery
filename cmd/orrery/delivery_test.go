@@ -279,7 +279,7 @@ func TestDeliveryCommandIsRefusedInsideASession(t *testing.T) {
 				if got.code != exitFailure || got.stdout != "" {
 					t.Fatalf("exit %d stdout %q, want exit %d and no stdout", got.code, got.stdout, exitFailure)
 				}
-				if !strings.Contains(got.stderr, "owner") || !strings.Contains(got.stderr, "orrery tool") {
+				if !strings.Contains(got.stderr, "owner") || !strings.Contains(got.stderr, "vada tool") {
 					t.Errorf("stderr %q does not name the owner and what a session can run", got.stderr)
 				}
 				if calls := fake.take(); len(calls) != 0 {
@@ -436,12 +436,12 @@ func mcpToolNames(t *testing.T, getenv func(string) string, daemon string, args 
 	return names
 }
 
-// commandToolNames returns the tools that `orrery tool --help` lists.
+// commandToolNames returns the tools that `vada tool --help` lists.
 func commandToolNames(t *testing.T, getenv func(string) string, daemon string) []string {
 	t.Helper()
 	got := runToolCommand(t, getenv, daemon, "", "--help")
 	if got.code != exitOK {
-		t.Fatalf("orrery tool --help exit = %d; stderr %q", got.code, got.stderr)
+		t.Fatalf("vada tool --help exit = %d; stderr %q", got.code, got.stderr)
 	}
 	var names []string
 	for line := range strings.Lines(got.stdout) {
@@ -464,10 +464,10 @@ func TestDeliverySessionGetsOnlyTheDeliveryTools(t *testing.T) {
 		}
 	}
 	if got := commandToolNames(t, getenv, daemon); !slices.Equal(got, want) {
-		t.Errorf("orrery tool --help lists %v, want %v", got, want)
+		t.Errorf("vada tool --help lists %v, want %v", got, want)
 	}
 	if got := runToolCommand(t, getenv, daemon, stepStartArgs(t), "step_start"); got.code != exitUsage {
-		t.Errorf("orrery tool step_start exit = %d stdout %q, want exit %d", got.code, got.stdout, exitUsage)
+		t.Errorf("vada tool step_start exit = %d stdout %q, want exit %d", got.code, got.stdout, exitUsage)
 	}
 }
 
@@ -619,7 +619,7 @@ func roleCalls(t *testing.T, parts []string) []roleCall {
 	return calls
 }
 
-// TestDeliveryToolsCarryRoleCalls makes every role call over MCP and as orrery tool. Each reaches the service as the
+// TestDeliveryToolsCarryRoleCalls makes every role call over MCP and as vada tool. Each reaches the service as the
 // request its arguments spell, from the delivery session, and answers with the response as protojson.
 func TestDeliveryToolsCarryRoleCalls(t *testing.T) {
 	t.Parallel()
@@ -642,7 +642,7 @@ func TestDeliveryToolsCarryRoleCalls(t *testing.T) {
 
 		got := runToolCommand(t, getenv, daemon, call.args, call.tool)
 		if got.code != exitOK || got.stdout != reply.text+"\n" {
-			t.Fatalf("orrery tool %s %s: exit %d stdout %q stderr %q, want exit %d and %q", call.tool, call.name,
+			t.Fatalf("vada tool %s %s: exit %d stdout %q stderr %q, want exit %d and %q", call.tool, call.name,
 				got.code, got.stdout, got.stderr, exitOK, reply.text)
 		}
 		asCommand := requireOneCall(t, fake.take(), call.method, call.request)

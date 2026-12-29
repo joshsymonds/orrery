@@ -46,14 +46,14 @@ import (
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
-// nodeClaude is the claude binary that the agent's sessions and summaries run, as orreryd's --claude default names it.
+// nodeClaude is the claude binary that the agent's sessions and summaries run, as vadad's --claude default names it.
 const nodeClaude = "claude"
 
 // reportTimeout bounds one report's call to the controller, which goes through sessions.sock: a seen, read or input
 // report.
 const reportTimeout = 10 * time.Second
 
-// nodeConfig is the command line of orrery node, as parseNode reads it, with the seams that tests set. Production
+// nodeConfig is the command line of vada node, as parseNode reads it, with the seams that tests set. Production
 // leaves every seam zero.
 type nodeConfig struct {
 	server     tmuxctl.Server
@@ -78,7 +78,7 @@ type nodeConfig struct {
 	seams         nodeSeams
 }
 
-// nodeSeams are the test seams of orrery node. Each zero field takes the production value.
+// nodeSeams are the test seams of vada node. Each zero field takes the production value.
 type nodeSeams struct {
 	// stateDir is the state directory that holds the holders. Empty takes the directory of the store file.
 	stateDir string
@@ -100,7 +100,7 @@ type nodeSeams struct {
 	rootFS fs.FS
 }
 
-// runNode runs `orrery node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
+// runNode runs `vada node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
 // server named by the global flags is the one its panes are of. It also serves the daemon socket that the global
 // --socket names and the notices.sock beside it. In the remote form it serves the sessions.sock beside them, which
 // forwards to --relay. In the controller form, which --session-socket names, it dials that sessions.sock directly.
@@ -117,12 +117,12 @@ func runNode(ctx context.Context, opts globals, args []string, stderr io.Writer,
 	return serveNode(ctx, cfg, stderr, getenv)
 }
 
-// parseNode reads the flags of orrery node. Each refusal is a usage error that names the flag or argument it refuses.
+// parseNode reads the flags of vada node. Each refusal is a usage error that names the flag or argument it refuses.
 // The remote form needs --relay, the address the sessions.sock forwarder dials, and --secret-file. The controller form,
 // which runs on the controller's own machine, takes --session-socket instead, the absolute path of the controller's
 // sessions.sock, which it dials directly, so it takes neither --relay nor --secret-file.
 func parseNode(args []string) (nodeConfig, error) {
-	flags := flag.NewFlagSet("orrery node", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vada node", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	controller := flags.String("controller", "", "node name of the controller whose calls the agent serves")
 	relay := flags.String("relay", "", "HOST:PORT of the controller's relay")
@@ -320,7 +320,7 @@ func nodeReadings(cfg nodeConfig) func(context.Context) (node.Load, error) {
 	}
 }
 
-// nodeBuild returns the full commit that the running orrery was built from. A build records it in
+// nodeBuild returns the full commit that the running Vada binary was built from. A build records it in
 // buildinfo.CommitFile, two directories above its executable. It returns "" when the executable or that file cannot be
 // read, so that a host whose build records no commit reports none.
 func nodeBuild(logger *slog.Logger) string {
@@ -407,7 +407,7 @@ func nodeStateDirOf(cfg nodeConfig, getenv func(string) string) (string, error) 
 
 // newNodeAgent returns the agent that cfg describes, and the panes of this machine that it serves, which report their
 // seen marks through local. Its holders are a holderhost.Local over stateDir, with the environment, shell and scope
-// that orreryd's local holders run with, so a restart finds the holders a previous run left.
+// that vadad's local holders run with, so a restart finds the holders a previous run left.
 func newNodeAgent(
 	ctx context.Context, cfg nodeConfig, stateDir string, logger *slog.Logger, getenv func(string) string,
 	local localSockets,
@@ -866,7 +866,7 @@ func nodeHostDirs(getenv func(string) string) (configDir, claudeDir string, err 
 	return filepath.Join(configHome, "orrery"), claudeDir, nil
 }
 
-// nodeStateDir returns the absolute directory that the store file lies in, which is the state directory orreryd's
+// nodeStateDir returns the absolute directory that the store file lies in, which is the state directory vadad's
 // sessions use.
 func nodeStateDir(getenv func(string) string) (string, error) {
 	storePath, err := store.Path(getenv)

@@ -29,12 +29,12 @@ const deliveryName = "delivery"
 
 // errDeliveryOwner refuses an owner operation inside a session. The service decides authority from the caller it is
 // sent; this refusal says so before anything is sent.
-var errDeliveryOwner = errors.New("delivery: only the owner agrees, controls and inspects here, outside any orrery " +
-	"session; `orrery tool --help` lists what this session can run")
+var errDeliveryOwner = errors.New("delivery: only the owner agrees, controls and inspects here, outside any Vada " +
+	"session; `vada tool --help` lists what this session can run")
 
-// runDelivery implements `orrery delivery agree|control|guide|inspect|fleet|tell|move|recover`, the owner's operations of the
+// runDelivery implements `vada delivery agree|control|guide|inspect|fleet|tell|move|recover`, the owner's operations of the
 // Delivery service. It reads the request as one protojson object on stdin, where empty stdin is {}, and prints the
-// response as protojson. A session orrery started is refused. Only recover works without the service.
+// response as protojson. A session Vada started is refused. Only recover works without the service.
 func runDelivery(
 	ctx context.Context, opts globals, args []string, stdin io.Reader, stdout io.Writer, getenv func(string) string,
 ) error {

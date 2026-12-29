@@ -1,4 +1,4 @@
-[38;2;181;154;255mKeys[39m
+[38;2;181;154;255mVada tree keys[39m
 [38;2;193;181;255mj, down[39m  move the cursor one row down
 [38;2;193;181;255mk, up[39m    move the cursor one row up
 [38;2;193;181;255mn[39m        move to the next unseen row after the cursor, wrapping around

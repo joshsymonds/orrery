@@ -75,7 +75,7 @@ func newHostKeeperOn(
 			}
 		},
 		StartAwait: func(host, kind string) {
-			logger.ErrorContext(ctx, "host work refused under orreryd's start", "host", host, "kind", kind)
+			logger.ErrorContext(ctx, "host work refused during vadad startup", "host", host, "kind", kind)
 			if startAwait != nil {
 				startAwait(host, kind)
 			}

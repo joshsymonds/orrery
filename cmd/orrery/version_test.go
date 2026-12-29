@@ -14,7 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/buildinfo"
 )
 
-// TestVersionCLI runs the orrery that holdertest.Main installs, hard-linked into an install of its own with the build
+// TestVersionCLI runs the binary that holdertest.Main installs, hard-linked as vada into an install with the build
 // marker each case gives, from a decoy checkout whose git commit and build marker are not the install's, with the
 // controller's socket absent. A usable marker prints its trimmed commit; any other prints unknown, never a guess.
 func TestVersionCLI(t *testing.T) {
@@ -32,7 +32,7 @@ func TestVersionCLI(t *testing.T) {
 		unknown = "unknown\n"
 	)
 	refused := func(arg string) string {
-		return fmt.Sprintf("orrery: version takes no arguments, got %q\n%s", arg, usageText)
+		return fmt.Sprintf("vada: version takes no arguments, got %q\n%s", arg, usageText)
 	}
 	// The decoy is a working directory with a build marker of its own; whatever version reads from it is a guess.
 	decoy := t.TempDir()
@@ -47,11 +47,13 @@ func TestVersionCLI(t *testing.T) {
 		name, marker string
 		// absent leaves no marker, and directory puts a directory in its place.
 		absent, directory bool
+		alias             bool
 		args              []string
 		code              int
 		stdout, stderr    string
 	}{
 		{name: "SHA-1", marker: full1 + "\n", stdout: full1 + "\n"},
+		{name: "orrery symlink", alias: true, marker: full1 + "\n", stdout: full1 + "\n"},
 		{name: "SHA-256", marker: full256 + "\n", stdout: full256 + "\n"},
 		{name: "without a newline", marker: full1, stdout: full1 + "\n"},
 		{name: "surrounding whitespace", marker: " \t\n" + full256 + "\r\n\n ", stdout: full256 + "\n"},
@@ -82,14 +84,20 @@ func TestVersionCLI(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			exe, marker := filepath.Join(root, "bin", "orrery"), filepath.Join(root, buildinfo.CommitFile)
+			exe, marker := filepath.Join(root, "bin", "vada"), filepath.Join(root, buildinfo.CommitFile)
 			for _, dir := range []string{filepath.Dir(exe), filepath.Dir(marker)} {
 				if err := os.MkdirAll(dir, 0o700); err != nil {
 					t.Fatalf("make %s: %v", dir, err)
 				}
 			}
 			if err := os.Link(built, exe); err != nil {
-				t.Fatalf("link the installed orrery: %v", err)
+				t.Fatalf("link the installed vada: %v", err)
+			}
+			if tc.alias {
+				exe = filepath.Join(root, "bin", "orrery")
+				if err := os.Symlink("vada", exe); err != nil {
+					t.Fatalf("link orrery to vada: %v", err)
+				}
 			}
 			var err error
 			switch {
@@ -113,11 +121,11 @@ func TestVersionCLI(t *testing.T) {
 			if err := cmd.Run(); errors.As(err, &exit) {
 				code = exit.ExitCode()
 			} else if err != nil {
-				t.Fatalf("run the installed orrery: %v", err)
+				t.Fatalf("run %s: %v", exe, err)
 			}
 			if code != tc.code || stdout.String() != tc.stdout || stderr.String() != tc.stderr {
-				t.Errorf("orrery version %v = exit %d, stdout %q, stderr %q; want exit %d, stdout %q, stderr %q",
-					tc.args, code, stdout.String(), stderr.String(), tc.code, tc.stdout, tc.stderr)
+				t.Errorf("%s version %v = exit %d, stdout %q, stderr %q; want exit %d, stdout %q, stderr %q",
+					filepath.Base(exe), tc.args, code, stdout.String(), stderr.String(), tc.code, tc.stdout, tc.stderr)
 			}
 		})
 	}

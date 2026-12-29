@@ -52,7 +52,7 @@ func (f *fakeUsage) requests() []*orreryv1.UsageModelTotalsRequest {
 }
 
 // usageTotals is the answer the fake gives: model A in a step role and in an engine session, model B in a pane
-// session, and requests no answer named a model for, from no orrery session, with no list price.
+// session, and requests no answer named a model for, from no Vada session, with no list price.
 func usageTotals() []*orreryv1.UsageModelTotal {
 	return []*orreryv1.UsageModelTotal{
 		{Model: "", Requests: 4, UnpricedRequests: 4},
@@ -88,7 +88,7 @@ func serveFakeUsage(t *testing.T, fake *fakeUsage) string {
 	return srv.URL
 }
 
-// runUsage runs `orrery usage` with args against the clock usageNow and returns what it wrote.
+// runUsage runs `vada usage` with args against the clock usageNow and returns what it wrote.
 func runUsage(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer

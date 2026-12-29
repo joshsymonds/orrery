@@ -256,7 +256,7 @@ func TestHelpListsEveryTreeKeyAndHelpWord(t *testing.T) {
 func TestHelpKeysAndTitleUsePaletteColours(t *testing.T) {
 	content := pressAll(t, loadedModel(t, staticSource), "?").View().Content
 	lines := strings.Split(content, "\n")
-	if want := palette.Fg(palette.Mauve, "Keys"); lines[0] != want {
+	if want := palette.Fg(palette.Mauve, "Vada tree keys"); lines[0] != want {
 		t.Errorf("overlay title line = %q, want %q", lines[0], want)
 	}
 	for _, b := range keymap.For(keymap.Tree) {
@@ -272,7 +272,7 @@ func TestHelpClosesOnAnyKeyAndRunsNothingElse(t *testing.T) {
 	for _, name := range []string{"j", "q", "enter", "?"} {
 		t.Run(name, func(t *testing.T) {
 			m := pressAll(t, loadedModel(t, staticSource), "?")
-			if !strings.HasPrefix(ansi.Strip(m.View().Content), "Keys\n") {
+			if !strings.HasPrefix(ansi.Strip(m.View().Content), "Vada tree keys\n") {
 				t.Fatal("? did not open the help overlay")
 			}
 			next, cmd := m.Update(keyMsg(name))

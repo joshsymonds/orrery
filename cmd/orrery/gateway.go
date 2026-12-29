@@ -22,10 +22,10 @@ import (
 // requires.
 const gatewayCallerKeyEnv = "PATCHBAY_CALLER_KEY_FILE"
 
-// gatewayListeningPrefix starts the stderr line `orrery gateway` writes once its listener is bound, before the address.
-const gatewayListeningPrefix = "orrery gateway: listening on "
+// gatewayListeningPrefix starts the stderr line `vada gateway` writes once its listener is bound, before the address.
+const gatewayListeningPrefix = "vada gateway: listening on "
 
-// runGateway runs `orrery gateway`. It serves the Claude traffic gateway on the loopback address --listen names, which
+// runGateway runs `vada gateway`. It serves the Claude traffic gateway on the loopback address --listen names, which
 // is gateway.DefaultListen when it names none, serving at most the --capacity requests at once, gateway.DefaultCapacity
 // when it names none, until SIGINT, SIGTERM or the end of ctx. Then it shuts down and returns nil.
 func runGateway(ctx context.Context, args []string, stderr io.Writer, getenv func(string) string) error {
@@ -59,17 +59,17 @@ func runGateway(ctx context.Context, args []string, stderr io.Writer, getenv fun
 	return errors.Join(serveErr, closeGateway())
 }
 
-// gatewayFlags is what the flags of `orrery gateway` name: the address it listens on, and how many requests it serves at
+// gatewayFlags is what the flags of `vada gateway` name: the address it listens on, and how many requests it serves at
 // once.
 type gatewayFlags struct {
 	listen   string
 	capacity int
 }
 
-// parseGatewayFlags reads the flags of `orrery gateway`: --listen, the address it listens on, and --capacity, how many
+// parseGatewayFlags reads the flags of `vada gateway`: --listen, the address it listens on, and --capacity, how many
 // requests it serves at once, which must be a positive whole number.
 func parseGatewayFlags(args []string) (gatewayFlags, error) {
-	flags := flag.NewFlagSet("orrery gateway", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vada gateway", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	listen := flags.String("listen", gateway.DefaultListen, "loopback address to serve on")
 	capacity := flags.Int("capacity", gateway.DefaultCapacity, "concurrent upstream requests before others wait")

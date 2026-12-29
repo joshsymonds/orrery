@@ -319,7 +319,7 @@ func TestToolEntryToolErrorExitsOneOnStderr(t *testing.T) {
 }
 
 // TestToolEntryRefusesUnknownNameAndNonObjectStdin gives orrery tool a name that no tool has, no name, extra
-// arguments, and stdin that is not one JSON object. Each exits 2 with a usage error that says `orrery tool --help`
+// arguments, and stdin that is not one JSON object. Each exits 2 with a usage error that says `vada tool --help`
 // lists the tools, and each makes no RPC.
 func TestToolEntryRefusesUnknownNameAndNonObjectStdin(t *testing.T) {
 	t.Parallel()
@@ -346,8 +346,8 @@ func TestToolEntryRefusesUnknownNameAndNonObjectStdin(t *testing.T) {
 			t.Parallel()
 			got := runToolCommand(t, envFrom(nil), daemon, tc.stdin, tc.args...)
 			if got.code != exitUsage || got.stdout != "" ||
-				!strings.Contains(got.stderr, "`orrery tool --help` lists the tools") {
-				t.Fatalf("exit %d stdout %q stderr %q, want exit %d, no stdout, and stderr naming orrery tool --help",
+				!strings.Contains(got.stderr, "`vada tool --help` lists the tools") {
+				t.Fatalf("exit %d stdout %q stderr %q, want exit %d, no stdout, and stderr naming vada tool --help",
 					got.code, got.stdout, got.stderr, exitUsage)
 			}
 			if rpcs := fake.take(); len(rpcs) != 0 {
@@ -389,7 +389,7 @@ func TestToolEntryEmptyStdinIsAnEmptyObject(t *testing.T) {
 	}
 }
 
-// TestToolEntryHelpListsToolsAsToolsList checks that `orrery tool --help` prints each tool's name and description, a
+// TestToolEntryHelpListsToolsAsToolsList checks that `vada tool --help` prints each tool's name and description, a
 // tab between them, exactly as tools/list gives them, and makes no RPC.
 func TestToolEntryHelpListsToolsAsToolsList(t *testing.T) {
 	t.Parallel()
@@ -421,11 +421,11 @@ func TestToolEntryHelpListsToolsAsToolsList(t *testing.T) {
 
 	got := runToolCommand(t, envFrom(nil), daemon, "", "--help")
 	if got.code != exitOK || got.stdout != want.String() || got.stderr != "" {
-		t.Fatalf("orrery tool --help = exit %d stdout %q stderr %q, want exit %d and the tools of tools/list",
+		t.Fatalf("vada tool --help = exit %d stdout %q stderr %q, want exit %d and the tools of tools/list",
 			got.code, got.stdout, got.stderr, exitOK)
 	}
 	if rpcs := fake.take(); len(rpcs) != 0 {
-		t.Fatalf("orrery tool --help made RPCs %q, want none", rpcKeys(rpcs))
+		t.Fatalf("vada tool --help made RPCs %q, want none", rpcKeys(rpcs))
 	}
 }
 

@@ -242,7 +242,7 @@ func TestNoticesDialFailureNamesSocket(t *testing.T) {
 	t.Parallel()
 	path := deskstream.SocketPath(filepath.Join(t.TempDir(), "orreryd.sock"))
 	err := startNotices(t, path, strings.NewReader(""), newNoticesOutput()).wait(t)
-	want := "notices: orreryd serves no notices on " + path
+	want := "notices: vadad serves no notices on " + path
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
 	}

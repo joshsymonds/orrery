@@ -302,8 +302,8 @@ func TestSecondHolderRefusedWhileFirstServes(t *testing.T) {
 	if res.code != exitFailure {
 		t.Fatalf("second holder exit status %d, want %d; stderr %q", res.code, exitFailure, res.stderr)
 	}
-	if !strings.HasPrefix(res.stderr, "orrery holder: ") {
-		t.Errorf("stderr %q, want it to start with %q", res.stderr, "orrery holder: ")
+	if !strings.HasPrefix(res.stderr, "vada holder: ") {
+		t.Errorf("stderr %q, want it to start with %q", res.stderr, "vada holder: ")
 	}
 	if !strings.Contains(res.stderr, "another holder holds the session's lock") {
 		t.Errorf("stderr %q, want the lock error", res.stderr)
@@ -350,7 +350,7 @@ func TestHolderUsageErrorsExitTwo(t *testing.T) {
 			if res.code != exitUsage {
 				t.Errorf("exit status %d, want %d; stderr %q", res.code, exitUsage, res.stderr)
 			}
-			if !strings.HasPrefix(res.stderr, "orrery: holder: ") {
+			if !strings.HasPrefix(res.stderr, "vada: holder: ") {
 				t.Errorf("stderr %q, want a usage error naming holder", res.stderr)
 			}
 			if !strings.HasSuffix(res.stderr, usageText) {

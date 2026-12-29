@@ -57,9 +57,9 @@ func (e sessionDialError) Unwrap() error {
 	return e.err
 }
 
-// Session implements `orrery session [--url URL] VERB ARGS`. Without --url, every verb but watch is an RPC over the
+// Session implements `vada session [--url URL] VERB ARGS`. Without --url, every verb but watch is an RPC over the
 // Engine service on the private session socket beside daemonSocket, and start, say, and stop retry an Unavailable
-// answer within rpcretry.Window. An attempt that never connected to the session socket asks orreryd on daemonSocket
+// answer within rpcretry.Window. An attempt that never connected to the session socket asks vadad on daemonSocket
 // whether sessions are on, and those retries end at once when it says they are off. watch reads the session's events
 // from the local store. With --url, the verbs go through serve at URL instead, and no socket is dialed. Start writes
 // the new session's id to out and nothing else.
@@ -183,7 +183,7 @@ func sessionStart(
 	if err != nil {
 		return sessionFailure("start", socketPath, err)
 	}
-	// The id is chosen before the first attempt, so a retry names the same session. orreryd answers a start whose id
+	// The id is chosen before the first attempt, so a retry names the same session. vadad answers a start whose id
 	// it has begun with that id and starts nothing, so a start cut mid-call is retried without starting a second one.
 	id, err := newRequestID()
 	if err != nil {
@@ -213,7 +213,7 @@ func sessionStart(
 	return nil
 }
 
-// newRequestID returns a client-chosen id: 128 random bits in lowercase hex, the form orreryd takes for a session id
+// newRequestID returns a client-chosen id: 128 random bits in lowercase hex, the form vadad takes for a session id
 // and a prompt id.
 func newRequestID() (string, error) {
 	var raw [16]byte
@@ -244,7 +244,7 @@ const sessionAskTimeout = time.Second
 
 // errSessionsOff is the error of a session command whose daemon answered that sessions are off. It is not Unavailable,
 // so rpcretry.Do returns it at once.
-var errSessionsOff = errors.New("orreryd has sessions off")
+var errSessionsOff = errors.New("vadad has sessions off")
 
 // askSessions asks the daemon on daemonSocket whether sessions are on and returns its answer. It fails when the dial,
 // the write or the read does not finish within sessionAskTimeout.
@@ -282,7 +282,7 @@ func sessionSay(
 	if len(args) != sessionTwoArgs {
 		return sessionForm("say", "ID TEXT")
 	}
-	// The prompt id is chosen before the first attempt, so a retry sends the same prompt. orreryd sends nothing for a
+	// The prompt id is chosen before the first attempt, so a retry sends the same prompt. vadad sends nothing for a
 	// prompt id the session has already recorded, so a say cut mid-call is retried without sending the prompt twice.
 	promptID, err := newRequestID()
 	if err != nil {
@@ -377,12 +377,12 @@ func sessionForm(verb, form string) error {
 }
 
 // sessionFailure returns the error for verb's failure err, or nil when err is nil. A socket that cannot be dialed, and
-// a daemon that answers that sessions are off, mean orreryd is not taking session commands, and the error names the
+// a daemon that answers that sessions are off, mean vadad is not taking session commands, and the error names the
 // --sessions flag that enables them.
 func sessionFailure(verb, socketPath string, err error) error {
 	var dialErr sessionDialError
 	if errors.As(err, &dialErr) || errors.Is(err, errSessionsOff) {
-		return fmt.Errorf("session %s: orreryd takes no session commands on %s; start it with --sessions",
+		return fmt.Errorf("session %s: vadad takes no session commands on %s; start it with --sessions",
 			verb, socketPath)
 	}
 	return sessionRPCFailure(verb, err)

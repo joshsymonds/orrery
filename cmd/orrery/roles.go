@@ -13,11 +13,11 @@ import (
 	"github.com/joshsymonds/vada/internal/roles"
 )
 
-// rolesCommand runs `orrery roles [--file PATH]`. It reads the role file at PATH, or else the role file of the
+// rolesCommand runs `vada roles [--file PATH]`. It reads the role file at PATH, or else the role file of the
 // environment, and prints each role sorted by name: its harness, model, effort, prompt, tools, and the arguments a step
 // of the role runs with. A file error is returned, and it names the file.
 func rolesCommand(args []string, stdout io.Writer, getenv func(string) string) error {
-	flags := flag.NewFlagSet("orrery roles", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vada roles", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	path := flags.String("file", "", "role file to print, else the role file of the environment")
 	if err := flags.Parse(args); err != nil {
@@ -54,7 +54,7 @@ func rolesCommand(args []string, stdout io.Writer, getenv func(string) string) e
 	return nil
 }
 
-// writeRole writes role as `orrery roles` prints it: its name, then its fields indented under it.
+// writeRole writes role as `vada roles` prints it: its name, then its fields indented under it.
 func writeRole(out *strings.Builder, role roles.Role) error {
 	fmt.Fprintf(out, "role %s\n", role.Name)
 	fmt.Fprintf(out, "  harness: %s\n", role.Harness)

@@ -41,7 +41,7 @@ func (s stdoutWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Notices implements `orrery notices`. It dials the notices socket at socketPath and relays between it and the process:
+// Notices implements `vada notices`. It dials the notices socket at socketPath and relays between it and the process:
 // every byte the socket sends goes to stdout, and every line from stdin goes to the socket. It opens no listener. When
 // stdin ends it closes the connection and returns nil. When the socket's stream ends first it returns errNoticesEnded.
 func Notices(ctx context.Context, socketPath string, args []string, stdin io.Reader, stdout io.Writer) (err error) {
@@ -51,7 +51,7 @@ func Notices(ctx context.Context, socketPath string, args []string, stdin io.Rea
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", socketPath)
 	if err != nil {
-		return fmt.Errorf("notices: orreryd serves no notices on %s", socketPath)
+		return fmt.Errorf("notices: vadad serves no notices on %s", socketPath)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 

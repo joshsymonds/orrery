@@ -219,7 +219,7 @@ func switchAndMark(ctx context.Context, client *tmuxctl.Client, tty, paneID stri
 }
 
 // markSeen sets the @orrery_seen option of paneID to the current time, then reports the pane and
-// that time to orreryd through report. A nil report marks the pane and reports nothing.
+// that time to vadad through report. A nil report marks the pane and reports nothing.
 func markSeen(ctx context.Context, client *tmuxctl.Client, paneID string, report cli.SeenReporter) error {
 	if err := cli.Seen(ctx, client, report, []string{"--pane", paneID}, io.Discard); err != nil {
 		return fmt.Errorf("mark seen: %w", err)

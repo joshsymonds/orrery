@@ -1,4 +1,4 @@
-// Command orreryd is the orrery daemon. It routes each host's waiting and done pane notifications to the desk stream and
+// Command vadad is the Vada daemon. It routes each host's waiting and done pane notifications to the desk stream and
 // Web Push, from the pane reports each host's node sends its Keeper. With --sessions it also serves the engine session
 // socket: the enginehost Manager, Steps and Writer, the cron scheduler, the accounts and the client inbox. The
 // controller's own machine reaches it through its node, which binds the daemon socket and the notices socket. With
@@ -96,10 +96,10 @@ const (
 	doneBody    = "done"
 )
 
-const usageText = `usage: orreryd [-L NAME | -S PATH] [--socket PATH] [--claude PATH] [--summary-model CONTEXT=MODEL]...
-               [--push-host HOST]... [--sessions] [--session-shell PATH]
-               [--holder-scope PATH] [--metrics-listen ADDR] [--relay-listen ADDR] [--fleet-secret FILE]
-               [--gateway URL]
+const usageText = `usage: vadad [-L NAME | -S PATH] [--socket PATH] [--claude PATH] [--summary-model CONTEXT=MODEL]...
+             [--push-host HOST]... [--sessions] [--session-shell PATH]
+             [--holder-scope PATH] [--metrics-listen ADDR] [--relay-listen ADDR] [--fleet-secret FILE]
+             [--gateway URL]
 
 flags:
   -L NAME           tmux server by name (tmux -L)
@@ -432,10 +432,10 @@ func report(stdout, stderr io.Writer, err error) int {
 		fmt.Fprint(stdout, usageText)
 		return exitOK
 	case errors.As(err, &usage):
-		fmt.Fprintf(stderr, "orreryd: %s\n%s", usage.msg, usageText)
+		fmt.Fprintf(stderr, "vadad: %s\n%s", usage.msg, usageText)
 		return exitUsage
 	default:
-		fmt.Fprintf(stderr, "orreryd: %v\n", err)
+		fmt.Fprintf(stderr, "vadad: %v\n", err)
 		return exitFailure
 	}
 }
@@ -579,7 +579,7 @@ func checkLimits(judgeDelay, judgeTimeout, storeBusy time.Duration) error {
 
 // parseFlags reads the command line and resolves the daemon socket. Every error it returns is a usage error.
 func parseFlags(args []string, getenv func(string) string) (options, error) {
-	flags := flag.NewFlagSet("orreryd", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vadad", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	tmuxName := flags.String("L", "", "tmux server name")
 	tmuxSocket := flags.String("S", "", "tmux server socket path")
@@ -1606,7 +1606,7 @@ func drainingRelay(next http.Handler, draining *atomic.Bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hosts := strings.HasPrefix(r.URL.Path, fleet)
 		if draining.Load() && !hosts {
-			http.Error(w, "orreryd is shutting down", http.StatusServiceUnavailable)
+			http.Error(w, "vadad is shutting down", http.StatusServiceUnavailable)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -1628,7 +1628,7 @@ func (d drainingSessions) refuses(procedure string) bool {
 
 // drainingError is the error a refused call returns.
 func drainingError() error {
-	return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New("orreryd is shutting down")))
+	return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New("vadad is shutting down")))
 }
 
 // WrapUnary refuses a unary call the draining socket does not admit.

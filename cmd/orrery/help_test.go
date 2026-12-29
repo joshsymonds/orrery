@@ -12,6 +12,9 @@ import (
 // on stdout, nothing on stderr, and exits 0, and none dials the daemon socket, which does not exist.
 func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 	t.Parallel()
+	if !strings.HasPrefix(usageText, "usage: vada ") {
+		t.Errorf("usage should name vada:\n%s", usageText)
+	}
 	cases := [][]string{
 		{"--help"},
 		{"-h"},
@@ -44,6 +47,20 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 	}
 }
 
+func TestEventsUsageError(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"events"}, nil, &stdout, &stderr, envFrom(nil))
+	if code != exitUsage || stdout.Len() != 0 || stderr.String() != "vada: events: --url is required\n"+usageText {
+		t.Errorf(
+			"vada events without --url exited %d with stdout %q and stderr %q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+}
+
 // TestHelpFlagAsTextIsLeftToTheCommand gives a help flag where a command reads free text, a session say's TEXT. It is
 // sent as text, not read as help, so the command dials the daemon socket, which does not exist, and fails with 1. Its
 // retries wait on a fake clock, so the failure comes at once.
@@ -67,15 +84,15 @@ func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 	}
 }
 
-// TestUsageTextListsTheToolCommand checks that the usage text lists `orrery tool NAME`, the command that runs a tool.
+// TestUsageTextListsTheToolCommand checks that the usage text lists `vada tool NAME`, the command that runs a tool.
 func TestUsageTextListsTheToolCommand(t *testing.T) {
 	t.Parallel()
 	if !strings.Contains(usageText, "\n  tool NAME ") {
-		t.Fatalf("usage text does not list `orrery tool NAME`: %q", usageText)
+		t.Fatalf("usage text does not list `vada tool NAME`: %q", usageText)
 	}
 }
 
-// TestHelpFlagAtToolIsLeftToTheToolCommand checks that `orrery tool --help` is not the usage text: the tool command
+// TestHelpFlagAtToolIsLeftToTheToolCommand checks that `vada tool --help` is not the usage text: the tool command
 // answers its own help flag with the tools it lists, and exits 0 without reading stdin or dialing the daemon.
 func TestHelpFlagAtToolIsLeftToTheToolCommand(t *testing.T) {
 	t.Parallel()
@@ -93,7 +110,7 @@ func TestHelpFlagAtToolIsLeftToTheToolCommand(t *testing.T) {
 	}
 }
 
-// TestRoutesImportRefusesAFlagAsItsFile checks that `orrery routes import` refuses a flag in place of FILE as a usage
+// TestRoutesImportRefusesAFlagAsItsFile checks that `vada routes import` refuses a flag in place of FILE as a usage
 // error naming the flag, rather than reading a file of that name, and dials nothing.
 func TestRoutesImportRefusesAFlagAsItsFile(t *testing.T) {
 	t.Parallel()

@@ -118,7 +118,7 @@ func TestColorCardCarriesPaletteColors(t *testing.T) {
 	out := colored.String()
 	lines := strings.Split(out, "\n")
 
-	if want := palette.Fg(palette.Mauve, "orrery daily use"); lines[0] != want {
+	if want := palette.Fg(palette.Mauve, "Vada daily use"); lines[0] != want {
 		t.Errorf("title line = %q, want %q", lines[0], want)
 	}
 	if want := palette.Fg(palette.Mauve, "p"); !slices.Contains(lines, want) {

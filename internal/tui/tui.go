@@ -32,7 +32,7 @@ type Options struct {
 	ClientTTY string
 	// ArchivePath is the archive file a closed Claude pane is appended to.
 	ArchivePath string
-	// ReportSeen tells orreryd about each pane the tree marks seen. Nil reports nothing.
+	// ReportSeen tells vadad about each pane the tree marks seen. Nil reports nothing.
 	ReportSeen cli.SeenReporter
 	Panes      Source
 	Input      io.Reader
@@ -426,7 +426,7 @@ func column(text string, width int, c palette.Color) string {
 // helpGap is the space between a binding's keys and its help text.
 const helpGap = 2
 
-// helpLines lists every tree key in display order under a Keys title. Each binding's keys
+// helpLines lists every tree key in display order under the title. Each binding's keys
 // fill a column as wide as the longest of them, and its help text wraps to the width left
 // beside that column, with continuation lines under the help text.
 func helpLines(width int) []string {
@@ -436,7 +436,7 @@ func helpLines(width int) []string {
 		keyCol = max(keyCol, len(strings.Join(b.Keys, ", ")))
 	}
 	indent := strings.Repeat(" ", keyCol+helpGap)
-	lines := []string{palette.Fg(palette.Mauve, "Keys")}
+	lines := []string{palette.Fg(palette.Mauve, "Vada tree keys")}
 	for _, b := range bindings {
 		wrapped := wrap(b.Help, width-len(indent))
 		lines = append(lines, column(strings.Join(b.Keys, ", "), keyCol+helpGap, palette.Lavender)+wrapped[0])

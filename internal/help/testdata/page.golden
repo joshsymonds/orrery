@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>orrery daily use</title>
+<title>Vada daily use</title>
 <style>
 :root { color-scheme: dark; }
 body { margin: 0 auto; max-width: 56rem; padding: 2rem 1rem; font: 15px/1.5 system-ui, sans-serif; background: #121419; color: #faf8ef; }
@@ -15,7 +15,7 @@ th { font-family: ui-monospace, monospace; font-weight: 600; white-space: nowrap
 </style>
 </head>
 <body>
-<h1>orrery daily use</h1>
+<h1>Vada daily use</h1>
 <h2>p</h2>
 <table>
 <tr><th>p</th><td>attach the most recently active session, then open the tree</td></tr>
@@ -32,7 +32,7 @@ th { font-family: ui-monospace, monospace; font-weight: 600; white-space: nowrap
 </table>
 <h2>terminal</h2>
 <table>
-<tr><th>your key</th><td>run p from a key your terminal config binds; orrery binds none</td></tr>
+<tr><th>your key</th><td>bind a key to p in your terminal settings. Vada sets no terminal shortcuts</td></tr>
 </table>
 <h2>tree</h2>
 <table>

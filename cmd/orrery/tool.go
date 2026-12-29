@@ -13,14 +13,14 @@ import (
 )
 
 // toolsListed ends every usage error about a tool: it says where the tools are listed.
-const toolsListed = "`orrery tool --help` lists the tools"
+const toolsListed = "`vada tool --help` lists the tools"
 
 // toolUsagef returns a usage error with the formatted message, then toolsListed.
 func toolUsagef(format string, args ...any) error {
 	return usagef(format+"; "+toolsListed, args...)
 }
 
-// runTool implements `orrery tool`. With no argument it is a usage error. With --help alone it prints each tool's name
+// runTool implements `vada tool`. With no argument it is a usage error. With --help alone it prints each tool's name
 // and description, a tab between them, in the order tools/list gives them. With NAME it runs that tool, reading its
 // arguments as one JSON object on stdin, where empty stdin is {}, and prints the result text on stdout. A tool error
 // prints its text on stderr and exits 1. With NAME --help it prints the tool's description and its input schema.

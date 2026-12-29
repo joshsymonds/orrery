@@ -338,7 +338,7 @@ func TestHostMigrationHostsFileErrorFailsStartup(t *testing.T) {
 	if code != exitFailure {
 		t.Fatalf("run exit code = %d, want %d; stderr %q", code, exitFailure, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "orreryd: load hosts: hosts file") {
+	if !strings.Contains(stderr.String(), "vadad: load hosts: hosts file") {
 		t.Fatalf("stderr %q does not report the hosts file", stderr.String())
 	}
 

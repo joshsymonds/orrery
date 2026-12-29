@@ -42,7 +42,7 @@ const (
 	sendTypeLimit = 200
 )
 
-// Send implements `orrery send --pane ID (--text T | --keys K...) [--expect-question H]`.
+// Send implements `vada send --pane ID (--text T | --keys K...) [--expect-question H]`.
 // --text types T into the pane when its input box is on screen and it is idle or working, else pastes
 // T with bracketed paste; either way it then presses Enter as a separate key. --keys sends each
 // positional argument as one key. With --expect-question, nothing is sent unless the pane's question
@@ -287,7 +287,7 @@ func sendTypeable(pane, text string) bool {
 	return len(typedSteps(pane, text)) <= sendTypeLimit
 }
 
-// sendTypable reports whether pane may take typed text: it is not in a tmux mode, its orrery state is
+// sendTypable reports whether pane may take typed text: it is not in a tmux mode, its Vada state is
 // working or done, and its captured screen shows Claude Code's input box at the pane's width.
 func sendTypable(ctx context.Context, client *tmuxctl.Client, pane string) (bool, error) {
 	return paneInputReady(ctx, client, pane, func(state protocol.State, _ bool) bool {
@@ -295,7 +295,7 @@ func sendTypable(ctx context.Context, client *tmuxctl.Client, pane string) (bool
 	})
 }
 
-// paneInputReady reports whether pane is not in a tmux mode, accept takes its orrery state and whether its
+// paneInputReady reports whether pane is not in a tmux mode, accept takes its Vada state and whether its
 // @orrery_held is set, and its captured screen shows Claude Code's input box at the pane's width.
 func paneInputReady(
 	ctx context.Context, client *tmuxctl.Client, pane string, accept func(state protocol.State, held bool) bool,

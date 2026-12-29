@@ -31,16 +31,16 @@ type sessionEventLine struct {
 	Payload json.RawMessage `json:"payload"`
 }
 
-// SessionWatch implements `orrery session watch ID`. It reads the headless session's events from the local store,
+// SessionWatch implements `vada session watch ID`. It reads the headless session's events from the local store,
 // writes each as one JSON line from the first event on, and keeps following by polling until the session is
 // stopped or failed and every event has been written. It returns when ctx is canceled.
 func SessionWatch(ctx context.Context, args []string, out io.Writer, getenv func(string) string) error {
 	if len(args) != 1 {
-		return usageError{msg: "orrery session watch: want exactly one session id"}
+		return usageError{msg: "session watch: want exactly one session id"}
 	}
 	path, err := store.Path(getenv)
 	if err != nil {
-		return fmt.Errorf("orrery session watch: %w", err)
+		return fmt.Errorf("session watch: %w", err)
 	}
 	reader := store.NewPooledReader(path)
 	err = sessionWatch(ctx, reader, args[0], out, sessionWatchPoll)
@@ -58,7 +58,7 @@ func sessionWatch(ctx context.Context, reader *store.Reader, id string, out io.W
 		case errors.Is(err, store.ErrUnavailable):
 			// The store is missing or busy. The next poll tries again.
 		case err != nil:
-			return fmt.Errorf("orrery session watch: %w", err)
+			return fmt.Errorf("session watch: %w", err)
 		default:
 			if werr := writeSessionEvents(out, history.Events); werr != nil {
 				return werr
@@ -76,7 +76,7 @@ func sessionWatch(ctx context.Context, reader *store.Reader, id string, out io.W
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("orrery session watch: %w", ctx.Err())
+			return fmt.Errorf("session watch: %w", ctx.Err())
 		case <-time.After(poll):
 		}
 	}
@@ -92,10 +92,10 @@ func writeSessionEvents(out io.Writer, events []store.EngineEvent) error {
 			Payload: json.RawMessage(event.Payload),
 		})
 		if err != nil {
-			return fmt.Errorf("orrery session watch: encode seq %d: %w", event.Seq, err)
+			return fmt.Errorf("session watch: encode seq %d: %w", event.Seq, err)
 		}
 		if _, err = out.Write(append(line, '\n')); err != nil {
-			return fmt.Errorf("orrery session watch: write: %w", err)
+			return fmt.Errorf("session watch: write: %w", err)
 		}
 	}
 	return nil

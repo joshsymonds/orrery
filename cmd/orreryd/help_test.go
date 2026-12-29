@@ -6,11 +6,14 @@ import (
 	"testing"
 )
 
-// TestHelpFlagPrintsUsageAndExitsZero asks orreryd for help, alone and after other flags. Each prints the usage text on
+// TestHelpFlagPrintsUsageAndExitsZero asks vadad for help, alone and after other flags. Each prints the usage text on
 // stdout, nothing on stderr, and exits 0 before any work, so no socket path is resolved and no store opened: getenv
 // names no runtime dir, which serving would refuse.
 func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 	t.Parallel()
+	if !strings.HasPrefix(usageText, "usage: vadad ") {
+		t.Errorf("usage should name vadad:\n%s", usageText)
+	}
 	cases := [][]string{
 		{"--help"},
 		{"-h"},
@@ -35,7 +38,7 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 	}
 }
 
-// TestUnknownFlagStillExitsUsage checks that a flag orreryd does not define is refused with the usage on stderr and
+// TestUnknownFlagStillExitsUsage checks that a flag vadad does not define is refused with the usage on stderr and
 // exit 2, as before help exited 0.
 func TestUnknownFlagStillExitsUsage(t *testing.T) {
 	t.Parallel()
@@ -47,7 +50,7 @@ func TestUnknownFlagStillExitsUsage(t *testing.T) {
 	if stdout.Len() != 0 {
 		t.Errorf("stdout = %q, want nothing", stdout.String())
 	}
-	if want := "orreryd: flag provided but not defined: -bogus\n" + usageText; stderr.String() != want {
+	if want := "vadad: flag provided but not defined: -bogus\n" + usageText; stderr.String() != want {
 		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
 }

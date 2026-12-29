@@ -539,7 +539,7 @@ func TestInputReporterFailureWritesStderr(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read stderr capture: %v", err)
 	}
-	const prefix = "orrery serve: report input: "
+	const prefix = "vada serve: report input: "
 	if !strings.HasPrefix(string(out), prefix) || !strings.HasSuffix(string(out), "\n") {
 		t.Fatalf("stderr = %q, want one line starting %q", out, prefix)
 	}

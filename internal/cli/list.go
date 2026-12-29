@@ -1,6 +1,6 @@
-// Package cli holds the handlers of the orrery subcommands that act on panes, sessions and notices: list and panes,
+// Package cli holds the handlers of the vada subcommands that act on panes, sessions and notices: list and panes,
 // pull of queued input, send and seen, session with its watch and HTTP client, notices, usage and events. They reach the
-// tmux server, orreryd's sockets or a serve URL, and the package owns their error values.
+// tmux server, vadad's sockets or a serve URL, and the package owns their error values.
 package cli
 
 import (
@@ -24,18 +24,18 @@ func List(ctx context.Context, client *tmuxctl.Client, args []string, out io.Wri
 	flags.SetOutput(io.Discard)
 	asJSON := flags.Bool("json", false, "print the panes as a JSON array")
 	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("orrery list: %w", err)
+		return fmt.Errorf("list: %w", err)
 	}
 	if flags.NArg() > 0 {
-		return fmt.Errorf("orrery list: unexpected argument %q", flags.Arg(0))
+		return fmt.Errorf("list: unexpected argument %q", flags.Arg(0))
 	}
 	if !*asJSON {
-		return errors.New("orrery list: --json is required")
+		return errors.New("list: --json is required")
 	}
 
 	panes, err := Panes(ctx, client)
 	if err != nil {
-		return fmt.Errorf("orrery list: %w", err)
+		return fmt.Errorf("list: %w", err)
 	}
 	result := make([]protocol.Pane, 0, len(panes))
 	for _, entry := range panes {
@@ -43,7 +43,7 @@ func List(ctx context.Context, client *tmuxctl.Client, args []string, out io.Wri
 	}
 
 	if err = json.NewEncoder(out).Encode(result); err != nil {
-		return fmt.Errorf("orrery list: encode: %w", err)
+		return fmt.Errorf("list: encode: %w", err)
 	}
 	return nil
 }
@@ -53,7 +53,7 @@ func List(ctx context.Context, client *tmuxctl.Client, args []string, out io.Wri
 func Panes(ctx context.Context, client *tmuxctl.Client) ([]tmuxctl.Listed, error) {
 	listed, err := client.List(ctx)
 	if err != nil && !listNotRunning(err) {
-		// The wrap adds no text: List prefixes "orrery list: " and that is the whole error message.
+		// The wrap adds no text: List prefixes "list: " and that is the whole error message.
 		return nil, fmt.Errorf("%w", err)
 	}
 

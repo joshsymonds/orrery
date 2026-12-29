@@ -18,7 +18,7 @@ import (
 // maxSignal is the highest signal number childStatus looks for. Linux numbers its real-time signals up to 64.
 const maxSignal = 64
 
-// runHolder runs `orrery holder --session NAME [--state-dir DIR] -- PATH [ARGS...]`. It runs PATH with ARGS as the
+// runHolder runs `vada holder --session NAME [--state-dir DIR] -- PATH [ARGS...]`. It runs PATH with ARGS as the
 // session's held child, in the holder's working directory and environment, and serves the session's holder socket until
 // the child ends. SIGINT or SIGTERM stops the child first. The session lives in the holders directory of the state
 // directory DIR when --state-dir names one, and in the holder package's otherwise. A refusal by holder.Run writes its
@@ -69,12 +69,12 @@ func holdSession(
 ) error {
 	exit, err := run(ctx, cfg)
 	if err != nil {
-		fmt.Fprintf(stderr, "orrery holder: %v\n", err)
+		fmt.Fprintf(stderr, "vada holder: %v\n", err)
 		return statusError{code: exitFailure}
 	}
 	status, err := childStatus(exit)
 	if err != nil {
-		fmt.Fprintf(stderr, "orrery holder: %v\n", err)
+		fmt.Fprintf(stderr, "vada holder: %v\n", err)
 		return statusError{code: exitFailure}
 	}
 	if status != exitOK {
@@ -83,7 +83,7 @@ func holdSession(
 	return nil
 }
 
-// holderArgs is the command line of orrery holder, as parseHolder reads it.
+// holderArgs is the command line of vada holder, as parseHolder reads it.
 type holderArgs struct {
 	session  string
 	stateDir string
@@ -91,14 +91,14 @@ type holderArgs struct {
 	child []string
 }
 
-// parseHolder reads the flags before the separator of orrery holder and takes the child's argv after it. Each refusal
+// parseHolder reads the flags before the separator of vada holder and takes the child's argv after it. Each refusal
 // is a usage error.
 func parseHolder(args []string) (holderArgs, error) {
 	separator := slices.Index(args, "--")
 	if separator < 0 || separator == len(args)-1 {
 		return holderArgs{}, usagef("holder: want --session NAME [--state-dir DIR] -- PATH [ARGS...]")
 	}
-	flags := flag.NewFlagSet("orrery holder", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vada holder", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	session := flags.String("session", "", "session the holder serves")
 	stateDir := flags.String("state-dir", "", "state directory whose holders subdirectory holds the session")

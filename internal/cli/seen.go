@@ -14,10 +14,10 @@ import (
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
-// SeenReporter tells orreryd that pane was seen at seen, the time Seen wrote to the pane's option.
+// SeenReporter tells vadad that pane was seen at seen, the time Seen wrote to the pane's option.
 type SeenReporter func(pane string, seen int64) error
 
-// Seen implements `orrery seen --pane ID`, setting the pane's @orrery_seen option to the current unix time.
+// Seen implements `vada seen --pane ID`, setting the pane's @orrery_seen option to the current unix time.
 // With --focus it sets the option only when a client shows the pane's window and had input within the
 // autoseen activity window; otherwise it writes nothing. After it writes the option it calls report with the
 // pane and that time; a nil report is skipped.

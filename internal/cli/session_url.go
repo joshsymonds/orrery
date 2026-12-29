@@ -14,7 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
-// sessionURL implements `orrery session --url URL VERB ARGS`. Start, say, answer, interrupt, stop and seen call
+// sessionURL implements `vada session --url URL VERB ARGS`. Start, say, answer, interrupt, stop and seen call
 // serve's Control service at rawURL, and watch reads serve's Events stream, retrying on clock. Every request carries
 // the client header serve's guard requires.
 func sessionURL(ctx context.Context, clock rpcretry.Clock, rawURL string, args []string, out io.Writer) error {

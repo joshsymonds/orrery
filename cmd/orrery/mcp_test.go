@@ -232,7 +232,7 @@ func TestMCPRefusesArguments(t *testing.T) {
 				t.Fatalf("exit code = %d, want 2; stderr %q", code, cmd.stderr.String())
 			}
 			stderr := cmd.stderr.String()
-			if !strings.Contains(stderr, "usage: orrery") || !strings.Contains(stderr, "\n  mcp ") {
+			if !strings.Contains(stderr, "usage: vada") || !strings.Contains(stderr, "\n  mcp ") {
 				t.Fatalf("stderr %q does not carry the usage text with an mcp line", stderr)
 			}
 		})

@@ -1,4 +1,4 @@
-orrery daily use
+Vada daily use
 
 p
   p             attach the most recently active session, then open the tree
@@ -13,7 +13,7 @@ tmux (prefix is C-a)
   prefix s      open the shell popup for the current pane's directory
 
 terminal
-  your key      run p from a key your terminal config binds; orrery binds none
+  your key      bind a key to p in your terminal settings. Vada sets no terminal shortcuts
 
 tree
   j, down       move the cursor one row down

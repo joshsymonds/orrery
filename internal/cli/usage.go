@@ -18,7 +18,7 @@ import (
 	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
 )
 
-// usageDefaultDays is the span `orrery usage` reads when --days does not name one.
+// usageDefaultDays is the span `vada usage` reads when --days does not name one.
 const usageDefaultDays = 7
 
 const (
@@ -49,16 +49,16 @@ func Usage(ctx context.Context, args []string, out io.Writer, now func() time.Ti
 	days := flags.Int64(usageDaysFlag, usageDefaultDays, "days before now to read")
 	asJSON := flags.Bool(usageJSONFlag, false, "write the answer as JSON")
 	if err := flags.Parse(args); err != nil {
-		return usageError{msg: fmt.Sprintf("orrery usage: %v", err), cause: err}
+		return usageError{msg: fmt.Sprintf("usage: %v", err), cause: err}
 	}
 	if flags.NArg() > 0 {
-		return usageError{msg: fmt.Sprintf("orrery usage: unexpected argument %q", flags.Arg(0))}
+		return usageError{msg: fmt.Sprintf("usage: unexpected argument %q", flags.Arg(0))}
 	}
 	if *rawURL == "" {
-		return usageError{msg: "orrery usage: --url is required"}
+		return usageError{msg: "usage: --url is required"}
 	}
 	if *days <= 0 {
-		return usageError{msg: fmt.Sprintf("orrery usage: --days %d is not a positive number of days", *days)}
+		return usageError{msg: fmt.Sprintf("usage: --days %d is not a positive number of days", *days)}
 	}
 
 	to := now().Unix() + 1
@@ -67,12 +67,12 @@ func Usage(ctx context.Context, args []string, out io.Writer, now func() time.Ti
 		ServeHTTPClient(), *rawURL)
 	resp, err := client.ModelTotals(ctx, connect.NewRequest(&orreryv1.UsageModelTotalsRequest{From: from, To: to}))
 	if err != nil {
-		return fmt.Errorf("orrery usage: model totals: %w", err)
+		return fmt.Errorf("usage: model totals: %w", err)
 	}
 	if *asJSON {
 		encoded, encodeErr := protojson.Marshal(resp.Msg)
 		if encodeErr != nil {
-			return fmt.Errorf("orrery usage: encode the answer: %w", encodeErr)
+			return fmt.Errorf("usage: encode the answer: %w", encodeErr)
 		}
 		_, err = fmt.Fprintf(out, "%s\n", encoded)
 		return err //nolint:wrapcheck // a failed write to out is reported as the writer gives it
@@ -118,7 +118,7 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 		sum.GetUnpricedRequests(),
 	)
 	if err := table.Flush(); err != nil {
-		return fmt.Errorf("orrery usage: write the models: %w", err)
+		return fmt.Errorf("usage: write the models: %w", err)
 	}
 	if sum.GetCompleteUsage()+sum.GetPartialUsage()+sum.GetMissingUsage() > 0 {
 		fmt.Fprintf(
@@ -137,7 +137,7 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 			)
 		}
 	}
-	text.WriteString("\nKIND is the orrery session that made the requests (- for none), and ROLE a step's agent.\n\n")
+	text.WriteString("\nKIND is the Vada session that made the requests (- for none), and ROLE a step's agent.\n\n")
 	table = tabwriter.NewWriter(&text, 0, 0, usageColumnGap, ' ', 0)
 	fmt.Fprintln(table, "MODEL\tKIND\tROLE\tREQUESTS\tLIST\tBILLED\tUNPRICED")
 	for _, total := range byListCost(totals) {
@@ -147,7 +147,7 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 			total.GetUnpricedRequests())
 	}
 	if err := table.Flush(); err != nil {
-		return fmt.Errorf("orrery usage: write the uses: %w", err)
+		return fmt.Errorf("usage: write the uses: %w", err)
 	}
 	_, err := io.WriteString(out, text.String())
 	return err //nolint:wrapcheck // a failed write to out is reported as the writer gives it

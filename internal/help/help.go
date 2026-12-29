@@ -54,7 +54,7 @@ func content(prefix string) document {
 	}
 
 	return document{
-		Title: "orrery daily use",
+		Title: "Vada daily use",
 		Sections: []section{
 			{
 				Heading: "p",
@@ -86,7 +86,10 @@ func content(prefix string) document {
 			{
 				Heading: "terminal",
 				Rows: []row{
-					{Label: "your key", Text: "run p from a key your terminal config binds; orrery binds none"},
+					{
+						Label: "your key",
+						Text:  "bind a key to p in your terminal settings. Vada sets no terminal shortcuts",
+					},
 				},
 			},
 			tree,

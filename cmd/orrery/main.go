@@ -1,4 +1,4 @@
-// Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
+// Command vada is the Vada CLI. It owns the command line: the global flags before the subcommand, the exit codes,
 // and the dispatch of each subcommand. It handles serve, gateway, node, desk, mcp, tool, delivery, roles, routes, holder,
 // help, version and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on the tmux server the
 // global flags name. hook runs internal/hook, and events, notices, session, usage, list, seen and send run their
@@ -80,16 +80,16 @@ const (
 // The stderr lines serve writes once its listeners are bound start with these, before the bound address: the metrics
 // line, when --metrics-listen is set, comes first, and the API line last.
 const (
-	serveListeningPrefix        = "orrery serve: listening on "
-	serveMetricsListeningPrefix = "orrery serve: metrics listening on "
+	serveListeningPrefix        = "vada serve: listening on "
+	serveMetricsListeningPrefix = "vada serve: metrics listening on "
 )
 
-const usageText = `usage: orrery [-L NAME | -S PATH] [--socket PATH] SUBCOMMAND [ARGS]
+const usageText = `usage: vada [-L NAME | -S PATH] [--socket PATH] SUBCOMMAND [ARGS]
 
 global flags, before the subcommand:
   -L NAME         tmux server by name (tmux -L)
   -S PATH         tmux server by socket path (tmux -S); not together with -L
-  --socket PATH   orreryd socket (default ORRERY_SOCKET, then $XDG_RUNTIME_DIR/orrery/orreryd.sock)
+  --socket PATH   vadad socket (default ORRERY_SOCKET, then $XDG_RUNTIME_DIR/orrery/orreryd.sock)
 
 subcommands:
   hook                                          no-op kept for one release; use hook cron
@@ -100,7 +100,7 @@ subcommands:
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
   usage --url URL [--days N] [--json]           print the LLM requests of serve's ledger over the last N days (7)
                                                 by model, session kind and step role, with their list cost
-  session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
+  session [--url URL] VERB ...                  run a session VERB below through serve at URL, not vadad's socket
   goal list|get|set|pause|resume|cancel|extend [SESSION] [--duration 2h] [--deadline RFC3339] [--token-budget N] [--at-limit TEXT] [OBJECTIVE]
                                                 inspect or control an execution Goal
   session move ID --host HOST [--harness HARNESS] [--model MODEL]  move or replace a session on the controller socket
@@ -126,10 +126,10 @@ subcommands:
   shell --dir DIR --client TTY                  open DIR's shell popup on the client at TTY
   tree --client TTY                             show the pane tree on the client at TTY; N picks a pane
   open [--remote] [--intent TEXT] [ARGS...]     switch to the plan for ARGS, or to the picker; attach outside tmux
-  tmux-conf [--binary PATH]                     print the orrery tmux plugin for PATH, or for this binary
+  tmux-conf [--binary PATH]                     print the Vada tmux plugin for PATH, or for this binary
   help [--html]                                 print the help card for the tmux server, or the HTML page with --html
-  version                                       print the commit this installed orrery was built from, or unknown
-  mcp [--step]                                  serve the orrery tools over MCP on stdio until stdin closes;
+  version                                       print the commit of the installed Vada build, or unknown
+  mcp [--step]                                  serve the Vada tools over MCP on stdio until stdin closes;
                                                 --step serves only the step tools, for a step session
   tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
                                                 result; tool --help lists the tools and their descriptions, and
@@ -145,7 +145,7 @@ subcommands:
   delivery recover EXECUTION [--restore]        print what this host knows of a guarded command while no controller
                                                 answers; --restore puts the earlier state back now
   delivery agree|control|guide|inspect|fleet          run one of the owner's delivery operations with its JSON request on stdin,
-                                                and print the JSON response; refused inside an orrery session
+                                                and print the JSON response; refused inside a Vada session
   roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,
                                                 model, effort, prompt, tools, and the arguments its step runs with
   routes import FILE                            store the routes file FILE as the route registry, replacing
@@ -226,7 +226,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 }
 
-// run executes one orrery command line and returns its exit code. Its retries wait on the clock ORRERY_CLOCK names, or on
+// run executes one vada command line and returns its exit code. Its retries wait on the clock ORRERY_CLOCK names, or on
 // the wall clock when it is unset.
 func run(args []string, stdin *os.File, stdout, stderr io.Writer, getenv func(string) string) int {
 	retryClock, err := clock.FromEnv(getenv)
@@ -278,18 +278,18 @@ func report(stdout, stderr io.Writer, err error) int {
 		fmt.Fprint(stdout, usageText)
 		return exitOK
 	case errors.As(err, &usage):
-		fmt.Fprintf(stderr, "orrery: %s\n%s", usage.msg, usageText)
+		fmt.Fprintf(stderr, "vada: %s\n%s", usage.msg, usageText)
 		return exitUsage
 	case errors.Is(err, cli.ErrUsage):
-		fmt.Fprintf(stderr, "orrery: %v\n%s", err, usageText)
+		fmt.Fprintf(stderr, "vada: %v\n%s", err, usageText)
 		return exitUsage
 	case errors.Is(err, cli.ErrQuestionRefused):
-		fmt.Fprintf(stderr, "orrery: %v\n", err)
+		fmt.Fprintf(stderr, "vada: %v\n", err)
 		return exitRefused
 	case errors.As(err, &status):
 		return status.code
 	default:
-		fmt.Fprintf(stderr, "orrery: %v\n", err)
+		fmt.Fprintf(stderr, "vada: %v\n", err)
 		return exitFailure
 	}
 }
@@ -408,10 +408,10 @@ func dispatchTmux(ctx context.Context, opts globals, name string, args []string,
 	}
 }
 
-// cronWait is how long `orrery hook cron` waits for orreryd's answer before it denies the call.
+// cronWait is how long `vada hook cron` waits for vadad's answer before it denies the call.
 const cronWait = 5 * time.Second
 
-// runHook runs `orrery hook`, a no-op kept for one release, and `orrery hook cron`, which answers the cron tool call on
+// runHook runs `vada hook`, a no-op kept for one release, and `vada hook cron`, which answers the cron tool call on
 // stdin. Plain hook reads its stdin to the end and prints nothing, and exits 0 whatever happens.
 func runHook(opts globals, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) {
 	if len(args) == 0 || args[0] != "cron" {
@@ -439,11 +439,11 @@ func namesHookCron(args []string) bool {
 // written is reported on stderr, and the command still exits 0, since a hook never fails a turn.
 func hookCron(stdin io.Reader, stdout, stderr io.Writer, client enginev1connect.CronsClient) {
 	if err := hook.Cron(context.Background(), stdin, stdout, client, cronWait); err != nil {
-		fmt.Fprintf(stderr, "orrery: hook cron: %v\n", err)
+		fmt.Fprintf(stderr, "vada: hook cron: %v\n", err)
 	}
 }
 
-// unreachableCrons is the client of a `orrery hook cron` that cannot name orreryd. Each call fails with err, so the
+// unreachableCrons is the client of a `vada hook cron` that cannot name vadad. Each call fails with err, so the
 // hook denies it and names err.
 type unreachableCrons struct {
 	err error
@@ -456,7 +456,7 @@ func (c unreachableCrons) CronCall(
 	return nil, c.err
 }
 
-// serviceCommand runs routes, which imports a routes file through orreryd, tool, which runs a tool of the tool table,
+// serviceCommand runs routes, which imports a routes file through vadad, tool, which runs a tool of the tool table,
 // delivery, which carries the owner's delivery operations, gateway, which serves the Claude traffic gateway, and node,
 // which runs a host. They are dispatched here only to keep
 // dispatch under its complexity limit.
@@ -483,7 +483,7 @@ func serviceCommand(
 	case "node":
 		return runNode(ctx, opts, args, stderr, getenv)
 	default:
-		return fmt.Errorf("orrery: %s is not a command serviceCommand runs", name)
+		return fmt.Errorf("vada: %s is not a command serviceCommand runs", name)
 	}
 }
 
@@ -500,7 +500,7 @@ func tmuxCommand(ctx context.Context, opts globals, name string, args []string, 
 	return runTmux(ctx, client, name, args, stdin, stdout, getenv, seenReporter(opts.daemonSocket, getenv))
 }
 
-// runSession runs `orrery session` with the daemon socket, which names the session socket beside it, unless the
+// runSession runs `vada session` with the daemon socket, which names the session socket beside it, unless the
 // command names serve with --url.
 func runSession(ctx context.Context, opts globals, args []string, stdout io.Writer, getenv func(string) string) error {
 	daemonSocket := ""
@@ -514,7 +514,7 @@ func runSession(ctx context.Context, opts globals, args []string, stdout io.Writ
 	return errors.Join(cli.SessionWithClock(ctx, opts.clock, daemonSocket, args, stdout, getenv))
 }
 
-// runNotices runs `orrery notices` against the notices socket beside the daemon socket.
+// runNotices runs `vada notices` against the notices socket beside the daemon socket.
 func runNotices(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout io.Writer,
 	getenv func(string) string) error {
 	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
@@ -524,10 +524,10 @@ func runNotices(ctx context.Context, opts globals, args []string, stdin io.Reade
 	return errors.Join(cli.Notices(ctx, deskstream.SocketPath(socket), args, stdin, stdout))
 }
 
-// runDesk runs `orrery desk`. It keeps this machine's notice stream and each --host's open, shows each notice as a
+// runDesk runs `vada desk`. It keeps this machine's notice stream and each --host's open, shows each notice as a
 // popup that plays --sound, and returns nil on SIGINT or SIGTERM once the streams have closed.
 func runDesk(ctx context.Context, opts globals, args []string) error {
-	flags := flag.NewFlagSet("orrery desk", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vada desk", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	sound := flags.String("sound", "", "sound file played with each popup")
 	var hosts listFlag
@@ -580,7 +580,7 @@ func (l *listFlag) Set(value string) error {
 	return nil
 }
 
-// openServeStores returns the push store that registration writes and the pooled reader of orreryd's store file that
+// openServeStores returns the push store that registration writes and the pooled reader of vadad's store file that
 // List reads. Both resolve their paths from getenv. The caller closes the reader.
 func openServeStores(getenv func(string) string, pushHosts []string) (*push.Store, *store.Reader, error) {
 	storePath, err := push.DefaultStorePath(getenv)
@@ -598,7 +598,7 @@ func openServeStores(getenv func(string) string, pushHosts []string) (*push.Stor
 	return pushStore, store.NewPooledReader(dbPath), nil
 }
 
-// runMCP runs `orrery mcp`, which serves the tools of the tool table over MCP on stdin and stdout until stdin closes.
+// runMCP runs `vada mcp`, which serves the tools of the tool table over MCP on stdin and stdout until stdin closes.
 // With --step it serves only the table's step tools, for a step session. A delivery session's table holds the delivery
 // tools alone, with --step or without. Any other argument is a usage error. The tools
 // call the services on the session socket beside the daemon socket, so the command opens no listener and no store.
@@ -622,8 +622,8 @@ func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, s
 	return nil
 }
 
-// serveOptions is the parsed command line of `orrery serve`. controlTimeout is the --control-timeout test seam: the
-// bound of each call serve forwards to orreryd, or zero for the server's default.
+// serveOptions is the parsed command line of `vada serve`. controlTimeout is the --control-timeout test seam: the
+// bound of each call serve forwards to vadad, or zero for the server's default.
 type serveOptions struct {
 	listen         string
 	metricsListen  string
@@ -633,12 +633,12 @@ type serveOptions struct {
 	controlTimeout time.Duration
 }
 
-// parseServeFlags parses the arguments of `orrery serve`. --listen and at least one --allow-login are required, and no
+// parseServeFlags parses the arguments of `vada serve`. --listen and at least one --allow-login are required, and no
 // --push-host gives the default push host. --control-timeout is a test seam the usage text does not list: a test that
-// runs serve as a binary bounds its forwards to orreryd with a duration no passing run reaches, so that a forward a
+// runs serve as a binary bounds its forwards to vadad with a duration no passing run reaches, so that a forward a
 // loaded machine carries out slowly is not cut off as late. A negative one is a usage error.
 func parseServeFlags(args []string) (serveOptions, error) {
-	flags := flag.NewFlagSet("orrery serve", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vada serve", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var parsed serveOptions
 	flags.StringVar(&parsed.listen, "listen", "", "loopback address to serve on")
@@ -648,7 +648,7 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	flags.StringVar(&parsed.fleetSecret, "fleet-secret", "",
 		"file that holds the fleet secret of the hosts.toml agents")
 	flags.DurationVar(&parsed.controlTimeout, "control-timeout", 0,
-		"test seam: bound of each call forwarded to orreryd, in place of the default")
+		"test seam: bound of each call forwarded to vadad, in place of the default")
 	if err := flags.Parse(args); err != nil {
 		return serveOptions{}, usagef("serve: %w", err)
 	}
@@ -668,7 +668,7 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	return parsed, nil
 }
 
-// runServe runs `orrery serve`. It serves the HTTP API for the tmux server named by opts on the loopback address
+// runServe runs `vada serve`. It serves the HTTP API for the tmux server named by opts on the loopback address
 // --listen until SIGINT or SIGTERM, then shuts down and returns nil. With --metrics-listen it also serves /metrics on
 // that loopback address.
 func runServe(ctx context.Context, opts globals, args []string, getenv func(string) string,
@@ -717,7 +717,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 	return serveListening(ctx, parsed.listen, parsed.metricsListen, handler, shutdown, metrics, stderr)
 }
 
-// serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
+// serveSessionConfig returns a server.Config holding only the clients of vadad's services on the session socket
 // beside the daemon socket opts names: Engine, Steps, Changes, Fleet, Schedules, AccountCommands, DeviceCommands and
 // InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does not
 // resolve leaves them all nil, and each service they back answers unavailable.
@@ -740,7 +740,7 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 	}
 }
 
-// serveUsageLedger returns the reader of the LLM ledger file beside orreryd's store, which the Usage API answers
+// serveUsageLedger returns the reader of the LLM ledger file beside vadad's store, which the Usage API answers
 // from. A store path that does not resolve leaves it nil, so every Usage read answers unavailable, as
 // server.Config.Ledger documents. That is safe because openServeStores has already refused an unresolved store path
 // before serve reads this, and serveSessionConfig leaves its clients nil the same way when the daemon socket does not
@@ -947,7 +947,7 @@ func inputReporterTo(flagSocket string, getenv func(string) string, errs io.Writ
 	}
 	return func(input int64, view protocol.ViewKey) {
 		if err := hook.ReportInput(socket, input, view); err != nil {
-			fmt.Fprintf(errs, "orrery serve: report input: %v\n", err)
+			fmt.Fprintf(errs, "vada serve: report input: %v\n", err)
 		}
 	}
 }
@@ -977,7 +977,7 @@ func runTmux(ctx context.Context, client *tmuxctl.Client, name string, args []st
 	}
 }
 
-// shellOpen runs `orrery shell`, which opens the popup shell for one directory on the client at one tty.
+// shellOpen runs `vada shell`, which opens the popup shell for one directory on the client at one tty.
 func shellOpen(ctx context.Context, client *tmuxctl.Client, args []string) error {
 	flags := flag.NewFlagSet("shell", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -995,7 +995,7 @@ func shellOpen(ctx context.Context, client *tmuxctl.Client, args []string) error
 	return errors.Join(shell.Open(ctx, client, *dir, *clientTTY))
 }
 
-// tree runs `orrery tree`, which shows the pane tree on the client at --client. N on a row runs the picker for that
+// tree runs `vada tree`, which shows the pane tree on the client at --client. N on a row runs the picker for that
 // row's directory, and the picker's choice switches the same client.
 func tree(ctx context.Context, client *tmuxctl.Client, args []string, stdin *os.File, stdout io.Writer,
 	getenv func(string) string, report cli.SeenReporter) error {
@@ -1055,7 +1055,7 @@ func tree(ctx context.Context, client *tmuxctl.Client, args []string, stdin *os.
 	return nil
 }
 
-// openCommand runs `orrery open`. It runs the plan for args, or the picker when args name neither a session nor a
+// openCommand runs `vada open`. It runs the plan for args, or the picker when args name neither a session nor a
 // directory, or when --intent TEXT is set. The chosen target is then shown on the invoking client.
 func openCommand(ctx context.Context, client *tmuxctl.Client, server tmuxctl.Server, args []string, stdin *os.File,
 	stdout io.Writer, getenv func(string) string) error {
@@ -1267,7 +1267,7 @@ func clientListed(ctx context.Context, client *tmuxctl.Client, tty string) (bool
 func openTree(ctx context.Context, client *tmuxctl.Client, tty string) error {
 	orrery, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("open tree: locate orrery binary: %w", err)
+		return fmt.Errorf("open tree: locate vada binary: %w", err)
 	}
 	popup := "display-popup -c " + quoteTmux(tty) + " -E " +
 		quoteTmux(quoteShell(orrery)+" tree --client "+quoteShell(tty))
@@ -1284,7 +1284,7 @@ func openTree(ctx context.Context, client *tmuxctl.Client, tty string) error {
 func openAttachedTree(ctx context.Context, client *tmuxctl.Client, tty string, stderr io.Writer) error {
 	orrery, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("open tree: locate orrery binary: %w", err)
+		return fmt.Errorf("open tree: locate vada binary: %w", err)
 	}
 	command := strings.ReplaceAll(quoteShell(orrery)+" tree --client "+quoteShell(tty), "#", "##")
 	popupCtx := context.WithoutCancel(ctx)
@@ -1297,7 +1297,7 @@ func openAttachedTree(ctx context.Context, client *tmuxctl.Client, tty string, s
 }
 
 // openTreeErrorPrefix starts the line an attached open writes when its tree's popup command fails.
-const openTreeErrorPrefix = "orrery open: tree: "
+const openTreeErrorPrefix = "vada open: tree: "
 
 // quoteShell returns value as one single-quoted shell word.
 func quoteShell(value string) string {
@@ -1328,9 +1328,9 @@ func servePickerConfig(client *tmuxctl.Client, getenv func(string) string) func(
 	return func() (open.Config, error) { return openConfig(client, getenv) }
 }
 
-// openConfig returns the picker's configuration: claude as an absolute path found on orrery's PATH, $HOME/Personal as
+// openConfig returns the picker's configuration: claude as an absolute path found on vada's PATH, $HOME/Personal as
 // the default root of new projects, $HOME as the directory the intent lookup names relative to, the directory trees of
-// the roots file, the archive of closed Claude panes, and the reader of orreryd's store.
+// the roots file, the archive of closed Claude panes, and the reader of vadad's store.
 func openConfig(client *tmuxctl.Client, getenv func(string) string) (open.Config, error) {
 	claude, err := absLookPath("claude")
 	if err != nil {
@@ -1360,7 +1360,7 @@ func openConfig(client *tmuxctl.Client, getenv func(string) string) (open.Config
 	}, nil
 }
 
-// absLookPath returns the absolute path of the binary name on orrery's PATH.
+// absLookPath returns the absolute path of the binary name on vada's PATH.
 func absLookPath(name string) (string, error) {
 	path, err := exec.LookPath(name)
 	if err != nil {
@@ -1389,13 +1389,13 @@ func targetRef(target open.Target) string {
 	return "=" + target.Session + ":"
 }
 
-// tmuxConf runs `orrery tmux-conf [--binary PATH]`, which prints the orrery tmux plugin for the orrery binary at PATH,
-// or for this binary's own path when PATH is not given. A stable PATH, such as a profile's bin/orrery, keeps a running
+// tmuxConf runs `vada tmux-conf [--binary PATH]`, which prints the Vada tmux plugin for the vada binary at PATH,
+// or for this binary's own path when PATH is not given. A stable PATH, such as a profile's bin/vada, keeps a running
 // tmux server's bindings and hooks working after the binary they were printed for is replaced. It needs no tmux server.
 func tmuxConf(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("tmux-conf", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	binary := flags.String("binary", "", "the orrery binary the plugin runs")
+	binary := flags.String("binary", "", "the vada binary the plugin runs")
 	if err := flags.Parse(args); err != nil {
 		return usagef("tmux-conf: %w", err)
 	}
@@ -1406,7 +1406,7 @@ func tmuxConf(args []string, stdout io.Writer) error {
 	if orrery == "" {
 		var err error
 		if orrery, err = os.Executable(); err != nil {
-			return fmt.Errorf("tmux-conf: locate orrery binary: %w", err)
+			return fmt.Errorf("tmux-conf: locate vada binary: %w", err)
 		}
 	}
 	if err := tmuxconf.Print(stdout, orrery); err != nil {
@@ -1415,7 +1415,7 @@ func tmuxConf(args []string, stdout io.Writer) error {
 	return nil
 }
 
-// helpCommand runs `orrery help`, which writes the help card for the tmux server's prefix, or the HTML page with
+// helpCommand runs `vada help`, which writes the help card for the tmux server's prefix, or the HTML page with
 // --html. The card is colored only when stdout is a terminal and NO_COLOR is unset or empty. It reads the server and
 // never starts one, so an unstarted server gives an empty prefix.
 func helpCommand(ctx context.Context, server tmuxctl.Server, args []string, stdout io.Writer,
@@ -1493,7 +1493,7 @@ func flagName(arg string) (string, bool) {
 	return name, true
 }
 
-// isSendFlag reports whether name is a flag of `orrery send`.
+// isSendFlag reports whether name is a flag of `vada send`.
 func isSendFlag(name string) bool {
 	switch name {
 	case "pane", "text", "keys", "expect-question":
@@ -1503,7 +1503,7 @@ func isSendFlag(name string) bool {
 	}
 }
 
-// runDebug runs `orrery debug`, whose subcommands are summarize and queue-replay.
+// runDebug runs `vada debug`, whose subcommands are summarize and queue-replay.
 func runDebug(ctx context.Context, client *tmuxctl.Client, args []string, out io.Writer,
 	getenv func(string) string) error {
 	if len(args) == 0 {
