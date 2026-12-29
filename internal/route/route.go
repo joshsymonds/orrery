@@ -144,6 +144,9 @@ type Router struct {
 	running int
 	seq     uint64
 	pending map[notice.Key]*entry
+	// committing remembers Seen only for the lifetime of each event transaction.
+	// Its row cannot be deleted until the transaction has returned successfully.
+	committing map[*entry]bool
 	// putRow and deleteRow write to the store Attach was given, each under the store-call bound; both are nil until
 	// Attach.
 	// rowID is the highest row id given out.
@@ -207,6 +210,7 @@ func New(cfg Config) *Router {
 	router := &Router{
 		cfg:              cfg,
 		pending:          make(map[notice.Key]*entry),
+		committing:       make(map[*entry]bool),
 		rowPuts:          make(map[int64]*entry),
 		rowDeletes:       make(map[int64]notice.Key),
 		beforeAttach:     make(map[notice.Key]bool),
@@ -266,6 +270,11 @@ func (r *Router) Seen(ctx context.Context, key notice.Key, seen int64) {
 	}
 	if r.cfg.Inbox != nil {
 		r.cfg.Inbox.SeenKey(ctx, key, seen)
+	}
+	for ent := range r.committing {
+		if ent.n.Key == key && seen >= ent.at {
+			r.committing[ent] = true
+		}
 	}
 	for pending, ent := range r.pending {
 		if (ent.n.Key == key || pending == key) && seen >= ent.at {
@@ -531,14 +540,18 @@ func (r *Router) raiseAlert(ctx context.Context, ent *entry, alert alertinbox.Al
 	}
 }
 
-// settleLocked deletes ent's raised row once the Inbox has settled its alert, so a restart does not raise it again. ent
-// stays pending until it is seen or ends, and has no row after this. The caller holds r.mu.
+// settleLocked deletes the raised row once the Inbox owns the alert. Only state
+// notices still await a change. Independent events have no later state to track.
+// The caller holds r.mu.
 func (r *Router) settleLocked(ent *entry) {
 	if ent.ended || ent.row == 0 {
 		return
 	}
 	r.deleteRowLocked(ent)
 	ent.row = 0
+	if ent.committedEvent() {
+		r.stopLocked(ent)
+	}
 }
 
 // alertOf is the alert ent raises in the Inbox, with dn as its desk notice. It is quiet when ent's row is silent, and
