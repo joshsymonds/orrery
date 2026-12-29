@@ -50,6 +50,45 @@ sibling `verified` marker.
 Start PostgreSQL on that directory with the Unix socket directory named in the
 location file and no TCP listener, then start the daemon.
 
+## One-time offline import from v0.107.0
+
+Use this checkout's [explicit importer](import_v0_107_0.sh) for the name
+change. Normal cutover and startup accept Vada only. The importer stages a
+stopped database and has no authority to switch services.
+
+1. Independently record the controller's PostgreSQL system identifier and
+   selected data directory. Fence writers and automatic restarts on the old
+   and new systems. Preserve holder scopes, spools and session files. Stop
+   the old controller and shut down its PostgreSQL server cleanly.
+2. As the original service account, use PostgreSQL 18 with the provisioned
+   peer mappings and data checksums. Supply absolute paths and an absent
+   destination outside the source in a private directory. Allow space for
+   a physical copy, a dump and a fresh cluster. External tablespaces and
+   symlinks inside the data directory are unsupported.
+
+   ```sh
+   bash internal/store/postgres/import_v0_107_0.sh "$OLD_PGDATA" "$NEW_DIRECTORY" "$EXPECTED_SYSTEM_ID"
+   ```
+
+3. Require success, the expected `source-system`, an unchanged stopped
+   source matching `source-control`, and a stopped target matching `verified`.
+   Both control hashes cover `global/pg_control`. The import checks the
+   release digest and every data table, including commit tokens and stream
+   heads. `copied` records the counts and hashes. Only the schema marker is
+   freshly provisioned. On failure keep the fence and inspect any private
+   `.vada-import.*` workspace before removing it.
+4. Activation requires a separate supervised switch. Use the new private
+   Vada location above and the selected `pgdata`. Prove writer rejection
+   and check the full `image` on the actual socket with
+   [verify_endpoint](cutover.py) before allowing writes. Keep the original
+   for handback only until writes become possible. Repair forward thereafter.
+   The normal Vada supervisor expects a Vada source and cannot initiate this
+   cross-release switch.
+
+The [disposable rehearsal](import_v0_107_0_test.py) reads the provisioner
+and SQL from the local Git tag `v0.107.0`. The importer itself needs no Git
+history.
+
 ## Cut over to a new schema
 
 A release whose `baseline.sql` or `changes.sql` differs cannot open the
