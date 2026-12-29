@@ -89,7 +89,7 @@ func TestFailedBuildLetsOtherWorkShip(t *testing.T) {
 	}
 }
 
-// A destination that nobody can read is repaired outside Orrery. The batch
+// A destination that nobody can read is repaired outside Vada. The batch
 // comes back without a decision once it is.
 func TestUnreadableDestinationLetsOtherWorkShip(t *testing.T) {
 	y := newYard(t)

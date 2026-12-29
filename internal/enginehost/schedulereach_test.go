@@ -92,7 +92,7 @@ func callWith[Req, Resp any](
 	return resp.Msg, nil
 }
 
-// Orrery cannot see what a conversation in a tmux pane runs, so its schedule names a harness and a model rather than take
+// Vada cannot see what a conversation in a tmux pane runs, so its schedule names a harness and a model rather than take
 // the default in silence.
 func TestScheduleFromAPaneNamesItsModel(t *testing.T) {
 	t.Parallel()

@@ -29,7 +29,7 @@ func requireRefusedStart(
 		t.Fatalf("StartStep code = %v, want %v (error %v)", got, connect.CodeFailedPrecondition, err)
 	}
 	for _, want := range []string{
-		"an Orrery session, a pane or a headless session",
+		"a Vada session, a pane or a headless session",
 		"where the step's end can return",
 	} {
 		if !strings.Contains(err.Error(), want) {

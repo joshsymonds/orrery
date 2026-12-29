@@ -116,7 +116,7 @@ func (v view) duty() string {
 			"earlier Releases, incidents and target state. Plan every affected resource, indirect effect and success claim. " +
 			"Assess claims from observations. Adapt and retain confirmed work. After interruption, publish again " +
 			"to inspect before repeating. Return released only with confirmed effects everywhere. Report uncertain " +
-			"effects, unhealthy targets and missing observations. Orrery checks each write. Record waits and return blocked."
+			"effects, unhealthy targets and missing observations. Vada checks each write. Record waits and return blocked."
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 
 const (
 	// lostTitle titles the popup for a host whose stream has been down for five minutes.
-	lostTitle = "orrery desk"
+	lostTitle = "Vada desk"
 	// noticesArg is the orrery subcommand that prints a host's notice stream.
 	noticesArg = "notices"
 )

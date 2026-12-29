@@ -26,7 +26,7 @@ var ErrBadOwned = errors.New("step owned paths are refused")
 // ErrNoCaller reports a step start whose caller resolves to no orrery session, or a call that carries no caller header,
 // so the step's end would have nowhere to go.
 var ErrNoCaller = errors.New(
-	"a step is started from an Orrery session, a pane or a headless session, where the step's end can return; " +
+	"a step is started from a Vada session, a pane or a headless session, where the step's end can return; " +
 		"the step's end would have nowhere to go")
 
 // stepDefaultDone is the status a step's done return carries when its StepStart names none.

@@ -38,15 +38,15 @@ func NewTable(steps enginev1connect.StepsClient, opts ...Option) (*Table, error)
 	}
 	stepList, err := stepTools(steps, set.clock)
 	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
+		return nil, fmt.Errorf("new Vada server: %w", err)
 	}
 	cronList, err := cronTools(set.crons)
 	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
+		return nil, fmt.Errorf("new Vada server: %w", err)
 	}
 	conversation, err := conversationTools(set)
 	if err != nil {
-		return nil, fmt.Errorf("new orrery server: %w", err)
+		return nil, fmt.Errorf("new Vada server: %w", err)
 	}
 	goals, err := goalTools(set)
 	if err != nil {
@@ -91,7 +91,7 @@ func sortedTable(tools []Tool, instructions, stepInstructions string) (*Table, e
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {
 		if names[tool.Name] {
-			return nil, fmt.Errorf("new orrery server: duplicate tool name %q", tool.Name)
+			return nil, fmt.Errorf("new Vada server: duplicate tool name %q", tool.Name)
 		}
 		names[tool.Name] = true
 	}

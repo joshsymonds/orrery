@@ -22,7 +22,7 @@ func requireBypassFormsGone(t *testing.T, text string, tools ...string) {
 		if !strings.Contains(text, tool) {
 			t.Errorf("text %q does not name the tool %q", text, tool)
 		}
-		if want := "`orrery tool " + tool + "`"; !strings.Contains(text, want) {
+		if want := "`vada tool " + tool + "`"; !strings.Contains(text, want) {
 			t.Errorf("text %q does not name %q", text, want)
 		}
 	}

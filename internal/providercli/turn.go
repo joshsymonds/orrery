@@ -120,7 +120,7 @@ func (b *bridge) next() error {
 	}
 	text := c.Message.Content[0].Text
 	if b.Schema != "" {
-		text += "\n\nReturn only a JSON object matching this schema, without Markdown or commentary. Orrery validates the result.\n" + b.Schema
+		text += "\n\nReturn only a JSON object matching this schema, without Markdown or commentary. Vada validates the result.\n" + b.Schema
 	}
 	input := []obj{{"type": textField, textField: text}}
 	if b.Harness == roles.HarnessMuse {

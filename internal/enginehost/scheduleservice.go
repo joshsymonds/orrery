@@ -298,7 +298,7 @@ func namesModel(caller scheduleCaller, creator string, overrides schedule.Select
 	}
 	return refuse(
 		connect.CodeInvalidArgument,
-		"harness and model: name both. Orrery cannot see which ones a conversation in tmux runs, so it cannot inherit them",
+		"harness and model: name both. Vada cannot see which ones a conversation in tmux runs, so it cannot inherit them",
 	)
 }
 

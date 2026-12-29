@@ -208,7 +208,7 @@ func checkLargeInspection(t *testing.T, name string) {
 		return string(p.call("tools/call", map[string]any{"name": name, "arguments": args}).Result)
 	}
 	got := call(map[string]any{})
-	if len(got) >= maxFrameBytes || !strings.Contains(got, "orrery tool "+name) || !strings.Contains(got, "id") ||
+	if len(got) >= maxFrameBytes || !strings.Contains(got, "vada tool "+name) || !strings.Contains(got, "id") ||
 		!strings.Contains(got, "isError") {
 		t.Fatalf("oversized inspection returned %d bytes without actionable tool error", len(got))
 	}

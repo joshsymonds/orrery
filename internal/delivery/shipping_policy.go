@@ -142,7 +142,7 @@ func (p *shippingPolicy) validateDestinations() error {
 				return fmt.Errorf("destination %q needs one path of its own", d.ID)
 			}
 			if d.Expect != "" {
-				return errors.New("leave expect out, because Orrery reads what the destination holds")
+				return errors.New("leave expect out, because Vada reads what the destination holds")
 			}
 			if d.Publisher == guardedPublisher {
 				operations++

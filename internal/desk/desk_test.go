@@ -355,7 +355,7 @@ func TestRunPopsUpLostHost(t *testing.T) {
 	waitFor(t, rig.hub, func() bool { return len(rig.calls("pw-play")) == 2 })
 	notifies := rig.calls("notify-send")
 	for _, host := range []string{hostname, "gone"} {
-		want := notifyArgv("critical", "orrery desk", host+" unreachable for 5 minutes")
+		want := notifyArgv("critical", "Vada desk", host+" unreachable for 5 minutes")
 		if !containsArgv(notifies, want) {
 			t.Fatalf("no lost popup with argv %q; notify-send ran %q", want, notifies)
 		}

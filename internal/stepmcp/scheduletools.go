@@ -43,7 +43,7 @@ type scheduleCreateArgs struct {
 	TimeZone string `json:"timeZone,omitempty" jsonschema:"IANA zone such as Asia/Tokyo. Default: the controller's zone"`
 	Host     string `json:"host,omitempty"     jsonschema:"run on this host in place of this conversation's"`
 	Dir      string `json:"dir,omitempty"      jsonschema:"run in this absolute directory in place of the project's, for a host that keeps the project elsewhere"`
-	Harness  string `json:"harness,omitempty"  jsonschema:"run with this harness in place of this conversation's. A conversation in tmux must name its harness and model, which Orrery cannot see there"`
+	Harness  string `json:"harness,omitempty"  jsonschema:"run with this harness in place of this conversation's. A conversation in tmux must name its harness and model, which Vada cannot see there"`
 	Model    string `json:"model,omitempty"    jsonschema:"run with this model in place of this conversation's"`
 	Project  string `json:"project,omitempty"  jsonschema:"the project's absolute directory. A conversation leaves it out: its own project is used"`
 	// ProjectHost says which project it is, and Host where it runs.

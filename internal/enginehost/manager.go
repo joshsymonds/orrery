@@ -814,7 +814,7 @@ func (m *Manager) recordStart(ctx context.Context, id string, req StartRequest, 
 	}
 	sp.opening = &store.HolderPrompt{WriteID: writeID, Text: req.Prompt}
 	if req.Goal != nil {
-		sp.opening.Text += "\n\nOrrery Goal: " + req.Goal.Objective + ". Read goal_get for bounds and guidance. Report progress or completion with evidence via goal_update."
+		sp.opening.Text += "\n\nVada Goal: " + req.Goal.Objective + ". Read goal_get for bounds and guidance. Report progress or completion with evidence via goal_update."
 		m.wakeCron(id)
 	}
 	// Keep the per-session lock through registration. Stop, resume and host

@@ -17,7 +17,7 @@ type Host struct {
 	ID       string    `json:"id"`
 	Platform string    `json:"platform"`
 	Capacity Resources `json:"capacity"`
-	// Protected is held back for work outside Orrery. Observed unmanaged use is charged to it first.
+	// Protected is held back for work outside Vada. Observed unmanaged use is charged to it first.
 	// SetupOnly permits temporary checkout space but no explicit storage demand.
 	SetupOnly bool      `json:"setupOnly,omitempty"`
 	Protected Resources `json:"protected"`
@@ -83,7 +83,7 @@ type Request struct {
 	NonRepeatable bool `json:"nonRepeatable,omitempty"`
 }
 
-// Observation is a host's report about itself. Unmanaged is use by processes outside Orrery's reservations, and nothing
+// Observation is a host's report about itself. Unmanaged is use by processes outside Vada's reservations, and nothing
 // that a reservation uses belongs in it. Usage is the measured use of each reservation, by fence: its present CPU use,
 // all of it, and its memory and storage. The ledger works out what exceeds a share. Cached lists input digests present on
 // the host.

@@ -32,7 +32,7 @@ func Resolve(state, h string) (Provider, error) {
 	}
 	home := filepath.Join(state, name+"-home")
 	if !filepath.IsAbs(state) {
-		return Provider{}, errors.New("missing absolute Orrery state directory")
+		return Provider{}, errors.New("missing absolute Vada state directory")
 	}
 	info, err := os.Lstat(home)
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {

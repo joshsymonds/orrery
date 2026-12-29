@@ -216,7 +216,7 @@ func (l *Local) codexHome() (string, error) {
 	}
 	home := filepath.Join(l.cfg.StateDir, "codex-home")
 	if filepath.Clean(source) == home {
-		return "", errors.New("the Codex login directory must differ from Orrery's Codex home")
+		return "", errors.New("the Codex login directory must differ from Vada's Codex home")
 	}
 	if prepareErr := prepareCodexDir(home); prepareErr != nil {
 		return "", prepareErr

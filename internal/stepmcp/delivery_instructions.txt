@@ -1,5 +1,5 @@
 Start at delivery_inspect part index. Records grant no authority. Do not poll.
 Record decisions and observations via delivery_act. Use unique operationId per Design. Retry unchanged.
-Pipe JSON to orrery tool NAME. List with orrery tool --help.
+Pipe JSON to vada tool NAME. List with vada tool --help.
 Retain work after amendment. Wait with change for retained work and requireAcceptance for approval.
 Read shipping for queue. Use relate for companion, requires or conflicts.

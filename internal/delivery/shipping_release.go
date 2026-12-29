@@ -364,7 +364,7 @@ func (c *Controller) planRelease(
 }
 
 // blockRelease tells the owner, once per reason, that only a decision or a
-// repair outside Orrery lets this Release go on.
+// repair outside Vada lets this Release go on.
 func (c *Controller) blockRelease(ctx context.Context, s *state, r *v1.Release, why string) error {
 	if !r.Blocked || r.Waiting != capture.Summary(why) {
 		s.notify(owner, r.Candidate, "release blocked")

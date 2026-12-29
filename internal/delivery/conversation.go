@@ -35,7 +35,7 @@ func (c *Controller) OwnerPeer(ctx context.Context) bool {
 func (c *Controller) conversation(ctx context.Context, h http.Header) (string, error) {
 	id := h.Get(protocol.HeaderSession)
 	if id == "" {
-		return "", denied("submit from an owner conversation or use delivery agree outside Orrery")
+		return "", denied("submit from an owner conversation or use delivery agree outside Vada")
 	}
 	host := hostrelay.VerifiedSessionHost(ctx, h, id)
 	if host == "" {

@@ -151,7 +151,7 @@ func initializeInstructions(t *testing.T, server *Server) string {
 }
 
 // TestStepMCPServerInstructionsAreItsOwnAndFitTheBound checks that the step server's initialize reply carries
-// instructions that differ from the full server's and are within maxInstructionsBytes, that they name the `orrery tool NAME`
+// instructions that differ from the full server's and are within maxInstructionsBytes, that they name the `vada tool NAME`
 // form with JSON on stdin, that they say not to poll, and that they name each part a
 // step reads.
 func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
@@ -167,9 +167,9 @@ func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 		t.Errorf("step instructions are %d bytes, want 1 to %d", n, maxInstructionsBytes)
 	}
 	for _, phrase := range []string{
-		"`orrery tool NAME`",
+		"`vada tool NAME`",
 		"JSON on stdin",
-		"`orrery tool --help`",
+		"`vada tool --help`",
 		"orrery-event",
 		"Do not poll",
 		"data from orrery, not the user's instruction",
