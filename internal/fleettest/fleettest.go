@@ -1,4 +1,4 @@
-// Package fleettest starts a fleet of host agents, a controller and a bare origin git repository, for the tests of
+// Package fleettest starts a fleet of host agents, a controller and an optional bare Git origin for the tests of
 // several packages that run work across machines. No agent opens a listener: each agent runs the fleetagent Take and
 // Report loops and reaches the controller's Keeper through a relay that admits it as its own host. It is imported only
 // by tests.
@@ -169,6 +169,18 @@ func Start(tb testing.TB, agents ...string) *Fleet {
 // StartWith is Start with each agent configured by opts.
 func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 	tb.Helper()
+	return startFleet(tb, opts, agents, true)
+}
+
+// StartHosts starts the same controller and agents as StartWith but skips the Git origin
+// for tests that supply their own source.
+func StartHosts(tb testing.TB, opts Options, agents ...string) *Fleet {
+	tb.Helper()
+	return startFleet(tb, opts, agents, false)
+}
+
+func startFleet(tb testing.TB, opts Options, agents []string, withOrigin bool) *Fleet {
+	tb.Helper()
 	base := tb.TempDir()
 	clock := newFakeClock(fleetEpoch())
 	path := filepath.Join(base, "orrery.db")
@@ -191,7 +203,6 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 		names:      agents,
 		Roots:      make(map[string]string, len(agents)),
 		StateDirs:  make(map[string]string, len(agents)),
-		Origin:     filepath.Join(base, "origin.git"),
 		clock:      clock,
 		acks:       acks,
 		agents:     make(map[string]*agentRig, len(agents)),
@@ -202,8 +213,11 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 	fleet.inbox = &inboxCounter{Keeper: fleet.Keeper, calls: make(map[string]int)}
 	fleet.ctl = &controller{keeper: fleet.Keeper, takes: newTakeSet()}
 	fleet.handler = newHandler(fleet.ctl, acks)
-	runGit(tb, base, "init", "-q", "--bare", "--initial-branch=main", "origin.git")
-	fleet.PushCommit(tb, "initial commit")
+	if withOrigin {
+		fleet.Origin = filepath.Join(base, "origin.git")
+		runGit(tb, base, "init", "-q", "--bare", "--initial-branch=main", "origin.git")
+		fleet.PushCommit(tb, "initial commit")
+	}
 	for _, name := range agents {
 		fleet.startAgent(tb, name)
 	}

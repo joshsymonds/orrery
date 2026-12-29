@@ -353,13 +353,6 @@ func (j *job) complete(dep *v1.ProjectDependency) bool {
 	return true
 }
 
-func (j *job) profileSource(p *profile, source string) bool {
-	if p.Public.CheckoutId != "" {
-		return j.Source != nil && len(p.Files)+len(p.Values) == 0
-	}
-	return p.Public.Host == source
-}
-
 func (j *job) loadProfile(r *receipt, p *profile, source string) error {
 	m := r.Manifest
 
@@ -372,7 +365,7 @@ func (j *job) loadProfile(r *receipt, p *profile, source string) error {
 			profilePath(j.Root, m.Environment),
 			p,
 		); err != nil ||
-			p.Public.GetVersion() != m.Environment || !j.profileSource(p, source) || p.Source != sourceKey(p.Public) {
+			p.Public.GetVersion() != m.Environment || !p.matchesSource(source, j.Source != nil) {
 			r.BindingMissing = true
 			r.Missing = "restore approved binding " + m.Environment + " or explicitly rebind"
 			return errors.New(r.Missing)

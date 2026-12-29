@@ -224,7 +224,7 @@ func (s *site) refuses(r fleet.Request, host int) string {
 	switch {
 	case !s.up[host]:
 		return "host is not a member"
-	case !slices.Contains(h.Projects, r.Project), r.Platform != h.Platform:
+	case len(r.Hosts) > 0 && !slices.Contains(r.Hosts, h.ID), r.Platform != h.Platform:
 		return "not granted"
 	case slices.ContainsFunc(r.Trust, func(binding string) bool { return !slices.Contains(h.Trust, binding) }):
 		return "not trusted"

@@ -44,11 +44,18 @@ type entry struct {
 	Queued
 
 	Seq int64 `json:"seq"`
+	// Fence at enqueue distinguishes competing projects from unrelated past work.
+	After int64 `json:"after,omitempty"`
+	// WaitingFor links a displaced contender to the admission that won the tie.
+	WaitingFor Ticket `json:"waitingFor,omitzero"`
 }
 
 // holding is a live Reservation with what is needed to price it or return it to the queue.
 type holding struct {
-	BackfillUntil time.Time `json:"backfillUntil,omitzero"`
+	// TransferProject identifies the source being sent under the spool's
+	// transfer lock. A legacy grant may still name a worktree instead.
+	TransferProject string    `json:"transferProject,omitempty"`
+	BackfillUntil   time.Time `json:"backfillUntil,omitzero"`
 	Reservation
 
 	// Rate is this reservation's part of the host's price, in micros per hour.
@@ -86,6 +93,8 @@ type state struct {
 	Hosts        map[string]*member  `json:"hosts"`
 	Queue        map[string]*entry   `json:"queue"`
 	Live         map[string]*holding `json:"live"`
+	// LastTurn records the latest admission fence by project while work remains queued.
+	LastTurn map[string]int64 `json:"lastTurn,omitempty"`
 	// Unanswered holds budget, never capacity, until the lost host can account for a dispatch.
 	Unanswered map[string]*holding `json:"unanswered,omitempty"`
 	// Settled holds the encoded accounts. Only recovered start evidence can change a lost account.
@@ -231,6 +240,8 @@ func (s *state) void(r *holding, reasons ...Reason) {
 	e.Request = r.Request
 	e.Voided++
 	e.LastVoid = reasons
+	// The void supersedes any wait that preceded this admission.
+	e.LastAction, e.LastReasons = "", nil
 	delete(s.Live, r.Request.ID)
 	s.Queue[r.Request.ID] = &e
 	s.Epoch++

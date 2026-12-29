@@ -18,6 +18,7 @@ type record struct {
 	settled        map[string]json.RawMessage
 	history        []byte
 	live           map[string]json.RawMessage
+	projects       []string
 }
 
 // Parts is an optional Storage extension. Both versions come from one snapshot.
@@ -58,7 +59,7 @@ func (l *Ledger) load(ctx context.Context) (*record, error) {
 	var r *record
 	var err error
 	if p, ok := l.storage.(Parts); ok {
-		r, err = loadParts(ctx, p, l.cached)
+		r, err = currentParts(ctx, p, l.cached)
 	} else {
 		var version int64
 		var data []byte
@@ -74,6 +75,17 @@ func (l *Ledger) load(ctx context.Context) (*record, error) {
 		return nil, fmt.Errorf("load fleet record: %w", err)
 	}
 	l.cached = r
+	return r, nil
+}
+
+func currentParts(ctx context.Context, p Parts, cached *record) (*record, error) {
+	r, err := loadParts(ctx, p, cached)
+	if err != nil {
+		return nil, err
+	}
+	if u, ok := p.(projectRecovery); ok && u.PendingProjects() {
+		return r.recoverProjects(ctx, p, u)
+	}
 	return r, nil
 }
 
@@ -199,21 +211,43 @@ func (l *Ledger) Lookup(ctx context.Context, id string) (Reservation, bool, erro
 	if err != nil {
 		return Reservation{}, false, err
 	}
-	if rec.live == nil {
+	r, found, err := rec.lookup(id)
+	u, ok := l.storage.(projectRecovery)
+	if err != nil || !found || !ok || rec.settled[id] == nil || !u.UnresolvedProject(r.Request.Project) {
+		return r, found, err
+	}
+	// The caller needs this account. Retry its worktree without polling
+	// other settled projects, then read the committed result of the CAS.
+	changed, err := u.RecoverProjects(ctx, []string{r.Request.Project}, true)
+	if err != nil {
+		return Reservation{}, false, fmt.Errorf("recover settled project: %w", err)
+	}
+	if !changed {
+		return r, true, nil
+	}
+	rec, err = l.load(ctx)
+	if err != nil {
+		return Reservation{}, false, err
+	}
+	return rec.lookup(id)
+}
+
+func (r *record) lookup(id string) (Reservation, bool, error) {
+	if r.live == nil {
 		var index struct {
 			Live map[string]json.RawMessage `json:"live"`
 		}
-		if err = json.Unmarshal(rec.active, &index); err != nil {
+		if err := json.Unmarshal(r.active, &index); err != nil {
 			return Reservation{}, false, fmt.Errorf("index live reservations: %w", err)
 		}
-		rec.live = index.Live
+		r.live = index.Live
 	}
-	if data, ok := rec.live[id]; ok {
-		var r Reservation
-		if err = json.Unmarshal(data, &r); err != nil {
+	if data, ok := r.live[id]; ok {
+		var live Reservation
+		if err := json.Unmarshal(data, &live); err != nil {
 			return Reservation{}, false, fmt.Errorf("decode live %s: %w", id, err)
 		}
-		return r, true, nil
+		return live, true, nil
 	}
-	return (&state{Settled: rec.settled}).history(id)
+	return (&state{Settled: r.settled}).history(id)
 }

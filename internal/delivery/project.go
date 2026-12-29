@@ -53,7 +53,7 @@ func parseProject(data string) (*projectConfig, error) {
 	if env.Shell != "" && env.Activate != flakeTools {
 		return nil, errors.New("shell requires flake activation")
 	}
-	if len(n.Hosts) == 0 {
+	if md.IsDefined("scheduling", "hosts") && len(n.Hosts) == 0 {
 		return nil, errors.New("list scheduling.hosts in .orrery.toml")
 	}
 	if n.CPUs != 0 || n.Memory != 0 {
@@ -80,23 +80,45 @@ func nodeProject(ctx context.Context, dir string) (*wire.CommandProject, error) 
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("select an absolute project checkout")
 	}
-	head, err := transport.WorkspaceHead(ctx, dir)
+	var project *wire.CommandProject
+	id, err := withCheckout(ctx, dir, func(checkout transport.Workspace) error {
+		var failure error
+		project, failure = checkoutProject(ctx, checkout)
+		return failure
+	})
+	if err != nil {
+		return nil, err
+	}
+	project.Checkout = id
+	return project, nil
+}
+
+func checkoutProject(ctx context.Context, checkout transport.Workspace) (*wire.CommandProject, error) {
+	dir := checkout.Root
+	head, err := checkout.Head(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("select the root of a committed checkout: %w", err)
 	}
 	key := workspace.CheckoutID(dir)
-	if key == "" {
-		return nil, errors.New("cannot identify project checkout")
-	}
 	data, err := privateFile(dir, projectFile)
 	if errors.Is(err, os.ErrNotExist) {
-		return &wire.CommandProject{CheckoutId: key}, nil
+		tracked, failure := workspace.HasEntry(ctx, dir, head, projectFile)
+		if failure != nil {
+			return nil, fmt.Errorf("check project configuration: %w", failure)
+		}
+		if tracked {
+			return nil, errors.New("restore committed .orrery.toml before scheduling")
+		}
+		return &wire.CommandProject{CheckoutId: key, Revision: head}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read .orrery.toml: %w", err)
 	}
-	id := workspace.Object(ctx, dir, head, projectFile)
-	if id == "" || !workspace.Matches(ctx, dir, id, data) {
+	if key == "" {
+		return nil, errors.New("cannot identify project checkout")
+	}
+	blob := workspace.Object(ctx, dir, head, projectFile)
+	if blob == "" || !workspace.Matches(ctx, dir, blob, data) {
 		return nil, errors.New("commit .orrery.toml before scheduling from this checkout")
 	}
 	config, err := parseProject(string(data))
@@ -112,20 +134,62 @@ func nodeProject(ctx context.Context, dir string) (*wire.CommandProject, error) 
 	return &wire.CommandProject{CheckoutId: key, Revision: head, Configuration: string(data), Inputs: p.Trusted}, nil
 }
 
-func (c *Controller) inspectProject(ctx context.Context, source, dir string) (*wire.CommandProject, error) {
+func inspectCheckout(ctx context.Context, q *wire.CommandWork, answer *wire.CommandAnswer) error {
+	var err error
+	switch {
+	case q.Operation == projectCommand:
+		answer.Project, err = nodeProject(ctx, q.Directory)
+		// A base v8 controller treats a nonempty PROJECT revision as proof
+		// of configuration. Keep bare HEAD in Source for snapshot checks.
+		if project := answer.Project; project != nil && project.Configuration == "" {
+			answer.Source = &wire.CommandSource{Revision: project.Revision}
+			project.Revision = ""
+		}
+	case q.Repository == "" && q.Comparison == "":
+		answer.Project, err = checkoutAddress(ctx, q.Directory)
+	default:
+		answer.Source, err = roleCheckout(ctx, q)
+	}
+	return err
+}
+
+// Inspect identity without activating or parsing a recipe that a Delivery
+// profile may supersede. CHECKOUT with a repository validates a placed role.
+func checkoutAddress(ctx context.Context, dir string) (*wire.CommandProject, error) {
+	var key string
+	id, err := withCheckout(ctx, dir, func(w transport.Workspace) error {
+		key = workspace.CheckoutID(w.Root)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &wire.CommandProject{Checkout: id, CheckoutId: key}, nil
+}
+
+const checkoutCommand = wire.CommandOperation_COMMAND_OPERATION_CHECKOUT
+
+func (c *Controller) readCheckout(
+	ctx context.Context,
+	source, dir string,
+	op wire.CommandOperation,
+) (*wire.CommandProject, error) {
 	target, err := c.target(source)
 	if err != nil {
 		return nil, err
 	}
 	answer, err := target.send(
 		ctx,
-		&wire.CommandWork{Operation: projectCommand, Execution: rand.Text(), Directory: dir},
+		&wire.CommandWork{Operation: op, Execution: rand.Text(), Directory: dir},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("inspect project on %s: %w", source, err)
 	}
 	if answer.GetProject() == nil {
 		return nil, invalid("update the source node to inspect project configuration")
+	}
+	if op == projectCommand && answer.Project.Configuration == "" {
+		answer.Project.Revision = answer.GetSource().GetRevision()
 	}
 	return answer.Project, nil
 }
@@ -146,34 +210,33 @@ func (c *Controller) sessionProject(
 	actor, source, dir string,
 	q *v1.RunCommandRequest,
 ) (*v1.ProjectEnvironment, *projectSelection, error) {
-	// Existing explicit profiles own placement policy, including spending and
-	// output permissions. An explicit resource request needs no TOML discovery.
-	env, err := c.sessionEnvironment(ctx, source, dir, q.Host)
-	if err != nil && !errors.Is(err, errNoSchedulingProfile) {
-		return nil, nil, err
-	}
-	selection := &projectSelection{CommandProject: &wire.CommandProject{}}
-	if env != nil && !projectDefaults(q.Schedule) {
-		return env, selection, nil
-	}
-	project, err := c.inspectProject(ctx, source, dir)
+	address, err := c.readCheckout(ctx, source, dir, checkoutCommand)
 	if err != nil {
 		return nil, nil, err
 	}
-	if env == nil {
-		env, err = c.retainedEnvironment(source, project.CheckoutId, q.Host)
-		if err != nil && !errors.Is(err, errNoSchedulingProfile) {
-			return nil, nil, err
-		}
+	env, err := c.checkoutEnvironment(ctx, source, dir, address)
+	if err != nil {
+		return nil, nil, err
+	}
+	selection := &projectSelection{CommandProject: address}
+	standalone := strings.HasPrefix(env.Version, "git-")
+	if !standalone && !projectDefaults(q.Schedule) {
+		return env, selection, nil
+	}
+	project, err := c.readCheckout(ctx, source, dir, projectCommand)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !proto.Equal(address.Checkout, project.Checkout) || address.CheckoutId != project.CheckoutId ||
+		project.Revision == "" {
+		return nil, nil, stale("source checkout changed during snapshot")
 	}
 	selection.CommandProject = project
 	if project.Configuration == "" {
-		if env != nil {
-			return env, selection, nil
+		if standalone {
+			env, err = c.bareProject(env, project)
 		}
-		return nil, nil, invalid(
-			"commit .orrery.toml with environment and scheduling.hosts or use a configured project environment",
-		)
+		return env, selection, err
 	}
 	config, err := parseProject(project.Configuration)
 	if err != nil {
@@ -182,37 +245,119 @@ func (c *Controller) sessionProject(
 	if projectDefaults(q.Schedule) {
 		q.Schedule.Cpus, q.Schedule.MemoryMib = config.Scheduling.CPUs, config.Scheduling.Memory
 	}
-	if env != nil {
+	if !standalone {
 		return env, selection, nil
 	}
 	return c.standaloneProject(ctx, actor, source, dir, q, config, selection)
 }
 
-func (c *Controller) retainedEnvironment(source, checkout, host string) (*v1.ProjectEnvironment, error) {
-	if checkout == "" {
-		return nil, errNoSchedulingProfile
+// Mapped workspaces and explicit Delivery profiles keep their own inputs.
+func (c *Controller) checkoutEnvironment(
+	ctx context.Context,
+	source, dir string,
+	address *wire.CommandProject,
+) (*v1.ProjectEnvironment, error) {
+	env, err := c.sessionEnvironment(ctx, source, dir, address.Checkout)
+	if err != nil || !strings.HasPrefix(env.Version, "git-") || address.CheckoutId == "" {
+		return env, err
 	}
-	key := sourceKey(&v1.ProjectEnvironment{Host: source, CheckoutId: checkout})
-	return c.explicitEnvironment(c.retainedSource(key), host)
+	return c.retainedEnvironment(ctx, env, address.CheckoutId)
+}
+
+// Even a versionless standalone approval requires its configured inputs.
+func (c *Controller) bareProject(
+	env *v1.ProjectEnvironment, project *wire.CommandProject,
+) (*v1.ProjectEnvironment, error) {
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	key := sourceKey(&v1.ProjectEnvironment{Host: env.Host, CheckoutId: project.CheckoutId})
+	if project.CheckoutId != "" && (c.knownSources[key] != nil || exists(filepath.Join(c.root, "profiles"), key)) {
+		return nil, stale("restore the approved .orrery.toml")
+	}
+	// Keep the discovered host profile only for a genuinely bare checkout.
+	if env.Host == c.host {
+		local := sourceWithIDs(env, project.Checkout.CommonId, project.Checkout.AdminId)
+		if p := c.sourceProfile(local); p != nil && p.FromHost {
+			if err := c.checkOrigin(env.Version, "", ""); err != nil {
+				return nil, err
+			}
+			return c.publicCommandProfile(p)
+		}
+	}
+	return env, c.hostToolsCurrent(env.Version)
+}
+
+func (c *Controller) retainedEnvironment(
+	ctx context.Context,
+	fallback *v1.ProjectEnvironment,
+	checkout string,
+) (*v1.ProjectEnvironment, error) {
+	key := sourceKey(&v1.ProjectEnvironment{Host: fallback.Host, CheckoutId: checkout})
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	retained := c.retainedSource(key)
+	if err := c.recoverSource(ctx, key); err != nil {
+		return nil, err
+	}
+	if err := c.recoverSource(ctx, retained); err != nil {
+		return nil, err
+	}
+	if err := c.checkOrigin(fallback.Version, key, retained); err != nil {
+		return nil, err
+	}
+	// The source may have been offline during upgrade. This inspection
+	// already verified the path-bound checkout ID and both Git identities.
+	if fallback.Host != c.host && (missingOrigin(c.knownSources[key]) || missingOrigin(c.knownSources[retained])) {
+		if err := c.saveOrigin(key, fallback.Version); err != nil {
+			return nil, err
+		}
+	}
+	p := c.sourceProfile(retained)
+	if p == nil {
+		if c.knownSources[retained] != nil || exists(filepath.Join(c.root, "profiles"), retained) {
+			return nil, stale("restore the retained project environment")
+		}
+		return fallback, nil
+	}
+	if p.FromCheckout || p.FromHost {
+		return fallback, nil
+	}
+	return c.publicCommandProfile(p)
+}
+
+// The path-bound approvals of a moved checkout cannot be silently
+// replaced by a fresh standalone profile. The caller holds sourceMu.
+func (c *Controller) checkOrigin(version, key, retained string) error {
+	if c.knownSources == nil {
+		if err := c.indexSources(); err != nil {
+			return err
+		}
+	}
+	for source, env := range c.knownSources {
+		if env.OriginVersion == version && source != key && source != retained {
+			// A standalone checkout can be reapproved at its new path.
+			// Host tools and other Delivery policies still fail closed.
+			if key != "" && strings.HasPrefix(source, projectPrefix) && c.sourceProfile(source) != nil &&
+				c.automaticPolicy(c.retainedSource(source)) {
+				continue
+			}
+			return stale("restore or reapprove the original checkout environment")
+		}
+	}
+	return nil
 }
 
 func (c *Controller) standaloneProject(ctx context.Context, actor, source, dir string, q *v1.RunCommandRequest,
 	config *projectConfig, selection *projectSelection) (*v1.ProjectEnvironment, *projectSelection, error) {
-	if q.Host != "" && !slices.Contains(config.Scheduling.Hosts, q.Host) {
-		return nil, nil, denied("select a host listed in .orrery.toml")
-	}
 	env := &v1.ProjectEnvironment{
-		Host:       source,
-		Repository: dir,
-		CheckoutId: selection.CheckoutId,
-		Recipe:     config.recipe(),
+		Host:          source,
+		Repository:    dir,
+		CheckoutId:    selection.CheckoutId,
+		OriginVersion: checkoutVersion(source, selection.Checkout),
+		Recipe:        config.recipe(),
 	}
 	if source == c.host {
-		common, admin, failure := workspace.Source(ctx, dir)
-		if failure != nil {
-			return nil, nil, invalid("identify local checkout")
-		}
-		env.Repository, env.Worktree = common, admin
+		env.Repository, env.Worktree = selection.Checkout.Common, selection.Checkout.Admin
 	}
 	p := &profile{Public: env, Source: sourceKey(env), Trusted: selection.Inputs}
 	approved, failure := c.useProject(ctx, actor, q.OwnerInstruction, p, selection)
@@ -220,11 +365,14 @@ func (c *Controller) standaloneProject(ctx context.Context, actor, source, dir s
 }
 
 func (c *Controller) currentProject(o *order) bool {
-	if !strings.HasPrefix(o.Request.Project, projectPrefix) {
+	key := policyKey(o.Request)
+	if !strings.HasPrefix(key, projectPrefix) {
 		return true
 	}
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
 	var current v1.ProjectEnvironment
-	if readPrivate(profilePath(c.root, o.Request.Project), &current) != nil || current.Version != o.Environment {
+	if readPrivate(profilePath(c.root, key), &current) != nil || current.Version != o.Environment {
 		return false
 	}
 	return (current.Host != c.host || workspace.CheckoutID(o.Repository) == current.CheckoutId) &&
@@ -234,13 +382,19 @@ func (c *Controller) currentProject(o *order) bool {
 // Explicit owner controls supersede standalone permissions before sending
 // source bytes as well as before launch and reuse.
 func (c *Controller) standaloneAllowed(env *v1.ProjectEnvironment) bool {
+	key := sourceKey(env)
+	retained := c.retainedSource(key)
+	version := c.originVersion(env)
+	if version == "" || c.checkOrigin(version, key, retained) != nil {
+		return false
+	}
 	if env.Host == c.host {
 		local := &v1.ProjectEnvironment{Host: c.host, Repository: env.Repository, Worktree: env.Worktree}
 		if !c.automaticPolicy(sourceKey(local)) {
 			return false
 		}
 	}
-	return c.automaticPolicy(c.retainedSource(sourceKey(env)))
+	return c.automaticPolicy(retained)
 }
 
 func (c *Controller) automaticPolicy(key string) bool {
@@ -249,7 +403,7 @@ func (c *Controller) automaticPolicy(key string) bool {
 	}
 	p := c.sourceProfile(key)
 	if p == nil {
-		return !exists(filepath.Join(c.root, "profiles"), key)
+		return c.knownSources[key] == nil && !exists(filepath.Join(c.root, "profiles"), key)
 	}
 	return p.FromCheckout || p.FromHost
 }
@@ -270,7 +424,8 @@ func (c *Controller) useProject(
 	previous := c.sourceProfile(p.Source)
 	if previous != nil {
 		if withinProject(previous, p) {
-			if proto.Equal(previous.Public.Recipe.Scheduling, p.Public.Recipe.Scheduling) {
+			if c.originVersion(previous.Public) == p.Public.OriginVersion &&
+				proto.Equal(previous.Public.Recipe.Scheduling, p.Public.Recipe.Scheduling) {
 				return previous.Public, nil
 			}
 			p.Public.Provenance = previous.Public.Provenance
@@ -376,6 +531,11 @@ func (c *Controller) commitSession(ctx context.Context, s *state, selection *pro
 	}
 	if !proto.Equal(current, selection.previous) {
 		return stale("project grant changed during submission")
+	}
+	if current == nil {
+		if err := c.checkFirstApproval(ctx, p.Public); err != nil {
+			return err
+		}
 	}
 	if selection.fresh {
 		if err := c.claimInstruction(s.id, p.Public); err != nil {

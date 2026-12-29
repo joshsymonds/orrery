@@ -77,13 +77,11 @@ func (c *Controller) scheduleCapture(
 	if err := validateScheduledCapture(i, a, q); err != nil {
 		return err
 	}
-	if q.Host != "" {
-		if _, err := (grants{c}).host(projectOf(s.Environment), q.Host); err != nil {
-			return denied("select a host granted for scheduling")
-		}
-	}
 	a.Schedule = n
 	a.Manifest.Environment = s.Environment.GetVersion()
+	if a.Manifest.Environment == "" {
+		return stale("restore the approved environment before scheduling")
+	}
 	c.newScheduled(s, i, a.Id, a)
 	return c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
 		var comparison string
@@ -92,9 +90,17 @@ func (c *Controller) scheduleCapture(
 		}
 		var src transport.Source
 		var err error
-		if q.Revision != "" || deliveryAttempt(a) {
+		switch {
+		case q.Revision != "" || deliveryAttempt(a):
 			src, err = transport.Commit(ctx, s.agreement().Repository, a.Manifest.Revision, comparison, "")
-		} else {
+		case s.remote(i):
+			var placed copiedRole
+			if failure := readPrivate(c.roleRecord(i.Host, i.Workspace), &placed); failure != nil ||
+				placed.Common == "" || placed.Admin == "" || placed.Source != sourceKey(s.Environment) {
+				return src, stale("cannot verify remote workspace identity for this source; place the role again")
+			}
+			src, _, err = c.snapshotRemote(ctx, i, n, comparison, pack, &placed)
+		default:
 			src, err = c.snapshotWorkspace(ctx, i, n, comparison, pack)
 		}
 		if err != nil {

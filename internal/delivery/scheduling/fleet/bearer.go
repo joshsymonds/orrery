@@ -31,6 +31,25 @@ func (r *holding) originalRequest() Request {
 	return q
 }
 
+// BlockedPayer returns the account the planner used for a blocked request,
+// or an empty string if it is no longer blocked or has no account.
+func (l *Ledger) BlockedPayer(ctx context.Context, id string) (string, error) {
+	l.mu.Lock()
+	rec, err := l.load(ctx)
+	l.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	s, err := rec.state()
+	if err != nil {
+		return "", err
+	}
+	if e := s.Queue[id]; e != nil && e.LastAction == ActionBlocked {
+		return e.Request.Budget, nil
+	}
+	return "", nil
+}
+
 // LaunchFor rechecks admission and transfers the commitment to the bearer's
 // budget in the same transaction. An empty budgetID keeps the admitted budget.
 // A replay returns the grant as issued even if the subscribers have changed.

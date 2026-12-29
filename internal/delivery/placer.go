@@ -479,15 +479,14 @@ func (c *Controller) closeReceipt(ctx context.Context, dir string, r fleet.Reser
 // to look again. A host that does not answer delays nobody.
 func (c *Controller) observeHosts(ctx context.Context, snap fleet.Snapshot) time.Duration {
 	next := observeEvery
+	probes := c.ledger.Probes(snap)
 	for _, st := range snap.Hosts {
-		if !snap.Relevant(st) &&
-			!slices.ContainsFunc(snap.Live, func(r fleet.Reservation) bool { return r.Host == st.Host.ID }) {
+		live, quiet := probes.Activity(st.Host.ID)
+		if !live && !probes.Relevant(st) {
 			continue
 		}
 		every := observeEvery
-		if slices.ContainsFunc(snap.Live, func(r fleet.Reservation) bool {
-			return r.Host == st.Host.ID && r.Request.Quiet
-		}) {
+		if quiet {
 			every = observeQuiet
 		}
 		next = min(next, every)
@@ -512,14 +511,28 @@ func (c *Controller) observeHosts(ctx context.Context, snap fleet.Snapshot) time
 // that arrives on an idle fleet would otherwise settle for whichever host answers first.
 func (c *Controller) awaitAnswers(snap fleet.Snapshot) time.Duration {
 	c.placing.Lock()
-	defer c.placing.Unlock()
+	pending := len(c.placing.probing) > 0
+	c.placing.Unlock()
+	if !pending || snap.PlacementOff || len(snap.Queue) == 0 {
+		return 0
+	}
+	probes := c.ledger.Probes(snap)
 	var hold time.Duration
 	for _, st := range snap.Hosts {
-		asked, probing := c.placing.probing[st.Host.ID]
-		if !probing || st.Fresh || st.Draining || c.placing.silent[st.Host.ID] || !snap.Relevant(st) {
+		if st.Fresh {
+			// Only a pin that can start now has nothing to gain by waiting.
+			if probes.ReadyPin(st) {
+				return 0
+			}
 			continue
 		}
-		hold = max(hold, answerWithin-c.now().Sub(asked))
+		c.placing.Lock()
+		asked, probing := c.placing.probing[st.Host.ID]
+		silent := c.placing.silent[st.Host.ID]
+		c.placing.Unlock()
+		if probing && !silent && probes.Relevant(st) {
+			hold = max(hold, answerWithin-c.now().Sub(asked))
+		}
 	}
 	return hold
 }
@@ -700,9 +713,14 @@ func (c *Controller) verdictOf(execution string) (verdict, bool) {
 	return v, ok
 }
 
-func (c *Controller) reasonFor(execution string) string {
-	if v, ok := c.verdictOf(execution); ok {
-		return v.reason
+// queuedReason reads the explanation from the same snapshot as the queue.
+// A revoked admission has its own reason until the planner sees it again.
+func queuedReason(q fleet.Queued) string {
+	if q.LastAction != "" {
+		return explain(fleet.Decision{Action: q.LastAction, Reasons: q.LastReasons})
+	}
+	if len(q.LastVoid) != 0 {
+		return explain(fleet.Decision{Action: fleet.ActionWait, Reasons: q.LastVoid})
 	}
 	return "queued"
 }

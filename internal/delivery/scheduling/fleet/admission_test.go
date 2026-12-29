@@ -94,8 +94,9 @@ func TestAdmissionReasonsKeepSuitableHost(t *testing.T) {
 	y := newYard(t)
 	for _, id := range []string{"a", "b", "c", "d"} {
 		h := hostB()
-		h.ID, h.Projects = id, nil
+		h.ID = id
 		y.join(h)
+		y.must(y.ApplyPolicy(t.Context(), y.changeProject(id, "exclude", "orrery")))
 	}
 	q := job("waiting", size(1, 12, 0))
 	q.Capabilities, q.Isolation = []string{"builder"}, "sandbox"

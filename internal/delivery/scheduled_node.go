@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -124,7 +125,7 @@ func (c *Controller) watchScheduled(
 	if !dispatched(dir) && result.Acknowledged == 0 && exists(dir, "reserved") && !exists(dir, cancelFile) {
 		result.Replace = replaceNever
 		result.Missing = ""
-		result.Limit = "Host reserved for the owner before dispatch."
+		result.Limit = "Owner policy changed before dispatch."
 	}
 	if result.Acknowledged != 0 {
 		if failure := c.acknowledgeLaunch(ctx, dir, f, result.Acknowledged); failure != nil {
@@ -182,18 +183,23 @@ func prepareDispatch(dir string, o *order, f *flight) (*receipt, error) {
 	return nil, nil //nolint:nilnil // ready to watch
 }
 
-func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
-	if p == nil || p.Public == nil {
+func (c *Controller) checkScheduledGrant(host string, p *profile) error {
+	if p == nil || p.Public == nil || legacyProject(c.placementProject(p.Public)) {
 		return transport.ErrDenied
 	}
-	if p.Public.CheckoutId != "" && (!c.currentBindings(p.Public) || !c.standaloneAllowed(p.Public)) {
-		return errors.New("project configuration changed; submit a new command")
+	if p.Public.CheckoutId != "" {
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if !c.currentBindings(p.Public) || !c.standaloneAllowed(p.Public) {
+			return errors.New("project configuration changed; submit a new command")
+		}
 	}
-	grant, err := (grants{c}).host(sourceKey(p.Public), j.Attempt.Host)
-	if err != nil {
+	if len(p.Files)+len(p.Values) == 0 {
+		_, err := c.policyOf(sourceKey(p.Public))
 		return err
 	}
-	if len(p.Files)+len(p.Values) > 0 && (!grant.Bindings || !c.currentBindings(p.Public)) {
+	grant, err := (grants{c}).host(p.Source, host)
+	if err != nil || !grant.Bindings || !p.allows(host) || !c.currentBindings(p.Public) {
 		return errors.New("private bindings not granted for scheduled host")
 	}
 	return nil
@@ -288,7 +294,10 @@ func (c *Controller) transferSnapshot(ctx context.Context, j *job, target comman
 	if work != filepath.Join(root, "commands", j.Attempt.Execution, "work") {
 		return transport.ErrTarget
 	}
-	if failure := c.checkTransfer(ctx, j, target, root); failure != nil {
+	if failure := c.verifyTransferTarget(ctx, j, target, root); failure != nil {
+		return failure
+	}
+	if failure := c.transferPermission(ctx, j); failure != nil {
 		return failure
 	}
 	start := time.Now()
@@ -296,10 +305,10 @@ func (c *Controller) transferSnapshot(ctx context.Context, j *job, target comman
 		return fmt.Errorf("prepare source transfer: %w", err)
 	}
 	// Creating the remote directory may itself have waited on the node.
-	if err = c.transferPermission(ctx, j); err != nil {
-		return fmt.Errorf("send source pack: %w", err)
-	}
-	if err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode); err != nil {
+	err = c.withTransfer(ctx, j, func() error {
+		return errors.Join(target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode))
+	})
+	if err != nil {
 		return fmt.Errorf("transfer source pack: %w", err)
 	}
 	c.rate(ctx, j.Attempt.Host, j.Source.Size, time.Since(start))
@@ -369,7 +378,7 @@ func (c *Controller) sendScheduled(
 	case f.Launch != "":
 		op = waitCommand
 	default:
-		if err := c.ledger.BeginProbe(ctx, f.Reservation.Ticket); err != nil {
+		if err := c.beginScheduledProbe(ctx, f.Reservation, a.Manifest.Environment); err != nil {
 			return c.withdrawDispatch(ctx, dir, a, target, f, err)
 		}
 	}
@@ -378,6 +387,40 @@ func (c *Controller) sendScheduled(
 		return nil, fmt.Errorf("observe scheduled command: %w", err)
 	}
 	return c.observeScheduled(ctx, dir, f, a, answer)
+}
+
+// Serialize the launch decision with source publication. The fleet's trust
+// snapshot can still reflect both private consents after either was revoked.
+func (c *Controller) beginScheduledProbe(ctx context.Context, r fleet.Reservation, environment string) error {
+	key := policyKey(r.Request)
+	switch {
+	case strings.HasPrefix(key, "git-"):
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if err := c.hostToolsCurrent(key); err != nil {
+			return err
+		}
+	case strings.HasPrefix(key, projectPrefix):
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		p, err := c.approvedProfile(environment)
+		if err != nil || p.Source != key || !c.currentBindings(p.Public) || !c.standaloneAllowed(p.Public) {
+			return transport.ErrDenied
+		}
+	case len(r.Request.Trust) > 0:
+		// Read the immutable inputs before locking, then verify their
+		// version and the current scheduling grant through BeginProbe.
+		p, err := c.approvedProfile(environment)
+		if err != nil || p.Source != key || len(p.Values)+len(p.Files) == 0 {
+			return transport.ErrDenied
+		}
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if failure := c.checkScheduledGrant(r.Host, p); failure != nil {
+			return failure
+		}
+	}
+	return errors.Join(c.ledger.BeginProbe(ctx, r.Ticket))
 }
 
 // An interrupted dispatch might have reached the worker. Read its durable
@@ -492,7 +535,7 @@ func (c *Controller) withdrawDispatch(
 	}
 	var refusal *fleet.IneligibleError
 	reserved := errors.As(cause, &refusal) && slices.ContainsFunc(refusal.Reasons, func(r fleet.Reason) bool {
-		return r.Code == fleet.ReasonReserved
+		return r.Code == fleet.ReasonReserved || r.Code == fleet.ReasonProject
 	})
 	if reserved {
 		if err := persist(filepath.Join(dir, f.withdrawalFile()), cause.Error()); err != nil {
@@ -552,22 +595,18 @@ func (c *Controller) launchPermission(ctx context.Context, f *flight, o *order) 
 	if failure := c.observeHost(ctx, f.Target.Host); failure != nil {
 		return failure
 	}
-	q := f.Reservation.Request
-	grant, err := (grants{c}).host(q.Project, f.Target.Host)
+	q, err := c.dispatchRequest(ctx, f.Reservation)
 	if err != nil {
 		return err
 	}
-	if !c.currentProject(o) {
+	p, err := c.approvedProfile(o.Environment)
+	if err != nil || p.Source != policyKey(q) || q.Project != c.placementProject(p.Public) || !c.currentProject(o) {
 		return transport.ErrDenied
 	}
-	if len(q.Trust) > 0 {
-		p, failure := c.approvedProfile(o.Environment)
-		if failure != nil || !grant.Bindings || !p.allows(f.Target.Host) || p.Source != q.Project ||
-			!c.currentBindings(p.Public) {
-			return transport.ErrDenied
-		}
+	if failure := c.checkScheduledGrant(f.Target.Host, p); failure != nil {
+		return failure
 	}
-	policy, err := c.policyOf(q.Project)
+	policy, err := c.policyOf(p.Source)
 	if err != nil {
 		return err
 	}
@@ -740,27 +779,61 @@ func (j *job) scheduledTarget() transport.Target {
 	return transport.Target{Host: a.Host, Root: j.RootID, Boot: a.Placement.Boot, Platform: a.Manifest.Platform}
 }
 
-func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTarget, root string) error {
+func (c *Controller) verifyTransferTarget(ctx context.Context, j *job, target commandTarget, root string) error {
 	if root == "" || !filepath.IsAbs(root) {
 		return transport.ErrTarget
 	}
-	if err := c.verifyTarget(ctx, target, j.scheduledTarget(), root, true); err != nil {
-		return err
-	}
-	return c.transferPermission(ctx, j)
+	return c.verifyTarget(ctx, target, j.scheduledTarget(), root, true)
 }
 
 func (c *Controller) transferPermission(ctx context.Context, j *job) error {
-	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host)
+	if failure := c.checkScheduledGrant(j.Attempt.Host, j.Profile); failure != nil {
+		return failure
+	}
+	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host, c.placementProject(j.Profile.Public))
+	if err != nil {
+		return c.transferDecision(j, err)
+	}
+	return c.checkScheduledGrant(j.Attempt.Host, j.Profile)
+}
+
+func (c *Controller) transferDecision(j *job, err error) error {
 	if errors.Is(err, fleet.ErrFenced) {
 		return errors.Join(err, markOnce(c.spool(j.Attempt), "reserved"))
 	}
-	if err != nil {
-		return errors.Join(err)
+	return errors.Join(err)
+}
+
+func (j *job) transferTicket() fleet.Ticket {
+	return fleet.Ticket{Request: j.Attempt.Execution, Fence: j.Attempt.Placement.GetFence()}
+}
+
+// The spool lock serializes sends for a ticket. Commit a separate hold for
+// each send so an edit between the pack and staging can still stop staging.
+func (c *Controller) withTransfer(ctx context.Context, j *job, send func() error) (err error) {
+	if j.Source == nil {
+		return send()
 	}
-	// Both the ledger and the remote directory creation can block.
-	// Re-read project permission as the last step before sending bytes.
-	return c.checkScheduledGrant(j, j.Profile)
+	if failure := c.checkScheduledGrant(j.Attempt.Host, j.Profile); failure != nil {
+		return failure
+	}
+	ticket := j.transferTicket()
+	// Even a failed commit may have reached storage. Release the hold on
+	// cancellation, lost replies and failed final source checks alike.
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), contactLimit)
+		defer cancel()
+		err = errors.Join(err, c.ledger.EndTransfer(cleanup, ticket))
+	}()
+	err = c.ledger.BeginTransfer(ctx, ticket, j.Attempt.Host, c.placementProject(j.Profile.Public))
+	if err != nil {
+		return c.transferDecision(j, err)
+	}
+	// Both directory creation and the ledger commit may have blocked.
+	if failure := c.checkScheduledGrant(j.Attempt.Host, j.Profile); failure != nil {
+		return failure
+	}
+	return send()
 }
 
 func validateAnswer(a *v1.CommandAttempt, answer *wire.CommandAnswer) error {

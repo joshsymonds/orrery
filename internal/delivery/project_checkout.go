@@ -45,18 +45,20 @@ func (c *Controller) selectCheckout(ctx context.Context, s *state, actor string,
 	if err != nil || row.Host == "" || row.Dir == "" {
 		return denied("select the project in the originating conversation")
 	}
-	project, err := c.inspectProject(ctx, row.Host, row.Dir)
+	project, err := c.readCheckout(ctx, row.Host, row.Dir, projectCommand)
 	if err != nil {
 		return err
 	}
-	if project.CheckoutId == "" || project.Revision != a.Base {
+	if project.CheckoutId == "" || project.Checkout.GetCommonId() == "" || project.Configuration == "" ||
+		project.Revision != a.Base {
 		return invalid("supply the checkout's full HEAD commit with .orrery.toml")
 	}
 	checkout := &v1.ProjectCheckout{
-		Host:       row.Host,
-		Directory:  row.Dir,
-		CheckoutId: project.CheckoutId,
-		Repository: row.Dir,
+		Host:          row.Host,
+		Directory:     row.Dir,
+		CheckoutId:    project.CheckoutId,
+		OriginVersion: checkoutVersion(row.Host, project.Checkout),
+		Repository:    row.Dir,
 	}
 	// Use the same identity boundary on the controller. A new Git
 	// checkout at an old path must never inherit a repository mandate.
@@ -135,7 +137,8 @@ func (c *Controller) configureCheckout(ctx context.Context, s *state, previous s
 		}
 		next.Public = &v1.ProjectEnvironment{Recipe: recipe}
 		recipe.ApprovedRevision = ""
-		if withinProject(prior, &next) && proto.Equal(prior.Public.Recipe.Scheduling, recipe.Scheduling) {
+		if prior.Public.OriginVersion == s.Environment.OriginVersion && withinProject(prior, &next) &&
+			proto.Equal(prior.Public.Recipe.Scheduling, recipe.Scheduling) {
 			s.Environment = prior.Public
 			s.observedSource = prior.Public
 			return nil

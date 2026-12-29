@@ -44,26 +44,34 @@ func (c *Controller) lockSnapshot(dir string) func() {
 	}
 }
 
-// Readers share the detached checkout. The commit can stay the same while
-// new tags become reachable from it between handoffs.
-func placeSnapshot(ctx context.Context, to portable.Location, repo, base string) error {
+// Readers share the detached checkout. Validate its identity before adding
+// tags that became reachable between handoffs, even when HEAD did not move.
+func (c *Controller) placeSnapshot(
+	ctx context.Context, s *state, i *v1.Invocation, to portable.Location, host string,
+) error {
+	repo := s.roleRepository(i)
 	info, err := to.Host.Lstat(ctx, to.Dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return errors.Join(portable.Copy(ctx, localSource(repo), to, base))
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		track := c.trackRole(host, to.Dir, s.Environment)
+		if failure := portable.CopyTracked(ctx, localSource(repo), to, i.Base, track.source("")); failure != nil {
+			return fmt.Errorf("copy review snapshot: %w", failure)
+		}
+	case err != nil:
 		return fmt.Errorf("inspect review snapshot %s: %w", to.Dir, err)
-	}
-	if !info.IsDir() {
+	case !info.IsDir():
 		return fmt.Errorf("review snapshot %s is not a directory", to.Dir)
 	}
-	return refreshSnapshot(ctx, to, repo, base)
+	if failure := c.validateRole(ctx, to, host, i.Base, s.Environment, true); failure != nil {
+		return failure
+	}
+	if info != nil {
+		return refreshRoleTags(ctx, to, repo, i.Base)
+	}
+	return nil
 }
 
-func refreshSnapshot(ctx context.Context, to portable.Location, repo, base string) error {
-	if err := cleanSource(ctx, to, base); err != nil {
-		return err
-	}
+func refreshRoleTags(ctx context.Context, to portable.Location, repo, base string) error {
 	if err := portable.RefreshTags(ctx, localSource(repo), to, base); err != nil {
 		return fmt.Errorf("refresh role tags: %w", err)
 	}
@@ -92,6 +100,9 @@ func (c *Controller) releaseSnapshot(ctx context.Context, repo, host, dir, base 
 		remote, cancel := c.steps.DeliveryContext(ctx, host)
 		defer cancel()
 		err = discardSource(remote, portable.Location{Host: h, Dir: dir}, base)
+		if err == nil {
+			err = c.forgetRole(host, dir)
+		}
 	}
 	if err != nil && ctx.Err() == nil {
 		c.log.InfoContext(ctx, "kept review snapshot", "host", host, "directory", dir, "reason", err)

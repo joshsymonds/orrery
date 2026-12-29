@@ -123,7 +123,7 @@ func TestScheduledDeliveryHit(t *testing.T) {
 	if err = os.Remove(filepath.Join(dir, flightFile)); err != nil {
 		t.Fatal(err)
 	}
-	if f.stillGranted(o, a.Execution) || !errors.Is(f.confirmSuccess(got, o), reuse.ErrDenied) {
+	if f.stillGranted(t.Context(), o, a.Execution) || !errors.Is(f.confirmSuccess(got, o), reuse.ErrDenied) {
 		t.Error("missing flight treated as queued")
 	}
 }
@@ -134,6 +134,15 @@ func TestScheduledReuseControls(t *testing.T) {
 	ctx, s := t.Context(), f.state(t)
 	a := s.attempt("first")
 	o, _, r := physicalResult(t, f, a)
+	if !f.shared.Matches(a.Execution, inputsOf(o, o.Closure)) {
+		t.Fatal("pending claim did not match its original profile")
+	}
+	other := *o
+	other.Environment = "another profile with the same activation"
+	if f.shared.Matches(a.Execution, inputsOf(&other, other.Closure)) {
+		t.Fatal("pending claim matched another profile")
+	}
+
 	asked := publishPassed(t, f, a)
 	if err := f.writeReceipt(f.spool(a), r); err != nil {
 		t.Fatal(err)
@@ -142,7 +151,7 @@ func TestScheduledReuseControls(t *testing.T) {
 	// A legacy join-only declaration cannot restrict an opted-in hit.
 	policy := s.Environment.Recipe.Scheduling
 	policy.Reusable = []*v1.ReusableCommand{{Argv: o.Argv}}
-	path := profilePath(f.root, o.Request.Project)
+	path := profilePath(f.root, sourceKey(s.Environment))
 	if err := persist(path, s.Environment); err != nil {
 		t.Fatal(err)
 	}
@@ -164,8 +173,22 @@ func TestScheduledReuseControls(t *testing.T) {
 	if _, err := f.shared.Receipt(ctx, reader); err != nil {
 		t.Fatal("disabling new sharing lost an existing subscription", err)
 	}
-	policy.Hosts = nil
-	if err := persist(path, s.Environment); err != nil {
+	h := schedulerBuilder()
+	h.ID = "local"
+	if err := f.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	snap := schedulerSnapshot(t, f.Controller)
+	if err := f.ledger.ApplyPolicy(
+		ctx,
+		fleet.PolicyChange{
+			Host:     h.ID,
+			Project:  o.Request.Project,
+			Revision: snap.Hosts[0].Owner.Revision,
+			Action:   "exclude",
+			Message:  "exclude",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.shared.Receipt(ctx, reader); !errors.Is(err, reuse.ErrDenied) {
@@ -263,7 +286,7 @@ func TestScheduledDeliveryOutputOrder(t *testing.T) {
 	recipe := s.Environment.Recipe
 	recipe.Scheduling.Outputs = []*v1.CommandOutputs{{Argv: o.Argv, Paths: []string{"report", "bin/tool"}}}
 	ctx := t.Context()
-	if err = persist(profilePath(f.root, o.Request.Project), s.Environment); err != nil {
+	if err = persist(profilePath(f.root, sourceKey(s.Environment)), s.Environment); err != nil {
 		t.Fatal(err)
 	}
 	access := reuse.Access{
