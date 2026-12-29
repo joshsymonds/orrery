@@ -303,18 +303,18 @@ func (p *page) reviewer(v view) {
 func (p *page) shipper(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.candidate(id)
-	p.line("Intent", clip(v.agreement.GetIntent(), maxPrimary))
-	// The combined mandate below includes the source constraints in full.
-	if len(v.d.Sources) == 0 || !v.agreement.GetDelegateDelivery() {
-		p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
+	// The synthetic agreement repeats the sources listed by constituents.
+	if !v.integrating() {
+		p.line("Intent", clip(v.agreement.GetIntent(), maxPrimary))
+		if len(v.d.Sources) == 0 || !v.agreement.GetDelegateDelivery() {
+			p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
+		}
 	}
 	p.blueprints(v.expected(c.GetSubmission().GetChanges()))
 	if v.integrating() {
 		p.line("Release revision", facts(id, c.GetRevision(), "target", v.agreement.GetBase()))
-		p.line("Integration", "Preserve the accepted sources. Inspect merge edits and affected interactions. "+
-			"Run mandatory checks and focused tests on this revision before publication. "+
-			"Ask the Director for independent judgment on a concrete risk or conflicting requirements. "+
-			"Explain the evidence and recommended resolution. Only owner decisions need the owner.")
+		p.line("Integration", "Preserve accepted sources. Run required checks and test merge interactions here. "+
+			"Take concrete risks or conflicting requirements to the Director with evidence and a recommendation.")
 	} else {
 		p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
 		p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
