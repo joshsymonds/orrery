@@ -85,9 +85,9 @@ const (
 	// server's own tests check the default bound and the answer of a forward that outlives it.
 	controlTimeout = "1h"
 	// openTreeErrorLog starts the line an attached orrery open writes when its tree's popup command fails.
-	openTreeErrorLog = "orrery open: tree: "
+	openTreeErrorLog = "vada open: tree: "
 	// serveListeningLog starts the stderr line orrery serve writes once its API listener is bound, before the address.
-	serveListeningLog = "orrery serve: listening on "
+	serveListeningLog = "vada serve: listening on "
 )
 
 // cleanupGrace is how long a cleanup waits for a process it asked to end before it kills the process. It is a fallback
@@ -931,8 +931,8 @@ func TestSendRefusesSendFlagsAfterKeys(t *testing.T) {
 		args := append([]string{"-L", name, "send", "--pane", pane, "--keys", "1"}, extra...)
 		out := runOrrery(t, "", nil, args...)
 		wantExit(t, out, 2)
-		if !strings.HasPrefix(out.stderr, "orrery: ") {
-			t.Fatalf("args %v: stderr %q, want orrery: prefix", args, out.stderr)
+		if !strings.HasPrefix(out.stderr, "vada: ") {
+			t.Fatalf("args %v: stderr %q, want vada: prefix", args, out.stderr)
 		}
 	}
 	assertNothingTyped(t, client, name, pane)
@@ -1063,8 +1063,8 @@ func TestDebugQueueReplayExitCodes(t *testing.T) {
 			t.Parallel()
 			out := runOrrery(t, "", tc.env, tc.args...)
 			wantExit(t, out, tc.code)
-			if !strings.HasPrefix(out.stderr, "orrery: ") {
-				t.Fatalf("stderr %q, want orrery: prefix", out.stderr)
+			if !strings.HasPrefix(out.stderr, "vada: ") {
+				t.Fatalf("stderr %q, want vada: prefix", out.stderr)
 			}
 			if out.stdout != "" {
 				t.Fatalf("failed debug queue-replay printed stdout %q, want nothing", out.stdout)
@@ -1087,8 +1087,8 @@ func TestHookExitSilenceIsLimitedToHookCommands(t *testing.T) {
 			t.Parallel()
 			out := runOrrery(t, "", nil, tc.args...)
 			wantExit(t, out, 2)
-			if !strings.HasPrefix(out.stderr, "orrery: ") {
-				t.Fatalf("stderr %q, want orrery: prefix", out.stderr)
+			if !strings.HasPrefix(out.stderr, "vada: ") {
+				t.Fatalf("stderr %q, want vada: prefix", out.stderr)
 			}
 		})
 	}
@@ -1126,8 +1126,8 @@ func TestUsageAndFailureExitCodes(t *testing.T) {
 			t.Parallel()
 			out := runOrrery(t, "", nil, tc.args...)
 			wantExit(t, out, tc.code)
-			if !strings.HasPrefix(out.stderr, "orrery: ") {
-				t.Fatalf("stderr %q, want orrery: prefix", out.stderr)
+			if !strings.HasPrefix(out.stderr, "vada: ") {
+				t.Fatalf("stderr %q, want vada: prefix", out.stderr)
 			}
 		})
 	}
@@ -1885,8 +1885,8 @@ func TestOrrerydUsageExitCodes(t *testing.T) {
 			t.Parallel()
 			out := runCommand(t, "orreryd", "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), tc.args...)
 			wantExit(t, out, 2)
-			if !strings.HasPrefix(out.stderr, "orreryd: ") {
-				t.Fatalf("stderr %q, want orreryd: prefix", out.stderr)
+			if !strings.HasPrefix(out.stderr, "vadad: ") {
+				t.Fatalf("stderr %q, want vadad: prefix", out.stderr)
 			}
 		})
 	}
@@ -2104,7 +2104,7 @@ func TestShellRefusesBadCommandLines(t *testing.T) {
 			t.Parallel()
 			out := runOrrery(t, "", nil, append([]string{"-L", name}, tc.args...)...)
 			wantExit(t, out, 2)
-			if !strings.Contains(out.stderr, "usage: orrery") ||
+			if !strings.Contains(out.stderr, "usage: vada") ||
 				!strings.Contains(out.stderr, "shell --dir DIR --client TTY") {
 				t.Fatalf("stderr %q, want usage text listing shell --dir DIR --client TTY", out.stderr)
 			}
@@ -2119,8 +2119,8 @@ func TestShellRelativeDirExitsOneWithoutSession(t *testing.T) {
 
 	out := runOrrery(t, "", nil, "-L", name, "shell", "--dir", "example/relative", "--client", "/dev/pts/example")
 	wantExit(t, out, 1)
-	if !strings.HasPrefix(out.stderr, "orrery: ") {
-		t.Fatalf("stderr %q, want orrery: prefix", out.stderr)
+	if !strings.HasPrefix(out.stderr, "vada: ") {
+		t.Fatalf("stderr %q, want vada: prefix", out.stderr)
 	}
 	sessions, err := client.Run(t.Context(), "list-sessions", "-F", "#{session_name}")
 	if err != nil {
@@ -2192,7 +2192,7 @@ func TestTmuxConfRefusesStrayArgument(t *testing.T) {
 	// The exit happens before any tmux call, so no server is started.
 	out := runOrrery(t, "", nil, "tmux-conf", "extra")
 	wantExit(t, out, 2)
-	if !strings.Contains(out.stderr, "usage: orrery") || !strings.Contains(out.stderr, "\n  tmux-conf ") {
+	if !strings.Contains(out.stderr, "usage: vada") || !strings.Contains(out.stderr, "\n  tmux-conf ") {
 		t.Fatalf("stderr %q, want usage text listing tmux-conf", out.stderr)
 	}
 }
@@ -2283,7 +2283,7 @@ func TestHelpRefusesExtraArgument(t *testing.T) {
 	// The exit happens before any tmux call, so no server is started.
 	out := runOrrery(t, "", nil, "help", "extra")
 	wantExit(t, out, 2)
-	if !strings.Contains(out.stderr, "usage: orrery") || !strings.Contains(out.stderr, "\n  help ") {
+	if !strings.Contains(out.stderr, "usage: vada") || !strings.Contains(out.stderr, "\n  help ") {
 		t.Fatalf("stderr %q, want usage text listing help", out.stderr)
 	}
 }
@@ -2562,7 +2562,7 @@ func TestTreeRefusesMissingClient(t *testing.T) {
 	t.Parallel()
 	out := runOrrery(t, "", nil, "-L", "orrery-integration-unused", "tree")
 	wantExit(t, out, 2)
-	if !strings.Contains(out.stderr, "usage: orrery") || !strings.Contains(out.stderr, "tree --client TTY") {
+	if !strings.Contains(out.stderr, "usage: vada") || !strings.Contains(out.stderr, "tree --client TTY") {
 		t.Fatalf("stderr %q, want usage text listing tree --client TTY", out.stderr)
 	}
 }
@@ -3215,7 +3215,7 @@ func TestOpenRefusesIntentWithArgs(t *testing.T) {
 	t.Parallel()
 	out := runOrrery(t, "", nil, "-L", "orrery-integration-unused", "open", "--intent", "two words", "NAME")
 	wantExit(t, out, 2)
-	if !strings.Contains(out.stderr, "--intent takes no ARGS") || !strings.Contains(out.stderr, "usage: orrery") {
+	if !strings.Contains(out.stderr, "--intent takes no ARGS") || !strings.Contains(out.stderr, "usage: vada") {
 		t.Fatalf("stderr %q, want the --intent refusal with usage text", out.stderr)
 	}
 }
@@ -4111,8 +4111,8 @@ func TestServeUsageExitCodes(t *testing.T) {
 			args := append([]string{"-L", unusedServer, "serve"}, tc.args...)
 			out := runCommand(t, "orrery", "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), args...)
 			wantExit(t, out, 2)
-			if !strings.HasPrefix(out.stderr, "orrery: ") || !strings.Contains(out.stderr, "  serve --listen ADDR") {
-				t.Fatalf("stderr %q, want an orrery: message and usage text that lists serve", out.stderr)
+			if !strings.HasPrefix(out.stderr, "vada: ") || !strings.Contains(out.stderr, "  serve --listen ADDR") {
+				t.Fatalf("stderr %q, want a vada: message and usage text that lists serve", out.stderr)
 			}
 		})
 	}

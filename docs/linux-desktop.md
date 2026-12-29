@@ -139,7 +139,7 @@ transcript, including rows outside that page.
 
 New tabs show the desktop through an 80% Vada tint (#121419) when transparency is available.
 **Background** in the tab or conversation menu changes the current pane.
-Choose the swatch or enter a six-digit hex color. The reset button restores the Vada tint.
+Choose the swatch or enter a six-digit hex color. **Vada** resets the tint.
 Lower opacity reveals more of the desktop. Text stays fully opaque.
 Gnomon applies Kitty’s blur through niri to the desktop behind the window.
 **Set as default for new tabs** leaves existing tabs alone. **Use default**

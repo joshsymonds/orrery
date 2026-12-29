@@ -35,7 +35,7 @@ function TintControl({tint, change}: {tint: string; change: (color: string) => v
         const color = value.startsWith("#") ? value : "#" + value;
         if (validTint(color)) change(color.toLowerCase());
       }} onBlur={() => setDraft(undefined)} />
-    <button title="Reset tint to Catppuccin Mocha" onClick={() => change("")}>Mocha</button>
+    <button title="Reset tint to Vada" onClick={() => change("")}>Vada</button>
   </div>;
 }
 

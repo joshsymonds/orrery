@@ -151,7 +151,7 @@ are listed in section 11.
 `vada help` prints this card, with the live tmux prefix when a server is reachable. `vada help --html` writes it as a static page.
 
 ```text
-vada daily use
+Vada daily use
 
 p
   p             attach the most recently active session, then open the tree
@@ -166,7 +166,7 @@ tmux
   prefix s      open the shell popup for the current pane's directory
 
 terminal
-  your key      run p from a key your terminal config binds; vada binds none
+  your key      bind a key to p in your terminal settings. Vada sets no terminal shortcuts
 
 tree
   j, down       move the cursor one row down

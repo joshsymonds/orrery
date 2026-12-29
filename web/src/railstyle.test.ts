@@ -144,10 +144,10 @@ test("InboxRail: a project tile's dots stand in a column under its name, its liv
   assert.equal(declared(declarationsOf(sheet, ".vtile .vdots"), "flex-direction"), "column");
   assert.equal(declared(declarationsOf(sheet, ".vtile .vdots i.live"), "background"), "var(--o-role-live)");
   assert.equal(tokenValue("--o-role-live"), "var(--o-palette-yellow)");
-  assert.equal(tokenValue("--o-palette-yellow"), "#f9e2af");
+  assert.equal(tokenValue("--o-palette-yellow"), "#ffca52");
   assert.equal(declared(declarationsOf(sheet, ".vtile .vdots i.new"), "background"), "var(--o-role-new)");
   assert.equal(tokenValue("--o-role-new"), "var(--o-palette-lavender)");
-  assert.equal(tokenValue("--o-palette-lavender"), "#b4befe");
+  assert.equal(tokenValue("--o-palette-lavender"), "#c1b5ff");
 });
 
 test("ProjectFlyout lies beside the rail over the page, twelve 32s wide, and its rows scroll when they are long", () => {

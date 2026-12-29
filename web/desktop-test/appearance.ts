@@ -261,7 +261,7 @@ const scenario: Scenario = {
       if (left !== "rgb(36, 49, 72)" || right !== "rgb(18, 20, 25)") throw Error("Independent pane tints");
     };
     await checkTint();
-    await button("Mocha").click();
+    await button("Vada").click();
     if ((await tints())[0] !== "rgb(18, 20, 25)") throw Error("Reset tint");
     await page.locator(".desktop-options:visible input[type=color]").fill("#243148");
     await checkTint();
