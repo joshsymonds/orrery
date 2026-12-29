@@ -85,7 +85,7 @@ func TestWakeDirectorSchedulerReads(t *testing.T) {
 	var sent []string
 	goals := enginehost.Goals{
 		DB: f.db, StateDir: filepath.Dir(f.root), Logger: f.log, Wake: func() {},
-		Command: f.WakeCommandResult, CommandScope: f.WakeCommandScope,
+		Command: f.WakeCommandResult, CommandScope: f.WakeCommandScope, CommandPass: f.NewWakeCommandCache(),
 		DeliverEvent: func(_ context.Context, req enginehost.DeliverRequest) error {
 			sent = append(sent, req.PromptID)
 			return enginehost.ErrSessionBusy
@@ -114,7 +114,10 @@ func TestWakeDirectorSchedulerReads(t *testing.T) {
 	}
 	finish := func(id string) {
 		t.Helper()
-		s := f.state(t)
+		s, err := f.load(ctx, q.DesignId)
+		if err != nil {
+			t.Fatal(err)
+		}
 		a := s.attempt(id)
 		if err := f.record(ctx, s, a, &receipt{Execution: a.Execution, Ended: now.UnixMilli()}); err != nil {
 			t.Fatal(err)
@@ -132,7 +135,13 @@ func TestWakeDirectorSchedulerReads(t *testing.T) {
 		t.Fatal(sent)
 	}
 	finish("B")
+	before = f.writes.Reads("GetDelivery")
 	pass()
+	// One shared read of the new version, then an independent authority
+	// check for each of the two results about to be disclosed.
+	if reads := f.writes.Reads("GetDelivery") - before; reads != 3 {
+		t.Errorf("after B ended got %d snapshots, want one evaluation and two fresh confirmations", reads)
+	}
 	if len(sent) != 1 || sent[0] != "wake:AB" {
 		t.Fatalf("after B ended: %v", sent)
 	}

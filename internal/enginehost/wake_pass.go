@@ -15,28 +15,38 @@ import (
 )
 
 func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
-	// Ended operations are immutable. Recheck only those whose Director
-	// authority may have changed while another member was running.
+	if w.Kind == wakeExplicit && w.version == 0 && len(w.Steps) > 0 {
+		cursor, _, _ := c.DB.WakeStepChanges(0)
+		w.progress = &wakeProgress{cursor: cursor}
+	}
+	steps, err := c.stepResultsForWake(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	return (wakePass{c, c.Command}).withCommands(ctx, w, steps)
+}
+
+func (c *Goals) stepResultsForWake(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
+	if len(w.Steps) == 0 {
+		return nil, nil
+	}
+	if w.progress == nil || w.progress.steps == nil {
+		return c.stepResults(ctx, w, w.Steps)
+	}
 	out := make([]wake.Result, 0, len(w.Steps)+len(w.Commands))
+	for _, r := range w.progress.steps {
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (c wakePass) withCommands(ctx context.Context, w *wakeSchedule, out []wake.Result) ([]wake.Result, error) {
 	done := make(map[string]bool)
 	for _, r := range w.Results {
-		if id, cmd := strings.CutPrefix(r.Ref, "command:"); r.Terminal && (!cmd || !w.Scoped[id]) {
+		if id, cmd := strings.CutPrefix(r.Ref, "command:"); cmd && r.Terminal && !w.Scoped[id] {
 			out = append(out, r)
 			done[r.Ref] = true
 		}
-	}
-	var ids []string
-	for _, id := range w.Steps {
-		if !done["step:"+id] {
-			ids = append(ids, id)
-		}
-	}
-	if len(ids) > 0 {
-		steps, err := c.stepResults(ctx, w, ids)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, steps...)
 	}
 	out, err := c.appendCommands(ctx, w, done, out)
 	if err != nil {
@@ -46,14 +56,18 @@ func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result
 	return out, nil
 }
 
-func (c *Goals) appendCommands(
+func (c wakePass) appendCommands(
 	ctx context.Context, w *wakeSchedule, done map[string]bool, out []wake.Result,
 ) ([]wake.Result, error) {
 	for _, id := range w.Commands {
 		if done["command:"+id] {
 			continue
 		}
-		phase, ended, err := c.Command(ctx, w.Actor, id)
+		read := c.Command
+		if w.Scoped[id] {
+			read = c.command
+		}
+		phase, ended, err := read(ctx, w.Actor, id)
 		// Only an existing obligation can survive a pause. Missing results
 		// stay open in Evaluate and cannot be included in a receipt.
 		if w.version != 0 && w.Scoped[id] && connect.CodeOf(err) == connect.CodeFailedPrecondition {
@@ -112,6 +126,10 @@ func (c *Goals) passWakes(ctx context.Context, now time.Time) (time.Time, error)
 	if err != nil {
 		return time.Time{}, err
 	}
+	pass := wakePass{c, c.Command}
+	if c.CommandPass != nil {
+		pass.command = c.CommandPass()
+	}
 	var next time.Time
 	var errs []error
 	covered := make(map[commandKey]bool)
@@ -120,7 +138,7 @@ func (c *Goals) passWakes(ctx context.Context, now time.Time) (time.Time, error)
 			continue
 		}
 		before := *w
-		due, e := c.advanceWake(ctx, w, now)
+		due, e := pass.advanceWake(ctx, w, now)
 		if e != nil {
 			errs = append(errs, e)
 			// A failed transaction cannot release the previous selection.
@@ -137,7 +155,7 @@ func (c *Goals) passWakes(ctx context.Context, now time.Time) (time.Time, error)
 		if w.Kind != wakeCommand || covered[commandKey{w.Actor, w.ID}] {
 			continue
 		}
-		due, e := c.advanceWake(ctx, w, now)
+		due, e := pass.advanceWake(ctx, w, now)
 		if e != nil {
 			errs = append(errs, e)
 		}
@@ -146,7 +164,7 @@ func (c *Goals) passWakes(ctx context.Context, now time.Time) (time.Time, error)
 	return next, errors.Join(errs...)
 }
 
-func (c *Goals) advanceWake(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
+func (c wakePass) advanceWake(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
 	row, err := c.DB.EngineSession(ctx, w.Actor)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("wake actor: %w", err)
@@ -186,7 +204,7 @@ func (c *Goals) withdrawWake(ctx context.Context, w *wakeSchedule, now time.Time
 	return nil
 }
 
-func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
+func (c wakePass) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
 	// An aggregate may have consumed a decided command while its
 	// individual delivery was refused by a busy session.
 	if w.Kind == wakeCommand {
@@ -229,7 +247,7 @@ func (c *Goals) designTrigger(ctx context.Context, w *wakeSchedule) (designTrigg
 	}, nil
 }
 
-func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
+func (c wakePass) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
 	d, err := c.designTrigger(ctx, w)
 	if err != nil {
 		return time.Time{}, err
@@ -237,7 +255,20 @@ func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time
 	if d.revoked {
 		return time.Time{}, c.withdrawWake(ctx, w, now, "Design no longer available")
 	}
-	results, err := c.wakeResults(ctx, w)
+	if len(w.Steps) > 0 {
+		if readErr := c.refreshProgress(ctx, w); readErr != nil {
+			return time.Time{}, readErr
+		}
+		if w.waitingOnSteps(now) {
+			c.rememberProgress(w)
+			return w.deadline()
+		}
+	}
+	steps, err := c.stepResultsForWake(ctx, w)
+	if err != nil {
+		return time.Time{}, err
+	}
+	results, err := c.withCommands(ctx, w, steps)
 	if connect.CodeOf(err) == connect.CodePermissionDenied {
 		return time.Time{}, c.withdrawWake(ctx, w, now, "command no longer available")
 	}
@@ -466,15 +497,12 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, up
 			return time.Time{}, c.saveWake(ctx, w, now, true)
 		}
 	}
-	if !updated && len(w.Steps) > 0 && c.wakeCache != nil {
-		// Keep immutable ends across passes without rewriting the schedule.
-		c.wakeCache[wakeKey(w.Actor, w.Kind, w.ID)] = *w
-	}
 	if updated {
 		if err := c.saveWake(ctx, w, now, false); err != nil {
 			return time.Time{}, err
 		}
 	}
+	c.rememberProgress(w)
 	due, err := w.deadline()
 	return soonerOf(due, reconsider), err
 }
