@@ -14,6 +14,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -168,12 +169,38 @@ func TestOnlyRunnablePinSkipsProbeComparison(t *testing.T) {
 	check("declined host", compare)
 }
 
+func (f *captureFixture) measuredPinOrder(t *testing.T, h fleet.Host, id string) *order {
+	t.Helper()
+	ctx := t.Context()
+	s := f.state(t)
+	a := &v1.CommandAttempt{
+		Id: id, Submitted: f.now().UnixMilli(),
+		Manifest: &v1.InputManifest{Environment: s.Environment.Version, Revision: f.base},
+		Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 4096, StorageMib: 4096, Seconds: 60, Platform: h.Platform},
+	}
+	err := f.newOrder(s, a, h.ID, []string{"true"}, func(pack string) (transport.Source, error) {
+		return transport.Commit(ctx, f.repo, f.base, "", pack)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := readRecord[order](f.spool(a), orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.prepareOrder(ctx, f.spool(a), o); err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
 func TestMeasuredPinKeepsProbeComparison(t *testing.T) {
 	ctx := t.Context()
+	f := newCaptureFixture(t)
 	now := time.Now()
-	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	c := f.Controller
 	c.now = func() time.Time { return now }
-	c.ledger = fleet.New(new(fleet.Memory), fleet.DefaultPolicy(), c.now)
+	c.ledger = fleet.New(ledgerStorage{f.db}, fleet.DefaultPolicy(), c.now)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -181,22 +208,31 @@ func TestMeasuredPinKeepsProbeComparison(t *testing.T) {
 		}
 	}
 	const gib = 1 << 30
+	s := f.state(t)
+	f.discover(ctx, s)
+	must(f.save(ctx, s))
 	h := schedulerBuilder()
 	h.Capacity.Memory = 8 * gib
+	h.Capacity.Storage = 8 * gib
 	must(c.ledger.SetHost(ctx, h))
-	observe := func(host string, free int64) {
+	observe := func(host string, memory, storage int64) {
 		t.Helper()
 		_, err := c.ledger.Observe(ctx, fleet.Observation{
-			Host: host, Boot: "boot", At: now, Unmanaged: fleet.Resources{Memory: h.Capacity.Memory - free},
+			Host: host, Boot: "boot", At: now,
+			Unmanaged: fleet.Resources{Memory: h.Capacity.Memory - memory, Storage: h.Capacity.Storage - storage},
 		})
 		must(err)
 	}
-	observe(h.ID, h.Capacity.Memory)
-	pin := fleet.Request{
-		ID: "past", Project: "project", Design: "design", Workload: "suite", Platform: h.Platform,
-		Hosts: []string{h.ID}, Need: fleet.Resources{MilliCPU: 1000, Memory: 4 * gib}, Limit: time.Minute,
-	}
-	must(c.ledger.Enqueue(ctx, pin))
+	observe(h.ID, h.Capacity.Memory, h.Capacity.Storage)
+	// Reconstruct the pre-upgrade digest independently of today's writeOrder.
+	old := f.measuredPinOrder(t, h, "past")
+	old.Request.Project = sourceKey(s.Environment)
+	n := old.Schedule
+	old.Request.Workload = digestOf([]any{
+		old.Request.Project, old.Argv, old.Source.Tree, old.Source.Comparison, old.Environment, h.Platform,
+		n.Cpus, n.MemoryMib, n.StorageMib, n.Devices, n.Quiet, n.External, n.Capabilities, n.Isolation, n.Seconds,
+	})
+	must(c.ledger.Enqueue(ctx, old.Request))
 	scheduleOne := func() fleet.Reservation {
 		t.Helper()
 		r, err := c.ledger.Schedule(ctx)
@@ -211,12 +247,14 @@ func TestMeasuredPinKeepsProbeComparison(t *testing.T) {
 	must(err)
 	_, err = c.ledger.Finish(ctx, fleet.Receipt{
 		Ticket: past.Ticket, Boot: past.Boot, At: now, Outcome: fleet.OutcomeSucceeded,
-		Peak: fleet.Resources{Memory: 6 * gib},
+		Peak: fleet.Resources{Memory: 6 * gib, Storage: 6 * gib},
 	})
 	must(err)
 	_, err = c.ledger.Release(ctx, past.Ticket)
 	must(err)
 
+	upgraded := &scheduledStorage{ledgerStorage: ledgerStorage{f.db}, controller: c}
+	c.ledger = fleet.New(upgraded, fleet.DefaultPolicy(), c.now)
 	slow := h
 	slow.ID = "slow"
 	must(c.ledger.SetHost(ctx, slow))
@@ -225,22 +263,36 @@ func TestMeasuredPinKeepsProbeComparison(t *testing.T) {
 		Action: "prefer", Project: "other", Message: "prefer-other",
 	}))
 	c.placing.probing[slow.ID] = now.Add(-time.Second)
-	pin.ID = "pin"
-	must(c.ledger.Enqueue(ctx, pin))
+	pin := f.measuredPinOrder(t, h, "pin").Request
+	if pin.Project != projectOf(s.Environment) || pin.Project == old.Request.Project {
+		t.Errorf("fresh pin did not use the Git project, got %q", pin.Project)
+	}
+	if pin.Workload != old.Request.Workload {
+		t.Errorf("fresh workload %q, want legacy workload %q", pin.Workload, old.Request.Workload)
+	}
+	must(c.queueRun(ctx, pin))
 	must(c.ledger.Enqueue(ctx, fleet.Request{
 		ID: "flexible", Project: "other", Design: "other", Platform: h.Platform, Need: pin.Need, Limit: pin.Limit,
 	}))
-	observe(h.ID, 6*gib)
+	observe(h.ID, 6*gib, 6*gib)
 	if got := c.awaitAnswers(schedulerSnapshot(t, c)); got != 0 {
 		t.Errorf("pin fits its measured peak, waited %v", got)
 	}
-	observe(h.ID, 5*gib)
+	observe(h.ID, 6*gib, 5*gib)
+	if got := c.awaitAnswers(schedulerSnapshot(t, c)); got != answerWithin-time.Second {
+		t.Errorf("pin needs 6 GiB storage with only 5 GiB free, waited %v for preferred host", got)
+	}
+	observe(h.ID, 5*gib, 6*gib)
 	if got := c.awaitAnswers(schedulerSnapshot(t, c)); got != answerWithin-time.Second {
 		t.Errorf("pin needs 6 GiB with only 5 GiB free, waited %v for preferred host", got)
 	}
-	observe(slow.ID, 5*gib)
+	observe(slow.ID, 5*gib, 5*gib)
 	if r := scheduleOne(); r.Request.ID != "flexible" || r.Host != slow.ID {
 		t.Fatal("expected only flexible work on its preferred host", r)
+	}
+	observe(h.ID, 6*gib, 6*gib)
+	if r := scheduleOne(); r.Request.ID != pin.ID || r.Held.Memory != 6*gib || r.Held.Storage != 6*gib {
+		t.Fatal("expected the fresh pin to reserve both measured peaks", r)
 	}
 }
 
