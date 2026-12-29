@@ -352,7 +352,7 @@ func (c *Controller) bearerBudget(
 ) (string, error) {
 	design, _, _ := strings.Cut(bearer, "/")
 	budget := budgetOf(policyKey(q), design)
-	if q.Budget == producer && design == q.Design {
+	if q.Budget == budget && budget == producer && design == q.Design {
 		return budget, nil
 	}
 	policy, err := c.policyOf(policyKey(q))

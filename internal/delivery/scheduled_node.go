@@ -550,17 +550,12 @@ func (c *Controller) launchPermission(ctx context.Context, f *flight, o *order) 
 	if failure := c.observeHost(ctx, f.Target.Host); failure != nil {
 		return failure
 	}
-	q := f.Reservation.Request
-	p, err := c.approvedProfile(o.Environment)
-	if err != nil || p.Source != policyKey(q) {
-		return transport.ErrDenied
+	q, err := c.dispatchRequest(ctx, f.Reservation)
+	if err != nil {
+		return err
 	}
-	// A staged pre-upgrade order used the worktree key as its project.
-	// Recheck the current common-directory policy as well as its ledger ticket.
-	if project := projectOf(
-		p.Public,
-	); q.Project != project &&
-		(q.Project != p.Source || !c.projectAllowed(ctx, f.Target.Host, project)) {
+	p, err := c.approvedProfile(o.Environment)
+	if err != nil || p.Source != policyKey(q) || q.Project != projectOf(p.Public) {
 		return transport.ErrDenied
 	}
 	if failure := c.checkScheduledGrant(f.Target.Host, p); failure != nil {
