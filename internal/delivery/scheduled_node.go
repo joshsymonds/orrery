@@ -428,7 +428,7 @@ func (c *Controller) authorizeProbe(
 	}
 	permissionErr := c.verifyTarget(ctx, target, f.Target, "", true)
 	if permissionErr == nil {
-		permissionErr = c.launchPermission(ctx, f)
+		permissionErr = c.launchPermission(ctx, f, o)
 	}
 	// A member of a joint Release may revoke its mandate during either
 	// remote call. Read demand after both, before committing the probe.
@@ -546,17 +546,21 @@ func (c *Controller) scheduledSpool(ctx context.Context, target commandTarget, f
 	return answer, nil
 }
 
-func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
+func (c *Controller) launchPermission(ctx context.Context, f *flight, o *order) error {
 	if failure := c.observeHost(ctx, f.Target.Host); failure != nil {
 		return failure
 	}
 	q := f.Reservation.Request
-	o, err := readRecord[order](c.flightDir(q.ID), orderFile)
-	if err != nil {
-		return err
-	}
 	p, err := c.approvedProfile(o.Environment)
-	if err != nil || p.Source != policyKey(q) || (q.Project != projectOf(p.Public) && q.Project != p.Source) {
+	if err != nil || p.Source != policyKey(q) {
+		return transport.ErrDenied
+	}
+	// A staged pre-upgrade order used the worktree key as its project.
+	// Recheck the current common-directory policy as well as its ledger ticket.
+	if project := projectOf(
+		p.Public,
+	); q.Project != project &&
+		(q.Project != p.Source || !c.projectAllowed(ctx, f.Target.Host, project)) {
 		return transport.ErrDenied
 	}
 	if failure := c.checkScheduledGrant(f.Target.Host, p); failure != nil {

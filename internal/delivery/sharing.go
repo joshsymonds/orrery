@@ -165,11 +165,10 @@ func (c *Controller) stillGranted(ctx context.Context, o *order, id string) bool
 	if err != nil {
 		return false
 	}
-	if !c.projectAllowed(ctx, f.Target.Host, o.Request.Project) {
-		return false
-	}
 	p, err := c.approvedProfile(o.Environment)
-	return err == nil && p.Source == policyKey(o.Request) && c.checkScheduledGrant(f.Target.Host, p) == nil
+	return err == nil && p.Source == policyKey(o.Request) &&
+		c.projectAllowed(ctx, f.Target.Host, projectOf(p.Public)) &&
+		c.checkScheduledGrant(f.Target.Host, p) == nil
 }
 
 func sameOutputs(a, b []string) bool {
