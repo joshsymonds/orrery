@@ -38,6 +38,17 @@ func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result
 		}
 		out = append(out, steps...)
 	}
+	out, err := c.appendCommands(ctx, w, done, out)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, compareCompletion)
+	return out, nil
+}
+
+func (c *Goals) appendCommands(
+	ctx context.Context, w *wakeSchedule, done map[string]bool, out []wake.Result,
+) ([]wake.Result, error) {
 	for _, id := range w.Commands {
 		if done["command:"+id] {
 			continue
@@ -57,7 +68,6 @@ func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result
 		}
 		out = append(out, r)
 	}
-	slices.SortFunc(out, compareCompletion)
 	return out, nil
 }
 
@@ -346,7 +356,7 @@ func (c *Goals) confirmWake(ctx context.Context, w *wakeSchedule, now time.Time,
 		}
 		if reason != w.Reason || len(visible) != len(w.Results) {
 			w.Status, w.Reason, w.Results = status, reason, visible
-			if err = c.saveWake(ctx, w, now, false); err != nil {
+			if err := c.saveWake(ctx, w, now, false); err != nil {
 				return time.Time{}, err
 			}
 		}
@@ -355,6 +365,9 @@ func (c *Goals) confirmWake(ctx context.Context, w *wakeSchedule, now time.Time,
 }
 
 func (c *Goals) visibleResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
+	if len(w.Scoped) == 0 {
+		return w.Results, nil
+	}
 	visible := make([]wake.Result, 0, len(w.Results))
 	for _, result := range w.Results {
 		if id, cmd := strings.CutPrefix(result.Ref, "command:"); cmd && w.Scoped[id] {

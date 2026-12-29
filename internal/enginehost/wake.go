@@ -257,6 +257,23 @@ func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Reque
 	return c.inspectWake(ctx, actor, r.ID)
 }
 
+// A stored decision may predate a pause or transfer. Its reason can name
+// a command and its outcome too. Keep the durable decision for resume.
+func (c *Goals) visibleWake(ctx context.Context, w *wakeSchedule) (wakeView, error) {
+	v := w.wakeView
+	results, err := c.visibleResults(ctx, w)
+	if err != nil && connect.CodeOf(err) != connect.CodePermissionDenied {
+		return wakeView{}, err
+	}
+	if len(results) != len(v.Results) {
+		v.Results = results
+		if v.Reason != "" && v.Status != wakeCancelled {
+			v.Reason = "Director command result unavailable"
+		}
+	}
+	return v, nil
+}
+
 func (c *Goals) inspectWake(ctx context.Context, actor, id string) (any, error) {
 	if id != "" {
 		w, e := c.readWake(ctx, actor, wakeExplicit, id)
@@ -266,7 +283,7 @@ func (c *Goals) inspectWake(ctx context.Context, actor, id string) (any, error) 
 		if e != nil || w == nil {
 			return nil, errors.New("unknown wake id")
 		}
-		return w.wakeView, nil
+		return c.visibleWake(ctx, w)
 	}
 	ws, err := c.actorWakes(ctx, actor)
 	if err != nil {
@@ -275,7 +292,11 @@ func (c *Goals) inspectWake(ctx context.Context, actor, id string) (any, error) 
 	views := []wakeView{}
 	for _, w := range ws {
 		if w.Actor == actor && w.Kind == wakeExplicit && w.Status == wakePending {
-			views = append(views, w.wakeView)
+			view, e := c.visibleWake(ctx, w)
+			if e != nil {
+				return nil, e
+			}
+			views = append(views, view)
 		}
 	}
 	out := map[string]any{"waits": views}
@@ -315,7 +336,7 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 		if !reflect.DeepEqual(prior.Request, r) {
 			return wakeView{}, errors.New("wake id already used with other arguments")
 		}
-		return prior.wakeView, nil
+		return c.visibleWake(ctx, prior)
 	}
 	w := &wakeSchedule{Actor: actor, Kind: wakeExplicit, wakeView: wakeView{Request: r, Status: wakePending}}
 	if r.DesignID != "" {
@@ -362,7 +383,7 @@ func (c *Goals) cancelWake(ctx context.Context, actor, id string, now time.Time)
 			c.WakeCaller()
 		}
 	}
-	return w.wakeView, nil
+	return c.visibleWake(ctx, w)
 }
 
 // CommandPending registers only the original asynchronous obligation. A
