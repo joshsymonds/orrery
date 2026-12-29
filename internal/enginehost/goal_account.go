@@ -30,6 +30,8 @@ type goalTurns struct {
 	answers   map[string]bool
 	usage     map[string]string
 	running   []string
+	queued    []string
+	tracked   bool
 }
 
 func (t *goalTurns) owns(write string) bool {
@@ -100,7 +102,7 @@ func (c *Goals) goalTurns(ctx context.Context, g *goal.State, claimed ...string)
 	if advanceErr := t.advance(rows); advanceErr != nil {
 		return goalTurns{}, advanceErr
 	}
-	if g.Open() {
+	if g.Open() || g.Settling && needsStop(g) {
 		c.turnIndex[g.Session] = t
 	}
 	return *t, nil
@@ -158,14 +160,15 @@ func (c *Goals) startGoalTurns(ctx context.Context, g *goal.State, claimed []str
 }
 
 func (t *goalTurns) advance(rows []store.GoalTurnDeltaRow) error {
-	// A running mixed group is tentative until the provider identifies
-	// the actual answer. Never retain a charge for a write it omits.
+	// Refresh starts, including changes to the holder without a new event.
 	for _, id := range t.running {
 		delete(t.usage, id)
 	}
 	t.running = nil
+	t.queued = nil
 	for _, row := range rows {
 		t.cursor = max(t.cursor, row.Seq)
+		t.tracked = row.Tracked
 		if row.Answered.Valid {
 			if err := t.end(row.Answered.String); err != nil {
 				return err
@@ -174,9 +177,17 @@ func (t *goalTurns) advance(rows []store.GoalTurnDeltaRow) error {
 			t.prompt(row)
 		}
 	}
-	t.running = slices.DeleteFunc(t.running, func(id string) bool { return t.pending[id] == 0 })
+	answered := func(id string) bool { return t.pending[id] == 0 }
+	t.running = slices.DeleteFunc(t.running, answered)
+	t.queued = slices.DeleteFunc(t.queued, answered)
 	slices.SortFunc(t.running, func(a, b string) int { return cmp.Compare(t.pending[a], t.pending[b]) })
-	t.group(t.running)
+	// Only the answer can establish a mixed charge. Exhausting a budget
+	// on a provisional group cannot be undone when the answer arrives.
+	for _, id := range t.running {
+		if t.owns(id) {
+			t.usage[id] = id
+		}
+	}
 	return nil
 }
 
@@ -193,8 +204,17 @@ func (t *goalTurns) prompt(row store.GoalTurnDeltaRow) {
 	if row.Seq != 0 {
 		t.pending[row.WriteID] = row.Seq
 	}
-	if row.State == store.PromptStarted {
+	// Launch changes the holder without appending a prompt event. Keep
+	// historical ownership for answers but never infer a live turn from
+	// another holder's start or a reconciled native write.
+	if t.pending[row.WriteID] <= row.PromptsFrom && !row.Carried {
+		return
+	}
+	switch row.State {
+	case store.PromptStarted:
 		t.running = append(t.running, row.WriteID)
+	case "", store.PromptQueued:
+		t.queued = append(t.queued, row.WriteID)
 	}
 }
 
@@ -218,6 +238,20 @@ func (t *goalTurns) end(answer string) error {
 // holder stream. In that case a live turn with exactly one outstanding write
 // identifies the reporter. Only a start or answer can charge its usage.
 func (c *Goals) claimGoalTurn(ctx context.Context, g *goal.State, claimed []string) ([]string, error) {
+	if g.Caller != goalOwner {
+		return claimed, nil
+	}
+	if m := c.Manager; m != nil {
+		live, err := m.live(g.Session)
+		if err != nil {
+			return claimed, nil
+		}
+		live.order.Lock()
+		defer live.order.Unlock()
+		if !m.goalTurnRunning(live) {
+			return claimed, nil
+		}
+	}
 	turns, err := c.goalTurns(ctx, g, claimed...)
 	if err != nil || slices.ContainsFunc(turns.running, turns.owns) {
 		return claimed, err
@@ -225,19 +259,16 @@ func (c *Goals) claimGoalTurn(ctx context.Context, g *goal.State, claimed []stri
 	if len(turns.running) > 0 {
 		return append(claimed, turns.running[0]), nil
 	}
-	if len(turns.pending) == 1 && c.Manager != nil {
-		m := c.Manager
-		m.mu.Lock()
-		live := m.sessions[g.Session]
-		reporting := live != nil && live.turning && !live.closing && !live.interrupting
-		m.mu.Unlock()
-		for id := range turns.pending {
-			if reporting && !turns.owns(id) {
-				return append(claimed, id), nil
-			}
-		}
+	if c.Manager != nil && len(turns.queued) == 1 && !turns.owns(turns.queued[0]) {
+		return append(claimed, turns.queued[0]), nil
 	}
 	return claimed, nil
+}
+
+func (m *Manager) goalTurnRunning(live *liveSession) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[live.id] == live && live.turning && !live.interrupting && !live.closing && !live.exited
 }
 
 func (c *Goals) goalUsage(ctx context.Context, g *goal.State, claimed ...string) (ledger.Consumption, error) {
@@ -253,30 +284,34 @@ func (c *Goals) goalUsage(ctx context.Context, g *goal.State, claimed ...string)
 	return usage, errors.Join(err)
 }
 
+var errGoalStartPending = errors.New("waiting for Goal start receipt")
+
 // interruptGoal serializes the ownership check and plain interrupt with
 // turn boundaries and incoming prompts. A Goal limit must not quiet the
 // whole conversation or cancel the owner's queue.
 func (c *Goals) interruptGoal(ctx context.Context, g *goal.State, claimed ...string) error {
-	if !g.Open() {
-		defer delete(c.turnIndex, g.Session)
-	}
 	m := c.Manager
 	defer m.calls.enter()()
 	live, err := m.live(g.Session)
-	if err != nil {
-		return nil
-	}
-	live.order.Lock()
-	defer live.order.Unlock()
-	m.mu.Lock()
-	running := m.sessions[g.Session] == live && live.turning && !live.interrupting && !live.closing
-	m.mu.Unlock()
-	if !running {
-		return nil
+	if err == nil {
+		live.order.Lock()
+		defer live.order.Unlock()
+		if !m.goalTurnRunning(live) {
+			return nil
+		}
 	}
 	turns, err := c.goalTurns(ctx, g, claimed...)
-	if err != nil || !slices.ContainsFunc(turns.running, turns.owns) {
+	if err != nil {
 		return err
+	}
+	started := slices.ContainsFunc(turns.running, turns.owns)
+	if live == nil || !started {
+		// A tracked holder may still be attaching. Retry only while it
+		// can have work for this Goal, including a late start receipt.
+		if g.Settling && (live != nil || turns.tracked) && (started || slices.ContainsFunc(turns.queued, turns.owns)) {
+			return errGoalStartPending
+		}
+		return nil
 	}
 	if err = m.declineLocked(context.WithoutCancel(ctx), live); err != nil {
 		return fmt.Errorf("decline goal request: %w", err)

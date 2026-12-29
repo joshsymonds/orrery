@@ -75,7 +75,9 @@ WITH changes AS (
      ORDER BY e.seq DESC LIMIT 1)
 )
 SELECT c.seq, c.write_id::text AS write_id, c.answered, c.sender, c.prompt_id,
+       s.prompts_from, (s.consumed IS NOT NULL)::boolean AS tracked,
+       (c.write_id IN (SELECT value FROM json_array_elements_text(s.carried::json) AS item(value)))::boolean AS carried,
        COALESCE((SELECT p.state FROM prompt_states p
                  WHERE p.session_id = sqlc.arg(session_id) AND p.write_id = c.write_id
                  ORDER BY p.seq DESC LIMIT 1), '')::text AS state
-FROM changes c ORDER BY c.seq;
+FROM changes c JOIN sessions s ON s.id = sqlc.arg(session_id) ORDER BY c.seq;

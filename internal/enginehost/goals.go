@@ -286,8 +286,9 @@ func (c *Goals) mutate(
 	a goal.Command,
 ) error {
 	now := time.Now()
-	g.Expire(now)
+	expired := g.Expire(now)
 	if tool == "goal_update" {
+		g.Settling = g.Settling || expired
 		return c.report(ctx, g, actor, a, now)
 	}
 	if err := c.authorize(ctx, g, row, actor, a); err != nil {
@@ -426,7 +427,7 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 	defer c.mu.Unlock()
 	g, err := c.load(ctx, id)
 	if err == nil && g.Settling {
-		return time.Time{}, c.settle(ctx, &g, now)
+		return c.settleDue(ctx, &g, now)
 	}
 	if err != nil || !g.Open() {
 		return time.Time{}, err
@@ -443,7 +444,7 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 	}
 	if !g.Open() {
 		if g.Settling {
-			return time.Time{}, c.settle(ctx, &g, now)
+			return c.settleDue(ctx, &g, now)
 		}
 		return time.Time{}, nil
 	}
@@ -533,25 +534,40 @@ func (c *Goals) report(ctx context.Context, g *goal.State, actor string, a goal.
 	if actor != "" && actor != a.Session || a.Spec != (goal.Spec{}) {
 		return errors.New("only report on your own goal")
 	}
-	if a.Status == goalWaiting && a.Dependency != "" {
-		step, err := c.DB.Step(ctx, a.Dependency)
-		if err != nil || step.Caller != a.Session {
-			return errors.New("name a step you commissioned")
-		}
-	}
-	if a.Status == goalWaiting && a.WakeID != "" {
-		w, e := c.readWake(ctx, g.Session, wakeExplicit, a.WakeID)
-		if e != nil || w == nil || w.Status != wakePending || w.Goal != "" {
-			return errors.New("select a pending wake from this session")
+	if a.Status == goalWaiting {
+		if err := c.validateGoalWait(ctx, g.Session, a); err != nil {
+			return err
 		}
 	}
 	if err := g.Report(a, now); err != nil {
 		return fmt.Errorf("goal report: %w", err)
 	}
+	// Late evidence may arrive while an interrupt needs retrying, or
+	// be the first observation of expiry. Preserve that stop and never
+	// adopt an independent turn just because it supplied late evidence.
+	if g.Status == goalLimited || g.Status == goalCancelled {
+		return nil
+	}
 	g.Settling = g.Status == "complete"
 	var err error
 	g.WorkWrites, err = c.claimGoalTurn(ctx, g, g.WorkWrites)
 	return err
+}
+
+func (c *Goals) validateGoalWait(ctx context.Context, session string, a goal.Command) error {
+	if a.Dependency != "" {
+		step, err := c.DB.Step(ctx, a.Dependency)
+		if err != nil || step.Caller != a.Session {
+			return errors.New("name a step you commissioned")
+		}
+	}
+	if a.WakeID != "" {
+		w, e := c.readWake(ctx, session, wakeExplicit, a.WakeID)
+		if e != nil || w == nil || w.Status != wakePending || w.Goal != "" {
+			return errors.New("select a pending wake from this session")
+		}
+	}
+	return nil
 }
 
 func visible(actor string, g *goal.State) bool {
@@ -851,21 +867,34 @@ func (c *Goals) permitted(ctx context.Context, actor string) bool {
 	return c.Steps.deliveryAllowed != nil && c.Steps.deliveryAllowed(ctx, actor)
 }
 
+// A start receipt can arrive without another event waking the scheduler.
+func (c *Goals) settleDue(ctx context.Context, g *goal.State, now time.Time) (time.Time, error) {
+	err := c.settle(ctx, g, now)
+	if err == nil && g.Settling && needsStop(g) {
+		return c.now().Add(callerEventRetry), nil
+	}
+	return time.Time{}, err
+}
+
 func (c *Goals) settle(ctx context.Context, g *goal.State, now time.Time) error {
 	// Closing the mandate and stopping its turn span a store commit
 	// and a provider call. Keep the closed Goal selectable until both succeed.
-	if needsStop(g) {
-		if err := c.stopLimited(ctx, g); err != nil {
-			return err
-		}
-	} else {
-		if c.Manager.goalBusy(g.Session) {
-			return nil
-		}
-		if err := c.account(ctx, g, now); err != nil {
-			return err
-		}
+	var err error
+	switch {
+	case needsStop(g):
+		err = c.stopLimited(ctx, g)
+	case c.Manager.goalBusy(g.Session):
+		return nil
+	default:
+		err = c.account(ctx, g, now)
 	}
+	if errors.Is(err, errGoalStartPending) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	delete(c.turnIndex, g.Session)
 	g.Settling = false
 	return c.save(ctx, g, g.Revision)
 }
