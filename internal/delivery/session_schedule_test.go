@@ -158,22 +158,26 @@ func TestConversationSharesWithEngineer(t *testing.T) {
 func TestScheduledRemoteSession(t *testing.T) {
 	f := newCaptureFixture(t)
 	ctx := t.Context()
-	f.scheduledHost(
-		t,
-		fleettest.Options{RunCommand: idleNode},
-		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
-	)
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "builder")
+	f.root = filepath.Join(nodes.Roots["builder"], "delivery")
+	f.steps = placementSteps(nodes.Hosts)
 	q := &v1.RunCommandRequest{
 		OperationId: "remote",
 		Argv:        []string{"true"},
 		Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
 	}
 	s := f.state(t)
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
 	main := s.Environment
 	linked := t.TempDir()
 	f.shell(t, "git worktree add --detach "+linked+" HEAD")
 	s.agreement().Repository = linked
-	recipe := s.Environment.Recipe
+	recipe := &v1.ProjectRecipe{Activate: hostTools}
 	recipe.Export = []string{"EXAMPLE_VALUE"}
 	recipe.Bindings = map[string]string{"EXAMPLE_VALUE": "private"}
 	if err := f.configure(ctx, s, recipe, ""); err != nil {
