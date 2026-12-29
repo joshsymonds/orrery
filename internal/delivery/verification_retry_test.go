@@ -36,7 +36,7 @@ func TestVerificationRetry(t *testing.T) {
 
 func (f *captureFixture) concurrentVerification(t *testing.T) {
 	s := f.state(t)
-	s.Environment = f.source(t.Context(), s)
+	f.discover(t.Context(), s)
 	first := f.queueVerification(t, s, "initial", 0)
 	next := f.queueVerification(t, s, "parallel", 0)
 	// The receipt arrived after submission but before placement. On the
@@ -59,7 +59,7 @@ func (f *captureFixture) concurrentVerification(t *testing.T) {
 
 func (f *captureFixture) retryOrder(t *testing.T) {
 	s := f.state(t)
-	s.Environment = f.source(t.Context(), s)
+	f.discover(t.Context(), s)
 	first := f.queueVerification(t, s, "initial", 0)
 	first.Host = "worker"
 	first.Ended, first.Observation, first.Status.Phase = first.Submitted+10000, first.Id, failed
@@ -94,7 +94,7 @@ func (f *captureFixture) retryTimeout(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := f.state(t)
-			s.Environment = f.source(t.Context(), s)
+			f.discover(t.Context(), s)
 			first := f.queueVerification(t, s, "initial", tc.initial)
 			first.Host = "worker"
 			first.Ended, first.Observation, first.Status.Phase = first.Submitted, first.Id, failed
@@ -114,7 +114,7 @@ func (f *captureFixture) retryTimeout(t *testing.T) {
 
 func (f *captureFixture) explicitRetry(t *testing.T) {
 	s := f.state(t)
-	s.Environment = f.source(t.Context(), s)
+	f.discover(t.Context(), s)
 	e := s.invocation(engineer)
 	first := f.queueVerification(t, s, "initial", 0)
 	out := new(v1.ActResponse)

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import time
@@ -89,7 +90,9 @@ class HandoffTest(CutoverFixture):
             (root / "global/pg_control").touch()
             copy = Copy(root, stopped_control(root), root, "", locator.read_bytes())
             client = root / "psql"
-            client.write_text("#!/usr/bin/env sh\necho '{}'\nexec sleep 2\n")
+            shell = shutil.which("sh")
+            self.assertIsNotNone(shell)
+            client.write_text(f"#!{shell}\necho '{{}}'\nexec sleep 2\n")
             client.chmod(0o700)
             marker = root / "writes-possible"
             returned = root / "returned"
