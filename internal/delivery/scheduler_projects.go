@@ -63,12 +63,17 @@ func projectNames(paths map[string]string) schedulerProjects {
 }
 
 func familiarName(name string) string {
-	return strings.Map(func(r rune) rune {
+	key := strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || r == '-' || r == '_' {
 			return -1
 		}
 		return unicode.ToLower(r)
 	}, name)
+	// A checkout such as "_" has no letters to normalize. Match it literally.
+	if key == "" {
+		return name
+	}
+	return key
 }
 
 func (p schedulerProjects) label(id string) string {
@@ -152,8 +157,7 @@ func (i schedulerIntent) projectChange(p schedulerProjects, owner fleet.OwnerPol
 	switch {
 	case i.Action == onlyProject && slices.Contains(owner.Excluded, id):
 		return "", "No change. Please remove the exclusion of " + p.label(id) + " first."
-	case i.Action == onlyProject && owner.Only != "" && owner.Only != id,
-		i.Action == excludeProject && owner.Only == id:
+	case i.Action == excludeProject && owner.Only == id:
 		return "", "No change. Please remove the exclusive rule for " + p.label(owner.Only) + " first."
 	case i.Action == unonlyProject && owner.Only != id:
 		return "", "No change. Which exclusive rule did you mean?"

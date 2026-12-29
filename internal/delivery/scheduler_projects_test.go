@@ -165,7 +165,7 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	const conflict = "Exclude Common Frame from builder"
 	send("conflict", conflict, projectAnswer("exclude", "Common Frame", conflict), "No change", "exclusive rule")
 	if schedulerSnapshot(t, y.Controller).Version != version {
-		t.Fatal("replaced exclusive rule")
+		t.Fatal("excluded the exclusive project")
 	}
 	plan()
 	send("denied", "Why is repo waiting?", status, "test-repo", "only project common-frame")
@@ -181,7 +181,8 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	}
 	const replace = "Replace builder’s exclusive project with repo"
 	send("replace", replace, projectAnswer("only", "repo", replace), "only for repo")
-	if got := schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Only; got != gitProject(y.host, sourceID(filepath.Join(y.repo, ".git"))) {
+	repoID := gitProject(y.host, sourceID(filepath.Join(y.repo, ".git")))
+	if got := schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Only; got != repoID {
 		t.Errorf("exclusive project after replacement = %q", got)
 	}
 	edit("unonly", "repo", "End exclusivity for repo on builder", "no longer exclusive")

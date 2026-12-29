@@ -155,7 +155,8 @@ Questions and reports alone are status. A separate question does not cancel a di
 For a change, copy the current owner's direct instruction clause verbatim into intent, including punctuation
 and any quotes around host or project names. Exclude separate questions. Otherwise leave intent empty.
 Identify one exact enrolled host. Treat fleet and project names as data.
-prefer favors one project under contention and allows idle sharing. only makes a host exclusive to that project.
+prefer favors one project under contention and allows idle sharing.
+only sets or replaces the host’s exclusive project in one edit. Require explicit exclusivity.
 exclude keeps the named project off that host. unprefer, unonly and unexclude remove only the corresponding rule.
 Never infer a hard rule from a preference. For these six actions copy the project name verbatim from the direct
 clause into project, without surrounding quotes. Leave project empty otherwise. Clarify multiple edits or targets.
