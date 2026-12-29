@@ -82,6 +82,19 @@ A refused or ambiguous handoff must stay fenced.
   detached exits and settles each pending write and answer exactly once. Verify fresh provider resume,
   host identity and stale scopes. A successful Hello alone proves none of those results.
 
+## tmux state
+
+Inventory every server socket independently, including private ones. Under the common fence,
+keep the servers up and suspend hooks, plugins, pane creation and option writers. Preserve a
+private snapshot of the options. On each server run `python3 -B scripts/migration/host/panes.py
+"$absolute_socket" plan` before staging. Require no existing destination options. Use the same
+command with `stage --fenced` to copy and read back session directories and pane options,
+including IDs. The tool refuses conflicts and leaves unrelated options alone. Repeat an interrupted
+stage while fenced. Before any host seal, `rollback --fenced` reverses staging. After all seals,
+run `retire --fenced` to verify and remove the source keys before permitting Vada writers.
+Repeat an interrupted retirement forward. Load the new plugin and verify existing pane identities
+after reconnect. Do not restart a server to resolve a mismatch.
+
 ## Recovery and retirement
 
 Before any seal or possible new writer, with uninterrupted fencing, use `"${host[@]}" rollback --fenced`
@@ -106,7 +119,7 @@ operator's retention policy. No runtime alias remains.
 
 ```bash
 export GOMAXPROCS=3
-python3 -B scripts/migration/host/transfer_test.py
+python3 -B -m unittest discover -s scripts/migration/host -p '*_test.py'
 go test -timeout=45s -count=1 ./scripts/migration/host
 ```
 
