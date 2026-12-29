@@ -161,7 +161,7 @@ The store is a dedicated PostgreSQL 18 database on a private local Unix socket (
 
 - The hosts' reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. It does not prune. No pane row is read from tmux by `vadad`. Once its start has succeeded, `vadad`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest, and the settled inbox rows and stale engine sessions past the same cutoff, in batches.
 - The engine writer. [`enginehost.Writer`](../internal/enginehost/writer.go) is the one goroutine that stores headless session ops. It stores every queued op each tick, in one call, so sessions never hold the store's locks.
-- Readers. `vada serve` uses a read-only PostgreSQL pool through [`store.NewPooledReader`](../internal/store/reader.go). Serve's reader holds connections to the store. Stop serve before restoring PostgreSQL. Stop vadad before replacing the database. Start both after verifying the restored controller.
+- Readers. `vada serve` uses a read-only PostgreSQL pool through [`store.NewPooledReader`](../internal/store/reader.go). Serve's reader holds connections to the store. Stop serve before restoring PostgreSQL. Stop vadad before replacing the database. This is the controller service that runs `vadad`. Start both after verifying the restored controller.
 
 ## tmux panes
 

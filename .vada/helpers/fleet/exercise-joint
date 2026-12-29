@@ -18,7 +18,7 @@ py=/nix/store/xahxrjs30p3mw0a42bqg9ikgkikskw8m-python3-3.14.8/bin/python3
 pg=/nix/store/vq4kynp3jwqh97z58bqbz0hyamhqayyp-postgresql-18.6/bin
 # Exercise the exact controller schema and recovery code from this tree.
 for file in internal/store/postgres/{baseline.sql,changes.sql,roles.sql,serving.py,cutover.py} \
-            internal/store/postgres/{cutover.sh,provision.sh,fingerprint.sql} \
+            internal/store/postgres/{cutover.sh,copy_rows.sh,provision.sh,fingerprint.sql} \
             .vada/helpers/fleet/{vada-site,fleet.json} \
             scripts/delivery/probes/{joint.py,coordinated.py,vada-probe}; do
     cmp "$source/$file" "$file"

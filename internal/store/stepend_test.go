@@ -148,7 +148,7 @@ func TestStepEventBriefBoundOversizedRows(t *testing.T) {
 			omittedNames = append(omittedNames, fmt.Sprintf("k%02d (17 bytes)", i))
 		}
 	}
-	// The 4 two-byte strings of 120 runes: the first three whole, the last cut to 55 runes.
+	// The 4 two-byte strings of 120 runes: the first three whole, the last cut to 57 runes.
 	twoByte := strings.Repeat("é", 120)
 	cases := []struct {
 		name string
@@ -178,7 +178,7 @@ func TestStepEventBriefBoundOversizedRows(t *testing.T) {
 			},
 			open: stepEndTestOpen,
 			want: []string{
-				"Not shown: none", "Reason: looks good", stepEndTestChecksLine(2, 50, 41), stepEndTestCheckMore,
+				"Not shown: none", "Reason: looks good", stepEndTestChecksLine(2, 50, 42), stepEndTestCheckMore,
 			},
 		},
 		{
@@ -204,7 +204,7 @@ func TestStepEventBriefBoundOversizedRows(t *testing.T) {
 			open: stepEndTestOpen,
 			want: []string{
 				"p1: " + twoByte, "p2: " + twoByte, "p3: " + twoByte,
-				"p4: " + strings.Repeat("é", 55) + "...", "Not shown: none", stepEndTestMore,
+				"p4: " + strings.Repeat("é", 57) + "...", "Not shown: none", stepEndTestMore,
 			},
 		},
 		{
@@ -216,7 +216,7 @@ func TestStepEventBriefBoundOversizedRows(t *testing.T) {
 			},
 			open: stepEndTestOpen,
 			want: []string{
-				"Return: ...", "Not shown: ...", "Reason: " + strings.Repeat("🙂", 186) + "...",
+				"Return: ...", "Not shown: ...", "Reason: " + strings.Repeat("🙂", 187) + "...",
 				stepEndTestChecksLine(1, 50, 0), stepEndTestCheckMore,
 			},
 		},

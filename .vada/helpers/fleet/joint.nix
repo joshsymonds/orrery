@@ -17,7 +17,7 @@ let
     (probes + "/coordinated.py")
     (probes + "/joint.py")
   ] ++ map (name: db + "/${name}") [
-    "cutover.py" "serving.py" "cutover.sh" "provision.sh" "fingerprint.sql"
+    "cutover.py" "serving.py" "cutover.sh" "copy_rows.sh" "provision.sh" "fingerprint.sql"
     "baseline.sql" "changes.sql" "roles.sql"
   ];
 in
