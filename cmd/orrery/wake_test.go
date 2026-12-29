@@ -58,17 +58,17 @@ func TestWakeClients(t *testing.T) {
 		{
 			"wake_when",
 			`{"id":"batch","steps":["a","b"],"commands":["build"],"mode":"all","orBlocked":true,"reconsiderAt":"2030-04-01T11:00:00Z"}`,
-			`{"waiting": "batch"}`,
+			`{"id": "batch", "status": "pending", "mode": "all"}`,
 		},
 		{
 			"wake_when",
 			`{"id":"race","commands":["a","b"],"outcome":"success","at":"2030-04-01T12:00:00Z"}`,
-			`{"waiting": "race"}`,
+			`{"id": "race", "status": "pending"}`,
 		},
-		{"wake_when", `{"id":"review","designId":"example"}`, `{"waiting": "review"}`},
-		{"wake_inspect", `{}`, `{"wakes": ["batch", "race"]}`},
-		{"wake_inspect", `{"id":"batch"}`, `{"id": "batch", "status": "waiting"}`},
-		{"wake_cancel", `{"id":"batch"}`, `{"cancelled": "batch"}`},
+		{"wake_when", `{"id":"review","designId":"example"}`, `{"id": "review", "status": "pending"}`},
+		{"wake_inspect", `{}`, `{"waits": [{"id": "batch", "status": "pending"}]}`},
+		{"wake_inspect", `{"id":"batch"}`, `{"id": "batch", "status": "pending"}`},
+		{"wake_cancel", `{"id":"batch"}`, `{"id": "batch", "status": "cancelled"}`},
 	}
 	_, handler := enginev1connect.NewGoalsHandler(wakePeer{t, cases})
 	socket := startToolDaemon(t, handler)
