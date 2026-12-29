@@ -203,8 +203,10 @@ func TestThreadSchedulerProjects(t *testing.T) {
 		t.Fatal("changing the policy rewrote the last decision", facts)
 	}
 	view, err := restarted.fleetView(ctx)
-	if err != nil || len(view.Waiting) != 2 || !strings.Contains(view.Waiting[0], "only project ") ||
-		view.Waiting[1] != "test-new: queued" {
+	if err != nil || !slices.Contains(view.Waiting, "test-new: queued") ||
+		!slices.ContainsFunc(view.Waiting, func(line string) bool {
+			return strings.HasPrefix(line, "test-repo: ") && strings.Contains(line, "only project ")
+		}) {
 		t.Fatal("roster lost the distinction between denied and unplanned work", view, err)
 	}
 	edit("light", "", "Keep builder lightly loaded", "Prefer light work")

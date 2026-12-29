@@ -23,7 +23,7 @@ func snapshotPacks(t *testing.T, root string) []string {
 	t.Helper()
 	var packs []string
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err == nil && entry.Name() == packFile {
+		if err == nil && !entry.IsDir() && entry.Name() == packFile {
 			packs = append(packs, path)
 		}
 		return err
