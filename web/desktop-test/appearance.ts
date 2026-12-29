@@ -112,7 +112,7 @@ const scenario: Scenario = {
     assert("hover", [hovered,opened,await geometry()].every(rects => JSON.stringify(rects) === JSON.stringify(before)));
     await item.click();
     await page.locator(".reader:visible").getByText(/The workspace is ready/).waitFor();
-    await page.locator(".dt-head:visible .meter").nth(1).waitFor();
+    await page.locator(".u-strip .u-metric").nth(1).waitFor();
     await page.locator(".dt-head:visible .ctx").waitFor();
     await shot("conversation");
     // A live call remains visible with its clock while it runs. Only
