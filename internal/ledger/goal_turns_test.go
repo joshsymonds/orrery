@@ -2,6 +2,7 @@ package ledger_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -55,28 +56,45 @@ func TestGoalUsageMixedPriority(t *testing.T) {
 func BenchmarkGoalUsageMixedPriority(b *testing.B) {
 	for _, n := range []int64{64, 256, 1024} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			l := observations(b)
 			ctx := b.Context()
+			l, err := ledger.Open(ctx, filepath.Join(b.TempDir(), "ledger.db"))
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer l.Close()
 			const id = "shared"
-			owned := make(map[string]string)
-			batch := []ledger.Execution{{Session: id, Action: "session", At: 1}}
+			owned := make(map[string]string, 2*n)
+			batch := make([]ledger.Execution, 1, 1+5*n)
+			batch[0] = ledger.Execution{Session: id, Action: "session", At: 1}
 			for i := range n {
 				event, goal := fmt.Sprintf("event%d", i), fmt.Sprintf("goal%d", i)
 				owned[event], owned[goal] = event, event
 				at := i * 20
-				batch = append(batch,
+				batch = append(
+					batch,
 					ledger.Execution{Session: id, Action: "prompt", At: at + 2, Ref: event},
 					ledger.Execution{Session: id, Action: "taken", At: at + 3, Ref: event},
 					ledger.Execution{Session: id, Action: "prompt", At: at + 4, Ref: goal},
 					ledger.Execution{Session: id, Action: "taken", At: at + 5, Ref: goal},
-					ledger.Execution{Session: id, Action: "turn_end", At: at + 20, Answered: []string{event, goal}, Outcome: "success"},
+					ledger.Execution{
+						Session:  id,
+						Action:   "turn_end",
+						At:       at + 20,
+						Answered: []string{event, goal},
+						Outcome:  "success",
+					},
 				)
 				start := ledger.Start{Context: id, StartedAt: 1, ObservedMS: at + 10}
-				u := session.Usage{ThreadID: "thread", TurnID: event, InputTokens: (i + 1) * 40, OutputTokens: (i + 1) * 8}
+				u := session.Usage{
+					ThreadID:     "thread",
+					TurnID:       event,
+					InputTokens:  (i + 1) * 40,
+					OutputTokens: (i + 1) * 8,
+				}
 				if err := l.RecordCodex(ctx, ledger.NativeStart("host", start, u), u); err != nil {
 					b.Fatal(err)
 				}
-				if err := l.RecordClaude(ctx, id, at + 20, &session.Report{
+				if err := l.RecordClaude(ctx, id, at+20, &session.Report{
 					Summary: true, WriteID: goal, Input: new(int64(55)), Output: new(int64(15)),
 				}); err != nil {
 					b.Fatal(err)
@@ -92,5 +110,46 @@ func BenchmarkGoalUsageMixedPriority(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestGoalUsageOverlapBoundaries(t *testing.T) {
+	l := observations(t)
+	ctx := t.Context()
+	const id = "overlap"
+	if err := l.Observe(ctx, []ledger.Execution{
+		{Session: id, Action: "session", At: 1},
+		{Session: id, Action: "prompt", At: 2, Ref: "long"},
+		{Session: id, Action: "taken", At: 3, Ref: "long"},
+		{Session: id, Action: "prompt", At: 4, Ref: "nested"},
+		{Session: id, Action: "taken", At: 5, Ref: "nested"},
+		{Session: id, Action: "turn_end", At: 6, Answered: []string{"nested"}, Outcome: "success"},
+		{Session: id, Action: "prompt", At: 7, Ref: "next"},
+		{Session: id, Action: "taken", At: 8, Ref: "next"},
+		{Session: id, Action: "turn_end", At: 8, Answered: []string{"long"}, Outcome: "success"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// "long" starts before the cutoff. Its answer remains active after
+	// "nested" ends. Both answers include millisecond 8 and "next" stays open.
+	for _, sample := range []struct {
+		at, tokens int64
+		write      string
+	}{
+		{4, 100, ""}, {5, 1, ""}, {6, 2, ""}, {7, 4, ""}, {8, 100, ""}, {9, 8, ""},
+		{8, 16, "long"}, // Explicit writes take precedence even at an ambiguous boundary.
+		{9, 100, "unowned"},
+	} {
+		if err := l.RecordClaude(ctx, id, sample.at, &session.Report{
+			ID: fmt.Sprintf("%d-%s", sample.at, sample.write), WriteID: sample.write,
+			Input: &sample.tokens, Output: new(int64),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owned := map[string]string{"long": "first", "nested": "first", "next": "second"}
+	got, err := l.GoalTurnUsage(ctx, id, 5, owned)
+	if err != nil || got.Tokens != 31 || got.Requests != 5 || got.Incomplete || got.Billed != nil {
+		t.Fatalf("overlapping answers: %+v %v", got, err)
 	}
 }

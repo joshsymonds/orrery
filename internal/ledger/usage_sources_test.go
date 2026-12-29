@@ -20,7 +20,7 @@ type observedLedger struct {
 	*ledger.Reader
 }
 
-func observations(t testing.TB) *observedLedger {
+func observations(t *testing.T) *observedLedger {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	l := &observedLedger{path: path, Reader: ledger.NewReader(path)}
@@ -33,7 +33,7 @@ func observations(t testing.TB) *observedLedger {
 	return l
 }
 
-func (l *observedLedger) reopen(t testing.TB) {
+func (l *observedLedger) reopen(t *testing.T) {
 	t.Helper()
 	if l.Ledger != nil {
 		if err := l.Close(); err != nil {
