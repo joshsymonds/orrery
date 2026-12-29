@@ -59,14 +59,14 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 	g.Revision = version + 1
 	data, err := json.Marshal(g)
 	return store.GoalWrite{
-		ID:      g.Session,
-		Version: g.Revision,
-		Active:  g.Open() || g.Settling,
-		Resumed: g.Resumed,
-		Data:    data,
-	}, errors.Join(
-		err,
-	)
+			ID:      g.Session,
+			Version: g.Revision,
+			Active:  g.Open() || g.Settling,
+			Resumed: g.Resumed,
+			Data:    data,
+		}, errors.Join(
+			err,
+		)
 }
 
 func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
@@ -438,6 +438,19 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	if ctx.Err() != nil {
 		return errors.Join(ctx.Err())
 	}
+	// The reporting turn may have finished between the usage snapshot and
+	// the idle check. Observe its committed usage before spending another turn.
+	version := g.Revision
+	if err := c.account(ctx, g, now); err != nil {
+		return err
+	}
+	if !g.Open() {
+		if err := c.save(ctx, g, version); err != nil {
+			return err
+		}
+		c.stopLimited(ctx, g)
+		return nil
+	}
 	key := nextGoalPrompt(g)
 	text := g.Prompt(now)
 	var err error
@@ -449,7 +462,6 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	if errors.Is(err, ErrSessionBusy) {
 		return nil
 	}
-	version := g.Revision
 	if err != nil {
 		g.Change(goalBlocked, err.Error(), now)
 	} else {
