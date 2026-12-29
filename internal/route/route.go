@@ -158,9 +158,11 @@ type Router struct {
 	// has begun, after which no retry is armed.
 	rowRetry func() bool
 	closed   bool
-	// beforeAttach holds the keys that saw a Notify before Attach, so a stored row for one of them is older than a
-	// notice. It is nil once Attach has run.
-	beforeAttach map[notice.Key]bool
+	// Until restore succeeds, remember newer state changes and seen times so a delayed
+	// read cannot revive a stale notice.
+	attachRetry      *attachRetry
+	beforeAttach     map[notice.Key]bool
+	seenBeforeAttach map[notice.Key]int64
 }
 
 // entry is a notice waiting for its route. Its fields are guarded by Router.mu, except n, which never changes. phase
@@ -203,11 +205,12 @@ func New(cfg Config) *Router {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 	router := &Router{
-		cfg:          cfg,
-		pending:      make(map[notice.Key]*entry),
-		rowPuts:      make(map[int64]*entry),
-		rowDeletes:   make(map[int64]notice.Key),
-		beforeAttach: make(map[notice.Key]bool),
+		cfg:              cfg,
+		pending:          make(map[notice.Key]*entry),
+		rowPuts:          make(map[int64]*entry),
+		rowDeletes:       make(map[int64]notice.Key),
+		beforeAttach:     make(map[notice.Key]bool),
+		seenBeforeAttach: make(map[notice.Key]int64),
 	}
 	router.idle = sync.NewCond(&router.mu)
 	return router
@@ -245,6 +248,9 @@ func (r *Router) Notify(ctx context.Context, incoming Notice) {
 func (r *Router) Changed(key notice.Key) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.beforeAttach != nil {
+		r.beforeAttach[key] = true
+	}
 	if ent := r.pending[key]; ent != nil {
 		r.endLocked(ent, None, reasonChanged)
 	}
@@ -255,14 +261,14 @@ func (r *Router) Changed(key notice.Key) {
 func (r *Router) Seen(ctx context.Context, key notice.Key, seen int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.seenBeforeAttach != nil {
+		r.seenBeforeAttach[key] = max(r.seenBeforeAttach[key], seen)
+	}
 	if r.cfg.Inbox != nil {
 		r.cfg.Inbox.SeenKey(ctx, key, seen)
 	}
 	for pending, ent := range r.pending {
 		if (ent.n.Key == key || pending == key) && seen >= ent.at {
-			if pending != key && r.cfg.Inbox != nil {
-				r.cfg.Inbox.SeenKey(ctx, pending, seen)
-			}
 			r.endLocked(ent, None, reasonSeen)
 		}
 	}
@@ -284,6 +290,10 @@ func (r *Router) Wait() {
 func (r *Router) Close() {
 	r.mu.Lock()
 	r.closed = true
+	if r.attachRetry != nil {
+		r.attachRetry.stop()
+		r.attachRetry = nil
+	}
 	if r.rowRetry != nil {
 		r.rowRetry()
 		r.rowRetry = nil
@@ -540,7 +550,7 @@ func alertOf(ent *entry, dn deskstream.Notice) alertinbox.Alert {
 	}
 	return alertinbox.Alert{
 		ID:    ent.alertID,
-		Key:   pendingKey(ent.n.Key, ent.alertID),
+		Key:   ent.n.Key,
 		State: dn.State,
 		Title: dn.Title,
 		Body:  dn.Body,
@@ -583,7 +593,7 @@ func (r *Router) stopLocked(ent *entry) {
 		ent.stop()
 	}
 	ent.stop = nil
-	if key := pendingKey(ent.n.Key, ent.alertID); r.pending[key] == ent {
+	if key := alertinbox.SupersessionKey(ent.n.Key, ent.alertID); r.pending[key] == ent {
 		delete(r.pending, key)
 	}
 }
