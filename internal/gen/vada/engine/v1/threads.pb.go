@@ -161,16 +161,16 @@ var File_vada_engine_v1_threads_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_threads_proto_rawDesc = "" +
 	"\n" +
-	"\x1evada/engine/v1/threads.proto\x12\x10vada.engine.v1\x1a\x16vada/v1/vada.proto\"m\n" +
+	"\x1cvada/engine/v1/threads.proto\x12\x0evada.engine.v1\x1a\x12vada/v1/vada.proto\"m\n" +
 	"\x0eProjectRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"panes_only\x18\x02 \x01(\bR\tpanesOnly\x12,\n" +
-	"\x12active_session_ids\x18\x03 \x03(\tR\x10activeSessionIds\"\xad\x03\n" +
-	"\x0fProjectResponse\x124\n" +
-	"\athreads\x18\x01 \x03(\v2\x1a.vada.v1.HeadlessSessionR\athreads\x12W\n" +
-	"\frepositories\x18\x02 \x03(\v23.vada.engine.v1.ProjectResponse.RepositoriesEntryR\frepositories\x12d\n" +
-	"\x11pane_repositories\x18\x03 \x03(\v27.vada.engine.v1.ProjectResponse.PaneRepositoriesEntryR\x10paneRepositories\x12\x1f\n" +
+	"\x12active_session_ids\x18\x03 \x03(\tR\x10activeSessionIds\"\xa7\x03\n" +
+	"\x0fProjectResponse\x122\n" +
+	"\athreads\x18\x01 \x03(\v2\x18.vada.v1.HeadlessSessionR\athreads\x12U\n" +
+	"\frepositories\x18\x02 \x03(\v21.vada.engine.v1.ProjectResponse.RepositoriesEntryR\frepositories\x12b\n" +
+	"\x11pane_repositories\x18\x03 \x03(\v25.vada.engine.v1.ProjectResponse.PaneRepositoriesEntryR\x10paneRepositories\x12\x1f\n" +
 	"\vhistory_ids\x18\x04 \x03(\tR\n" +
 	"historyIds\x1a?\n" +
 	"\x11RepositoriesEntry\x12\x10\n" +
@@ -178,10 +178,10 @@ const file_vada_engine_v1_threads_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aC\n" +
 	"\x15PaneRepositoriesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012`\n" +
-	"\x0eServiceThreads\x12N\n" +
-	"\aProject\x12 .vada.engine.v1.ProjectRequest\x1a!.vada.engine.v1.ProjectResponseB\xca\x01\n" +
-	"\x14com.vada.engine.v1B\fThreadsProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Vada.Engine.V1\xca\x02\x10Vada\\Engine\\V1\xe2\x02\x1cVada\\Engine\\V1\\GPBMetadata\xea\x02\x12Vada::Engine::V1b\x06proto3"
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012\\\n" +
+	"\x0eServiceThreads\x12J\n" +
+	"\aProject\x12\x1e.vada.engine.v1.ProjectRequest\x1a\x1f.vada.engine.v1.ProjectResponseB\xbe\x01\n" +
+	"\x12com.vada.engine.v1B\fThreadsProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03VEX\xaa\x02\x0eVada.Engine.V1\xca\x02\x0eVada\\Engine\\V1\xe2\x02\x1aVada\\Engine\\V1\\GPBMetadata\xea\x02\x10Vada::Engine::V1b\x06proto3"
 
 var (
 	file_vada_engine_v1_threads_proto_rawDescOnce sync.Once

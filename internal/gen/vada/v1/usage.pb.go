@@ -2097,7 +2097,7 @@ var File_vada_v1_usage_proto protoreflect.FileDescriptor
 
 const file_vada_v1_usage_proto_rawDesc = "" +
 	"\n" +
-	"\x15vada/v1/usage.proto\x12\tvada.v1\"\x16\n" +
+	"\x13vada/v1/usage.proto\x12\avada.v1\"\x16\n" +
 	"\x14UsageReadingsRequest\"\xe8\x01\n" +
 	"\fUsageReading\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x14\n" +
@@ -2108,15 +2108,15 @@ const file_vada_v1_usage_proto_rawDesc = "" +
 	"\bobserved\x18\x06 \x01(\x03R\bobserved\x12\x18\n" +
 	"\adropped\x18\a \x01(\bR\adroppedB\x0e\n" +
 	"\f_utilizationB\b\n" +
-	"\x06_reset\"\x98\x01\n" +
-	"\x15UsageReadingsResponse\x123\n" +
-	"\breadings\x18\x01 \x03(\v2\x17.vada.v1.UsageReadingR\breadings\x12J\n" +
-	"\x10account_snapshot\x18\x02 \x01(\v2\x1f.vada.v1.UsageAccountSnapshotR\x0faccountSnapshot\"\x98\f\n" +
+	"\x06_reset\"\x94\x01\n" +
+	"\x15UsageReadingsResponse\x121\n" +
+	"\breadings\x18\x01 \x03(\v2\x15.vada.v1.UsageReadingR\breadings\x12H\n" +
+	"\x10account_snapshot\x18\x02 \x01(\v2\x1d.vada.v1.UsageAccountSnapshotR\x0faccountSnapshot\"\x8c\f\n" +
 	"\x14UsageAccountSnapshot\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x1a\n" +
-	"\bcomplete\x18\x02 \x01(\bR\bcomplete\x127\n" +
-	"\x04rows\x18\x03 \x03(\v2#.vada.v1.UsageAccountSnapshot.RowR\x04rows\x12C\n" +
-	"\bremovals\x18\x04 \x03(\v2'.vada.v1.UsageAccountSnapshot.RemovalR\bremovals\x1aq\n" +
+	"\bcomplete\x18\x02 \x01(\bR\bcomplete\x125\n" +
+	"\x04rows\x18\x03 \x03(\v2!.vada.v1.UsageAccountSnapshot.RowR\x04rows\x12A\n" +
+	"\bremovals\x18\x04 \x03(\v2%.vada.v1.UsageAccountSnapshot.RemovalR\bremovals\x1aq\n" +
 	"\bIdentity\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12!\n" +
 	"\vaccount_key\x18\x02 \x01(\tH\x00R\n" +
@@ -2154,23 +2154,23 @@ const file_vada_v1_usage_proto_rawDesc = "" +
 	"\n" +
 	"\b_limitedB\v\n" +
 	"\t_stale_atB\x1a\n" +
-	"\x18_utilization_observed_at\x1a\xac\x03\n" +
-	"\x03Row\x12D\n" +
-	"\bidentity\x18\x01 \x01(\v2(.vada.v1.UsageAccountSnapshot.IdentityR\bidentity\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\x12@\n" +
-	"\asources\x18\x03 \x03(\v2&.vada.v1.UsageAccountSnapshot.SourceR\asources\x12/\n" +
+	"\x18_utilization_observed_at\x1a\xa6\x03\n" +
+	"\x03Row\x12B\n" +
+	"\bidentity\x18\x01 \x01(\v2&.vada.v1.UsageAccountSnapshot.IdentityR\bidentity\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12>\n" +
+	"\asources\x18\x03 \x03(\v2$.vada.v1.UsageAccountSnapshot.SourceR\asources\x12/\n" +
 	"\x11stored_account_id\x18\x04 \x01(\tH\x00R\x0fstoredAccountId\x88\x01\x01\x12\x1d\n" +
 	"\acurrent\x18\x05 \x01(\bH\x01R\acurrent\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"is_default\x18\x06 \x01(\bH\x02R\tisDefault\x88\x01\x01\x12@\n" +
-	"\awindows\x18\a \x03(\v2&.vada.v1.UsageAccountSnapshot.WindowR\awindows\x12 \n" +
+	"is_default\x18\x06 \x01(\bH\x02R\tisDefault\x88\x01\x01\x12>\n" +
+	"\awindows\x18\a \x03(\v2$.vada.v1.UsageAccountSnapshot.WindowR\awindows\x12 \n" +
 	"\vunavailable\x18\b \x01(\bR\vunavailableB\x14\n" +
 	"\x12_stored_account_idB\n" +
 	"\n" +
 	"\b_currentB\r\n" +
-	"\v_is_default\x1a\xa7\x01\n" +
-	"\aRemoval\x12D\n" +
-	"\bidentity\x18\x01 \x01(\v2(.vada.v1.UsageAccountSnapshot.IdentityR\bidentity\x12\x19\n" +
+	"\v_is_default\x1a\xa5\x01\n" +
+	"\aRemoval\x12B\n" +
+	"\bidentity\x18\x01 \x01(\v2&.vada.v1.UsageAccountSnapshot.IdentityR\bidentity\x12\x19\n" +
 	"\x05claim\x18\x02 \x01(\tH\x00R\x05claim\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"period_key\x18\x03 \x01(\tH\x01R\tperiodKey\x88\x01\x01B\b\n" +
@@ -2198,9 +2198,9 @@ const file_vada_v1_usage_proto_rawDesc = "" +
 	"\x14_list_input_nano_usdB\x17\n" +
 	"\x15_list_output_nano_usdB\x1b\n" +
 	"\x19_list_cache_read_nano_usdB\x1c\n" +
-	"\x1a_list_cache_write_nano_usd\"R\n" +
-	"\x1aUsageSessionTotalsResponse\x124\n" +
-	"\x06totals\x18\x01 \x03(\v2\x1c.vada.v1.UsageSessionTotalR\x06totals\"7\n" +
+	"\x1a_list_cache_write_nano_usd\"P\n" +
+	"\x1aUsageSessionTotalsResponse\x122\n" +
+	"\x06totals\x18\x01 \x03(\v2\x1a.vada.v1.UsageSessionTotalR\x06totals\"7\n" +
 	"\x11UsageSpendRequest\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\x03R\x02to\"\xb6\x01\n" +
@@ -2208,9 +2208,9 @@ const file_vada_v1_usage_proto_rawDesc = "" +
 	"\x04seat\x18\x01 \x01(\tR\x04seat\x12/\n" +
 	"\x14billed_cost_nano_usd\x18\x02 \x01(\x03R\x11billedCostNanoUsd\x12+\n" +
 	"\x12list_cost_nano_usd\x18\x03 \x01(\x03R\x0flistCostNanoUsd\x122\n" +
-	"\x15unknown_cost_requests\x18\x04 \x01(\x03R\x13unknownCostRequests\"E\n" +
-	"\x12UsageSpendResponse\x12/\n" +
-	"\x05seats\x18\x01 \x03(\v2\x19.vada.v1.UsageSeatSpendR\x05seats\"*\n" +
+	"\x15unknown_cost_requests\x18\x04 \x01(\x03R\x13unknownCostRequests\"C\n" +
+	"\x12UsageSpendResponse\x12-\n" +
+	"\x05seats\x18\x01 \x03(\v2\x17.vada.v1.UsageSeatSpendR\x05seats\"*\n" +
 	"\x18UsageAccountSpendRequest\x12\x0e\n" +
 	"\x02to\x18\x01 \x01(\x03R\x02to\"\xf1\x01\n" +
 	"\x11UsageAccountSpend\x12\x18\n" +
@@ -2218,20 +2218,20 @@ const file_vada_v1_usage_proto_rawDesc = "" +
 	"\x12billed_1d_nano_usd\x18\x02 \x01(\x03R\x0fbilled1dNanoUsd\x12+\n" +
 	"\x12billed_7d_nano_usd\x18\x03 \x01(\x03R\x0fbilled7dNanoUsd\x12-\n" +
 	"\x13billed_31d_nano_usd\x18\x04 \x01(\x03R\x10billed31dNanoUsd\x129\n" +
-	"\x19unknown_cost_requests_31d\x18\x05 \x01(\x03R\x16unknownCostRequests31d\"U\n" +
-	"\x19UsageAccountSpendResponse\x128\n" +
-	"\baccounts\x18\x01 \x03(\v2\x1c.vada.v1.UsageAccountSpendR\baccounts\"<\n" +
+	"\x19unknown_cost_requests_31d\x18\x05 \x01(\x03R\x16unknownCostRequests31d\"S\n" +
+	"\x19UsageAccountSpendResponse\x126\n" +
+	"\baccounts\x18\x01 \x03(\v2\x1a.vada.v1.UsageAccountSpendR\baccounts\"<\n" +
 	"\x16UsageAccountUseRequest\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
-	"\x02to\x18\x02 \x01(\x03R\x02to\"|\n" +
+	"\x02to\x18\x02 \x01(\x03R\x02to\"z\n" +
 	"\x0fUsageAccountUse\x12\x18\n" +
-	"\aaccount\x18\x01 \x01(\tR\aaccount\x12B\n" +
-	"\vdirectories\x18\x02 \x03(\v2 .vada.v1.UsageAccountDirectoryR\vdirectoriesJ\x04\b\x03\x10\x04R\x05epics\"Q\n" +
+	"\aaccount\x18\x01 \x01(\tR\aaccount\x12@\n" +
+	"\vdirectories\x18\x02 \x03(\v2\x1e.vada.v1.UsageAccountDirectoryR\vdirectoriesJ\x04\b\x03\x10\x04R\x05epics\"Q\n" +
 	"\x15UsageAccountDirectory\x12\x1c\n" +
 	"\tdirectory\x18\x01 \x01(\tR\tdirectory\x12\x1a\n" +
-	"\bsessions\x18\x02 \x01(\x03R\bsessions\"Q\n" +
-	"\x17UsageAccountUseResponse\x126\n" +
-	"\baccounts\x18\x01 \x03(\v2\x1a.vada.v1.UsageAccountUseR\baccounts\"A\n" +
+	"\bsessions\x18\x02 \x01(\x03R\bsessions\"O\n" +
+	"\x17UsageAccountUseResponse\x124\n" +
+	"\baccounts\x18\x01 \x03(\v2\x18.vada.v1.UsageAccountUseR\baccounts\"A\n" +
 	"\x1bUsageDirectoryTotalsRequest\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\x03R\x02to\"\xd6\x02\n" +
@@ -2243,9 +2243,9 @@ const file_vada_v1_usage_proto_rawDesc = "" +
 	"\x11cache_read_tokens\x18\x05 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
 	"\x12cache_write_tokens\x18\x06 \x01(\x03R\x10cacheWriteTokens\x12/\n" +
 	"\x14billed_cost_nano_usd\x18\a \x01(\x03R\x11billedCostNanoUsd\x122\n" +
-	"\x15unknown_cost_requests\x18\b \x01(\x03R\x13unknownCostRequests\"`\n" +
-	"\x1cUsageDirectoryTotalsResponse\x12@\n" +
-	"\vdirectories\x18\x01 \x03(\v2\x1e.vada.v1.UsageDirectoryTotalR\vdirectories\"=\n" +
+	"\x15unknown_cost_requests\x18\b \x01(\x03R\x13unknownCostRequests\"^\n" +
+	"\x1cUsageDirectoryTotalsResponse\x12>\n" +
+	"\vdirectories\x18\x01 \x03(\v2\x1c.vada.v1.UsageDirectoryTotalR\vdirectories\"=\n" +
 	"\x17UsageModelTotalsRequest\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\x03R\x02to\"\xef\x06\n" +
@@ -2271,21 +2271,20 @@ const file_vada_v1_usage_proto_rawDesc = "" +
 	"\x11reasoning_reports\x18\x12 \x01(\x03R\x10reasoningReports\x12%\n" +
 	"\x0ecomplete_usage\x18\x13 \x01(\x03R\rcompleteUsage\x12#\n" +
 	"\rpartial_usage\x18\x14 \x01(\x03R\fpartialUsage\x12#\n" +
-	"\rmissing_usage\x18\x15 \x01(\x03R\fmissingUsage\"N\n" +
-	"\x18UsageModelTotalsResponse\x122\n" +
-	"\x06totals\x18\x01 \x03(\v2\x1a.vada.v1.UsageModelTotalR\x06totals2\xe6\x04\n" +
-	"\x05Usage\x12Y\n" +
-	"\fAccountSpend\x12#.vada.v1.UsageAccountSpendRequest\x1a$.vada.v1.UsageAccountSpendResponse\x12S\n" +
+	"\rmissing_usage\x18\x15 \x01(\x03R\fmissingUsage\"L\n" +
+	"\x18UsageModelTotalsResponse\x120\n" +
+	"\x06totals\x18\x01 \x03(\v2\x18.vada.v1.UsageModelTotalR\x06totals2\xca\x04\n" +
+	"\x05Usage\x12U\n" +
+	"\fAccountSpend\x12!.vada.v1.UsageAccountSpendRequest\x1a\".vada.v1.UsageAccountSpendResponse\x12O\n" +
 	"\n" +
-	"AccountUse\x12!.vada.v1.UsageAccountUseRequest\x1a\".vada.v1.UsageAccountUseResponse\x12b\n" +
-	"\x0fDirectoryTotals\x12&.vada.v1.UsageDirectoryTotalsRequest\x1a'.vada.v1.UsageDirectoryTotalsResponse\x12V\n" +
-	"\vModelTotals\x12\".vada.v1.UsageModelTotalsRequest\x1a#.vada.v1.UsageModelTotalsResponse\x12M\n" +
-	"\bReadings\x12\x1f.vada.v1.UsageReadingsRequest\x1a .vada.v1.UsageReadingsResponse\x12\\\n" +
-	"\rSessionTotals\x12$.vada.v1.UsageSessionTotalsRequest\x1a%.vada.v1.UsageSessionTotalsResponse\x12D\n" +
-	"\x05Spend\x12\x1c.vada.v1.UsageSpendRequest\x1a\x1d.vada.v1.UsageSpendResponseB\x9d\x01\n" +
-	"\rcom.vada.v1B\n" +
-	"UsageProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03OXX\xaa\x02\tVada.V1\xca\x02\tVada\\V1\xe2\x02\x15Vada\\V1\\GPBMetadata\xea\x02\n" +
-	"Vada::V1b\x06proto3"
+	"AccountUse\x12\x1f.vada.v1.UsageAccountUseRequest\x1a .vada.v1.UsageAccountUseResponse\x12^\n" +
+	"\x0fDirectoryTotals\x12$.vada.v1.UsageDirectoryTotalsRequest\x1a%.vada.v1.UsageDirectoryTotalsResponse\x12R\n" +
+	"\vModelTotals\x12 .vada.v1.UsageModelTotalsRequest\x1a!.vada.v1.UsageModelTotalsResponse\x12I\n" +
+	"\bReadings\x12\x1d.vada.v1.UsageReadingsRequest\x1a\x1e.vada.v1.UsageReadingsResponse\x12X\n" +
+	"\rSessionTotals\x12\".vada.v1.UsageSessionTotalsRequest\x1a#.vada.v1.UsageSessionTotalsResponse\x12@\n" +
+	"\x05Spend\x12\x1a.vada.v1.UsageSpendRequest\x1a\x1b.vada.v1.UsageSpendResponseB\x8f\x01\n" +
+	"\vcom.vada.v1B\n" +
+	"UsageProtoP\x01Z7github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03VXX\xaa\x02\aVada.V1\xca\x02\aVada\\V1\xe2\x02\x13Vada\\V1\\GPBMetadata\xea\x02\bVada::V1b\x06proto3"
 
 var (
 	file_vada_v1_usage_proto_rawDescOnce sync.Once

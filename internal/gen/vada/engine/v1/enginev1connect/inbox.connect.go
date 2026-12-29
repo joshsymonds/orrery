@@ -57,8 +57,8 @@ type DevicesClient interface {
 	Report(context.Context, *connect.Request[v1.DevicesReportRequest]) (*connect.Response[v1.DevicesReportResponse], error)
 }
 
-// NewDevicesClient constructs a client for the vada.engine.v1.Devices service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewDevicesClient constructs a client for the vada.engine.v1.Devices service. By default, it uses
+// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //
@@ -161,8 +161,8 @@ type InboxClient interface {
 	List(context.Context, *connect.Request[v1.InboxListRequest]) (*connect.Response[v1.InboxListResponse], error)
 }
 
-// NewInboxClient constructs a client for the vada.engine.v1.Inbox service. By default, it uses
-// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewInboxClient constructs a client for the vada.engine.v1.Inbox service. By default, it uses the
+// Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //

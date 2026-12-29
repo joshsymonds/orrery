@@ -677,52 +677,52 @@ var File_vada_engine_v1_inbox_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_inbox_proto_rawDesc = "" +
 	"\n" +
-	"\x1cvada/engine/v1/inbox.proto\x12\x10vada.engine.v1\x1a\x15vada/v1/inbox.proto\x1a\x16vada/v1/vada.proto\"\x83\x01\n" +
+	"\x1avada/engine/v1/inbox.proto\x12\x0evada.engine.v1\x1a\x13vada/v1/inbox.proto\x1a\x12vada/v1/vada.proto\"\x81\x01\n" +
 	"\x16DevicesRegisterRequest\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
-	"\x06device\x18\x02 \x01(\tR\x06device\x12;\n" +
-	"\arequest\x18\x03 \x01(\v2!.vada.v1.DevicesRegisterRequestR\arequest\"Y\n" +
-	"\x17DevicesRegisterResponse\x12>\n" +
-	"\bresponse\x18\x01 \x01(\v2\".vada.v1.DevicesRegisterResponseR\bresponse\"\x80\x01\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x129\n" +
+	"\arequest\x18\x03 \x01(\v2\x1f.vada.v1.DevicesRegisterRequestR\arequest\"W\n" +
+	"\x17DevicesRegisterResponse\x12<\n" +
+	"\bresponse\x18\x01 \x01(\v2 .vada.v1.DevicesRegisterResponseR\bresponse\"~\n" +
 	"\x14DevicesReportRequest\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
-	"\x06device\x18\x02 \x01(\tR\x06device\x12:\n" +
-	"\arequest\x18\x03 \x01(\v2 .vada.v1.PresenceReportRequestR\arequest\"\x17\n" +
-	"\x15DevicesReportResponse\"w\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x128\n" +
+	"\arequest\x18\x03 \x01(\v2\x1e.vada.v1.PresenceReportRequestR\arequest\"\x17\n" +
+	"\x15DevicesReportResponse\"u\n" +
 	"\x10InboxTakeRequest\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
-	"\x06device\x18\x02 \x01(\tR\x06device\x125\n" +
-	"\arequest\x18\x03 \x01(\v2\x1b.vada.v1.InboxTakeRequestR\arequest\"M\n" +
-	"\x11InboxTakeResponse\x128\n" +
-	"\bresponse\x18\x01 \x01(\v2\x1c.vada.v1.InboxTakeResponseR\bresponse\"u\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x123\n" +
+	"\arequest\x18\x03 \x01(\v2\x19.vada.v1.InboxTakeRequestR\arequest\"K\n" +
+	"\x11InboxTakeResponse\x126\n" +
+	"\bresponse\x18\x01 \x01(\v2\x1a.vada.v1.InboxTakeResponseR\bresponse\"s\n" +
 	"\x0fInboxAckRequest\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
-	"\x06device\x18\x02 \x01(\tR\x06device\x124\n" +
-	"\arequest\x18\x03 \x01(\v2\x1a.vada.v1.InboxAckRequestR\arequest\"K\n" +
-	"\x10InboxAckResponse\x127\n" +
-	"\bresponse\x18\x01 \x01(\v2\x1b.vada.v1.InboxAckResponseR\bresponse\"w\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x122\n" +
+	"\arequest\x18\x03 \x01(\v2\x18.vada.v1.InboxAckRequestR\arequest\"I\n" +
+	"\x10InboxAckResponse\x125\n" +
+	"\bresponse\x18\x01 \x01(\v2\x19.vada.v1.InboxAckResponseR\bresponse\"u\n" +
 	"\x10InboxSendRequest\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
-	"\x06device\x18\x02 \x01(\tR\x06device\x125\n" +
-	"\arequest\x18\x03 \x01(\v2\x1b.vada.v1.InboxSendRequestR\arequest\"M\n" +
-	"\x11InboxSendResponse\x128\n" +
-	"\bresponse\x18\x01 \x01(\v2\x1c.vada.v1.InboxSendResponseR\bresponse\"w\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x123\n" +
+	"\arequest\x18\x03 \x01(\v2\x19.vada.v1.InboxSendRequestR\arequest\"K\n" +
+	"\x11InboxSendResponse\x126\n" +
+	"\bresponse\x18\x01 \x01(\v2\x1a.vada.v1.InboxSendResponseR\bresponse\"u\n" +
 	"\x10InboxListRequest\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
-	"\x06device\x18\x02 \x01(\tR\x06device\x125\n" +
-	"\arequest\x18\x03 \x01(\v2\x1b.vada.v1.InboxListRequestR\arequest\"M\n" +
-	"\x11InboxListResponse\x128\n" +
-	"\bresponse\x18\x01 \x01(\v2\x1c.vada.v1.InboxListResponseR\bresponse2\xc5\x01\n" +
-	"\aDevices\x12_\n" +
-	"\bRegister\x12(.vada.engine.v1.DevicesRegisterRequest\x1a).vada.engine.v1.DevicesRegisterResponse\x12Y\n" +
-	"\x06Report\x12&.vada.engine.v1.DevicesReportRequest\x1a'.vada.engine.v1.DevicesReportResponse2\xca\x02\n" +
-	"\x05Inbox\x12Q\n" +
-	"\x04Take\x12\".vada.engine.v1.InboxTakeRequest\x1a#.vada.engine.v1.InboxTakeResponse0\x01\x12L\n" +
-	"\x03Ack\x12!.vada.engine.v1.InboxAckRequest\x1a\".vada.engine.v1.InboxAckResponse\x12O\n" +
-	"\x04Send\x12\".vada.engine.v1.InboxSendRequest\x1a#.vada.engine.v1.InboxSendResponse\x12O\n" +
-	"\x04List\x12\".vada.engine.v1.InboxListRequest\x1a#.vada.engine.v1.InboxListResponseB\xc8\x01\n" +
-	"\x14com.vada.engine.v1B\n" +
-	"InboxProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Vada.Engine.V1\xca\x02\x10Vada\\Engine\\V1\xe2\x02\x1cVada\\Engine\\V1\\GPBMetadata\xea\x02\x12Vada::Engine::V1b\x06proto3"
+	"\x06device\x18\x02 \x01(\tR\x06device\x123\n" +
+	"\arequest\x18\x03 \x01(\v2\x19.vada.v1.InboxListRequestR\arequest\"K\n" +
+	"\x11InboxListResponse\x126\n" +
+	"\bresponse\x18\x01 \x01(\v2\x1a.vada.v1.InboxListResponseR\bresponse2\xbd\x01\n" +
+	"\aDevices\x12[\n" +
+	"\bRegister\x12&.vada.engine.v1.DevicesRegisterRequest\x1a'.vada.engine.v1.DevicesRegisterResponse\x12U\n" +
+	"\x06Report\x12$.vada.engine.v1.DevicesReportRequest\x1a%.vada.engine.v1.DevicesReportResponse2\xba\x02\n" +
+	"\x05Inbox\x12M\n" +
+	"\x04Take\x12 .vada.engine.v1.InboxTakeRequest\x1a!.vada.engine.v1.InboxTakeResponse0\x01\x12H\n" +
+	"\x03Ack\x12\x1f.vada.engine.v1.InboxAckRequest\x1a .vada.engine.v1.InboxAckResponse\x12K\n" +
+	"\x04Send\x12 .vada.engine.v1.InboxSendRequest\x1a!.vada.engine.v1.InboxSendResponse\x12K\n" +
+	"\x04List\x12 .vada.engine.v1.InboxListRequest\x1a!.vada.engine.v1.InboxListResponseB\xbc\x01\n" +
+	"\x12com.vada.engine.v1B\n" +
+	"InboxProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03VEX\xaa\x02\x0eVada.Engine.V1\xca\x02\x0eVada\\Engine\\V1\xe2\x02\x1aVada\\Engine\\V1\\GPBMetadata\xea\x02\x10Vada::Engine::V1b\x06proto3"
 
 var (
 	file_vada_engine_v1_inbox_proto_rawDescOnce sync.Once

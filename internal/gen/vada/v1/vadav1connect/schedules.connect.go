@@ -74,8 +74,8 @@ type SchedulesClient interface {
 	RunNow(context.Context, *connect.Request[v1.SchedulesRunNowRequest]) (*connect.Response[v1.SchedulesRunNowResponse], error)
 }
 
-// NewSchedulesClient constructs a client for the vada.v1.Schedules service. By default, it uses
-// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewSchedulesClient constructs a client for the vada.v1.Schedules service. By default, it uses the
+// Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //

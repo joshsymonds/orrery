@@ -42,8 +42,8 @@ type GoalsClient interface {
 	ApplyGoal(context.Context, *connect.Request[v1.ApplyGoalRequest]) (*connect.Response[v1.ApplyGoalResponse], error)
 }
 
-// NewGoalsClient constructs a client for the vada.engine.v1.Goals service. By default, it uses
-// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewGoalsClient constructs a client for the vada.engine.v1.Goals service. By default, it uses the
+// Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //

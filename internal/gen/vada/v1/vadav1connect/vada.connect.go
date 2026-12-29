@@ -861,9 +861,9 @@ type PanesClient interface {
 	Rename(context.Context, *connect.Request[v1.PanesRenameRequest]) (*connect.Response[v1.PanesRenameResponse], error)
 }
 
-// NewPanesClient constructs a client for the vada.v1.Panes service. By default, it uses the
-// Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
+// NewPanesClient constructs a client for the vada.v1.Panes service. By default, it uses the Connect
+// protocol with the binary Protobuf Codec, asks for gzipped responses, and sends uncompressed
+// requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //
 // The URL supplied here should be the base URL for the Connect or gRPC server (for example,

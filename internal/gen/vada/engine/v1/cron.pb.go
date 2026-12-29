@@ -135,17 +135,17 @@ var File_vada_engine_v1_cron_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_cron_proto_rawDesc = "" +
 	"\n" +
-	"\x1bvada/engine/v1/cron.proto\x12\x10vada.engine.v1\"m\n" +
+	"\x19vada/engine/v1/cron.proto\x12\x0evada.engine.v1\"m\n" +
 	"\x0fCronCallRequest\x12\x1b\n" +
 	"\ttool_name\x18\x01 \x01(\tR\btoolName\x12\x1e\n" +
 	"\vtool_use_id\x18\x02 \x01(\tR\ttoolUseId\x12\x1d\n" +
 	"\n" +
 	"tool_input\x18\x03 \x01(\tR\ttoolInput\"*\n" +
 	"\x10CronCallResponse\x12\x16\n" +
-	"\x06reason\x18\x01 \x01(\tR\x06reason2Z\n" +
-	"\x05Crons\x12Q\n" +
-	"\bCronCall\x12!.vada.engine.v1.CronCallRequest\x1a\".vada.engine.v1.CronCallResponseB\xc7\x01\n" +
-	"\x14com.vada.engine.v1B\tCronProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Vada.Engine.V1\xca\x02\x10Vada\\Engine\\V1\xe2\x02\x1cVada\\Engine\\V1\\GPBMetadata\xea\x02\x12Vada::Engine::V1b\x06proto3"
+	"\x06reason\x18\x01 \x01(\tR\x06reason2V\n" +
+	"\x05Crons\x12M\n" +
+	"\bCronCall\x12\x1f.vada.engine.v1.CronCallRequest\x1a .vada.engine.v1.CronCallResponseB\xbb\x01\n" +
+	"\x12com.vada.engine.v1B\tCronProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03VEX\xaa\x02\x0eVada.Engine.V1\xca\x02\x0eVada\\Engine\\V1\xe2\x02\x1aVada\\Engine\\V1\\GPBMetadata\xea\x02\x10Vada::Engine::V1b\x06proto3"
 
 var (
 	file_vada_engine_v1_cron_proto_rawDescOnce sync.Once

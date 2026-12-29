@@ -47,8 +47,8 @@ type ChangesClient interface {
 	Watch(context.Context, *connect.Request[v1.ChangesWatchRequest]) (*connect.ServerStreamForClient[v1.ChangesWatchResponse], error)
 }
 
-// NewChangesClient constructs a client for the vada.engine.v1.Changes service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewChangesClient constructs a client for the vada.engine.v1.Changes service. By default, it uses
+// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //

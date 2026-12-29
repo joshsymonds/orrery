@@ -15488,19 +15488,19 @@ var File_vada_engine_v1_delivery_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
-	"\x1fvada/engine/v1/delivery.proto\x12\x10vada.engine.v1\"W\n" +
+	"\x1dvada/engine/v1/delivery.proto\x12\x0evada.engine.v1\"W\n" +
 	"\tBlueprint\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bexpected\x18\x02 \x01(\tR\bexpected\x12\x1e\n" +
 	"\n" +
 	"references\x18\x03 \x03(\tR\n" +
-	"references\"\xb5\x01\n" +
+	"references\"\xb3\x01\n" +
 	"\x0eAudienceMember\x12\x16\n" +
-	"\x06target\x18\x01 \x01(\tR\x06target\x125\n" +
-	"\x05state\x18\x02 \x01(\x0e2\x1f.vada.engine.v1.AudienceStateR\x05state\x12\x16\n" +
+	"\x06target\x18\x01 \x01(\tR\x06target\x123\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x1d.vada.engine.v1.AudienceStateR\x05state\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x18\n" +
 	"\aoffline\x18\x04 \x01(\bR\aoffline\x12\"\n" +
-	"\fdestinations\x18\x05 \x03(\tR\fdestinations\"\x91\x02\n" +
+	"\fdestinations\x18\x05 \x03(\tR\fdestinations\"\x8f\x02\n" +
 	"\x10AudienceDecision\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1e\n" +
@@ -15509,27 +15509,27 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"generation\x12\x1a\n" +
 	"\brecorded\x18\x04 \x01(\x03R\brecorded\x12\x1a\n" +
 	"\bobserved\x18\x05 \x01(\x03R\bobserved\x12\x16\n" +
-	"\x06source\x18\x06 \x01(\tR\x06source\x12:\n" +
-	"\amembers\x18\a \x03(\v2 .vada.engine.v1.AudienceMemberR\amembers\x12+\n" +
-	"\x11owner_instruction\x18\b \x01(\tR\x10ownerInstruction\"\xff\x02\n" +
+	"\x06source\x18\x06 \x01(\tR\x06source\x128\n" +
+	"\amembers\x18\a \x03(\v2\x1e.vada.engine.v1.AudienceMemberR\amembers\x12+\n" +
+	"\x11owner_instruction\x18\b \x01(\tR\x10ownerInstruction\"\xfb\x02\n" +
 	"\vDesignScope\x12\x16\n" +
-	"\x06design\x18\x01 \x01(\tR\x06design\x12?\n" +
-	"\vpublication\x18\x02 \x01(\x0e2\x1d.vada.engine.v1.PublicationR\vpublication\x12\x16\n" +
+	"\x06design\x18\x01 \x01(\tR\x06design\x12=\n" +
+	"\vpublication\x18\x02 \x01(\x0e2\x1b.vada.engine.v1.PublicationR\vpublication\x12\x16\n" +
 	"\x06stated\x18\x03 \x01(\bR\x06stated\x12\x1a\n" +
 	"\baudience\x18\x04 \x01(\tR\baudience\x12\x1a\n" +
 	"\bresolved\x18\x05 \x01(\bR\bresolved\x12\x1a\n" +
 	"\bobserved\x18\x06 \x01(\x03R\bobserved\x12\x1c\n" +
-	"\tdecisions\x18\a \x03(\tR\tdecisions\x127\n" +
-	"\amembers\x18\b \x03(\v2\x1d.vada.engine.v1.ScopeMemberR\amembers\x12\x1a\n" +
+	"\tdecisions\x18\a \x03(\tR\tdecisions\x125\n" +
+	"\amembers\x18\b \x03(\v2\x1b.vada.engine.v1.ScopeMemberR\amembers\x12\x1a\n" +
 	"\breleased\x18\t \x01(\bR\breleased\x12\x16\n" +
 	"\x06health\x18\n" +
 	" \x01(\tR\x06health\x12 \n" +
-	"\voutstanding\x18\v \x03(\tR\voutstanding\"\x95\x01\n" +
-	"\vScopeMember\x128\n" +
-	"\x06member\x18\x01 \x01(\v2 .vada.engine.v1.AudienceMemberR\x06member\x12\x1c\n" +
+	"\voutstanding\x18\v \x03(\tR\voutstanding\"\x93\x01\n" +
+	"\vScopeMember\x126\n" +
+	"\x06member\x18\x01 \x01(\v2\x1e.vada.engine.v1.AudienceMemberR\x06member\x12\x1c\n" +
 	"\tconfirmed\x18\x02 \x01(\bR\tconfirmed\x12\x16\n" +
 	"\x06health\x18\x03 \x01(\tR\x06health\x12\x16\n" +
-	"\x06awaits\x18\x04 \x03(\tR\x06awaits\"\x87\a\n" +
+	"\x06awaits\x18\x04 \x03(\tR\x06awaits\"\xff\x06\n" +
 	"\fAgreeRequest\x12)\n" +
 	"\x10director_session\x18g \x01(\tR\x0fdirectorSession\x12+\n" +
 	"\x11delegate_delivery\x18f \x01(\bR\x10delegateDelivery\x12!\n" +
@@ -15540,31 +15540,31 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"repository\x18\x04 \x01(\tR\n" +
 	"repository\x12\x12\n" +
 	"\x04base\x18\x05 \x01(\tR\x04base\x12\x16\n" +
-	"\x06checks\x18\x06 \x03(\tR\x06checks\x12;\n" +
+	"\x06checks\x18\x06 \x03(\tR\x06checks\x129\n" +
 	"\n" +
-	"blueprints\x18\a \x03(\v2\x1b.vada.engine.v1.BlueprintR\n" +
+	"blueprints\x18\a \x03(\v2\x19.vada.engine.v1.BlueprintR\n" +
 	"blueprints\x12%\n" +
 	"\x0eauthorize_work\x18\b \x01(\bR\rauthorizeWork\x12\"\n" +
 	"\fdestinations\x18\t \x03(\tR\fdestinations\x12\x1a\n" +
 	"\bartifact\x18\n" +
 	" \x01(\tR\bartifact\x12/\n" +
 	"\x13expected_generation\x18\v \x01(\x03R\x12expectedGeneration\x12 \n" +
-	"\vconstraints\x18\f \x01(\tR\vconstraints\x12H\n" +
-	"\bprofiles\x18\r \x03(\v2,.vada.engine.v1.AgreeRequest.ProfilesEntryR\bprofiles\x122\n" +
-	"\x15check_timeout_seconds\x18\x0e \x01(\rR\x13checkTimeoutSeconds\x12C\n" +
-	"\rreview_limits\x18\x0f \x01(\v2\x1e.vada.engine.v1.ReviewLimitsR\freviewLimits\x12'\n" +
-	"\x0fsingle_reviewer\x18\x10 \x01(\bR\x0esingleReviewer\x12?\n" +
-	"\vpublication\x18d \x01(\x0e2\x1d.vada.engine.v1.PublicationR\vpublication\x12\x1a\n" +
+	"\vconstraints\x18\f \x01(\tR\vconstraints\x12F\n" +
+	"\bprofiles\x18\r \x03(\v2*.vada.engine.v1.AgreeRequest.ProfilesEntryR\bprofiles\x122\n" +
+	"\x15check_timeout_seconds\x18\x0e \x01(\rR\x13checkTimeoutSeconds\x12A\n" +
+	"\rreview_limits\x18\x0f \x01(\v2\x1c.vada.engine.v1.ReviewLimitsR\freviewLimits\x12'\n" +
+	"\x0fsingle_reviewer\x18\x10 \x01(\bR\x0esingleReviewer\x12=\n" +
+	"\vpublication\x18d \x01(\x0e2\x1b.vada.engine.v1.PublicationR\vpublication\x12\x1a\n" +
 	"\baudience\x18e \x01(\tR\baudience\x1a;\n" +
 	"\rProfilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8d\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8b\x01\n" +
 	"\rAgreeResponse\x12\x1b\n" +
 	"\tdesign_id\x18\x01 \x01(\tR\bdesignId\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\x03R\n" +
-	"generation\x12?\n" +
-	"\vpublication\x18d \x01(\x0e2\x1d.vada.engine.v1.PublicationR\vpublication\"o\n" +
+	"generation\x12=\n" +
+	"\vpublication\x18d \x01(\x0e2\x1b.vada.engine.v1.PublicationR\vpublication\"o\n" +
 	"\x06Signal\x12\x14\n" +
 	"\x05event\x18\x01 \x01(\tR\x05event\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x1f\n" +
@@ -15586,7 +15586,7 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12#\n" +
 	"\robserved_host\x18\x02 \x01(\tR\fobservedHost\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\"\x8b\t\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xf5\b\n" +
 	"\x0eControlRequest\x120\n" +
 	"\x14preserve_checks_from\x18+ \x01(\tR\x12preserveChecksFrom\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -15595,30 +15595,30 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"generation\x18\x03 \x01(\x03R\n" +
 	"generation\x12\x1d\n" +
 	"\tmove_host\x18< \x01(\tH\x00R\bmoveHost\x12+\n" +
-	"\x10director_session\x18= \x01(\tH\x00R\x0fdirectorSession\x12A\n" +
-	"\texecution\x18\x04 \x01(\x0e2!.vada.engine.v1.ExecutionIntentH\x00R\texecution\x122\n" +
-	"\x06signal\x18\x05 \x01(\v2\x18.vada.engine.v1.SignalH\x00R\x06signal\x12+\n" +
+	"\x10director_session\x18= \x01(\tH\x00R\x0fdirectorSession\x12?\n" +
+	"\texecution\x18\x04 \x01(\x0e2\x1f.vada.engine.v1.ExecutionIntentH\x00R\texecution\x120\n" +
+	"\x06signal\x18\x05 \x01(\v2\x16.vada.engine.v1.SignalH\x00R\x06signal\x12+\n" +
 	"\x10replace_engineer\x18\x06 \x01(\tH\x00R\x0freplaceEngineer\x12\x16\n" +
 	"\x05retry\x18\a \x01(\tH\x00R\x05retry\x12\x14\n" +
 	"\x04stop\x18\b \x01(\tH\x00R\x04stop\x12\"\n" +
-	"\vacknowledge\x18\t \x01(\tH\x00R\vacknowledge\x12:\n" +
+	"\vacknowledge\x18\t \x01(\tH\x00R\vacknowledge\x128\n" +
 	"\x05grant\x18\n" +
-	" \x01(\v2\".vada.engine.v1.PublicationGrantH\x00R\x05grant\x12\x1a\n" +
-	"\amessage\x18\v \x01(\tH\x00R\amessage\x126\n" +
-	"\aobserve\x18\f \x01(\v2\x1a.vada.engine.v1.EvidenceH\x00R\aobserve\x12B\n" +
-	"\fretry_checks\x18( \x01(\v2\x1d.vada.engine.v1.RetryChecksH\x00R\vretryChecks\x12\x1f\n" +
+	" \x01(\v2 .vada.engine.v1.PublicationGrantH\x00R\x05grant\x12\x1a\n" +
+	"\amessage\x18\v \x01(\tH\x00R\amessage\x124\n" +
+	"\aobserve\x18\f \x01(\v2\x18.vada.engine.v1.EvidenceH\x00R\aobserve\x12@\n" +
+	"\fretry_checks\x18( \x01(\v2\x1b.vada.engine.v1.RetryChecksH\x00R\vretryChecks\x12\x1f\n" +
 	"\n" +
-	"stop_batch\x18) \x01(\tH\x00R\tstopBatch\x12C\n" +
-	"\venvironment\x18* \x01(\v2\x1f.vada.engine.v1.ProjectRecipeH\x00R\venvironment\x12@\n" +
-	"\tdiscovery\x18\r \x01(\v2 .vada.engine.v1.DiscoveryGrantH\x00R\tdiscovery\x12C\n" +
-	"\bshipping\x18\x0e \x01(\v2%.vada.engine.v1.ShippingInstructionH\x00R\bshipping\x12=\n" +
-	"\arollout\x18\x0f \x01(\v2!.vada.engine.v1.RolloutDecisionH\x00R\arollout\x12@\n" +
-	"\baudience\x18d \x01(\v2\".vada.engine.v1.AudienceDecisionH\x00R\baudience\x12Y\n" +
-	"\x13delivered_elsewhere\x18\xb4\x01 \x01(\v2%.vada.engine.v1.IndependentDeliveryH\x00R\x12deliveredElsewhereB\b\n" +
-	"\x06action\"\xa0\x01\n" +
-	"\x0fControlResponse\x12?\n" +
-	"\tplacement\x18< \x01(\v2!.vada.engine.v1.DesignPlacementR\tplacement\x122\n" +
-	"\x05batch\x18( \x01(\v2\x1c.vada.engine.v1.RetryBatchR\x05batch\x12\x18\n" +
+	"stop_batch\x18) \x01(\tH\x00R\tstopBatch\x12A\n" +
+	"\venvironment\x18* \x01(\v2\x1d.vada.engine.v1.ProjectRecipeH\x00R\venvironment\x12>\n" +
+	"\tdiscovery\x18\r \x01(\v2\x1e.vada.engine.v1.DiscoveryGrantH\x00R\tdiscovery\x12A\n" +
+	"\bshipping\x18\x0e \x01(\v2#.vada.engine.v1.ShippingInstructionH\x00R\bshipping\x12;\n" +
+	"\arollout\x18\x0f \x01(\v2\x1f.vada.engine.v1.RolloutDecisionH\x00R\arollout\x12>\n" +
+	"\baudience\x18d \x01(\v2 .vada.engine.v1.AudienceDecisionH\x00R\baudience\x12W\n" +
+	"\x13delivered_elsewhere\x18\xb4\x01 \x01(\v2#.vada.engine.v1.IndependentDeliveryH\x00R\x12deliveredElsewhereB\b\n" +
+	"\x06action\"\x9c\x01\n" +
+	"\x0fControlResponse\x12=\n" +
+	"\tplacement\x18< \x01(\v2\x1f.vada.engine.v1.DesignPlacementR\tplacement\x120\n" +
+	"\x05batch\x18( \x01(\v2\x1a.vada.engine.v1.RetryBatchR\x05batch\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\"\xc4\x01\n" +
 	"\n" +
 	"Commission\x12\x0e\n" +
@@ -15638,51 +15638,51 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
 	"\x05brief\x18\x03 \x01(\tR\x05brief\x12\x14\n" +
 	"\x05owned\x18\x04 \x03(\tR\x05owned\x12\x12\n" +
-	"\x04base\x18\x05 \x01(\tR\x04base\"\xbb\x01\n" +
+	"\x04base\x18\x05 \x01(\tR\x04base\"\xb9\x01\n" +
 	"\n" +
 	"Submission\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\achanges\x18\x02 \x03(\tR\achanges\x12\x16\n" +
 	"\x06inputs\x18\x03 \x03(\tR\x06inputs\x12\x12\n" +
 	"\x04base\x18\x04 \x01(\tR\x04base\x12\"\n" +
-	"\fdestinations\x18\x05 \x03(\tR\fdestinations\x123\n" +
-	"\apackage\x18\x06 \x01(\v2\x19.vada.engine.v1.PackageR\apackage\"5\n" +
+	"\fdestinations\x18\x05 \x03(\tR\fdestinations\x121\n" +
+	"\apackage\x18\x06 \x01(\v2\x17.vada.engine.v1.PackageR\apackage\"5\n" +
 	"\aPackage\x12\x16\n" +
 	"\x06digest\x18\x01 \x01(\tR\x06digest\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\x03R\x04size\"L\n" +
-	"\aSubject\x121\n" +
-	"\x04kind\x18\x01 \x01(\x0e2\x1d.vada.engine.v1.SubjectKindR\x04kind\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\xd7\x01\n" +
+	"\x04size\x18\x02 \x01(\x03R\x04size\"J\n" +
+	"\aSubject\x12/\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x1b.vada.engine.v1.SubjectKindR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\xd5\x01\n" +
 	"\bEvidence\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1e\n" +
 	"\n" +
 	"blueprints\x18\x02 \x03(\tR\n" +
 	"blueprints\x12\"\n" +
 	"\fobservations\x18\x03 \x03(\tR\fobservations\x12 \n" +
-	"\vlimitations\x18\x04 \x01(\tR\vlimitations\x123\n" +
-	"\asubject\x18\x05 \x01(\v2\x19.vada.engine.v1.SubjectR\asubject\x12\x1c\n" +
+	"\vlimitations\x18\x04 \x01(\tR\vlimitations\x121\n" +
+	"\asubject\x18\x05 \x01(\v2\x17.vada.engine.v1.SubjectR\asubject\x12\x1c\n" +
 	"\tartifacts\x18\x06 \x03(\tR\tartifacts\"m\n" +
 	"\vDisposition\x12\x18\n" +
 	"\afinding\x18\x01 \x01(\tR\afinding\x12 \n" +
 	"\vexplanation\x18\x02 \x01(\tR\vexplanation\x12\"\n" +
-	"\fobservations\x18\x03 \x03(\tR\fobservations\"c\n" +
+	"\fobservations\x18\x03 \x03(\tR\fobservations\"a\n" +
 	"\n" +
-	"Accounting\x123\n" +
-	"\asubject\x18\x01 \x01(\v2\x19.vada.engine.v1.SubjectR\asubject\x12 \n" +
-	"\vexplanation\x18\x02 \x01(\tR\vexplanation\"\xcd\x01\n" +
+	"Accounting\x121\n" +
+	"\asubject\x18\x01 \x01(\v2\x17.vada.engine.v1.SubjectR\asubject\x12 \n" +
+	"\vexplanation\x18\x02 \x01(\tR\vexplanation\"\xcb\x01\n" +
 	"\vFulfillment\x12\x1a\n" +
 	"\breleases\x18\x01 \x03(\tR\breleases\x12\"\n" +
 	"\fobservations\x18\x02 \x03(\tR\fobservations\x12 \n" +
 	"\vexplanation\x18\x03 \x01(\tR\vexplanation\x12 \n" +
-	"\vlimitations\x18\x04 \x01(\tR\vlimitations\x12:\n" +
-	"\taccounted\x18\x05 \x03(\v2\x1c.vada.engine.v1.AccountingR\taccounted\">\n" +
+	"\vlimitations\x18\x04 \x01(\tR\vlimitations\x128\n" +
+	"\taccounted\x18\x05 \x03(\v2\x1a.vada.engine.v1.AccountingR\taccounted\">\n" +
 	"\n" +
 	"Correction\x12\x16\n" +
 	"\x06change\x18\x01 \x01(\tR\x06change\x12\x18\n" +
-	"\afinding\x18\x02 \x01(\tR\afinding\"\xa9\x02\n" +
+	"\afinding\x18\x02 \x01(\tR\afinding\"\xa7\x02\n" +
 	"\aCapture\x12\x1a\n" +
-	"\breadback\x18Q \x01(\bR\breadback\x126\n" +
-	"\bschedule\x18* \x01(\v2\x1a.vada.engine.v1.ScheduleR\bschedule\x12\x12\n" +
+	"\breadback\x18Q \x01(\bR\breadback\x124\n" +
+	"\bschedule\x18* \x01(\v2\x18.vada.engine.v1.ScheduleR\bschedule\x12\x12\n" +
 	"\x04host\x18P \x01(\tR\x04host\x12\x14\n" +
 	"\x05async\x18( \x01(\bR\x05async\x12\x14\n" +
 	"\x05share\x18) \x01(\bR\x05share\x12\x12\n" +
@@ -15701,65 +15701,65 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\vexplanation\x18\x02 \x01(\tR\vexplanation\":\n" +
 	"\bGuidance\x12\x16\n" +
 	"\x06change\x18\x01 \x01(\tR\x06change\x12\x16\n" +
-	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xf6\x0f\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xc0\x0f\n" +
 	"\n" +
 	"ActRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
 	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x03 \x01(\x03R\n" +
-	"generation\x12>\n" +
+	"generation\x12<\n" +
 	"\n" +
-	"commission\x18\x04 \x01(\v2\x1c.vada.engine.v1.CommissionH\x00R\n" +
-	"commission\x128\n" +
-	"\bdelegate\x18\x05 \x01(\v2\x1a.vada.engine.v1.DelegateH\x00R\bdelegate\x126\n" +
-	"\x06submit\x18\x06 \x01(\v2\x1c.vada.engine.v1.SubmissionH\x00R\x06submit\x126\n" +
-	"\aobserve\x18\a \x01(\v2\x1a.vada.engine.v1.EvidenceH\x00R\aobserve\x126\n" +
-	"\afinding\x18\b \x01(\v2\x1a.vada.engine.v1.EvidenceH\x00R\afinding\x12\x14\n" +
-	"\x04note\x18\t \x01(\tH\x00R\x04note\x123\n" +
+	"commission\x18\x04 \x01(\v2\x1a.vada.engine.v1.CommissionH\x00R\n" +
+	"commission\x126\n" +
+	"\bdelegate\x18\x05 \x01(\v2\x18.vada.engine.v1.DelegateH\x00R\bdelegate\x124\n" +
+	"\x06submit\x18\x06 \x01(\v2\x1a.vada.engine.v1.SubmissionH\x00R\x06submit\x124\n" +
+	"\aobserve\x18\a \x01(\v2\x18.vada.engine.v1.EvidenceH\x00R\aobserve\x124\n" +
+	"\afinding\x18\b \x01(\v2\x18.vada.engine.v1.EvidenceH\x00R\afinding\x12\x14\n" +
+	"\x04note\x18\t \x01(\tH\x00R\x04note\x121\n" +
 	"\x04wait\x18\n" +
-	" \x01(\v2\x1d.vada.engine.v1.WaitRequestH\x00R\x04wait\x12,\n" +
-	"\x03ask\x18\v \x01(\v2\x18.vada.engine.v1.SignalH\x00R\x03ask\x129\n" +
-	"\aresolve\x18\f \x01(\v2\x1d.vada.engine.v1.DispositionH\x00R\aresolve\x129\n" +
-	"\afulfill\x18\r \x01(\v2\x1d.vada.engine.v1.FulfillmentH\x00R\afulfill\x128\n" +
-	"\acorrect\x18\x0e \x01(\v2\x1c.vada.engine.v1.CorrectionH\x00R\acorrect\x12\x1a\n" +
-	"\apublish\x18\x0f \x01(\tH\x00R\apublish\x125\n" +
-	"\acapture\x18\x10 \x01(\v2\x19.vada.engine.v1.CaptureH\x00R\acapture\x122\n" +
-	"\x06answer\x18\x11 \x01(\v2\x18.vada.engine.v1.SignalH\x00R\x06answer\x12\"\n" +
-	"\vacknowledge\x18\x12 \x01(\tH\x00R\vacknowledge\x126\n" +
-	"\x06assess\x18\x13 \x01(\v2\x1c.vada.engine.v1.AssessmentH\x00R\x06assess\x12\x1a\n" +
-	"\aconsult\x18\x14 \x01(\tH\x00R\aconsult\x126\n" +
-	"\x06retain\x18\x15 \x01(\v2\x1c.vada.engine.v1.AccountingH\x00R\x06retain\x12!\n" +
+	" \x01(\v2\x1b.vada.engine.v1.WaitRequestH\x00R\x04wait\x12*\n" +
+	"\x03ask\x18\v \x01(\v2\x16.vada.engine.v1.SignalH\x00R\x03ask\x127\n" +
+	"\aresolve\x18\f \x01(\v2\x1b.vada.engine.v1.DispositionH\x00R\aresolve\x127\n" +
+	"\afulfill\x18\r \x01(\v2\x1b.vada.engine.v1.FulfillmentH\x00R\afulfill\x126\n" +
+	"\acorrect\x18\x0e \x01(\v2\x1a.vada.engine.v1.CorrectionH\x00R\acorrect\x12\x1a\n" +
+	"\apublish\x18\x0f \x01(\tH\x00R\apublish\x123\n" +
+	"\acapture\x18\x10 \x01(\v2\x17.vada.engine.v1.CaptureH\x00R\acapture\x120\n" +
+	"\x06answer\x18\x11 \x01(\v2\x16.vada.engine.v1.SignalH\x00R\x06answer\x12\"\n" +
+	"\vacknowledge\x18\x12 \x01(\tH\x00R\vacknowledge\x124\n" +
+	"\x06assess\x18\x13 \x01(\v2\x1a.vada.engine.v1.AssessmentH\x00R\x06assess\x12\x1a\n" +
+	"\aconsult\x18\x14 \x01(\tH\x00R\aconsult\x124\n" +
+	"\x06retain\x18\x15 \x01(\v2\x1a.vada.engine.v1.AccountingH\x00R\x06retain\x12!\n" +
 	"\vretry_check\x18\x16 \x01(\tH\x00R\n" +
 	"retryCheck\x12#\n" +
-	"\fretry_review\x18\x17 \x01(\tH\x00R\vretryReview\x12B\n" +
-	"\fretry_checks\x18( \x01(\v2\x1d.vada.engine.v1.RetryChecksH\x00R\vretryChecks\x12\x1f\n" +
+	"\fretry_review\x18\x17 \x01(\tH\x00R\vretryReview\x12@\n" +
+	"\fretry_checks\x18( \x01(\v2\x1b.vada.engine.v1.RetryChecksH\x00R\vretryChecks\x12\x1f\n" +
 	"\n" +
 	"stop_batch\x18) \x01(\tH\x00R\tstopBatch\x12#\n" +
 	"\fstop_attempt\x18* \x01(\tH\x00R\vstopAttempt\x12%\n" +
-	"\rretry_attempt\x18, \x01(\tH\x00R\fretryAttempt\x122\n" +
-	"\x05guide\x18+ \x01(\v2\x1a.vada.engine.v1.GuidanceH\x00R\x05guide\x12/\n" +
-	"\x05claim\x18\x18 \x01(\v2\x17.vada.engine.v1.ClaimH\x00R\x05claim\x125\n" +
-	"\averdict\x18\x19 \x01(\v2\x19.vada.engine.v1.VerdictH\x00R\averdict\x12@\n" +
-	"\tdiscovery\x18\x1a \x01(\v2 .vada.engine.v1.DiscoveryGrantH\x00R\tdiscovery\x12<\n" +
-	"\x06relate\x18\x1b \x01(\v2\".vada.engine.v1.ShippingRelationH\x00R\x06relate\x12\x1a\n" +
-	"\arequest\x18\x1c \x01(\tH\x00R\arequest\x12=\n" +
-	"\arollout\x18\x1d \x01(\v2!.vada.engine.v1.RolloutDecisionH\x00R\arollout\x12N\n" +
-	"\x10refresh_guidance\x18x \x01(\v2!.vada.engine.v1.GuidanceRefreshH\x00R\x0frefreshGuidance\x124\n" +
-	"\x04plan\x18\xc8\x01 \x01(\v2\x1d.vada.engine.v1.ReleasePlanH\x00R\x04plan\x12>\n" +
-	"\x06assure\x18\xc9\x01 \x01(\v2#.vada.engine.v1.ReleaseAssessmentH\x00R\x06assure\x12@\n" +
-	"\baudience\x18d \x01(\v2\".vada.engine.v1.AudienceDecisionH\x00R\baudience\x12G\n" +
+	"\rretry_attempt\x18, \x01(\tH\x00R\fretryAttempt\x120\n" +
+	"\x05guide\x18+ \x01(\v2\x18.vada.engine.v1.GuidanceH\x00R\x05guide\x12-\n" +
+	"\x05claim\x18\x18 \x01(\v2\x15.vada.engine.v1.ClaimH\x00R\x05claim\x123\n" +
+	"\averdict\x18\x19 \x01(\v2\x17.vada.engine.v1.VerdictH\x00R\averdict\x12>\n" +
+	"\tdiscovery\x18\x1a \x01(\v2\x1e.vada.engine.v1.DiscoveryGrantH\x00R\tdiscovery\x12:\n" +
+	"\x06relate\x18\x1b \x01(\v2 .vada.engine.v1.ShippingRelationH\x00R\x06relate\x12\x1a\n" +
+	"\arequest\x18\x1c \x01(\tH\x00R\arequest\x12;\n" +
+	"\arollout\x18\x1d \x01(\v2\x1f.vada.engine.v1.RolloutDecisionH\x00R\arollout\x12L\n" +
+	"\x10refresh_guidance\x18x \x01(\v2\x1f.vada.engine.v1.GuidanceRefreshH\x00R\x0frefreshGuidance\x122\n" +
+	"\x04plan\x18\xc8\x01 \x01(\v2\x1b.vada.engine.v1.ReleasePlanH\x00R\x04plan\x12<\n" +
+	"\x06assure\x18\xc9\x01 \x01(\v2!.vada.engine.v1.ReleaseAssessmentH\x00R\x06assure\x12>\n" +
+	"\baudience\x18d \x01(\v2 .vada.engine.v1.AudienceDecisionH\x00R\baudience\x12E\n" +
 	"\n" +
-	"transition\x18\xf0\x01 \x01(\v2$.vada.engine.v1.TransitionProposalH\x00R\n" +
-	"transition\x12;\n" +
-	"\aconfirm\x18\xf1\x01 \x01(\v2\x1e.vada.engine.v1.ConfirmationH\x00R\aconfirmB\b\n" +
-	"\x06action\"\x80\x05\n" +
+	"transition\x18\xf0\x01 \x01(\v2\".vada.engine.v1.TransitionProposalH\x00R\n" +
+	"transition\x129\n" +
+	"\aconfirm\x18\xf1\x01 \x01(\v2\x1c.vada.engine.v1.ConfirmationH\x00R\aconfirmB\b\n" +
+	"\x06action\"\xf6\x04\n" +
 	"\x12TransitionProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\x12:\n" +
-	"\achanges\x18\x03 \x03(\v2 .vada.engine.v1.ProposedChangeR\achanges\x122\n" +
-	"\x05apply\x18\x04 \x01(\v2\x1c.vada.engine.v1.CommandUseR\x05apply\x127\n" +
-	"\x06probes\x18\x05 \x03(\v2\x1f.vada.engine.v1.ProposedProbeR\x06probes\x12)\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x128\n" +
+	"\achanges\x18\x03 \x03(\v2\x1e.vada.engine.v1.ProposedChangeR\achanges\x120\n" +
+	"\x05apply\x18\x04 \x01(\v2\x1a.vada.engine.v1.CommandUseR\x05apply\x125\n" +
+	"\x06probes\x18\x05 \x03(\v2\x1d.vada.engine.v1.ProposedProbeR\x06probes\x12)\n" +
 	"\x10deadline_seconds\x18\x06 \x01(\x03R\x0fdeadlineSeconds\x12#\n" +
 	"\rretry_seconds\x18\a \x01(\x03R\fretrySeconds\x12#\n" +
 	"\rstart_seconds\x18\b \x01(\x03R\fstartSeconds\x12\x18\n" +
@@ -15769,67 +15769,67 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05after\x18\v \x03(\tR\x05after\x12\x1a\n" +
 	"\breplaces\x18\f \x03(\tR\breplaces\x12\x1a\n" +
 	"\brestores\x18\r \x01(\tR\brestores\x12\x1a\n" +
-	"\breverses\x18\x0e \x01(\tR\breverses\x12>\n" +
-	"\brecovery\x18\x0f \x01(\v2\".vada.engine.v1.ProposedRecoveryR\brecovery\x12\x12\n" +
-	"\x04step\x18\x10 \x01(\tR\x04step\x120\n" +
-	"\x04told\x18\x11 \x01(\v2\x1c.vada.engine.v1.CommandUseR\x04told\":\n" +
+	"\breverses\x18\x0e \x01(\tR\breverses\x12<\n" +
+	"\brecovery\x18\x0f \x01(\v2 .vada.engine.v1.ProposedRecoveryR\brecovery\x12\x12\n" +
+	"\x04step\x18\x10 \x01(\tR\x04step\x12.\n" +
+	"\x04told\x18\x11 \x01(\v2\x1a.vada.engine.v1.CommandUseR\x04told\":\n" +
 	"\n" +
 	"CommandUse\x12\x18\n" +
 	"\abinding\x18\x01 \x01(\tR\abinding\x12\x12\n" +
-	"\x04args\x18\x02 \x03(\tR\x04args\"\x8e\x02\n" +
+	"\x04args\x18\x02 \x03(\tR\x04args\"\x8c\x02\n" +
 	"\x0eProposedChange\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x16\n" +
 	"\x06action\x18\x03 \x01(\tR\x06action\x12\x16\n" +
 	"\x06expect\x18\x04 \x01(\tR\x06expect\x12\x18\n" +
 	"\adesired\x18\x05 \x01(\tR\adesired\x12\x1a\n" +
-	"\bindirect\x18\x06 \x01(\bR\bindirect\x120\n" +
-	"\x04read\x18\a \x01(\v2\x1c.vada.engine.v1.CommandUseR\x04read\x12\x18\n" +
+	"\bindirect\x18\x06 \x01(\bR\bindirect\x12.\n" +
+	"\x04read\x18\a \x01(\v2\x1a.vada.engine.v1.CommandUseR\x04read\x12\x18\n" +
 	"\apattern\x18\b \x01(\tR\apattern\x12&\n" +
-	"\x0fempty_is_absent\x18\t \x01(\bR\remptyIsAbsent\"k\n" +
+	"\x0fempty_is_absent\x18\t \x01(\bR\remptyIsAbsent\"i\n" +
 	"\rProposedProbe\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
-	"\x03run\x18\x02 \x01(\v2\x1c.vada.engine.v1.CommandUseR\x03run\x12\x16\n" +
-	"\x06expect\x18\x03 \x01(\tR\x06expect\"\xeb\x01\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12,\n" +
+	"\x03run\x18\x02 \x01(\v2\x1a.vada.engine.v1.CommandUseR\x03run\x12\x16\n" +
+	"\x06expect\x18\x03 \x01(\tR\x06expect\"\xe5\x01\n" +
 	"\x10ProposedRecovery\x12%\n" +
-	"\x0ewithin_seconds\x18\x01 \x01(\x03R\rwithinSeconds\x127\n" +
-	"\x06health\x18\x02 \x01(\v2\x1f.vada.engine.v1.ProposedProbeR\x06health\x126\n" +
-	"\arestore\x18\x03 \x01(\v2\x1c.vada.engine.v1.CommandUseR\arestore\x12?\n" +
+	"\x0ewithin_seconds\x18\x01 \x01(\x03R\rwithinSeconds\x125\n" +
+	"\x06health\x18\x02 \x01(\v2\x1d.vada.engine.v1.ProposedProbeR\x06health\x124\n" +
+	"\arestore\x18\x03 \x01(\v2\x1a.vada.engine.v1.CommandUseR\arestore\x12=\n" +
 	"\n" +
-	"compatible\x18\x04 \x01(\v2\x1f.vada.engine.v1.ProposedProbeR\n" +
-	"compatible\"\x8b\x03\n" +
-	"\vActResponse\x122\n" +
-	"\x05batch\x18( \x01(\v2\x1c.vada.engine.v1.RetryBatchR\x05batch\x12:\n" +
-	"\aattempt\x18) \x01(\v2 .vada.engine.v1.CommandAttemptR\aattempt\x12\x0e\n" +
+	"compatible\x18\x04 \x01(\v2\x1d.vada.engine.v1.ProposedProbeR\n" +
+	"compatible\"\xff\x02\n" +
+	"\vActResponse\x120\n" +
+	"\x05batch\x18( \x01(\v2\x1a.vada.engine.v1.RetryBatchR\x05batch\x128\n" +
+	"\aattempt\x18) \x01(\v2\x1e.vada.engine.v1.CommandAttemptR\aattempt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\x03R\aversion\x12?\n" +
-	"\vobservation\x18\x03 \x01(\v2\x1d.vada.engine.v1.ObservationR\vobservation\x120\n" +
-	"\x06effect\x18\x04 \x01(\v2\x18.vada.engine.v1.EffectR\x06effect\x120\n" +
-	"\x06answer\x18\x05 \x01(\v2\x18.vada.engine.v1.SignalR\x06answer\x12=\n" +
-	"\bguidance\x18x \x01(\v2!.vada.engine.v1.ReleaseGuidanceR\bguidance\"\xa4\x01\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x12=\n" +
+	"\vobservation\x18\x03 \x01(\v2\x1b.vada.engine.v1.ObservationR\vobservation\x12.\n" +
+	"\x06effect\x18\x04 \x01(\v2\x16.vada.engine.v1.EffectR\x06effect\x12.\n" +
+	"\x06answer\x18\x05 \x01(\v2\x16.vada.engine.v1.SignalR\x06answer\x12;\n" +
+	"\bguidance\x18x \x01(\v2\x1f.vada.engine.v1.ReleaseGuidanceR\bguidance\"\xa4\x01\n" +
 	"\x0eInspectRequest\x12\x14\n" +
 	"\x05await\x18( \x01(\bR\x05await\x12\x16\n" +
 	"\x06cursor\x18) \x01(\x03R\x06cursor\x12\x1b\n" +
 	"\tdesign_id\x18\x01 \x01(\tR\bdesignId\x12\x12\n" +
 	"\x04part\x18\x02 \x01(\tR\x04part\x12\x0e\n" +
 	"\x02id\x18\x03 \x01(\tR\x02id\x12#\n" +
-	"\rafter_version\x18\x04 \x01(\x03R\fafterVersion\"\x99\x05\n" +
-	"\x0fInspectResponse\x12>\n" +
-	"\tassurance\x18\xc8\x01 \x01(\v2\x1f.vada.engine.v1.AssuranceViewR\tassurance\x12:\n" +
-	"\bshipping\x18- \x01(\v2\x1e.vada.engine.v1.ShippingViewR\bshipping\x12@\n" +
+	"\rafter_version\x18\x04 \x01(\x03R\fafterVersion\"\x87\x05\n" +
+	"\x0fInspectResponse\x12<\n" +
+	"\tassurance\x18\xc8\x01 \x01(\v2\x1d.vada.engine.v1.AssuranceViewR\tassurance\x128\n" +
+	"\bshipping\x18- \x01(\v2\x1c.vada.engine.v1.ShippingViewR\bshipping\x12>\n" +
 	"\n" +
-	"acceptance\x18. \x01(\v2 .vada.engine.v1.AcceptanceViewR\n" +
-	"acceptance\x122\n" +
-	"\x05batch\x18( \x01(\v2\x1c.vada.engine.v1.RetryBatchR\x05batch\x12:\n" +
-	"\aattempt\x18) \x01(\v2 .vada.engine.v1.CommandAttemptR\aattempt\x12?\n" +
-	"\vobservation\x18* \x01(\v2\x1d.vada.engine.v1.ObservationR\vobservation\x12\x16\n" +
-	"\x06cursor\x18+ \x01(\x03R\x06cursor\x12F\n" +
-	"\venvironment\x18, \x01(\v2$.vada.engine.v1.ProjectEnvironmentR\venvironment\x120\n" +
-	"\x06design\x18\x01 \x01(\v2\x18.vada.engine.v1.DesignR\x06design\x12\x18\n" +
+	"acceptance\x18. \x01(\v2\x1e.vada.engine.v1.AcceptanceViewR\n" +
+	"acceptance\x120\n" +
+	"\x05batch\x18( \x01(\v2\x1a.vada.engine.v1.RetryBatchR\x05batch\x128\n" +
+	"\aattempt\x18) \x01(\v2\x1e.vada.engine.v1.CommandAttemptR\aattempt\x12=\n" +
+	"\vobservation\x18* \x01(\v2\x1b.vada.engine.v1.ObservationR\vobservation\x12\x16\n" +
+	"\x06cursor\x18+ \x01(\x03R\x06cursor\x12D\n" +
+	"\venvironment\x18, \x01(\v2\".vada.engine.v1.ProjectEnvironmentR\venvironment\x12.\n" +
+	"\x06design\x18\x01 \x01(\v2\x16.vada.engine.v1.DesignR\x06design\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x12\n" +
 	"\x04diff\x18\x03 \x01(\tR\x04diff\x12\x18\n" +
-	"\adesigns\x18\x04 \x03(\tR\adesigns\x12=\n" +
-	"\bguidance\x18x \x03(\v2!.vada.engine.v1.ReleaseGuidanceR\bguidance\"\xbd\x03\n" +
+	"\adesigns\x18\x04 \x03(\tR\adesigns\x12;\n" +
+	"\bguidance\x18x \x03(\v2\x1f.vada.engine.v1.ReleaseGuidanceR\bguidance\"\xb5\x03\n" +
 	"\fHistoryEntry\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1e\n" +
@@ -15838,21 +15838,21 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"generation\x12\x1f\n" +
 	"\vunix_millis\x18\x04 \x01(\x03R\n" +
 	"unixMillis\x12\x14\n" +
-	"\x05cause\x18\x05 \x01(\tR\x05cause\x123\n" +
-	"\asubject\x18\x06 \x01(\v2\x19.vada.engine.v1.SubjectR\asubject\x12\x16\n" +
+	"\x05cause\x18\x05 \x01(\tR\x05cause\x121\n" +
+	"\asubject\x18\x06 \x01(\v2\x17.vada.engine.v1.SubjectR\asubject\x12\x16\n" +
 	"\x06detail\x18\a \x01(\tR\x06detail\x12\x18\n" +
-	"\aversion\x18\b \x01(\x03R\aversion\x12<\n" +
+	"\aversion\x18\b \x01(\x03R\aversion\x12:\n" +
 	"\n" +
-	"commission\x18\t \x01(\v2\x1c.vada.engine.v1.CommissionR\n" +
-	"commission\x12<\n" +
+	"commission\x18\t \x01(\v2\x1a.vada.engine.v1.CommissionR\n" +
+	"commission\x12:\n" +
 	"\n" +
 	"assessment\x18\n" +
-	" \x01(\v2\x1c.vada.engine.v1.AssessmentR\n" +
-	"assessment\x12:\n" +
-	"\bproposal\x18\v \x01(\v2\x1e.vada.engine.v1.AgreeRequestR\bproposal\"\x96\x03\n" +
-	"\x06Change\x12<\n" +
+	" \x01(\v2\x1a.vada.engine.v1.AssessmentR\n" +
+	"assessment\x128\n" +
+	"\bproposal\x18\v \x01(\v2\x1c.vada.engine.v1.AgreeRequestR\bproposal\"\x92\x03\n" +
+	"\x06Change\x12:\n" +
 	"\n" +
-	"commission\x18\x01 \x01(\v2\x1c.vada.engine.v1.CommissionR\n" +
+	"commission\x18\x01 \x01(\v2\x1a.vada.engine.v1.CommissionR\n" +
 	"commission\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\x03R\n" +
@@ -15861,17 +15861,17 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x1c\n" +
 	"\tcandidate\x18\x05 \x01(\tR\tcandidate\x12\x14\n" +
 	"\x05phase\x18\x06 \x01(\tR\x05phase\x12/\n" +
-	"\x13assessed_generation\x18\a \x01(\x03R\x12assessedGeneration\x12;\n" +
+	"\x13assessed_generation\x18\a \x01(\x03R\x12assessedGeneration\x129\n" +
 	"\n" +
-	"conditions\x18\b \x03(\v2\x1b.vada.engine.v1.ConditionR\n" +
+	"conditions\x18\b \x03(\v2\x19.vada.engine.v1.ConditionR\n" +
 	"conditions\x12-\n" +
 	"\x12commission_version\x18\t \x01(\x04R\x11commissionVersion\x12%\n" +
 	"\x0epending_return\x18\n" +
-	" \x01(\tR\rpendingReturn\"\xea\x01\n" +
+	" \x01(\tR\rpendingReturn\"\xe8\x01\n" +
 	"\tCondition\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
-	"\x05value\x18\x02 \x01(\bH\x00R\x05value\x88\x01\x01\x123\n" +
-	"\asubject\x18\x03 \x01(\v2\x19.vada.engine.v1.SubjectR\asubject\x12\x1e\n" +
+	"\x05value\x18\x02 \x01(\bH\x00R\x05value\x88\x01\x01\x121\n" +
+	"\asubject\x18\x03 \x01(\v2\x17.vada.engine.v1.SubjectR\asubject\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x04 \x01(\x03R\n" +
 	"generation\x12\x16\n" +
@@ -15879,25 +15879,25 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\vunix_millis\x18\x06 \x01(\x03R\n" +
 	"unixMillis\x12\x16\n" +
 	"\x06reason\x18\a \x01(\tR\x06reasonB\b\n" +
-	"\x06_value\"\x87\x02\n" +
+	"\x06_value\"\x83\x02\n" +
 	"\n" +
-	"Assignment\x120\n" +
-	"\x05brief\x18\x01 \x01(\v2\x1a.vada.engine.v1.DelegateR\x05brief\x12\x16\n" +
+	"Assignment\x12.\n" +
+	"\x05brief\x18\x01 \x01(\v2\x18.vada.engine.v1.DelegateR\x05brief\x12\x16\n" +
 	"\x06change\x18\x02 \x01(\tR\x06change\x12\x1c\n" +
 	"\texecution\x18\x03 \x01(\tR\texecution\x12\x1a\n" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x14\n" +
 	"\x05paths\x18\x05 \x03(\tR\x05paths\x12 \n" +
-	"\vdisposition\x18\x06 \x01(\tR\vdisposition\x12=\n" +
-	"\aoutcome\x18\a \x01(\x0e2#.vada.engine.v1.AssignmentOutcomeR\aoutcome\"\xbd\x04\n" +
-	"\tCandidate\x12<\n" +
+	"\vdisposition\x18\x06 \x01(\tR\vdisposition\x12;\n" +
+	"\aoutcome\x18\a \x01(\x0e2!.vada.engine.v1.AssignmentOutcomeR\aoutcome\"\xb7\x04\n" +
+	"\tCandidate\x12:\n" +
 	"\n" +
-	"submission\x18\x01 \x01(\v2\x1c.vada.engine.v1.SubmissionR\n" +
+	"submission\x18\x01 \x01(\v2\x1a.vada.engine.v1.SubmissionR\n" +
 	"submission\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x03 \x01(\x03R\n" +
-	"generation\x12Q\n" +
-	"\fconstituents\x18\x04 \x03(\v2-.vada.engine.v1.Candidate.ConstituentsEntryR\fconstituents\x12\x16\n" +
+	"generation\x12O\n" +
+	"\fconstituents\x18\x04 \x03(\v2+.vada.engine.v1.Candidate.ConstituentsEntryR\fconstituents\x12\x16\n" +
 	"\x06checks\x18\x05 \x03(\tR\x06checks\x12\x1a\n" +
 	"\bprevious\x18\x06 \x01(\tR\bprevious\x12\x1c\n" +
 	"\tassembler\x18\a \x01(\tR\tassembler\x12/\n" +
@@ -15907,19 +15907,19 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"retryCheck\x12\x1d\n" +
 	"\n" +
-	"stop_check\x18\v \x01(\bR\tstopCheck\x12:\n" +
-	"\asources\x18\f \x03(\v2 .vada.engine.v1.ShippingMemberR\asources\x1a?\n" +
+	"stop_check\x18\v \x01(\bR\tstopCheck\x128\n" +
+	"\asources\x18\f \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\asources\x1a?\n" +
 	"\x11ConstituentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc9\x06\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc1\x06\n" +
 	"\x06Review\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\x1c\n" +
 	"\texecution\x18\x02 \x01(\tR\texecution\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x03 \x01(\x03R\n" +
-	"generation\x12<\n" +
+	"generation\x12:\n" +
 	"\n" +
-	"conclusion\x18\x04 \x01(\x0e2\x1c.vada.engine.v1.ConclusionR\n" +
+	"conclusion\x18\x04 \x01(\x0e2\x1a.vada.engine.v1.ConclusionR\n" +
 	"conclusion\x12\x1a\n" +
 	"\bfindings\x18\x05 \x03(\tR\bfindings\x12\x14\n" +
 	"\x05stage\x18\x06 \x01(\tR\x05stage\x12\x18\n" +
@@ -15930,19 +15930,19 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"discovered\x18\n" +
 	" \x03(\tR\n" +
 	"discovered\x12\x14\n" +
-	"\x05prior\x18\v \x03(\tR\x05prior\x120\n" +
-	"\x04plan\x18\f \x01(\v2\x1c.vada.engine.v1.ReviewPlanR\x04plan\x12\x1a\n" +
+	"\x05prior\x18\v \x03(\tR\x05prior\x12.\n" +
+	"\x04plan\x18\f \x01(\v2\x1a.vada.engine.v1.ReviewPlanR\x04plan\x12\x1a\n" +
 	"\bblockers\x18\r \x03(\tR\bblockers\x12\x10\n" +
 	"\x03gap\x18\x0e \x01(\tR\x03gap\x12\x12\n" +
 	"\x04risk\x18\x0f \x01(\tR\x04risk\x12 \n" +
 	"\vassignments\x18\x10 \x03(\tR\vassignments\x12\x1c\n" +
 	"\tsubmitter\x18\x11 \x01(\tR\tsubmitter\x12\x16\n" +
 	"\x06sealed\x18\x12 \x01(\x03R\x06sealed\x12\x1a\n" +
-	"\bcapacity\x18\x13 \x01(\rR\bcapacity\x122\n" +
-	"\x05delta\x18\x14 \x01(\v2\x1c.vada.engine.v1.ReviewPlanR\x05delta\x12'\n" +
+	"\bcapacity\x18\x13 \x01(\rR\bcapacity\x120\n" +
+	"\x05delta\x18\x14 \x01(\v2\x1a.vada.engine.v1.ReviewPlanR\x05delta\x12'\n" +
 	"\x0freopened_groups\x18\x15 \x03(\rR\x0ereopenedGroups\x12'\n" +
-	"\x0ftargeted_repair\x18\x16 \x01(\bR\x0etargetedRepair\x12?\n" +
-	"\acarried\x18\x17 \x03(\v2%.vada.engine.v1.Review.CarriedEntryR\acarried\x1a:\n" +
+	"\x0ftargeted_repair\x18\x16 \x01(\bR\x0etargetedRepair\x12=\n" +
+	"\acarried\x18\x17 \x03(\v2#.vada.engine.v1.Review.CarriedEntryR\acarried\x1a:\n" +
 	"\fCarriedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8c\x01\n" +
@@ -15950,10 +15950,10 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12 \n" +
 	"\vobservation\x18\x02 \x01(\tR\vobservation\x12 \n" +
 	"\vexplanation\x18\x03 \x01(\tR\vexplanation\x12\x16\n" +
-	"\x06health\x18\x04 \x01(\tR\x06health\"\xd8\x02\n" +
-	"\x06Effect\x12B\n" +
+	"\x06health\x18\x04 \x01(\tR\x06health\"\xd6\x02\n" +
+	"\x06Effect\x12@\n" +
 	"\fconfirmation\x18\n" +
-	" \x01(\v2\x1e.vada.engine.v1.ConfirmationR\fconfirmation\x12 \n" +
+	" \x01(\v2\x1c.vada.engine.v1.ConfirmationR\fconfirmation\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n" +
 	"\tconfirmed\x18\x03 \x01(\bR\tconfirmed\x12 \n" +
@@ -15963,12 +15963,12 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\foperation_id\x18\x06 \x01(\tR\voperationId\x12\x18\n" +
 	"\achanged\x18\a \x01(\bR\achanged\x12\x16\n" +
 	"\x06health\x18\b \x01(\tR\x06health\x12\x1a\n" +
-	"\brollback\x18\t \x01(\bR\brollback\"\xd7\x06\n" +
-	"\aRelease\x12H\n" +
-	"\x0fsource_evidence\x18\xf2\x01 \x01(\v2\x1e.vada.engine.v1.ConfirmationR\x0esourceEvidence\x12\x1c\n" +
+	"\brollback\x18\t \x01(\bR\brollback\"\xcb\x06\n" +
+	"\aRelease\x12F\n" +
+	"\x0fsource_evidence\x18\xf2\x01 \x01(\v2\x1c.vada.engine.v1.ConfirmationR\x0esourceEvidence\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\"\n" +
-	"\fdestinations\x18\x02 \x03(\tR\fdestinations\x124\n" +
-	"\battempts\x18\x03 \x03(\v2\x18.vada.engine.v1.EffectR\battempts\x12\x1a\n" +
+	"\fdestinations\x18\x02 \x03(\tR\fdestinations\x122\n" +
+	"\battempts\x18\x03 \x03(\v2\x16.vada.engine.v1.EffectR\battempts\x12\x1a\n" +
 	"\breleased\x18\x04 \x01(\bR\breleased\x12\x1c\n" +
 	"\texecution\x18\x05 \x01(\tR\texecution\x12\x14\n" +
 	"\x05batch\x18\x06 \x01(\tR\x05batch\x12\x1a\n" +
@@ -15980,15 +15980,15 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\awaiting\x18\v \x01(\tR\awaiting\x12\x16\n" +
 	"\x06builds\x18\f \x01(\rR\x06builds\x12\x18\n" +
 	"\afailure\x18\r \x01(\tR\afailure\x12\x18\n" +
-	"\ablocked\x18\x0e \x01(\bR\ablocked\x12=\n" +
-	"\bguidance\x18x \x03(\v2!.vada.engine.v1.ReleaseGuidanceR\bguidance\x12 \n" +
-	"\vreassessing\x18y \x03(\tR\vreassessing\x12F\n" +
-	"\vtransitions\x18\xa0\x01 \x03(\v2#.vada.engine.v1.ReleaseTransitionR\vtransitions\x12\x15\n" +
-	"\x05needs\x18\xb4\x01 \x03(\tR\x05needs\x124\n" +
-	"\x05plans\x18\xc8\x01 \x03(\v2\x1d.vada.engine.v1.ReleasePlanR\x05plans\x12F\n" +
-	"\vassessments\x18\xc9\x01 \x03(\v2#.vada.engine.v1.ReleaseAssessmentR\vassessments\x12\x1c\n" +
+	"\ablocked\x18\x0e \x01(\bR\ablocked\x12;\n" +
+	"\bguidance\x18x \x03(\v2\x1f.vada.engine.v1.ReleaseGuidanceR\bguidance\x12 \n" +
+	"\vreassessing\x18y \x03(\tR\vreassessing\x12D\n" +
+	"\vtransitions\x18\xa0\x01 \x03(\v2!.vada.engine.v1.ReleaseTransitionR\vtransitions\x12\x15\n" +
+	"\x05needs\x18\xb4\x01 \x03(\tR\x05needs\x122\n" +
+	"\x05plans\x18\xc8\x01 \x03(\v2\x1b.vada.engine.v1.ReleasePlanR\x05plans\x12D\n" +
+	"\vassessments\x18\xc9\x01 \x03(\v2!.vada.engine.v1.ReleaseAssessmentR\vassessments\x12\x1c\n" +
 	"\tdiscovery\x18d \x01(\bR\tdiscovery\x12\x18\n" +
-	"\adropped\x18e \x03(\tR\adropped\"\x92\x03\n" +
+	"\adropped\x18e \x03(\tR\adropped\"\x90\x03\n" +
 	"\x0fReleaseGuidance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vunix_millis\x18\x02 \x01(\x03R\n" +
@@ -15998,21 +15998,21 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\vintegration\x18\x05 \x01(\tR\vintegration\x12\x12\n" +
 	"\x04main\x18\x06 \x01(\tR\x04main\x12\x18\n" +
 	"\ashipped\x18\a \x01(\tR\ashipped\x12\x12\n" +
-	"\x04base\x18\b \x01(\tR\x04base\x12@\n" +
-	"\tdocuments\x18\t \x03(\v2\".vada.engine.v1.GuidanceDocumentR\tdocuments\x12\x18\n" +
+	"\x04base\x18\b \x01(\tR\x04base\x12>\n" +
+	"\tdocuments\x18\t \x03(\v2 .vada.engine.v1.GuidanceDocumentR\tdocuments\x12\x18\n" +
 	"\ainclude\x18\n" +
 	" \x03(\tR\ainclude\x12\x1a\n" +
 	"\breassess\x18\v \x03(\tR\breassess\x12\x14\n" +
 	"\x05newer\x18\f \x03(\tR\x05newer\x12\x16\n" +
 	"\x06resume\x18\r \x03(\tR\x06resume\x12\x16\n" +
-	"\x06record\x18\x0e \x01(\tR\x06record\"\xa1\x02\n" +
+	"\x06record\x18\x0e \x01(\tR\x06record\"\x9b\x02\n" +
 	"\x10GuidanceDocument\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\x12<\n" +
-	"\teffective\x18\x04 \x01(\v2\x1e.vada.engine.v1.GuidanceTextR\teffective\x122\n" +
-	"\x04main\x18\x05 \x01(\v2\x1e.vada.engine.v1.GuidanceTextR\x04main\x126\n" +
-	"\x06branch\x18\x06 \x01(\v2\x1e.vada.engine.v1.GuidanceTextR\x06branch\x12\x1f\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12:\n" +
+	"\teffective\x18\x04 \x01(\v2\x1c.vada.engine.v1.GuidanceTextR\teffective\x120\n" +
+	"\x04main\x18\x05 \x01(\v2\x1c.vada.engine.v1.GuidanceTextR\x04main\x124\n" +
+	"\x06branch\x18\x06 \x01(\v2\x1c.vada.engine.v1.GuidanceTextR\x06branch\x12\x1f\n" +
 	"\vlinked_from\x18\a \x01(\tR\n" +
 	"linkedFrom\"j\n" +
 	"\fGuidanceText\x12\x1a\n" +
@@ -16035,21 +16035,21 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\vintegration\x18\x03 \x01(\tR\vintegration\x12\x18\n" +
 	"\ainclude\x18\x04 \x03(\tR\ainclude\x12\x1a\n" +
 	"\bproposal\x18\x05 \x01(\tR\bproposal\x12\x12\n" +
-	"\x04path\x18\x06 \x01(\tR\x04path\"\x8b\x01\n" +
-	"\rGuideResponse\x12=\n" +
-	"\bguidance\x18\x01 \x01(\v2!.vada.engine.v1.ReleaseGuidanceR\bguidance\x12;\n" +
-	"\bproposal\x18\x02 \x01(\v2\x1f.vada.engine.v1.GuideProposalR\bproposal\"u\n" +
+	"\x04path\x18\x06 \x01(\tR\x04path\"\x87\x01\n" +
+	"\rGuideResponse\x12;\n" +
+	"\bguidance\x18\x01 \x01(\v2\x1f.vada.engine.v1.ReleaseGuidanceR\bguidance\x129\n" +
+	"\bproposal\x18\x02 \x01(\v2\x1d.vada.engine.v1.GuideProposalR\bproposal\"u\n" +
 	"\rGuideProposal\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x14\n" +
 	"\x05patch\x18\x03 \x01(\tR\x05patch\x12\x1e\n" +
 	"\n" +
 	"unresolved\x18\x04 \x03(\tR\n" +
-	"unresolved\"\xeb\x01\n" +
+	"unresolved\"\xe7\x01\n" +
 	"\vReleasePlan\x12\x18\n" +
-	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x120\n" +
-	"\x05steps\x18\x02 \x03(\v2\x1a.vada.engine.v1.PlanStepR\x05steps\x126\n" +
-	"\x06claims\x18\x03 \x03(\v2\x1e.vada.engine.v1.ReleaseClaimR\x06claims\x12\x16\n" +
+	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x12.\n" +
+	"\x05steps\x18\x02 \x03(\v2\x18.vada.engine.v1.PlanStepR\x05steps\x124\n" +
+	"\x06claims\x18\x03 \x03(\v2\x1c.vada.engine.v1.ReleaseClaimR\x06claims\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x0e\n" +
 	"\x02id\x18\x05 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x06 \x01(\tR\x05actor\x12\x1a\n" +
@@ -16069,7 +16069,7 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\fobservations\x18\x04 \x03(\tR\fobservations\x12\x0e\n" +
 	"\x02id\x18\x05 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x06 \x01(\tR\x05actor\x12\x1a\n" +
-	"\brecorded\x18\a \x01(\x03R\brecorded\"\xf5\x04\n" +
+	"\brecorded\x18\a \x01(\x03R\brecorded\"\xf3\x04\n" +
 	"\x11ReleaseTransition\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12\x16\n" +
@@ -16085,8 +16085,8 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\breplaces\x18\v \x03(\tR\breplaces\x12\x1a\n" +
 	"\brestores\x18\f \x01(\tR\brestores\x12\x1f\n" +
 	"\vreplaced_by\x18\r \x03(\tR\n" +
-	"replacedBy\x129\n" +
-	"\achanges\x18\x0e \x03(\v2\x1f.vada.engine.v1.ReleaseChangeR\achanges\x12\x14\n" +
+	"replacedBy\x127\n" +
+	"\achanges\x18\x0e \x03(\v2\x1d.vada.engine.v1.ReleaseChangeR\achanges\x12\x14\n" +
 	"\x05state\x18\x0f \x01(\tR\x05state\x12\x16\n" +
 	"\x06detail\x18\x10 \x01(\tR\x06detail\x12\x16\n" +
 	"\x06health\x18\x11 \x01(\tR\x06health\x12\x16\n" +
@@ -16113,7 +16113,7 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"reconciled\x18\f \x01(\bR\n" +
 	"reconciled\x12\x1a\n" +
-	"\bevidence\x18\r \x01(\tR\bevidence\"\xaa\x03\n" +
+	"\bevidence\x18\r \x01(\tR\bevidence\"\xa8\x03\n" +
 	"\vObservation\x12\x18\n" +
 	"\aattempt\x18( \x01(\tR\aattempt\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -16123,8 +16123,8 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"generation\x12\x1f\n" +
 	"\vunix_millis\x18\x04 \x01(\x03R\n" +
 	"unixMillis\x12\x1a\n" +
-	"\brevision\x18\x05 \x01(\tR\brevision\x126\n" +
-	"\bevidence\x18\x06 \x01(\v2\x1a.vada.engine.v1.EvidenceR\bevidence\x12\x16\n" +
+	"\brevision\x18\x05 \x01(\tR\brevision\x124\n" +
+	"\bevidence\x18\x06 \x01(\v2\x18.vada.engine.v1.EvidenceR\bevidence\x12\x16\n" +
 	"\x06origin\x18\a \x01(\tR\x06origin\x12\x12\n" +
 	"\x04host\x18\b \x01(\tR\x04host\x12\x12\n" +
 	"\x04argv\x18\t \x03(\tR\x04argv\x12 \n" +
@@ -16134,31 +16134,31 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\bredacted\x18\f \x01(\bR\bredacted\x12\x1c\n" +
 	"\tartifacts\x18\r \x03(\tR\tartifactsB\f\n" +
 	"\n" +
-	"_exit_code\"\xf7\x03\n" +
+	"_exit_code\"\xf1\x03\n" +
 	"\aFinding\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x03 \x01(\x03R\n" +
-	"generation\x126\n" +
-	"\bevidence\x18\x04 \x01(\v2\x1a.vada.engine.v1.EvidenceR\bevidence\x12A\n" +
-	"\fdispositions\x18\x05 \x03(\v2\x1d.vada.engine.v1.DispositionR\fdispositions\x12\x1a\n" +
+	"generation\x124\n" +
+	"\bevidence\x18\x04 \x01(\v2\x18.vada.engine.v1.EvidenceR\bevidence\x12?\n" +
+	"\fdispositions\x18\x05 \x03(\v2\x1b.vada.engine.v1.DispositionR\fdispositions\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\tR\brevision\x12\x1f\n" +
 	"\vunix_millis\x18\a \x01(\x03R\n" +
 	"unixMillis\x12+\n" +
 	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\x12D\n" +
 	"\x1edispositions_before_correction\x18\t \x01(\x03R\x1cdispositionsBeforeCorrection\x12)\n" +
 	"\x10correction_actor\x18\n" +
-	" \x01(\tR\x0fcorrectionActor\x12-\n" +
-	"\x05claim\x18\v \x01(\v2\x17.vada.engine.v1.ClaimR\x05claim\x12!\n" +
-	"\fduplicate_of\x18\f \x01(\tR\vduplicateOf\"\x92\x06\n" +
+	" \x01(\tR\x0fcorrectionActor\x12+\n" +
+	"\x05claim\x18\v \x01(\v2\x15.vada.engine.v1.ClaimR\x05claim\x12!\n" +
+	"\fduplicate_of\x18\f \x01(\tR\vduplicateOf\"\x8e\x06\n" +
 	"\n" +
 	"Invocation\x12\x12\n" +
 	"\x04host\x18< \x01(\tR\x04host\x12/\n" +
 	"\x13environment_version\x18( \x01(\tR\x12environmentVersion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04role\x18\x02 \x01(\tR\x04role\x123\n" +
-	"\asubject\x18\x03 \x01(\v2\x19.vada.engine.v1.SubjectR\asubject\x12\x14\n" +
+	"\x04role\x18\x02 \x01(\tR\x04role\x121\n" +
+	"\asubject\x18\x03 \x01(\v2\x17.vada.engine.v1.SubjectR\asubject\x12\x14\n" +
 	"\x05cause\x18\x04 \x01(\tR\x05cause\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x05 \x01(\x03R\n" +
@@ -16182,12 +16182,12 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"discussion\x12#\n" +
 	"\routside_scope\x18\x14 \x01(\bR\foutsideScope\x12\x18\n" +
 	"\astopped\x18\x15 \x01(\bR\astopped\x12 \n" +
-	"\vuncommitted\x18\x16 \x01(\bR\vuncommitted\x12=\n" +
-	"\vreview_task\x18\x17 \x01(\v2\x1c.vada.engine.v1.ReviewTaskR\n" +
-	"reviewTask\"\xc9\x02\n" +
+	"\vuncommitted\x18\x16 \x01(\bR\vuncommitted\x12;\n" +
+	"\vreview_task\x18\x17 \x01(\v2\x1a.vada.engine.v1.ReviewTaskR\n" +
+	"reviewTask\"\xc7\x02\n" +
 	"\n" +
-	"Dependency\x120\n" +
-	"\x06reason\x18\x01 \x01(\v2\x18.vada.engine.v1.SignalR\x06reason\x12\x1c\n" +
+	"Dependency\x12.\n" +
+	"\x06reason\x18\x01 \x01(\v2\x16.vada.engine.v1.SignalR\x06reason\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x1c\n" +
 	"\tsatisfied\x18\x03 \x01(\bR\tsatisfied\x12\x16\n" +
 	"\x06inline\x18\x04 \x01(\bR\x06inline\x12'\n" +
@@ -16195,9 +16195,9 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\foperation_id\x18\x06 \x01(\tR\voperationId\x12-\n" +
 	"\x12require_acceptance\x18\a \x01(\bR\x11requireAcceptance\x12#\n" +
 	"\rsuperseded_by\x18\b \x01(\x03R\fsupersededBy\x12\x15\n" +
-	"\x05until\x18\xc8\x01 \x01(\x03R\x05until\"\xd2\x02\n" +
-	"\x06Notice\x126\n" +
-	"\tforwarded\x18\t \x01(\v2\x18.vada.engine.v1.SignalR\tforwarded\x12\x0e\n" +
+	"\x05until\x18\xc8\x01 \x01(\x03R\x05until\"\xd0\x02\n" +
+	"\x06Notice\x124\n" +
+	"\tforwarded\x18\t \x01(\v2\x16.vada.engine.v1.SignalR\tforwarded\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +
 	"\x06source\x18\x03 \x01(\tR\x06source\x12\x14\n" +
@@ -16208,81 +16208,81 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"questionId\x12'\n" +
 	"\x0fsignal_position\x18\b \x01(\x03R\x0esignalPosition\x12#\n" +
 	"\rsuperseded_by\x18\n" +
-	" \x01(\x03R\fsupersededBy\"\xe2\x0e\n" +
-	"\x06Design\x12>\n" +
-	"\bcheckout\x18\xb5\x01 \x01(\v2!.vada.engine.v1.ProjectCheckoutR\bcheckout\x12)\n" +
-	"\x10director_session\x18= \x01(\tR\x0fdirectorSession\x12D\n" +
-	"\rdeliberations\x18\x18 \x03(\v2\x1e.vada.engine.v1.DeliberationR\rdeliberations\x12?\n" +
-	"\tplacement\x18< \x01(\v2!.vada.engine.v1.DesignPlacementR\tplacement\x12F\n" +
-	"\venvironment\x18( \x01(\v2$.vada.engine.v1.ProjectEnvironmentR\venvironment\x12<\n" +
-	"\battempts\x18) \x03(\v2 .vada.engine.v1.CommandAttemptR\battempts\x126\n" +
-	"\abatches\x18* \x03(\v2\x1c.vada.engine.v1.RetryBatchR\abatches\x12>\n" +
+	" \x01(\x03R\fsupersededBy\"\xa8\x0e\n" +
+	"\x06Design\x12<\n" +
+	"\bcheckout\x18\xb5\x01 \x01(\v2\x1f.vada.engine.v1.ProjectCheckoutR\bcheckout\x12)\n" +
+	"\x10director_session\x18= \x01(\tR\x0fdirectorSession\x12B\n" +
+	"\rdeliberations\x18\x18 \x03(\v2\x1c.vada.engine.v1.DeliberationR\rdeliberations\x12=\n" +
+	"\tplacement\x18< \x01(\v2\x1f.vada.engine.v1.DesignPlacementR\tplacement\x12D\n" +
+	"\venvironment\x18( \x01(\v2\".vada.engine.v1.ProjectEnvironmentR\venvironment\x12:\n" +
+	"\battempts\x18) \x03(\v2\x1e.vada.engine.v1.CommandAttemptR\battempts\x124\n" +
+	"\abatches\x18* \x03(\v2\x1a.vada.engine.v1.RetryBatchR\abatches\x12<\n" +
 	"\n" +
-	"agreements\x18\x01 \x03(\v2\x1e.vada.engine.v1.AgreeRequestR\n" +
+	"agreements\x18\x01 \x03(\v2\x1c.vada.engine.v1.AgreeRequestR\n" +
 	"agreements\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\x03R\n" +
-	"generation\x12?\n" +
-	"\texecution\x18\x03 \x01(\x0e2!.vada.engine.v1.ExecutionIntentR\texecution\x122\n" +
-	"\achanges\x18\x04 \x03(\v2\x18.vada.engine.v1.ChangeR\achanges\x12>\n" +
-	"\vassignments\x18\x05 \x03(\v2\x1c.vada.engine.v1.AssignmentR\vassignments\x12;\n" +
+	"generation\x12=\n" +
+	"\texecution\x18\x03 \x01(\x0e2\x1f.vada.engine.v1.ExecutionIntentR\texecution\x120\n" +
+	"\achanges\x18\x04 \x03(\v2\x16.vada.engine.v1.ChangeR\achanges\x12<\n" +
+	"\vassignments\x18\x05 \x03(\v2\x1a.vada.engine.v1.AssignmentR\vassignments\x129\n" +
 	"\n" +
-	"candidates\x18\x06 \x03(\v2\x1b.vada.engine.v1.CandidateR\n" +
-	"candidates\x122\n" +
-	"\areviews\x18\a \x03(\v2\x18.vada.engine.v1.ReviewR\areviews\x125\n" +
-	"\breleases\x18\b \x03(\v2\x19.vada.engine.v1.ReleaseR\breleases\x12A\n" +
-	"\fobservations\x18\t \x03(\v2\x1d.vada.engine.v1.ObservationR\fobservations\x125\n" +
+	"candidates\x18\x06 \x03(\v2\x19.vada.engine.v1.CandidateR\n" +
+	"candidates\x120\n" +
+	"\areviews\x18\a \x03(\v2\x16.vada.engine.v1.ReviewR\areviews\x123\n" +
+	"\breleases\x18\b \x03(\v2\x17.vada.engine.v1.ReleaseR\breleases\x12?\n" +
+	"\fobservations\x18\t \x03(\v2\x1b.vada.engine.v1.ObservationR\fobservations\x123\n" +
 	"\bfindings\x18\n" +
-	" \x03(\v2\x19.vada.engine.v1.FindingR\bfindings\x12>\n" +
-	"\vinvocations\x18\v \x03(\v2\x1c.vada.engine.v1.InvocationR\vinvocations\x128\n" +
-	"\ahistory\x18\f \x03(\v2\x1e.vada.engine.v1.HistoryEntryR\ahistory\x122\n" +
-	"\x05waits\x18\r \x03(\v2\x1c.vada.engine.v1.DependencyR\x05waits\x122\n" +
-	"\asignals\x18\x0e \x03(\v2\x18.vada.engine.v1.SignalR\asignals\x122\n" +
-	"\anotices\x18\x0f \x03(\v2\x18.vada.engine.v1.NoticeR\anotices\x12;\n" +
-	"\tdelivered\x18\x10 \x01(\v2\x1d.vada.engine.v1.FulfillmentR\tdelivered\x12+\n" +
-	"\x11observation_count\x18\x12 \x01(\x03R\x10observationCount\x124\n" +
-	"\x05draft\x18\x13 \x01(\v2\x1e.vada.engine.v1.AgreeRequestR\x05draft\x12@\n" +
-	"\trelations\x18\x14 \x03(\v2\".vada.engine.v1.ShippingRelationR\trelations\x12I\n" +
-	"\finstructions\x18\x15 \x03(\v2%.vada.engine.v1.ShippingInstructionR\finstructions\x125\n" +
-	"\x06grants\x18\x16 \x03(\v2\x1d.vada.engine.v1.GrantRecordR\x06grants\x12:\n" +
-	"\asources\x18\x17 \x03(\v2 .vada.engine.v1.ShippingMemberR\asources\x12>\n" +
-	"\baudience\x18d \x03(\v2\".vada.engine.v1.AudienceDecisionR\baudience\x123\n" +
-	"\x05scope\x18e \x01(\v2\x1d.vada.engine.v1.DesignScopeR\x05scope\x12@\n" +
-	"\tincidents\x18\xb4\x01 \x03(\v2!.vada.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xe1\r\n" +
+	" \x03(\v2\x17.vada.engine.v1.FindingR\bfindings\x12<\n" +
+	"\vinvocations\x18\v \x03(\v2\x1a.vada.engine.v1.InvocationR\vinvocations\x126\n" +
+	"\ahistory\x18\f \x03(\v2\x1c.vada.engine.v1.HistoryEntryR\ahistory\x120\n" +
+	"\x05waits\x18\r \x03(\v2\x1a.vada.engine.v1.DependencyR\x05waits\x120\n" +
+	"\asignals\x18\x0e \x03(\v2\x16.vada.engine.v1.SignalR\asignals\x120\n" +
+	"\anotices\x18\x0f \x03(\v2\x16.vada.engine.v1.NoticeR\anotices\x129\n" +
+	"\tdelivered\x18\x10 \x01(\v2\x1b.vada.engine.v1.FulfillmentR\tdelivered\x12+\n" +
+	"\x11observation_count\x18\x12 \x01(\x03R\x10observationCount\x122\n" +
+	"\x05draft\x18\x13 \x01(\v2\x1c.vada.engine.v1.AgreeRequestR\x05draft\x12>\n" +
+	"\trelations\x18\x14 \x03(\v2 .vada.engine.v1.ShippingRelationR\trelations\x12G\n" +
+	"\finstructions\x18\x15 \x03(\v2#.vada.engine.v1.ShippingInstructionR\finstructions\x123\n" +
+	"\x06grants\x18\x16 \x03(\v2\x1b.vada.engine.v1.GrantRecordR\x06grants\x128\n" +
+	"\asources\x18\x17 \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\asources\x12<\n" +
+	"\baudience\x18d \x03(\v2 .vada.engine.v1.AudienceDecisionR\baudience\x121\n" +
+	"\x05scope\x18e \x01(\v2\x1b.vada.engine.v1.DesignScopeR\x05scope\x12>\n" +
+	"\tincidents\x18\xb4\x01 \x03(\v2\x1f.vada.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xc3\r\n" +
 	"\x0eDeliveryRecord\x124\n" +
 	"\x16director_notice_digest\x18+ \x01(\fR\x14directorNoticeDigest\x12%\n" +
-	"\x0echecks_retired\x18* \x01(\bR\rchecksRetired\x12M\n" +
-	"\tconsumers\x18( \x03(\v2/.vada.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12Y\n" +
-	"\rprerequisites\x18) \x03(\v23.vada.engine.v1.DeliveryRecord.PrerequisitesEntryR\rprerequisites\x120\n" +
-	"\x06design\x18\x01 \x01(\v2\x18.vada.engine.v1.DesignR\x06design\x12P\n" +
+	"\x0echecks_retired\x18* \x01(\bR\rchecksRetired\x12K\n" +
+	"\tconsumers\x18( \x03(\v2-.vada.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12W\n" +
+	"\rprerequisites\x18) \x03(\v21.vada.engine.v1.DeliveryRecord.PrerequisitesEntryR\rprerequisites\x12.\n" +
+	"\x06design\x18\x01 \x01(\v2\x16.vada.engine.v1.DesignR\x06design\x12N\n" +
 	"\n" +
-	"operations\x18\x02 \x03(\v20.vada.engine.v1.DeliveryRecord.OperationsEntryR\n" +
-	"operations\x12G\n" +
-	"\aoutputs\x18\x03 \x03(\v2-.vada.engine.v1.DeliveryRecord.OutputsEntryR\aoutputs\x12\"\n" +
+	"operations\x18\x02 \x03(\v2..vada.engine.v1.DeliveryRecord.OperationsEntryR\n" +
+	"operations\x12E\n" +
+	"\aoutputs\x18\x03 \x03(\v2+.vada.engine.v1.DeliveryRecord.OutputsEntryR\aoutputs\x12\"\n" +
 	"\fconversation\x18\x04 \x01(\tR\fconversation\x12'\n" +
 	"\x0finstruction_seq\x18\x05 \x01(\x03R\x0einstructionSeq\x12)\n" +
 	"\x10director_message\x18\x06 \x01(\tR\x0fdirectorMessage\x124\n" +
-	"\x16director_prior_signals\x18\f \x01(\x03R\x14directorPriorSignals\x122\n" +
-	"\x04lane\x18\a \x01(\v2\x1e.vada.engine.v1.ShippingLaneR\x04lane\x12J\n" +
-	"\brollouts\x18\b \x03(\v2..vada.engine.v1.DeliveryRecord.RolloutsEntryR\brollouts\x12\x1e\n" +
+	"\x16director_prior_signals\x18\f \x01(\x03R\x14directorPriorSignals\x120\n" +
+	"\x04lane\x18\a \x01(\v2\x1c.vada.engine.v1.ShippingLaneR\x04lane\x12H\n" +
+	"\brollouts\x18\b \x03(\v2,.vada.engine.v1.DeliveryRecord.RolloutsEntryR\brollouts\x12\x1e\n" +
 	"\n" +
 	"acceptance\x18\t \x01(\fR\n" +
-	"acceptance\x12<\n" +
+	"acceptance\x12:\n" +
 	"\bartifact\x18\n" +
-	" \x01(\v2 .vada.engine.v1.ArtifactRecordR\bartifact\x12A\n" +
-	"\vcombination\x18\v \x01(\v2\x1f.vada.engine.v1.ShippingBatchR\vcombination\x12H\n" +
-	"\aledgers\x18\xa0\x01 \x03(\v2-.vada.engine.v1.DeliveryRecord.LedgersEntryR\aledgers\x12E\n" +
-	"\x06claims\x18\xa1\x01 \x03(\v2,.vada.engine.v1.DeliveryRecord.ClaimsEntryR\x06claims\x12N\n" +
-	"\twithdrawn\x18\xc8\x01 \x03(\v2/.vada.engine.v1.DeliveryRecord.WithdrawnEntryR\twithdrawn\x1a<\n" +
+	" \x01(\v2\x1e.vada.engine.v1.ArtifactRecordR\bartifact\x12?\n" +
+	"\vcombination\x18\v \x01(\v2\x1d.vada.engine.v1.ShippingBatchR\vcombination\x12F\n" +
+	"\aledgers\x18\xa0\x01 \x03(\v2+.vada.engine.v1.DeliveryRecord.LedgersEntryR\aledgers\x12C\n" +
+	"\x06claims\x18\xa1\x01 \x03(\v2*.vada.engine.v1.DeliveryRecord.ClaimsEntryR\x06claims\x12L\n" +
+	"\twithdrawn\x18\xc8\x01 \x03(\v2-.vada.engine.v1.DeliveryRecord.WithdrawnEntryR\twithdrawn\x1a<\n" +
 	"\x0eConsumersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a@\n" +
 	"\x12PrerequisitesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aa\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a_\n" +
 	"\x0fOperationsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x128\n" +
-	"\x05value\x18\x02 \x01(\v2\".vada.engine.v1.OperationReceiptR\x05value:\x028\x01\x1a:\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x126\n" +
+	"\x05value\x18\x02 \x01(\v2 .vada.engine.v1.OperationReceiptR\x05value:\x028\x01\x1a:\n" +
 	"\fOutputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\x1a;\n" +
@@ -16291,13 +16291,13 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\x1a:\n" +
 	"\fLedgersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\x1aZ\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\x1aX\n" +
 	"\vClaimsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x125\n" +
-	"\x05value\x18\x02 \x01(\v2\x1f.vada.engine.v1.ResourceClaimR\x05value:\x028\x01\x1aW\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
+	"\x05value\x18\x02 \x01(\v2\x1d.vada.engine.v1.ResourceClaimR\x05value:\x028\x01\x1aU\n" +
 	"\x0eWithdrawnEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12/\n" +
-	"\x05value\x18\x02 \x01(\v2\x19.vada.engine.v1.ReleaseR\x05value:\x028\x01\"\x93\x01\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
+	"\x05value\x18\x02 \x01(\v2\x17.vada.engine.v1.ReleaseR\x05value:\x028\x01\"\x93\x01\n" +
 	"\rResourceClaim\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x16\n" +
 	"\x06design\x18\x02 \x01(\tR\x06design\x12\x18\n" +
@@ -16306,69 +16306,69 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05since\x18\x05 \x01(\x03R\x05since\"P\n" +
 	"\x10OperationReceipt\x12 \n" +
 	"\vfingerprint\x18\x01 \x01(\fR\vfingerprint\x12\x1a\n" +
-	"\bresponse\x18\x02 \x01(\fR\bresponse\"\xb5\x05\n" +
-	"\x10DesignSubmission\x12=\n" +
-	"\x06review\x18\r \x01(\v2%.vada.engine.v1.DesignReviewRequestR\x06review\x12?\n" +
-	"\tsynthesis\x18\x0e \x01(\v2!.vada.engine.v1.DesignSynthesisR\tsynthesis\x12!\n" +
+	"\bresponse\x18\x02 \x01(\fR\bresponse\"\xab\x05\n" +
+	"\x10DesignSubmission\x12;\n" +
+	"\x06review\x18\r \x01(\v2#.vada.engine.v1.DesignReviewRequestR\x06review\x12=\n" +
+	"\tsynthesis\x18\x0e \x01(\v2\x1f.vada.engine.v1.DesignSynthesisR\tsynthesis\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
-	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12<\n" +
-	"\bdecision\x18\x03 \x01(\x0e2 .vada.engine.v1.DesignDecisionR\bdecision\x12\x16\n" +
+	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12:\n" +
+	"\bdecision\x18\x03 \x01(\x0e2\x1e.vada.engine.v1.DesignDecisionR\bdecision\x12\x16\n" +
 	"\x06intent\x18\x04 \x01(\tR\x06intent\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x05 \x01(\tR\n" +
 	"repository\x12\x12\n" +
-	"\x04base\x18\x06 \x01(\tR\x04base\x12;\n" +
+	"\x04base\x18\x06 \x01(\tR\x04base\x129\n" +
 	"\n" +
-	"blueprints\x18\a \x03(\v2\x1b.vada.engine.v1.BlueprintR\n" +
+	"blueprints\x18\a \x03(\v2\x19.vada.engine.v1.BlueprintR\n" +
 	"blueprints\x12 \n" +
 	"\vconstraints\x18\b \x01(\tR\vconstraints\x12\x16\n" +
 	"\x06checks\x18\t \x03(\tR\x06checks\x12/\n" +
 	"\x13expected_generation\x18\n" +
 	" \x01(\x03R\x12expectedGeneration\x12%\n" +
 	"\x0eexpected_draft\x18\v \x01(\tR\rexpectedDraft\x12+\n" +
-	"\x11owner_instruction\x18\f \x01(\tR\x10ownerInstruction\x12?\n" +
-	"\vpublication\x18d \x01(\x0e2\x1d.vada.engine.v1.PublicationR\vpublication\x12\x1a\n" +
-	"\baudience\x18e \x01(\tR\baudience\"T\n" +
-	"\x14SubmitDesignsRequest\x12<\n" +
-	"\adesigns\x18\x01 \x03(\v2\".vada.engine.v1.DesignSubmissionR\adesigns\"\xc9\x02\n" +
+	"\x11owner_instruction\x18\f \x01(\tR\x10ownerInstruction\x12=\n" +
+	"\vpublication\x18d \x01(\x0e2\x1b.vada.engine.v1.PublicationR\vpublication\x12\x1a\n" +
+	"\baudience\x18e \x01(\tR\baudience\"R\n" +
+	"\x14SubmitDesignsRequest\x12:\n" +
+	"\adesigns\x18\x01 \x03(\v2 .vada.engine.v1.DesignSubmissionR\adesigns\"\xc3\x02\n" +
 	"\rDesignReceipt\x12\x1b\n" +
 	"\tdesign_id\x18\x01 \x01(\tR\bdesignId\x12!\n" +
-	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12<\n" +
-	"\bdecision\x18\x03 \x01(\x0e2 .vada.engine.v1.DesignDecisionR\bdecision\x12\x1e\n" +
+	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12:\n" +
+	"\bdecision\x18\x03 \x01(\x0e2\x1e.vada.engine.v1.DesignDecisionR\bdecision\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x04 \x01(\x03R\n" +
-	"generation\x12?\n" +
-	"\texecution\x18\x05 \x01(\x0e2!.vada.engine.v1.ExecutionIntentR\texecution\x12\x18\n" +
-	"\arefusal\x18\x06 \x01(\tR\arefusal\x12?\n" +
-	"\vpublication\x18d \x01(\x0e2\x1d.vada.engine.v1.PublicationR\vpublication\"R\n" +
-	"\x15SubmitDesignsResponse\x129\n" +
-	"\aresults\x18\x01 \x03(\v2\x1f.vada.engine.v1.DesignReceiptR\aresults\"\xa6\x01\n" +
+	"generation\x12=\n" +
+	"\texecution\x18\x05 \x01(\x0e2\x1f.vada.engine.v1.ExecutionIntentR\texecution\x12\x18\n" +
+	"\arefusal\x18\x06 \x01(\tR\arefusal\x12=\n" +
+	"\vpublication\x18d \x01(\x0e2\x1b.vada.engine.v1.PublicationR\vpublication\"P\n" +
+	"\x15SubmitDesignsResponse\x127\n" +
+	"\aresults\x18\x01 \x03(\v2\x1d.vada.engine.v1.DesignReceiptR\aresults\"\xa4\x01\n" +
 	"\x11ReadDesignRequest\x12\x14\n" +
 	"\x05await\x18\x04 \x01(\bR\x05await\x12\x1b\n" +
 	"\tdesign_id\x18\x01 \x01(\tR\bdesignId\x12\x12\n" +
 	"\x04part\x18\x02 \x01(\tR\x04part\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\tR\x02id\x12:\n" +
-	"\bguidance\x18x \x01(\v2\x1e.vada.engine.v1.GuideRequestR\bguidance\"\x88\x02\n" +
-	"\x12ReadDesignResponse\x120\n" +
-	"\x06design\x18\x01 \x01(\v2\x18.vada.engine.v1.DesignR\x06design\x12\x18\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\x128\n" +
+	"\bguidance\x18x \x01(\v2\x1c.vada.engine.v1.GuideRequestR\bguidance\"\x82\x02\n" +
+	"\x12ReadDesignResponse\x12.\n" +
+	"\x06design\x18\x01 \x01(\v2\x16.vada.engine.v1.DesignR\x06design\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x12\n" +
 	"\x04diff\x18\x03 \x01(\tR\x04diff\x12\x18\n" +
-	"\adesigns\x18\x04 \x03(\tR\adesigns\x12=\n" +
-	"\bguidance\x18x \x03(\v2!.vada.engine.v1.ReleaseGuidanceR\bguidance\x129\n" +
-	"\areading\x18y \x01(\v2\x1f.vada.engine.v1.GuideResponseR\areading\"\xe0\x04\n" +
-	"\rProjectRecipe\x12B\n" +
+	"\adesigns\x18\x04 \x03(\tR\adesigns\x12;\n" +
+	"\bguidance\x18x \x03(\v2\x1f.vada.engine.v1.ReleaseGuidanceR\bguidance\x127\n" +
+	"\areading\x18y \x01(\v2\x1d.vada.engine.v1.GuideResponseR\areading\"\xd8\x04\n" +
+	"\rProjectRecipe\x12@\n" +
 	"\n" +
-	"scheduling\x18\v \x01(\v2\".vada.engine.v1.SchedulingPolicyR\n" +
+	"scheduling\x18\v \x01(\v2 .vada.engine.v1.SchedulingPolicyR\n" +
 	"scheduling\x12#\n" +
 	"\rbinding_hosts\x18P \x03(\tR\fbindingHosts\x12#\n" +
 	"\rcommand_hosts\x18Q \x03(\tR\fcommandHosts\x12\x1a\n" +
 	"\bactivate\x18\x01 \x01(\tR\bactivate\x12\x14\n" +
 	"\x05shell\x18\x02 \x01(\tR\x05shell\x12\x16\n" +
-	"\x06export\x18\x03 \x03(\tR\x06export\x123\n" +
-	"\x05files\x18\x04 \x03(\v2\x1d.vada.engine.v1.ProjectFileR\x05files\x12G\n" +
-	"\fdependencies\x18\x05 \x03(\v2#.vada.engine.v1.ProjectDependencyR\fdependencies\x12\x16\n" +
-	"\x06inputs\x18\x06 \x03(\tR\x06inputs\x12I\n" +
-	"\bbindings\x18\a \x03(\v2-.vada.engine.v1.ProjectRecipe.BindingsEntryR\bbindings\x12+\n" +
+	"\x06export\x18\x03 \x03(\tR\x06export\x121\n" +
+	"\x05files\x18\x04 \x03(\v2\x1b.vada.engine.v1.ProjectFileR\x05files\x12E\n" +
+	"\fdependencies\x18\x05 \x03(\v2!.vada.engine.v1.ProjectDependencyR\fdependencies\x12\x16\n" +
+	"\x06inputs\x18\x06 \x03(\tR\x06inputs\x12G\n" +
+	"\bbindings\x18\a \x03(\v2+.vada.engine.v1.ProjectRecipe.BindingsEntryR\bbindings\x12+\n" +
 	"\x11approved_revision\x18\b \x01(\tR\x10approvedRevision\x12\x14\n" +
 	"\x05share\x18\t \x01(\bR\x05share\x12\x16\n" +
 	"\x06recipe\x18\n" +
@@ -16384,14 +16384,14 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x11ProjectDependency\x12\x16\n" +
 	"\x06inputs\x18\x01 \x03(\tR\x06inputs\x12\x18\n" +
 	"\aprepare\x18\x02 \x03(\tR\aprepare\x12\x18\n" +
-	"\aoutputs\x18\x03 \x03(\tR\aoutputs\"\xb3\x01\n" +
+	"\aoutputs\x18\x03 \x03(\tR\aoutputs\"\xb1\x01\n" +
 	"\x0fExecutionStatus\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x03R\n" +
 	"generation\x12/\n" +
 	"\x13observed_generation\x18\x02 \x01(\x03R\x12observedGeneration\x12\x14\n" +
-	"\x05phase\x18\x03 \x01(\tR\x05phase\x129\n" +
-	"\tcondition\x18\x04 \x01(\v2\x1b.vada.engine.v1.ConditionR\tcondition\"\x8e\x03\n" +
+	"\x05phase\x18\x03 \x01(\tR\x05phase\x127\n" +
+	"\tcondition\x18\x04 \x01(\v2\x19.vada.engine.v1.ConditionR\tcondition\"\x8a\x03\n" +
 	"\x12ProjectEnvironment\x12%\n" +
 	"\x0eorigin_version\x18\v \x01(\tR\roriginVersion\x12\x1f\n" +
 	"\vcheckout_id\x18\n" +
@@ -16402,33 +16402,33 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"repository\x18\x02 \x01(\tR\n" +
 	"repository\x12\x1a\n" +
 	"\bworktree\x18\x03 \x01(\tR\bworktree\x12\x18\n" +
-	"\aversion\x18\x04 \x01(\tR\aversion\x127\n" +
-	"\x06recipe\x18\x05 \x01(\v2\x1f.vada.engine.v1.ProjectRecipeR\x06recipe\x12\x16\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x125\n" +
+	"\x06recipe\x18\x05 \x01(\v2\x1d.vada.engine.v1.ProjectRecipeR\x06recipe\x12\x16\n" +
 	"\x06absent\x18\x06 \x03(\tR\x06absent\x12\x1e\n" +
 	"\n" +
 	"provenance\x18\a \x01(\tR\n" +
-	"provenance\x129\n" +
-	"\x06status\x18\b \x01(\v2!.vada.engine.v1.ExecutionStatusR\x06status\x12\x1a\n" +
+	"provenance\x127\n" +
+	"\x06status\x18\b \x01(\v2\x1f.vada.engine.v1.ExecutionStatusR\x06status\x12\x1a\n" +
 	"\bproposal\x18\t \x03(\tR\bproposal\"e\n" +
 	"\vRetryChecks\x12\x12\n" +
 	"\x04host\x18P \x01(\tR\x04host\x12\x1e\n" +
 	"\n" +
 	"candidates\x18\x01 \x03(\tR\n" +
 	"candidates\x12\"\n" +
-	"\fobservations\x18\x02 \x03(\tR\fobservations\"\xbd\x04\n" +
+	"\fobservations\x18\x02 \x03(\tR\fobservations\"\xb7\x04\n" +
 	"\n" +
 	"RetryBatch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1c\n" +
-	"\tagreement\x18\x03 \x01(\x03R\tagreement\x12I\n" +
-	"\trevisions\x18\x04 \x03(\v2+.vada.engine.v1.RetryBatch.RevisionsEntryR\trevisions\x12\x1a\n" +
+	"\tagreement\x18\x03 \x01(\x03R\tagreement\x12G\n" +
+	"\trevisions\x18\x04 \x03(\v2).vada.engine.v1.RetryBatch.RevisionsEntryR\trevisions\x12\x1a\n" +
 	"\battempts\x18\x05 \x03(\tR\battempts\x12\x16\n" +
 	"\x06joined\x18\x06 \x03(\tR\x06joined\x12\x1c\n" +
 	"\tpreserved\x18\a \x03(\tR\tpreserved\x12\x1a\n" +
-	"\bexcluded\x18\b \x03(\tR\bexcluded\x129\n" +
-	"\x06status\x18\t \x01(\v2!.vada.engine.v1.ExecutionStatusR\x06status\x12@\n" +
+	"\bexcluded\x18\b \x03(\tR\bexcluded\x127\n" +
+	"\x06status\x18\t \x01(\v2\x1f.vada.engine.v1.ExecutionStatusR\x06status\x12>\n" +
 	"\x06counts\x18\n" +
-	" \x03(\v2(.vada.engine.v1.RetryBatch.CountsEntryR\x06counts\x12 \n" +
+	" \x03(\v2&.vada.engine.v1.RetryBatch.CountsEntryR\x06counts\x12 \n" +
 	"\voutstanding\x18\v \x03(\tR\voutstanding\x12\x1a\n" +
 	"\bnotified\x18\f \x01(\bR\bnotified\x1a<\n" +
 	"\x0eRevisionsEntry\x12\x10\n" +
@@ -16436,15 +16436,15 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n" +
 	"\vCountsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xf2\x03\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xee\x03\n" +
 	"\rInputManifest\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x12\n" +
 	"\x04tree\x18\x02 \x01(\tR\x04tree\x12\x1c\n" +
 	"\tdirectory\x18\x03 \x01(\tR\tdirectory\x12\x12\n" +
 	"\x04argv\x18\x04 \x03(\tR\x04argv\x12\x1a\n" +
 	"\bplatform\x18\x05 \x01(\tR\bplatform\x12 \n" +
-	"\venvironment\x18\x06 \x01(\tR\venvironment\x12C\n" +
-	"\x06inputs\x18\a \x03(\v2+.vada.engine.v1.InputManifest.InputsEntryR\x06inputs\x12\x1f\n" +
+	"\venvironment\x18\x06 \x01(\tR\venvironment\x12A\n" +
+	"\x06inputs\x18\a \x03(\v2).vada.engine.v1.InputManifest.InputsEntryR\x06inputs\x12\x1f\n" +
 	"\vstore_paths\x18\b \x03(\tR\n" +
 	"storePaths\x12'\n" +
 	"\x0ftimeout_seconds\x18\t \x01(\x03R\x0etimeoutSeconds\x12\x1a\n" +
@@ -16452,16 +16452,16 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	" \x01(\tR\bidentity\x12\x1e\n" +
 	"\n" +
 	"limitation\x18\v \x01(\tR\n" +
-	"limitation\x12;\n" +
-	"\brecovery\x18\xa0\x01 \x01(\v2\x1e.vada.engine.v1.HostRecoveryR\brecovery\x1a9\n" +
+	"limitation\x129\n" +
+	"\brecovery\x18\xa0\x01 \x01(\v2\x1c.vada.engine.v1.HostRecoveryR\brecovery\x1a9\n" +
 	"\vInputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe2\x06\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd6\x06\n" +
 	"\x0eCommandAttempt\x12#\n" +
 	"\rrelease_batch\x18\x14 \x01(\tR\freleaseBatch\x12+\n" +
-	"\x11delivery_mandates\x18\x15 \x03(\tR\x10deliveryMandates\x126\n" +
-	"\bschedule\x18\x16 \x01(\v2\x1a.vada.engine.v1.ScheduleR\bschedule\x12@\n" +
-	"\tplacement\x18\x17 \x01(\v2\".vada.engine.v1.ProcessPlacementR\tplacement\x12\x0e\n" +
+	"\x11delivery_mandates\x18\x15 \x03(\tR\x10deliveryMandates\x124\n" +
+	"\bschedule\x18\x16 \x01(\v2\x18.vada.engine.v1.ScheduleR\bschedule\x12>\n" +
+	"\tplacement\x18\x17 \x01(\v2 .vada.engine.v1.ProcessPlacementR\tplacement\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1c\n" +
 	"\tagreement\x18\x03 \x01(\x03R\tagreement\x12\x1c\n" +
@@ -16473,18 +16473,18 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\bdeadline\x18\t \x01(\x03R\bdeadline\x12\x14\n" +
 	"\x05ended\x18\n" +
 	" \x01(\x03R\x05ended\x12\x16\n" +
-	"\x06cancel\x18\v \x01(\tR\x06cancel\x129\n" +
-	"\x06status\x18\f \x01(\v2!.vada.engine.v1.ExecutionStatusR\x06status\x12;\n" +
-	"\bmanifest\x18\r \x01(\v2\x1f.vada.engine.v1.InputManifestR\bmanifest\x12 \n" +
+	"\x06cancel\x18\v \x01(\tR\x06cancel\x127\n" +
+	"\x06status\x18\f \x01(\v2\x1f.vada.engine.v1.ExecutionStatusR\x06status\x129\n" +
+	"\bmanifest\x18\r \x01(\v2\x1d.vada.engine.v1.InputManifestR\bmanifest\x12 \n" +
 	"\vobservation\x18\x0e \x01(\tR\vobservation\x12\x14\n" +
-	"\x05share\x18\x0f \x01(\bR\x05share\x123\n" +
-	"\asubject\x18\x10 \x01(\v2\x19.vada.engine.v1.SubjectR\asubject\x12\x16\n" +
+	"\x05share\x18\x0f \x01(\bR\x05share\x121\n" +
+	"\asubject\x18\x10 \x01(\v2\x17.vada.engine.v1.SubjectR\asubject\x12\x16\n" +
 	"\x06origin\x18\x11 \x01(\tR\x06origin\x12\x1e\n" +
 	"\n" +
 	"blueprints\x18\x12 \x03(\tR\n" +
 	"blueprints\x12\x1c\n" +
-	"\texecution\x18\x13 \x01(\tR\texecution\x125\n" +
-	"\x05guard\x18\xa0\x01 \x01(\v2\x1e.vada.engine.v1.CommandGuardR\x05guard\"\xe5\x01\n" +
+	"\texecution\x18\x13 \x01(\tR\texecution\x123\n" +
+	"\x05guard\x18\xa0\x01 \x01(\v2\x1c.vada.engine.v1.CommandGuardR\x05guard\"\xe5\x01\n" +
 	"\fCommandGuard\x12\x19\n" +
 	"\bstart_by\x18\x01 \x01(\x03R\astartBy\x12\x1e\n" +
 	"\n" +
@@ -16517,31 +16517,31 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06impact\x18\x01 \x01(\rR\x06impact\x12\x1c\n" +
 	"\tfrequency\x18\x02 \x01(\rR\tfrequency\x12\x14\n" +
 	"\x05reach\x18\x03 \x01(\rR\x05reach\x12 \n" +
-	"\vpersistence\x18\x04 \x01(\rR\vpersistence\"\xaf\x01\n" +
+	"\vpersistence\x18\x04 \x01(\rR\vpersistence\"\xad\x01\n" +
 	"\x05Claim\x12\x18\n" +
 	"\afailure\x18\x01 \x01(\tR\afailure\x12\x16\n" +
 	"\x06anchor\x18\x02 \x01(\tR\x06anchor\x12\x1c\n" +
-	"\treproduce\x18\x03 \x01(\tR\treproduce\x126\n" +
-	"\x06rating\x18\x04 \x01(\v2\x1e.vada.engine.v1.ReviewRatingR\x06rating\x12\x1e\n" +
+	"\treproduce\x18\x03 \x01(\tR\treproduce\x124\n" +
+	"\x06rating\x18\x04 \x01(\v2\x1c.vada.engine.v1.ReviewRatingR\x06rating\x12\x1e\n" +
 	"\n" +
 	"experiment\x18\x05 \x01(\tR\n" +
-	"experiment\"\xd6\x01\n" +
+	"experiment\"\xd4\x01\n" +
 	"\aVerdict\x12\x18\n" +
 	"\afinding\x18\x01 \x01(\tR\afinding\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x1a\n" +
 	"\bevidence\x18\x03 \x01(\tR\bevidence\x12\x17\n" +
-	"\asame_as\x18\x04 \x01(\tR\x06sameAs\x126\n" +
-	"\x06rating\x18\x05 \x01(\v2\x1e.vada.engine.v1.ReviewRatingR\x06rating\x12\x16\n" +
+	"\asame_as\x18\x04 \x01(\tR\x06sameAs\x124\n" +
+	"\x06rating\x18\x05 \x01(\v2\x1c.vada.engine.v1.ReviewRatingR\x06rating\x12\x16\n" +
 	"\x06change\x18\x06 \x01(\tR\x06change\x12\x14\n" +
-	"\x05owned\x18\a \x03(\tR\x05owned\"\xba\x04\n" +
+	"\x05owned\x18\a \x03(\tR\x05owned\"\xb4\x04\n" +
 	"\n" +
 	"ReviewTask\x12\x14\n" +
 	"\x05draft\x18\x11 \x01(\tR\x05draft\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x16\n" +
 	"\x06groups\x18\x03 \x03(\rR\x06groups\x12\x16\n" +
-	"\x06claims\x18\x04 \x03(\tR\x06claims\x125\n" +
-	"\bverdicts\x18\x05 \x03(\v2\x19.vada.engine.v1.VerdictR\bverdicts\x12\x18\n" +
+	"\x06claims\x18\x04 \x03(\tR\x06claims\x123\n" +
+	"\bverdicts\x18\x05 \x03(\v2\x17.vada.engine.v1.VerdictR\bverdicts\x12\x18\n" +
 	"\astarted\x18\x06 \x01(\x03R\astarted\x12\x1a\n" +
 	"\bdeadline\x18\a \x01(\x03R\bdeadline\x12\x16\n" +
 	"\x06sealed\x18\b \x01(\x03R\x06sealed\x12\x1a\n" +
@@ -16549,20 +16549,20 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x10retrieved_target\x18\n" +
 	" \x01(\rR\x0fretrievedTarget\x12)\n" +
 	"\x10generated_target\x18\v \x01(\rR\x0fgeneratedTarget\x12%\n" +
-	"\x0erequest_target\x18\f \x01(\rR\rrequestTarget\x124\n" +
-	"\x06routes\x18\r \x03(\v2\x1c.vada.engine.v1.CorrectionR\x06routes\x12\x14\n" +
-	"\x05focus\x18\x0e \x03(\rR\x05focus\x128\n" +
-	"\x06reopen\x18\x0f \x01(\v2 .vada.engine.v1.DiscoveryGrantR\x06reopen\x12\x16\n" +
-	"\x06scored\x18\x10 \x01(\bR\x06scored\"\xa5\x01\n" +
+	"\x0erequest_target\x18\f \x01(\rR\rrequestTarget\x122\n" +
+	"\x06routes\x18\r \x03(\v2\x1a.vada.engine.v1.CorrectionR\x06routes\x12\x14\n" +
+	"\x05focus\x18\x0e \x03(\rR\x05focus\x126\n" +
+	"\x06reopen\x18\x0f \x01(\v2\x1e.vada.engine.v1.DiscoveryGrantR\x06reopen\x12\x16\n" +
+	"\x06scored\x18\x10 \x01(\bR\x06scored\"\xa1\x01\n" +
 	"\n" +
-	"ReviewPlan\x125\n" +
-	"\x06groups\x18\x01 \x03(\v2\x1d.vada.engine.v1.ReviewGroupR\x06groups\x122\n" +
-	"\x05pairs\x18\x02 \x03(\v2\x1c.vada.engine.v1.ReviewPairR\x05pairs\x12\x12\n" +
+	"ReviewPlan\x123\n" +
+	"\x06groups\x18\x01 \x03(\v2\x1b.vada.engine.v1.ReviewGroupR\x06groups\x120\n" +
+	"\x05pairs\x18\x02 \x03(\v2\x1a.vada.engine.v1.ReviewPairR\x05pairs\x12\x12\n" +
 	"\x04gaps\x18\x03 \x01(\tR\x04gaps\x12\x18\n" +
-	"\amarkers\x18\x04 \x01(\tR\amarkers\"\xc9\x01\n" +
-	"\vReviewGroup\x127\n" +
-	"\aprimary\x18\x01 \x03(\v2\x1d.vada.engine.v1.SourceRangeR\aprimary\x125\n" +
-	"\x06shared\x18\x02 \x03(\v2\x1d.vada.engine.v1.SourceRangeR\x06shared\x12%\n" +
+	"\amarkers\x18\x04 \x01(\tR\amarkers\"\xc5\x01\n" +
+	"\vReviewGroup\x125\n" +
+	"\aprimary\x18\x01 \x03(\v2\x1b.vada.engine.v1.SourceRangeR\aprimary\x123\n" +
+	"\x06shared\x18\x02 \x03(\v2\x1b.vada.engine.v1.SourceRangeR\x06shared\x12%\n" +
 	"\x0eprimary_tokens\x18\x03 \x01(\x03R\rprimaryTokens\x12#\n" +
 	"\rshared_tokens\x18\x04 \x01(\x03R\fsharedTokens\"u\n" +
 	"\vSourceRange\x12\x12\n" +
@@ -16577,7 +16577,7 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05right\x18\x02 \x01(\rR\x05right\x12\x1e\n" +
 	"\n" +
 	"references\x18\x03 \x01(\tR\n" +
-	"references\"\xcb\x05\n" +
+	"references\"\xc5\x05\n" +
 	"\x13ShippingInstruction\x12\x19\n" +
 	"\amandate\x18\xa2\x01 \x01(\bR\amandate\x12\x1f\n" +
 	"\n" +
@@ -16596,26 +16596,26 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x04hold\x18\t \x01(\bR\x04hold\x12&\n" +
 	"\fwait_seconds\x18\n" +
 	" \x01(\x03H\x00R\vwaitSeconds\x88\x01\x01\x12\x19\n" +
-	"\x05limit\x18\v \x01(\x03H\x01R\x05limit\x88\x01\x01\x12:\n" +
-	"\awindows\x18\f \x03(\v2 .vada.engine.v1.ShippingWindowR\awindows\x12%\n" +
+	"\x05limit\x18\v \x01(\x03H\x01R\x05limit\x88\x01\x01\x128\n" +
+	"\awindows\x18\f \x03(\v2\x1e.vada.engine.v1.ShippingWindowR\awindows\x12%\n" +
 	"\x0eignore_windows\x18\r \x01(\bR\rignoreWindows\x12\x18\n" +
 	"\aapprove\x18\x0e \x03(\tR\aapprove\x12\x1a\n" +
 	"\bwithdraw\x18\x0f \x01(\tR\bwithdraw\x12\x16\n" +
 	"\x06design\x18\x10 \x01(\tR\x06design\x12\x1a\n" +
-	"\bdissolve\x18\x11 \x01(\tR\bdissolve\x128\n" +
-	"\aeffects\x18\xa0\x01 \x03(\v2\x1d.vada.engine.v1.EffectGrantR\aeffects\x12;\n" +
-	"\abinding\x18\xa1\x01 \x01(\v2 .vada.engine.v1.CommandBindingR\abindingB\x0f\n" +
+	"\bdissolve\x18\x11 \x01(\tR\bdissolve\x126\n" +
+	"\aeffects\x18\xa0\x01 \x03(\v2\x1b.vada.engine.v1.EffectGrantR\aeffects\x129\n" +
+	"\abinding\x18\xa1\x01 \x01(\v2\x1e.vada.engine.v1.CommandBindingR\abindingB\x0f\n" +
 	"\r_wait_secondsB\b\n" +
 	"\x06_limit\"I\n" +
 	"\vEffectGrant\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x16\n" +
-	"\x06action\x18\x03 \x01(\tR\x06action\"\xff\x01\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\"\xfd\x01\n" +
 	"\x0eCommandBinding\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\acommand\x18\x02 \x03(\tR\acommand\x12\x12\n" +
-	"\x04host\x18\x03 \x01(\tR\x04host\x125\n" +
-	"\x06writes\x18\x04 \x03(\v2\x1d.vada.engine.v1.EffectReachR\x06writes\x12\x1a\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x123\n" +
+	"\x06writes\x18\x04 \x03(\v2\x1b.vada.engine.v1.EffectReachR\x06writes\x12\x1a\n" +
 	"\benforces\x18\x05 \x01(\bR\benforces\x12 \n" +
 	"\vsynchronous\x18\x06 \x01(\bR\vsynchronous\x12\x1e\n" +
 	"\n" +
@@ -16624,13 +16624,13 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\b \x01(\tR\brevision\">\n" +
 	"\x0eEffectExposure\x12\x1a\n" +
 	"\bresource\x18\x01 \x01(\tR\bresource\x12\x10\n" +
-	"\x03how\x18\x02 \x01(\tR\x03how\"\xa2\x01\n" +
+	"\x03how\x18\x02 \x01(\tR\x03how\"\xa0\x01\n" +
 	"\vEffectReach\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x16\n" +
 	"\x06action\x18\x03 \x01(\tR\x06action\x12\x1a\n" +
-	"\boptional\x18\x04 \x01(\bR\boptional\x12;\n" +
-	"\aexposes\x18\xf0\x01 \x03(\v2 .vada.engine.v1.EffectExposureR\aexposes\"`\n" +
+	"\boptional\x18\x04 \x01(\bR\boptional\x129\n" +
+	"\aexposes\x18\xf0\x01 \x03(\v2\x1e.vada.engine.v1.EffectExposureR\aexposes\"`\n" +
 	"\x0eShippingWindow\x12\x12\n" +
 	"\x04days\x18\x01 \x03(\tR\x04days\x12\x14\n" +
 	"\x05start\x18\x02 \x01(\tR\x05start\x12\x10\n" +
@@ -16647,11 +16647,11 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"withChange\x12\x16\n" +
 	"\x06reason\x18\a \x01(\tR\x06reason\x12\x1a\n" +
 	"\bexpected\x18\b \x01(\x03R\bexpected\x12\x1a\n" +
-	"\bwithdraw\x18\t \x01(\tR\bwithdraw\"s\n" +
+	"\bwithdraw\x18\t \x01(\tR\bwithdraw\"q\n" +
 	"\vGrantRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\brecorded\x18\x02 \x01(\x03R\brecorded\x128\n" +
-	"\x05grant\x18\x03 \x01(\v2\".vada.engine.v1.PublicationGrantR\x05grant\"\xd5\x01\n" +
+	"\brecorded\x18\x02 \x01(\x03R\brecorded\x126\n" +
+	"\x05grant\x18\x03 \x01(\v2 .vada.engine.v1.PublicationGrantR\x05grant\"\xd5\x01\n" +
 	"\x0fRolloutDecision\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1a\n" +
@@ -16661,7 +16661,7 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"transition\x12\x17\n" +
 	"\x06verify\x18\xa1\x01 \x01(\bR\x06verify\x12\x19\n" +
 	"\asettled\x18\xa2\x01 \x01(\tR\asettled\x12\x1b\n" +
-	"\bincident\x18\xb4\x01 \x01(\tR\bincident\"\xe1\x06\n" +
+	"\bincident\x18\xb4\x01 \x01(\tR\bincident\"\xd9\x06\n" +
 	"\x0fReleaseIncident\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\tcondition\x18\x02 \x01(\tR\tcondition\x12\x12\n" +
@@ -16676,10 +16676,10 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	" \x03(\tR\bevidence\x12\x1c\n" +
 	"\tpublished\x18\v \x03(\tR\tpublished\x12\x1c\n" +
 	"\tuntouched\x18\f \x03(\tR\tuntouched\x12\x1a\n" +
-	"\brestored\x18\r \x03(\tR\brestored\x12?\n" +
-	"\texposures\x18\x0e \x03(\v2!.vada.engine.v1.ReleaseExposureR\texposures\x12:\n" +
-	"\aactions\x18\x0f \x03(\v2 .vada.engine.v1.IncidentActionR\aactions\x12:\n" +
-	"\adesigns\x18\x10 \x03(\v2 .vada.engine.v1.ShippingMemberR\adesigns\x12\x16\n" +
+	"\brestored\x18\r \x03(\tR\brestored\x12=\n" +
+	"\texposures\x18\x0e \x03(\v2\x1f.vada.engine.v1.ReleaseExposureR\texposures\x128\n" +
+	"\aactions\x18\x0f \x03(\v2\x1e.vada.engine.v1.IncidentActionR\aactions\x128\n" +
+	"\adesigns\x18\x10 \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\adesigns\x12\x16\n" +
 	"\x06opened\x18\x11 \x01(\x03R\x06opened\x12\x1a\n" +
 	"\bresolved\x18\x12 \x01(\x03R\bresolved\x12\x1e\n" +
 	"\n" +
@@ -16690,22 +16690,22 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"unattended\x12\x14\n" +
 	"\x05alert\x18\x15 \x01(\tR\x05alert\x12\x18\n" +
 	"\aalerted\x18\x16 \x01(\x03R\aalerted\x12\x18\n" +
-	"\asettled\x18\x17 \x01(\x03R\asettled\x12C\n" +
-	"\telsewhere\x18\x18 \x01(\v2%.vada.engine.v1.IndependentDeliveryR\telsewhere\x12\x1a\n" +
+	"\asettled\x18\x17 \x01(\x03R\asettled\x12A\n" +
+	"\telsewhere\x18\x18 \x01(\v2#.vada.engine.v1.IndependentDeliveryR\telsewhere\x12\x1a\n" +
 	"\bdirected\x18\x19 \x01(\bR\bdirected\x12\x1c\n" +
 	"\trecovered\x18\x1a \x01(\bR\trecovered\"a\n" +
 	"\x0fReleaseExposure\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x1a\n" +
 	"\bresource\x18\x02 \x01(\tR\bresource\x12\x10\n" +
-	"\x03how\x18\x03 \x01(\tR\x03how\"\xcd\x02\n" +
+	"\x03how\x18\x03 \x01(\tR\x03how\"\xc7\x02\n" +
 	"\x0eIncidentAction\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x16\n" +
 	"\x06design\x18\x03 \x01(\tR\x06design\x12\x14\n" +
-	"\x05needs\x18\x04 \x03(\tR\x05needs\x12=\n" +
-	"\arollout\x18\x05 \x01(\v2!.vada.engine.v1.RolloutDecisionH\x00R\arollout\x12:\n" +
-	"\x05grant\x18\x06 \x01(\v2\".vada.engine.v1.PublicationGrantH\x00R\x05grant\x12C\n" +
-	"\bshipping\x18\a \x01(\v2%.vada.engine.v1.ShippingInstructionH\x00R\bshipping\x12\x16\n" +
+	"\x05needs\x18\x04 \x03(\tR\x05needs\x12;\n" +
+	"\arollout\x18\x05 \x01(\v2\x1f.vada.engine.v1.RolloutDecisionH\x00R\arollout\x128\n" +
+	"\x05grant\x18\x06 \x01(\v2 .vada.engine.v1.PublicationGrantH\x00R\x05grant\x12A\n" +
+	"\bshipping\x18\a \x01(\v2#.vada.engine.v1.ShippingInstructionH\x00R\bshipping\x12\x16\n" +
 	"\x05retry\x18\b \x01(\tH\x00R\x05retryB\t\n" +
 	"\acontrol\"\x9b\x01\n" +
 	"\x13IndependentDelivery\x12\x1a\n" +
@@ -16722,11 +16722,11 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\x05 \x01(\x03R\n" +
 	"generation\x12\"\n" +
-	"\fdestinations\x18\x06 \x03(\tR\fdestinations\"\xc2\x04\n" +
+	"\fdestinations\x18\x06 \x03(\tR\fdestinations\"\xbe\x04\n" +
 	"\rShippingBatch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
-	"\vdestination\x18\x02 \x01(\tR\vdestination\x12:\n" +
-	"\amembers\x18\x03 \x03(\v2 .vada.engine.v1.ShippingMemberR\amembers\x12\x10\n" +
+	"\vdestination\x18\x02 \x01(\tR\vdestination\x128\n" +
+	"\amembers\x18\x03 \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\amembers\x12\x10\n" +
 	"\x03why\x18\x04 \x01(\tR\x03why\x12\x16\n" +
 	"\x06frozen\x18\x05 \x01(\x03R\x06frozen\x12\x12\n" +
 	"\x04host\x18\x06 \x01(\tR\x04host\x12\x1c\n" +
@@ -16737,24 +16737,24 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	" \x01(\tR\x04base\x12\"\n" +
 	"\fdestinations\x18\v \x03(\tR\fdestinations\x12\x1a\n" +
 	"\brevision\x18\f \x01(\tR\brevision\x12'\n" +
-	"\x0fpolicy_revision\x18\r \x01(\tR\x0epolicyRevision\x12F\n" +
-	"\aholding\x18\x0e \x03(\v2,.vada.engine.v1.ShippingBatch.HoldingEntryR\aholding\x12\x1a\n" +
+	"\x0fpolicy_revision\x18\r \x01(\tR\x0epolicyRevision\x12D\n" +
+	"\aholding\x18\x0e \x03(\v2*.vada.engine.v1.ShippingBatch.HoldingEntryR\aholding\x12\x1a\n" +
 	"\brestored\x18\x0f \x01(\x03R\brestored\x12\x1c\n" +
 	"\tselection\x18\x10 \x01(\fR\tselection\x1a:\n" +
 	"\fHoldingEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xa7\x03\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xa1\x03\n" +
 	"\fShippingLane\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
 	"repository\x12'\n" +
 	"\x0fpolicy_revision\x18\x02 \x01(\tR\x0epolicyRevision\x12%\n" +
-	"\x0epolicy_version\x18\x03 \x01(\tR\rpolicyVersion\x12N\n" +
+	"\x0epolicy_version\x18\x03 \x01(\tR\rpolicyVersion\x12L\n" +
 	"\n" +
-	"selections\x18\x04 \x03(\v2..vada.engine.v1.ShippingLane.SelectionsEntryR\n" +
-	"selections\x12I\n" +
-	"\finstructions\x18\x05 \x03(\v2%.vada.engine.v1.ShippingInstructionR\finstructions\x129\n" +
-	"\abatches\x18\x06 \x03(\v2\x1f.vada.engine.v1.ShippingBatchR\abatches\x12\x12\n" +
+	"selections\x18\x04 \x03(\v2,.vada.engine.v1.ShippingLane.SelectionsEntryR\n" +
+	"selections\x12G\n" +
+	"\finstructions\x18\x05 \x03(\v2#.vada.engine.v1.ShippingInstructionR\finstructions\x127\n" +
+	"\abatches\x18\x06 \x03(\v2\x1d.vada.engine.v1.ShippingBatchR\abatches\x12\x12\n" +
 	"\x04read\x18\a \x01(\fR\x04read\x1a=\n" +
 	"\x0fSelectionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -16762,40 +16762,40 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x0eArtifactRecord\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\fR\x05state\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x14\n" +
-	"\x05build\x18\x03 \x01(\tR\x05build\"\xc3\x03\n" +
+	"\x05build\x18\x03 \x01(\tR\x05build\"\xb7\x03\n" +
 	"\fShippingView\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
 	"repository\x12\x16\n" +
-	"\x06policy\x18\x02 \x01(\tR\x06policy\x12:\n" +
-	"\atargets\x18\x03 \x03(\v2 .vada.engine.v1.ShippingTargetR\atargets\x12=\n" +
-	"\abatches\x18\x04 \x03(\v2#.vada.engine.v1.ShippingBatchViewR\abatches\x12F\n" +
-	"\vobligations\x18\x05 \x03(\v2$.vada.engine.v1.ShippingObligationR\vobligations\x12I\n" +
-	"\finstructions\x18\x06 \x03(\v2%.vada.engine.v1.ShippingInstructionR\finstructions\x126\n" +
-	"\x06hosted\x18\a \x03(\v2\x1e.vada.engine.v1.HostedResultR\x06hosted\x125\n" +
-	"\x06scopes\x18d \x03(\v2\x1d.vada.engine.v1.DesignScopeR\x06scopes\"\xf1\x02\n" +
+	"\x06policy\x18\x02 \x01(\tR\x06policy\x128\n" +
+	"\atargets\x18\x03 \x03(\v2\x1e.vada.engine.v1.ShippingTargetR\atargets\x12;\n" +
+	"\abatches\x18\x04 \x03(\v2!.vada.engine.v1.ShippingBatchViewR\abatches\x12D\n" +
+	"\vobligations\x18\x05 \x03(\v2\".vada.engine.v1.ShippingObligationR\vobligations\x12G\n" +
+	"\finstructions\x18\x06 \x03(\v2#.vada.engine.v1.ShippingInstructionR\finstructions\x124\n" +
+	"\x06hosted\x18\a \x03(\v2\x1c.vada.engine.v1.HostedResultR\x06hosted\x123\n" +
+	"\x06scopes\x18d \x03(\v2\x1b.vada.engine.v1.DesignScopeR\x06scopes\"\xe9\x02\n" +
 	"\x0eShippingTarget\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x10\n" +
 	"\x03why\x18\x03 \x01(\tR\x03why\x12\x12\n" +
 	"\x04wake\x18\x04 \x01(\x03R\x04wake\x12\x14\n" +
-	"\x05batch\x18\x05 \x01(\tR\x05batch\x125\n" +
-	"\x05ready\x18\x06 \x03(\v2\x1f.vada.engine.v1.ShippingEntryR\x05ready\x127\n" +
-	"\x06coming\x18\a \x03(\v2\x1f.vada.engine.v1.ShippingEntryR\x06coming\x124\n" +
-	"\x05rules\x18\b \x03(\v2\x1e.vada.engine.v1.ShippingRuleR\x05rules\x12C\n" +
+	"\x05batch\x18\x05 \x01(\tR\x05batch\x123\n" +
+	"\x05ready\x18\x06 \x03(\v2\x1d.vada.engine.v1.ShippingEntryR\x05ready\x125\n" +
+	"\x06coming\x18\a \x03(\v2\x1d.vada.engine.v1.ShippingEntryR\x06coming\x122\n" +
+	"\x05rules\x18\b \x03(\v2\x1c.vada.engine.v1.ShippingRuleR\x05rules\x12A\n" +
 	"\n" +
-	"companions\x18\t \x03(\v2#.vada.engine.v1.ShippingCompanionR\n" +
-	"companions\"\xf0\x02\n" +
-	"\rShippingEntry\x128\n" +
-	"\x06covers\x18\x01 \x03(\v2 .vada.engine.v1.ShippingMemberR\x06covers\x12\x1a\n" +
+	"companions\x18\t \x03(\v2!.vada.engine.v1.ShippingCompanionR\n" +
+	"companions\"\xea\x02\n" +
+	"\rShippingEntry\x126\n" +
+	"\x06covers\x18\x01 \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\x06covers\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x14\n" +
 	"\x05phase\x18\x03 \x01(\tR\x05phase\x12\x14\n" +
 	"\x05ready\x18\x04 \x01(\x03R\x05ready\x12\x1a\n" +
 	"\bdeadline\x18\x05 \x01(\x03R\bdeadline\x12\x1a\n" +
 	"\bexpected\x18\x06 \x01(\x03R\bexpected\x12\x1c\n" +
-	"\tuncertain\x18\a \x01(\tR\tuncertain\x12H\n" +
-	"\fdependencies\x18\b \x03(\v2$.vada.engine.v1.ShippingDependencyR\fdependencies\x12=\n" +
-	"\bblockers\x18\t \x03(\v2!.vada.engine.v1.ShippingBlockerR\bblockers\"\x86\x01\n" +
+	"\tuncertain\x18\a \x01(\tR\tuncertain\x12F\n" +
+	"\fdependencies\x18\b \x03(\v2\".vada.engine.v1.ShippingDependencyR\fdependencies\x12;\n" +
+	"\bblockers\x18\t \x03(\v2\x1f.vada.engine.v1.ShippingBlockerR\bblockers\"\x86\x01\n" +
 	"\x12ShippingDependency\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x16\n" +
 	"\x06change\x18\x02 \x01(\tR\x06change\x12\x10\n" +
@@ -16808,9 +16808,9 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\fShippingRule\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x16\n" +
-	"\x06source\x18\x03 \x01(\tR\x06source\"\x7f\n" +
-	"\x11ShippingCompanion\x12>\n" +
-	"\brelation\x18\x01 \x01(\v2\".vada.engine.v1.ShippingRelationR\brelation\x12\x18\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\"}\n" +
+	"\x11ShippingCompanion\x12<\n" +
+	"\brelation\x18\x01 \x01(\v2 .vada.engine.v1.ShippingRelationR\brelation\x12\x18\n" +
 	"\awaiting\x18\x02 \x01(\bR\awaiting\x12\x10\n" +
 	"\x03why\x18\x03 \x01(\tR\x03why\"\xa8\x01\n" +
 	"\x12ShippingObligation\x12\x16\n" +
@@ -16819,33 +16819,33 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x04owed\x18\x03 \x01(\tR\x04owed\x12 \n" +
 	"\vdestination\x18\x04 \x01(\tR\vdestination\x12\x14\n" +
 	"\x05batch\x18\x05 \x01(\tR\x05batch\x12\x16\n" +
-	"\x06detail\x18d \x01(\tR\x06detail\"\x8e\x03\n" +
-	"\x11ShippingBatchView\x125\n" +
-	"\x05batch\x18\x01 \x01(\v2\x1f.vada.engine.v1.ShippingBatchR\x05batch\x124\n" +
-	"\breceipts\x18\x02 \x03(\v2\x18.vada.engine.v1.EffectR\breceipts\x12\x1a\n" +
+	"\x06detail\x18d \x01(\tR\x06detail\"\x86\x03\n" +
+	"\x11ShippingBatchView\x123\n" +
+	"\x05batch\x18\x01 \x01(\v2\x1d.vada.engine.v1.ShippingBatchR\x05batch\x122\n" +
+	"\breceipts\x18\x02 \x03(\v2\x16.vada.engine.v1.EffectR\breceipts\x12\x1a\n" +
 	"\breleased\x18\x03 \x01(\bR\breleased\x12\x16\n" +
 	"\x06health\x18\x04 \x01(\tR\x06health\x12\x18\n" +
 	"\awaiting\x18\x05 \x01(\tR\awaiting\x12\x16\n" +
 	"\x06builds\x18\x06 \x01(\rR\x06builds\x12\x16\n" +
 	"\x06checks\x18\a \x01(\rR\x06checks\x12\x18\n" +
-	"\areviews\x18\b \x01(\rR\areviews\x122\n" +
-	"\anotices\x18\t \x03(\v2\x18.vada.engine.v1.NoticeR\anotices\x12@\n" +
-	"\tincidents\x18\xb4\x01 \x03(\v2!.vada.engine.v1.ReleaseIncidentR\tincidents\"\xac\x01\n" +
+	"\areviews\x18\b \x01(\rR\areviews\x120\n" +
+	"\anotices\x18\t \x03(\v2\x16.vada.engine.v1.NoticeR\anotices\x12>\n" +
+	"\tincidents\x18\xb4\x01 \x03(\v2\x1f.vada.engine.v1.ReleaseIncidentR\tincidents\"\xac\x01\n" +
 	"\fHostedResult\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1c\n" +
 	"\tcandidate\x18\x02 \x01(\tR\tcandidate\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1a\n" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x14\n" +
 	"\x05state\x18\x05 \x01(\tR\x05state\x12 \n" +
-	"\vobservation\x18\x06 \x01(\tR\vobservation\"\xb2\x02\n" +
+	"\vobservation\x18\x06 \x01(\tR\vobservation\"\xae\x02\n" +
 	"\x0eAcceptanceView\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x12\n" +
 	"\x04base\x18\x03 \x01(\tR\x04base\x12\x1a\n" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x1a\n" +
-	"\baccepted\x18\x05 \x01(\bR\baccepted\x12:\n" +
-	"\asources\x18\x06 \x03(\v2 .vada.engine.v1.ShippingMemberR\asources\x126\n" +
-	"\x05items\x18\a \x03(\v2 .vada.engine.v1.AcceptanceItemR\x05items\x12\x18\n" +
+	"\baccepted\x18\x05 \x01(\bR\baccepted\x128\n" +
+	"\asources\x18\x06 \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\asources\x124\n" +
+	"\x05items\x18\a \x03(\v2\x1e.vada.engine.v1.AcceptanceItemR\x05items\x12\x18\n" +
 	"\astarted\x18\b \x03(\tR\astarted\x12\x16\n" +
 	"\x06joined\x18\t \x03(\tR\x06joined\"\x98\x02\n" +
 	"\x0eAcceptanceItem\x12\x12\n" +
@@ -16859,30 +16859,30 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\vobservation\x18\x06 \x01(\tR\vobservation\x12\x1a\n" +
 	"\brevision\x18\a \x01(\tR\brevision\x12 \n" +
 	"\venvironment\x18\b \x01(\tR\venvironment\x12\x16\n" +
-	"\x06reason\x18\t \x01(\tR\x06reason\"\x84\x05\n" +
+	"\x06reason\x18\t \x01(\tR\x06reason\"\xf4\x04\n" +
 	"\rAssuranceView\x12\x1c\n" +
 	"\tcandidate\x18\x01 \x01(\tR\tcandidate\x12\x1a\n" +
-	"\brevision\x18\x02 \x01(\tR\brevision\x121\n" +
-	"\x04plan\x18\x03 \x01(\v2\x1d.vada.engine.v1.ReleasePlanR\x04plan\x123\n" +
-	"\x06claims\x18\x04 \x03(\v2\x1b.vada.engine.v1.ClaimViewR\x06claims\x120\n" +
-	"\x05steps\x18\x05 \x03(\v2\x1a.vada.engine.v1.StepViewR\x05steps\x12<\n" +
-	"\tresources\x18\x06 \x03(\v2\x1e.vada.engine.v1.ResourceViewR\tresources\x122\n" +
-	"\x05waits\x18\a \x03(\v2\x1c.vada.engine.v1.DependencyR\x05waits\x12A\n" +
-	"\fobservations\x18\b \x03(\v2\x1d.vada.engine.v1.ObservationR\fobservations\x12;\n" +
-	"\x05prior\x18\t \x03(\v2%.vada.engine.v1.PriorReleaseSummaryR\x05prior\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\x12/\n" +
+	"\x04plan\x18\x03 \x01(\v2\x1b.vada.engine.v1.ReleasePlanR\x04plan\x121\n" +
+	"\x06claims\x18\x04 \x03(\v2\x19.vada.engine.v1.ClaimViewR\x06claims\x12.\n" +
+	"\x05steps\x18\x05 \x03(\v2\x18.vada.engine.v1.StepViewR\x05steps\x12:\n" +
+	"\tresources\x18\x06 \x03(\v2\x1c.vada.engine.v1.ResourceViewR\tresources\x120\n" +
+	"\x05waits\x18\a \x03(\v2\x1a.vada.engine.v1.DependencyR\x05waits\x12?\n" +
+	"\fobservations\x18\b \x03(\v2\x1b.vada.engine.v1.ObservationR\fobservations\x129\n" +
+	"\x05prior\x18\t \x03(\v2#.vada.engine.v1.PriorReleaseSummaryR\x05prior\x12\x1a\n" +
 	"\breleased\x18\n" +
 	" \x01(\bR\breleased\x12\x16\n" +
 	"\x06health\x18\v \x01(\tR\x06health\x12\x1c\n" +
 	"\tassurance\x18\f \x01(\tR\tassurance\x12\x1c\n" +
-	"\tdelivered\x18\r \x01(\bR\tdelivered\x12=\n" +
-	"\bbindings\x18\xf0\x01 \x03(\v2 .vada.engine.v1.CommandBindingR\bbindings\"\xa9\x02\n" +
-	"\tClaimView\x124\n" +
-	"\x05claim\x18\x01 \x01(\v2\x1e.vada.engine.v1.ReleaseClaimR\x05claim\x12\x1a\n" +
-	"\bstanding\x18\x02 \x01(\tR\bstanding\x12C\n" +
+	"\tdelivered\x18\r \x01(\bR\tdelivered\x12;\n" +
+	"\bbindings\x18\xf0\x01 \x03(\v2\x1e.vada.engine.v1.CommandBindingR\bbindings\"\xa3\x02\n" +
+	"\tClaimView\x122\n" +
+	"\x05claim\x18\x01 \x01(\v2\x1c.vada.engine.v1.ReleaseClaimR\x05claim\x12\x1a\n" +
+	"\bstanding\x18\x02 \x01(\tR\bstanding\x12A\n" +
 	"\n" +
-	"assessment\x18\x03 \x01(\v2#.vada.engine.v1.ReleaseAssessmentR\n" +
-	"assessment\x12?\n" +
-	"\bcontrary\x18\x04 \x03(\v2#.vada.engine.v1.ReleaseAssessmentR\bcontrary\x12\x18\n" +
+	"assessment\x18\x03 \x01(\v2!.vada.engine.v1.ReleaseAssessmentR\n" +
+	"assessment\x12=\n" +
+	"\bcontrary\x18\x04 \x03(\v2!.vada.engine.v1.ReleaseAssessmentR\bcontrary\x12\x18\n" +
 	"\acarried\x18\x05 \x01(\bR\acarried\x12*\n" +
 	"\x11before_last_write\x18\x06 \x01(\bR\x0fbeforeLastWrite\".\n" +
 	"\bStepView\x12\x0e\n" +
@@ -16898,12 +16898,12 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12!\n" +
 	"\foperation_id\x18\x04 \x01(\tR\voperationId\x12\"\n" +
 	"\fobservations\x18\x05 \x03(\tR\fobservations\x12\x1d\n" +
-	"\tincidents\x18\xf0\x01 \x03(\tR\tincidents\"\xa8\x01\n" +
+	"\tincidents\x18\xf0\x01 \x03(\tR\tincidents\"\xa6\x01\n" +
 	"\x13DesignReviewRequest\x12\x1f\n" +
 	"\vowner_words\x18\x01 \x03(\tR\n" +
 	"ownerWords\x12)\n" +
-	"\x10reviewer_profile\x18\x02 \x01(\tR\x0freviewerProfile\x12E\n" +
-	"\rproject_facts\x18\x03 \x03(\v2 .vada.engine.v1.ProjectExcerptR\fprojectFacts\":\n" +
+	"\x10reviewer_profile\x18\x02 \x01(\tR\x0freviewerProfile\x12C\n" +
+	"\rproject_facts\x18\x03 \x03(\v2\x1e.vada.engine.v1.ProjectExcerptR\fprojectFacts\":\n" +
 	"\x0eProjectExcerpt\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05quote\x18\x02 \x01(\tR\x05quote\"\xde\x01\n" +
@@ -16916,27 +16916,27 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"acceptance\x18\x05 \x01(\tR\n" +
 	"acceptance\x12\"\n" +
 	"\funacceptable\x18\x06 \x01(\tR\funacceptable\x12\x14\n" +
-	"\x05reuse\x18\a \x01(\tR\x05reuse\"\xa3\x01\n" +
+	"\x05reuse\x18\a \x01(\tR\x05reuse\"\xa1\x01\n" +
 	"\x0fDesignSynthesis\x12\x18\n" +
 	"\asummary\x18\x01 \x01(\tR\asummary\x12\x16\n" +
-	"\x06extras\x18\x02 \x01(\tR\x06extras\x12D\n" +
-	"\vresolutions\x18\x03 \x03(\v2\".vada.engine.v1.DesignResolutionR\vresolutions\x12\x18\n" +
-	"\aclosure\x18\x04 \x01(\bR\aclosure\"\xdb\x02\n" +
+	"\x06extras\x18\x02 \x01(\tR\x06extras\x12B\n" +
+	"\vresolutions\x18\x03 \x03(\v2 .vada.engine.v1.DesignResolutionR\vresolutions\x12\x18\n" +
+	"\aclosure\x18\x04 \x01(\bR\aclosure\"\xd5\x02\n" +
 	"\fDeliberation\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x03R\n" +
 	"generation\x12\x1a\n" +
-	"\bproposal\x18\x02 \x01(\tR\bproposal\x12?\n" +
-	"\arequest\x18\x03 \x01(\v2%.vada.engine.v1.DesignReviewRequestR\arequest\x12 \n" +
-	"\vassignments\x18\x04 \x03(\tR\vassignments\x125\n" +
-	"\bfindings\x18\x05 \x03(\v2\x19.vada.engine.v1.FindingR\bfindings\x12\x1a\n" +
-	"\brevision\x18\x06 \x01(\tR\brevision\x12?\n" +
-	"\tsynthesis\x18\a \x01(\v2!.vada.engine.v1.DesignSynthesisR\tsynthesis\x12\x18\n" +
-	"\aclosure\x18\b \x01(\tR\aclosure\"\xfc\x01\n" +
-	"\x10SchedulingPolicy\x12:\n" +
-	"\aoutputs\x18\x04 \x03(\v2 .vada.engine.v1.CommandOutputsR\aoutputs\x121\n" +
-	"\x05hosts\x18\x01 \x03(\v2\x1b.vada.engine.v1.HostGrantR\x05hosts\x12=\n" +
-	"\breusable\x18\x02 \x03(\v2!.vada.engine.v1.ReusableCommandR\breusable\x12(\n" +
+	"\bproposal\x18\x02 \x01(\tR\bproposal\x12=\n" +
+	"\arequest\x18\x03 \x01(\v2#.vada.engine.v1.DesignReviewRequestR\arequest\x12 \n" +
+	"\vassignments\x18\x04 \x03(\tR\vassignments\x123\n" +
+	"\bfindings\x18\x05 \x03(\v2\x17.vada.engine.v1.FindingR\bfindings\x12\x1a\n" +
+	"\brevision\x18\x06 \x01(\tR\brevision\x12=\n" +
+	"\tsynthesis\x18\a \x01(\v2\x1f.vada.engine.v1.DesignSynthesisR\tsynthesis\x12\x18\n" +
+	"\aclosure\x18\b \x01(\tR\aclosure\"\xf6\x01\n" +
+	"\x10SchedulingPolicy\x128\n" +
+	"\aoutputs\x18\x04 \x03(\v2\x1e.vada.engine.v1.CommandOutputsR\aoutputs\x12/\n" +
+	"\x05hosts\x18\x01 \x03(\v2\x19.vada.engine.v1.HostGrantR\x05hosts\x12;\n" +
+	"\breusable\x18\x02 \x03(\v2\x1f.vada.engine.v1.ReusableCommandR\breusable\x12(\n" +
 	"\rbudget_micros\x18\x03 \x01(\x03H\x00R\fbudgetMicros\x88\x01\x01B\x10\n" +
 	"\x0e_budget_micros\";\n" +
 	"\tHostGrant\x12\x12\n" +
@@ -17028,19 +17028,19 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05reuse\x18\x02 \x01(\bH\x01R\x05reuse\x88\x01\x01B\f\n" +
 	"\n" +
 	"_placementB\b\n" +
-	"\x06_reuse\"\xfd\x01\n" +
+	"\x06_reuse\"\xf9\x01\n" +
 	"\fFleetRequest\x12!\n" +
-	"\foperation_id\x18\x01 \x01(\tR\voperationId\x125\n" +
-	"\x06enroll\x18\x02 \x01(\v2\x1b.vada.engine.v1.FleetHostH\x00R\x06enroll\x12\x16\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x123\n" +
+	"\x06enroll\x18\x02 \x01(\v2\x19.vada.engine.v1.FleetHostH\x00R\x06enroll\x12\x16\n" +
 	"\x05drain\x18\x03 \x01(\tH\x00R\x05drain\x12\x18\n" +
 	"\x06resume\x18\x04 \x01(\tH\x00R\x06resume\x12\x1e\n" +
-	"\tinterrupt\x18\x05 \x01(\tH\x00R\tinterrupt\x127\n" +
-	"\x06enable\x18\x06 \x01(\v2\x1d.vada.engine.v1.FleetSwitchH\x00R\x06enableB\b\n" +
-	"\x06action\"\xec\x01\n" +
+	"\tinterrupt\x18\x05 \x01(\tH\x00R\tinterrupt\x125\n" +
+	"\x06enable\x18\x06 \x01(\v2\x1b.vada.engine.v1.FleetSwitchH\x00R\x06enableB\b\n" +
+	"\x06action\"\xe8\x01\n" +
 	"\rFleetResponse\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\x03R\aversion\x121\n" +
-	"\x05hosts\x18\x02 \x03(\v2\x1b.vada.engine.v1.FleetHostR\x05hosts\x127\n" +
-	"\aenabled\x18\x03 \x01(\v2\x1d.vada.engine.v1.FleetSwitchR\aenabled\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x03R\aversion\x12/\n" +
+	"\x05hosts\x18\x02 \x03(\v2\x19.vada.engine.v1.FleetHostR\x05hosts\x125\n" +
+	"\aenabled\x18\x03 \x01(\v2\x1b.vada.engine.v1.FleetSwitchR\aenabled\x12\x18\n" +
 	"\awaiting\x18\x04 \x03(\tR\awaiting\x12\x1a\n" +
 	"\blaunches\x18\x05 \x01(\x03R\blaunches\x12\x1f\n" +
 	"\vcost_micros\x18\x06 \x01(\x03R\n" +
@@ -17093,19 +17093,19 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x1bDESIGN_DECISION_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15DESIGN_DECISION_DRAFT\x10\x01\x12\x19\n" +
 	"\x15DESIGN_DECISION_AGREE\x10\x02\x12\x19\n" +
-	"\x15DESIGN_DECISION_START\x10\x032\xcc\x03\n" +
-	"\bDelivery\x12H\n" +
-	"\x05Fleet\x12\x1e.vada.engine.v1.FleetRequest\x1a\x1f.vada.engine.v1.FleetResponse\x12H\n" +
-	"\x05Agree\x12\x1e.vada.engine.v1.AgreeRequest\x1a\x1f.vada.engine.v1.AgreeResponse\x12N\n" +
-	"\aControl\x12 .vada.engine.v1.ControlRequest\x1a!.vada.engine.v1.ControlResponse\x12B\n" +
-	"\x03Act\x12\x1c.vada.engine.v1.ActRequest\x1a\x1d.vada.engine.v1.ActResponse\x12N\n" +
-	"\aInspect\x12 .vada.engine.v1.InspectRequest\x1a!.vada.engine.v1.InspectResponse\x12H\n" +
-	"\x05Guide\x12\x1e.vada.engine.v1.GuideRequest\x1a\x1f.vada.engine.v1.GuideResponse2\xc4\x01\n" +
-	"\aDesigns\x12`\n" +
-	"\rSubmitDesigns\x12&.vada.engine.v1.SubmitDesignsRequest\x1a'.vada.engine.v1.SubmitDesignsResponse\x12W\n" +
+	"\x15DESIGN_DECISION_START\x10\x032\xb4\x03\n" +
+	"\bDelivery\x12D\n" +
+	"\x05Fleet\x12\x1c.vada.engine.v1.FleetRequest\x1a\x1d.vada.engine.v1.FleetResponse\x12D\n" +
+	"\x05Agree\x12\x1c.vada.engine.v1.AgreeRequest\x1a\x1d.vada.engine.v1.AgreeResponse\x12J\n" +
+	"\aControl\x12\x1e.vada.engine.v1.ControlRequest\x1a\x1f.vada.engine.v1.ControlResponse\x12>\n" +
+	"\x03Act\x12\x1a.vada.engine.v1.ActRequest\x1a\x1b.vada.engine.v1.ActResponse\x12J\n" +
+	"\aInspect\x12\x1e.vada.engine.v1.InspectRequest\x1a\x1f.vada.engine.v1.InspectResponse\x12D\n" +
+	"\x05Guide\x12\x1c.vada.engine.v1.GuideRequest\x1a\x1d.vada.engine.v1.GuideResponse2\xbc\x01\n" +
+	"\aDesigns\x12\\\n" +
+	"\rSubmitDesigns\x12$.vada.engine.v1.SubmitDesignsRequest\x1a%.vada.engine.v1.SubmitDesignsResponse\x12S\n" +
 	"\n" +
-	"ReadDesign\x12#.vada.engine.v1.ReadDesignRequest\x1a$.vada.engine.v1.ReadDesignResponseB\xcb\x01\n" +
-	"\x14com.vada.engine.v1B\rDeliveryProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Vada.Engine.V1\xca\x02\x10Vada\\Engine\\V1\xe2\x02\x1cVada\\Engine\\V1\\GPBMetadata\xea\x02\x12Vada::Engine::V1b\x06proto3"
+	"ReadDesign\x12!.vada.engine.v1.ReadDesignRequest\x1a\".vada.engine.v1.ReadDesignResponseB\xbf\x01\n" +
+	"\x12com.vada.engine.v1B\rDeliveryProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03VEX\xaa\x02\x0eVada.Engine.V1\xca\x02\x0eVada\\Engine\\V1\xe2\x02\x1aVada\\Engine\\V1\\GPBMetadata\xea\x02\x10Vada::Engine::V1b\x06proto3"
 
 var (
 	file_vada_engine_v1_delivery_proto_rawDescOnce sync.Once

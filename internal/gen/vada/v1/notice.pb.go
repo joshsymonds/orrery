@@ -636,7 +636,7 @@ var File_vada_v1_notice_proto protoreflect.FileDescriptor
 
 const file_vada_v1_notice_proto_rawDesc = "" +
 	"\n" +
-	"\x16vada/v1/notice.proto\x12\tvada.v1\"\xf8\x01\n" +
+	"\x14vada/v1/notice.proto\x12\avada.v1\"\xf8\x01\n" +
 	"\tNoticeKey\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x14\n" +
@@ -644,39 +644,38 @@ const file_vada_v1_notice_proto_rawDesc = "" +
 	"\x04host\x18\x06 \x01(\tR\x04host\x12\x18\n" +
 	"\aaccount\x18\f \x01(\tR\aaccountJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vJ\x04\b\v\x10\fR\x04epicR\x05limitR\x06designR\vdesign_epicR\x0fdesign_contractR\x0fdesign_questionR\vdesign_step\"\x91\x01\n" +
-	"\vInAppNotice\x12&\n" +
-	"\x03key\x18\x01 \x01(\v2\x14.vada.v1.NoticeKeyR\x03key\x12\x14\n" +
+	"\x10\vJ\x04\b\v\x10\fR\x04epicR\x05limitR\x06designR\vdesign_epicR\x0fdesign_contractR\x0fdesign_questionR\vdesign_step\"\x8f\x01\n" +
+	"\vInAppNotice\x12$\n" +
+	"\x03key\x18\x01 \x01(\v2\x12.vada.v1.NoticeKeyR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x04 \x01(\tR\x04bodyJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aR\x05blockR\amessage\"\x15\n" +
-	"\x13NoticesWatchRequest\"~\n" +
-	"\x14NoticesWatchResponse\x12.\n" +
-	"\x05shown\x18\x01 \x01(\v2\x16.vada.v1.InAppNoticeH\x00R\x05shown\x12,\n" +
-	"\x05ended\x18\x02 \x01(\v2\x14.vada.v1.NoticeKeyH\x00R\x05endedB\b\n" +
-	"\x06change\"<\n" +
-	"\x12NoticesSeenRequest\x12&\n" +
-	"\x03key\x18\x01 \x01(\v2\x14.vada.v1.NoticeKeyR\x03key\"\x15\n" +
-	"\x13NoticesSeenResponse\"\xba\x01\n" +
-	"\fListedNotice\x12&\n" +
-	"\x03key\x18\x01 \x01(\v2\x14.vada.v1.NoticeKeyR\x03key\x12\x14\n" +
+	"\x13NoticesWatchRequest\"z\n" +
+	"\x14NoticesWatchResponse\x12,\n" +
+	"\x05shown\x18\x01 \x01(\v2\x14.vada.v1.InAppNoticeH\x00R\x05shown\x12*\n" +
+	"\x05ended\x18\x02 \x01(\v2\x12.vada.v1.NoticeKeyH\x00R\x05endedB\b\n" +
+	"\x06change\":\n" +
+	"\x12NoticesSeenRequest\x12$\n" +
+	"\x03key\x18\x01 \x01(\v2\x12.vada.v1.NoticeKeyR\x03key\"\x15\n" +
+	"\x13NoticesSeenResponse\"\xb8\x01\n" +
+	"\fListedNotice\x12$\n" +
+	"\x03key\x18\x01 \x01(\v2\x12.vada.v1.NoticeKeyR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x04 \x01(\tR\x04body\x12\x12\n" +
 	"\x04time\x18\x06 \x01(\x03R\x04time\x12\x12\n" +
 	"\x04read\x18\a \x01(\bR\x04readJ\x04\b\x05\x10\x06J\x04\b\b\x10\tR\x05blockR\amessage\"\x14\n" +
-	"\x12NoticesListRequest\"H\n" +
-	"\x13NoticesListResponse\x121\n" +
-	"\anotices\x18\x01 \x03(\v2\x17.vada.v1.ListedNoticeR\anotices\"\x17\n" +
+	"\x12NoticesListRequest\"F\n" +
+	"\x13NoticesListResponse\x12/\n" +
+	"\anotices\x18\x01 \x03(\v2\x15.vada.v1.ListedNoticeR\anotices\"\x17\n" +
 	"\x15NoticesReadAllRequest\"\x18\n" +
-	"\x16NoticesReadAllResponse2\xb3\x02\n" +
-	"\aNotices\x12J\n" +
-	"\x05Watch\x12\x1e.vada.v1.NoticesWatchRequest\x1a\x1f.vada.v1.NoticesWatchResponse0\x01\x12E\n" +
-	"\x04Seen\x12\x1d.vada.v1.NoticesSeenRequest\x1a\x1e.vada.v1.NoticesSeenResponse\x12E\n" +
-	"\x04List\x12\x1d.vada.v1.NoticesListRequest\x1a\x1e.vada.v1.NoticesListResponse\x12N\n" +
-	"\aReadAll\x12 .vada.v1.NoticesReadAllRequest\x1a!.vada.v1.NoticesReadAllResponseB\x9e\x01\n" +
-	"\rcom.vada.v1B\vNoticeProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03OXX\xaa\x02\tVada.V1\xca\x02\tVada\\V1\xe2\x02\x15Vada\\V1\\GPBMetadata\xea\x02\n" +
-	"Vada::V1b\x06proto3"
+	"\x16NoticesReadAllResponse2\xa3\x02\n" +
+	"\aNotices\x12F\n" +
+	"\x05Watch\x12\x1c.vada.v1.NoticesWatchRequest\x1a\x1d.vada.v1.NoticesWatchResponse0\x01\x12A\n" +
+	"\x04Seen\x12\x1b.vada.v1.NoticesSeenRequest\x1a\x1c.vada.v1.NoticesSeenResponse\x12A\n" +
+	"\x04List\x12\x1b.vada.v1.NoticesListRequest\x1a\x1c.vada.v1.NoticesListResponse\x12J\n" +
+	"\aReadAll\x12\x1e.vada.v1.NoticesReadAllRequest\x1a\x1f.vada.v1.NoticesReadAllResponseB\x90\x01\n" +
+	"\vcom.vada.v1B\vNoticeProtoP\x01Z7github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03VXX\xaa\x02\aVada.V1\xca\x02\aVada\\V1\xe2\x02\x13Vada\\V1\\GPBMetadata\xea\x02\bVada::V1b\x06proto3"
 
 var (
 	file_vada_v1_notice_proto_rawDescOnce sync.Once

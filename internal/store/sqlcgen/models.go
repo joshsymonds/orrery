@@ -252,21 +252,6 @@ type NoticeHistory struct {
 	ClearedReason string
 }
 
-type VadaInternalCommitToken struct {
-	Token string
-}
-
-type VadaInternalControllerSchema struct {
-	Singleton bool
-	Version   int64
-	Digest    string
-}
-
-type VadaInternalStreamHead struct {
-	Stream string
-	High   int64
-}
-
 type PaneSend struct {
 	ID      int64
 	Pane    string
@@ -626,4 +611,19 @@ type UsageAccountRevision struct {
 type User struct {
 	Login   string
 	Created int64
+}
+
+type VadaInternalCommitToken struct {
+	Token string
+}
+
+type VadaInternalControllerSchema struct {
+	Singleton bool
+	Version   int64
+	Digest    string
+}
+
+type VadaInternalStreamHead struct {
+	Stream string
+	High   int64
 }

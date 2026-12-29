@@ -127,15 +127,15 @@ var File_vada_engine_v1_changes_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_changes_proto_rawDesc = "" +
 	"\n" +
-	"\x1evada/engine/v1/changes.proto\x12\x10vada.engine.v1\"\x15\n" +
+	"\x1cvada/engine/v1/changes.proto\x12\x0evada.engine.v1\"\x15\n" +
 	"\x13ChangesWatchRequest\"\x86\x01\n" +
 	"\x14ChangesWatchResponse\x12\x16\n" +
 	"\x06opened\x18\x01 \x01(\bR\x06opened\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12\x1a\n" +
-	"\bsessions\x18\x03 \x03(\tR\bsessionsJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\fepic_changesR\x0edesign_changes2c\n" +
-	"\aChanges\x12X\n" +
-	"\x05Watch\x12%.vada.engine.v1.ChangesWatchRequest\x1a&.vada.engine.v1.ChangesWatchResponse0\x01B\xca\x01\n" +
-	"\x14com.vada.engine.v1B\fChangesProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Vada.Engine.V1\xca\x02\x10Vada\\Engine\\V1\xe2\x02\x1cVada\\Engine\\V1\\GPBMetadata\xea\x02\x12Vada::Engine::V1b\x06proto3"
+	"\bsessions\x18\x03 \x03(\tR\bsessionsJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\fepic_changesR\x0edesign_changes2_\n" +
+	"\aChanges\x12T\n" +
+	"\x05Watch\x12#.vada.engine.v1.ChangesWatchRequest\x1a$.vada.engine.v1.ChangesWatchResponse0\x01B\xbe\x01\n" +
+	"\x12com.vada.engine.v1B\fChangesProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03VEX\xaa\x02\x0eVada.Engine.V1\xca\x02\x0eVada\\Engine\\V1\xe2\x02\x1aVada\\Engine\\V1\\GPBMetadata\xea\x02\x10Vada::Engine::V1b\x06proto3"
 
 var (
 	file_vada_engine_v1_changes_proto_rawDescOnce sync.Once

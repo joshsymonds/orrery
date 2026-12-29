@@ -8312,11 +8312,11 @@ var File_vada_v1_vada_proto protoreflect.FileDescriptor
 
 const file_vada_v1_vada_proto_rawDesc = "" +
 	"\n" +
-	"\x16vada/v1/vada.proto\x12\tvada.v1\"\r\n" +
-	"\vListRequest\"P\n" +
-	"\fListResponse\x12.\n" +
-	"\bsessions\x18\x01 \x03(\v2\x12.vada.v1.SessionR\bsessions\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x03R\x03seq\"\xab\x04\n" +
+	"\x12vada/v1/vada.proto\x12\avada.v1\"\r\n" +
+	"\vListRequest\"N\n" +
+	"\fListResponse\x12,\n" +
+	"\bsessions\x18\x01 \x03(\v2\x10.vada.v1.SessionR\bsessions\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x03R\x03seq\"\xa9\x04\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x12\n" +
@@ -8338,11 +8338,11 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x05ended\x18\x0f \x01(\bR\x05ended\x12\x19\n" +
 	"\bended_at\x18\x10 \x01(\x03R\aendedAt\x12\x18\n" +
 	"\astarted\x18\x11 \x01(\x03R\astarted\x121\n" +
-	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\x12E\n" +
-	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.vada.v1.ConversationContextR\rcontextFigure\"\x15\n" +
-	"\x13ListHeadlessRequest\"N\n" +
-	"\x14ListHeadlessResponse\x126\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1a.vada.v1.HeadlessSessionR\bsessions\"\xb0\b\n" +
+	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\x12C\n" +
+	"\x0econtext_figure\x18\x13 \x01(\v2\x1c.vada.v1.ConversationContextR\rcontextFigure\"\x15\n" +
+	"\x13ListHeadlessRequest\"L\n" +
+	"\x14ListHeadlessResponse\x124\n" +
+	"\bsessions\x18\x01 \x03(\v2\x18.vada.v1.HeadlessSessionR\bsessions\"\xac\b\n" +
 	"\x0fHeadlessSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x14\n" +
@@ -8361,8 +8361,8 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\bended_at\x18\x0e \x01(\x03R\aendedAt\x12\x12\n" +
 	"\x04host\x18\x0f \x01(\tR\x04host\x12\x18\n" +
 	"\astarted\x18\x11 \x01(\x03R\astarted\x121\n" +
-	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\x12E\n" +
-	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.vada.v1.ConversationContextR\rcontextFigure\x12#\n" +
+	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\x12C\n" +
+	"\x0econtext_figure\x18\x13 \x01(\v2\x1c.vada.v1.ConversationContextR\rcontextFigure\x12#\n" +
 	"\rstart_failure\x18\x1b \x01(\tR\fstartFailure\x12\x18\n" +
 	"\aharness\x18\x1c \x01(\tR\aharness\x12\x14\n" +
 	"\x05model\x18\x1d \x01(\tR\x05model\x12!\n" +
@@ -8373,28 +8373,28 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\rrepository_id\x18\" \x01(\tR\frepositoryId\x12\x1f\n" +
 	"\vrole_status\x18# \x01(\tR\n" +
 	"roleStatus\x12)\n" +
-	"\x10placement_reason\x18$ \x01(\tR\x0fplacementReason\x12G\n" +
-	"\x0fscheduler_hosts\x18% \x03(\v2\x1e.vada.v1.SchedulerHostStatusR\x0eschedulerHostsJ\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bR\adesignsR\x04codeR\x06colourR\x06symbolR\fplace_columnR\tplace_rowR\vdescriptionR\x0etitle_by_owner\"A\n" +
+	"\x10placement_reason\x18$ \x01(\tR\x0fplacementReason\x12E\n" +
+	"\x0fscheduler_hosts\x18% \x03(\v2\x1c.vada.v1.SchedulerHostStatusR\x0eschedulerHostsJ\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bR\adesignsR\x04codeR\x06colourR\x06symbolR\fplace_columnR\tplace_rowR\vdescriptionR\x0etitle_by_owner\"A\n" +
 	"\x13SchedulerHostStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\"^\n" +
 	" SessionsWatchConversationRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x14\n" +
-	"\x05after\x18\x03 \x01(\x03R\x05after\"\xdf\x02\n" +
+	"\x05after\x18\x03 \x01(\x03R\x05after\"\xd7\x02\n" +
 	"!SessionsWatchConversationResponse\x12\x1e\n" +
 	"\n" +
 	"transcript\x18\x01 \x01(\tR\n" +
 	"transcript\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12\x14\n" +
-	"\x05reset\x18\x03 \x01(\bR\x05reset\x121\n" +
-	"\x05items\x18\x04 \x03(\v2\x1b.vada.v1.ConversationItemR\x05items\x122\n" +
-	"\x05state\x18\x05 \x01(\v2\x1c.vada.v1.ConversationStateR\x05state\x125\n" +
+	"\x05reset\x18\x03 \x01(\bR\x05reset\x12/\n" +
+	"\x05items\x18\x04 \x03(\v2\x19.vada.v1.ConversationItemR\x05items\x120\n" +
+	"\x05state\x18\x05 \x01(\v2\x1a.vada.v1.ConversationStateR\x05state\x123\n" +
 	"\n" +
-	"unfinished\x18\x06 \x03(\v2\x15.vada.v1.EngineTextR\n" +
+	"unfinished\x18\x06 \x03(\v2\x13.vada.v1.EngineTextR\n" +
 	"unfinished\x12\x16\n" +
-	"\x06oldest\x18\a \x01(\x03R\x06oldest\x120\n" +
-	"\x06queued\x18\t \x03(\v2\x18.vada.v1.QueuedMessageR\x06queuedJ\x04\b\b\x10\tR\x04held\"l\n" +
+	"\x06oldest\x18\a \x01(\x03R\x06oldest\x12.\n" +
+	"\x06queued\x18\t \x03(\v2\x16.vada.v1.QueuedMessageR\x06queuedJ\x04\b\b\x10\tR\x04held\"l\n" +
 	"\rQueuedMessage\x12\x1b\n" +
 	"\tprompt_id\x18\x01 \x01(\tR\bpromptId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x14\n" +
@@ -8403,20 +8403,20 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x14SessionsOlderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06before\x18\x02 \x01(\x03R\x06before\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\rR\x05limit\"v\n" +
-	"\x15SessionsOlderResponse\x121\n" +
-	"\x05items\x18\x01 \x03(\v2\x1b.vada.v1.ConversationItemR\x05items\x12\x16\n" +
+	"\x05limit\x18\x03 \x01(\rR\x05limit\"t\n" +
+	"\x15SessionsOlderResponse\x12/\n" +
+	"\x05items\x18\x01 \x03(\v2\x19.vada.v1.ConversationItemR\x05items\x12\x16\n" +
 	"\x06oldest\x18\x02 \x01(\x03R\x06oldest\x12\x12\n" +
 	"\x04more\x18\x03 \x01(\bR\x04more\")\n" +
 	"\x17SessionsBlockingRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"r\n" +
-	"\x18SessionsBlockingResponse\x12-\n" +
-	"\x05turns\x18\x01 \x03(\v2\x17.vada.v1.BlockingTurnR\x05turns\x12'\n" +
-	"\x0fblocked_seconds\x18\x02 \x01(\x03R\x0eblockedSeconds\"\x94\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"p\n" +
+	"\x18SessionsBlockingResponse\x12+\n" +
+	"\x05turns\x18\x01 \x03(\v2\x15.vada.v1.BlockingTurnR\x05turns\x12'\n" +
+	"\x0fblocked_seconds\x18\x02 \x01(\x03R\x0eblockedSeconds\"\x92\x01\n" +
 	"\fBlockingTurn\x12\x14\n" +
 	"\x05ended\x18\x01 \x01(\x03R\x05ended\x12'\n" +
-	"\x0fblocked_seconds\x18\x02 \x01(\x03R\x0eblockedSeconds\x121\n" +
-	"\alongest\x18\x03 \x01(\v2\x17.vada.v1.BlockingCallR\alongest\x12\x12\n" +
+	"\x0fblocked_seconds\x18\x02 \x01(\x03R\x0eblockedSeconds\x12/\n" +
+	"\alongest\x18\x03 \x01(\v2\x15.vada.v1.BlockingCallR\alongest\x12\x12\n" +
 	"\x04long\x18\x04 \x01(\bR\x04long\"\x9a\x01\n" +
 	"\fBlockingCall\x12\x1e\n" +
 	"\vtool_use_id\x18\x01 \x01(\tR\ttoolUseId\x12\x12\n" +
@@ -8432,29 +8432,29 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\aoptions\x18\x04 \x03(\tR\aoptions\x12\x17\n" +
 	"\aput_off\x18\x05 \x01(\bR\x06putOff\"$\n" +
 	"\fWatchRequest\x12\x14\n" +
-	"\x05after\x18\x01 \x01(\x03R\x05after\"\x8f\b\n" +
+	"\x05after\x18\x01 \x01(\x03R\x05after\"\xf3\a\n" +
 	"\rWatchResponse\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x0e\n" +
-	"\x02at\x18\x03 \x01(\x03R\x02at\x12>\n" +
-	"\rsession_added\x18\x04 \x01(\v2\x17.vada.v1.SessionAddedH\x00R\fsessionAdded\x12D\n" +
-	"\x0fsession_changed\x18\x05 \x01(\v2\x19.vada.v1.SessionChangedH\x00R\x0esessionChanged\x12D\n" +
-	"\x0fsession_removed\x18\x06 \x01(\v2\x19.vada.v1.SessionRemovedH\x00R\x0esessionRemoved\x12;\n" +
-	"\fengine_added\x18\a \x01(\v2\x16.vada.v1.EngineAddedH\x00R\vengineAdded\x12A\n" +
-	"\x0eengine_changed\x18\b \x01(\v2\x18.vada.v1.EngineChangedH\x00R\rengineChanged\x12>\n" +
-	"\rengine_prompt\x18\t \x01(\v2\x17.vada.v1.EnginePromptH\x00R\fenginePrompt\x12;\n" +
+	"\x02at\x18\x03 \x01(\x03R\x02at\x12<\n" +
+	"\rsession_added\x18\x04 \x01(\v2\x15.vada.v1.SessionAddedH\x00R\fsessionAdded\x12B\n" +
+	"\x0fsession_changed\x18\x05 \x01(\v2\x17.vada.v1.SessionChangedH\x00R\x0esessionChanged\x12B\n" +
+	"\x0fsession_removed\x18\x06 \x01(\v2\x17.vada.v1.SessionRemovedH\x00R\x0esessionRemoved\x129\n" +
+	"\fengine_added\x18\a \x01(\v2\x14.vada.v1.EngineAddedH\x00R\vengineAdded\x12?\n" +
+	"\x0eengine_changed\x18\b \x01(\v2\x16.vada.v1.EngineChangedH\x00R\rengineChanged\x12<\n" +
+	"\rengine_prompt\x18\t \x01(\v2\x15.vada.v1.EnginePromptH\x00R\fenginePrompt\x129\n" +
 	"\fengine_block\x18\n" +
-	" \x01(\v2\x16.vada.v1.EngineBlockH\x00R\vengineBlock\x12A\n" +
-	"\x0eengine_request\x18\v \x01(\v2\x18.vada.v1.EngineRequestH\x00R\rengineRequest\x12Z\n" +
-	"\x17engine_request_canceled\x18\f \x01(\v2 .vada.v1.EngineRequestCanceledH\x00R\x15engineRequestCanceled\x12H\n" +
-	"\x11engine_turn_ended\x18\r \x01(\v2\x1a.vada.v1.EngineTurnEndedH\x00R\x0fengineTurnEnded\x128\n" +
-	"\vengine_text\x18\x0e \x01(\v2\x15.vada.v1.EngineTextH\x00R\n" +
-	"engineText\x12G\n" +
-	"\x10engine_interrupt\x18\x0f \x01(\v2\x1a.vada.v1.EngineInterruptH\x00R\x0fengineInterrupt\x128\n" +
-	"\vengine_task\x18\x10 \x01(\v2\x15.vada.v1.EngineTaskH\x00R\n" +
-	"engineTask\x12E\n" +
-	"\x10engine_call_long\x18\x11 \x01(\v2\x19.vada.v1.EngineCallLongH\x00R\x0eengineCallLongB\a\n" +
+	" \x01(\v2\x14.vada.v1.EngineBlockH\x00R\vengineBlock\x12?\n" +
+	"\x0eengine_request\x18\v \x01(\v2\x16.vada.v1.EngineRequestH\x00R\rengineRequest\x12X\n" +
+	"\x17engine_request_canceled\x18\f \x01(\v2\x1e.vada.v1.EngineRequestCanceledH\x00R\x15engineRequestCanceled\x12F\n" +
+	"\x11engine_turn_ended\x18\r \x01(\v2\x18.vada.v1.EngineTurnEndedH\x00R\x0fengineTurnEnded\x126\n" +
+	"\vengine_text\x18\x0e \x01(\v2\x13.vada.v1.EngineTextH\x00R\n" +
+	"engineText\x12E\n" +
+	"\x10engine_interrupt\x18\x0f \x01(\v2\x18.vada.v1.EngineInterruptH\x00R\x0fengineInterrupt\x126\n" +
+	"\vengine_task\x18\x10 \x01(\v2\x13.vada.v1.EngineTaskH\x00R\n" +
+	"engineTask\x12C\n" +
+	"\x10engine_call_long\x18\x11 \x01(\v2\x17.vada.v1.EngineCallLongH\x00R\x0eengineCallLongB\a\n" +
 	"\x05event\":\n" +
 	"\fSessionAdded\x12\x16\n" +
 	"\x06server\x18\x01 \x01(\tR\x06server\x12\x12\n" +
@@ -8638,7 +8638,7 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x15EngineRequestCanceled\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1e\n" +
-	"\vtool_use_id\x18\x02 \x01(\tR\ttoolUseId\"\xbc\x02\n" +
+	"\vtool_use_id\x18\x02 \x01(\tR\ttoolUseId\"\xba\x02\n" +
 	"\x0fEngineTurnEnded\x12\x18\n" +
 	"\asubtype\x18\x01 \x01(\tR\asubtype\x12\x19\n" +
 	"\bis_error\x18\x02 \x01(\bR\aisError\x12'\n" +
@@ -8646,8 +8646,8 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x06result\x18\x04 \x01(\tR\x06result\x12\x16\n" +
 	"\x06origin\x18\x05 \x01(\tR\x06origin\x12+\n" +
 	"\x11owner_interrupted\x18\x06 \x01(\bR\x10ownerInterrupted\x12'\n" +
-	"\x0fblocked_seconds\x18\a \x01(\x03R\x0eblockedSeconds\x121\n" +
-	"\alongest\x18\b \x01(\v2\x17.vada.v1.BlockingCallR\alongest\x12\x12\n" +
+	"\x0fblocked_seconds\x18\a \x01(\x03R\x0eblockedSeconds\x12/\n" +
+	"\alongest\x18\b \x01(\v2\x15.vada.v1.BlockingCallR\alongest\x12\x12\n" +
 	"\x04long\x18\t \x01(\bR\x04long\"p\n" +
 	"\x0eEngineCallLong\x12\x1e\n" +
 	"\vtool_use_id\x18\x01 \x01(\tR\ttoolUseId\x12\x12\n" +
@@ -8674,9 +8674,9 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x12parent_tool_use_id\x18\x03 \x01(\tR\x0fparentToolUseId\x12\x12\n" +
 	"\x04kind\x18\x04 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04text\x18\x05 \x01(\tR\x04text\"\x12\n" +
-	"\x10PanesListRequest\":\n" +
-	"\x11PanesListResponse\x12%\n" +
-	"\x05panes\x18\x01 \x03(\v2\x0f.vada.v1.PaneR\x05panes\"\xe7\x05\n" +
+	"\x10PanesListRequest\"8\n" +
+	"\x11PanesListResponse\x12#\n" +
+	"\x05panes\x18\x01 \x03(\v2\r.vada.v1.PaneR\x05panes\"\xe3\x05\n" +
 	"\x04Pane\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x18\n" +
@@ -8698,8 +8698,8 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x0eclaude_session\x18\x11 \x01(\tR\rclaudeSession\x12#\n" +
 	"\rquestion_hash\x18\x12 \x01(\tR\fquestionHash\x12!\n" +
 	"\fnewest_reply\x18\x13 \x01(\x03R\vnewestReply\x12\"\n" +
-	"\rlast_turn_end\x18\x14 \x01(\x03R\vlastTurnEnd\x12\x1b\n" +
-	"\tvada_id\x18\x15 \x01(\tR\bvadaId\x12\x17\n" +
+	"\rlast_turn_end\x18\x14 \x01(\x03R\vlastTurnEnd\x12\x17\n" +
+	"\avada_id\x18\x15 \x01(\tR\x06vadaId\x12\x17\n" +
 	"\aput_off\x18\x16 \x01(\bR\x06putOff\x12\x18\n" +
 	"\aunbound\x18\x17 \x01(\bR\aunbound\x12\x12\n" +
 	"\x04held\x18\x18 \x01(\bR\x04held\x12 \n" +
@@ -8716,12 +8716,12 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x13ConversationRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x12\n" +
-	"\x04host\x18\x03 \x01(\tR\x04host\"\xdc\x01\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\"\xd6\x01\n" +
 	"\x14ConversationResponse\x12\x16\n" +
-	"\x06origin\x18\x01 \x01(\tR\x06origin\x121\n" +
-	"\x05items\x18\x02 \x03(\v2\x1b.vada.v1.ConversationItemR\x05items\x123\n" +
-	"\awaiting\x18\x04 \x03(\v2\x19.vada.v1.WaitingMessageR\awaiting\x128\n" +
-	"\acontext\x18\x05 \x01(\v2\x1e.vada.v1.ConversationContextR\acontextJ\x04\b\x03\x10\x04R\x04goal\"\xc6\x04\n" +
+	"\x06origin\x18\x01 \x01(\tR\x06origin\x12/\n" +
+	"\x05items\x18\x02 \x03(\v2\x19.vada.v1.ConversationItemR\x05items\x121\n" +
+	"\awaiting\x18\x04 \x03(\v2\x17.vada.v1.WaitingMessageR\awaiting\x126\n" +
+	"\acontext\x18\x05 \x01(\v2\x1c.vada.v1.ConversationContextR\acontextJ\x04\b\x03\x10\x04R\x04goal\"\xc6\x04\n" +
 	"\x10ConversationItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\x03R\x04time\x12\x12\n" +
@@ -8760,17 +8760,17 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"transcript\x18\x03 \x01(\tR\n" +
 	"transcript\x12\x14\n" +
 	"\x05after\x18\x04 \x01(\x03R\x05after\x12\x12\n" +
-	"\x04host\x18\x05 \x01(\tR\x04host\"\x99\x02\n" +
+	"\x04host\x18\x05 \x01(\tR\x04host\"\x93\x02\n" +
 	"\x19WatchConversationResponse\x12\x1e\n" +
 	"\n" +
 	"transcript\x18\x01 \x01(\tR\n" +
 	"transcript\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12\x14\n" +
-	"\x05reset\x18\x03 \x01(\bR\x05reset\x121\n" +
-	"\x05items\x18\x04 \x03(\v2\x1b.vada.v1.ConversationItemR\x05items\x122\n" +
-	"\x05state\x18\x05 \x01(\v2\x1c.vada.v1.ConversationStateR\x05state\x125\n" +
+	"\x05reset\x18\x03 \x01(\bR\x05reset\x12/\n" +
+	"\x05items\x18\x04 \x03(\v2\x19.vada.v1.ConversationItemR\x05items\x120\n" +
+	"\x05state\x18\x05 \x01(\v2\x1a.vada.v1.ConversationStateR\x05state\x123\n" +
 	"\n" +
-	"unfinished\x18\x06 \x03(\v2\x15.vada.v1.EngineTextR\n" +
+	"unfinished\x18\x06 \x03(\v2\x13.vada.v1.EngineTextR\n" +
 	"unfinished\x12\x16\n" +
 	"\x06oldest\x18\a \x01(\x03R\x06oldest\"\x84\x01\n" +
 	"\fOlderRequest\x12\x12\n" +
@@ -8780,9 +8780,9 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"transcript\x12\x16\n" +
 	"\x06before\x18\x03 \x01(\x03R\x06before\x12\x14\n" +
 	"\x05limit\x18\x04 \x01(\rR\x05limit\x12\x12\n" +
-	"\x04host\x18\x05 \x01(\tR\x04host\"n\n" +
-	"\rOlderResponse\x121\n" +
-	"\x05items\x18\x01 \x03(\v2\x1b.vada.v1.ConversationItemR\x05items\x12\x16\n" +
+	"\x04host\x18\x05 \x01(\tR\x04host\"l\n" +
+	"\rOlderResponse\x12/\n" +
+	"\x05items\x18\x01 \x03(\v2\x19.vada.v1.ConversationItemR\x05items\x12\x16\n" +
 	"\x06oldest\x18\x02 \x01(\x03R\x06oldest\x12\x12\n" +
 	"\x04more\x18\x03 \x01(\bR\x04more\"R\n" +
 	"\x12PanesRenameRequest\x12\x12\n" +
@@ -8790,24 +8790,24 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
 	"\x04host\x18\x03 \x01(\tR\x04host\"-\n" +
 	"\x13PanesRenameResponse\x12\x16\n" +
-	"\x06queued\x18\x01 \x01(\bR\x06queued\"\xc8\x04\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"\xb8\x04\n" +
 	"\x11ConversationState\x12\x16\n" +
-	"\x06origin\x18\x01 \x01(\tR\x06origin\x123\n" +
-	"\awaiting\x18\x03 \x03(\v2\x19.vada.v1.WaitingMessageR\awaiting\x128\n" +
-	"\acontext\x18\x04 \x01(\v2\x1e.vada.v1.ConversationContextR\acontext\x12#\n" +
-	"\x04pane\x18\x05 \x01(\v2\x0f.vada.v1.PaneR\x04pane\x124\n" +
-	"\asession\x18\x06 \x01(\v2\x1a.vada.v1.HeadlessSessionR\asession\x120\n" +
-	"\arequest\x18\a \x01(\v2\x16.vada.v1.OpenRequestR\arequest\x12\"\n" +
-	"\finterrupting\x18\b \x01(\bR\finterrupting\x121\n" +
-	"\apending\x18\t \x03(\v2\x17.vada.v1.PendingEventR\apending\x129\n" +
+	"\x06origin\x18\x01 \x01(\tR\x06origin\x121\n" +
+	"\awaiting\x18\x03 \x03(\v2\x17.vada.v1.WaitingMessageR\awaiting\x126\n" +
+	"\acontext\x18\x04 \x01(\v2\x1c.vada.v1.ConversationContextR\acontext\x12!\n" +
+	"\x04pane\x18\x05 \x01(\v2\r.vada.v1.PaneR\x04pane\x122\n" +
+	"\asession\x18\x06 \x01(\v2\x18.vada.v1.HeadlessSessionR\asession\x12.\n" +
+	"\arequest\x18\a \x01(\v2\x14.vada.v1.OpenRequestR\arequest\x12\"\n" +
+	"\finterrupting\x18\b \x01(\bR\finterrupting\x12/\n" +
+	"\apending\x18\t \x03(\v2\x15.vada.v1.PendingEventR\apending\x127\n" +
 	"\n" +
 	"background\x18\n" +
-	" \x03(\v2\x19.vada.v1.BackgroundTaskR\n" +
+	" \x03(\v2\x17.vada.v1.BackgroundTaskR\n" +
 	"background\x12-\n" +
 	"\x12interrupting_since\x18\v \x01(\x03R\x11interruptingSince\x12\x1d\n" +
 	"\n" +
-	"turn_since\x18\f \x01(\x03R\tturnSince\x123\n" +
-	"\bblocking\x18\r \x01(\v2\x17.vada.v1.BlockingCallR\bblockingJ\x04\b\x02\x10\x03R\x04goal\"\x90\x02\n" +
+	"turn_since\x18\f \x01(\x03R\tturnSince\x121\n" +
+	"\bblocking\x18\r \x01(\v2\x15.vada.v1.BlockingCallR\bblockingJ\x04\b\x02\x10\x03R\x04goal\"\x90\x02\n" +
 	"\fPendingEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
@@ -8859,13 +8859,13 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x12PullQueuedResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"<\n" +
 	"\x11HostStatusRequest\x12'\n" +
-	"\x0finclude_folders\x18\x01 \x01(\bR\x0eincludeFolders\"\xc1\x01\n" +
+	"\x0finclude_folders\x18\x01 \x01(\bR\x0eincludeFolders\"\xbd\x01\n" +
 	"\x12HostStatusResponse\x12\x12\n" +
-	"\x04host\x18\x01 \x01(\tR\x04host\x12)\n" +
-	"\x05stats\x18\x02 \x03(\v2\x13.vada.v1.HostStatR\x05stats\x12\x1d\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12'\n" +
+	"\x05stats\x18\x02 \x03(\v2\x11.vada.v1.HostStatR\x05stats\x12\x1d\n" +
 	"\n" +
-	"page_build\x18\x03 \x01(\tR\tpageBuild\x12*\n" +
-	"\x05hosts\x18\x04 \x03(\v2\x14.vada.v1.HostEntryR\x05hosts\x12!\n" +
+	"page_build\x18\x03 \x01(\tR\tpageBuild\x12(\n" +
+	"\x05hosts\x18\x04 \x03(\v2\x12.vada.v1.HostEntryR\x05hosts\x12!\n" +
 	"\fdefault_host\x18\x05 \x01(\tR\vdefaultHost\"w\n" +
 	"\bHostStat\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
@@ -8873,7 +8873,7 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\apercent\x18\x03 \x01(\x01H\x00R\apercent\x88\x01\x01\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\tR\x05levelB\n" +
 	"\n" +
-	"\b_percent\"\xc6\x04\n" +
+	"\b_percent\"\xba\x04\n" +
 	"\tHostEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fload_percent\x18\x02 \x01(\x01R\vloadPercent\x12%\n" +
@@ -8882,15 +8882,15 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x05heard\x18\x05 \x01(\x03R\x05heard\x12!\n" +
 	"\finbox_queued\x18\x06 \x01(\rR\vinboxQueued\x12(\n" +
 	"\x10inbox_oldest_age\x18\a \x01(\x03R\x0einboxOldestAge\x12\x18\n" +
-	"\awaiting\x18\b \x01(\bR\awaiting\x12)\n" +
-	"\x05stats\x18\t \x03(\v2\x13.vada.v1.HostStatR\x05stats\x12!\n" +
+	"\awaiting\x18\b \x01(\bR\awaiting\x12'\n" +
+	"\x05stats\x18\t \x03(\v2\x11.vada.v1.HostStatR\x05stats\x12!\n" +
 	"\fstats_unread\x18\n" +
-	" \x01(\tR\vstatsUnread\x12$\n" +
-	"\x03cpu\x18\v \x01(\v2\x12.vada.v1.HostCpuR\x03cpu\x12-\n" +
-	"\x06memory\x18\f \x01(\v2\x15.vada.v1.HostMemoryR\x06memory\x12'\n" +
-	"\x04disk\x18\r \x01(\v2\x13.vada.v1.HostDiskR\x04disk\x12$\n" +
-	"\x03net\x18\x0e \x01(\v2\x12.vada.v1.HostNetR\x03net\x124\n" +
-	"\x06recent\x18\x0f \x03(\v2\x1c.vada.v1.HostRecentReadingR\x06recent\x12\x18\n" +
+	" \x01(\tR\vstatsUnread\x12\"\n" +
+	"\x03cpu\x18\v \x01(\v2\x10.vada.v1.HostCpuR\x03cpu\x12+\n" +
+	"\x06memory\x18\f \x01(\v2\x13.vada.v1.HostMemoryR\x06memory\x12%\n" +
+	"\x04disk\x18\r \x01(\v2\x11.vada.v1.HostDiskR\x04disk\x12\"\n" +
+	"\x03net\x18\x0e \x01(\v2\x10.vada.v1.HostNetR\x03net\x122\n" +
+	"\x06recent\x18\x0f \x03(\v2\x1a.vada.v1.HostRecentReadingR\x06recent\x12\x18\n" +
 	"\afolders\x18\x10 \x03(\tR\afolders\",\n" +
 	"\aHostCpu\x12!\n" +
 	"\fbusy_percent\x18\x01 \x01(\x01R\vbusyPercent\"p\n" +
@@ -8906,13 +8906,13 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x13write_bytes_per_sec\x18\x03 \x01(\x04R\x10writeBytesPerSec\"[\n" +
 	"\aHostNet\x12'\n" +
 	"\x10rx_bytes_per_sec\x18\x01 \x01(\x04R\rrxBytesPerSec\x12'\n" +
-	"\x10tx_bytes_per_sec\x18\x02 \x01(\x04R\rtxBytesPerSec\"\xc7\x01\n" +
+	"\x10tx_bytes_per_sec\x18\x02 \x01(\x04R\rtxBytesPerSec\"\xbf\x01\n" +
 	"\x11HostRecentReading\x12\x0e\n" +
-	"\x02at\x18\x01 \x01(\x03R\x02at\x12$\n" +
-	"\x03cpu\x18\x02 \x01(\v2\x12.vada.v1.HostCpuR\x03cpu\x12-\n" +
-	"\x06memory\x18\x03 \x01(\v2\x15.vada.v1.HostMemoryR\x06memory\x12'\n" +
-	"\x04disk\x18\x04 \x01(\v2\x13.vada.v1.HostDiskR\x04disk\x12$\n" +
-	"\x03net\x18\x05 \x01(\v2\x12.vada.v1.HostNetR\x03net\"Y\n" +
+	"\x02at\x18\x01 \x01(\x03R\x02at\x12\"\n" +
+	"\x03cpu\x18\x02 \x01(\v2\x10.vada.v1.HostCpuR\x03cpu\x12+\n" +
+	"\x06memory\x18\x03 \x01(\v2\x13.vada.v1.HostMemoryR\x06memory\x12%\n" +
+	"\x04disk\x18\x04 \x01(\v2\x11.vada.v1.HostDiskR\x04disk\x12\"\n" +
+	"\x03net\x18\x05 \x01(\v2\x10.vada.v1.HostNetR\x03net\"Y\n" +
 	"\x0fRegisterRequest\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
 	"\x06p256dh\x18\x02 \x01(\tR\x06p256dh\x12\x12\n" +
@@ -8923,9 +8923,9 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x12UnregisterResponse\" \n" +
 	"\n" +
 	"AskRequest\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"7\n" +
-	"\vAskResponse\x12(\n" +
-	"\x04rows\x18\x01 \x03(\v2\x14.vada.v1.PickerRowR\x04rows\"\x9d\x01\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"5\n" +
+	"\vAskResponse\x12&\n" +
+	"\x04rows\x18\x01 \x03(\v2\x12.vada.v1.PickerRowR\x04rows\"\x9d\x01\n" +
 	"\tPickerRow\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x10\n" +
@@ -8940,9 +8940,9 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\vRunResponse\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\"$\n" +
 	"\x0eProposeRequest\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"I\n" +
-	"\x0fProposeResponse\x126\n" +
-	"\tproposals\x18\x01 \x03(\v2\x18.vada.v1.StartProposalR\tproposals\"5\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"G\n" +
+	"\x0fProposeResponse\x124\n" +
+	"\tproposals\x18\x01 \x03(\v2\x16.vada.v1.StartProposalR\tproposals\"5\n" +
 	"\rStartProposal\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\"\xc8\x01\n" +
@@ -8955,56 +8955,55 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"foreground\x18\x05 \x01(\bR\n" +
 	"foregroundB\t\n" +
 	"\aviewingJ\x04\b\x04\x10\x05R\fviewing_epic\"\x18\n" +
-	"\x16PresenceReportResponse2\xa7\x03\n" +
-	"\bSessions\x127\n" +
-	"\x04List\x12\x16.vada.v1.ListRequest\x1a\x17.vada.v1.ListResponse\x12O\n" +
-	"\fListHeadless\x12\x1e.vada.v1.ListHeadlessRequest\x1a\x1f.vada.v1.ListHeadlessResponse\x12p\n" +
-	"\x11WatchConversation\x12+.vada.v1.SessionsWatchConversationRequest\x1a,.vada.v1.SessionsWatchConversationResponse0\x01\x12J\n" +
-	"\x05Older\x12\x1f.vada.v1.SessionsOlderRequest\x1a .vada.v1.SessionsOlderResponse\x12S\n" +
-	"\bBlocking\x12\".vada.v1.SessionsBlockingRequest\x1a#.vada.v1.SessionsBlockingResponse2F\n" +
-	"\x06Events\x12<\n" +
-	"\x05Watch\x12\x17.vada.v1.WatchRequest\x1a\x18.vada.v1.WatchResponse0\x012\x8a\a\n" +
-	"\aControl\x12:\n" +
-	"\x05Start\x12\x17.vada.v1.StartRequest\x1a\x18.vada.v1.StartResponse\x124\n" +
-	"\x03Say\x12\x15.vada.v1.SayRequest\x1a\x16.vada.v1.SayResponse\x12=\n" +
-	"\x06Answer\x12\x18.vada.v1.AnswerRequest\x1a\x19.vada.v1.AnswerResponse\x12F\n" +
-	"\tInterrupt\x12\x1b.vada.v1.InterruptRequest\x1a\x1c.vada.v1.InterruptResponse\x12@\n" +
-	"\aDecline\x12\x19.vada.v1.DeclineRequest\x1a\x1a.vada.v1.DeclineResponse\x127\n" +
-	"\x04Stop\x12\x16.vada.v1.StopRequest\x1a\x17.vada.v1.StopResponse\x127\n" +
-	"\x04Seen\x12\x16.vada.v1.SeenRequest\x1a\x17.vada.v1.SeenResponse\x12=\n" +
-	"\x06Resume\x12\x18.vada.v1.ResumeRequest\x1a\x19.vada.v1.ResumeResponse\x12C\n" +
-	"\bWithdraw\x12\x1a.vada.v1.WithdrawRequest\x1a\x1b.vada.v1.WithdrawResponse\x12=\n" +
-	"\x06NotNow\x12\x18.vada.v1.NotNowRequest\x1a\x19.vada.v1.NotNowResponse\x12F\n" +
-	"\tBringBack\x12\x1b.vada.v1.BringBackRequest\x1a\x1c.vada.v1.BringBackResponse\x12=\n" +
-	"\x06Rename\x12\x18.vada.v1.RenameRequest\x1a\x19.vada.v1.RenameResponse\x12@\n" +
-	"\aArchive\x12\x19.vada.v1.ArchiveRequest\x1a\x1a.vada.v1.ArchiveResponse\x12F\n" +
-	"\tUnarchive\x12\x1b.vada.v1.UnarchiveRequest\x1a\x1c.vada.v1.UnarchiveResponse2\xdb\x05\n" +
-	"\x05Panes\x12A\n" +
-	"\x04List\x12\x1b.vada.v1.PanesListRequest\x1a\x1c.vada.v1.PanesListResponse\x12=\n" +
-	"\x06Screen\x12\x18.vada.v1.ScreenRequest\x1a\x19.vada.v1.ScreenResponse\x12O\n" +
-	"\fConversation\x12\x1e.vada.v1.ConversationRequest\x1a\x1f.vada.v1.ConversationResponse\x12C\n" +
-	"\bSendText\x12\x1a.vada.v1.SendTextRequest\x1a\x1b.vada.v1.SendTextResponse\x12C\n" +
-	"\bSendKeys\x12\x1a.vada.v1.SendKeysRequest\x1a\x1b.vada.v1.SendKeysResponse\x12C\n" +
-	"\bMarkSeen\x12\x1a.vada.v1.MarkSeenRequest\x1a\x1b.vada.v1.MarkSeenResponse\x12I\n" +
+	"\x16PresenceReportResponse2\x93\x03\n" +
+	"\bSessions\x123\n" +
+	"\x04List\x12\x14.vada.v1.ListRequest\x1a\x15.vada.v1.ListResponse\x12K\n" +
+	"\fListHeadless\x12\x1c.vada.v1.ListHeadlessRequest\x1a\x1d.vada.v1.ListHeadlessResponse\x12l\n" +
+	"\x11WatchConversation\x12).vada.v1.SessionsWatchConversationRequest\x1a*.vada.v1.SessionsWatchConversationResponse0\x01\x12F\n" +
+	"\x05Older\x12\x1d.vada.v1.SessionsOlderRequest\x1a\x1e.vada.v1.SessionsOlderResponse\x12O\n" +
+	"\bBlocking\x12 .vada.v1.SessionsBlockingRequest\x1a!.vada.v1.SessionsBlockingResponse2B\n" +
+	"\x06Events\x128\n" +
+	"\x05Watch\x12\x15.vada.v1.WatchRequest\x1a\x16.vada.v1.WatchResponse0\x012\xd2\x06\n" +
+	"\aControl\x126\n" +
+	"\x05Start\x12\x15.vada.v1.StartRequest\x1a\x16.vada.v1.StartResponse\x120\n" +
+	"\x03Say\x12\x13.vada.v1.SayRequest\x1a\x14.vada.v1.SayResponse\x129\n" +
+	"\x06Answer\x12\x16.vada.v1.AnswerRequest\x1a\x17.vada.v1.AnswerResponse\x12B\n" +
+	"\tInterrupt\x12\x19.vada.v1.InterruptRequest\x1a\x1a.vada.v1.InterruptResponse\x12<\n" +
+	"\aDecline\x12\x17.vada.v1.DeclineRequest\x1a\x18.vada.v1.DeclineResponse\x123\n" +
+	"\x04Stop\x12\x14.vada.v1.StopRequest\x1a\x15.vada.v1.StopResponse\x123\n" +
+	"\x04Seen\x12\x14.vada.v1.SeenRequest\x1a\x15.vada.v1.SeenResponse\x129\n" +
+	"\x06Resume\x12\x16.vada.v1.ResumeRequest\x1a\x17.vada.v1.ResumeResponse\x12?\n" +
+	"\bWithdraw\x12\x18.vada.v1.WithdrawRequest\x1a\x19.vada.v1.WithdrawResponse\x129\n" +
+	"\x06NotNow\x12\x16.vada.v1.NotNowRequest\x1a\x17.vada.v1.NotNowResponse\x12B\n" +
+	"\tBringBack\x12\x19.vada.v1.BringBackRequest\x1a\x1a.vada.v1.BringBackResponse\x129\n" +
+	"\x06Rename\x12\x16.vada.v1.RenameRequest\x1a\x17.vada.v1.RenameResponse\x12<\n" +
+	"\aArchive\x12\x17.vada.v1.ArchiveRequest\x1a\x18.vada.v1.ArchiveResponse\x12B\n" +
+	"\tUnarchive\x12\x19.vada.v1.UnarchiveRequest\x1a\x1a.vada.v1.UnarchiveResponse2\xb3\x05\n" +
+	"\x05Panes\x12=\n" +
+	"\x04List\x12\x19.vada.v1.PanesListRequest\x1a\x1a.vada.v1.PanesListResponse\x129\n" +
+	"\x06Screen\x12\x16.vada.v1.ScreenRequest\x1a\x17.vada.v1.ScreenResponse\x12K\n" +
+	"\fConversation\x12\x1c.vada.v1.ConversationRequest\x1a\x1d.vada.v1.ConversationResponse\x12?\n" +
+	"\bSendText\x12\x18.vada.v1.SendTextRequest\x1a\x19.vada.v1.SendTextResponse\x12?\n" +
+	"\bSendKeys\x12\x18.vada.v1.SendKeysRequest\x1a\x19.vada.v1.SendKeysResponse\x12?\n" +
+	"\bMarkSeen\x12\x18.vada.v1.MarkSeenRequest\x1a\x19.vada.v1.MarkSeenResponse\x12E\n" +
 	"\n" +
-	"PullQueued\x12\x1c.vada.v1.PullQueuedRequest\x1a\x1d.vada.v1.PullQueuedResponse\x12`\n" +
-	"\x11WatchConversation\x12#.vada.v1.WatchConversationRequest\x1a$.vada.v1.WatchConversationResponse0\x01\x12:\n" +
-	"\x05Older\x12\x17.vada.v1.OlderRequest\x1a\x18.vada.v1.OlderResponse\x12G\n" +
-	"\x06Rename\x12\x1d.vada.v1.PanesRenameRequest\x1a\x1e.vada.v1.PanesRenameResponse2M\n" +
-	"\x04Host\x12E\n" +
-	"\x06Status\x12\x1c.vada.v1.HostStatusRequest\x1a\x1d.vada.v1.HostStatusResponse2Y\n" +
-	"\bPresence\x12M\n" +
-	"\x06Report\x12 .vada.v1.PresenceReportRequest\x1a!.vada.v1.PresenceReportResponse2\x96\x01\n" +
-	"\x04Push\x12C\n" +
-	"\bRegister\x12\x1a.vada.v1.RegisterRequest\x1a\x1b.vada.v1.RegisterResponse\x12I\n" +
+	"PullQueued\x12\x1a.vada.v1.PullQueuedRequest\x1a\x1b.vada.v1.PullQueuedResponse\x12\\\n" +
+	"\x11WatchConversation\x12!.vada.v1.WatchConversationRequest\x1a\".vada.v1.WatchConversationResponse0\x01\x126\n" +
+	"\x05Older\x12\x15.vada.v1.OlderRequest\x1a\x16.vada.v1.OlderResponse\x12C\n" +
+	"\x06Rename\x12\x1b.vada.v1.PanesRenameRequest\x1a\x1c.vada.v1.PanesRenameResponse2I\n" +
+	"\x04Host\x12A\n" +
+	"\x06Status\x12\x1a.vada.v1.HostStatusRequest\x1a\x1b.vada.v1.HostStatusResponse2U\n" +
+	"\bPresence\x12I\n" +
+	"\x06Report\x12\x1e.vada.v1.PresenceReportRequest\x1a\x1f.vada.v1.PresenceReportResponse2\x8e\x01\n" +
+	"\x04Push\x12?\n" +
+	"\bRegister\x12\x18.vada.v1.RegisterRequest\x1a\x19.vada.v1.RegisterResponse\x12E\n" +
 	"\n" +
-	"Unregister\x12\x1c.vada.v1.UnregisterRequest\x1a\x1d.vada.v1.UnregisterResponse2\xb6\x01\n" +
-	"\x06Picker\x124\n" +
-	"\x03Ask\x12\x15.vada.v1.AskRequest\x1a\x16.vada.v1.AskResponse\x124\n" +
-	"\x03Run\x12\x15.vada.v1.RunRequest\x1a\x16.vada.v1.RunResponse\x12@\n" +
-	"\aPropose\x12\x19.vada.v1.ProposeRequest\x1a\x1a.vada.v1.ProposeResponseB\x9e\x01\n" +
-	"\rcom.vada.v1B\vVadaProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03OXX\xaa\x02\tVada.V1\xca\x02\tVada\\V1\xe2\x02\x15Vada\\V1\\GPBMetadata\xea\x02\n" +
-	"Vada::V1b\x06proto3"
+	"Unregister\x12\x1a.vada.v1.UnregisterRequest\x1a\x1b.vada.v1.UnregisterResponse2\xaa\x01\n" +
+	"\x06Picker\x120\n" +
+	"\x03Ask\x12\x13.vada.v1.AskRequest\x1a\x14.vada.v1.AskResponse\x120\n" +
+	"\x03Run\x12\x13.vada.v1.RunRequest\x1a\x14.vada.v1.RunResponse\x12<\n" +
+	"\aPropose\x12\x17.vada.v1.ProposeRequest\x1a\x18.vada.v1.ProposeResponseB\x8e\x01\n" +
+	"\vcom.vada.v1B\tVadaProtoP\x01Z7github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03VXX\xaa\x02\aVada.V1\xca\x02\aVada\\V1\xe2\x02\x13Vada\\V1\\GPBMetadata\xea\x02\bVada::V1b\x06proto3"
 
 var (
 	file_vada_v1_vada_proto_rawDescOnce sync.Once

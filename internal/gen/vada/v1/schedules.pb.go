@@ -1608,7 +1608,7 @@ var File_vada_v1_schedules_proto protoreflect.FileDescriptor
 
 const file_vada_v1_schedules_proto_rawDesc = "" +
 	"\n" +
-	"\x19vada/v1/schedules.proto\x12\tvada.v1\"7\n" +
+	"\x17vada/v1/schedules.proto\x12\avada.v1\"7\n" +
 	"\x0fScheduleProject\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\"g\n" +
@@ -1631,62 +1631,62 @@ const file_vada_v1_schedules_proto_rawDesc = "" +
 	"\x04_dirB\n" +
 	"\n" +
 	"\b_harnessB\b\n" +
-	"\x06_model\"\xd8\x05\n" +
+	"\x06_model\"\xcc\x05\n" +
 	"\bSchedule\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x124\n" +
-	"\aproject\x18\x02 \x01(\v2\x1a.vada.v1.ScheduleProjectR\aproject\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
+	"\aproject\x18\x02 \x01(\v2\x18.vada.v1.ScheduleProjectR\aproject\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x16\n" +
-	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x121\n" +
-	"\x06timing\x18\x05 \x01(\v2\x19.vada.v1.ScheduleTimingR\x06timing\x12\x16\n" +
+	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x12/\n" +
+	"\x06timing\x18\x05 \x01(\v2\x17.vada.v1.ScheduleTimingR\x06timing\x12\x16\n" +
 	"\x06status\x18\x06 \x01(\tR\x06status\x12\x19\n" +
 	"\bnext_run\x18\a \x01(\x03R\anextRun\x12\"\n" +
 	"\rnext_run_text\x18\b \x01(\tR\vnextRunText\x12\x18\n" +
-	"\acreator\x18\t \x01(\tR\acreator\x12:\n" +
+	"\acreator\x18\t \x01(\tR\acreator\x128\n" +
 	"\tinherited\x18\n" +
-	" \x01(\v2\x1c.vada.v1.ScheduleSelectionR\tinherited\x12:\n" +
-	"\toverrides\x18\v \x01(\v2\x1c.vada.v1.ScheduleOverridesR\toverrides\x12:\n" +
-	"\teffective\x18\f \x01(\v2\x1c.vada.v1.ScheduleSelectionR\teffective\x12\x18\n" +
+	" \x01(\v2\x1a.vada.v1.ScheduleSelectionR\tinherited\x128\n" +
+	"\toverrides\x18\v \x01(\v2\x1a.vada.v1.ScheduleOverridesR\toverrides\x128\n" +
+	"\teffective\x18\f \x01(\v2\x1a.vada.v1.ScheduleSelectionR\teffective\x12\x18\n" +
 	"\aproblem\x18\r \x01(\tR\aproblem\x12#\n" +
-	"\rproblem_since\x18\x0e \x01(\x03R\fproblemSince\x125\n" +
+	"\rproblem_since\x18\x0e \x01(\x03R\fproblemSince\x123\n" +
 	"\n" +
-	"latest_run\x18\x0f \x01(\v2\x16.vada.v1.ScheduleRunR\tlatestRun\x12\x1b\n" +
+	"latest_run\x18\x0f \x01(\v2\x14.vada.v1.ScheduleRunR\tlatestRun\x12\x1b\n" +
 	"\trun_count\x18\x10 \x01(\x03R\brunCount\x12\x18\n" +
 	"\acreated\x18\x11 \x01(\x03R\acreated\x12\x18\n" +
 	"\aupdated\x18\x12 \x01(\x03R\aupdated\x12\x18\n" +
 	"\aversion\x18\x13 \x01(\x03R\aversion\x12\x1f\n" +
 	"\vprimary_dir\x18\x14 \x01(\tR\n" +
-	"primaryDir\"\x9f\x02\n" +
+	"primaryDir\"\x9d\x02\n" +
 	"\vScheduleRun\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x03R\x06number\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x18\n" +
 	"\atrigger\x18\x03 \x01(\tR\atrigger\x12\x10\n" +
 	"\x03due\x18\x04 \x01(\x03R\x03due\x12\x18\n" +
 	"\astarted\x18\x05 \x01(\x03R\astarted\x12\x16\n" +
-	"\x06missed\x18\x06 \x01(\x03R\x06missed\x12:\n" +
-	"\tselection\x18\a \x01(\v2\x1c.vada.v1.ScheduleSelectionR\tselection\x12\x14\n" +
+	"\x06missed\x18\x06 \x01(\x03R\x06missed\x128\n" +
+	"\tselection\x18\a \x01(\v2\x1a.vada.v1.ScheduleSelectionR\tselection\x12\x14\n" +
 	"\x05title\x18\b \x01(\tR\x05title\x12\x14\n" +
 	"\x05state\x18\t \x01(\tR\x05state\x12\x18\n" +
 	"\afailure\x18\n" +
-	" \x01(\tR\afailure\"\x95\x02\n" +
-	"\x16SchedulesCreateRequest\x124\n" +
-	"\aproject\x18\x01 \x01(\v2\x1a.vada.v1.ScheduleProjectR\aproject\x12\x18\n" +
+	" \x01(\tR\afailure\"\x8f\x02\n" +
+	"\x16SchedulesCreateRequest\x122\n" +
+	"\aproject\x18\x01 \x01(\v2\x18.vada.v1.ScheduleProjectR\aproject\x12\x18\n" +
 	"\acreator\x18\x02 \x01(\tR\acreator\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x16\n" +
-	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x121\n" +
-	"\x06timing\x18\x05 \x01(\v2\x19.vada.v1.ScheduleTimingR\x06timing\x12:\n" +
-	"\toverrides\x18\x06 \x01(\v2\x1c.vada.v1.ScheduleOverridesR\toverrides\x12\x0e\n" +
-	"\x02id\x18\a \x01(\tR\x02id\"J\n" +
-	"\x17SchedulesCreateResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.vada.v1.ScheduleR\bschedule\"\xa4\x01\n" +
-	"\x14SchedulesListRequest\x124\n" +
-	"\aproject\x18\x01 \x01(\v2\x1a.vada.v1.ScheduleProjectR\aproject\x12\x1d\n" +
+	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x12/\n" +
+	"\x06timing\x18\x05 \x01(\v2\x17.vada.v1.ScheduleTimingR\x06timing\x128\n" +
+	"\toverrides\x18\x06 \x01(\v2\x1a.vada.v1.ScheduleOverridesR\toverrides\x12\x0e\n" +
+	"\x02id\x18\a \x01(\tR\x02id\"H\n" +
+	"\x17SchedulesCreateResponse\x12-\n" +
+	"\bschedule\x18\x01 \x01(\v2\x11.vada.v1.ScheduleR\bschedule\"\xa2\x01\n" +
+	"\x14SchedulesListRequest\x122\n" +
+	"\aproject\x18\x01 \x01(\v2\x18.vada.v1.ScheduleProjectR\aproject\x12\x1d\n" +
 	"\n" +
 	"trim_ended\x18\x02 \x01(\bR\ttrimEnded\x12&\n" +
 	"\findex_offset\x18\x03 \x01(\x03H\x00R\vindexOffset\x88\x01\x01B\x0f\n" +
-	"\r_index_offset\"\xb6\x01\n" +
-	"\x15SchedulesListResponse\x121\n" +
-	"\tschedules\x18\x01 \x03(\v2\x13.vada.v1.ScheduleR\tschedules\x124\n" +
-	"\aproject\x18\x02 \x01(\v2\x1a.vada.v1.ScheduleProjectR\aproject\x12$\n" +
+	"\r_index_offset\"\xb2\x01\n" +
+	"\x15SchedulesListResponse\x12/\n" +
+	"\tschedules\x18\x01 \x03(\v2\x11.vada.v1.ScheduleR\tschedules\x122\n" +
+	"\aproject\x18\x02 \x01(\v2\x18.vada.v1.ScheduleProjectR\aproject\x12$\n" +
 	"\vindex_total\x18\x03 \x01(\x03H\x00R\n" +
 	"indexTotal\x88\x01\x01B\x0e\n" +
 	"\f_index_total\"e\n" +
@@ -1695,53 +1695,52 @@ const file_vada_v1_schedules_proto_rawDesc = "" +
 	"\vruns_before\x18\x02 \x01(\x03R\n" +
 	"runsBefore\x12\x1d\n" +
 	"\n" +
-	"runs_limit\x18\x03 \x01(\x05R\trunsLimit\"s\n" +
-	"\x14SchedulesGetResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.vada.v1.ScheduleR\bschedule\x12*\n" +
-	"\x04runs\x18\x02 \x03(\v2\x16.vada.v1.ScheduleRunR\x04runs\"\xfe\x01\n" +
+	"runs_limit\x18\x03 \x01(\x05R\trunsLimit\"o\n" +
+	"\x14SchedulesGetResponse\x12-\n" +
+	"\bschedule\x18\x01 \x01(\v2\x11.vada.v1.ScheduleR\bschedule\x12(\n" +
+	"\x04runs\x18\x02 \x03(\v2\x14.vada.v1.ScheduleRunR\x04runs\"\xfa\x01\n" +
 	"\x16SchedulesUpdateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x19\n" +
 	"\x05title\x18\x03 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x1b\n" +
-	"\x06prompt\x18\x04 \x01(\tH\x01R\x06prompt\x88\x01\x01\x121\n" +
-	"\x06timing\x18\x05 \x01(\v2\x19.vada.v1.ScheduleTimingR\x06timing\x12:\n" +
-	"\toverrides\x18\x06 \x01(\v2\x1c.vada.v1.ScheduleOverridesR\toverridesB\b\n" +
+	"\x06prompt\x18\x04 \x01(\tH\x01R\x06prompt\x88\x01\x01\x12/\n" +
+	"\x06timing\x18\x05 \x01(\v2\x17.vada.v1.ScheduleTimingR\x06timing\x128\n" +
+	"\toverrides\x18\x06 \x01(\v2\x1a.vada.v1.ScheduleOverridesR\toverridesB\b\n" +
 	"\x06_titleB\t\n" +
-	"\a_prompt\"J\n" +
-	"\x17SchedulesUpdateResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.vada.v1.ScheduleR\bschedule\"A\n" +
+	"\a_prompt\"H\n" +
+	"\x17SchedulesUpdateResponse\x12-\n" +
+	"\bschedule\x18\x01 \x01(\v2\x11.vada.v1.ScheduleR\bschedule\"A\n" +
 	"\x15SchedulesPauseRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\x03R\aversion\"I\n" +
-	"\x16SchedulesPauseResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.vada.v1.ScheduleR\bschedule\"B\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\"G\n" +
+	"\x16SchedulesPauseResponse\x12-\n" +
+	"\bschedule\x18\x01 \x01(\v2\x11.vada.v1.ScheduleR\bschedule\"B\n" +
 	"\x16SchedulesResumeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\x03R\aversion\"J\n" +
-	"\x17SchedulesResumeResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.vada.v1.ScheduleR\bschedule\"B\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\"H\n" +
+	"\x17SchedulesResumeResponse\x12-\n" +
+	"\bschedule\x18\x01 \x01(\v2\x11.vada.v1.ScheduleR\bschedule\"B\n" +
 	"\x16SchedulesCancelRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\x03R\aversion\"J\n" +
-	"\x17SchedulesCancelResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.vada.v1.ScheduleR\bschedule\"B\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\"H\n" +
+	"\x17SchedulesCancelResponse\x12-\n" +
+	"\bschedule\x18\x01 \x01(\v2\x11.vada.v1.ScheduleR\bschedule\"B\n" +
 	"\x16SchedulesRunNowRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\asession\x18\x02 \x01(\tR\asession\"t\n" +
-	"\x17SchedulesRunNowResponse\x12/\n" +
-	"\bschedule\x18\x01 \x01(\v2\x13.vada.v1.ScheduleR\bschedule\x12(\n" +
-	"\x03run\x18\x02 \x01(\v2\x16.vada.v1.ScheduleRunR\x03run2\x81\x05\n" +
-	"\tSchedules\x12O\n" +
-	"\x06Create\x12!.vada.v1.SchedulesCreateRequest\x1a\".vada.v1.SchedulesCreateResponse\x12I\n" +
-	"\x04List\x12\x1f.vada.v1.SchedulesListRequest\x1a .vada.v1.SchedulesListResponse\x12F\n" +
-	"\x03Get\x12\x1e.vada.v1.SchedulesGetRequest\x1a\x1f.vada.v1.SchedulesGetResponse\x12O\n" +
-	"\x06Update\x12!.vada.v1.SchedulesUpdateRequest\x1a\".vada.v1.SchedulesUpdateResponse\x12L\n" +
-	"\x05Pause\x12 .vada.v1.SchedulesPauseRequest\x1a!.vada.v1.SchedulesPauseResponse\x12O\n" +
-	"\x06Resume\x12!.vada.v1.SchedulesResumeRequest\x1a\".vada.v1.SchedulesResumeResponse\x12O\n" +
-	"\x06Cancel\x12!.vada.v1.SchedulesCancelRequest\x1a\".vada.v1.SchedulesCancelResponse\x12O\n" +
-	"\x06RunNow\x12!.vada.v1.SchedulesRunNowRequest\x1a\".vada.v1.SchedulesRunNowResponseB\xa1\x01\n" +
-	"\rcom.vada.v1B\x0eSchedulesProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03OXX\xaa\x02\tVada.V1\xca\x02\tVada\\V1\xe2\x02\x15Vada\\V1\\GPBMetadata\xea\x02\n" +
-	"Vada::V1b\x06proto3"
+	"\asession\x18\x02 \x01(\tR\asession\"p\n" +
+	"\x17SchedulesRunNowResponse\x12-\n" +
+	"\bschedule\x18\x01 \x01(\v2\x11.vada.v1.ScheduleR\bschedule\x12&\n" +
+	"\x03run\x18\x02 \x01(\v2\x14.vada.v1.ScheduleRunR\x03run2\xe1\x04\n" +
+	"\tSchedules\x12K\n" +
+	"\x06Create\x12\x1f.vada.v1.SchedulesCreateRequest\x1a .vada.v1.SchedulesCreateResponse\x12E\n" +
+	"\x04List\x12\x1d.vada.v1.SchedulesListRequest\x1a\x1e.vada.v1.SchedulesListResponse\x12B\n" +
+	"\x03Get\x12\x1c.vada.v1.SchedulesGetRequest\x1a\x1d.vada.v1.SchedulesGetResponse\x12K\n" +
+	"\x06Update\x12\x1f.vada.v1.SchedulesUpdateRequest\x1a .vada.v1.SchedulesUpdateResponse\x12H\n" +
+	"\x05Pause\x12\x1e.vada.v1.SchedulesPauseRequest\x1a\x1f.vada.v1.SchedulesPauseResponse\x12K\n" +
+	"\x06Resume\x12\x1f.vada.v1.SchedulesResumeRequest\x1a .vada.v1.SchedulesResumeResponse\x12K\n" +
+	"\x06Cancel\x12\x1f.vada.v1.SchedulesCancelRequest\x1a .vada.v1.SchedulesCancelResponse\x12K\n" +
+	"\x06RunNow\x12\x1f.vada.v1.SchedulesRunNowRequest\x1a .vada.v1.SchedulesRunNowResponseB\x93\x01\n" +
+	"\vcom.vada.v1B\x0eSchedulesProtoP\x01Z7github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03VXX\xaa\x02\aVada.V1\xca\x02\aVada\\V1\xe2\x02\x13Vada\\V1\\GPBMetadata\xea\x02\bVada::V1b\x06proto3"
 
 var (
 	file_vada_v1_schedules_proto_rawDescOnce sync.Once

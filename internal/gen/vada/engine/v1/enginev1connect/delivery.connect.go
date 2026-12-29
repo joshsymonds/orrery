@@ -261,8 +261,8 @@ type DesignsClient interface {
 	ReadDesign(context.Context, *connect.Request[v1.ReadDesignRequest]) (*connect.Response[v1.ReadDesignResponse], error)
 }
 
-// NewDesignsClient constructs a client for the vada.engine.v1.Designs service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewDesignsClient constructs a client for the vada.engine.v1.Designs service. By default, it uses
+// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //

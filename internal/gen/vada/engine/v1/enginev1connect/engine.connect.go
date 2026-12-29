@@ -608,9 +608,9 @@ type SessionPlacementClient interface {
 	SessionHistory(context.Context, *connect.Request[v1.SessionHistoryRequest]) (*connect.Response[v1.SessionHistoryResponse], error)
 }
 
-// NewSessionPlacementClient constructs a client for the vada.engine.v1.SessionPlacement service.
-// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
-// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
+// NewSessionPlacementClient constructs a client for the vada.engine.v1.SessionPlacement service. By
+// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
+// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
 // connect.WithGRPC() or connect.WithGRPCWeb() options.
 //
 // The URL supplied here should be the base URL for the Connect or gRPC server (for example,

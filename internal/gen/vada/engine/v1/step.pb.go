@@ -1566,7 +1566,7 @@ var File_vada_engine_v1_step_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"\n" +
-	"\x1bvada/engine/v1/step.proto\x12\x10vada.engine.v1\x1a\x1cvada/engine/v1/goals.proto\"\xf9\x03\n" +
+	"\x19vada/engine/v1/step.proto\x12\x0evada.engine.v1\x1a\x1avada/engine/v1/goals.proto\"\xf7\x03\n" +
 	"\x10StartStepRequest\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x16\n" +
@@ -1583,8 +1583,8 @@ const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"\x04host\x18\x11 \x01(\tR\x04host\x12\x18\n" +
 	"\aharness\x18\x12 \x01(\tR\aharness\x12\x14\n" +
 	"\x05model\x18\x13 \x01(\tR\x05model\x12\x16\n" +
-	"\x06effort\x18\x14 \x01(\tR\x06effort\x12.\n" +
-	"\x04goal\x18\x15 \x01(\v2\x1a.vada.engine.v1.GoalSpecR\x04goalJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"\x06effort\x18\x14 \x01(\tR\x06effort\x12,\n" +
+	"\x04goal\x18\x15 \x01(\v2\x18.vada.engine.v1.GoalSpecR\x04goalJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\v\x10\x10R\x04gateR\x12gate_limit_secondsR\x13model_limit_secondsR\x04epicR\x04taskR\tgate_nameR\n" +
 	"gates_file\"#\n" +
 	"\x11StartStepResponse\x12\x0e\n" +
@@ -1593,9 +1593,9 @@ const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x12\n" +
 	"\x10StopStepResponse\"#\n" +
 	"\x11StepStatusRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"@\n" +
-	"\x12StepStatusResponse\x12*\n" +
-	"\x04step\x18\x01 \x01(\v2\x16.vada.engine.v1.StepR\x04step\"\xbb\a\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\">\n" +
+	"\x12StepStatusResponse\x12(\n" +
+	"\x04step\x18\x01 \x01(\v2\x14.vada.engine.v1.StepR\x04step\"\xb7\a\n" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1c\n" +
@@ -1605,9 +1605,9 @@ const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"\bworktree\x18\x06 \x01(\tR\bworktree\x12\x10\n" +
 	"\x03end\x18\a \x01(\tR\x03end\x12\x16\n" +
 	"\x06status\x18\b \x01(\tR\x06status\x12\x16\n" +
-	"\x06result\x18\t \x01(\tR\x06result\x123\n" +
+	"\x06result\x18\t \x01(\tR\x06result\x121\n" +
 	"\x06checks\x18\n" +
-	" \x03(\v2\x1b.vada.engine.v1.StepCheckR\x06checks\x12\x16\n" +
+	" \x03(\v2\x19.vada.engine.v1.StepCheckR\x06checks\x12\x16\n" +
 	"\x06reason\x18\v \x01(\tR\x06reason\x12\x18\n" +
 	"\astarted\x18\f \x01(\x03R\astarted\x12\x14\n" +
 	"\x05ended\x18\r \x01(\x03R\x05ended\x12\x12\n" +
@@ -1623,8 +1623,8 @@ const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"\x04host\x18\x1e \x01(\tR\x04host\x12\x18\n" +
 	"\apurpose\x18\x1f \x01(\tR\apurpose\x12\x12\n" +
 	"\x04role\x18  \x01(\tR\x04role\x12!\n" +
-	"\fprompt_bytes\x18! \x01(\x03R\vpromptBytes\x12L\n" +
-	"\x0fprompt_sections\x18\" \x03(\v2#.vada.engine.v1.StepPromptSectionR\x0epromptSections\x12\x18\n" +
+	"\fprompt_bytes\x18! \x01(\x03R\vpromptBytes\x12J\n" +
+	"\x0fprompt_sections\x18\" \x03(\v2!.vada.engine.v1.StepPromptSectionR\x0epromptSections\x12\x18\n" +
 	"\aharness\x18# \x01(\tR\aharness\x12\x14\n" +
 	"\x05model\x18$ \x01(\tR\x05model\x12)\n" +
 	"\x10placement_reason\x18% \x01(\tR\x0fplacementReasonJ\x04\b\x0e\x10\x11J\x04\b\x17\x10\x1aJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x05doingR\x04epicR\x04taskR\tgate_nameR\x12gate_limit_secondsR\bverdictsR\fred_evidenceR\x0egreen_evidence\"=\n" +
@@ -1636,9 +1636,9 @@ const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"\x05field\x18\x02 \x01(\tR\x05field\x12\x12\n" +
 	"\x04item\x18\x03 \x01(\tR\x04item\x12\x16\n" +
 	"\x06offset\x18\x04 \x01(\rR\x06offset\x12\x14\n" +
-	"\x05limit\x18\x05 \x01(\rR\x05limit\"\xce\x01\n" +
-	"\x16ReadStepResultResponse\x12;\n" +
-	"\aoutline\x18\x01 \x03(\v2!.vada.engine.v1.StepResultFieldR\aoutline\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\rR\x05limit\"\xcc\x01\n" +
+	"\x16ReadStepResultResponse\x129\n" +
+	"\aoutline\x18\x01 \x03(\v2\x1f.vada.engine.v1.StepResultFieldR\aoutline\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x12\n" +
 	"\x04json\x18\x03 \x01(\bR\x04json\x12\x16\n" +
 	"\x06offset\x18\x04 \x01(\rR\x06offset\x12\x1f\n" +
@@ -1661,9 +1661,9 @@ const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"R\x04keptR\x06outputR\n" +
 	"first_lineR\x05totalR\vnext_before\"R\n" +
 	"\x10ListStepsRequest\x12\x18\n" +
-	"\arunning\x18\x03 \x01(\bR\arunningJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x04\x10\x05R\x04epicR\x04taskR\x06caller\"N\n" +
-	"\x11ListStepsResponse\x12,\n" +
-	"\x05steps\x18\x01 \x03(\v2\x16.vada.engine.v1.StepR\x05stepsJ\x04\b\x02\x10\x03R\x05ended\"!\n" +
+	"\arunning\x18\x03 \x01(\bR\arunningJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x04\x10\x05R\x04epicR\x04taskR\x06caller\"L\n" +
+	"\x11ListStepsResponse\x12*\n" +
+	"\x05steps\x18\x01 \x03(\v2\x14.vada.engine.v1.StepR\x05stepsJ\x04\b\x02\x10\x03R\x05ended\"!\n" +
 	"\x0fHoldStepRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x12\n" +
 	"\x10HoldStepResponse\"6\n" +
@@ -1678,20 +1678,20 @@ const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\bR\x06stdoutR\x06stderrR\x03log2\xa8\x06\n" +
-	"\x05Steps\x12T\n" +
-	"\tStartStep\x12\".vada.engine.v1.StartStepRequest\x1a#.vada.engine.v1.StartStepResponse\x12Q\n" +
-	"\bStopStep\x12!.vada.engine.v1.StopStepRequest\x1a\".vada.engine.v1.StopStepResponse\x12W\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\bR\x06stdoutR\x06stderrR\x03log2\x84\x06\n" +
+	"\x05Steps\x12P\n" +
+	"\tStartStep\x12 .vada.engine.v1.StartStepRequest\x1a!.vada.engine.v1.StartStepResponse\x12M\n" +
+	"\bStopStep\x12\x1f.vada.engine.v1.StopStepRequest\x1a .vada.engine.v1.StopStepResponse\x12S\n" +
 	"\n" +
-	"StepStatus\x12#.vada.engine.v1.StepStatusRequest\x1a$.vada.engine.v1.StepStatusResponse\x12c\n" +
-	"\x0eReadStepResult\x12'.vada.engine.v1.ReadStepResultRequest\x1a(.vada.engine.v1.ReadStepResultResponse\x12`\n" +
-	"\rReadStepCheck\x12&.vada.engine.v1.ReadStepCheckRequest\x1a'.vada.engine.v1.ReadStepCheckResponse\x12T\n" +
-	"\tListSteps\x12\".vada.engine.v1.ListStepsRequest\x1a#.vada.engine.v1.ListStepsResponse\x12Q\n" +
-	"\bHoldStep\x12!.vada.engine.v1.HoldStepRequest\x1a\".vada.engine.v1.HoldStepResponse\x12T\n" +
-	"\tNudgeStep\x12\".vada.engine.v1.NudgeStepRequest\x1a#.vada.engine.v1.NudgeStepResponse\x12W\n" +
+	"StepStatus\x12!.vada.engine.v1.StepStatusRequest\x1a\".vada.engine.v1.StepStatusResponse\x12_\n" +
+	"\x0eReadStepResult\x12%.vada.engine.v1.ReadStepResultRequest\x1a&.vada.engine.v1.ReadStepResultResponse\x12\\\n" +
+	"\rReadStepCheck\x12$.vada.engine.v1.ReadStepCheckRequest\x1a%.vada.engine.v1.ReadStepCheckResponse\x12P\n" +
+	"\tListSteps\x12 .vada.engine.v1.ListStepsRequest\x1a!.vada.engine.v1.ListStepsResponse\x12M\n" +
+	"\bHoldStep\x12\x1f.vada.engine.v1.HoldStepRequest\x1a .vada.engine.v1.HoldStepResponse\x12P\n" +
+	"\tNudgeStep\x12 .vada.engine.v1.NudgeStepRequest\x1a!.vada.engine.v1.NudgeStepResponse\x12S\n" +
 	"\n" +
-	"ResumeStep\x12#.vada.engine.v1.ResumeStepRequest\x1a$.vada.engine.v1.ResumeStepResponseB\xc7\x01\n" +
-	"\x14com.vada.engine.v1B\tStepProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Vada.Engine.V1\xca\x02\x10Vada\\Engine\\V1\xe2\x02\x1cVada\\Engine\\V1\\GPBMetadata\xea\x02\x12Vada::Engine::V1b\x06proto3"
+	"ResumeStep\x12!.vada.engine.v1.ResumeStepRequest\x1a\".vada.engine.v1.ResumeStepResponseB\xbb\x01\n" +
+	"\x12com.vada.engine.v1B\tStepProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03VEX\xaa\x02\x0eVada.Engine.V1\xca\x02\x0eVada\\Engine\\V1\xe2\x02\x1aVada\\Engine\\V1\\GPBMetadata\xea\x02\x10Vada::Engine::V1b\x06proto3"
 
 var (
 	file_vada_engine_v1_step_proto_rawDescOnce sync.Once

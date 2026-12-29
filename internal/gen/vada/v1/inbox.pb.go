@@ -1419,11 +1419,11 @@ var File_vada_v1_inbox_proto protoreflect.FileDescriptor
 
 const file_vada_v1_inbox_proto_rawDesc = "" +
 	"\n" +
-	"\x15vada/v1/inbox.proto\x12\tvada.v1\x1a\x16vada/v1/vada.proto\"\xb6\x01\n" +
+	"\x13vada/v1/inbox.proto\x12\avada.v1\x1a\x12vada/v1/vada.proto\"\xb4\x01\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04user\x18\x02 \x01(\tR\x04user\x12)\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x15.vada.v1.DeviceKindR\x04kind\x12\x12\n" +
+	"\x04user\x18\x02 \x01(\tR\x04user\x12'\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x13.vada.v1.DeviceKindR\x04kind\x12\x12\n" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x18\n" +
 	"\acreated\x18\x05 \x01(\x03R\acreated\x12\x1b\n" +
 	"\tlast_seen\x18\x06 \x01(\x03R\blastSeen\x12\x12\n" +
@@ -1441,27 +1441,27 @@ const file_vada_v1_inbox_proto_rawDesc = "" +
 	"\fAlertCleared\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x12\n" +
-	"\x04seen\x18\x03 \x01(\x03R\x04seen\"i\n" +
+	"\x04seen\x18\x03 \x01(\x03R\x04seen\"g\n" +
 	"\bAlertAck\x12\x19\n" +
-	"\balert_id\x18\x01 \x01(\tR\aalertId\x12.\n" +
-	"\x05state\x18\x02 \x01(\x0e2\x18.vada.v1.AlertAckStateR\x05state\x12\x12\n" +
-	"\x04time\x18\x03 \x01(\x03R\x04time\"\x88\x03\n" +
+	"\balert_id\x18\x01 \x01(\tR\aalertId\x12,\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x16.vada.v1.AlertAckStateR\x05state\x12\x12\n" +
+	"\x04time\x18\x03 \x01(\x03R\x04time\"\x80\x03\n" +
 	"\rClientMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"device_seq\x18\x02 \x01(\x03R\tdeviceSeq\x12\x1a\n" +
-	"\bcomposed\x18\x03 \x01(\x03R\bcomposed\x12)\n" +
-	"\x03say\x18\x04 \x01(\v2\x15.vada.v1.SayRequestH\x00R\x03say\x122\n" +
-	"\x06answer\x18\x05 \x01(\v2\x18.vada.v1.AnswerRequestH\x00R\x06answer\x129\n" +
-	"\tsend_text\x18\x06 \x01(\v2\x1a.vada.v1.SendTextRequestH\x00R\bsendText\x129\n" +
-	"\tsend_keys\x18\a \x01(\v2\x1a.vada.v1.SendKeysRequestH\x00R\bsendKeysB\x06\n" +
+	"\bcomposed\x18\x03 \x01(\x03R\bcomposed\x12'\n" +
+	"\x03say\x18\x04 \x01(\v2\x13.vada.v1.SayRequestH\x00R\x03say\x120\n" +
+	"\x06answer\x18\x05 \x01(\v2\x16.vada.v1.AnswerRequestH\x00R\x06answer\x127\n" +
+	"\tsend_text\x18\x06 \x01(\v2\x18.vada.v1.SendTextRequestH\x00R\bsendText\x127\n" +
+	"\tsend_keys\x18\a \x01(\v2\x18.vada.v1.SendKeysRequestH\x00R\bsendKeysB\x06\n" +
 	"\x04bodyJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
 	"\x10\vJ\x04\b\v\x10\fR\vepic_answerR\rdesign_answerR\n" +
-	"design_sayR\x0fcontract_answer\"\xa3\x01\n" +
+	"design_sayR\x0fcontract_answer\"\xa1\x01\n" +
 	"\x0eMessageReceipt\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12-\n" +
-	"\x05state\x18\x02 \x01(\x0e2\x17.vada.v1.ReceiptStateR\x05state\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12+\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x15.vada.v1.ReceiptStateR\x05state\x12\x0e\n" +
 	"\x02at\x18\x03 \x01(\x03R\x02at\x12\x12\n" +
 	"\x04code\x18\x04 \x01(\tR\x04code\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\x12\x16\n" +
@@ -1475,33 +1475,33 @@ const file_vada_v1_inbox_proto_rawDesc = "" +
 	"transcript\x12\x10\n" +
 	"\x03seq\x18\x05 \x01(\x03R\x03seq\"(\n" +
 	"\x10InboxTakeRequest\x12\x14\n" +
-	"\x05after\x18\x01 \x01(\x03R\x05after\"\xd9\x01\n" +
+	"\x05after\x18\x01 \x01(\x03R\x05after\"\xd3\x01\n" +
 	"\x11InboxTakeResponse\x12\x10\n" +
-	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12(\n" +
-	"\x05alert\x18\x02 \x01(\v2\x10.vada.v1.AlertH\x00R\x05alert\x123\n" +
-	"\acleared\x18\x03 \x01(\v2\x17.vada.v1.AlertClearedH\x00R\acleared\x125\n" +
-	"\areceipt\x18\x04 \x01(\v2\x19.vada.v1.MessageReceiptH\x00R\areceipt\x12\x14\n" +
+	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12&\n" +
+	"\x05alert\x18\x02 \x01(\v2\x0e.vada.v1.AlertH\x00R\x05alert\x121\n" +
+	"\acleared\x18\x03 \x01(\v2\x15.vada.v1.AlertClearedH\x00R\acleared\x123\n" +
+	"\areceipt\x18\x04 \x01(\v2\x17.vada.v1.MessageReceiptH\x00R\areceipt\x12\x14\n" +
 	"\x04none\x18\x05 \x01(\bH\x00R\x04noneB\x06\n" +
-	"\x04item\"\x9a\x01\n" +
+	"\x04item\"\x96\x01\n" +
 	"\x0fInboxAckRequest\x12\x18\n" +
-	"\athrough\x18\x01 \x01(\x03R\athrough\x12+\n" +
-	"\x06alerts\x18\x02 \x03(\v2\x13.vada.v1.AlertAckR\x06alerts\x12@\n" +
-	"\rconversations\x18\x03 \x03(\v2\x1a.vada.v1.ConversationAckR\rconversations\"\x12\n" +
-	"\x10InboxAckResponse\"F\n" +
-	"\x10InboxSendRequest\x122\n" +
-	"\amessage\x18\x01 \x01(\v2\x18.vada.v1.ClientMessageR\amessage\"H\n" +
-	"\x11InboxSendResponse\x123\n" +
-	"\areceipt\x18\x01 \x01(\v2\x19.vada.v1.MessageReceiptR\areceipt\"\x12\n" +
-	"\x10InboxListRequest\"=\n" +
-	"\x11InboxListResponse\x12(\n" +
-	"\x06alerts\x18\x01 \x03(\v2\x10.vada.v1.AlertR\x06alerts\"{\n" +
+	"\athrough\x18\x01 \x01(\x03R\athrough\x12)\n" +
+	"\x06alerts\x18\x02 \x03(\v2\x11.vada.v1.AlertAckR\x06alerts\x12>\n" +
+	"\rconversations\x18\x03 \x03(\v2\x18.vada.v1.ConversationAckR\rconversations\"\x12\n" +
+	"\x10InboxAckResponse\"D\n" +
+	"\x10InboxSendRequest\x120\n" +
+	"\amessage\x18\x01 \x01(\v2\x16.vada.v1.ClientMessageR\amessage\"F\n" +
+	"\x11InboxSendResponse\x121\n" +
+	"\areceipt\x18\x01 \x01(\v2\x17.vada.v1.MessageReceiptR\areceipt\"\x12\n" +
+	"\x10InboxListRequest\";\n" +
+	"\x11InboxListResponse\x12&\n" +
+	"\x06alerts\x18\x01 \x03(\v2\x0e.vada.v1.AlertR\x06alerts\"y\n" +
 	"\x16DevicesRegisterRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12)\n" +
-	"\x04kind\x18\x02 \x01(\x0e2\x15.vada.v1.DeviceKindR\x04kind\x12\x12\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x13.vada.v1.DeviceKindR\x04kind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
-	"\x04push\x18\x04 \x01(\tR\x04push\"D\n" +
-	"\x17DevicesRegisterResponse\x12)\n" +
-	"\x06device\x18\x01 \x01(\v2\x11.vada.v1.DeviceR\x06device*W\n" +
+	"\x04push\x18\x04 \x01(\tR\x04push\"B\n" +
+	"\x17DevicesRegisterResponse\x12'\n" +
+	"\x06device\x18\x01 \x01(\v2\x0f.vada.v1.DeviceR\x06device*W\n" +
 	"\n" +
 	"DeviceKind\x12\x1b\n" +
 	"\x17DEVICE_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
@@ -1515,17 +1515,16 @@ const file_vada_v1_inbox_proto_rawDesc = "" +
 	"\x19RECEIPT_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12RECEIPT_STATE_SENT\x10\x01\x12\x1b\n" +
 	"\x17RECEIPT_STATE_DELIVERED\x10\x02\x12\x18\n" +
-	"\x14RECEIPT_STATE_FAILED\x10\x032\\\n" +
-	"\aDevices\x12Q\n" +
-	"\bRegister\x12!.vada.v1.DevicesRegisterRequest\x1a\".vada.v1.DevicesRegisterResponse2\x92\x02\n" +
-	"\x05Inbox\x12C\n" +
-	"\x04Take\x12\x1b.vada.v1.InboxTakeRequest\x1a\x1c.vada.v1.InboxTakeResponse0\x01\x12>\n" +
-	"\x03Ack\x12\x1a.vada.v1.InboxAckRequest\x1a\x1b.vada.v1.InboxAckResponse\x12A\n" +
-	"\x04Send\x12\x1b.vada.v1.InboxSendRequest\x1a\x1c.vada.v1.InboxSendResponse\x12A\n" +
-	"\x04List\x12\x1b.vada.v1.InboxListRequest\x1a\x1c.vada.v1.InboxListResponseB\x9d\x01\n" +
-	"\rcom.vada.v1B\n" +
-	"InboxProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03OXX\xaa\x02\tVada.V1\xca\x02\tVada\\V1\xe2\x02\x15Vada\\V1\\GPBMetadata\xea\x02\n" +
-	"Vada::V1b\x06proto3"
+	"\x14RECEIPT_STATE_FAILED\x10\x032X\n" +
+	"\aDevices\x12M\n" +
+	"\bRegister\x12\x1f.vada.v1.DevicesRegisterRequest\x1a .vada.v1.DevicesRegisterResponse2\x82\x02\n" +
+	"\x05Inbox\x12?\n" +
+	"\x04Take\x12\x19.vada.v1.InboxTakeRequest\x1a\x1a.vada.v1.InboxTakeResponse0\x01\x12:\n" +
+	"\x03Ack\x12\x18.vada.v1.InboxAckRequest\x1a\x19.vada.v1.InboxAckResponse\x12=\n" +
+	"\x04Send\x12\x19.vada.v1.InboxSendRequest\x1a\x1a.vada.v1.InboxSendResponse\x12=\n" +
+	"\x04List\x12\x19.vada.v1.InboxListRequest\x1a\x1a.vada.v1.InboxListResponseB\x8f\x01\n" +
+	"\vcom.vada.v1B\n" +
+	"InboxProtoP\x01Z7github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03VXX\xaa\x02\aVada.V1\xca\x02\aVada\\V1\xe2\x02\x13Vada\\V1\\GPBMetadata\xea\x02\bVada::V1b\x06proto3"
 
 var (
 	file_vada_v1_inbox_proto_rawDescOnce sync.Once

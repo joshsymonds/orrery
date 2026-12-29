@@ -451,15 +451,15 @@ var File_vada_engine_v1_commands_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1fvada/engine/v1/commands.proto\x12\x10vada.engine.v1\x1a\x1fvada/engine/v1/delivery.proto\"\xf6\x03\n" +
+	"\x1dvada/engine/v1/commands.proto\x12\x0evada.engine.v1\x1a\x1dvada/engine/v1/delivery.proto\"\xf4\x03\n" +
 	"\x11RunCommandRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
 	"\x04argv\x18\x03 \x03(\tR\x04argv\x12\x1c\n" +
 	"\tdirectory\x18\x04 \x01(\tR\tdirectory\x12\x16\n" +
 	"\x06cancel\x18\x05 \x01(\bR\x06cancel\x12\x14\n" +
-	"\x05await\x18\x06 \x01(\bR\x05await\x126\n" +
-	"\bschedule\x18\a \x01(\v2\x1a.vada.engine.v1.ScheduleR\bschedule\x12\x14\n" +
+	"\x05await\x18\x06 \x01(\bR\x05await\x124\n" +
+	"\bschedule\x18\a \x01(\v2\x18.vada.engine.v1.ScheduleR\bschedule\x12\x14\n" +
 	"\x05reuse\x18\b \x01(\bR\x05reuse\x12\x1b\n" +
 	"\tdesign_id\x18\t \x01(\tR\bdesignId\x12\x1e\n" +
 	"\n" +
@@ -473,7 +473,7 @@ const file_vada_engine_v1_commands_proto_rawDesc = "" +
 	"\breadback\x18\r \x01(\bR\breadback\x12\x18\n" +
 	"\arelease\x18\x0e \x01(\tR\arelease\x12 \n" +
 	"\vdestination\x18\x0f \x01(\tR\vdestination\x12+\n" +
-	"\x11owner_instruction\x18\x10 \x01(\tR\x10ownerInstruction\"\xe0\x03\n" +
+	"\x11owner_instruction\x18\x10 \x01(\tR\x10ownerInstruction\"\xda\x03\n" +
 	"\x12RunCommandResponse\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x14\n" +
@@ -485,19 +485,19 @@ const file_vada_engine_v1_commands_proto_rawDesc = "" +
 	"\n" +
 	"limitation\x18\b \x01(\tR\n" +
 	"limitation\x12\x1c\n" +
-	"\texecution\x18\t \x01(\tR\texecution\x12@\n" +
+	"\texecution\x18\t \x01(\tR\texecution\x12>\n" +
 	"\tplacement\x18\n" +
-	" \x01(\v2\".vada.engine.v1.ProcessPlacementR\tplacement\x12:\n" +
-	"\aattempt\x18\v \x01(\v2 .vada.engine.v1.CommandAttemptR\aattempt\x12?\n" +
-	"\vobservation\x18\f \x01(\v2\x1d.vada.engine.v1.ObservationR\vobservationB\f\n" +
+	" \x01(\v2 .vada.engine.v1.ProcessPlacementR\tplacement\x128\n" +
+	"\aattempt\x18\v \x01(\v2\x1e.vada.engine.v1.CommandAttemptR\aattempt\x12=\n" +
+	"\vobservation\x18\f \x01(\v2\x1b.vada.engine.v1.ObservationR\vobservationB\f\n" +
 	"\n" +
-	"_exit_code\"\xa5\x04\n" +
-	"\x0eCommandProfile\x12<\n" +
-	"\x06public\x18\x01 \x01(\v2$.vada.engine.v1.ProjectEnvironmentR\x06public\x12D\n" +
-	"\x06values\x18\x02 \x03(\v2,.vada.engine.v1.CommandProfile.ValuesEntryR\x06values\x12A\n" +
-	"\x05files\x18\x03 \x03(\v2+.vada.engine.v1.CommandProfile.FilesEntryR\x05files\x12G\n" +
-	"\atrusted\x18\x04 \x03(\v2-.vada.engine.v1.CommandProfile.TrustedEntryR\atrusted\x12<\n" +
-	"\bapproved\x18\x05 \x03(\v2 .vada.engine.v1.ApprovedInputsR\bapproved\x12\x14\n" +
+	"_exit_code\"\x9b\x04\n" +
+	"\x0eCommandProfile\x12:\n" +
+	"\x06public\x18\x01 \x01(\v2\".vada.engine.v1.ProjectEnvironmentR\x06public\x12B\n" +
+	"\x06values\x18\x02 \x03(\v2*.vada.engine.v1.CommandProfile.ValuesEntryR\x06values\x12?\n" +
+	"\x05files\x18\x03 \x03(\v2).vada.engine.v1.CommandProfile.FilesEntryR\x05files\x12E\n" +
+	"\atrusted\x18\x04 \x03(\v2+.vada.engine.v1.CommandProfile.TrustedEntryR\atrusted\x12:\n" +
+	"\bapproved\x18\x05 \x03(\v2\x1e.vada.engine.v1.ApprovedInputsR\bapproved\x12\x14\n" +
 	"\x05setup\x18\x06 \x01(\tR\x05setup\x1a9\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -508,16 +508,16 @@ const file_vada_engine_v1_commands_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\x1a:\n" +
 	"\fTrustedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x91\x01\n" +
-	"\x0eApprovedInputs\x12D\n" +
-	"\x06inputs\x18\x01 \x03(\v2,.vada.engine.v1.ApprovedInputs.InputsEntryR\x06inputs\x1a9\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8f\x01\n" +
+	"\x0eApprovedInputs\x12B\n" +
+	"\x06inputs\x18\x01 \x03(\v2*.vada.engine.v1.ApprovedInputs.InputsEntryR\x06inputs\x1a9\n" +
 	"\vInputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012c\n" +
-	"\bCommands\x12W\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012_\n" +
+	"\bCommands\x12S\n" +
 	"\n" +
-	"RunCommand\x12#.vada.engine.v1.RunCommandRequest\x1a$.vada.engine.v1.RunCommandResponseB\xcb\x01\n" +
-	"\x14com.vada.engine.v1B\rCommandsProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Vada.Engine.V1\xca\x02\x10Vada\\Engine\\V1\xe2\x02\x1cVada\\Engine\\V1\\GPBMetadata\xea\x02\x12Vada::Engine::V1b\x06proto3"
+	"RunCommand\x12!.vada.engine.v1.RunCommandRequest\x1a\".vada.engine.v1.RunCommandResponseB\xbf\x01\n" +
+	"\x12com.vada.engine.v1B\rCommandsProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03VEX\xaa\x02\x0eVada.Engine.V1\xca\x02\x0eVada\\Engine\\V1\xe2\x02\x1aVada\\Engine\\V1\\GPBMetadata\xea\x02\x10Vada::Engine::V1b\x06proto3"
 
 var (
 	file_vada_engine_v1_commands_proto_rawDescOnce sync.Once

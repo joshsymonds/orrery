@@ -71,9 +71,9 @@ type UsageClient interface {
 	Spend(context.Context, *connect.Request[v1.UsageSpendRequest]) (*connect.Response[v1.UsageSpendResponse], error)
 }
 
-// NewUsageClient constructs a client for the vada.v1.Usage service. By default, it uses the
-// Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
+// NewUsageClient constructs a client for the vada.v1.Usage service. By default, it uses the Connect
+// protocol with the binary Protobuf Codec, asks for gzipped responses, and sends uncompressed
+// requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //
 // The URL supplied here should be the base URL for the Connect or gRPC server (for example,

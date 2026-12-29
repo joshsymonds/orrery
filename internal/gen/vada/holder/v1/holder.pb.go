@@ -1030,20 +1030,20 @@ var File_vada_holder_v1_holder_proto protoreflect.FileDescriptor
 
 const file_vada_holder_v1_holder_proto_rawDesc = "" +
 	"\n" +
-	"\x1dvada/holder/v1/holder.proto\x12\x10vada.holder.v1\"\xb6\x04\n" +
-	"\x05Frame\x12/\n" +
-	"\x05hello\x18\x01 \x01(\v2\x17.vada.holder.v1.HelloH\x00R\x05hello\x12,\n" +
-	"\x04stop\x18\x02 \x01(\v2\x16.vada.holder.v1.StopH\x00R\x04stop\x125\n" +
-	"\astopped\x18\x03 \x01(\v2\x19.vada.holder.v1.StoppedH\x00R\astopped\x122\n" +
-	"\x06attach\x18\x04 \x01(\v2\x18.vada.holder.v1.AttachH\x00R\x06attach\x128\n" +
-	"\battached\x18\x05 \x01(\v2\x1a.vada.holder.v1.AttachedH\x00R\battached\x12)\n" +
-	"\x03out\x18\x06 \x01(\v2\x15.vada.holder.v1.OutH\x00R\x03out\x12)\n" +
-	"\x03ack\x18\a \x01(\v2\x15.vada.holder.v1.AckH\x00R\x03ack\x12/\n" +
-	"\x05write\x18\b \x01(\v2\x17.vada.holder.v1.WriteH\x00R\x05write\x125\n" +
-	"\awritten\x18\t \x01(\v2\x19.vada.holder.v1.WrittenH\x00R\awritten\x121\n" +
+	"\x1bvada/holder/v1/holder.proto\x12\x0evada.holder.v1\"\xa0\x04\n" +
+	"\x05Frame\x12-\n" +
+	"\x05hello\x18\x01 \x01(\v2\x15.vada.holder.v1.HelloH\x00R\x05hello\x12*\n" +
+	"\x04stop\x18\x02 \x01(\v2\x14.vada.holder.v1.StopH\x00R\x04stop\x123\n" +
+	"\astopped\x18\x03 \x01(\v2\x17.vada.holder.v1.StoppedH\x00R\astopped\x120\n" +
+	"\x06attach\x18\x04 \x01(\v2\x16.vada.holder.v1.AttachH\x00R\x06attach\x126\n" +
+	"\battached\x18\x05 \x01(\v2\x18.vada.holder.v1.AttachedH\x00R\battached\x12'\n" +
+	"\x03out\x18\x06 \x01(\v2\x13.vada.holder.v1.OutH\x00R\x03out\x12'\n" +
+	"\x03ack\x18\a \x01(\v2\x13.vada.holder.v1.AckH\x00R\x03ack\x12-\n" +
+	"\x05write\x18\b \x01(\v2\x15.vada.holder.v1.WriteH\x00R\x05write\x123\n" +
+	"\awritten\x18\t \x01(\v2\x17.vada.holder.v1.WrittenH\x00R\awritten\x12/\n" +
 	"\x04exit\x18\n" +
-	" \x01(\v2\x1b.vada.holder.v1.ExitFrameH\x00R\x04exit\x12/\n" +
-	"\x05error\x18\v \x01(\v2\x17.vada.holder.v1.ErrorH\x00R\x05errorB\a\n" +
+	" \x01(\v2\x19.vada.holder.v1.ExitFrameH\x00R\x04exit\x12-\n" +
+	"\x05error\x18\v \x01(\v2\x15.vada.holder.v1.ErrorH\x00R\x05errorB\a\n" +
 	"\x05frame\";\n" +
 	"\x05Hello\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x18\n" +
@@ -1073,9 +1073,9 @@ const file_vada_holder_v1_holder_proto_rawDesc = "" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"7\n" +
 	"\aWritten\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
-	"\tduplicate\x18\x02 \x01(\bR\tduplicate\"7\n" +
-	"\tExitFrame\x12*\n" +
-	"\x04exit\x18\x01 \x01(\v2\x16.vada.holder.v1.ExitR\x04exit\"1\n" +
+	"\tduplicate\x18\x02 \x01(\bR\tduplicate\"5\n" +
+	"\tExitFrame\x12(\n" +
+	"\x04exit\x18\x01 \x01(\v2\x14.vada.holder.v1.ExitR\x04exit\"1\n" +
 	"\x05Error\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\x99\x02\n" +
@@ -1095,8 +1095,8 @@ const file_vada_holder_v1_holder_proto_rawDesc = "" +
 	"\fholder_start\x18\x02 \x01(\tR\vholderStart\x12\x14\n" +
 	"\x05child\x18\x03 \x01(\x03R\x05child\x12\x1f\n" +
 	"\vchild_start\x18\x04 \x01(\tR\n" +
-	"childStartB\xc9\x01\n" +
-	"\x14com.vada.holder.v1B\vHolderProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/holder/v1;holderv1\xa2\x02\x03OHX\xaa\x02\x10Vada.Holder.V1\xca\x02\x10Vada\\Holder\\V1\xe2\x02\x1cVada\\Holder\\V1\\GPBMetadata\xea\x02\x12Vada::Holder::V1b\x06proto3"
+	"childStartB\xbd\x01\n" +
+	"\x12com.vada.holder.v1B\vHolderProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/holder/v1;holderv1\xa2\x02\x03VHX\xaa\x02\x0eVada.Holder.V1\xca\x02\x0eVada\\Holder\\V1\xe2\x02\x1aVada\\Holder\\V1\\GPBMetadata\xea\x02\x10Vada::Holder::V1b\x06proto3"
 
 var (
 	file_vada_holder_v1_holder_proto_rawDescOnce sync.Once

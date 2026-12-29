@@ -87,8 +87,8 @@ type StepsClient interface {
 	ResumeStep(context.Context, *connect.Request[v1.ResumeStepRequest]) (*connect.Response[v1.ResumeStepResponse], error)
 }
 
-// NewStepsClient constructs a client for the vada.engine.v1.Steps service. By default, it uses
-// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewStepsClient constructs a client for the vada.engine.v1.Steps service. By default, it uses the
+// Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //

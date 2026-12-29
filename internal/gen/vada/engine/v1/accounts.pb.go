@@ -1386,59 +1386,59 @@ var File_vada_engine_v1_accounts_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_accounts_proto_rawDesc = "" +
 	"\n" +
-	"\x1fvada/engine/v1/accounts.proto\x12\x10vada.engine.v1\x1a\x18vada/v1/accounts.proto\"\x81\x01\n" +
+	"\x1dvada/engine/v1/accounts.proto\x12\x0evada.engine.v1\x1a\x16vada/v1/accounts.proto\"\x81\x01\n" +
 	"\x11AddAccountRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x12\n" +
 	"\x04plan\x18\x03 \x01(\tR\x04plan\x12\x14\n" +
 	"\x05token\x18\x04 \x01(\tR\x05token\x12\x12\n" +
-	"\x04seat\x18\x05 \x01(\tR\x04seat\"B\n" +
-	"\x12AddAccountResponse\x12,\n" +
-	"\aaccount\x18\x01 \x01(\v2\x12.vada.v1.AccountR\aaccount\":\n" +
+	"\x04seat\x18\x05 \x01(\tR\x04seat\"@\n" +
+	"\x12AddAccountResponse\x12*\n" +
+	"\aaccount\x18\x01 \x01(\v2\x10.vada.v1.AccountR\aaccount\":\n" +
 	"\x14RenameAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"E\n" +
-	"\x15RenameAccountResponse\x12,\n" +
-	"\aaccount\x18\x01 \x01(\v2\x12.vada.v1.AccountR\aaccount\"&\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"C\n" +
+	"\x15RenameAccountResponse\x12*\n" +
+	"\aaccount\x18\x01 \x01(\v2\x10.vada.v1.AccountR\aaccount\"&\n" +
 	"\x14RemoveAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
 	"\x15RemoveAccountResponse\"=\n" +
 	"\x0fAddGroupRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06colour\x18\x02 \x01(\tR\x06colour\"A\n" +
-	"\x10AddGroupResponse\x12-\n" +
-	"\x05group\x18\x01 \x01(\v2\x17.vada.v1.AccountGroupR\x05group\"8\n" +
+	"\x06colour\x18\x02 \x01(\tR\x06colour\"?\n" +
+	"\x10AddGroupResponse\x12+\n" +
+	"\x05group\x18\x01 \x01(\v2\x15.vada.v1.AccountGroupR\x05group\"8\n" +
 	"\x12RenameGroupRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"D\n" +
-	"\x13RenameGroupResponse\x12-\n" +
-	"\x05group\x18\x01 \x01(\v2\x17.vada.v1.AccountGroupR\x05group\">\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"B\n" +
+	"\x13RenameGroupResponse\x12+\n" +
+	"\x05group\x18\x01 \x01(\v2\x15.vada.v1.AccountGroupR\x05group\">\n" +
 	"\x14RecolourGroupRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
-	"\x06colour\x18\x02 \x01(\tR\x06colour\"F\n" +
-	"\x15RecolourGroupResponse\x12-\n" +
-	"\x05group\x18\x01 \x01(\v2\x17.vada.v1.AccountGroupR\x05group\"&\n" +
+	"\x06colour\x18\x02 \x01(\tR\x06colour\"D\n" +
+	"\x15RecolourGroupResponse\x12+\n" +
+	"\x05group\x18\x01 \x01(\v2\x15.vada.v1.AccountGroupR\x05group\"&\n" +
 	"\x12OrderGroupsRequest\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"F\n" +
-	"\x13OrderGroupsResponse\x12/\n" +
-	"\x06groups\x18\x01 \x03(\v2\x17.vada.v1.AccountGroupR\x06groups\"$\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"D\n" +
+	"\x13OrderGroupsResponse\x12-\n" +
+	"\x06groups\x18\x01 \x03(\v2\x15.vada.v1.AccountGroupR\x06groups\"$\n" +
 	"\x12RemoveGroupRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x15\n" +
 	"\x13RemoveGroupResponse\"H\n" +
 	"\x16SetAccountGroupRequest\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x14\n" +
-	"\x05group\x18\x02 \x01(\tR\x05group\"G\n" +
-	"\x17SetAccountGroupResponse\x12,\n" +
-	"\aaccount\x18\x01 \x01(\v2\x12.vada.v1.AccountR\aaccount\"-\n" +
+	"\x05group\x18\x02 \x01(\tR\x05group\"E\n" +
+	"\x17SetAccountGroupResponse\x12*\n" +
+	"\aaccount\x18\x01 \x01(\v2\x10.vada.v1.AccountR\aaccount\"-\n" +
 	"\x11SetDefaultRequest\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\"\x14\n" +
 	"\x12SetDefaultResponse\"O\n" +
 	"\rPutPinRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x18\n" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x12\n" +
-	"\x04from\x18\x03 \x01(\tR\x04from\"2\n" +
-	"\x0ePutPinResponse\x12 \n" +
-	"\x03pin\x18\x01 \x01(\v2\x0e.vada.v1.PinR\x03pin\"$\n" +
+	"\x04from\x18\x03 \x01(\tR\x04from\"0\n" +
+	"\x0ePutPinResponse\x12\x1e\n" +
+	"\x03pin\x18\x01 \x01(\v2\f.vada.v1.PinR\x03pin\"$\n" +
 	"\x10RemovePinRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\"\x13\n" +
 	"\x11RemovePinResponse\"\\\n" +
@@ -1446,30 +1446,29 @@ const file_vada_engine_v1_accounts_proto_rawDesc = "" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x14\n" +
 	"\x05reset\x18\x02 \x01(\x03R\x05reset\x12\x16\n" +
 	"\x06choice\x18\x03 \x01(\tR\x06choice\"\x15\n" +
-	"\x13AnswerLimitResponse\"L\n" +
-	"\x14ReplaceRoutesRequest\x124\n" +
-	"\bregistry\x18\x01 \x01(\v2\x18.vada.v1.RouteRegistryR\bregistry\"M\n" +
-	"\x15ReplaceRoutesResponse\x124\n" +
-	"\bregistry\x18\x01 \x01(\v2\x18.vada.v1.RouteRegistryR\bregistry2\x92\n" +
+	"\x13AnswerLimitResponse\"J\n" +
+	"\x14ReplaceRoutesRequest\x122\n" +
+	"\bregistry\x18\x01 \x01(\v2\x16.vada.v1.RouteRegistryR\bregistry\"K\n" +
+	"\x15ReplaceRoutesResponse\x122\n" +
+	"\bregistry\x18\x01 \x01(\v2\x16.vada.v1.RouteRegistryR\bregistry2\xda\t\n" +
+	"\bAccounts\x12S\n" +
 	"\n" +
-	"\bAccounts\x12W\n" +
+	"AddAccount\x12!.vada.engine.v1.AddAccountRequest\x1a\".vada.engine.v1.AddAccountResponse\x12\\\n" +
+	"\rRenameAccount\x12$.vada.engine.v1.RenameAccountRequest\x1a%.vada.engine.v1.RenameAccountResponse\x12\\\n" +
+	"\rRemoveAccount\x12$.vada.engine.v1.RemoveAccountRequest\x1a%.vada.engine.v1.RemoveAccountResponse\x12M\n" +
+	"\bAddGroup\x12\x1f.vada.engine.v1.AddGroupRequest\x1a .vada.engine.v1.AddGroupResponse\x12V\n" +
+	"\vRenameGroup\x12\".vada.engine.v1.RenameGroupRequest\x1a#.vada.engine.v1.RenameGroupResponse\x12\\\n" +
+	"\rRecolourGroup\x12$.vada.engine.v1.RecolourGroupRequest\x1a%.vada.engine.v1.RecolourGroupResponse\x12V\n" +
+	"\vOrderGroups\x12\".vada.engine.v1.OrderGroupsRequest\x1a#.vada.engine.v1.OrderGroupsResponse\x12V\n" +
+	"\vRemoveGroup\x12\".vada.engine.v1.RemoveGroupRequest\x1a#.vada.engine.v1.RemoveGroupResponse\x12b\n" +
+	"\x0fSetAccountGroup\x12&.vada.engine.v1.SetAccountGroupRequest\x1a'.vada.engine.v1.SetAccountGroupResponse\x12S\n" +
 	"\n" +
-	"AddAccount\x12#.vada.engine.v1.AddAccountRequest\x1a$.vada.engine.v1.AddAccountResponse\x12`\n" +
-	"\rRenameAccount\x12&.vada.engine.v1.RenameAccountRequest\x1a'.vada.engine.v1.RenameAccountResponse\x12`\n" +
-	"\rRemoveAccount\x12&.vada.engine.v1.RemoveAccountRequest\x1a'.vada.engine.v1.RemoveAccountResponse\x12Q\n" +
-	"\bAddGroup\x12!.vada.engine.v1.AddGroupRequest\x1a\".vada.engine.v1.AddGroupResponse\x12Z\n" +
-	"\vRenameGroup\x12$.vada.engine.v1.RenameGroupRequest\x1a%.vada.engine.v1.RenameGroupResponse\x12`\n" +
-	"\rRecolourGroup\x12&.vada.engine.v1.RecolourGroupRequest\x1a'.vada.engine.v1.RecolourGroupResponse\x12Z\n" +
-	"\vOrderGroups\x12$.vada.engine.v1.OrderGroupsRequest\x1a%.vada.engine.v1.OrderGroupsResponse\x12Z\n" +
-	"\vRemoveGroup\x12$.vada.engine.v1.RemoveGroupRequest\x1a%.vada.engine.v1.RemoveGroupResponse\x12f\n" +
-	"\x0fSetAccountGroup\x12(.vada.engine.v1.SetAccountGroupRequest\x1a).vada.engine.v1.SetAccountGroupResponse\x12W\n" +
-	"\n" +
-	"SetDefault\x12#.vada.engine.v1.SetDefaultRequest\x1a$.vada.engine.v1.SetDefaultResponse\x12K\n" +
-	"\x06PutPin\x12\x1f.vada.engine.v1.PutPinRequest\x1a .vada.engine.v1.PutPinResponse\x12T\n" +
-	"\tRemovePin\x12\".vada.engine.v1.RemovePinRequest\x1a#.vada.engine.v1.RemovePinResponse\x12Z\n" +
-	"\vAnswerLimit\x12$.vada.engine.v1.AnswerLimitRequest\x1a%.vada.engine.v1.AnswerLimitResponse\x12`\n" +
-	"\rReplaceRoutes\x12&.vada.engine.v1.ReplaceRoutesRequest\x1a'.vada.engine.v1.ReplaceRoutesResponseB\xcb\x01\n" +
-	"\x14com.vada.engine.v1B\rAccountsProtoP\x01ZBgithub.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Vada.Engine.V1\xca\x02\x10Vada\\Engine\\V1\xe2\x02\x1cVada\\Engine\\V1\\GPBMetadata\xea\x02\x12Vada::Engine::V1b\x06proto3"
+	"SetDefault\x12!.vada.engine.v1.SetDefaultRequest\x1a\".vada.engine.v1.SetDefaultResponse\x12G\n" +
+	"\x06PutPin\x12\x1d.vada.engine.v1.PutPinRequest\x1a\x1e.vada.engine.v1.PutPinResponse\x12P\n" +
+	"\tRemovePin\x12 .vada.engine.v1.RemovePinRequest\x1a!.vada.engine.v1.RemovePinResponse\x12V\n" +
+	"\vAnswerLimit\x12\".vada.engine.v1.AnswerLimitRequest\x1a#.vada.engine.v1.AnswerLimitResponse\x12\\\n" +
+	"\rReplaceRoutes\x12$.vada.engine.v1.ReplaceRoutesRequest\x1a%.vada.engine.v1.ReplaceRoutesResponseB\xbf\x01\n" +
+	"\x12com.vada.engine.v1B\rAccountsProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/engine/v1;enginev1\xa2\x02\x03VEX\xaa\x02\x0eVada.Engine.V1\xca\x02\x0eVada\\Engine\\V1\xe2\x02\x1aVada\\Engine\\V1\\GPBMetadata\xea\x02\x10Vada::Engine::V1b\x06proto3"
 
 var (
 	file_vada_engine_v1_accounts_proto_rawDescOnce sync.Once

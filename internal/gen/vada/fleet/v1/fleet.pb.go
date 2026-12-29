@@ -7069,51 +7069,51 @@ var File_vada_fleet_v1_fleet_proto protoreflect.FileDescriptor
 
 const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
-	"\x1bvada/fleet/v1/fleet.proto\x12\x0fvada.fleet.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1fvada/engine/v1/delivery.proto\x1a\x1fvada/engine/v1/commands.proto\x1a\x16vada/v1/vada.proto\"\r\n" +
-	"\vTakeRequest\"9\n" +
-	"\fTakeResponse\x12)\n" +
-	"\x04work\x18\x01 \x01(\v2\x15.vada.fleet.v1.WorkR\x04work\"\xf5\r\n" +
+	"\x19vada/fleet/v1/fleet.proto\x12\rvada.fleet.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dvada/engine/v1/delivery.proto\x1a\x1dvada/engine/v1/commands.proto\x1a\x12vada/v1/vada.proto\"\r\n" +
+	"\vTakeRequest\"7\n" +
+	"\fTakeResponse\x12'\n" +
+	"\x04work\x18\x01 \x01(\v2\x13.vada.fleet.v1.WorkR\x04work\"\xbf\r\n" +
 	"\x04Work\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
-	"\x06screen\x18\x03 \x01(\v2\x18.vada.v1.ScreenRequestH\x00R\x06screen\x12D\n" +
-	"\fconversation\x18\x04 \x01(\v2\x1e.vada.v1.ConversationRequestH\x00R\fconversation\x129\n" +
-	"\tsend_text\x18\x05 \x01(\v2\x1a.vada.v1.SendTextRequestH\x00R\bsendText\x129\n" +
-	"\tsend_keys\x18\x06 \x01(\v2\x1a.vada.v1.SendKeysRequestH\x00R\bsendKeys\x129\n" +
-	"\tmark_seen\x18\a \x01(\v2\x1a.vada.v1.MarkSeenRequestH\x00R\bmarkSeen\x127\n" +
-	"\x06rename\x18\b \x01(\v2\x1d.vada.v1.PanesRenameRequestH\x00R\x06rename\x12?\n" +
-	"\vpull_queued\x18\t \x01(\v2\x1c.vada.v1.PullQueuedRequestH\x00R\n" +
-	"pullQueued\x12/\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x120\n" +
+	"\x06screen\x18\x03 \x01(\v2\x16.vada.v1.ScreenRequestH\x00R\x06screen\x12B\n" +
+	"\fconversation\x18\x04 \x01(\v2\x1c.vada.v1.ConversationRequestH\x00R\fconversation\x127\n" +
+	"\tsend_text\x18\x05 \x01(\v2\x18.vada.v1.SendTextRequestH\x00R\bsendText\x127\n" +
+	"\tsend_keys\x18\x06 \x01(\v2\x18.vada.v1.SendKeysRequestH\x00R\bsendKeys\x127\n" +
+	"\tmark_seen\x18\a \x01(\v2\x18.vada.v1.MarkSeenRequestH\x00R\bmarkSeen\x125\n" +
+	"\x06rename\x18\b \x01(\v2\x1b.vada.v1.PanesRenameRequestH\x00R\x06rename\x12=\n" +
+	"\vpull_queued\x18\t \x01(\v2\x1a.vada.v1.PullQueuedRequestH\x00R\n" +
+	"pullQueued\x12-\n" +
 	"\x05older\x18\n" +
-	" \x01(\v2\x17.vada.v1.OlderRequestH\x00R\x05older\x12T\n" +
-	"\x12watch_conversation\x18\v \x01(\v2#.vada.v1.WatchConversationRequestH\x00R\x11watchConversation\x12A\n" +
-	"\fcheck_folder\x18\f \x01(\v2\x1c.vada.fleet.v1.CheckFolderH\x00R\vcheckFolder\x121\n" +
-	"\x06launch\x18\r \x01(\v2\x17.vada.fleet.v1.LaunchH\x00R\x06launch\x12+\n" +
-	"\x04stop\x18\x0f \x01(\v2\x15.vada.fleet.v1.StopH\x00R\x04stop\x12+\n" +
-	"\x04kill\x18\x10 \x01(\v2\x15.vada.fleet.v1.KillH\x00R\x04kill\x12.\n" +
-	"\x05clear\x18\x11 \x01(\v2\x16.vada.fleet.v1.ClearH\x00R\x05clear\x12>\n" +
-	"\vstop_orphan\x18\x12 \x01(\v2\x1b.vada.fleet.v1.StopOrphanH\x00R\n" +
-	"stopOrphan\x127\n" +
-	"\bsessions\x18\x14 \x01(\v2\x19.vada.fleet.v1.SessionsH\x00R\bsessions\x12(\n" +
-	"\x03git\x18\x16 \x01(\v2\x14.vada.fleet.v1.GitH\x00R\x03git\x12+\n" +
-	"\x04file\x18\x18 \x01(\v2\x15.vada.fleet.v1.FileH\x00R\x04file\x128\n" +
-	"\twake_pane\x18\" \x01(\v2\x19.vada.fleet.v1.WakePaneH\x00R\bwakePane\x12A\n" +
-	"\fdecline_pane\x18# \x01(\v2\x1c.vada.fleet.v1.DeclinePaneH\x00R\vdeclinePane\x121\n" +
-	"\x06cancel\x18% \x01(\v2\x17.vada.fleet.v1.CancelH\x00R\x06cancel\x121\n" +
-	"\x06follow\x18& \x01(\v2\x17.vada.fleet.v1.FollowH\x00R\x06follow\x12.\n" +
-	"\x05write\x18' \x01(\v2\x16.vada.fleet.v1.WriteH\x00R\x05write\x121\n" +
-	"\x06cursor\x18( \x01(\v2\x17.vada.fleet.v1.CursorH\x00R\x06cursor\x128\n" +
-	"\topen_pane\x18) \x01(\v2\x19.vada.fleet.v1.OpenPaneH\x00R\bopenPane\x12?\n" +
-	"\vrun_command\x18P \x01(\v2\x1c.vada.fleet.v1.CommandWorkH\x00R\n" +
+	" \x01(\v2\x15.vada.v1.OlderRequestH\x00R\x05older\x12R\n" +
+	"\x12watch_conversation\x18\v \x01(\v2!.vada.v1.WatchConversationRequestH\x00R\x11watchConversation\x12?\n" +
+	"\fcheck_folder\x18\f \x01(\v2\x1a.vada.fleet.v1.CheckFolderH\x00R\vcheckFolder\x12/\n" +
+	"\x06launch\x18\r \x01(\v2\x15.vada.fleet.v1.LaunchH\x00R\x06launch\x12)\n" +
+	"\x04stop\x18\x0f \x01(\v2\x13.vada.fleet.v1.StopH\x00R\x04stop\x12)\n" +
+	"\x04kill\x18\x10 \x01(\v2\x13.vada.fleet.v1.KillH\x00R\x04kill\x12,\n" +
+	"\x05clear\x18\x11 \x01(\v2\x14.vada.fleet.v1.ClearH\x00R\x05clear\x12<\n" +
+	"\vstop_orphan\x18\x12 \x01(\v2\x19.vada.fleet.v1.StopOrphanH\x00R\n" +
+	"stopOrphan\x125\n" +
+	"\bsessions\x18\x14 \x01(\v2\x17.vada.fleet.v1.SessionsH\x00R\bsessions\x12&\n" +
+	"\x03git\x18\x16 \x01(\v2\x12.vada.fleet.v1.GitH\x00R\x03git\x12)\n" +
+	"\x04file\x18\x18 \x01(\v2\x13.vada.fleet.v1.FileH\x00R\x04file\x126\n" +
+	"\twake_pane\x18\" \x01(\v2\x17.vada.fleet.v1.WakePaneH\x00R\bwakePane\x12?\n" +
+	"\fdecline_pane\x18# \x01(\v2\x1a.vada.fleet.v1.DeclinePaneH\x00R\vdeclinePane\x12/\n" +
+	"\x06cancel\x18% \x01(\v2\x15.vada.fleet.v1.CancelH\x00R\x06cancel\x12/\n" +
+	"\x06follow\x18& \x01(\v2\x15.vada.fleet.v1.FollowH\x00R\x06follow\x12,\n" +
+	"\x05write\x18' \x01(\v2\x14.vada.fleet.v1.WriteH\x00R\x05write\x12/\n" +
+	"\x06cursor\x18( \x01(\v2\x15.vada.fleet.v1.CursorH\x00R\x06cursor\x126\n" +
+	"\topen_pane\x18) \x01(\v2\x17.vada.fleet.v1.OpenPaneH\x00R\bopenPane\x12=\n" +
+	"\vrun_command\x18P \x01(\v2\x1a.vada.fleet.v1.CommandWorkH\x00R\n" +
 	"runCommandB\x06\n" +
 	"\x04kindJ\x04\b$\x10%J\x04\b!\x10\"J\x04\b\x0e\x10\x0fJ\x04\b\x13\x10\x14J\x04\b\x15\x10\x16J\x04\b\x1a\x10\x1bJ\x04\b\x02\x10\x03J\x04\b\x17\x10\x18J\x04\b\x19\x10\x1aJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eJ\x04\b\x1e\x10\x1fJ\x04\b\x1f\x10 J\x04\b \x10!J\x04\b*\x10+R\bwithdrawR\n" +
-	"host_stateR\x06attachR\x04goneR\x03endR\vgate_attachR\rupdate_vadaR\acommandR\vgate_launchR\tgate_stopR\n" +
+	"host_stateR\x06attachR\x04goneR\x03endR\vgate_attachR\vupdate_vadaR\acommandR\vgate_launchR\tgate_stopR\n" +
 	"gate_clearR\vexit_recordR\x0ekill_leftoversR\rprocess_aliveR\fholder_aliveR\fagent_folder\"\x1f\n" +
 	"\vCheckFolder\x12\x10\n" +
-	"\x03dir\x18\x01 \x01(\tR\x03dir\"\x8c\x01\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\"\x88\x01\n" +
 	"\x06Launch\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\x123\n" +
-	"\x06launch\x18\x02 \x01(\v2\x1b.vada.fleet.v1.LaunchSpecR\x06launch\x123\n" +
-	"\x06native\x18\x03 \x01(\v2\x1b.vada.fleet.v1.LaunchSpecR\x06native\"\xa3\x03\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x121\n" +
+	"\x06launch\x18\x02 \x01(\v2\x19.vada.fleet.v1.LaunchSpecR\x06launch\x121\n" +
+	"\x06native\x18\x03 \x01(\v2\x19.vada.fleet.v1.LaunchSpecR\x06native\"\xa1\x03\n" +
 	"\n" +
 	"LaunchSpec\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
@@ -7124,9 +7124,9 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x06schema\x18\x06 \x01(\tR\x06schema\x12\x12\n" +
 	"\x04step\x18\a \x01(\bR\x04step\x12\x16\n" +
 	"\x06effort\x18\b \x01(\tR\x06effort\x120\n" +
-	"\x14append_system_prompt\x18\t \x01(\tR\x12appendSystemPrompt\x12/\n" +
+	"\x14append_system_prompt\x18\t \x01(\tR\x12appendSystemPrompt\x12-\n" +
 	"\x05tools\x18\n" +
-	" \x01(\v2\x19.vada.fleet.v1.ToolListR\x05tools\x12)\n" +
+	" \x01(\v2\x17.vada.fleet.v1.ToolListR\x05tools\x12)\n" +
 	"\x10disallowed_tools\x18\v \x03(\tR\x0fdisallowedTools\x12\x18\n" +
 	"\aharness\x18\f \x01(\tR\aharness\x12\x1b\n" +
 	"\tread_only\x18\r \x01(\bR\breadOnly\x12\x1e\n" +
@@ -7145,9 +7145,9 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"StopOrphan\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\"\n" +
 	"\n" +
-	"\bSessions\"1\n" +
-	"\x03Git\x12*\n" +
-	"\x03git\x18\x01 \x01(\v2\x18.vada.fleet.v1.GitSpecR\x03git\"\x8e\x01\n" +
+	"\bSessions\"/\n" +
+	"\x03Git\x12(\n" +
+	"\x03git\x18\x01 \x01(\v2\x16.vada.fleet.v1.GitSpecR\x03git\"\x8e\x01\n" +
 	"\aGitSpec\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x12\n" +
 	"\x04args\x18\x02 \x03(\tR\x04args\x12\x10\n" +
@@ -7155,16 +7155,16 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x05stdin\x18\x04 \x01(\fR\x05stdin\x12\x16\n" +
 	"\x06remote\x18\x05 \x01(\bR\x06remote\x12\x1d\n" +
 	"\n" +
-	"wait_delay\x18\x06 \x01(\x03R\twaitDelay\"5\n" +
-	"\x04File\x12-\n" +
-	"\x04file\x18\x01 \x01(\v2\x19.vada.fleet.v1.FileSpecR\x04file\"\xa7\x02\n" +
+	"wait_delay\x18\x06 \x01(\x03R\twaitDelay\"3\n" +
+	"\x04File\x12+\n" +
+	"\x04file\x18\x01 \x01(\v2\x17.vada.fleet.v1.FileSpecR\x04file\"\xa5\x02\n" +
 	"\bFileSpec\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
 	"\x04root\x18\x03 \x01(\tR\x04root\x12\x12\n" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x12\n" +
 	"\x04data\x18\a \x01(\fR\x04data\x12\x12\n" +
-	"\x04perm\x18\b \x01(\rR\x04perm\x12<\n" +
-	"\toperation\x18\t \x01(\x0e2\x1e.vada.fleet.v1.FileOperationR\toperation\x12\x1b\n" +
+	"\x04perm\x18\b \x01(\rR\x04perm\x12:\n" +
+	"\toperation\x18\t \x01(\x0e2\x1c.vada.fleet.v1.FileOperationR\toperation\x12\x1b\n" +
 	"\tmax_bytes\x18\n" +
 	" \x01(\rR\bmaxBytesJ\x04\b\x01\x10\x02J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eR\x02opR\x06targetR\apatternR\x06offsetR\tfile_sizeR\x10additional_files\"J\n" +
 	"\bWakePane\x12\x16\n" +
@@ -7190,13 +7190,13 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\bconsumed\x18\x02 \x01(\x03R\bconsumed\x12\x1f\n" +
 	"\vreplay_from\x18\x03 \x01(\x03R\n" +
 	"replayFrom\x12\x1a\n" +
-	"\bregister\x18\x04 \x01(\bR\bregister\"Y\n" +
-	"\bOpenPane\x123\n" +
-	"\x06action\x18\x01 \x01(\v2\x1b.vada.fleet.v1.OpenActionR\x06action\x12\x18\n" +
-	"\asession\x18\x02 \x01(\tR\asession\"\x93\x01\n" +
+	"\bregister\x18\x04 \x01(\bR\bregister\"W\n" +
+	"\bOpenPane\x121\n" +
+	"\x06action\x18\x01 \x01(\v2\x19.vada.fleet.v1.OpenActionR\x06action\x12\x18\n" +
+	"\asession\x18\x02 \x01(\tR\asession\"\x91\x01\n" +
 	"\n" +
-	"OpenAction\x12-\n" +
-	"\x04kind\x18\x01 \x01(\x0e2\x19.vada.fleet.v1.OpenKindR\x04kind\x12\x12\n" +
+	"OpenAction\x12+\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x17.vada.fleet.v1.OpenKindR\x04kind\x12\x12\n" +
 	"\x04pane\x18\x02 \x01(\tR\x04pane\x12\x10\n" +
 	"\x03dir\x18\x03 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x12\x18\n" +
@@ -7205,22 +7205,22 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"OpenAnswer\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
 	"\x04pane\x18\x02 \x01(\tR\x04pane\x12\x14\n" +
-	"\x05acted\x18\x03 \x01(\bR\x05acted\"\xa5\x03\n" +
-	"\rReportRequest\x12:\n" +
-	"\theartbeat\x18\x01 \x01(\v2\x1a.vada.fleet.v1.HeartbeatH\x00R\theartbeat\x121\n" +
-	"\x04pane\x18\x02 \x01(\v2\x1b.vada.fleet.v1.PaneReportH\x00R\x04pane\x121\n" +
-	"\x06result\x18\x03 \x01(\v2\x17.vada.fleet.v1.ResultH\x00R\x06result\x12;\n" +
+	"\x05acted\x18\x03 \x01(\bR\x05acted\"\x97\x03\n" +
+	"\rReportRequest\x128\n" +
+	"\theartbeat\x18\x01 \x01(\v2\x18.vada.fleet.v1.HeartbeatH\x00R\theartbeat\x12/\n" +
+	"\x04pane\x18\x02 \x01(\v2\x19.vada.fleet.v1.PaneReportH\x00R\x04pane\x12/\n" +
+	"\x06result\x18\x03 \x01(\v2\x15.vada.fleet.v1.ResultH\x00R\x06result\x129\n" +
 	"\n" +
-	"pane_delta\x18\x04 \x01(\v2\x1a.vada.fleet.v1.PaneDeltaH\x00R\tpaneDelta\x121\n" +
-	"\x06health\x18\x05 \x01(\v2\x17.vada.fleet.v1.HealthH\x00R\x06health\x121\n" +
-	"\x06output\x18\x06 \x01(\v2\x17.vada.fleet.v1.OutputH\x00R\x06output\x12G\n" +
-	"\x0eprovider_quota\x18\a \x01(\v2\x1e.vada.fleet.v1.ProviderQuotaH\x00R\rproviderQuotaB\x06\n" +
-	"\x04body\"\x97\x01\n" +
+	"pane_delta\x18\x04 \x01(\v2\x18.vada.fleet.v1.PaneDeltaH\x00R\tpaneDelta\x12/\n" +
+	"\x06health\x18\x05 \x01(\v2\x15.vada.fleet.v1.HealthH\x00R\x06health\x12/\n" +
+	"\x06output\x18\x06 \x01(\v2\x15.vada.fleet.v1.OutputH\x00R\x06output\x12E\n" +
+	"\x0eprovider_quota\x18\a \x01(\v2\x1c.vada.fleet.v1.ProviderQuotaH\x00R\rproviderQuotaB\x06\n" +
+	"\x04body\"\x95\x01\n" +
 	"\x06Output\x12\x16\n" +
 	"\x06follow\x18\x01 \x01(\tR\x06follow\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x03R\x06offset\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\x12<\n" +
-	"\vattach_wait\x18\x04 \x01(\v2\x1b.vada.fleet.v1.AttachWaitR\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x12:\n" +
+	"\vattach_wait\x18\x04 \x01(\v2\x19.vada.fleet.v1.AttachWaitR\n" +
 	"attachWaitJ\x04\b\x05\x10\x06R\x05stall\"Z\n" +
 	"\n" +
 	"AttachWait\x120\n" +
@@ -7229,47 +7229,47 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x0eReportResponse\x12\x12\n" +
 	"\x04need\x18\x01 \x01(\x03R\x04need\x12\x12\n" +
 	"\x04hold\x18\x02 \x01(\bR\x04hold\x12!\n" +
-	"\fsession_dirs\x18\x03 \x03(\tR\vsessionDirs\"\xf5\x03\n" +
-	"\tHeartbeat\x12/\n" +
-	"\x05panes\x18\x01 \x03(\v2\x19.vada.fleet.v1.HostPaneR\x05panes\x12\x18\n" +
+	"\fsession_dirs\x18\x03 \x03(\tR\vsessionDirs\"\xef\x03\n" +
+	"\tHeartbeat\x12-\n" +
+	"\x05panes\x18\x01 \x03(\v2\x17.vada.fleet.v1.HostPaneR\x05panes\x12\x18\n" +
 	"\afolders\x18\x04 \x03(\tR\afolders\x12\x14\n" +
 	"\x05roots\x18\x05 \x03(\tR\x05roots\x12\x14\n" +
 	"\x05build\x18\x06 \x01(\tR\x05build\x12\x1a\n" +
-	"\bprotocol\x18\a \x01(\rR\bprotocol\x12G\n" +
-	"\tcheckouts\x18\t \x03(\v2).vada.fleet.v1.Heartbeat.CheckoutsEntryR\tcheckouts\x12N\n" +
+	"\bprotocol\x18\a \x01(\rR\bprotocol\x12E\n" +
+	"\tcheckouts\x18\t \x03(\v2'.vada.fleet.v1.Heartbeat.CheckoutsEntryR\tcheckouts\x12L\n" +
 	"\fcheckout_ids\x18\n" +
-	" \x03(\v2+.vada.fleet.v1.Heartbeat.CheckoutIdsEntryR\vcheckoutIds\x1a<\n" +
+	" \x03(\v2).vada.fleet.v1.Heartbeat.CheckoutIdsEntryR\vcheckoutIds\x1a<\n" +
 	"\x0eCheckoutsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +
 	"\x10CheckoutIdsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\b\x10\tR\fload_percentR\x0ememory_percentR\x0efleet_features\"\x9c\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\b\x10\tR\fload_percentR\x0ememory_percentR\x0efleet_features\"\x98\x02\n" +
 	"\x06Health\x12.\n" +
-	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12)\n" +
-	"\x05stats\x18\x02 \x03(\v2\x13.vada.v1.HostStatR\x05stats\x12!\n" +
-	"\fstats_unread\x18\x03 \x01(\tR\vstatsUnread\x129\n" +
-	"\breadings\x18\x04 \x01(\v2\x1d.vada.fleet.v1.HostReadingsR\breadings\x12'\n" +
+	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12'\n" +
+	"\x05stats\x18\x02 \x03(\v2\x11.vada.v1.HostStatR\x05stats\x12!\n" +
+	"\fstats_unread\x18\x03 \x01(\tR\vstatsUnread\x127\n" +
+	"\breadings\x18\x04 \x01(\v2\x1b.vada.fleet.v1.HostReadingsR\breadings\x12'\n" +
 	"\x0freadings_unread\x18\x05 \x01(\tR\x0ereadingsUnread\x12\x14\n" +
 	"\x05build\x18\x06 \x01(\tR\x05build\x12\x1a\n" +
 	"\bprotocol\x18\a \x01(\rR\bprotocol\"\x9c\x02\n" +
 	"\fHostReadings\x12!\n" +
 	"\fload_percent\x18\x01 \x01(\x01R\vloadPercent\x12%\n" +
 	"\x0ememory_percent\x18\x02 \x01(\x01R\rmemoryPercentJ\x04\b\x03\x10\x14R\x13pressure_some_avg10R\rpressure_readR\tmem_totalR\rmem_availableR\x04cpusR\x13gate_slice_cpu_usecR\x11gate_slice_memoryR\x06scopesR\x03cpuR\x04diskR\x03netR\tbusy_cpusR\x04gpusR\bgpu_busyR\n" +
-	"vram_totalR\tvram_usedR\x06sample\"g\n" +
-	"\bHostPane\x12#\n" +
-	"\x04pane\x18\x01 \x01(\v2\x0f.vada.v1.PaneR\x04pane\x12\x16\n" +
+	"vram_totalR\tvram_usedR\x06sample\"e\n" +
+	"\bHostPane\x12!\n" +
+	"\x04pane\x18\x01 \x01(\v2\r.vada.v1.PaneR\x04pane\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1e\n" +
 	"\n" +
 	"transcript\x18\x03 \x01(\tR\n" +
-	"transcript\"\x90\x01\n" +
+	"transcript\"\x8c\x01\n" +
 	"\n" +
-	"PaneReport\x12-\n" +
-	"\x04pane\x18\x01 \x01(\v2\x19.vada.fleet.v1.HostPaneR\x04pane\x12D\n" +
+	"PaneReport\x12+\n" +
+	"\x04pane\x18\x01 \x01(\v2\x17.vada.fleet.v1.HostPaneR\x04pane\x12B\n" +
 	"\n" +
-	"transition\x18\x02 \x01(\v2\x1f.vada.fleet.v1.PaneTransitionH\x00R\n" +
+	"transition\x18\x02 \x01(\v2\x1d.vada.fleet.v1.PaneTransitionH\x00R\n" +
 	"transition\x88\x01\x01B\r\n" +
-	"\v_transition\"\xf4\x02\n" +
+	"\v_transition\"\xf0\x02\n" +
 	"\x0ePaneTransition\x12\x10\n" +
 	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12\x19\n" +
 	"\bbase_url\x18\x04 \x01(\tR\abaseUrl\x12\x1e\n" +
@@ -7278,61 +7278,61 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"transcript\x12!\n" +
 	"\flast_message\x18\x06 \x01(\tR\vlastMessage\x12\x16\n" +
 	"\x06failed\x18\a \x01(\bR\x06failed\x12\x1b\n" +
-	"\tapi_error\x18\b \x01(\tR\bapiError\x129\n" +
+	"\tapi_error\x18\b \x01(\tR\bapiError\x127\n" +
 	"\n" +
-	"from_state\x18\t \x01(\x0e2\x1a.vada.fleet.v1.PaneStateR\tfromState\x125\n" +
+	"from_state\x18\t \x01(\x0e2\x18.vada.fleet.v1.PaneStateR\tfromState\x123\n" +
 	"\bto_state\x18\n" +
-	" \x01(\x0e2\x1a.vada.fleet.v1.PaneStateR\atoState\x12\x16\n" +
+	" \x01(\x0e2\x18.vada.fleet.v1.PaneStateR\atoState\x12\x16\n" +
 	"\x06viewed\x18\v \x01(\bR\x06viewed\x12\x1d\n" +
 	"\n" +
-	"view_error\x18\f \x01(\tR\tviewErrorJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x04fromR\x02to\"o\n" +
+	"view_error\x18\f \x01(\tR\tviewErrorJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x04fromR\x02to\"m\n" +
 	"\tPaneDelta\x12\x14\n" +
-	"\x05watch\x18\x01 \x01(\tR\x05watch\x12:\n" +
-	"\x05delta\x18\x02 \x01(\v2$.vada.v1.WatchConversationResponseR\x05delta\x12\x10\n" +
-	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xf6\t\n" +
+	"\x05watch\x18\x01 \x01(\tR\x05watch\x128\n" +
+	"\x05delta\x18\x02 \x01(\v2\".vada.v1.WatchConversationResponseR\x05delta\x12\x10\n" +
+	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xd4\t\n" +
 	"\x06Result\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x14\n" +
 	"\x05build\x18\x04 \x01(\tR\x05build\x12\x16\n" +
-	"\x06folder\x18\x06 \x01(\tR\x06folder\x12<\n" +
-	"\vresult_code\x18\x1a \x01(\x0e2\x1b.vada.fleet.v1.ResultCodeR\n" +
-	"resultCode\x123\n" +
-	"\x06screen\x18\a \x01(\v2\x19.vada.v1.ScreenResponseH\x00R\x06screen\x12E\n" +
-	"\fconversation\x18\b \x01(\v2\x1f.vada.v1.ConversationResponseH\x00R\fconversation\x12:\n" +
-	"\tsend_text\x18\t \x01(\v2\x1b.vada.v1.SendTextResponseH\x00R\bsendText\x12:\n" +
+	"\x06folder\x18\x06 \x01(\tR\x06folder\x12:\n" +
+	"\vresult_code\x18\x1a \x01(\x0e2\x19.vada.fleet.v1.ResultCodeR\n" +
+	"resultCode\x121\n" +
+	"\x06screen\x18\a \x01(\v2\x17.vada.v1.ScreenResponseH\x00R\x06screen\x12C\n" +
+	"\fconversation\x18\b \x01(\v2\x1d.vada.v1.ConversationResponseH\x00R\fconversation\x128\n" +
+	"\tsend_text\x18\t \x01(\v2\x19.vada.v1.SendTextResponseH\x00R\bsendText\x128\n" +
 	"\tsend_keys\x18\n" +
-	" \x01(\v2\x1b.vada.v1.SendKeysResponseH\x00R\bsendKeys\x12:\n" +
-	"\tmark_seen\x18\v \x01(\v2\x1b.vada.v1.MarkSeenResponseH\x00R\bmarkSeen\x128\n" +
-	"\x06rename\x18\f \x01(\v2\x1e.vada.v1.PanesRenameResponseH\x00R\x06rename\x12@\n" +
-	"\vpull_queued\x18\r \x01(\v2\x1d.vada.v1.PullQueuedResponseH\x00R\n" +
-	"pullQueued\x120\n" +
-	"\x05older\x18\x0e \x01(\v2\x18.vada.v1.OlderResponseH\x00R\x05older\x12=\n" +
-	"\bsessions\x18\x0f \x01(\v2\x1f.vada.fleet.v1.SessionsAnswerH\x00R\bsessions\x12.\n" +
-	"\x03git\x18\x13 \x01(\v2\x1a.vada.fleet.v1.GitAnswerH\x00R\x03git\x121\n" +
-	"\x04file\x18\x15 \x01(\v2\x1b.vada.fleet.v1.FileAnswerH\x00R\x04file\x12>\n" +
-	"\twake_pane\x18\x19 \x01(\v2\x1f.vada.fleet.v1.WakePaneAnswerH\x00R\bwakePane\x125\n" +
-	"\x06follow\x18\x1b \x01(\v2\x1b.vada.fleet.v1.ExitAnswerH\x00R\x06follow\x124\n" +
-	"\x05write\x18\x1c \x01(\v2\x1c.vada.fleet.v1.WriteAnswerH\x00R\x05write\x12:\n" +
-	"\topen_pane\x18\x1d \x01(\v2\x1b.vada.fleet.v1.OpenAnswerH\x00R\bopenPane\x12A\n" +
-	"\vrun_command\x18P \x01(\v2\x1e.vada.fleet.v1.CommandAnswerH\x00R\n" +
+	" \x01(\v2\x19.vada.v1.SendKeysResponseH\x00R\bsendKeys\x128\n" +
+	"\tmark_seen\x18\v \x01(\v2\x19.vada.v1.MarkSeenResponseH\x00R\bmarkSeen\x126\n" +
+	"\x06rename\x18\f \x01(\v2\x1c.vada.v1.PanesRenameResponseH\x00R\x06rename\x12>\n" +
+	"\vpull_queued\x18\r \x01(\v2\x1b.vada.v1.PullQueuedResponseH\x00R\n" +
+	"pullQueued\x12.\n" +
+	"\x05older\x18\x0e \x01(\v2\x16.vada.v1.OlderResponseH\x00R\x05older\x12;\n" +
+	"\bsessions\x18\x0f \x01(\v2\x1d.vada.fleet.v1.SessionsAnswerH\x00R\bsessions\x12,\n" +
+	"\x03git\x18\x13 \x01(\v2\x18.vada.fleet.v1.GitAnswerH\x00R\x03git\x12/\n" +
+	"\x04file\x18\x15 \x01(\v2\x19.vada.fleet.v1.FileAnswerH\x00R\x04file\x12<\n" +
+	"\twake_pane\x18\x19 \x01(\v2\x1d.vada.fleet.v1.WakePaneAnswerH\x00R\bwakePane\x123\n" +
+	"\x06follow\x18\x1b \x01(\v2\x19.vada.fleet.v1.ExitAnswerH\x00R\x06follow\x122\n" +
+	"\x05write\x18\x1c \x01(\v2\x1a.vada.fleet.v1.WriteAnswerH\x00R\x05write\x128\n" +
+	"\topen_pane\x18\x1d \x01(\v2\x19.vada.fleet.v1.OpenAnswerH\x00R\bopenPane\x12?\n" +
+	"\vrun_command\x18P \x01(\v2\x1c.vada.fleet.v1.CommandAnswerH\x00R\n" +
 	"runCommandB\b\n" +
 	"\x06answerJ\x04\b\x05\x10\x06J\x04\b\x18\x10\x19J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x10\x10\x11J\x04\b\x14\x10\x15J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x1e\x10\x1fR\x04codeR\n" +
 	"host_stateR\x03endR\x04goneR\vexit_recordR\acommandR\rprocess_aliveR\fholder_aliveR\fagent_folder\",\n" +
 	"\x0eSessionsAnswer\x12\x1a\n" +
-	"\bsessions\x18\x01 \x03(\tR\bsessions\"Q\n" +
+	"\bsessions\x18\x01 \x03(\tR\bsessions\"O\n" +
 	"\n" +
-	"ExitAnswer\x12)\n" +
-	"\x04exit\x18\x01 \x01(\v2\x15.vada.fleet.v1.ExitR\x04exit\x12\x18\n" +
-	"\awritten\x18\x02 \x01(\bR\awritten\"\xcd\x02\n" +
+	"ExitAnswer\x12'\n" +
+	"\x04exit\x18\x01 \x01(\v2\x13.vada.fleet.v1.ExitR\x04exit\x12\x18\n" +
+	"\awritten\x18\x02 \x01(\bR\awritten\"\xcb\x02\n" +
 	"\x04Exit\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\x03R\x04code\x12\x16\n" +
 	"\x06signal\x18\x03 \x01(\tR\x06signal\x12\x1d\n" +
 	"\n" +
 	"stdout_end\x18\x04 \x01(\x03R\tstdoutEnd\x12\x16\n" +
 	"\x06stderr\x18\x06 \x01(\tR\x06stderr\x12!\n" +
-	"\fmemory_kills\x18\b \x01(\x03R\vmemoryKills\x12<\n" +
-	"\vexit_reason\x18\v \x01(\x0e2\x1b.vada.fleet.v1.ExitReasonR\n" +
+	"\fmemory_kills\x18\b \x01(\x03R\vmemoryKills\x12:\n" +
+	"\vexit_reason\x18\v \x01(\x0e2\x19.vada.fleet.v1.ExitReasonR\n" +
 	"exitReason\x12!\n" +
 	"\fstderr_bytes\x18\r \x01(\x03R\vstderrBytesJ\x04\b\x01\x10\x02J\x04\b\x05\x10\x06J\x04\b\a\x10\bJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
@@ -7341,14 +7341,14 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\astarted\x18\x01 \x01(\bR\astarted\x12\x1b\n" +
 	"\texit_code\x18\x02 \x01(\x03R\bexitCode\x12\x16\n" +
 	"\x06stdout\x18\x03 \x01(\fR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x04 \x01(\fR\x06stderr\"\xee\x01\n" +
+	"\x06stderr\x18\x04 \x01(\fR\x06stderr\"\xe8\x01\n" +
 	"\n" +
 	"FileAnswer\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\x12-\n" +
-	"\x04info\x18\x03 \x01(\v2\x19.vada.fleet.v1.FileInfoR\x04info\x123\n" +
-	"\aentries\x18\x04 \x03(\v2\x19.vada.fleet.v1.FileInfoR\aentries\x120\n" +
-	"\x05error\x18\x06 \x01(\x0e2\x1a.vada.fleet.v1.FileErrnoR\x05errorJ\x04\b\x05\x10\x06J\x04\b\a\x10\bR\x05errnoR\x0fadditional_data\"\x94\x01\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12+\n" +
+	"\x04info\x18\x03 \x01(\v2\x17.vada.fleet.v1.FileInfoR\x04info\x121\n" +
+	"\aentries\x18\x04 \x03(\v2\x17.vada.fleet.v1.FileInfoR\aentries\x12.\n" +
+	"\x05error\x18\x06 \x01(\x0e2\x18.vada.fleet.v1.FileErrnoR\x05errorJ\x04\b\x05\x10\x06J\x04\b\a\x10\bR\x05errnoR\x0fadditional_data\"\x94\x01\n" +
 	"\bFileInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x03R\x04size\x12\x12\n" +
@@ -7375,53 +7375,53 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x10PaneSendsRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\x03R\x04from\x12\x0e\n" +
-	"\x02to\x18\x03 \x01(\x03R\x02to\"D\n" +
-	"\x11PaneSendsResponse\x12/\n" +
-	"\x05sends\x18\x01 \x03(\v2\x19.vada.fleet.v1.PaneSendR\x05sends\"`\n" +
+	"\x02to\x18\x03 \x01(\x03R\x02to\"B\n" +
+	"\x11PaneSendsResponse\x12-\n" +
+	"\x05sends\x18\x01 \x03(\v2\x17.vada.fleet.v1.PaneSendR\x05sends\"`\n" +
 	"\bPaneSend\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x16\n" +
 	"\x06client\x18\x02 \x01(\tR\x06client\x12\x0e\n" +
 	"\x02at\x18\x03 \x01(\x03R\x02at\x12\x18\n" +
 	"\amessage\x18\x04 \x01(\tR\amessage\"\x12\n" +
-	"\x10WatchDeskRequest\"\xfd\x01\n" +
+	"\x10WatchDeskRequest\"\xf9\x01\n" +
 	"\x11WatchDeskResponse\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x05 \x01(\tR\x04body\x12\x14\n" +
-	"\x05quiet\x18\x06 \x01(\bR\x05quiet\x12:\n" +
-	"\tline_kind\x18\a \x01(\x0e2\x1d.vada.fleet.v1.DeskLineKindR\blineKind\x12?\n" +
-	"\fnotice_state\x18\b \x01(\x0e2\x1c.vada.fleet.v1.NoticeStateR\vnoticeStateJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04R\x04kindR\x05state\"\x12\n" +
-	"\x10HostsListRequest\"F\n" +
-	"\x11HostsListResponse\x121\n" +
-	"\x05hosts\x18\x01 \x03(\v2\x1b.vada.fleet.v1.HostRecordR\x05hosts\"w\n" +
+	"\x05quiet\x18\x06 \x01(\bR\x05quiet\x128\n" +
+	"\tline_kind\x18\a \x01(\x0e2\x1b.vada.fleet.v1.DeskLineKindR\blineKind\x12=\n" +
+	"\fnotice_state\x18\b \x01(\x0e2\x1a.vada.fleet.v1.NoticeStateR\vnoticeStateJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04R\x04kindR\x05state\"\x12\n" +
+	"\x10HostsListRequest\"D\n" +
+	"\x11HostsListResponse\x12/\n" +
+	"\x05hosts\x18\x01 \x03(\v2\x19.vada.fleet.v1.HostRecordR\x05hosts\"w\n" +
 	"\n" +
 	"HostRecord\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05heard\x18\x02 \x01(\x03R\x05heard\x12\x14\n" +
 	"\x05build\x18\x03 \x01(\tR\x05build\x12\x1a\n" +
-	"\bprotocol\x18\x04 \x01(\rR\bprotocolJ\x04\b\x05\x10\x06R\aupdates\"Q\n" +
+	"\bprotocol\x18\x04 \x01(\rR\bprotocolJ\x04\b\x05\x10\x06R\aupdates\"O\n" +
 	"\x10HostsCallRequest\x12\x12\n" +
-	"\x04host\x18\x01 \x01(\tR\x04host\x12)\n" +
-	"\x04work\x18\x02 \x01(\v2\x15.vada.fleet.v1.WorkR\x04work\"D\n" +
-	"\x11HostsCallResponse\x12/\n" +
-	"\x06result\x18\x01 \x01(\v2\x17.vada.fleet.v1.ResultR\x06result\"Q\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12'\n" +
+	"\x04work\x18\x02 \x01(\v2\x13.vada.fleet.v1.WorkR\x04work\"B\n" +
+	"\x11HostsCallResponse\x12-\n" +
+	"\x06result\x18\x01 \x01(\v2\x15.vada.fleet.v1.ResultR\x06result\"O\n" +
 	"\x10HostsSendRequest\x12\x12\n" +
-	"\x04host\x18\x01 \x01(\tR\x04host\x12)\n" +
-	"\x04work\x18\x02 \x01(\v2\x15.vada.fleet.v1.WorkR\x04work\"l\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12'\n" +
+	"\x04work\x18\x02 \x01(\v2\x13.vada.fleet.v1.WorkR\x04work\"j\n" +
 	"\x11HostsSendResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
-	"\x06queued\x18\x02 \x01(\bR\x06queued\x12/\n" +
-	"\x06result\x18\x03 \x01(\v2\x17.vada.fleet.v1.ResultR\x06result\"f\n" +
+	"\x06queued\x18\x02 \x01(\bR\x06queued\x12-\n" +
+	"\x06result\x18\x03 \x01(\v2\x15.vada.fleet.v1.ResultR\x06result\"d\n" +
 	"\x11HostsWatchRequest\x12\x12\n" +
-	"\x04host\x18\x01 \x01(\tR\x04host\x12=\n" +
-	"\arequest\x18\x02 \x01(\v2#.vada.v1.WatchConversationRequestR\arequest\"P\n" +
-	"\x12HostsWatchResponse\x12:\n" +
-	"\x05delta\x18\x01 \x01(\v2$.vada.v1.WatchConversationResponseR\x05delta\"\xb3\x02\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12;\n" +
+	"\arequest\x18\x02 \x01(\v2!.vada.v1.WatchConversationRequestR\arequest\"N\n" +
+	"\x12HostsWatchResponse\x128\n" +
+	"\x05delta\x18\x01 \x01(\v2\".vada.v1.WatchConversationResponseR\x05delta\"\xb1\x02\n" +
 	"\rProviderQuota\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1d\n" +
 	"\n" +
-	"sampled_at\x18\x02 \x01(\x03R\tsampledAt\x12?\n" +
-	"\awindows\x18\x03 \x03(\v2%.vada.fleet.v1.ProviderQuota.WindowR\awindows\x12 \n" +
+	"sampled_at\x18\x02 \x01(\x03R\tsampledAt\x12=\n" +
+	"\awindows\x18\x03 \x03(\v2#.vada.fleet.v1.ProviderQuota.WindowR\awindows\x12 \n" +
 	"\vunavailable\x18\x04 \x01(\bR\vunavailable\x1a\x83\x01\n" +
 	"\x06Window\x12\x14\n" +
 	"\x05group\x18\x01 \x01(\tR\x05group\x12\x14\n" +
@@ -7429,60 +7429,60 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04used\x18\x03 \x01(\x01H\x00R\x04used\x88\x01\x01\x12\x1e\n" +
 	"\breset_at\x18\x04 \x01(\x03H\x01R\aresetAt\x88\x01\x01B\a\n" +
 	"\x05_usedB\v\n" +
-	"\t_reset_at\"\xda\x02\n" +
+	"\t_reset_at\"\xd4\x02\n" +
 	"\vCommandWork\x12\x1f\n" +
 	"\vcheckout_id\x18\b \x01(\tR\n" +
-	"checkoutId\x126\n" +
-	"\bsnapshot\x18\x06 \x01(\v2\x1a.vada.engine.v1.ScheduleR\bsnapshot\x12\x1e\n" +
+	"checkoutId\x124\n" +
+	"\bsnapshot\x18\x06 \x01(\v2\x18.vada.engine.v1.ScheduleR\bsnapshot\x12\x1e\n" +
 	"\n" +
 	"comparison\x18\a \x01(\tR\n" +
 	"comparison\x12\x1c\n" +
-	"\texecution\x18\x01 \x01(\tR\texecution\x12?\n" +
-	"\toperation\x18\x02 \x01(\x0e2!.vada.fleet.v1.CommandOperationR\toperation\x125\n" +
-	"\arequest\x18\x03 \x01(\v2\x1b.vada.fleet.v1.CommandJobR\arequest\x12\x1c\n" +
+	"\texecution\x18\x01 \x01(\tR\texecution\x12=\n" +
+	"\toperation\x18\x02 \x01(\x0e2\x1f.vada.fleet.v1.CommandOperationR\toperation\x123\n" +
+	"\arequest\x18\x03 \x01(\v2\x19.vada.fleet.v1.CommandJobR\arequest\x12\x1c\n" +
 	"\tdirectory\x18\x04 \x01(\tR\tdirectory\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x05 \x01(\tR\n" +
-	"repository\"\xd7\x02\n" +
+	"repository\"\xd1\x02\n" +
 	"\n" +
-	"CommandJob\x126\n" +
-	"\x06source\x18\x06 \x01(\v2\x1e.vada.fleet.v1.CommandSourceR\x06source\x12\x18\n" +
+	"CommandJob\x124\n" +
+	"\x06source\x18\x06 \x01(\v2\x1c.vada.fleet.v1.CommandSourceR\x06source\x12\x18\n" +
 	"\aclosure\x18\a \x01(\tR\aclosure\x12\x18\n" +
 	"\aoutputs\x18\b \x03(\tR\aoutputs\x12\x17\n" +
-	"\aroot_id\x18\t \x01(\tR\x06rootId\x12:\n" +
-	"\aattempt\x18\x01 \x01(\v2 .vada.engine.v1.CommandAttemptR\aattempt\x12\x12\n" +
+	"\aroot_id\x18\t \x01(\tR\x06rootId\x128\n" +
+	"\aattempt\x18\x01 \x01(\v2\x1e.vada.engine.v1.CommandAttemptR\aattempt\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\x12\x18\n" +
 	"\aprepare\x18\x03 \x01(\bR\aprepare\x12\x1e\n" +
 	"\n" +
 	"disposable\x18\x04 \x01(\bR\n" +
-	"disposable\x12:\n" +
-	"\aprofile\x18\x05 \x01(\v2 .vada.engine.v1.CommandProfileR\aprofile\"\xdb\x02\n" +
-	"\rCommandAnswer\x129\n" +
-	"\aproject\x18\b \x01(\v2\x1f.vada.fleet.v1.CommandProjectR\aproject\x126\n" +
-	"\x06sample\x18\x04 \x01(\v2\x1e.vada.fleet.v1.CommandSampleR\x06sample\x126\n" +
-	"\x06source\x18\x05 \x01(\v2\x1e.vada.fleet.v1.CommandSourceR\x06source\x12\"\n" +
+	"disposable\x128\n" +
+	"\aprofile\x18\x05 \x01(\v2\x1e.vada.engine.v1.CommandProfileR\aprofile\"\xd3\x02\n" +
+	"\rCommandAnswer\x127\n" +
+	"\aproject\x18\b \x01(\v2\x1d.vada.fleet.v1.CommandProjectR\aproject\x124\n" +
+	"\x06sample\x18\x04 \x01(\v2\x1c.vada.fleet.v1.CommandSampleR\x06sample\x124\n" +
+	"\x06source\x18\x05 \x01(\v2\x1c.vada.fleet.v1.CommandSourceR\x06source\x12\"\n" +
 	"\facknowledged\x18\x06 \x01(\x03R\facknowledged\x12\x14\n" +
 	"\x05fence\x18\a \x01(\x03R\x05fence\x12\x16\n" +
-	"\x06staged\x18\x03 \x01(\bR\x06staged\x129\n" +
-	"\areceipt\x18\x01 \x01(\v2\x1f.vada.fleet.v1.CommandReceiptR\areceipt\x12\x12\n" +
-	"\x04root\x18\x02 \x01(\tR\x04root\"\xb2\x04\n" +
+	"\x06staged\x18\x03 \x01(\bR\x06staged\x127\n" +
+	"\areceipt\x18\x01 \x01(\v2\x1d.vada.fleet.v1.CommandReceiptR\areceipt\x12\x12\n" +
+	"\x04root\x18\x02 \x01(\tR\x04root\"\xaa\x04\n" +
 	"\x0eCommandReceipt\x12\"\n" +
 	"\facknowledged\x18\t \x01(\x03R\facknowledged\x12\x14\n" +
 	"\x05fence\x18\n" +
 	" \x01(\x03R\x05fence\x12\x12\n" +
 	"\x04boot\x18\v \x01(\tR\x04boot\x12\x1a\n" +
-	"\bprepared\x18\f \x01(\x03R\bprepared\x12>\n" +
-	"\tartifacts\x18\r \x03(\v2 .vada.fleet.v1.CommandArtifactR\tartifacts\x12\x18\n" +
+	"\bprepared\x18\f \x01(\x03R\bprepared\x12<\n" +
+	"\tartifacts\x18\r \x03(\v2\x1e.vada.fleet.v1.CommandArtifactR\tartifacts\x12\x18\n" +
 	"\aclosure\x18\x0e \x01(\tR\aclosure\x12\x1b\n" +
 	"\tcpu_nanos\x18\x0f \x01(\x03R\bcpuNanos\x12\x1c\n" +
-	"\texecution\x18\x01 \x01(\tR\texecution\x126\n" +
-	"\x06result\x18\x02 \x01(\v2\x1e.vada.fleet.v1.CommandOutputR\x06result\x12\x14\n" +
-	"\x05ended\x18\x03 \x01(\x03R\x05ended\x12;\n" +
-	"\bmanifest\x18\x04 \x01(\v2\x1f.vada.engine.v1.InputManifestR\bmanifest\x12\x1e\n" +
+	"\texecution\x18\x01 \x01(\tR\texecution\x124\n" +
+	"\x06result\x18\x02 \x01(\v2\x1c.vada.fleet.v1.CommandOutputR\x06result\x12\x14\n" +
+	"\x05ended\x18\x03 \x01(\x03R\x05ended\x129\n" +
+	"\bmanifest\x18\x04 \x01(\v2\x1d.vada.engine.v1.InputManifestR\bmanifest\x12\x1e\n" +
 	"\n" +
 	"limitation\x18\x05 \x01(\tR\n" +
-	"limitation\x123\n" +
-	"\x05setup\x18\x06 \x03(\v2\x1d.vada.fleet.v1.CommandSetupR\x05setup\x12'\n" +
+	"limitation\x121\n" +
+	"\x05setup\x18\x06 \x03(\v2\x1b.vada.fleet.v1.CommandSetupR\x05setup\x12'\n" +
 	"\x0fbinding_missing\x18\a \x01(\bR\x0ebindingMissing\x12\x18\n" +
 	"\amissing\x18\b \x01(\tR\amissing\"\x8e\x01\n" +
 	"\rCommandOutput\x12\x12\n" +
@@ -7490,10 +7490,10 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\texit_code\x18\x02 \x01(\x05R\bexitCode\x12\x1c\n" +
 	"\ttruncated\x18\x03 \x01(\bR\ttruncated\x12\x1a\n" +
 	"\bredacted\x18\x04 \x01(\bR\bredacted\x12\x12\n" +
-	"\x04host\x18\x05 \x01(\tR\x04host\"p\n" +
+	"\x04host\x18\x05 \x01(\tR\x04host\"n\n" +
 	"\fCommandSetup\x12\x12\n" +
-	"\x04argv\x18\x01 \x03(\tR\x04argv\x126\n" +
-	"\x06result\x18\x02 \x01(\v2\x1e.vada.fleet.v1.CommandOutputR\x06result\x12\x14\n" +
+	"\x04argv\x18\x01 \x03(\tR\x04argv\x124\n" +
+	"\x06result\x18\x02 \x01(\v2\x1c.vada.fleet.v1.CommandOutputR\x06result\x12\x14\n" +
 	"\x05ended\x18\x03 \x01(\x03R\x05ended\"q\n" +
 	"\x0fCommandArtifact\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
@@ -7501,13 +7501,13 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04size\x18\x03 \x01(\x03R\x04size\x12\x1e\n" +
 	"\n" +
 	"executable\x18\x04 \x01(\bR\n" +
-	"executable\"\xd6\x02\n" +
-	"\rCommandSource\x12=\n" +
-	"\bcheckout\x18\v \x01(\v2!.vada.fleet.v1.CheckoutIdentityR\bcheckout\x12\x1a\n" +
+	"executable\"\xd2\x02\n" +
+	"\rCommandSource\x12;\n" +
+	"\bcheckout\x18\v \x01(\v2\x1f.vada.fleet.v1.CheckoutIdentityR\bcheckout\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x12\n" +
 	"\x04base\x18\x02 \x01(\tR\x04base\x12\x12\n" +
-	"\x04tree\x18\x03 \x01(\tR\x04tree\x122\n" +
-	"\x05edits\x18\x04 \x03(\v2\x1c.vada.fleet.v1.CommandEditR\x05edits\x12\x16\n" +
+	"\x04tree\x18\x03 \x01(\tR\x04tree\x120\n" +
+	"\x05edits\x18\x04 \x03(\v2\x1a.vada.fleet.v1.CommandEditR\x05edits\x12\x16\n" +
 	"\x06format\x18\x05 \x01(\tR\x06format\x12\x12\n" +
 	"\x04root\x18\x06 \x01(\bR\x04root\x12\x12\n" +
 	"\x04pack\x18\a \x01(\tR\x04pack\x12\x12\n" +
@@ -7525,41 +7525,41 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\vCommandEdit\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04blob\x18\x02 \x01(\tR\x04blob\x12\x12\n" +
-	"\x04mode\x18\x03 \x01(\tR\x04mode\"\xe3\x04\n" +
+	"\x04mode\x18\x03 \x01(\tR\x04mode\"\xdd\x04\n" +
 	"\rCommandSample\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x12\n" +
 	"\x04root\x18\x02 \x01(\tR\x04root\x12\x12\n" +
 	"\x04boot\x18\x03 \x01(\tR\x04boot\x12\x1d\n" +
 	"\n" +
 	"busy_nanos\x18\x04 \x01(\x03R\tbusyNanos\x12\x16\n" +
-	"\x06memory\x18\x05 \x01(\x03R\x06memory\x12B\n" +
-	"\x06placed\x18\x06 \x03(\v2*.vada.fleet.v1.CommandSample.PlacedEntryR\x06placed\x12\x12\n" +
+	"\x06memory\x18\x05 \x01(\x03R\x06memory\x12@\n" +
+	"\x06placed\x18\x06 \x03(\v2(.vada.fleet.v1.CommandSample.PlacedEntryR\x06placed\x12\x12\n" +
 	"\x04rate\x18\a \x01(\x03R\x04rate\x12\x1a\n" +
 	"\bheaviest\x18\b \x01(\tR\bheaviest\x126\n" +
-	"\x17available_storage_bytes\x18\t \x01(\x03R\x15availableStorageBytes\x12b\n" +
+	"\x17available_storage_bytes\x18\t \x01(\x03R\x15availableStorageBytes\x12`\n" +
 	"\x12work_storage_bytes\x18\n" +
-	" \x03(\v24.vada.fleet.v1.CommandSample.WorkStorageBytesEntryR\x10workStorageBytes\x12*\n" +
-	"\x11storage_cpu_nanos\x18\v \x01(\x03R\x0fstorageCpuNanos\x1aV\n" +
+	" \x03(\v22.vada.fleet.v1.CommandSample.WorkStorageBytesEntryR\x10workStorageBytes\x12*\n" +
+	"\x11storage_cpu_nanos\x18\v \x01(\x03R\x0fstorageCpuNanos\x1aT\n" +
 	"\vPlacedEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\x03R\x03key\x121\n" +
-	"\x05value\x18\x02 \x01(\v2\x1b.vada.fleet.v1.CommandUseR\x05value:\x028\x01\x1aC\n" +
+	"\x03key\x18\x01 \x01(\x03R\x03key\x12/\n" +
+	"\x05value\x18\x02 \x01(\v2\x19.vada.fleet.v1.CommandUseR\x05value:\x028\x01\x1aC\n" +
 	"\x15WorkStorageBytesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"A\n" +
 	"\n" +
 	"CommandUse\x12\x1b\n" +
 	"\tcpu_nanos\x18\x01 \x01(\x03R\bcpuNanos\x12\x16\n" +
-	"\x06memory\x18\x02 \x01(\x03R\x06memory\"\xb2\x02\n" +
-	"\x0eCommandProject\x12=\n" +
-	"\bcheckout\x18\x05 \x01(\v2!.vada.fleet.v1.CheckoutIdentityR\bcheckout\x12\x1f\n" +
+	"\x06memory\x18\x02 \x01(\x03R\x06memory\"\xae\x02\n" +
+	"\x0eCommandProject\x12;\n" +
+	"\bcheckout\x18\x05 \x01(\v2\x1f.vada.fleet.v1.CheckoutIdentityR\bcheckout\x12\x1f\n" +
 	"\vcheckout_id\x18\x01 \x01(\tR\n" +
 	"checkoutId\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12$\n" +
-	"\rconfiguration\x18\x03 \x01(\tR\rconfiguration\x12C\n" +
-	"\x06inputs\x18\x04 \x03(\v2+.vada.fleet.v1.CommandProject.InputsEntryR\x06inputs\x1a9\n" +
+	"\rconfiguration\x18\x03 \x01(\tR\rconfiguration\x12A\n" +
+	"\x06inputs\x18\x04 \x03(\v2).vada.fleet.v1.CommandProject.InputsEntryR\x06inputs\x1a9\n" +
 	"\vInputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*\xcd\b\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*\xcb\b\n" +
 	"\bWorkKind\x12\x19\n" +
 	"\x15WORK_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10WORK_KIND_SCREEN\x10\x03\x12\x1a\n" +
@@ -7588,7 +7588,7 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x0fWORK_KIND_WRITE\x10'\x12\x14\n" +
 	"\x10WORK_KIND_CURSOR\x10(\x12\x17\n" +
 	"\x13WORK_KIND_OPEN_PANE\x10)\x12\x19\n" +
-	"\x15WORK_KIND_RUN_COMMAND\x10P\"\x04\b\x0e\x10\x0e\"\x04\b\x13\x10\x13\"\x04\b\x15\x10\x15\"\x04\b\x1a\x10\x1a\"\x04\b$\x10$\"\x04\b!\x10!\"\x04\b\x02\x10\x02\"\x04\b\x17\x10\x17\"\x04\b\x19\x10\x19\"\x04\b\x1b\x10\x1b\"\x04\b\x1c\x10\x1c\"\x04\b\x1d\x10\x1d\"\x04\b\x1e\x10\x1e\"\x04\b\x1f\x10\x1f\"\x04\b \x10 \"\x04\b*\x10**\x10WORK_KIND_ATTACH*\x0eWORK_KIND_GONE*\rWORK_KIND_END*\x15WORK_KIND_GATE_ATTACH*\x12WORK_KIND_WITHDRAW*\x14WORK_KIND_HOST_STATE*\x17WORK_KIND_UPDATE_VADA*\x11WORK_KIND_COMMAND*\x15WORK_KIND_GATE_LAUNCH*\x13WORK_KIND_GATE_STOP*\x14WORK_KIND_GATE_CLEAR*\x15WORK_KIND_EXIT_RECORD*\x18WORK_KIND_KILL_LEFTOVERS*\x17WORK_KIND_PROCESS_ALIVE*\x16WORK_KIND_HOLDER_ALIVE*\x16WORK_KIND_AGENT_FOLDER*\xb5\x03\n" +
+	"\x15WORK_KIND_RUN_COMMAND\x10P\"\x04\b\x0e\x10\x0e\"\x04\b\x13\x10\x13\"\x04\b\x15\x10\x15\"\x04\b\x1a\x10\x1a\"\x04\b$\x10$\"\x04\b!\x10!\"\x04\b\x02\x10\x02\"\x04\b\x17\x10\x17\"\x04\b\x19\x10\x19\"\x04\b\x1b\x10\x1b\"\x04\b\x1c\x10\x1c\"\x04\b\x1d\x10\x1d\"\x04\b\x1e\x10\x1e\"\x04\b\x1f\x10\x1f\"\x04\b \x10 \"\x04\b*\x10**\x10WORK_KIND_ATTACH*\x0eWORK_KIND_GONE*\rWORK_KIND_END*\x15WORK_KIND_GATE_ATTACH*\x12WORK_KIND_WITHDRAW*\x14WORK_KIND_HOST_STATE*\x15WORK_KIND_UPDATE_VADA*\x11WORK_KIND_COMMAND*\x15WORK_KIND_GATE_LAUNCH*\x13WORK_KIND_GATE_STOP*\x14WORK_KIND_GATE_CLEAR*\x15WORK_KIND_EXIT_RECORD*\x18WORK_KIND_KILL_LEFTOVERS*\x17WORK_KIND_PROCESS_ALIVE*\x16WORK_KIND_HOLDER_ALIVE*\x16WORK_KIND_AGENT_FOLDER*\xb5\x03\n" +
 	"\rFileOperation\x12\x1e\n" +
 	"\x1aFILE_OPERATION_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13FILE_OPERATION_READ\x10\x01\x12\x1e\n" +
@@ -7679,24 +7679,24 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x1aCOMMAND_OPERATION_SNAPSHOT\x10\b\x12\x1d\n" +
 	"\x19COMMAND_OPERATION_PROJECT\x10\t\x12\x1e\n" +
 	"\x1aCOMMAND_OPERATION_CHECKOUT\x10\n" +
-	"2\xcb\x04\n" +
-	"\x05Fleet\x12E\n" +
-	"\x04Take\x12\x1c.vada.fleet.v1.TakeRequest\x1a\x1d.vada.fleet.v1.TakeResponse0\x01\x12I\n" +
-	"\x06Report\x12\x1e.vada.fleet.v1.ReportRequest\x1a\x1f.vada.fleet.v1.ReportResponse\x12U\n" +
+	"2\xaf\x04\n" +
+	"\x05Fleet\x12A\n" +
+	"\x04Take\x12\x1a.vada.fleet.v1.TakeRequest\x1a\x1b.vada.fleet.v1.TakeResponse0\x01\x12E\n" +
+	"\x06Report\x12\x1c.vada.fleet.v1.ReportRequest\x1a\x1d.vada.fleet.v1.ReportResponse\x12Q\n" +
 	"\n" +
-	"ReportSeen\x12\".vada.fleet.v1.ReportSeenRequest\x1a#.vada.fleet.v1.ReportSeenResponse\x12U\n" +
+	"ReportSeen\x12 .vada.fleet.v1.ReportSeenRequest\x1a!.vada.fleet.v1.ReportSeenResponse\x12Q\n" +
 	"\n" +
-	"ReportRead\x12\".vada.fleet.v1.ReportReadRequest\x1a#.vada.fleet.v1.ReportReadResponse\x12X\n" +
-	"\vReportInput\x12#.vada.fleet.v1.ReportInputRequest\x1a$.vada.fleet.v1.ReportInputResponse\x12R\n" +
-	"\tPaneSends\x12!.vada.fleet.v1.PaneSendsRequest\x1a\".vada.fleet.v1.PaneSendsResponse\x12T\n" +
-	"\tWatchDesk\x12!.vada.fleet.v1.WatchDeskRequest\x1a\".vada.fleet.v1.WatchDeskResponse0\x012\xc8\x02\n" +
-	"\x05Hosts\x12M\n" +
-	"\x04List\x12!.vada.fleet.v1.HostsListRequest\x1a\".vada.fleet.v1.HostsListResponse\x12M\n" +
-	"\x04Call\x12!.vada.fleet.v1.HostsCallRequest\x1a\".vada.fleet.v1.HostsCallResponse\x12M\n" +
-	"\x04Send\x12!.vada.fleet.v1.HostsSendRequest\x1a\".vada.fleet.v1.HostsSendResponse\x12R\n" +
-	"\x05Watch\x12\".vada.fleet.v1.HostsWatchRequest\x1a#.vada.fleet.v1.HostsWatchResponse0\x01B\xc1\x01\n" +
-	"\x13com.vada.fleet.v1B\n" +
-	"FleetProtoP\x01Z@github.com/joshsymonds/vada/internal/gen/vada/fleet/v1;fleetv1\xa2\x02\x03OFX\xaa\x02\x0fVada.Fleet.V1\xca\x02\x0fVada\\Fleet\\V1\xe2\x02\x1bVada\\Fleet\\V1\\GPBMetadata\xea\x02\x11Vada::Fleet::V1b\x06proto3"
+	"ReportRead\x12 .vada.fleet.v1.ReportReadRequest\x1a!.vada.fleet.v1.ReportReadResponse\x12T\n" +
+	"\vReportInput\x12!.vada.fleet.v1.ReportInputRequest\x1a\".vada.fleet.v1.ReportInputResponse\x12N\n" +
+	"\tPaneSends\x12\x1f.vada.fleet.v1.PaneSendsRequest\x1a .vada.fleet.v1.PaneSendsResponse\x12P\n" +
+	"\tWatchDesk\x12\x1f.vada.fleet.v1.WatchDeskRequest\x1a .vada.fleet.v1.WatchDeskResponse0\x012\xb8\x02\n" +
+	"\x05Hosts\x12I\n" +
+	"\x04List\x12\x1f.vada.fleet.v1.HostsListRequest\x1a .vada.fleet.v1.HostsListResponse\x12I\n" +
+	"\x04Call\x12\x1f.vada.fleet.v1.HostsCallRequest\x1a .vada.fleet.v1.HostsCallResponse\x12I\n" +
+	"\x04Send\x12\x1f.vada.fleet.v1.HostsSendRequest\x1a .vada.fleet.v1.HostsSendResponse\x12N\n" +
+	"\x05Watch\x12 .vada.fleet.v1.HostsWatchRequest\x1a!.vada.fleet.v1.HostsWatchResponse0\x01B\xb5\x01\n" +
+	"\x11com.vada.fleet.v1B\n" +
+	"FleetProtoP\x01Z>github.com/joshsymonds/vada/internal/gen/vada/fleet/v1;fleetv1\xa2\x02\x03VFX\xaa\x02\rVada.Fleet.V1\xca\x02\rVada\\Fleet\\V1\xe2\x02\x19Vada\\Fleet\\V1\\GPBMetadata\xea\x02\x0fVada::Fleet::V1b\x06proto3"
 
 var (
 	file_vada_fleet_v1_fleet_proto_rawDescOnce sync.Once

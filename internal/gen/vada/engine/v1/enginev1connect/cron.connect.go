@@ -43,8 +43,8 @@ type CronsClient interface {
 	CronCall(context.Context, *connect.Request[v1.CronCallRequest]) (*connect.Response[v1.CronCallResponse], error)
 }
 
-// NewCronsClient constructs a client for the vada.engine.v1.Crons service. By default, it uses
-// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewCronsClient constructs a client for the vada.engine.v1.Crons service. By default, it uses the
+// Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //

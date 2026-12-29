@@ -375,7 +375,7 @@ var File_vada_v1_steps_proto protoreflect.FileDescriptor
 
 const file_vada_v1_steps_proto_rawDesc = "" +
 	"\n" +
-	"\x15vada/v1/steps.proto\x12\tvada.v1\"\"\n" +
+	"\x13vada/v1/steps.proto\x12\avada.v1\"\"\n" +
 	"\x10StepsHoldRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x13\n" +
 	"\x11StepsHoldResponse\"7\n" +
@@ -389,15 +389,14 @@ const file_vada_v1_steps_proto_rawDesc = "" +
 	"\x12StepsResultRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"-\n" +
 	"\x13StepsResultResponse\x12\x16\n" +
-	"\x06result\x18\x01 \x01(\tR\x06result2\x9c\x02\n" +
-	"\x05Steps\x12A\n" +
-	"\x04Hold\x12\x1b.vada.v1.StepsHoldRequest\x1a\x1c.vada.v1.StepsHoldResponse\x12D\n" +
-	"\x05Nudge\x12\x1c.vada.v1.StepsNudgeRequest\x1a\x1d.vada.v1.StepsNudgeResponse\x12A\n" +
-	"\x04Stop\x12\x1b.vada.v1.StepsStopRequest\x1a\x1c.vada.v1.StepsStopResponse\x12G\n" +
-	"\x06Result\x12\x1d.vada.v1.StepsResultRequest\x1a\x1e.vada.v1.StepsResultResponseB\x9d\x01\n" +
-	"\rcom.vada.v1B\n" +
-	"StepsProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03OXX\xaa\x02\tVada.V1\xca\x02\tVada\\V1\xe2\x02\x15Vada\\V1\\GPBMetadata\xea\x02\n" +
-	"Vada::V1b\x06proto3"
+	"\x06result\x18\x01 \x01(\tR\x06result2\x8c\x02\n" +
+	"\x05Steps\x12=\n" +
+	"\x04Hold\x12\x19.vada.v1.StepsHoldRequest\x1a\x1a.vada.v1.StepsHoldResponse\x12@\n" +
+	"\x05Nudge\x12\x1a.vada.v1.StepsNudgeRequest\x1a\x1b.vada.v1.StepsNudgeResponse\x12=\n" +
+	"\x04Stop\x12\x19.vada.v1.StepsStopRequest\x1a\x1a.vada.v1.StepsStopResponse\x12C\n" +
+	"\x06Result\x12\x1b.vada.v1.StepsResultRequest\x1a\x1c.vada.v1.StepsResultResponseB\x8f\x01\n" +
+	"\vcom.vada.v1B\n" +
+	"StepsProtoP\x01Z7github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03VXX\xaa\x02\aVada.V1\xca\x02\aVada\\V1\xe2\x02\x13Vada\\V1\\GPBMetadata\xea\x02\bVada::V1b\x06proto3"
 
 var (
 	file_vada_v1_steps_proto_rawDescOnce sync.Once

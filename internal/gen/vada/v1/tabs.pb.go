@@ -283,29 +283,28 @@ var File_vada_v1_tabs_proto protoreflect.FileDescriptor
 
 const file_vada_v1_tabs_proto_rawDesc = "" +
 	"\n" +
-	"\x14vada/v1/tabs.proto\x12\tvada.v1\"c\n" +
+	"\x12vada/v1/tabs.proto\x12\avada.v1\"c\n" +
 	"\tTabTarget\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
 	"\x04pane\x18\x03 \x01(\tR\x04pane\x12\x14\n" +
-	"\x05inbox\x18\x04 \x01(\bR\x05inbox\"\xa9\x01\n" +
+	"\x05inbox\x18\x04 \x01(\bR\x05inbox\"\xa7\x01\n" +
 	"\tSharedTab\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
-	"\atargets\x18\x02 \x03(\v2\x14.vada.v1.TabTargetR\atargets\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
+	"\atargets\x18\x02 \x03(\v2\x12.vada.v1.TabTargetR\atargets\x12\x14\n" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x16\n" +
 	"\x06accent\x18\x04 \x01(\tR\x06accent\x12\x16\n" +
 	"\x06pinned\x18\x05 \x01(\bR\x06pinned\x12\x16\n" +
-	"\x06window\x18\x06 \x01(\tR\x06window\"\x85\x01\n" +
-	"\x0fTabsSyncRequest\x12,\n" +
-	"\x06before\x18\x01 \x03(\v2\x14.vada.v1.SharedTabR\x06before\x12*\n" +
-	"\x05after\x18\x02 \x03(\v2\x14.vada.v1.SharedTabR\x05after\x12\x18\n" +
-	"\ainitial\x18\x03 \x01(\bR\ainitial\"<\n" +
-	"\x10TabsSyncResponse\x12(\n" +
-	"\x04tabs\x18\x01 \x03(\v2\x14.vada.v1.SharedTabR\x04tabs2G\n" +
-	"\x04Tabs\x12?\n" +
-	"\x04Sync\x12\x1a.vada.v1.TabsSyncRequest\x1a\x1b.vada.v1.TabsSyncResponseB\x9c\x01\n" +
-	"\rcom.vada.v1B\tTabsProtoP\x01Z;github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03OXX\xaa\x02\tVada.V1\xca\x02\tVada\\V1\xe2\x02\x15Vada\\V1\\GPBMetadata\xea\x02\n" +
-	"Vada::V1b\x06proto3"
+	"\x06window\x18\x06 \x01(\tR\x06window\"\x81\x01\n" +
+	"\x0fTabsSyncRequest\x12*\n" +
+	"\x06before\x18\x01 \x03(\v2\x12.vada.v1.SharedTabR\x06before\x12(\n" +
+	"\x05after\x18\x02 \x03(\v2\x12.vada.v1.SharedTabR\x05after\x12\x18\n" +
+	"\ainitial\x18\x03 \x01(\bR\ainitial\":\n" +
+	"\x10TabsSyncResponse\x12&\n" +
+	"\x04tabs\x18\x01 \x03(\v2\x12.vada.v1.SharedTabR\x04tabs2C\n" +
+	"\x04Tabs\x12;\n" +
+	"\x04Sync\x12\x18.vada.v1.TabsSyncRequest\x1a\x19.vada.v1.TabsSyncResponseB\x8e\x01\n" +
+	"\vcom.vada.v1B\tTabsProtoP\x01Z7github.com/joshsymonds/vada/internal/gen/vada/v1;vadav1\xa2\x02\x03VXX\xaa\x02\aVada.V1\xca\x02\aVada\\V1\xe2\x02\x13Vada\\V1\\GPBMetadata\xea\x02\bVada::V1b\x06proto3"
 
 var (
 	file_vada_v1_tabs_proto_rawDescOnce sync.Once
