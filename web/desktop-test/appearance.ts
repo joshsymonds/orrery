@@ -158,7 +158,7 @@ const scenario: Scenario = {
         (await button("Account usage").innerText()).includes("unavailable")) throw Error("Desktop usage meters");
     await shot("usage");
     await page.locator('.u-tabs button[data-provider="Codex"]').click();
-    const codex = await page.locator(".u-detail .u-record .u-metric").allTextContents();
+    const codex = await page.locator(".u-detail .u-record .u-metric[data-empty=false]").allTextContents();
     if (codex.join(" ") !== "5h31% 7d48%") throw Error("Codex account windows");
     await page.keyboard.press("Escape");
     await button("Window menu").click();
