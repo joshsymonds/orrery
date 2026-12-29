@@ -54,13 +54,13 @@ let
   # them, so a configuration names no flag.
   fleet = {
     options.programs.orrery.node = {
-      enable = lib.mkEnableOption "the orrery node, the agent of the fleet controller, as the orrery-node user service";
+      enable = lib.mkEnableOption "the Vada node, the agent of the fleet controller, as the orrery-node user service";
 
       controller = lib.mkOption {
         type = lib.types.str;
         example = "controller";
         description = ''
-          Orrery name of the fleet controller, in both forms. The remote form takes the controller's address from
+          Vada name of the fleet controller, in both forms. The remote form takes the controller's address from
           `addresses` and dials its relay. The controller form is the controller's own node, which dials
           `sessionSocket`.
         '';
@@ -70,7 +70,7 @@ let
         type = lib.types.str;
         example = "laptop";
         description = ''
-          Orrery name of this host. The remote form takes its address from `addresses` and must not be `controller`.
+          Vada name of this host. The remote form takes its address from `addresses` and must not be `controller`.
           The controller form runs on the controller's machine, so it must be `controller`.
         '';
       };

@@ -1,5 +1,5 @@
 {
-  description = "orrery: tmux pane state for Claude Code sessions";
+  description = "Vada coding agent workspace";
 
   # devenv.nix/devenv.yaml own the Go dev shell. This flake and devenv.yaml pin
   # the SAME literal nixpkgs rev, so both share one toolchain. Move both together.
@@ -52,7 +52,8 @@
           # nixpkgs' buildGoModule takes its toolchain from the `go` it was called with, so the per-call `go` alone
           # leaves the build on the default Go; the override makes the toolchain go_1_27 as well.
           package = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
-            pname = "orrery";
+            pname = "vada";
+            meta.mainProgram = "vada";
             version = "0.0.0";
             # Fleet builds install this package. The package check below runs the suite in CI.
             doCheck = false;
@@ -82,6 +83,8 @@
                 commit = if self ? rev then self.rev + "\n" else "";
               in
               ''
+                ln -s orrery "$out/bin/vada"
+                ln -s orreryd "$out/bin/vadad"
                 mkdir -p "$out/share/orrery" "$out/libexec/orrery"
                 ln -s ${pkgs.nodejs}/bin/node "$out/libexec/orrery/node"
                 ln -s ${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js "$out/libexec/orrery/typescript.js"
@@ -112,6 +115,7 @@
           '';
         in
         {
+          vada = self.packages.${pkgs.system}.default;
           default = package.overrideAttrs (old: {
             passthru = old.passthru // { inherit goCache; };
             # Keep the compiler's new entries in a separate output. The package
@@ -130,6 +134,7 @@
           });
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          vada-desktop = self.packages.${pkgs.system}.orrery-desktop;
           orrery-desktop = import ./nix/desktop.nix { inherit pkgs; rev = self.rev or "dirty"; };
         }
       );
@@ -276,7 +281,9 @@
             grep -qF "${local.config.home.profileDirectory}/bin/orrery tree --client" "$sourced" \
               || fail "sourced file $sourced lacks ${local.config.home.profileDirectory}/bin/orrery tree --client"
 
-            [ -x ${local.config.home.path}/bin/orrery ] || fail "profile lacks orrery"
+            for command in vada vadad orrery orreryd; do
+              [ -x "${local.config.home.path}/bin/$command" ] || fail "profile lacks $command"
+            done
             [ -x ${local.config.home.path}/bin/p ] || fail "profile lacks p"
 
             localOut=$(${stubLocal.config.home.path}/bin/p two words "a b")

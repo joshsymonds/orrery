@@ -1,9 +1,9 @@
-// Writes the design tokens from tokens.json: one run writes four files, and --check writes none.
-//   node gen-tokens.mjs                 write all four
+// Writes the design tokens from tokens.json: one run writes five files, and --check writes none.
+//   node gen-tokens.mjs                 write all five
 //   node gen-tokens.mjs --check         exit 1, naming each output that differs or is missing
-//   node gen-tokens.mjs --root <dir>    read <dir>/web/visual/system/tokens.json; write or check the four under <dir>
-// The four: tokens.css beside this file; web/src/tokens.css, the same variables for the web app;
-// web/src/tokens/rules.ts; and the Android OrreryTokens.kt.
+//   node gen-tokens.mjs --root <dir>    read <dir>/web/visual/system/tokens.json; write or check the five under <dir>
+// Outputs: tokens.css beside this file; web/src/tokens.css, the same variables for the web app;
+// web/src/tokens/rules.ts; desktop/accents.json; and the Android OrreryTokens.kt.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +49,7 @@ function cssText(head) {
   const put = (name, value) => out.push(`  --o-${dash(name)}: ${value};`);
   const group = (title) => out.push('', `  /* ${title} */`);
 
-  group('palette: Catppuccin Mocha. Components never name these; they name a role.');
+  group('palette: Vada Broadcast. Components never name these; they name a role.');
   for (const [name, hex] of Object.entries(tokens.palette)) put(`palette-${name}`, hex);
 
   for (const name of ['surface', 'line', 'ink']) {
@@ -291,7 +291,13 @@ function rulesText() {
   ].join('\n');
 }
 
+// Palette order is persisted by Android. Keep the original indices when adding colours.
+const accents = Object.fromEntries(Object.entries(tokens.palette)
+  .filter(([name]) => name.startsWith('tab'))
+  .map(([name, hex]) => [name.slice(3), hex]));
+
 const outputs = [
+  ['web/src/desktop/accents.json', JSON.stringify(accents, null, 2) + '\n'],
   ['web/visual/system/tokens.css', cssText(SYSTEM_HEAD)],
   ['web/src/tokens.css', cssText(`/* ${NOTE} */`)],
   ['web/src/tokens/rules.ts', rulesText()],
@@ -307,7 +313,7 @@ if (argv.includes('--check')) {
     console.error('run just tokens to write them');
     process.exitCode = 1;
   } else {
-    console.log('the four token outputs match tokens.json');
+    console.log('the five token outputs match tokens.json');
   }
 } else {
   for (const [rel, text] of outputs) {

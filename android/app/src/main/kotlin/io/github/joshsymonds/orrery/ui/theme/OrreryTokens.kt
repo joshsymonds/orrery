@@ -13,163 +13,167 @@ import androidx.compose.ui.unit.sp
 
 object OrreryTokens {
     object Palette {
-        val crust: Color = Color(0xFF11111B)
-        val mantle: Color = Color(0xFF181825)
-        val base: Color = Color(0xFF1E1E2E)
-        val surface0: Color = Color(0xFF313244)
-        val surface1: Color = Color(0xFF45475A)
-        val overlay0: Color = Color(0xFF6C7086)
-        val overlay1: Color = Color(0xFF7F849C)
-        val overlay2: Color = Color(0xFF9399B2)
-        val subtext0: Color = Color(0xFFA6ADC8)
-        val text: Color = Color(0xFFCDD6F4)
-        val rosewater: Color = Color(0xFFF5E0DC)
-        val flamingo: Color = Color(0xFFF2CDCD)
-        val pink: Color = Color(0xFFF5C2E7)
-        val lavender: Color = Color(0xFFB4BEFE)
-        val blue: Color = Color(0xFF89B4FA)
-        val sapphire: Color = Color(0xFF74C7EC)
-        val sky: Color = Color(0xFF89DCEB)
-        val teal: Color = Color(0xFF94E2D5)
-        val green: Color = Color(0xFFA6E3A1)
-        val yellow: Color = Color(0xFFF9E2AF)
-        val peach: Color = Color(0xFFFAB387)
-        val maroon: Color = Color(0xFFEBA0AC)
-        val red: Color = Color(0xFFF38BA8)
-        val mauve: Color = Color(0xFFCBA6F7)
+        val crust: Color = Color(0xFF0C0E13)
+        val mantle: Color = Color(0xFF15181F)
+        val base: Color = Color(0xFF121419)
+        val surface0: Color = Color(0xFF242831)
+        val surface1: Color = Color(0xFF424854)
+        val overlay0: Color = Color(0xFF747C8C)
+        val overlay1: Color = Color(0xFF929AAA)
+        val overlay2: Color = Color(0xFFA4ADBD)
+        val subtext0: Color = Color(0xFFBCC2CE)
+        val text: Color = Color(0xFFFAF8EF)
+        val rosewater: Color = Color(0xFFFFDAC7)
+        val flamingo: Color = Color(0xFFFFACAA)
+        val pink: Color = Color(0xFFFF82BF)
+        val lavender: Color = Color(0xFFC1B5FF)
+        val blue: Color = Color(0xFF8EB4FF)
+        val sapphire: Color = Color(0xFF57CAF7)
+        val sky: Color = Color(0xFF7CE1FF)
+        val teal: Color = Color(0xFF47E0BA)
+        val green: Color = Color(0xFF63E6A6)
+        val yellow: Color = Color(0xFFFFCA52)
+        val peach: Color = Color(0xFFFF925C)
+        val maroon: Color = Color(0xFFF598A5)
+        val red: Color = Color(0xFFFF7465)
+        val mauve: Color = Color(0xFFB59AFF)
         val tabRose: Color = Color(0xFFFB8CAA)
         val tabAmber: Color = Color(0xFFFFBD72)
         val tabMint: Color = Color(0xFF64DCB6)
         val tabSky: Color = Color(0xFF79B9FF)
         val tabIris: Color = Color(0xFFBB98FF)
         val tabPink: Color = Color(0xFFEE8ADC)
+        val tabLime: Color = Color(0xFFB4E96A)
+        val tabAqua: Color = Color(0xFF51DDF6)
+        val tabCoral: Color = Color(0xFFFF8A65)
+        val tabLemon: Color = Color(0xFFFFE46C)
     }
 
     object Surface {
-        val side: Color = Color(0xFF11111B)
-        val well: Color = Color(0xFF181825)
-        val page: Color = Color(0xFF1E1E2E)
-        val raised: Color = Color(0xFF313244)
-        val pressed: Color = Color(0xFF45475A)
-        val overlay: Color = Color(0xFF181825)
+        val side: Color = Color(0xFF0C0E13)
+        val well: Color = Color(0xFF15181F)
+        val page: Color = Color(0xFF121419)
+        val raised: Color = Color(0xFF242831)
+        val pressed: Color = Color(0xFF424854)
+        val overlay: Color = Color(0xFF15181F)
     }
 
     object Line {
-        val soft: Color = Color(0xFF313244)
-        val firm: Color = Color(0xFF45475A)
-        val glyph: Color = Color(0xFF6C7086)
+        val soft: Color = Color(0xFF242831)
+        val firm: Color = Color(0xFF424854)
+        val glyph: Color = Color(0xFF747C8C)
     }
 
     object Ink {
-        val one: Color = Color(0xFFCDD6F4)
-        val two: Color = Color(0xFFA6ADC8)
-        val three: Color = Color(0xFF9399B2)
-        val four: Color = Color(0xFF7F849C)
-        val onAccent: Color = Color(0xFF11111B)
+        val one: Color = Color(0xFFFAF8EF)
+        val two: Color = Color(0xFFBCC2CE)
+        val three: Color = Color(0xFFA4ADBD)
+        val four: Color = Color(0xFF929AAA)
+        val onAccent: Color = Color(0xFF0C0E13)
     }
 
     object Role {
-        val you: Color = Color(0xFFCBA6F7)
+        val you: Color = Color(0xFFB59AFF)
         val youFill: Color = you.copy(alpha = Alpha.tintFill)
         val youLine: Color = you.copy(alpha = Alpha.tintLine)
-        val focus: Color = Color(0xFFCBA6F7)
+        val focus: Color = Color(0xFFB59AFF)
         val focusFill: Color = focus.copy(alpha = Alpha.tintFill)
         val focusLine: Color = focus.copy(alpha = Alpha.tintLine)
-        val primary: Color = Color(0xFFCBA6F7)
+        val primary: Color = Color(0xFFB59AFF)
         val primaryFill: Color = primary.copy(alpha = Alpha.tintFill)
         val primaryLine: Color = primary.copy(alpha = Alpha.tintLine)
-        val place: Color = Color(0xFF74C7EC)
+        val place: Color = Color(0xFF57CAF7)
         val placeFill: Color = place.copy(alpha = Alpha.tintFill)
         val placeLine: Color = place.copy(alpha = Alpha.tintLine)
-        val attention: Color = Color(0xFFFAB387)
+        val attention: Color = Color(0xFFFF925C)
         val attentionFill: Color = attention.copy(alpha = Alpha.tintFill)
         val attentionLine: Color = attention.copy(alpha = Alpha.tintLine)
-        val live: Color = Color(0xFFF9E2AF)
+        val live: Color = Color(0xFFFFCA52)
         val liveFill: Color = live.copy(alpha = Alpha.tintFill)
         val liveLine: Color = live.copy(alpha = Alpha.tintLine)
-        val ok: Color = Color(0xFFA6E3A1)
+        val ok: Color = Color(0xFF63E6A6)
         val okFill: Color = ok.copy(alpha = Alpha.tintFill)
         val okLine: Color = ok.copy(alpha = Alpha.tintLine)
-        val bad: Color = Color(0xFFF38BA8)
+        val bad: Color = Color(0xFFFF7465)
         val badFill: Color = bad.copy(alpha = Alpha.tintFill)
         val badLine: Color = bad.copy(alpha = Alpha.tintLine)
-        val halt: Color = Color(0xFFEBA0AC)
+        val halt: Color = Color(0xFFF598A5)
         val haltFill: Color = halt.copy(alpha = Alpha.tintFill)
         val haltLine: Color = halt.copy(alpha = Alpha.tintLine)
-        val engine: Color = Color(0xFF94E2D5)
+        val engine: Color = Color(0xFF47E0BA)
         val engineFill: Color = engine.copy(alpha = Alpha.tintFill)
         val engineLine: Color = engine.copy(alpha = Alpha.tintLine)
-        val ref: Color = Color(0xFF89B4FA)
+        val ref: Color = Color(0xFF8EB4FF)
         val refFill: Color = ref.copy(alpha = Alpha.tintFill)
         val refLine: Color = ref.copy(alpha = Alpha.tintLine)
-        val new: Color = Color(0xFFB4BEFE)
+        val new: Color = Color(0xFFC1B5FF)
         val newFill: Color = new.copy(alpha = Alpha.tintFill)
         val newLine: Color = new.copy(alpha = Alpha.tintLine)
-        val mark: Color = Color(0xFFF9E2AF)
+        val mark: Color = Color(0xFFFFCA52)
         val markFill: Color = mark.copy(alpha = Alpha.tintFill)
         val markLine: Color = mark.copy(alpha = Alpha.tintLine)
     }
 
     object State {
-        val working: Color = Color(0xFFF9E2AF)
-        val waiting: Color = Color(0xFFFAB387)
-        val held: Color = Color(0xFFFAB387)
-        val done: Color = Color(0xFFA6E3A1)
-        val interrupted: Color = Color(0xFFEBA0AC)
-        val interrupting: Color = Color(0xFFEBA0AC)
-        val failed: Color = Color(0xFFF38BA8)
-        val stopped: Color = Color(0xFF9399B2)
-        val limited: Color = Color(0xFF9399B2)
-        val idle: Color = Color(0xFF9399B2)
+        val working: Color = Color(0xFFFFCA52)
+        val waiting: Color = Color(0xFFFF925C)
+        val held: Color = Color(0xFFFF925C)
+        val done: Color = Color(0xFF63E6A6)
+        val interrupted: Color = Color(0xFFF598A5)
+        val interrupting: Color = Color(0xFFF598A5)
+        val failed: Color = Color(0xFFFF7465)
+        val stopped: Color = Color(0xFFA4ADBD)
+        val limited: Color = Color(0xFFA4ADBD)
+        val idle: Color = Color(0xFFA4ADBD)
     }
 
     object Level {
-        val ok: Color = Color(0xFFA6E3A1)
-        val warn: Color = Color(0xFFF9E2AF)
-        val crit: Color = Color(0xFFF38BA8)
+        val ok: Color = Color(0xFF63E6A6)
+        val warn: Color = Color(0xFFFFCA52)
+        val crit: Color = Color(0xFFFF7465)
     }
 
     object Series {
-        val one: Color = Color(0xFF89DCEB)
+        val one: Color = Color(0xFF7CE1FF)
         val oneFill: Color = one.copy(alpha = Alpha.tintFill)
         val oneLine: Color = one.copy(alpha = Alpha.tintLine)
-        val two: Color = Color(0xFFF5C2E7)
+        val two: Color = Color(0xFFFF82BF)
         val twoFill: Color = two.copy(alpha = Alpha.tintFill)
         val twoLine: Color = two.copy(alpha = Alpha.tintLine)
-        val three: Color = Color(0xFFF2CDCD)
+        val three: Color = Color(0xFFFFACAA)
         val threeFill: Color = three.copy(alpha = Alpha.tintFill)
         val threeLine: Color = three.copy(alpha = Alpha.tintLine)
-        val four: Color = Color(0xFF74C7EC)
+        val four: Color = Color(0xFF57CAF7)
         val fourFill: Color = four.copy(alpha = Alpha.tintFill)
         val fourLine: Color = four.copy(alpha = Alpha.tintLine)
-        val five: Color = Color(0xFFF5E0DC)
+        val five: Color = Color(0xFFFFDAC7)
         val fiveFill: Color = five.copy(alpha = Alpha.tintFill)
         val fiveLine: Color = five.copy(alpha = Alpha.tintLine)
     }
 
     object Prose {
-        val heading: Color = Color(0xFF89DCEB)
-        val code: Color = Color(0xFFF2CDCD)
-        val marker: Color = Color(0xFF89DCEB)
+        val heading: Color = Color(0xFF7CE1FF)
+        val code: Color = Color(0xFFFFACAA)
+        val marker: Color = Color(0xFF7CE1FF)
     }
 
     object Syntax {
-        val keyword: Color = Color(0xFFCBA6F7)
-        val string: Color = Color(0xFFA6E3A1)
-        val number: Color = Color(0xFFFAB387)
-        val function: Color = Color(0xFF89B4FA)
-        val type: Color = Color(0xFFF9E2AF)
-        val comment: Color = Color(0xFF9399B2)
-        val operator: Color = Color(0xFF89DCEB)
+        val keyword: Color = Color(0xFFB59AFF)
+        val string: Color = Color(0xFF63E6A6)
+        val number: Color = Color(0xFFFF925C)
+        val function: Color = Color(0xFF8EB4FF)
+        val type: Color = Color(0xFFFFCA52)
+        val comment: Color = Color(0xFFA4ADBD)
+        val operator: Color = Color(0xFF7CE1FF)
     }
 
     object Group {
-        val blue: Color = Color(0xFF89B4FA)
-        val teal: Color = Color(0xFF94E2D5)
-        val green: Color = Color(0xFFA6E3A1)
-        val lavender: Color = Color(0xFFB4BEFE)
-        val maroon: Color = Color(0xFFEBA0AC)
-        val rosewater: Color = Color(0xFFF5E0DC)
+        val blue: Color = Color(0xFF8EB4FF)
+        val teal: Color = Color(0xFF47E0BA)
+        val green: Color = Color(0xFF63E6A6)
+        val lavender: Color = Color(0xFFC1B5FF)
+        val maroon: Color = Color(0xFFF598A5)
+        val rosewater: Color = Color(0xFFFFDAC7)
     }
 
     object Rule {
@@ -190,8 +194,8 @@ object OrreryTokens {
     }
 
     object Ground {
-        val open: Color = Color(0xFF524568)
-        val openHover: Color = Color(0xFF65547E)
+        val open: Color = Color(0xFF473F66)
+        val openHover: Color = Color(0xFF584D7D)
     }
 
     object Font {
@@ -273,7 +277,7 @@ object OrreryTokens {
             val x: Dp = 0.dp
             val y: Dp = 8.dp
             val blur: Dp = 24.dp
-            val color: Color = Color(0xFF11111B)
+            val color: Color = Color(0xFF0C0E13)
             val alpha: Float = 0.6f
         }
 
@@ -281,7 +285,7 @@ object OrreryTokens {
             val x: Dp = 8.dp
             val y: Dp = 0.dp
             val blur: Dp = 24.dp
-            val color: Color = Color(0xFF11111B)
+            val color: Color = Color(0xFF0C0E13)
             val alpha: Float = 0.6f
         }
 
@@ -289,7 +293,7 @@ object OrreryTokens {
             val x: Dp = (-8).dp
             val y: Dp = 0.dp
             val blur: Dp = 24.dp
-            val color: Color = Color(0xFF11111B)
+            val color: Color = Color(0xFF0C0E13)
             val alpha: Float = 0.6f
         }
     }
