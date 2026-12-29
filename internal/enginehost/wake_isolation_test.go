@@ -33,10 +33,11 @@ func TestInterruptedGoalOrdinary49(t *testing.T) {
 	}, now); err != nil {
 		t.Fatal(err)
 	}
+	version := g.Revision
 	if err := c.observe(ctx, &g, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.save(ctx, &g, g.Revision); err != nil {
+	if err := c.save(ctx, &g, version); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 49 {
