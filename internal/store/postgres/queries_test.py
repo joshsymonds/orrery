@@ -90,7 +90,7 @@ class QueriesTest(Cluster):
             result = r'{"summary":"ok","detail":"a\u0000b"}'
             checks = '[{"name":"test","passed":true}]'
             pg.execute(self.queries["UpdateStepReturn"], (result, checks, "s"))
-            pg.execute(self.queries["UpdateStepEnd"], ("done", "done", "", "", 2, "s"))
+            pg.execute(self.queries["UpdateStepEnd"], ("done", "done", "", "", 2, "s", 900))
             self.assertEqual(rows("ListOpenSteps"), [])
             [ended] = rows("ListPendingCallerSteps", "caller")
             self.assertEqual((ended["id"], ended["result"], ended["checks"], ended["ended"]),

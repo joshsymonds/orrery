@@ -19,8 +19,10 @@ ON CONFLICT DO NOTHING;
 
 -- Read the checked outcome, never the (possibly very large) step result.
 -- name: WakeSteps :many
-SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks
-FROM steps WHERE caller=sqlc.arg(caller) AND id=ANY(sqlc.arg(ids)::text[])
+SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks,
+       COALESCE(convert_from(clock.data, 'UTF8')::bigint, -1)::bigint AS millis
+FROM steps LEFT JOIN scheduling_records clock ON clock.key = 'step-clock/' || steps.id
+WHERE caller=sqlc.arg(caller) AND id=ANY(sqlc.arg(ids)::text[])
 ORDER BY ended,id;
 
 -- Only during recovery, and only for sessions with missing step marks.
@@ -44,3 +46,8 @@ WITH released AS (
     DELETE FROM scheduling_records WHERE key IN (SELECT key FROM released) AND version=1
 )
 UPDATE scheduling_records SET version=version-1 WHERE key IN (SELECT key FROM released) AND version>1;
+
+-- Only startup receipt repair can see through another wait's live hold.
+-- name: MissingStepMarks :many
+SELECT p.caller, p.id FROM pending_steps p JOIN sessions s ON s.id = p.caller
+WHERE p.end_value <> '' AND s.kind IN ('engine', 'step');

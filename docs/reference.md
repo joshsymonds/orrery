@@ -1669,7 +1669,7 @@ A probe row (`probe = 1`) represents a limit with no known reset. Its `resets` i
 - `store.Store.CallerEventMarked` reports whether the row exists (`internal/store/queries/steps.sql: CountCallerEvent`).
 - The pending-work pass marks each step end when it is sent, or when the step it waits in has ended with nothing sent, under the session that waited, so `store.Store.OwedStepEnds` stops listing it (`enginehost.CallerSender.SendStepEnd`, `store.Store.OwedStepEnds`; see [Pending work in the store](#pending-work-in-the-store)).
 
-A step's end is the event `step:` followed by the step id. `store.Store.OwedStepEnds` lists the ended pending work still due its caller: each is a step whose `caller` names a sessions row, and it has no `caller_events` row for its end under that caller. No read of the step is a condition: every ended step with a caller is due its caller until its event is marked. It orders them by `ended`, then step `id`, and returns each with its caller's sessions row (`internal/store/queries/steps.sql: ListOwedStepEnds`).
+A step's end is the event `step:` followed by the step id. `store.Store.OwedStepEnds` lists the ended pending work still due its caller: each has a caller session and lacks a `caller_events` receipt for that caller. Active aggregate holds exclude selected steps from delivery. Startup receipt repair also examines held ends so cancelling an overlapping wait cannot replay a consumed result. No read of the step is a condition: every ended step with a caller is due its caller until its event is marked. It orders them by `ended`, then step `id`, and returns each with its caller's sessions row (`internal/store/queries/steps.sql: ListOwedStepEnds`).
 
 #### Pending work in the store
 
@@ -2713,6 +2713,9 @@ two commands share an execution. Add an alternative time to reconsider if no bui
 - `mode` selects `any` (default) or `all` across both lists. `outcome` selects `ended` (default),
   `success` or `blocked`. A hold alone does not establish a blocker. An unknown exit does not
   establish success. If the alternatives run out, inspect the reason for `impossible`.
+  Step and command finishes are compared at millisecond precision. If two qualifying finishes
+  tie, a time is missing, or a pre-upgrade step has only second precision and overlaps another
+  finish, the reason reports `order unknown`. The wake still fires.
 - `at` is a one-shot RFC3339 time. Use it alone to schedule yourself. A conversation directing a
   Design can supply `designId` for a relevant change while it has access. These are alternatives
   to a result match. Mandatory Design notices still apply.

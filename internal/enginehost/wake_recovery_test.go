@@ -306,7 +306,7 @@ func TestWakeMixedOrder(t *testing.T) {
 	at := map[string]time.Time{"early": ms(100), "late": ms(950), "tie": ms(900), "unknown": {}}
 	c := Goals{
 		DB: db, Wake: func() {},
-		Command: func(_ context.Context, _, id string) (string, time.Time, error) { return "passed", at[id], nil },
+		Command:      func(_ context.Context, _, id string) (string, time.Time, error) { return "passed", at[id], nil },
 		DeliverEvent: func(context.Context, DeliverRequest) error { return ErrSessionBusy },
 	}
 	check := func(id, want string) {

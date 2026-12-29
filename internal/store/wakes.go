@@ -84,20 +84,25 @@ func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string) ([]S
 		if e != nil {
 			return nil, e
 		}
+		var ended time.Time
+		if r.EndValue != "" {
+			ended = time.Unix(r.Ended, max(r.Millis, 0)*int64(time.Millisecond)).UTC()
+		}
 		out = append(
 			out,
 			StepRow{
-				ID:          r.ID,
-				Caller:      caller,
-				End:         r.EndValue,
-				Status:      r.Status,
-				DoneValue:   r.DoneValue,
-				Ended:       unixTime(r.Ended),
-				LoopStage:   r.LoopStage,
-				LoopHeld:    r.LoopHeld,
-				LoopLimited: r.LoopLimited,
-				LoopRound:   int(r.LoopRound),
-				Checks:      checks,
+				ID:            r.ID,
+				Caller:        caller,
+				End:           r.EndValue,
+				Status:        r.Status,
+				DoneValue:     r.DoneValue,
+				Ended:         ended,
+				EndSecondOnly: r.EndValue != "" && r.Millis < 0,
+				LoopStage:     r.LoopStage,
+				LoopHeld:      r.LoopHeld,
+				LoopLimited:   r.LoopLimited,
+				LoopRound:     int(r.LoopRound),
+				Checks:        checks,
 			},
 		)
 	}
@@ -120,4 +125,18 @@ func (m CallerReceipts) applyEngine(ctx context.Context, q *sqlcgen.Queries, now
 	return errors.Join(
 		q.MarkWakeResults(ctx, sqlcgen.MarkWakeResultsParams{Session: m.Session, Refs: m.Events, At: now.Unix()}),
 	)
+}
+
+// MissingStepMarks includes ends reserved by live waits. An overlapping
+// settled wait may already have consumed them before a receipt was lost.
+func (s *Store) MissingStepMarks(ctx context.Context) (map[string][]string, error) {
+	rows, err := sqlcgen.New(s.read).MissingStepMarks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("missing step receipts: %w", err)
+	}
+	callers := make(map[string][]string)
+	for _, row := range rows {
+		callers[row.Caller] = append(callers[row.Caller], row.ID)
+	}
+	return callers, nil
 }

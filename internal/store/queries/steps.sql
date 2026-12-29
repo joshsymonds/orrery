@@ -108,7 +108,15 @@ ORDER BY events.seq DESC
 LIMIT 1;
 
 -- name: UpdateStepEnd :exec
-UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6;
+WITH finished AS (
+    UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6
+    RETURNING id, caller
+)
+-- Keep the public seconds field readable by older binaries. Only the wake
+-- scheduler needs the fractional part, even for registration after the end.
+INSERT INTO scheduling_records (key, version, data)
+SELECT 'step-clock/' || id, 1, convert_to((sqlc.arg(millis)::bigint)::text, 'UTF8')
+FROM finished WHERE caller <> '';
 
 -- name: RenameStepHosts :execrows
 UPDATE steps SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);

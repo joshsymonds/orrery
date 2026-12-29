@@ -26,12 +26,13 @@ const (
 // Result describes one selected operation. A step's Goal can signal a
 // blocker before the step ends.
 type Result struct {
-	Ended    time.Time `json:"endedAt,omitzero"`
-	Ref      string    `json:"ref"`
-	Phase    string    `json:"phase"`
-	Terminal bool      `json:"terminal"`
-	Success  bool      `json:"success"`
-	Blocked  bool      `json:"blocked"`
+	WholeSecond bool      `json:"wholeSecond,omitempty"`
+	Ended       time.Time `json:"endedAt,omitzero"`
+	Ref         string    `json:"ref"`
+	Phase       string    `json:"phase"`
+	Terminal    bool      `json:"terminal"`
+	Success     bool      `json:"success"`
+	Blocked     bool      `json:"blocked"`
 }
 
 // StepResult uses the end recorded after checks. Result may still contain
@@ -47,12 +48,13 @@ func StepResult(row store.StepRow) Result {
 		phase = "running"
 	}
 	return Result{
-		Ended:    row.Ended,
-		Ref:      stepPrefix + row.ID,
-		Phase:    cmp.Or(row.End, phase, "running"),
-		Terminal: row.End != "",
-		Success:  row.End == "done",
-		Blocked:  row.End == "returned" && row.Status == blocked,
+		Ended:       row.Ended,
+		WholeSecond: row.EndSecondOnly,
+		Ref:         stepPrefix + row.ID,
+		Phase:       cmp.Or(row.End, phase, "running"),
+		Terminal:    row.End != "",
+		Success:     row.End == "done",
+		Blocked:     row.End == "returned" && row.Status == blocked,
 	}
 }
 
@@ -156,8 +158,11 @@ func evaluateResults(r Request, results []Result) (string, string) {
 		if !selected[result.Ref] {
 			continue
 		}
-		delete(selected, result.Ref)
+		selected[result.Ref] = false
 		if reason := t.observe(r, result); reason != "" {
+			if result.Terminal && !(r.OrBlocked && result.Blocked) {
+				reason = completionReason(r, result, results, selected, reason)
+			}
 			return fired, reason
 		}
 	}
@@ -225,4 +230,31 @@ func (result Result) detail(unknown Result) string {
 		detail += ", " + unknown.Ref + " uncertain"
 	}
 	return detail
+}
+
+// The slice order breaks ties for stable presentation only. Don't turn a
+// missing timestamp, tied millisecond or pre-upgrade second into an ordering.
+func completionReason(r Request, winner Result, results []Result, selected map[string]bool, reason string) string {
+	for _, other := range results {
+		if other.Ref == winner.Ref || !other.matches(r.Outcome) || !other.Terminal {
+			continue
+		}
+		if _, ok := selected[other.Ref]; ok && sameWindow(winner, other) {
+			if r.Mode == all {
+				return "all " + r.Outcome + " (order unknown), including " + winner.Ref + ", " + other.Ref
+			}
+			return r.Outcome + " (order unknown), including " + winner.Ref + ", " + other.Ref
+		}
+	}
+	return reason
+}
+
+func sameWindow(a, b Result) bool {
+	if a.Ended.IsZero() || b.Ended.IsZero() {
+		return true
+	}
+	if a.WholeSecond || b.WholeSecond {
+		return a.Ended.Unix() == b.Ended.Unix()
+	}
+	return a.Ended.UnixMilli() == b.Ended.UnixMilli()
 }

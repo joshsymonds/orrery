@@ -22,17 +22,15 @@ func (c *Goals) PrepareWakes(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(err)
 	}
-	rows, err := c.DB.OwedStepEnds(ctx)
-	if err != nil {
-		return fmt.Errorf("upgrade pending steps: %w", err)
-	}
-	if len(rows) > 0 {
-		if e := c.repairMarks(ctx, rows); e != nil {
-			return e
-		}
+	if err = c.repairMarks(ctx); err != nil {
+		return err
 	}
 	if v != 0 {
 		return nil
+	}
+	rows, err := c.DB.OwedStepEnds(ctx)
+	if err != nil {
+		return fmt.Errorf("upgrade pending steps: %w", err)
 	}
 	return c.preserveDebt(ctx, marker, rows)
 }
@@ -154,16 +152,14 @@ func (c *Goals) batchSteps(ctx context.Context, ready []store.OwedStepEnd) ([]st
 
 // Recover only missing marks for this caller. A receipt can cover a
 // subset of its requested results when an alternative fires early.
-func (c *Goals) repairMarks(ctx context.Context, rows []store.OwedStepEnd) error {
+func (c *Goals) repairMarks(ctx context.Context) error {
+	callers, err := c.DB.MissingStepMarks(ctx)
+	if err != nil || len(callers) == 0 {
+		return errors.Join(err)
+	}
 	active, err := c.openWakes(ctx)
 	if err != nil {
 		return err
-	}
-	callers := make(map[string][]string)
-	for _, row := range rows {
-		if row.Caller.Kind == store.KindEngine || row.Caller.Kind == store.KindStep {
-			callers[row.Caller.ID] = append(callers[row.Caller.ID], row.Step.ID)
-		}
 	}
 	for actor, ids := range callers {
 		prefix := fmt.Sprintf("settled/wake/%x", sha256.Sum256([]byte(actor)))

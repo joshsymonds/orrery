@@ -1057,7 +1057,13 @@ func (q *Queries) UnmarkUnstartedEvents(ctx context.Context, id string) error {
 }
 
 const updateStepEnd = `-- name: UpdateStepEnd :exec
-UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6
+WITH finished AS (
+    UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6
+    RETURNING id, caller
+)
+INSERT INTO scheduling_records (key, version, data)
+SELECT 'step-clock/' || id, 1, convert_to(($7::bigint)::text, 'UTF8')
+FROM finished WHERE caller <> ''
 `
 
 type UpdateStepEndParams struct {
@@ -1067,8 +1073,11 @@ type UpdateStepEndParams struct {
 	Fault    string
 	Ended    int64
 	ID       string
+	Millis   int64
 }
 
+// Keep the public seconds field readable by older binaries. Only the wake
+// scheduler needs the fractional part, even for registration after the end.
 func (q *Queries) UpdateStepEnd(ctx context.Context, arg UpdateStepEndParams) error {
 	_, err := q.db.ExecContext(ctx, updateStepEnd,
 		arg.EndValue,
@@ -1077,6 +1086,7 @@ func (q *Queries) UpdateStepEnd(ctx context.Context, arg UpdateStepEndParams) er
 		arg.Fault,
 		arg.Ended,
 		arg.ID,
+		arg.Millis,
 	)
 	return err
 }

@@ -111,6 +111,40 @@ func (q *Queries) MarkWakeResults(ctx context.Context, arg MarkWakeResultsParams
 	return err
 }
 
+const missingStepMarks = `-- name: MissingStepMarks :many
+SELECT p.caller, p.id FROM pending_steps p JOIN sessions s ON s.id = p.caller
+WHERE p.end_value <> '' AND s.kind IN ('engine', 'step')
+`
+
+type MissingStepMarksRow struct {
+	Caller string
+	ID     string
+}
+
+// Only startup receipt repair can see through another wait's live hold.
+func (q *Queries) MissingStepMarks(ctx context.Context) ([]MissingStepMarksRow, error) {
+	rows, err := q.db.QueryContext(ctx, missingStepMarks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MissingStepMarksRow
+	for rows.Next() {
+		var i MissingStepMarksRow
+		if err := rows.Scan(&i.Caller, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseWakeSteps = `-- name: ReleaseWakeSteps :exec
 WITH released AS (
     SELECT 'held-step/' || unnest($1::text[]) AS key
@@ -157,8 +191,10 @@ func (q *Queries) SettledStepWakes(ctx context.Context, prefix string) ([][]byte
 }
 
 const wakeSteps = `-- name: WakeSteps :many
-SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks
-FROM steps WHERE caller=$1 AND id=ANY($2::text[])
+SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks,
+       COALESCE(convert_from(clock.data, 'UTF8')::bigint, -1)::bigint AS millis
+FROM steps LEFT JOIN scheduling_records clock ON clock.key = 'step-clock/' || steps.id
+WHERE caller=$1 AND id=ANY($2::text[])
 ORDER BY ended,id
 `
 
@@ -178,6 +214,7 @@ type WakeStepsRow struct {
 	LoopLimited bool
 	LoopRound   int64
 	Checks      string
+	Millis      int64
 }
 
 // Read the checked outcome, never the (possibly very large) step result.
@@ -201,6 +238,7 @@ func (q *Queries) WakeSteps(ctx context.Context, arg WakeStepsParams) ([]WakeSte
 			&i.LoopLimited,
 			&i.LoopRound,
 			&i.Checks,
+			&i.Millis,
 		); err != nil {
 			return nil, err
 		}
