@@ -124,7 +124,7 @@ func (c *Controller) watchScheduled(
 	if !dispatched(dir) && result.Acknowledged == 0 && exists(dir, "reserved") && !exists(dir, cancelFile) {
 		result.Replace = replaceNever
 		result.Missing = ""
-		result.Limit = "Host reserved for the owner before dispatch."
+		result.Limit = "Owner policy changed before dispatch."
 	}
 	if result.Acknowledged != 0 {
 		if failure := c.acknowledgeLaunch(ctx, dir, f, result.Acknowledged); failure != nil {
@@ -490,7 +490,7 @@ func (c *Controller) withdrawDispatch(
 	}
 	var refusal *fleet.IneligibleError
 	reserved := errors.As(cause, &refusal) && slices.ContainsFunc(refusal.Reasons, func(r fleet.Reason) bool {
-		return r.Code == fleet.ReasonReserved
+		return r.Code == fleet.ReasonReserved || r.Code == fleet.ReasonProject
 	})
 	if reserved {
 		if err := persist(filepath.Join(dir, f.withdrawalFile()), cause.Error()); err != nil {

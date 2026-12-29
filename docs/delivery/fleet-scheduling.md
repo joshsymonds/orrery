@@ -65,9 +65,18 @@ boot has actually been lost. It retires the boot and can permit replacement. A m
 failure is insufficient evidence of loss. Watch the account for unresolved cleanup or budget holds.
 Disabling placement or sharing keeps history and existing work.
 
-Enrollment grants no access to a project. Approve the entire project recipe with
-`orrery delivery control` on the owner socket. For example, given an existing locked flake
-and two already enrolled hosts, an approval could be
+### Migrating existing projects
+
+Enrollment makes a compatible host eligible for public scheduled work from every project.
+A saved `scheduling.hosts` list naming only A leaves newly enrolled B eligible. Removing A
+from that list withdraws its scheduling consent for private bindings. To restrict public
+work, ask the Scheduler to exclude a project or dedicate a host to one project. Pause
+placement during migration if you need to establish restrictions before new starts.
+Direct placement and its separate `commandHosts` rules are unchanged.
+
+Use `orrery delivery control` on the owner socket to approve a complete project recipe
+when you need activation, output collection, private bindings or spending authority.
+For example, a locked flake with a report output can use
 
 ```json
 {
@@ -75,7 +84,6 @@ and two already enrolled hosts, an approval could be
   "environment": {
     "activate": "flake", "shell": "ci",
     "scheduling": {
-      "hosts": [{"host": "a"}, {"host": "b"}],
       "budgetMicros": 0,
       "outputs": [{"argv": ["./bench"], "paths": ["report.json"]}]
     }
@@ -83,8 +91,11 @@ and two already enrolled hosts, an approval could be
 }
 ```
 
-A zero Design budget permits only free placement. An additional `bindings:true` on a host
-grant and the existing project binding permission are both necessary for private data.
+A missing or zero budget permits only free placement. Each Design has its own account.
+Ordinary operations on an approved source share one account across sessions and operation IDs.
+A preference supplies no spending authority. To schedule private files or values on a remote
+worker, authorize it in both `bindingHosts` and `scheduling.hosts` with `bindings:true`.
+The source host still needs the scheduling consent for private inputs.
 Retain existing recipe approvals when changing policy. The input version stays stable on
 a scheduling-only edit. Actual binding changes require a different version. Project policy
 is read again during placement and sharing. Same-user access is a trust boundary. Do not
@@ -93,9 +104,12 @@ approve a command or host that cannot be trusted with the inputs.
 ## Request and read
 
 Run these calls through MCP or as JSON on stdin to `orrery tool run_command`.
-A session can use an existing project environment and its scheduling grants without a Design.
-Run from the configured Git workspace root. A remote checkout needs a recorded mapping
-to that project on the controller. Ordinary sessions receive no private Delivery bindings.
+Run from a committed Git workspace root. An ordinary local or remote session needs no Design,
+project registration, mapping or host list. The source node reports its Git checkout identity
+with the snapshot. An unconfigured checkout uses host tools. A configured checkout or mapped
+workspace uses its approved public inputs. Restore a damaged approval before scheduling.
+Ordinary sessions receive no private Delivery bindings. Linked worktrees share project
+placement rules while their environments remain distinct. A clone is a separate project.
 Use `quiet` to isolate measurements and request a fresh run for timing or external effects.
 
 ```json
