@@ -238,7 +238,14 @@ func TestScheduledGitIdentity(t *testing.T) {
 	if first == "" || first != project(moved) || first != project(linked) || first == project(f.repo) {
 		t.Fatal("lost project identity across move, linked checkout or clone")
 	}
-	env := f.state(t).Environment
+	s := f.state(t)
+	if err := f.configure(t.Context(), s, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	env := s.Environment
 	if err := os.Remove(profilePath(f.root, env.Version)); err != nil {
 		t.Fatal(err)
 	}
