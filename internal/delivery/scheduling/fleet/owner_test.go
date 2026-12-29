@@ -153,7 +153,7 @@ func TestProjectRulesRecoverAndFence(t *testing.T) {
 	y.must(y.ApplyPolicy(ctx, only))
 	y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
 	y.must(y.ApplyPolicy(ctx, only))
-	wantErr(t, "replace exclusive", y.ApplyPolicy(ctx, y.changeProject("b", "only", "other")), fleet.ErrInvalid)
+	wantErr(t, "only excluded", y.ApplyPolicy(ctx, y.changeProject("b", "only", "third")), fleet.ErrInvalid)
 	wantErr(t, "exclude exclusive", y.ApplyPolicy(ctx, y.changeProject("b", "exclude", "frame")), fleet.ErrInvalid)
 	wantErr(t, "clear wrong project", y.ApplyPolicy(ctx, y.changeProject("b", "unonly", "other")), fleet.ErrStale)
 	wantErr(t, "transfer", y.CheckTransfer(ctx, "b", "orrery"), fleet.ErrFenced)
@@ -164,11 +164,15 @@ func TestProjectRulesRecoverAndFence(t *testing.T) {
 	if live := y.snapshot().Live; len(live) != 2 || live[0].Phase != fleet.Running {
 		t.Fatal(live)
 	}
+	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "only", "other")))
+	wantErr(t, "stale replacement", y.ApplyPolicy(ctx, only), fleet.ErrStale)
+	wantErr(t, "previous exclusive", y.CheckTransfer(ctx, "b", "frame"), fleet.ErrFenced)
+	y.must(y.CheckTransfer(ctx, "b", "other"))
 	d := decision(t, y.round(), "held")
 	if d.Action != fleet.ActionBlocked || !slices.Contains(codes(d.Reasons), "b:project") {
 		t.Fatal(d)
 	}
-	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "unonly", "frame")))
+	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "unonly", "other")))
 	p := y.snapshot().Hosts[0].Owner
 	if !p.Light || !slices.Equal(p.Preferred, []string{"frame"}) || p.ProjectReason("third") == nil {
 		t.Fatal(p)
