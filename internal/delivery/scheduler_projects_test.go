@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -108,24 +109,7 @@ func TestThreadSchedulerProjects(t *testing.T) {
 		"No change",
 	)
 	send("quoted", "`"+words+"`", projectAnswer("prefer", "Common Frame", "`"+words+"`"), "No change")
-	if _, err := y.ledger.Observe(ctx, fleet.Observation{Host: "builder", Boot: "boot", At: y.now()}); err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range []string{y.repo, common} {
-		title := "test-" + filepath.Base(dir)
-		req := fleet.Request{
-			ID:       title,
-			Title:    title,
-			Design:   title,
-			Project:  gitProject(y.host, sourceID(filepath.Join(dir, ".git"))),
-			Platform: schedulerBuilder().Platform,
-			Need:     schedulerBuilder().Capacity,
-			Limit:    time.Minute,
-		}
-		if err := y.ledger.Enqueue(ctx, req); err != nil {
-			t.Fatal(err)
-		}
-	}
+	submitCompetingSessions(t, y, common)
 	send("pending", "What is queued?", status, "test-repo", "placement decision pending")
 	plan := func() fleet.Snapshot {
 		t.Helper()
@@ -236,5 +220,33 @@ func TestSchedulerMissingProject(t *testing.T) {
 	); err != nil ||
 		schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Only != "" {
 		t.Fatal("lost the ability to lift a restriction after the checkout disappeared", reply, err)
+	}
+}
+
+func submitCompetingSessions(t *testing.T, y *yard, common string) {
+	t.Helper()
+	ctx := t.Context()
+	h := schedulerBuilder()
+	h.Capacity.Storage = 1 << 30
+	if err := y.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.changeRoster(ctx, func(r *roster) error { r.Hosts[h.ID] = enrolled{}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := y.ledger.Observe(ctx, fleet.Observation{Host: h.ID, Boot: "boot", At: y.now()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{y.repo, common} {
+		title := "test-" + filepath.Base(dir)
+		got, err := y.runCommand(ctx, title, y.host, dir, &v1.RunCommandRequest{
+			OperationId: title,
+			Argv:        []string{"true"},
+			Host:        h.ID,
+			Schedule:    &v1.Schedule{Cpus: 4, MemoryMib: 1024, Seconds: 60, Platform: h.Platform},
+		})
+		if err != nil || got.Placement.GetOutcome() != ranHere {
+			t.Fatal(got, err)
+		}
 	}
 }
