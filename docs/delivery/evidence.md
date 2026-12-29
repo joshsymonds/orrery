@@ -74,6 +74,12 @@ and assertions still hold. Preserve project rules, required freshness and indepe
 subjects. A documentation edit alone does not justify discarding every result; identical source alone does not
 justify reusing a measurement after a changed deployment environment.
 
+During correction or publication, [compare verification](operator.md#verification-during-assembly) with the
+last applicable earlier Candidate. Start with the previous submission and follow older attempts if it lacks the
+evidence you need. Keep failed and incomplete attempts visible alongside successful retries. For each check,
+compare its actual selection and assertions with the behavior at risk, the changed paths and any inputs outside
+the commit. Choose the smallest check that can expose a regression and explain what a broader run would settle.
+
 ## Independent acceptance
 
 Use [bounded parallel Review](bounded-review.md) on the frozen Candidate. Five independent investigators

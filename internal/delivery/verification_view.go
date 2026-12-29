@@ -46,30 +46,120 @@ func (s *state) verificationView(
 		return nil, invalid("use the returned verification cursor")
 	}
 	target.describe(&report, s.Generation, attempts, receipts)
-	out := &v1.InspectResponse{Version: s.version}
+	var prior *v1.Candidate
+	if r.Cursor == 0 {
+		prior = s.earlierCandidate(i, target.subject)
+	}
+	cursor := target.writePage(ctx, &report, attempts, receipts, prior, r.Cursor)
+	return connect.NewResponse(&v1.InspectResponse{Version: s.version, Cursor: cursor, Diff: report.String()}), nil
+}
+
+func (t verificationTarget) writePage(
+	ctx context.Context, report *strings.Builder, attempts []*v1.CommandAttempt,
+	receipts map[string]*v1.Observation, prior *v1.Candidate, cursor int64,
+) int64 {
 	// Count from the oldest end, so later appends do not repeat or skip rows.
 	end := len(attempts)
-	if r.Cursor != 0 {
-		end = int(r.Cursor)
+	if cursor != 0 {
+		end = int(cursor)
 	}
 	start := max(0, end-brief.VerificationPage)
-	out.Cursor = int64(start)
-	seen := make(map[string]bool)
-	for _, a := range slices.Backward(attempts[start:end]) {
+	seen := map[string]bool{t.revision: true}
+	if prior != nil {
+		fmt.Fprintf(report, "Earlier Candidate %s %s generation %d, %s. %s\n",
+			prior.Submission.Id, prior.Revision, prior.Generation, candidateOutcomes(prior, attempts, receipts),
+			brief.Extract(t.paths(ctx, prior.Revision)))
+		seen[prior.Revision] = true
+	}
+	writeRow := func(a *v1.CommandAttempt) {
 		revision := a.Manifest.GetRevision()
 		var paths string
 		if receipts[a.Id] != nil && !seen[revision] {
-			paths = target.paths(ctx, revision)
+			paths = t.paths(ctx, revision)
 			seen[revision] = true
 		}
-		inputs := target.inputChanges(ctx, a.Manifest.GetInputs())
-		report.WriteString(brief.VerificationRow(a, receipts[a.Id], target.delta(a), inputs, paths))
+		inputs := t.inputChanges(ctx, a.Manifest.GetInputs())
+		report.WriteString(brief.VerificationRow(a, receipts[a.Id], t.delta(a), inputs, paths))
+	}
+	writeCandidatePreview(report, attempts[:start], cursor == 0, writeRow)
+	report.WriteString("Attempt history, newest first\n")
+	for _, a := range slices.Backward(attempts[start:end]) {
+		writeRow(a)
 	}
 	if start > 0 {
-		fmt.Fprintf(&report, "%d older attempts. Repeat with cursor.\n", start)
+		fmt.Fprintf(report, "%d older attempts. Repeat with cursor.\n", start)
 	}
-	out.Diff = report.String()
-	return connect.NewResponse(out), nil
+	return int64(start)
+}
+
+// A correction can clear Change.Candidate before the replacement is
+// submitted. A frozen target keeps its own predecessor even after that.
+func (s *state) earlierCandidate(i *v1.Invocation, target *v1.Subject) *v1.Candidate {
+	if target.Kind == candidateKind {
+		prior := s.candidate(target.Id).Previous
+		if prior != "" && knowledge.CanRead(s.Design, i, subject(candidateKind, prior)) {
+			return s.candidate(prior)
+		}
+		return nil
+	}
+	for _, k := range slices.Backward(s.Candidates) {
+		if slices.Contains(k.Submission.Changes, target.Id) {
+			return k
+		}
+	}
+	return nil
+}
+
+// Count attempts, including failed predecessors of retries. A phase alone
+// cannot supply an exit on the frozen revision.
+func candidateOutcomes(k *v1.Candidate, attempts []*v1.CommandAttempt, receipts map[string]*v1.Observation) string {
+	var successes, failures, incomplete int
+	for _, a := range attempts {
+		if a.Subject.GetKind() != candidateKind || a.Subject.Id != k.Submission.Id {
+			continue
+		}
+		o := receipts[a.Id]
+		switch {
+		case o == nil || o.ExitCode == nil || o.Revision != k.Revision:
+			incomplete++
+		case a.Status.GetPhase() == passed && o.GetExitCode() == 0:
+			successes++
+		case a.Status.GetPhase() == failed && o.GetExitCode() > 0:
+			failures++
+		default:
+			incomplete++
+		}
+	}
+	if successes+failures+incomplete == 0 {
+		return "no attempts"
+	}
+	return fmt.Sprintf("%d passed, %d failed, %d incomplete", successes, failures, incomplete)
+}
+
+// The first page previews Candidate rows beyond it. On every page the
+// shortcut jumps over intervening captures in the same visible history.
+func writeCandidatePreview(
+	report *strings.Builder, older []*v1.CommandAttempt, first bool, writeRow func(*v1.CommandAttempt),
+) {
+	shown := 0
+	for n, a := range slices.Backward(older) {
+		if a.Subject.GetKind() != candidateKind {
+			continue
+		}
+		if shown == 0 {
+			fmt.Fprintf(report, "Next older Candidate attempt at cursor=%d.\n", n+1)
+			if !first {
+				return
+			}
+			report.WriteString("Candidate attempts beyond this page, newest first\n")
+		}
+		if shown == brief.VerificationPage {
+			report.WriteString("More Candidate attempts in history.\n")
+			return
+		}
+		writeRow(a)
+		shown++
+	}
 }
 
 func (s *state) verificationTarget(
@@ -214,8 +304,9 @@ func (t verificationTarget) describe(
 		fmt.Fprintf(report, "No exit tagged for %s on this target. ", brief.Extract(strings.Join(missing, ", ")))
 	}
 	report.WriteString(
-		"Inspect attempt by id for selection, output and manifest. Judge assertions, merge interactions " +
-			"and mutable inputs before reuse. Exit codes and Blueprint tags alone establish no coverage.\n",
+		"Inspect attempt by id for selection, output and manifest. Check assertions and merge interactions. " +
+			"Matching bindings leave mutable tools and external inputs unverified. " +
+			"Exit codes and Blueprint tags alone establish no coverage.\n",
 	)
 }
 
@@ -263,6 +354,9 @@ func (t verificationTarget) delta(a *v1.CommandAttempt) string {
 // Compare only the tracked objects named by this manifest. A missing object
 // may also mean an unreachable commit, especially before a remote handoff.
 func (t verificationTarget) inputChanges(ctx context.Context, inputs map[string]string) string {
+	if len(inputs) == 0 {
+		return "no tracked inputs recorded"
+	}
 	var changed, unknown []string
 	for _, name := range slices.Sorted(maps.Keys(inputs)) {
 		if _, ok := t.inputs[name]; !ok && t.tree != "" {
@@ -287,8 +381,11 @@ func (t verificationTarget) inputChanges(ctx context.Context, inputs map[string]
 }
 
 func (t verificationTarget) paths(ctx context.Context, revision string) string {
-	if revision == "" || t.revision == "" || revision == t.revision {
-		return ""
+	if revision == "" || t.revision == "" {
+		return "changed paths unknown"
+	}
+	if revision == t.revision {
+		return "same revision"
 	}
 	page, more, err := workspace.DiffPage(ctx, t.repo, revision, t.revision, "files", "", 0)
 	if err != nil {
@@ -297,6 +394,9 @@ func (t verificationTarget) paths(ctx context.Context, revision string) string {
 	if more != 0 {
 		page += "…"
 	}
+	if page == "" {
+		return "no changed paths"
+	}
 	text, _ := capture.Mask(strings.ReplaceAll(strings.TrimSpace(page), "\n", ", "))
-	return strings.ReplaceAll(text, "\t", " ")
+	return "changed paths " + strings.ReplaceAll(text, "\t", " ")
 }

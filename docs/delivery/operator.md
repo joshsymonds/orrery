@@ -442,6 +442,16 @@ The Engineer can also use two focused reads through `delivery_inspect`.
 | `verification` | Omit `id` for the working checkout or pass a Candidate ID. Follow a nonzero `cursor` for older attempts. | Compare the recorded subject, revision, tree, binding, tracked inputs and outcomes. Use the attempt ID for the command output and manifest. |
 | `pressure` | Pass the attempt ID. | Compare host readings during dispatch with the latest sample, overlapping dispatches in this Design and current step count on that host. Missing readings leave pressure unknown. |
 
+On the first page, `verification` compares the checkout with the latest Candidate containing the Change.
+For a frozen target it compares with the recorded predecessor when visible. The comparison includes committed
+paths even when the earlier Candidate has no attempts. Uncommitted edits are separate. Counts describe
+command attempts on the earlier Candidate. A retry leaves the original failure in the count and the history.
+
+Above the chronological history, a preview shows up to eight visible Candidate attempts beyond that page,
+even across many checkout captures. The `cursor=N` in the text jumps straight to the next older Candidate
+attempt. Repeat the same inspection with that cursor. Use the response's ordinary `cursor` to read all attempts
+in order, including those in the preview. Inspect `attempt` by ID for the actual selection, output and input manifest.
+
 Use these facts to decide whether prior assertions still apply and what to check next. A busy host
 can explain a slowdown, but it cannot establish the cause of a failure or waive a check. A matching tree
 does not establish identical uncommitted inputs, dependencies or external state.

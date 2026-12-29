@@ -134,6 +134,11 @@ func TestVerificationManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := approve("current-private")
+	s := f.state(t)
+	buryCandidateChecks(s)
+	if err := f.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
 	f.shell(t, "echo new >list; git add list; "+commit)
 	report := verificationReport(t, f.restarted(), "")
 	expectVerification(t, report, "binding="+after, "binding changed from "+before, "tree changed",
@@ -175,5 +180,156 @@ func TestVerificationHistoryPages(t *testing.T) {
 	expectVerification(t, older.Msg.Diff, "run-0:", "assignment part", "uncertain", "no receipt")
 	if older.Msg.Cursor != 0 || strings.Contains(older.Msg.Diff, "run-1:") {
 		t.Fatal("overlapping pages", older.Msg)
+	}
+}
+
+// Simulate the workspace activity between a frozen check and a correction.
+func buryCandidateChecks(s *state) {
+	for range 3 * brief.VerificationPage {
+		s.Attempts = append(s.Attempts, &v1.CommandAttempt{
+			Id: fmt.Sprintf("edit-%d", len(s.Attempts)), Subject: subject(changeKind, "render"),
+			Origin: workspaceCapture, Agreement: s.Generation, Status: &v1.ExecutionStatus{Phase: running},
+		})
+	}
+}
+
+func TestVerificationCorrection(t *testing.T) {
+	f := submittedChange(t)
+	ctx := t.Context()
+	for _, run := range []struct{ id, script string }{
+		{"check-list", "grep frozen list"}, {"check-empty", "exit 7"},
+	} {
+		check := &v1.Capture{Revision: "first", Argv: []string{"sh", "-c", run.script}}
+		if _, err := f.capture(ctx, f.Controller, engineer, run.id, check); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := f.state(t)
+	prior := s.candidate("first").Revision
+	s.change("render").Candidate = ""
+	buryCandidateChecks(s)
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	f.shell(t, "echo fixed >render; git add render; "+commit+"; echo local >scratch")
+	work := verificationReport(t, f.restarted(), "")
+	expectVerification(t, work, "Earlier Candidate first", prior, "A render", "scratch", "check-list", "check-empty")
+
+	f.shell(t, "rm scratch")
+	if err := s.submit(ctx, s.invocation(engineer), &v1.Submission{Id: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	s.agreement().Publication = v1.Publication_PUBLICATION_REQUIRED
+	s.Reviews = []*v1.Review{{Candidate: "second", Generation: 1, Conclusion: v1.Conclusion_CONCLUSION_ACCEPTED}}
+	s.Releases = []*v1.Release{{Candidate: "second", Execution: shipper}}
+	s.Invocations = append(s.Invocations, &v1.Invocation{
+		Id: shipper, Role: shipper, State: running, Generation: 1, Subject: subject(releaseKind, "second"),
+	})
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	c := f.restarted()
+	for _, actor := range []string{engineer, shipper} {
+		req := &v1.InspectRequest{DesignId: "example", Part: "verification", Id: "second"}
+		out, err := c.inspect(ctx, actor, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report := out.Msg.Diff
+		expectVerification(t, report, "Earlier Candidate first", prior, s.candidate("second").Revision,
+			"A render", "1 passed, 1 failed, 0 incomplete", "check-list", "grep frozen list", "passed exit=0",
+			"check-empty", "failed exit=7", "No completed", fmt.Sprintf("edit-%d:", len(s.Attempts)-1), "cursor=2")
+		if out.Msg.Cursor != int64(len(s.Attempts)-brief.VerificationPage) || strings.Contains(report, "edit-2:") {
+			t.Fatal("lost compact history page", out.Msg)
+		}
+		req.Cursor = 2
+		older, err := c.inspect(ctx, actor, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectVerification(t, older.Msg.Diff, "check-empty:", "failed exit=7", "check-list:", "passed exit=0")
+	}
+	_, err := c.inspect(ctx, shipper, &v1.InspectRequest{DesignId: "example", Part: "verification", Id: "first"})
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("Shipper selected another Candidate: %v", err)
+	}
+}
+
+func TestVerificationEarlierMissing(t *testing.T) {
+	f := submittedChange(t)
+	s := f.state(t)
+	first := s.candidate("first")
+	s.Attempts = append(s.Attempts, &v1.CommandAttempt{
+		Id: "lost", Subject: subject(candidateKind, "first"), Origin: candidateCapture,
+		Manifest: &v1.InputManifest{Revision: first.Revision}, Status: &v1.ExecutionStatus{Phase: uncertain},
+	})
+	s.Candidates = append(s.Candidates, &v1.Candidate{
+		Submission: &v1.Submission{Id: "empty", Changes: []string{"render"}}, Revision: f.base, Generation: 1,
+	})
+	buryCandidateChecks(s)
+	if err := f.save(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	report := verificationReport(t, f.Controller, "")
+	expectVerification(t, report, "Earlier Candidate empty", "no attempts", "A list",
+		"lost", "candidate first", "uncertain", "no receipt", "manifest identity unavailable", "No completed",
+		"no tracked inputs recorded", "external inputs")
+	if strings.Contains(report, "exit=0") {
+		t.Fatal("missing evidence treated as a success", report)
+	}
+}
+
+func TestVerificationCandidatePages(t *testing.T) {
+	f := submittedChange(t)
+	ctx := t.Context()
+	s := f.state(t)
+	first := s.candidate("first")
+	// A stale phase and an Observation for a different revision cannot
+	// supply a passing exit. Keep the original attempt available by cursor.
+	s.Attempts = append(s.Attempts, &v1.CommandAttempt{
+		Id: "stale", Subject: subject(candidateKind, "first"), Origin: candidateCapture,
+		Manifest: &v1.InputManifest{Revision: first.Revision}, Status: &v1.ExecutionStatus{Phase: passed},
+		Agreement: 1, Ended: 2, Observation: "stale",
+	})
+	exit := int32(0)
+	s.Observations = append(s.Observations, &v1.Observation{
+		Id: "stale", Attempt: "stale", Revision: f.base, Generation: 1, ExitCode: &exit,
+		Evidence: &v1.Evidence{Subject: subject(candidateKind, "first")},
+	})
+	buryCandidateChecks(s)
+	for n := range brief.VerificationPage {
+		s.Attempts = append(s.Attempts, &v1.CommandAttempt{
+			Id: fmt.Sprintf("wait-%d", n), Subject: subject(candidateKind, "first"), Origin: candidateCapture,
+			Agreement: 1, Status: &v1.ExecutionStatus{Phase: running},
+		})
+	}
+	jump := int64(len(s.Attempts))
+	buryCandidateChecks(s)
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	report := verificationReport(t, f.Controller, "")
+	expectVerification(t, report, fmt.Sprintf("0 passed, 0 failed, %d incomplete", brief.VerificationPage+1),
+		"wait-0:", fmt.Sprintf("cursor=%d", jump))
+	if strings.Contains(report, "stale:") {
+		t.Fatal("unbounded preview", report)
+	}
+	if _, err := f.capture(ctx, f.Controller, engineer, "newer", &v1.Capture{Argv: []string{"true"}}); err != nil {
+		t.Fatal(err)
+	}
+	req := &v1.InspectRequest{DesignId: "example", Part: "verification", Cursor: jump}
+	page, err := f.inspect(ctx, engineer, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectVerification(t, page.Msg.Diff, "wait-0:", "cursor=1")
+	req.Cursor = 1
+	last, err := f.inspect(ctx, engineer, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectVerification(t, last.Msg.Diff, "stale:", "no receipt")
+	if last.Msg.Cursor != 0 || strings.Contains(last.Msg.Diff, "exit=0") {
+		t.Fatal("attributed another revision's exit", last.Msg)
 	}
 }

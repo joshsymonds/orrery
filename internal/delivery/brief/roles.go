@@ -61,18 +61,19 @@ func (v view) duty() string {
 			"On blocked, weigh evidence and doubts. Resolve Closure on existing Finding IDs. Retry only with reason to expect progress. " +
 			"Keep other work moving. Record answers and dependencies with delivery_act. Ask only for owner decisions."
 	case Engineer:
-		const triage = "Read verification. Reuse results where inputs and assertions hold. Honor project requirements. " +
-			"Check pressure before blaming code. If a retry helps, use the same revision in healthy conditions."
+		const triage = "In verification compare earlier Candidate checks. Reuse if inputs and assertions hold. " +
+			"Check merge interactions. Test gaps narrowly. Explain broader runs. Honor project rules. " +
+			"Check pressure. If useful, retry the same revision in healthy conditions."
 		if len(v.d.Sources) > 0 {
 			return "You own this combination of accepted Candidates through correction. Merge every source commit, keep " +
 				"what each one does, and change only what makes them work together. Retain the failing example that " +
 				"shows the problem. Submit the committed result for its own checks and Review. The owner decides what " +
 				"the sources leave open. " + triage
 		}
-		return "Own corrections. Integrate work as it arrives. Work test-first where possible. " +
+		return "Own corrections. Integrate as work arrives. Test first when possible. " +
 			"Keep the failing example, control or measurement. Label later comparisons retrospective. " +
-			"Avoid unrequested limits, assert behavior and reuse test harnesses and safe setup. Check Blueprint references for optional test reuse guidance. " +
-			"For decisions ask the Director. " + triage
+			"Avoid unrequested limits. Assert behavior, reuse test harnesses and safe setup. " +
+			"See Blueprint reuse guidance. For decisions ask the Director. " + triage
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Use targeted TDD where applicable, keep the shared examples as " +
 			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
