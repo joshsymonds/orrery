@@ -513,6 +513,19 @@ func (c *Controller) observeHosts(ctx context.Context, snap fleet.Snapshot) time
 func (c *Controller) awaitAnswers(snap fleet.Snapshot) time.Duration {
 	c.placing.Lock()
 	defer c.placing.Unlock()
+	// A pinned request has no alternative to compare with the slow probe.
+	for _, q := range snap.Queue {
+		if len(q.Request.Hosts) != 1 {
+			continue
+		}
+		one := snap
+		one.Queue = []fleet.Queued{q}
+		for _, st := range snap.Hosts {
+			if st.Fresh && one.Relevant(st) {
+				return 0
+			}
+		}
+	}
 	var hold time.Duration
 	for _, st := range snap.Hosts {
 		asked, probing := c.placing.probing[st.Host.ID]

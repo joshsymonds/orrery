@@ -77,13 +77,11 @@ func (c *Controller) scheduleCapture(
 	if err := validateScheduledCapture(i, a, q); err != nil {
 		return err
 	}
-	if q.Host != "" {
-		if _, err := (grants{c}).host(projectOf(s.Environment), q.Host); err != nil {
-			return denied("select a host granted for scheduling")
-		}
-	}
 	a.Schedule = n
 	a.Manifest.Environment = s.Environment.GetVersion()
+	if a.Manifest.Environment == "" {
+		return stale("restore the approved environment before scheduling")
+	}
 	c.newScheduled(s, i, a.Id, a)
 	return c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
 		var comparison string

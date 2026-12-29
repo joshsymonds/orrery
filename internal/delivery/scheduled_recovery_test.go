@@ -23,7 +23,7 @@ func claimedPair(t *testing.T) *captureFixture {
 	f.shell(t, "touch flake.nix flake.lock; git add .; "+commit)
 	s := f.state(t)
 	q := &v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512, Reuse: true}}
-	policy := &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "local"}}}
+	policy := &v1.SchedulingPolicy{}
 	if err := f.configure(
 		ctx,
 		s,

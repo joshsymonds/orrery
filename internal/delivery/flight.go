@@ -351,11 +351,11 @@ func (c *Controller) bearerBudget(
 	producer string,
 ) (string, error) {
 	design, _, _ := strings.Cut(bearer, "/")
-	budget := budgetOf(q.Project, design)
+	budget := budgetOf(policyKey(q), design)
 	if q.Budget == producer && design == q.Design {
 		return budget, nil
 	}
-	policy, err := c.policyOf(q.Project)
+	policy, err := c.policyOf(policyKey(q))
 	if err != nil {
 		return "", err
 	}
@@ -430,7 +430,7 @@ func (c *Controller) member(ctx context.Context, name string) (enrolled, error) 
 
 func (c *Controller) approvedProfile(version string) (*profile, error) {
 	p, err := readRecord[profile](filepath.Join(c.root, "profiles"), version)
-	if err != nil || p.Public.GetVersion() != version || p.Source != sourceKey(p.Public) {
+	if err != nil || p.Public.GetVersion() != version || !p.matchesSource(c.host, true) {
 		return nil, errors.New("restore approved binding " + version + " or explicitly rebind")
 	}
 	return p, nil

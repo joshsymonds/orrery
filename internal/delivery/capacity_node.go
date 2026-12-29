@@ -149,7 +149,8 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 		return leaseErr
 	}
 	out.Source = encodeSource(src)
-	return nil
+	out.Source.Checkout, err = identifyCheckout(ctx, q.Directory)
+	return err
 }
 
 func localSnapshot(
@@ -176,10 +177,23 @@ func (c *Controller) snapshotWorkspace(
 	n *v1.Schedule,
 	comparison, pack string,
 ) (transport.Source, error) {
+	return c.snapshotCheckout(ctx, i, n, comparison, pack, nil)
+}
+
+func (c *Controller) snapshotCheckout(
+	ctx context.Context,
+	i *v1.Invocation,
+	n *v1.Schedule,
+	comparison, pack string,
+	checkout **wire.CheckoutIdentity,
+) (transport.Source, error) {
 	if i.Host == "" || i.Host == c.host {
 		src, err := localSnapshot(ctx, i.Workspace, n, comparison, pack, false)
 		if err == nil && src.Pack == "" {
 			err = workspace.Pin(ctx, i.Workspace, src.Revision)
+		}
+		if err == nil && checkout != nil {
+			*checkout, err = identifyCheckout(ctx, i.Workspace)
 		}
 		return src, errors.Join(err)
 	}
@@ -219,6 +233,9 @@ func (c *Controller) snapshotWorkspace(
 	}
 	if err != nil {
 		return src, err
+	}
+	if checkout != nil {
+		*checkout = answer.Source.Checkout
 	}
 	return *snapshot, nil
 }

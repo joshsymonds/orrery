@@ -98,11 +98,7 @@ func (p sharing) Approve(ctx context.Context, r reuse.Request) (reuse.Grant, err
 	if err != nil {
 		return reuse.Grant{}, err
 	}
-	policy, err := p.c.policyOf(r.Inputs.Repository)
-	if err != nil {
-		return reuse.Grant{}, err
-	}
-	if !fleetRoster.Reuse || len(policy.GetHosts()) == 0 {
+	if !fleetRoster.Reuse {
 		return reuse.Grant{}, nil
 	}
 	// Keep new claims separate from results recorded under per-command freshness terms.
@@ -129,7 +125,7 @@ func (p sharing) compatibleLaunch(o *order, a reuse.Access) bool {
 }
 
 // Authorize keeps private work with its own Design and rechecks project access on every shared read.
-func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
+func (p sharing) Authorize(ctx context.Context, a reuse.Access) error {
 	if a.Boundary == "" {
 		if a.Principal != a.Origin {
 			return reuse.ErrDenied
@@ -138,10 +134,6 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	}
 	if project, _, _ := strings.Cut(a.Principal, "/"); project != a.Boundary {
 		return reuse.ErrDenied
-	}
-	policy, err := p.c.policyOf(a.Boundary)
-	if err != nil {
-		return err
 	}
 	o, err := readRecord[order](p.c.flightDir(a.Attempt), orderFile)
 	if errors.Is(err, os.ErrNotExist) {
@@ -153,13 +145,17 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	if o.Request.Project != a.Boundary || !o.Schedule.GetReuse() || !p.compatibleLaunch(o, a) {
 		return reuse.ErrDenied
 	}
-	if !p.c.stillGranted(o, a.Attempt) || !sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
+	policy, err := p.c.policyOf(policyKey(o.Request))
+	if err != nil {
+		return reuse.ErrDenied
+	}
+	if !p.c.stillGranted(ctx, o, a.Attempt) || !sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
 		return fmt.Errorf("%w: the project no longer grants access to this result", reuse.ErrDenied)
 	}
 	return nil
 }
 
-func (c *Controller) stillGranted(o *order, id string) bool {
+func (c *Controller) stillGranted(ctx context.Context, o *order, id string) bool {
 	f, err := readRecord[flight](c.flightDir(id), flightFile)
 	if errors.Is(err, os.ErrNotExist) {
 		// Queued runs have no host yet. A settled run must still identify its host.
@@ -169,16 +165,17 @@ func (c *Controller) stillGranted(o *order, id string) bool {
 	if err != nil {
 		return false
 	}
-	grant, err := (grants{c}).host(o.Request.Project, f.Target.Host)
+	snap, err := c.ledger.Active(ctx)
 	if err != nil {
 		return false
 	}
-	if len(o.Request.Trust) == 0 {
-		return true
+	for _, h := range snap.Hosts {
+		if h.Host.ID == f.Target.Host && h.Owner.ProjectReason(o.Request.Project) != nil {
+			return false
+		}
 	}
-	var current v1.ProjectEnvironment
-	return grant.Bindings && readPrivate(profilePath(c.root, o.Request.Project), &current) == nil &&
-		current.Version == o.Environment
+	p, err := c.approvedProfile(o.Environment)
+	return err == nil && p.Source == policyKey(o.Request) && c.checkScheduledGrant(&job{Attempt: &v1.CommandAttempt{Host: f.Target.Host}}, p) == nil
 }
 
 func sameOutputs(a, b []string) bool {
@@ -261,6 +258,7 @@ func inputsOf(o *order, closure string) reuse.Inputs {
 			OutputBytes: outputLimit + capture.MaxText,
 		},
 	}
+	in.External["profile"] = pinned(digestOf(o.Environment))
 	for _, out := range o.Outputs {
 		in.Outputs = append(in.Outputs, reuse.Output{Path: out})
 	}

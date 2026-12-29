@@ -186,11 +186,12 @@ func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
 	if p == nil || p.Public == nil {
 		return transport.ErrDenied
 	}
-	grant, err := (grants{c}).host(sourceKey(p.Public), j.Attempt.Host)
-	if err != nil {
+	if len(p.Files)+len(p.Values) == 0 {
+		_, err := c.policyOf(p.Source)
 		return err
 	}
-	if len(p.Files)+len(p.Values) > 0 && (!grant.Bindings || !c.currentBindings(p.Public)) {
+	grant, err := (grants{c}).host(p.Source, j.Attempt.Host)
+	if err != nil || !grant.Bindings || !p.allows(j.Attempt.Host) || !c.currentBindings(p.Public) {
 		return errors.New("private bindings not granted for scheduled host")
 	}
 	return nil
@@ -550,22 +551,18 @@ func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
 		return failure
 	}
 	q := f.Reservation.Request
-	grant, err := (grants{c}).host(q.Project, f.Target.Host)
+	o, err := readRecord[order](c.flightDir(q.ID), orderFile)
 	if err != nil {
 		return err
 	}
-	if len(q.Trust) > 0 {
-		o, failure := readRecord[order](c.flightDir(q.ID), orderFile)
-		if failure != nil {
-			return failure
-		}
-		p, failure := c.approvedProfile(o.Environment)
-		if failure != nil || !grant.Bindings || !p.allows(f.Target.Host) || p.Source != q.Project ||
-			!c.currentBindings(p.Public) {
-			return transport.ErrDenied
-		}
+	p, err := c.approvedProfile(o.Environment)
+	if err != nil || p.Source != policyKey(q) || (q.Project != projectOf(p.Public) && q.Project != p.Source) {
+		return transport.ErrDenied
 	}
-	policy, err := c.policyOf(q.Project)
+	if err = c.checkScheduledGrant(&job{Attempt: o.workerAttempt(f)}, p); err != nil {
+		return err
+	}
+	policy, err := c.policyOf(p.Source)
 	if err != nil {
 		return err
 	}

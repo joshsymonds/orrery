@@ -114,7 +114,7 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		Cleanup:       cleanupTime,
 		Priority:      int(n.Priority),
 		Submitted:     time.UnixMilli(a.Submitted).UTC(),
-		Budget:        budgetOf(project, s.id),
+		Budget:        budgetOf(sourceKey(s.Environment), s.id),
 		NonRepeatable: !n.Repeatable,
 	}
 	if n.Deadline > 0 {
@@ -123,7 +123,21 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 	return persist(filepath.Join(c.spool(a), orderFile), o)
 }
 
-func budgetOf(project, design string) string { return project + "/" + design }
+// Funding belongs to the approved source and its Design. All ordinary
+// operations on the same source draw on one account.
+func budgetOf(source, design string) string {
+	if isPlan(design) {
+		design = "@sessions"
+	}
+	return source + "/" + design
+}
+
+// Existing ledger records use the source key as the budget prefix. Unlike
+// the project, this identity is specific to the approved worktree.
+func policyKey(q fleet.Request) string {
+	key, _, _ := strings.Cut(q.Budget, "/")
+	return key
+}
 
 func preparePack(ctx context.Context, dir string, o *order) error {
 	// Count the actual immutable bytes before admission. A retry after
@@ -160,14 +174,14 @@ func (c *Controller) prepareOrder(ctx context.Context, dir string, o *order) err
 		return err
 	}
 	o.Activation = p.activation()
-	policy, err := c.policyOf(o.Request.Project)
+	policy, err := c.policyOf(policyKey(o.Request))
 	if err != nil {
 		return err
 	}
 	o.Outputs = outputsOf(policy, o.Argv)
 	o.Request.Trust = nil
 	if len(p.Values)+len(p.Files) > 0 {
-		o.Request.Trust = []string{bindingTrust(o.Request.Project)}
+		o.Request.Trust = []string{bindingTrust(p.Source)}
 	}
 	if len(o.Request.Inputs) == 0 && o.Source.Pack == "" && o.Schedule.GetReuse() {
 		if subscribeErr := c.subscribeExisting(ctx, dir, o); subscribeErr != nil {
@@ -384,25 +398,22 @@ func (c *Controller) holdReason(ctx context.Context, s *state, o *order) (string
 	if s.Execution != active {
 		return "the Design is paused", nil
 	}
-	policy, err := c.policyOf(o.Request.Project)
-	if err != nil || len(policy.GetHosts()) == 0 {
-		return "approve a host for this project in the environment's scheduling policy", nil //nolint:nilerr // it is the reason
+	if _, err := c.policyOf(policyKey(o.Request)); err != nil {
+		return "restore the source environment and scheduling policy", nil //nolint:nilerr // owner prerequisite
 	}
 	r, _, err := c.roster(ctx)
 	if err != nil {
 		return "", err
 	}
-	names := make([]string, 0, len(policy.Hosts))
-	for _, grant := range policy.Hosts {
-		if len(o.Request.Hosts) > 0 && !slices.Contains(o.Request.Hosts, grant.Host) {
-			continue
-		}
-		if _, ok := r.Hosts[grant.Host]; ok {
-			return "", nil
-		}
-		names = append(names, grant.Host)
+	if len(r.Hosts) == 0 {
+		return "enroll a fleet host", nil
 	}
-	return "enroll an approved host: " + strings.Join(names, ", "), nil
+	for _, host := range o.Request.Hosts {
+		if _, ok := r.Hosts[host]; !ok {
+			return "enroll the pinned host " + host, nil
+		}
+	}
+	return "", nil
 }
 
 // hold keeps a request from starting. A run that others share stays queued for them. It returns a run that has started
@@ -619,7 +630,7 @@ func (c *Controller) enqueueOrder(ctx context.Context, s *state, a *v1.CommandAt
 }
 
 func (c *Controller) queueRun(ctx context.Context, run fleet.Request) error {
-	policy, err := c.policyOf(run.Project)
+	policy, err := c.policyOf(policyKey(run))
 	if err != nil {
 		return err
 	}
@@ -910,7 +921,7 @@ func (c *Controller) checkOriginalOutputs(dir string, o *order, r *receipt) erro
 		return nil
 	}
 	if r.Result.ExitCode == 0 {
-		policy, err := c.policyOf(o.Request.Project)
+		policy, err := c.policyOf(policyKey(o.Request))
 		if err != nil {
 			return err
 		}

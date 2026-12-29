@@ -37,7 +37,7 @@ func TestSharedLaunchChargesRemainingDesign(t *testing.T) {
 	second, err := readRecord[order](c.spool(b), orderFile)
 	must(err)
 	second.Design, second.Request.Design = other.id, other.id
-	second.Request.Budget = budgetOf(q.Project, other.id)
+	second.Request.Budget = budgetOf(sourceKey(s.Environment), other.id)
 	must(persist(filepath.Join(c.spool(b), orderFile), second))
 
 	h := fleet.Host{
