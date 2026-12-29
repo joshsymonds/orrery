@@ -11,6 +11,9 @@ type Consumption struct {
 	Requests, Tokens int64
 	Billed           *int64
 	Incomplete       bool
+	// ProvisionalTokens are included in Tokens for reservations, but a
+	// request awaiting answer grouping could displace them at settlement.
+	ProvisionalTokens int64
 }
 
 // GoalUsage reads the execution trace without creating a second spend record.

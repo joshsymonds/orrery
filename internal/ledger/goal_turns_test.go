@@ -159,11 +159,11 @@ func TestGoalUsageRunningPriority(t *testing.T) {
 	ctx := t.Context()
 	const id = "live"
 	owned := map[string]string{"goal": "goal"}
-	check := func(tokens, requests int64, running ...string) {
+	check := func(tokens, requests, provisional int64, running ...string) {
 		t.Helper()
 		got, err := l.GoalTurnUsage(ctx, id, 1, owned, running...)
-		if err != nil || got.Tokens != tokens || got.Requests != requests {
-			t.Fatalf("running %v: %+v %v, want %d tokens in %d requests", running, got, err, tokens, requests)
+		if err != nil || got.Tokens != tokens || got.Requests != requests || got.ProvisionalTokens != provisional {
+			t.Fatalf("running %v: %+v %v, want %d tokens in %d requests (%d provisional)", running, got, err, tokens, requests, provisional)
 		}
 	}
 	if err := l.RecordClaude(ctx, id, 5, &session.Report{
@@ -171,22 +171,31 @@ func TestGoalUsageRunningPriority(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	check(70, 0, "goal")
-	check(0, 0, "goal", "ordinary")
-	check(70, 0, "ordinary") // Goal answered separately.
+	check(70, 0, 0, "goal")
+	check(0, 0, 0, "goal", "ordinary")
+	check(70, 0, 0, "ordinary") // Goal answered separately.
 	if err := l.RecordClaude(ctx, id, 6, &session.Report{
 		ID: "assistant", WriteID: "goal", Input: new(int64(45)), Output: new(int64(10)),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	check(55, 1, "goal")
-	check(55, 1, "goal", "ordinary")
+	check(55, 1, 0, "goal")
+	check(55, 1, 0, "goal", "ordinary")
+	// A request on another running write can take precedence only if
+	// the answer groups both. Separate answers retain the full charge.
+	if err := l.RecordCompletion(ctx, "muse", "host", ledger.Start{Context: id, ObservedMS: 7}, session.TurnUsage{
+		ID: "other", Model: "model", Thread: "thread", WriteID: "ordinary", Input: 40, Output: 8,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(55, 1, 55, "goal", "ordinary")
+	check(55, 1, 0, "ordinary")
 	if err := l.RecordCompletion(ctx, "muse", "host", ledger.Start{Context: id, ObservedMS: 7}, session.TurnUsage{
 		ID: "request", Model: "model", Thread: "thread", WriteID: "goal", Input: 45, Output: 6,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	check(51, 1, "goal", "ordinary")
+	check(51, 1, 0, "goal", "ordinary")
 }
 
 func TestGoalUsageLateAttribution(t *testing.T) {

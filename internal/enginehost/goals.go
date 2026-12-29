@@ -501,6 +501,14 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 		}
 		return c.settle(ctx, g, now)
 	}
+	// Until the answer resolves a provisional charge, reserve it against
+	// new continuations just as we do for child allocations.
+	if g.TokenBudget > 0 && g.Tokens+g.Allocated >= g.TokenBudget {
+		if g.Revision != version {
+			return c.save(ctx, g, version)
+		}
+		return nil
+	}
 	key := nextGoalPrompt(g)
 	text := g.Prompt(now)
 	var err error
@@ -628,7 +636,7 @@ func (c *Goals) account(ctx context.Context, g *goal.State, now time.Time) error
 		g.Revision++
 	}
 	g.Tokens, g.Requests, g.Billed, g.Incomplete = usage.Tokens, usage.Requests, usage.Billed, usage.Incomplete
-	if g.Open() && g.TokenBudget > 0 && g.Tokens+g.Allocated >= g.TokenBudget {
+	if g.Open() && g.TokenBudget > 0 && g.Tokens-usage.ProvisionalTokens+g.Allocated >= g.TokenBudget {
 		g.Change(goalLimited, "token budget exhausted", now)
 	}
 	return nil

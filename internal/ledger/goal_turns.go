@@ -36,7 +36,7 @@ func (l *Ledger) GoalTurnUsage(
 	}
 	var u Consumption
 	err = l.db.QueryRowContext(ctx, goalTurnUsageSQL, string(keys), id, from).
-		Scan(&u.Requests, &u.Tokens, &u.Billed, &u.Incomplete)
+		Scan(&u.Requests, &u.Tokens, &u.Billed, &u.Incomplete, &u.ProvisionalTokens)
 	if err != nil {
 		return u, fmt.Errorf("read goal turn usage: %w", err)
 	}
@@ -98,18 +98,38 @@ const goalTurnTimelineSQL = `
 //
 // Read the recorded write directly. Asking llm_trace for its inferred
 // turn_id would itself search all turns for each unidentified sample.
+//
+// A primary request on any running write (or within its dispatch span)
+// may win over a named completion if the writes share an answer. Only
+// that fallback stays provisional. Settled answers and attributed primary
+// requests still count immediately toward exhaustion.
 const goalTurnUsageSQL = goalTurnTimelineSQL + `, samples AS (
    SELECT delta,coalesce(answer,
      CASE WHEN sum(delta) OVER w=1 THEN sum(answer*delta) OVER w END) AS answer,
      priority,tokens,billed_cost_nano_usd,usage_state
    FROM timeline WINDOW w AS (ORDER BY ms,delta DESC ROWS UNBOUNDED PRECEDING)
+ ), mixed AS (
+   SELECT value AS write_id FROM json_each(?1,'$.mixed')
+ ), pending AS (
+   SELECT answer FROM owned WHERE write_id IN mixed
+ ), possible_request AS (
+   SELECT e.id FROM mixed m CROSS JOIN llm_events e INDEXED BY llm_by_turn
+   WHERE e.session_id=?2 AND e.turn_id=m.write_id AND e.request_id IS NOT NULL
+   UNION ALL
+   SELECT e.id FROM mixed m CROSS JOIN llm_events t INDEXED BY llm_by_turn
+   CROSS JOIN llm_events e INDEXED BY llm_time
+   WHERE t.session_id=?2 AND t.turn_id=m.write_id AND t.kind='turn'
+     AND e.observed_ms BETWEEN max(t.dispatch_ms,?3) AND coalesce(t.ended_ms,9223372036854775807)
+     AND e.request_id IS NOT NULL AND e.turn_id IS NULL AND (e.session_id=?2 OR e.session_id IS NULL)
  ), ranked AS (
    SELECT *,min(priority) OVER(PARTITION BY answer) AS best FROM samples
-   WHERE delta=0 AND answer>0 AND (priority<3 OR answer NOT IN (
-     SELECT answer FROM owned WHERE write_id IN (SELECT value FROM json_each(?1,'$.mixed'))
-   ))
+   WHERE delta=0 AND answer>0 AND (priority<3 OR answer NOT IN pending)
  )
  SELECT count(*) FILTER(WHERE priority<3),coalesce(sum(tokens),0),
    CASE WHEN count(billed_cost_nano_usd)=count(*) THEN sum(billed_cost_nano_usd) END,
-   count(*)=0 OR count(*) FILTER(WHERE usage_state!='complete' OR priority=3)>0
+   count(*)=0 OR count(*) FILTER(WHERE usage_state!='complete' OR priority=3)>0,
+   coalesce(sum(tokens) FILTER(WHERE priority=2 AND answer IN pending AND EXISTS (
+     SELECT 1 FROM possible_request p CROSS JOIN llm_trace s ON s.id=p.id
+     WHERE s.session_id=?2 AND s.observed_ms>=?3 AND s.superseded_by IS NULL
+   )),0)
  FROM ranked WHERE best=priority`

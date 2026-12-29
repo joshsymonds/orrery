@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -78,6 +79,14 @@ func checkMixedUsage(t *testing.T, provisional int64, record func(*ledger.Ledger
 		}
 	}
 	check(provisional)
+	if provisional >= g.TokenBudget {
+		s := Steps{Goals: &restarted, now: fixedClock}
+		start := StepStart{Caller: store.Caller{Session: limitSession}}
+		child := goal.State{Session: "child", Until: g.Until, Spec: goal.Spec{TokenBudget: 1}}
+		if err := s.checkParentGoal(ctx, start, &child, &StepSession{}); err == nil {
+			t.Error("reserved another token against provisional exhaustion")
+		}
+	}
 	limitOps(t, c, store.EngineTurnEnded{ID: limitSession, Answered: []string{"goal", "ordinary"}})
 	check(48)
 }
