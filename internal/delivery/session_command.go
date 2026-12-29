@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -24,10 +26,17 @@ func (c *Controller) RunCommand(
 ) (*connect.Response[v1.RunCommandResponse], error) {
 	actor := r.Header().Get(protocol.HeaderSession)
 	if protocol.DeliverySession(actor) || r.Msg.DesignId != "" {
-		if err := normalizeCommand(r.Msg); err != nil {
-			return nil, err
+		return c.runCommissioned(ctx, r, actor)
+	}
+	// A command_end names only the caller's operation. Resolve a bare read
+	// through Inspect, which rechecks current authority. Mutations still
+	// require explicit Design and generation.
+	if actor != "" && bareCommandRead(r.Msg) {
+		dir := c.planDir(sessionCommandID(actor, r.Msg.OperationId))
+		j, err := readRecord[job](dir, "request")
+		if err == nil && j.directorLink(actor, r.Msg.OperationId) {
+			return c.readDirectorCommand(ctx, r, j.Design, j.Attempt.Agreement)
 		}
-		return c.commissionedCommand(ctx, r)
 	}
 	source, dir, err := c.commandSource(ctx, r, actor)
 	if err != nil {
@@ -38,6 +47,35 @@ func (c *Controller) RunCommand(
 		return nil, err
 	}
 	return connect.NewResponse(out), nil
+}
+
+func bareCommandRead(q *v1.RunCommandRequest) bool {
+	return q.OperationId != "" && proto.Equal(q, &v1.RunCommandRequest{OperationId: q.OperationId, Await: q.Await})
+}
+
+func (c *Controller) runCommissioned(
+	ctx context.Context, r *connect.Request[v1.RunCommandRequest], actor string,
+) (*connect.Response[v1.RunCommandResponse], error) {
+	if err := normalizeCommand(r.Msg); err != nil {
+		return nil, err
+	}
+	if actor == "" || protocol.DeliverySession(actor) || len(r.Msg.Argv) == 0 {
+		return c.commissionedCommand(ctx, r)
+	}
+	if err := c.submitDirectorCommand(ctx, actor, r); err != nil {
+		return nil, err
+	}
+	return c.readDirectorCommand(ctx, r, r.Msg.DesignId, r.Msg.Generation)
+}
+
+func (c *Controller) readDirectorCommand(
+	ctx context.Context, r *connect.Request[v1.RunCommandRequest], design string, generation int64,
+) (*connect.Response[v1.RunCommandResponse], error) {
+	read := connect.NewRequest(&v1.RunCommandRequest{
+		DesignId: design, Generation: generation, OperationId: r.Msg.OperationId, Await: r.Msg.Await,
+	})
+	maps.Copy(read.Header(), r.Header())
+	return c.commissionedCommand(ctx, read)
 }
 
 func (c *Controller) runCommand(
@@ -77,26 +115,37 @@ func (c *Controller) runCommand(
 }
 
 func (c *Controller) driveCommand(ctx context.Context, spool, id string, q *v1.RunCommandRequest) error {
-	select {
-	case c.commandWake <- struct{}{}:
-	default:
-	}
+	c.wakeCommands()
 	if q.Await {
 		return c.awaitCommand(ctx, spool, id)
 	}
 	return nil
 }
 
+func (c *Controller) wakeCommands() {
+	select {
+	case c.commandWake <- struct{}{}:
+	default:
+	}
+}
+
 const canceling = "canceling"
 
 func commandView(spool, id, operation, host string) (*v1.RunCommandResponse, error) {
+	out, _, err := commandViewResult(spool, id, operation, host)
+	return out, err
+}
+
+func commandViewResult(spool, id, operation, host string) (*v1.RunCommandResponse, time.Time, error) {
 	out := &v1.RunCommandResponse{OperationId: operation, Execution: id, Host: host, Phase: pending}
+	var ended time.Time
 	switch {
 	case exists(spool, "receipt"):
 		r, failure := savedReceipt(spool, id)
 		if failure != nil {
-			return nil, failure
+			return nil, ended, failure
 		}
+		ended = commandEnded(r.Ended)
 		out.Output, out.Redacted, out.Truncated = r.Result.Text, r.Result.Redacted, r.Result.Truncated
 		out.Limitation = r.Limit
 		out.ExitCode = &r.Result.ExitCode
@@ -115,7 +164,7 @@ func commandView(spool, id, operation, host string) (*v1.RunCommandResponse, err
 	case exists(spool, "accepted") || exists(spool, "staged"):
 		out.Phase = running
 	}
-	return out, nil
+	return out, ended, nil
 }
 
 func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunCommandRequest) (*job, error) {
@@ -192,6 +241,9 @@ func (c *Controller) finishCommand(ctx context.Context, dir, id string) error {
 	var j job
 	if err := readPrivate(filepath.Join(dir, "request"), &j); err != nil {
 		return err
+	}
+	if j.Attempt.GetOrigin() == directorCommand {
+		return c.followDirectorCommand(ctx, id, &j)
 	}
 	if j.Attempt.GetOrigin() != ordinary {
 		return errors.New("foreign command request")
