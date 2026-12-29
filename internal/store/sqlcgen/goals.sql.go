@@ -173,10 +173,12 @@ WITH changes AS (
      ORDER BY e.seq DESC LIMIT 1)
 )
 SELECT c.seq, c.write_id::text AS write_id, c.answered, c.sender, c.prompt_id,
+       s.prompts_from, (s.consumed IS NOT NULL)::boolean AS tracked,
+       (c.write_id IN (SELECT value FROM json_array_elements_text(s.carried::json) AS item(value)))::boolean AS carried,
        COALESCE((SELECT p.state FROM prompt_states p
                  WHERE p.session_id = $1 AND p.write_id = c.write_id
                  ORDER BY p.seq DESC LIMIT 1), '')::text AS state
-FROM changes c ORDER BY c.seq
+FROM changes c JOIN sessions s ON s.id = $1 ORDER BY c.seq
 `
 
 type GoalTurnDeltaParams struct {
@@ -186,12 +188,15 @@ type GoalTurnDeltaParams struct {
 }
 
 type GoalTurnDeltaRow struct {
-	Seq      int64
-	WriteID  string
-	Answered sql.NullString
-	Sender   string
-	PromptID string
-	State    string
+	Seq         int64
+	WriteID     string
+	Answered    sql.NullString
+	Sender      string
+	PromptID    string
+	PromptsFrom int64
+	Tracked     bool
+	Carried     bool
+	State       string
 }
 
 // States can change without an event. Refresh unresolved writes by key
@@ -211,6 +216,9 @@ func (q *Queries) GoalTurnDelta(ctx context.Context, arg GoalTurnDeltaParams) ([
 			&i.Answered,
 			&i.Sender,
 			&i.PromptID,
+			&i.PromptsFrom,
+			&i.Tracked,
+			&i.Carried,
 			&i.State,
 		); err != nil {
 			return nil, err
