@@ -159,6 +159,7 @@ type start struct {
 type score [12]int64
 
 const (
+	headStart  = 3
 	lostPeer   = 5
 	preference = lostPeer + 1
 )
@@ -530,25 +531,45 @@ func openChoices(j *job, plans []*planner) (seat, int) {
 	return first, count
 }
 
-// Count peers that would have to wait. Charge each feasible start in
-// rank order so two peers cannot both claim the same remaining capacity.
+// Count peers that would have to wait. As in fillTurn, a start occupies
+// every option, but each option protects its own first feasible waiter.
 func lostStarts(peers []start, plans []*planner) int64 {
-	var buffer [window]int
-	taken := buffer[:0]
-	for i, peer := range peers {
+	type trial struct {
+		started *start
+		held    *planner
+	}
+	var buffer [window]trial
+	undo := buffer[:0]
+	var lost int64
+	for i := range peers {
+		peer := &peers[i]
 		if openInAll(peer.job, peer.seat, plans) {
 			for _, p := range plans {
 				p.occupy(peer.job, peer.seat)
 			}
-			taken = append(taken, i)
+			undo = append(undo, trial{started: peer})
+			continue
 		}
-	}
-	for _, i := range slices.Backward(taken) {
+		lost++
+		if i+1 == len(peers) {
+			break
+		}
 		for _, p := range plans {
-			p.vacate(peers[i].job, peers[i].seat)
+			if p.hold(peer.job) {
+				undo = append(undo, trial{held: p})
+			}
 		}
 	}
-	return int64(len(peers) - len(taken))
+	for _, step := range slices.Backward(undo) {
+		if step.held != nil {
+			step.held.unhold()
+			continue
+		}
+		for _, p := range plans {
+			p.vacate(step.started.job, step.started.seat)
+		}
+	}
+	return lost
 }
 
 // solve finds the best plan for jobs in the given order. An earlier request that can start always does. Among plans
@@ -585,13 +606,15 @@ func (pl *planner) search(i int) {
 		pl.cur.score = before
 	}
 	if !placed {
-		ln := pl.hold(j)
+		held := pl.hold(j)
+		if held {
+			pl.cur.score[headStart] += int64(pl.protected.until.Sub(pl.now) / time.Second)
+		}
 		pl.cur.started = append(pl.cur.started, false)
 		pl.search(i + 1)
 		pl.cur.started = pl.cur.started[:len(pl.cur.started)-1]
-		if ln != nil {
-			pl.protected = nil
-			ln.pop()
+		if held {
+			pl.unhold()
 		}
 		pl.cur.score = before
 	}
@@ -720,21 +743,24 @@ func (pl *planner) occupy(j *job, st seat) {
 }
 
 // hold protects the earliest start of the first waiting request from everything ranked after it. Aged work ranks by age,
-// so each aged request in turn becomes the first one waiting. It returns the lane it changed.
-func (pl *planner) hold(j *job) *lane {
+// so each aged request in turn becomes the first one waiting. It reports whether it added a hold.
+func (pl *planner) hold(j *job) bool {
 	if pl.protected != nil {
-		return nil
+		return false
 	}
 	at, st, ok := pl.earliest(j)
 	if !ok {
-		return nil
+		return false
 	}
 	ln := pl.lanes[st.lane]
 	ln.push(span{start: at, end: at.Add(j.occupies), use: st.use, quiet: j.e.Request.Quiet, held: true})
 	pl.protected = &start{job: j, seat: st, until: at}
-	const headStart = 3
-	pl.cur.score[headStart] += int64(at.Sub(pl.now) / time.Second)
-	return ln
+	return true
+}
+
+func (pl *planner) unhold() {
+	pl.lanes[pl.protected.seat.lane].pop()
+	pl.protected = nil
 }
 
 // earliest estimates when and where waiting work can start, from the predicted ends of everything placed so far.

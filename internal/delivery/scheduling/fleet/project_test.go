@@ -628,6 +628,20 @@ func TestPreferredTurnAfterJointStarts(t *testing.T) {
 	}
 }
 
+// Tied pins leave Frame in joint search. Urgent pins move the whole
+// contested turn to fill.
+func (y *yard) enqueueWindowPins(n int64, tied bool, want map[string]string) {
+	for i := range n {
+		id := fmt.Sprint(i)
+		rank := urgentJob
+		if tied {
+			rank = project(id)
+		}
+		y.enqueue(job(id, size(1, 1, 0), rank, pinnedTo("z")))
+		want[id] = "z"
+	}
+}
+
 func TestPreferenceLeavesFallbackDeviceAvailable(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -644,23 +658,38 @@ func TestPreferenceLeavesFallbackDeviceAvailable(t *testing.T) {
 		y.join(a, b, c, z)
 		y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "frame")))
 		want := map[string]string{"frame": "c", "guest": "b", "pin-b": "b", "pin-a": "a"}
-		// Tied pins leave Frame in joint search. Urgent pins move
-		// the whole contested turn to fill.
-		for i := range 9 {
-			id := fmt.Sprint(i)
-			rank := urgentJob
-			if tc.tied {
-				rank = project(id)
-			}
-			y.enqueue(job(id, size(1, 1, 0), rank, pinnedTo("z")))
-			want[id] = "z"
-		}
+		y.enqueueWindowPins(9, tc.tied, want)
 		// A smaller Frame fits beside either job on B, but not both.
 		y.enqueue(job("frame", size(tc.frame, 1, 0), project("frame")),
 			job("guest", size(2, 1, 1), project("guest")),
 			job("pin-b", size(2, 1, 0), project("pin-b"), pinnedTo("b")),
 			job("pin-a", size(tc.pin, 1, 0), project("pin-a"), pinnedTo("a")))
 		wantPlaced(t, y.round(), want)
+	}
+}
+
+func TestPreferenceRespectsDeviceWaiterHold(t *testing.T) {
+	t.Parallel()
+	for _, tied := range []bool{false, true} {
+		t.Logf("tied pins %t", tied)
+		y := newYard(t)
+		a, z := hostA(), hostB()
+		a.Capacity = size(4, 8, 1)
+		z.ID, z.Capacity = "z", size(9, 9, 0)
+		y.join(a, hostB(), z)
+		y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "frame")))
+		want := map[string]string{"guest": "a", "frame": "b"}
+		y.enqueueWindowPins(9, tied, want)
+		// Beside Frame on A, pin fits now but its limit crosses Guest's
+		// protected start at Frame's expected finish.
+		y.enqueue(job("guest", size(4, 1, 1), project("guest")),
+			job("frame", size(2, 1, 0), project("frame")),
+			job("pin", size(1, 1, 0), project("pin"), pinnedTo("a")))
+		r := y.round()
+		wantPlaced(t, r, want)
+		if d := decision(t, r, "pin"); !d.Earliest.Equal(r.At.Add(10 * time.Minute)) {
+			t.Errorf("pin should wait for Guest to finish, got %v", d)
+		}
 	}
 }
 
@@ -682,15 +711,7 @@ func TestPreferenceLeavesDeviceAfterJointStarts(t *testing.T) {
 			y.join(a, hostB(), z)
 			y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "frame")))
 			want := map[string]string{"device": "a", "frame": "b"}
-			for i := range n {
-				id := fmt.Sprint(i)
-				rank := urgentJob
-				if tc.tied {
-					rank = project(id)
-				}
-				y.enqueue(job(id, size(1, 1, 0), rank, pinnedTo("z")))
-				want[id] = "z"
-			}
+			y.enqueueWindowPins(n, tc.tied, want)
 			first, second := job("device", size(4, 8, 1)), job("frame", size(4, 8, 0), project("frame"))
 			if reverse {
 				first, second = second, first
