@@ -34,7 +34,8 @@ func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
 			// The planner uses the same rules. This check is what makes an overbooked admission impossible.
 			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.seat.need, now)) == 0 {
 				st.job.e.BackfillByHost = nil
-				h := s.admit(l.policy, st.job.e, m, now, pl.placementReason(st, starts, why))
+				h := s.admit(l.policy, st.job.e, m, now, why)
+				pl.recordPlacement(st, starts, h)
 				h.BackfillUntil = st.until
 				round.Admitted = append(round.Admitted, h.Reservation)
 			}
@@ -130,6 +131,9 @@ func (pl *planner) reasons(j *job) []Reason {
 		h := ln.m.Host.ID
 		need := pl.s.demand(j.e.Request, ln.m)
 		out = append(out, pl.s.refusals(pl.p, ln.m, j.e.Request, need, pl.now)...)
+		if r := pl.s.Live[j.e.WaitingFor.Request]; r != nil && r.Ticket == j.e.WaitingFor && r.Host == h {
+			out = append(out, Reason{Code: ReasonHeld, Host: h, Detail: r.Why})
+		}
 		if j.e.declines(h, pl.now) {
 			out = append(out, Reason{Code: ReasonDeclined, Host: h, Detail: j.e.DeclinedWhy})
 		}
@@ -219,34 +223,37 @@ func (pl *planner) turnsAt(j *job) []time.Time {
 	return times
 }
 
-// placementReason records the tradeoff at admission, before policy or visibility changes.
+// recordPlacement stores the deciding rule before policy or visibility changes.
 // A matching preference alone says nothing about whether it decided a placement.
-func (pl *planner) placementReason(st start, starts []start, why string) string {
+func (pl *planner) recordPlacement(st start, starts []start, r *holding) {
 	j := st.job
-	if st.alternative {
-		return fmt.Sprintf(
-			"owner preference for project %s favored %s among feasible placements",
+	switch {
+	case st.seat.preferred && pl.displacedPeer(st, starts, r.Ticket):
+		r.Why += fmt.Sprintf(". Owner preference for project %s on %s broke a tie", j.e.Request.Project, r.Host)
+	case st.alternative:
+		r.Why += fmt.Sprintf(
+			". Owner preference for project %s favored %s among feasible placements",
 			j.e.Request.Project,
-			st.seat.host,
+			r.Host,
 		)
+	case !slices.ContainsFunc(j.seats, func(s seat) bool { return s.lane != st.seat.lane && s.available }):
+		r.Why += ". " + r.Host + " was the only feasible host"
 	}
-	if st.seat.preferred {
-		for _, peer := range pl.jobs {
-			if peer.preferred || !sameTier(j, peer) || j.projectTurn != peer.projectTurn ||
-				j.lastTurn != peer.lastTurn {
-				continue
-			}
-			if slices.ContainsFunc(starts, func(s start) bool { return s.job == peer }) {
-				continue
-			}
-			if slices.ContainsFunc(peer.seats, func(s seat) bool { return s.lane == st.seat.lane && s.available }) {
-				return fmt.Sprintf("owner preference for project %s on %s broke a tie with project %s",
-					j.e.Request.Project, st.seat.host, peer.e.Request.Project)
-			}
+}
+
+func (pl *planner) displacedPeer(st start, starts []start, t Ticket) bool {
+	j := st.job
+	for _, peer := range pl.jobs {
+		if peer.preferred || !sameTier(j, peer) || j.projectTurn != peer.projectTurn || j.lastTurn != peer.lastTurn {
+			continue
+		}
+		if slices.ContainsFunc(starts, func(s start) bool { return s.job == peer }) {
+			continue
+		}
+		if slices.ContainsFunc(peer.seats, func(s seat) bool { return s.lane == st.seat.lane && s.available }) {
+			peer.e.WaitingFor = t
+			return true
 		}
 	}
-	if !slices.ContainsFunc(j.seats, func(s seat) bool { return s.lane != st.seat.lane && s.available }) {
-		return why + ". " + st.seat.host + " was the only feasible host"
-	}
-	return why
+	return false
 }

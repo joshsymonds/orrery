@@ -61,12 +61,12 @@ func TestProjectTurnsAcrossOperations(t *testing.T) {
 			t.Fatalf("minute %d starts %v, want both projects and no idle CPUs", minute, placed(r))
 		}
 		for _, a := range r.Admitted {
-			if wait := decision(
-				t,
-				r,
-				a.Request.ID,
-			).Waited; wait > time.Duration(minute)*time.Minute ||
-				(a.Request.ID == id && wait != 0) {
+			wait := decision(t, r, a.Request.ID).Waited
+			want := time.Duration(minute) * time.Minute
+			if a.Request.ID == id {
+				want = 0
+			}
+			if wait != want {
 				t.Fatal(a.Request.ID, wait)
 			}
 			y.launch(a)
@@ -96,6 +96,16 @@ func TestProjectPreferenceBreaksContention(t *testing.T) {
 			t.Fatal(a.Why)
 		}
 		y.launch(a)
+		y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
+		y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "unprefer", "frame")))
+		wait := decision(t, y.round(), "guest")
+		if !slices.ContainsFunc(
+			wait.Reasons,
+			func(r fleet.Reason) bool { return strings.Contains(r.Detail, "prefer") },
+		) {
+			t.Fatal(wait)
+		}
+		y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "prefer", "frame")))
 		y.pass(time.Minute)
 		y.finish(a, time.Minute)
 		y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
@@ -214,5 +224,158 @@ func TestProjectHostSelectionReason(t *testing.T) {
 	a := admitted(t, y.round(), "frame")
 	if a.Host != "z" || !strings.Contains(a.Why, "prefer") {
 		t.Fatal(a.Host, a.Why)
+	}
+}
+
+// At 12,000 micros/hour, running commits 1000, sponsor needs 4000
+// and a guest with independent funding would commit 500 more.
+func TestPreferredWaiterKeepsSharedCap(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []int64{5499, 5500} {
+		y := newYard(t)
+		ctx := t.Context()
+		b := hostB()
+		b.MicrosPerHour, b.BudgetMicros = 12000, limit
+		b.Transient, b.ExpiresAt = true, epoch().Add(30*time.Minute)
+		y.join(b)
+		y.must(y.ApplyPolicy(ctx, y.changeProject("b", "prefer", "frame")))
+		y.must(y.SetBudget(ctx, "running", 1000))
+		y.must(y.SetBudget(ctx, "frame", 4000))
+		y.must(y.SetBudget(ctx, "guest", 500))
+		funded := func(q *fleet.Request) { q.Budget = q.Project }
+		y.enqueue(job("run", size(2, 4, 0), project("running"), funded, lasting(10*time.Minute, 10*time.Minute)))
+		run := admitted(t, y.round(), "run")
+		y.launch(run)
+		y.enqueue(job("guest", size(2, 4, 0), project("guest"), funded, lasting(5*time.Minute, 5*time.Minute)),
+			job("sponsor", b.Capacity, project("frame"), funded))
+		r := y.round()
+		d := decision(t, r, "sponsor")
+		if !d.Earliest.Equal(epoch().Add(10 * time.Minute)) {
+			t.Fatalf("cap %d sponsor %v", limit, d)
+		}
+		if limit == 5499 {
+			if !slices.Contains(codes(decision(t, r, "guest").Reasons), "b:held") {
+				t.Fatal(r.Decisions)
+			}
+		} else {
+			guest := admitted(t, r, "guest")
+			y.launch(guest)
+			y.pass(5 * time.Minute)
+			y.finish(guest, 5*time.Minute)
+		}
+		y.pass(epoch().Add(10 * time.Minute).Sub(y.clock.now()))
+		y.finish(run, 10*time.Minute)
+		wantPlaced(t, y.round(), map[string]string{"sponsor": "b"})
+	}
+}
+
+// Whole CPU and GiB allowances model the limits supplied by enrollment.
+// No changes to any actual worker are needed.
+func TestBusyFleetReturnsCapacity(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	y := newYard(t)
+	member := func(id string, percent int64) fleet.Host {
+		h := hostB()
+		h.ID, h.Capacity = id, size(21, 41, 0)
+		h.Protected = size(21-21*percent/100, 41-41*percent/100, 0)
+		return h
+	}
+	v, u, g := member("vermissian", 95), member("ultraviolet", 95), member("gnomon", 95)
+	y.join(v, u, g)
+	y.must(y.ApplyPolicy(ctx, y.policyChange(u.ID, "light", time.Time{})))
+	y.enqueue(job("build", size(19, 38, 0), pinnedTo(v.ID)), job("session", size(19, 38, 0), pinnedTo(g.ID)))
+	r := y.round()
+	build, session := admitted(t, r, "build"), admitted(t, r, "session")
+	y.launch(build)
+	y.launch(session)
+	g = member(g.ID, 50)
+	y.must(y.SetHost(ctx, g))
+	media := y.seen[u.ID]
+	media.Unmanaged = size(6, 11, 0)
+	y.report(media)
+	y.enqueue(job("test", size(15, 30, 0)), job("interactive", size(10, 20, 0), pinnedTo(g.ID)))
+	r = y.round()
+	wantPlaced(t, r, map[string]string{"test": u.ID})
+	y.launch(admitted(t, r, "test"))
+	if d := decision(t, r, "interactive"); !slices.Contains(codes(d.Reasons), "gnomon:capacity") {
+		t.Fatal(d)
+	}
+	y.pass(time.Minute)
+	until := y.clock.now().Add(time.Minute)
+	y.must(y.ApplyPolicy(ctx, y.policyChange(g.ID, "reserve", until)))
+	y.finish(session, time.Minute)
+	r = y.round()
+	if !r.NextWake.Equal(until) || !slices.Contains(codes(decision(t, r, "interactive").Reasons), "gnomon:reserved") {
+		t.Fatal(r.Decisions)
+	}
+	y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
+	y.pass(time.Minute)
+	r = y.round()
+	wantPlaced(t, r, map[string]string{"interactive": g.ID})
+	if d := decision(t, r, "interactive"); d.Waited != 2*time.Minute {
+		t.Fatal(d)
+	}
+	if len(y.snapshot().Live) != 3 {
+		t.Fatal("reservation displaced running work")
+	}
+}
+
+func TestWholeUnitShares(t *testing.T) {
+	t.Parallel()
+	for _, pct := range []int64{95, 50} {
+		for _, extra := range []fleet.Resources{size(1, 0, 0), size(0, 1, 0)} {
+			y := newYard(t)
+			h := hostB()
+			h.Capacity = size(21, 41, 0)
+			cpu, mem := 21*pct/100, 41*pct/100
+			h.Protected = size(21-cpu, 41-mem, 0)
+			y.join(h)
+			fit := size(cpu, mem, 0)
+			over := fit
+			over.MilliCPU += extra.MilliCPU
+			over.Memory += extra.Memory
+			y.enqueue(job("over", over), job("fits", fit))
+			r := y.round()
+			wantPlaced(t, r, map[string]string{"fits": "b"})
+			if d := decision(
+				t,
+				r,
+				"over",
+			); d.Action != fleet.ActionBlocked ||
+				!slices.Contains(codes(d.Reasons), "b:too_large") {
+				t.Fatal(d)
+			}
+		}
+	}
+}
+
+func TestProjectTurnSurvivesPackingAlternatives(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	y.join(hostB())
+	for i := range 6 {
+		y.enqueue(job(fmt.Sprint(i), size(1, 2, 0), project("busy"), lasting(time.Minute, time.Minute)))
+	}
+	y.enqueue(job("other", size(2, 4, 0), project("other")))
+	r := y.round()
+	if placed(r)["other"] != "b" || len(r.Admitted) != 3 {
+		t.Fatalf("want both projects using all CPUs, got %v", placed(r))
+	}
+}
+
+func TestPreferenceCannotDisplaceDeadline(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	y.join(hostB())
+	y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "prefer", "frame")))
+	y.enqueue(
+		job("preferred", size(4, 8, 0), project("frame")),
+		job("urgent", size(4, 8, 0), func(q *fleet.Request) { q.Deadline = epoch().Add(q.Limit) }),
+	)
+	r := y.round()
+	wantPlaced(t, r, map[string]string{"urgent": "b"})
+	if decision(t, r, "urgent").Late {
+		t.Fatal(r.Decisions)
 	}
 }

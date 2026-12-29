@@ -46,6 +46,8 @@ type entry struct {
 	Seq int64 `json:"seq"`
 	// Fence at enqueue distinguishes competing projects from unrelated past work.
 	After int64 `json:"after,omitempty"`
+	// WaitingFor links a displaced contender to the admission that won the tie.
+	WaitingFor Ticket `json:"waitingFor,omitzero"`
 }
 
 // holding is a live Reservation with what is needed to price it or return it to the queue.

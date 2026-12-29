@@ -44,24 +44,30 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	if q.NonRepeatable && h.InterruptPPM > 0 {
 		add(ReasonInterruptible, "work that cannot repeat needs a host that is not interrupted")
 	}
-	// The worker enforces an absolute deadline from launch, including transfer.
-	// Rechecking before a probe must neither extend nor restart that limit.
+	if detail := s.lifetime(h, q, now); detail != "" {
+		add(ReasonLifetime, "%s", detail)
+	}
+	return append(out, s.unaffordable(m, q, need)...)
+}
+
+// The worker enforces an absolute deadline from launch, including transfer.
+// Rechecking before a probe must neither extend nor restart that limit.
+func (s *state) lifetime(h Host, q Request, now time.Time) string {
 	deadline := now.Add(q.Limit)
 	if r := s.Live[q.ID]; r != nil && r.Phase == Launched && r.Host == h.ID {
 		deadline = r.LaunchedAt.Add(q.Limit)
 		if !now.Before(deadline) {
-			add(ReasonLifetime, "launch deadline has passed")
+			return "launch deadline has passed"
 		}
 	}
-	if !h.ExpiresAt.IsZero() && deadline.Add(q.Cleanup).After(h.ExpiresAt) {
-		add(
-			ReasonLifetime,
+	if end := deadline.Add(q.Cleanup); !h.ExpiresAt.IsZero() && end.After(h.ExpiresAt) {
+		return fmt.Sprintf(
 			"needs through %s, membership ends %s",
-			deadline.Add(q.Cleanup).Format(time.RFC3339),
+			end.Format(time.RFC3339),
 			h.ExpiresAt.Format(time.RFC3339),
 		)
 	}
-	return append(out, s.unaffordable(m, q, need)...)
+	return ""
 }
 
 func allowedHost(hosts []string, id string) bool {

@@ -247,13 +247,25 @@ func (pl *planner) prepare(e *entry) *job {
 			e.declines(ln.m.Host.ID, pl.now) {
 			continue
 		}
-		st := pl.seat(j, i, need)
-		j.seats = append(j.seats, st)
-		j.preferred = j.preferred || st.preferred && st.available
+		j.seats = append(j.seats, pl.seat(j, i, need))
 	}
-	fastest := q.Limit // no estimate exceeds it
+	j.sortSeats()
+	// Pressing work misses its deadline unless it starts soon.
+	if len(j.seats) > 0 && !q.Deadline.IsZero() {
+		latest := q.Deadline.Add(-j.seats[0].est.high)
+		j.pressing = !latest.After(pl.now.Add(pl.p.AgeStep)) && !q.Deadline.Before(pl.now.Add(j.seats[0].est.expected))
+	}
+	return j
+}
+
+func (j *job) sortSeats() {
+	// A preferred waiter can claim the usual backfill protection even while
+	// the host is occupied. A start elsewhere gets no such advantage.
+	ready := slices.ContainsFunc(j.seats, func(st seat) bool { return st.available })
+	fastest := j.e.Request.Limit // no estimate exceeds it
 	for _, st := range j.seats {
 		fastest = min(fastest, st.est.expected)
+		j.preferred = j.preferred || st.preferred && (st.available || !ready)
 	}
 	for i := range j.seats {
 		j.seats[i].slower = int64((j.seats[i].est.expected - fastest) / time.Second)
@@ -263,10 +275,7 @@ func (pl *planner) prepare(e *entry) *job {
 			compareBool(b.late, a.late),
 			cmp.Compare(a.ceiling, b.ceiling),
 			cmp.Compare(a.risk, b.risk),
-			cmp.Compare(
-				a.lightLoad,
-				b.lightLoad,
-			),
+			cmp.Compare(a.lightLoad, b.lightLoad),
 			compareBool(a.preferred, b.preferred),
 			cmp.Compare(a.scarce, b.scarce),
 			cmp.Compare(a.slower, b.slower),
@@ -274,12 +283,6 @@ func (pl *planner) prepare(e *entry) *job {
 			cmp.Compare(a.headroom, b.headroom),
 		)
 	})
-	// Pressing work misses its deadline unless it starts soon.
-	if len(j.seats) > 0 && !q.Deadline.IsZero() {
-		latest := q.Deadline.Add(-j.seats[0].est.high)
-		j.pressing = !latest.After(pl.now.Add(pl.p.AgeStep)) && !q.Deadline.Before(pl.now.Add(j.seats[0].est.expected))
-	}
-	return j
 }
 
 func (e *entry) declines(host string, now time.Time) bool {
@@ -291,8 +294,8 @@ func (pl *planner) seat(j *job, i int, need Resources) seat {
 	h, q := ln.m.Host, j.e.Request
 	st := seat{
 		need: need, use: pl.vector(need),
-		lane: i, host: h.ID, est: pl.s.predict(q, pl.lanes[i].m), ceiling: ceiling(h, q, need),
-		moving: pl.lanes[i].m.missing(q), preferred: slices.Contains(ln.m.Owner.Preferred, q.Project),
+		lane: i, host: h.ID, est: pl.s.predict(q, ln.m), ceiling: ceiling(h, q, need),
+		moving: ln.m.missing(q), preferred: slices.Contains(ln.m.Owner.Preferred, q.Project),
 	}
 	st.available = ln.fits(st.use, q.Quiet, pl.now, pl.now.Add(j.occupies))
 	st.headroom = ln.headroom(st)
@@ -465,8 +468,8 @@ func (pl *planner) consider() {
 	}
 	for i, st := range best.starts {
 		alt := other.starts[i]
-		if st.seat.preferred && (!alt.seat.preferred || alt.alternative) &&
-			best.score[preference] <= other.score[preference] {
+		distinguished := !alt.seat.preferred && best.score[preference] < other.score[preference]
+		if st.seat.preferred && (distinguished || alt.alternative) {
 			best.starts[i].alternative = true
 		}
 	}
@@ -515,7 +518,20 @@ func (pl *planner) take(j *job, st seat) {
 	if st.late {
 		late = 1
 	}
-	for i, n := range []int64{late, st.ceiling, st.risk, 0, st.lightLoad, preference, st.scarce, st.slower, st.moving, fresh, remaining} {
+	delta := score{
+		late,
+		st.ceiling,
+		st.risk,
+		0,
+		st.lightLoad,
+		preference,
+		st.scarce,
+		st.slower,
+		st.moving,
+		fresh,
+		remaining,
+	}
+	for i, n := range delta {
 		pl.cur.score[i] += n
 	}
 }

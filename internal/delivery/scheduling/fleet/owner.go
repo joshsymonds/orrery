@@ -57,10 +57,6 @@ func (l *Ledger) ApplyPolicy(ctx context.Context, change PolicyChange) error {
 
 func (s *state) editPolicy(m *member, change PolicyChange, now time.Time) error {
 	switch change.Action {
-	case "prefer", "unprefer", "only", "unonly", "exclude", "unexclude":
-		if err := s.editProject(m, change); err != nil {
-			return err
-		}
 	case "light":
 		m.Owner.Light = true
 	case "clear":
@@ -85,7 +81,9 @@ func (s *state) editPolicy(m *member, change PolicyChange, now time.Time) error 
 			}
 		}
 	default:
-		return fmt.Errorf("%w: unknown host policy", ErrInvalid)
+		if err := s.editProject(m, change); err != nil {
+			return err
+		}
 	}
 	s.Epoch++
 	m.Owner.Message, m.Owner.Revision = change.Message, s.Epoch
@@ -188,6 +186,8 @@ func (p OwnerPolicy) ProjectReason(project string) *Reason {
 	return nil
 }
 
+const excludeProject = "exclude"
+
 func (s *state) editProject(m *member, c PolicyChange) error {
 	p, id := &m.Owner, c.Project
 	if id == "" {
@@ -196,8 +196,8 @@ func (s *state) editProject(m *member, c PolicyChange) error {
 	switch c.Action {
 	case "prefer", "unprefer":
 		p.Preferred = membership(p.Preferred, id, c.Action == "prefer")
-	case "exclude", "unexclude":
-		p.Excluded = membership(p.Excluded, id, c.Action == "exclude")
+	case excludeProject, "unexclude":
+		p.Excluded = membership(p.Excluded, id, c.Action == excludeProject)
 	case "only":
 		if p.Only != "" && p.Only != id {
 			return fmt.Errorf("%w: remove exclusive project %s first", ErrInvalid, p.Only)
@@ -208,24 +208,31 @@ func (s *state) editProject(m *member, c PolicyChange) error {
 			return fmt.Errorf("%w: %s is not exclusive to %s", ErrStale, c.Host, id)
 		}
 		p.Only = ""
+	default:
+		return fmt.Errorf("%w: unknown host policy", ErrInvalid)
 	}
 	if p.Only != "" && slices.Contains(p.Excluded, p.Only) {
 		return fmt.Errorf("%w: exclusive project %s is excluded", ErrInvalid, p.Only)
 	}
-	if c.Action != "only" && c.Action != "exclude" {
+	if c.Action != "only" && c.Action != excludeProject {
 		return nil
 	}
+	return s.enforceProjects(m)
+}
+
+func (s *state) enforceProjects(m *member) error {
+	p := &m.Owner
 	p.Probes = s.pendingProbes(m)
-	for _, r := range s.liveOn(c.Host) {
+	for _, r := range s.liveOn(m.Host.ID) {
 		reason := p.ProjectReason(r.Request.Project)
 		if reason == nil {
 			continue
 		}
 		if slices.Contains(p.Probes, r.Ticket) {
-			return fmt.Errorf("%w: waiting for %s to confirm worker start or cancellation", ErrBusy, c.Host)
+			return fmt.Errorf("%w: waiting for %s to confirm worker start or cancellation", ErrBusy, m.Host.ID)
 		}
 		if r.Phase == Reserved {
-			reason.Host = c.Host
+			reason.Host = m.Host.ID
 			s.void(r, *reason)
 		}
 	}

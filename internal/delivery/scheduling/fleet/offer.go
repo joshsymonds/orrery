@@ -108,6 +108,12 @@ func (pl *planner) metrics(v *variant) Metrics {
 	return out
 }
 
+// Alternative tradeoffs must preserve a waiting project's turn and the
+// protection of a preferred waiter even if a smaller backfill fits now.
+func reorderable(a, b *job) bool {
+	return sameTier(a, b) && a.preferred == b.preferred && a.e.Request.Project == b.e.Request.Project
+}
+
 // alternatives returns the plans worth considering, default first. A plan no worse in any respect and better in one
 // becomes the default. The others each improve on it in some respect and give something up.
 func (pl *planner) alternatives(ranked *variant, first []*job) []*variant {
@@ -115,7 +121,7 @@ func (pl *planner) alternatives(ranked *variant, first []*job) []*variant {
 		order := slices.Clone(first)
 		for lo := 0; lo < len(order); {
 			hi := lo + 1
-			for hi < len(order) && sameTier(order[lo], order[hi]) {
+			for hi < len(order) && reorderable(order[lo], order[hi]) {
 				hi++
 			}
 			slices.SortStableFunc(order[lo:hi], less)
