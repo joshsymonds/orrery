@@ -52,7 +52,7 @@
           # nixpkgs' buildGoModule takes its toolchain from the `go` it was called with, so the per-call `go` alone
           # leaves the build on the default Go; the override makes the toolchain go_1_27 as well.
           package = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
-            pname = "vada";
+            pname = "orrery";
             meta.mainProgram = "vada";
             version = "0.0.0";
             # Fleet builds install this package. The package check below runs the suite in CI.
@@ -115,7 +115,7 @@
           '';
         in
         {
-          vada = self.packages.${pkgs.system}.default;
+          vada = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
           default = package.overrideAttrs (old: {
             passthru = old.passthru // { inherit goCache; };
             # Keep the compiler's new entries in a separate output. The package
@@ -134,7 +134,7 @@
           });
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          vada-desktop = self.packages.${pkgs.system}.orrery-desktop;
+          vada-desktop = self.packages.${pkgs.stdenv.hostPlatform.system}.orrery-desktop;
           orrery-desktop = import ./nix/desktop.nix { inherit pkgs; rev = self.rev or "dirty"; };
         }
       );
