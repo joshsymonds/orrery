@@ -203,6 +203,11 @@ func (c *Controller) stageRemote(ctx context.Context, dir string, j *job, target
 	defer stop()
 	go watchStop(transfer, dir, stop)
 	if j.Source != nil {
+		// Owning the spool lock proves any previous sender is gone, even
+		// if it crashed before recording the result of a staging RPC.
+		if err = c.ledger.EndTransfer(ctx, j.transferTicket()); err != nil {
+			return nil, fmt.Errorf("recover command transfer: %w", err)
+		}
 		if failure := c.verifyTarget(transfer, target, j.scheduledTarget(), "", false); failure != nil {
 			return nil, failure
 		}
@@ -264,17 +269,38 @@ func (c *Controller) installJob(
 		r.Missing = r.Limit
 		return r, nil
 	}
+	return c.stageInputs(ctx, dir, j, target, root)
+}
+
+func (c *Controller) stageInputs(
+	ctx context.Context,
+	dir string,
+	j *job,
+	target commandTarget,
+	root string,
+) (*receipt, error) {
 	if j.Source != nil {
-		if err := c.checkTransfer(ctx, j, target, root); err != nil {
+		if err := c.verifyTransferTarget(ctx, j, target, root); err != nil {
 			return lostReceipt(err.Error()), nil
 		}
 	}
-	data := encodeJob(j)
-	_, err := target.send(
-		ctx,
-		&fleet.CommandWork{Operation: stageCommand, Execution: id, Request: data, Directory: j.Dir, Repository: j.Repo},
-	)
+	sent := false
+	err := c.withTransfer(ctx, j, func() error {
+		work := &fleet.CommandWork{
+			Operation:  stageCommand,
+			Execution:  j.Attempt.Execution,
+			Request:    encodeJob(j),
+			Directory:  j.Dir,
+			Repository: j.Repo,
+		}
+		sent = true
+		_, failure := target.send(ctx, work)
+		return errors.Join(failure)
+	})
 	if err != nil {
+		if !sent {
+			return lostReceipt(err.Error()), nil
+		}
 		return nil, fmt.Errorf("stage command: %w", err)
 	}
 	return nil, mark(dir, "staged")

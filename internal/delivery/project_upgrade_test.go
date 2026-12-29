@@ -146,8 +146,41 @@ func TestLegacyStandalone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.sessionPlan.Environment = p.Public
+	o.Request.Project = p.Source
+	o.Request.Budget = p.Source + "/" + s.id
+	if err = persist(filepath.Join(y.planDir(s.id), planFile), s.sessionPlan); err != nil {
+		t.Fatal(err)
+	}
+	if err = persist(filepath.Join(y.flightDir(o.Request.ID), orderFile), o); err != nil {
+		t.Fatal(err)
+	}
+	y.Controller = y.restarted()
 	if !y.currentProject(o) || y.checkScheduledGrant("builder", p) != nil {
 		t.Error("unchanged legacy approval cannot resume")
+	}
+	h := &v1.FleetHost{Name: y.host, Cpus: 2, MemoryMib: 2048}
+	if err = y.changeFleet(
+		ctx,
+		&v1.FleetRequest{OperationId: "enroll", Action: &v1.FleetRequest_Enroll{Enroll: h}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := y.scheduleSession(
+		ctx,
+		"run-prior",
+		"",
+		y.host,
+		y.repo,
+		&v1.RunCommandRequest{OperationId: q.OperationId},
+	)
+	if err != nil || resumed.Execution != o.Request.ID || resumed.Placement.GetOutcome() != ranHere {
+		t.Fatal("failed to resume legacy operation", resumed, err)
+	}
+	snap := schedulerSnapshot(t, y.Controller)
+	if len(snap.Queue) != 1 || snap.Queue[0].Request.Project != projectOf(s.Environment) ||
+		snap.Queue[0].Request.Budget != budgetOf(p.Source, s.id) {
+		t.Fatal("failed to restore identity and payer", snap.Queue)
 	}
 	y.git("rm", projectFile)
 	y.commitCheckout()
@@ -208,10 +241,17 @@ func TestLegacyRetainedProject(t *testing.T) {
 	}
 	want := gitProject("desk", projectIdentity(ctx, t, y.repo).CommonId)
 	key := sourceKey(s.Environment)
+	p := y.sourceProfile(key)
+	if p == nil || y.checkScheduledGrant("builder", p) == nil {
+		t.Error("unresolved origin permitted transfer")
+	}
 	if got := y.scheduledProject(key); got != key {
 		t.Error("unverified retained copy was eligible", got)
 	}
 	y.recoverSources(ctx)
+	if err := y.checkScheduledGrant("builder", p); err != nil {
+		t.Fatal(err)
+	}
 	if got, _ := y.schedulerProjects(ctx).resolve(filepath.Base(y.repo)); got != want {
 		t.Error("recovered the wrong Scheduler name", got)
 	}

@@ -381,6 +381,8 @@ func (c *Controller) schedulerTurn(ctx context.Context, messageID, ownerText, hi
 	if d.Change != nil {
 		err = c.ledger.ApplyPolicy(ctx, *d.Change)
 		switch {
+		case errors.Is(err, fleet.ErrTransferring):
+			d.Reply = "No change on " + d.Change.Host + ". Retry after the current input transfer finishes."
 		case errors.Is(err, fleet.ErrBusy):
 			d.Reply = "No change on " + d.Change.Host + "."
 			if d.Change.Action == reserveHost {

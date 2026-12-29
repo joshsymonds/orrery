@@ -184,7 +184,7 @@ func prepareDispatch(dir string, o *order, f *flight) (*receipt, error) {
 }
 
 func (c *Controller) checkScheduledGrant(host string, p *profile) error {
-	if p == nil || p.Public == nil {
+	if p == nil || p.Public == nil || legacyProject(c.placementProject(p.Public)) {
 		return transport.ErrDenied
 	}
 	if p.Public.CheckoutId != "" {
@@ -294,7 +294,10 @@ func (c *Controller) transferSnapshot(ctx context.Context, j *job, target comman
 	if work != filepath.Join(root, "commands", j.Attempt.Execution, "work") {
 		return transport.ErrTarget
 	}
-	if failure := c.checkTransfer(ctx, j, target, root); failure != nil {
+	if failure := c.verifyTransferTarget(ctx, j, target, root); failure != nil {
+		return failure
+	}
+	if failure := c.transferPermission(ctx, j); failure != nil {
 		return failure
 	}
 	start := time.Now()
@@ -302,10 +305,10 @@ func (c *Controller) transferSnapshot(ctx context.Context, j *job, target comman
 		return fmt.Errorf("prepare source transfer: %w", err)
 	}
 	// Creating the remote directory may itself have waited on the node.
-	if err = c.transferPermission(ctx, j); err != nil {
-		return fmt.Errorf("send source pack: %w", err)
-	}
-	if err = target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode); err != nil {
+	err = c.withTransfer(ctx, j, func() error {
+		return errors.Join(target.WriteFile(ctx, filepath.Join(work, packFile), data, privateMode))
+	})
+	if err != nil {
 		return fmt.Errorf("transfer source pack: %w", err)
 	}
 	c.rate(ctx, j.Attempt.Host, j.Source.Size, time.Since(start))
@@ -776,30 +779,61 @@ func (j *job) scheduledTarget() transport.Target {
 	return transport.Target{Host: a.Host, Root: j.RootID, Boot: a.Placement.Boot, Platform: a.Manifest.Platform}
 }
 
-func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTarget, root string) error {
+func (c *Controller) verifyTransferTarget(ctx context.Context, j *job, target commandTarget, root string) error {
 	if root == "" || !filepath.IsAbs(root) {
 		return transport.ErrTarget
 	}
-	if err := c.verifyTarget(ctx, target, j.scheduledTarget(), root, true); err != nil {
-		return err
-	}
-	return c.transferPermission(ctx, j)
+	return c.verifyTarget(ctx, target, j.scheduledTarget(), root, true)
 }
 
 func (c *Controller) transferPermission(ctx context.Context, j *job) error {
-	if err := c.checkScheduledGrant(j.Attempt.Host, j.Profile); err != nil {
-		return err
+	if failure := c.checkScheduledGrant(j.Attempt.Host, j.Profile); failure != nil {
+		return failure
 	}
 	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host, c.placementProject(j.Profile.Public))
+	if err != nil {
+		return c.transferDecision(j, err)
+	}
+	return c.checkScheduledGrant(j.Attempt.Host, j.Profile)
+}
+
+func (c *Controller) transferDecision(j *job, err error) error {
 	if errors.Is(err, fleet.ErrFenced) {
 		return errors.Join(err, markOnce(c.spool(j.Attempt), "reserved"))
 	}
-	if err != nil {
-		return errors.Join(err)
+	return errors.Join(err)
+}
+
+func (j *job) transferTicket() fleet.Ticket {
+	return fleet.Ticket{Request: j.Attempt.Execution, Fence: j.Attempt.Placement.GetFence()}
+}
+
+// The spool lock serializes sends for a ticket. Commit a separate hold for
+// each send so an edit between the pack and staging can still stop staging.
+func (c *Controller) withTransfer(ctx context.Context, j *job, send func() error) (err error) {
+	if j.Source == nil {
+		return send()
 	}
-	// Both the ledger and the remote directory creation can block.
-	// Re-read project permission as the last step before sending bytes.
-	return c.checkScheduledGrant(j.Attempt.Host, j.Profile)
+	if failure := c.checkScheduledGrant(j.Attempt.Host, j.Profile); failure != nil {
+		return failure
+	}
+	ticket := j.transferTicket()
+	// Even a failed commit may have reached storage. Release the hold on
+	// cancellation, lost replies and failed final source checks alike.
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), contactLimit)
+		defer cancel()
+		err = errors.Join(err, c.ledger.EndTransfer(cleanup, ticket))
+	}()
+	err = c.ledger.BeginTransfer(ctx, ticket, j.Attempt.Host, c.placementProject(j.Profile.Public))
+	if err != nil {
+		return c.transferDecision(j, err)
+	}
+	// Both directory creation and the ledger commit may have blocked.
+	if failure := c.checkScheduledGrant(j.Attempt.Host, j.Profile); failure != nil {
+		return failure
+	}
+	return send()
 }
 
 func validateAnswer(a *v1.CommandAttempt, answer *wire.CommandAnswer) error {
