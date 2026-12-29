@@ -22,8 +22,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-var errReceiptRead = errors.New("read prompt receipt")
-
 const wakeWhen = "wake_when"
 const goalOwner = "owner"
 const goalCancelled = "cancelled"
