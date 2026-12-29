@@ -340,9 +340,13 @@ type Choice struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// Queued is a waiting Request with what earlier admissions left behind.
+// Queued is a waiting Request with its latest placement history.
 type Queued struct {
 	Request Request `json:"request"`
+	// LastAction and LastReasons describe the last round that kept this request
+	// queued. Leave elapsed time and forecasts out of the durable explanation.
+	LastAction  Action   `json:"lastAction,omitempty"`
+	LastReasons []Reason `json:"lastReasons,omitempty"`
 	// Voided counts admissions that ended before launch. LastVoid explains the latest.
 	Voided   int      `json:"voided,omitempty"`
 	LastVoid []Reason `json:"lastVoid,omitempty"`
