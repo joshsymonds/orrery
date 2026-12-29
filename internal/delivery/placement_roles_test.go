@@ -333,12 +333,17 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 	}
 }
 
-func (f *checkFixture) checkRoleMapping(t *testing.T, dir string) {
+func (f *checkFixture) checkRoleMapping(t *testing.T, dir string) string {
 	t.Helper()
 	id, err := identifyCheckout(t.Context(), dir)
-	if err != nil || !exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("build", id)) {
-		t.Fatal("missing checkout mapping after tag handoff", err)
+	if err != nil {
+		t.Fatal(err)
 	}
+	name := "mapped-" + checkoutVersion("build", id)
+	if !exists(filepath.Join(f.root, "profiles"), name) {
+		t.Fatal("missing checkout mapping after tag handoff")
+	}
+	return name
 }
 
 func (f *checkFixture) checkUnmappedHandoff(t *testing.T, dir string) {
@@ -354,7 +359,7 @@ func TestPlacementExistingReview(t *testing.T) {
 	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
-	f.checkoutNode()
+	node := f.checkoutNode()
 	s.Placement = &v1.DesignPlacement{Host: "build"}
 	f.discover(ctx, s)
 	i := s.enqueue(reviewer, discovery, s.agreement().Base, subject(candidateKind, "fixed"))
@@ -367,6 +372,12 @@ func TestPlacementExistingReview(t *testing.T) {
 	start := enginehost.StepStart{Host: "build", ReadOnly: true}
 	if err := f.placeRole(ctx, s, i, &start); err != nil || start.Workspace != dir {
 		t.Fatal(err, start)
+	}
+	f.checkUnmappedHandoff(t, dir)
+	// A node that predates CHECKOUT must still run the original checks.
+	node.failure = errors.New("node command: unknown command operation")
+	if err := f.placeRole(ctx, s, i, &start); err != nil {
+		t.Fatal(err)
 	}
 	f.checkUnmappedHandoff(t, dir)
 }
@@ -432,11 +443,7 @@ func TestPlacementSharedReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := place(discovery)
-	id, err := identifyCheckout(ctx, second.Workspace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.checkRoleMapping(t, second.Workspace)
+	mapping := f.checkRoleMapping(t, second.Workspace)
 	if roleGit(t, second.Workspace, "tag", "--merged", "HEAD", "--sort=refname") != "v1\nv2\n" {
 		t.Fatal("reused a snapshot missing a reachable tag")
 	}
@@ -481,7 +488,7 @@ func TestPlacementSharedReview(t *testing.T) {
 	if _, err := os.Stat(second.Workspace); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("last reader left checkout", err)
 	}
-	if exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("build", id)) ||
+	if exists(filepath.Join(f.root, "profiles"), mapping) ||
 		exists(filepath.Join(f.root, "profiles"), filepath.Base(f.roleRecord("build", dir))) {
 		t.Error("left tracking records after the last reader")
 	}
@@ -491,6 +498,11 @@ func TestPlacementSharedReview(t *testing.T) {
 	s.Environment = nil
 	first = place(discovery)
 	s.Environment = env
+	var tracked copiedRole
+	if err := readPrivate(f.roleRecord("build", first.Workspace), &tracked); err != nil ||
+		tracked.Common == "" || tracked.Admin != tracked.Common || tracked.Source != "" {
+		t.Fatal("expected copy identity without scheduling authority", tracked, err)
+	}
 	if place(discovery).Workspace != first.Workspace {
 		t.Fatal("did not join versionless reader")
 	}
