@@ -41,7 +41,7 @@ public  final class AskResponse extends
    *
    * <code>repeated .vada.v1.PickerRow rows = 1 [json_name = "rows"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PickerRowOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PickerRowOrBuilder>
       getRowsOrBuilderList() {
     return rows_;
   }

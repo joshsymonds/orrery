@@ -43,7 +43,7 @@ public  final class EngineInterrupt extends
    * @param value The turning to set.
    */
   private void setTurning(boolean value) {
-    
+
     turning_ = value;
   }
   /**

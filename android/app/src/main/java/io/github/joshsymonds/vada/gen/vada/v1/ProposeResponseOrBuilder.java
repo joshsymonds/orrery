@@ -17,7 +17,7 @@ public interface ProposeResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.StartProposal proposals = 1 [json_name = "proposals"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.StartProposal> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.StartProposal>
       getProposalsList();
   /**
    * <pre>

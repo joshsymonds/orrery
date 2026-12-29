@@ -41,7 +41,7 @@ public  final class AccountsLimitQuestionsResponse extends
    *
    * <code>repeated .vada.v1.LimitQuestion questions = 1 [json_name = "questions"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.LimitQuestionOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.LimitQuestionOrBuilder>
       getQuestionsOrBuilderList() {
     return questions_;
   }

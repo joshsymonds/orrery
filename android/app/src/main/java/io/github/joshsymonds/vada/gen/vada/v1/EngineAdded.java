@@ -179,7 +179,7 @@ public  final class EngineAdded extends
    * @param value The managedGoals to set.
    */
   private void setManagedGoals(boolean value) {
-    
+
     managedGoals_ = value;
   }
   /**

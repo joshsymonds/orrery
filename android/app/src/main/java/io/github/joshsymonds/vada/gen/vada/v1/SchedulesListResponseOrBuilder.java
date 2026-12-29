@@ -17,7 +17,7 @@ public interface SchedulesListResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.Schedule schedules = 1 [json_name = "schedules"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Schedule> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Schedule>
       getSchedulesList();
   /**
    * <pre>

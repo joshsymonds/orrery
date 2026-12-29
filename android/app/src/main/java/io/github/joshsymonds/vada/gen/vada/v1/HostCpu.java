@@ -43,7 +43,7 @@ public  final class HostCpu extends
    * @param value The busyPercent to set.
    */
   private void setBusyPercent(double value) {
-    
+
     busyPercent_ = value;
   }
   /**

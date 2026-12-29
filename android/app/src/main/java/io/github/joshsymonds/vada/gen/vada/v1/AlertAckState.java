@@ -108,13 +108,13 @@ public enum AlertAckState
           }
         };
 
-  public static com.google.protobuf.Internal.EnumVerifier 
+  public static com.google.protobuf.Internal.EnumVerifier
       internalGetVerifier() {
     return AlertAckStateVerifier.INSTANCE;
   }
 
-  private static final class AlertAckStateVerifier implements 
-       com.google.protobuf.Internal.EnumVerifier { 
+  private static final class AlertAckStateVerifier implements
+       com.google.protobuf.Internal.EnumVerifier {
           static final com.google.protobuf.Internal.EnumVerifier
               INSTANCE = new AlertAckStateVerifier();
           @java.lang.Override

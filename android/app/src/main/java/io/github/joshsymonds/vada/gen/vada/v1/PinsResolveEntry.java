@@ -250,7 +250,7 @@ public  final class PinsResolveEntry extends
    * @param value The pinned to set.
    */
   private void setPinned(boolean value) {
-    
+
     pinned_ = value;
   }
   /**
@@ -290,7 +290,7 @@ public  final class PinsResolveEntry extends
    * @param value The moves to set.
    */
   private void setMoves(long value) {
-    
+
     moves_ = value;
   }
   /**
@@ -468,7 +468,7 @@ public  final class PinsResolveEntry extends
    * @param value The fallbackUntil to set.
    */
   private void setFallbackUntil(long value) {
-    
+
     fallbackUntil_ = value;
   }
   /**

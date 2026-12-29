@@ -44,7 +44,7 @@ public  final class ConversationContext extends
    * @param value The tokens to set.
    */
   private void setTokens(long value) {
-    
+
     tokens_ = value;
   }
   /**
@@ -82,7 +82,7 @@ public  final class ConversationContext extends
    * @param value The window to set.
    */
   private void setWindow(long value) {
-    
+
     window_ = value;
   }
   /**

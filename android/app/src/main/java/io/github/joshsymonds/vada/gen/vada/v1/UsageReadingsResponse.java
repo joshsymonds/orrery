@@ -42,7 +42,7 @@ public  final class UsageReadingsResponse extends
    *
    * <code>repeated .vada.v1.UsageReading readings = 1 [json_name = "readings"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageReadingOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageReadingOrBuilder>
       getReadingsOrBuilderList() {
     return readings_;
   }

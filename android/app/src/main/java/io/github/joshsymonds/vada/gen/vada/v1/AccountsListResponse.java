@@ -43,7 +43,7 @@ public  final class AccountsListResponse extends
    *
    * <code>repeated .vada.v1.Account accounts = 1 [json_name = "accounts"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AccountOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AccountOrBuilder>
       getAccountsOrBuilderList() {
     return accounts_;
   }
@@ -181,7 +181,7 @@ public  final class AccountsListResponse extends
    *
    * <code>repeated .vada.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AccountGroupOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AccountGroupOrBuilder>
       getGroupsOrBuilderList() {
     return groups_;
   }

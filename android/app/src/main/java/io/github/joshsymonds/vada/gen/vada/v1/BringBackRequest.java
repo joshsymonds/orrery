@@ -316,7 +316,7 @@ public  final class BringBackRequest extends
    * @param value The changed to set.
    */
   private void setChanged(long value) {
-    
+
     changed_ = value;
   }
   /**

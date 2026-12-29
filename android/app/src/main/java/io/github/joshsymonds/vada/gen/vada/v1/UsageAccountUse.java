@@ -109,7 +109,7 @@ public  final class UsageAccountUse extends
    *
    * <code>repeated .vada.v1.UsageAccountDirectory directories = 2 [json_name = "directories"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountDirectoryOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountDirectoryOrBuilder>
       getDirectoriesOrBuilderList() {
     return directories_;
   }

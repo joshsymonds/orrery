@@ -111,7 +111,7 @@ public  final class SchedulesResumeRequest extends
    * @param value The version to set.
    */
   private void setVersion(long value) {
-    
+
     version_ = value;
   }
   /**

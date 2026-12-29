@@ -175,7 +175,7 @@ public  final class TabTarget extends
    * @param value The inbox to set.
    */
   private void setInbox(boolean value) {
-    
+
     inbox_ = value;
   }
   /**

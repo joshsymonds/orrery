@@ -17,7 +17,7 @@ public interface PinsResolveResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.PinsResolveEntry entries = 1 [json_name = "entries"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.PinsResolveEntry> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.PinsResolveEntry>
       getEntriesList();
   /**
    * <pre>

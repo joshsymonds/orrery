@@ -41,7 +41,7 @@ public  final class InboxListResponse extends
    *
    * <code>repeated .vada.v1.Alert alerts = 1 [json_name = "alerts"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AlertOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AlertOrBuilder>
       getAlertsOrBuilderList() {
     return alerts_;
   }

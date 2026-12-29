@@ -25,7 +25,7 @@ public interface SharedTabOrBuilder extends
   /**
    * <code>repeated .vada.v1.TabTarget targets = 2 [json_name = "targets"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.TabTarget> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.TabTarget>
       getTargetsList();
   /**
    * <code>repeated .vada.v1.TabTarget targets = 2 [json_name = "targets"];</code>

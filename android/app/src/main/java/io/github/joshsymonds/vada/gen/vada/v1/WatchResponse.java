@@ -114,7 +114,7 @@ public  final class WatchResponse extends
    * @param value The seq to set.
    */
   private void setSeq(long value) {
-    
+
     seq_ = value;
   }
   /**
@@ -219,7 +219,7 @@ public  final class WatchResponse extends
    * @param value The at to set.
    */
   private void setAt(long value) {
-    
+
     at_ = value;
   }
   /**

@@ -112,7 +112,7 @@ public  final class SessionsWatchConversationRequest extends
    * @param value The limit to set.
    */
   private void setLimit(int value) {
-    
+
     limit_ = value;
   }
   /**
@@ -150,7 +150,7 @@ public  final class SessionsWatchConversationRequest extends
    * @param value The after to set.
    */
   private void setAfter(long value) {
-    
+
     after_ = value;
   }
   /**

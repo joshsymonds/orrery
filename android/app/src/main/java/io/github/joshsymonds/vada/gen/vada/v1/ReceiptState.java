@@ -125,13 +125,13 @@ public enum ReceiptState
           }
         };
 
-  public static com.google.protobuf.Internal.EnumVerifier 
+  public static com.google.protobuf.Internal.EnumVerifier
       internalGetVerifier() {
     return ReceiptStateVerifier.INSTANCE;
   }
 
-  private static final class ReceiptStateVerifier implements 
-       com.google.protobuf.Internal.EnumVerifier { 
+  private static final class ReceiptStateVerifier implements
+       com.google.protobuf.Internal.EnumVerifier {
           static final com.google.protobuf.Internal.EnumVerifier
               INSTANCE = new ReceiptStateVerifier();
           @java.lang.Override

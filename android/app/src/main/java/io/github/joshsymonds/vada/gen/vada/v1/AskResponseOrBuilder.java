@@ -17,7 +17,7 @@ public interface AskResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.PickerRow rows = 1 [json_name = "rows"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.PickerRow> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.PickerRow>
       getRowsList();
   /**
    * <pre>

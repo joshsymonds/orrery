@@ -509,7 +509,7 @@ public interface HeadlessSessionOrBuilder extends
    *
    * <code>repeated .vada.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.SchedulerHostStatus> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.SchedulerHostStatus>
       getSchedulerHostsList();
   /**
    * <pre>

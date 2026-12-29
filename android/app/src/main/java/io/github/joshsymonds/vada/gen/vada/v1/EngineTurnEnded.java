@@ -115,7 +115,7 @@ public  final class EngineTurnEnded extends
    * @param value The isError to set.
    */
   private void setIsError(boolean value) {
-    
+
     isError_ = value;
   }
   /**
@@ -354,7 +354,7 @@ public  final class EngineTurnEnded extends
    * @param value The ownerInterrupted to set.
    */
   private void setOwnerInterrupted(boolean value) {
-    
+
     ownerInterrupted_ = value;
   }
   /**
@@ -392,7 +392,7 @@ public  final class EngineTurnEnded extends
    * @param value The blockedSeconds to set.
    */
   private void setBlockedSeconds(long value) {
-    
+
     blockedSeconds_ = value;
   }
   /**
@@ -497,7 +497,7 @@ public  final class EngineTurnEnded extends
    * @param value The long to set.
    */
   private void setLong(boolean value) {
-    
+
     long_ = value;
   }
   /**

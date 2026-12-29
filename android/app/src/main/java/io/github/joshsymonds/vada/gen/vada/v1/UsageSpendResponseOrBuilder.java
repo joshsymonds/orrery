@@ -17,7 +17,7 @@ public interface UsageSpendResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.UsageSeatSpend seats = 1 [json_name = "seats"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageSeatSpend> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageSeatSpend>
       getSeatsList();
   /**
    * <pre>

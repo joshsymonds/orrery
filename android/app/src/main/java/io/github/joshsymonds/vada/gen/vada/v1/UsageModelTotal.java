@@ -254,7 +254,7 @@ public  final class UsageModelTotal extends
    * @param value The requests to set.
    */
   private void setRequests(long value) {
-    
+
     requests_ = value;
   }
   /**
@@ -292,7 +292,7 @@ public  final class UsageModelTotal extends
    * @param value The inputTokens to set.
    */
   private void setInputTokens(long value) {
-    
+
     inputTokens_ = value;
   }
   /**
@@ -330,7 +330,7 @@ public  final class UsageModelTotal extends
    * @param value The outputTokens to set.
    */
   private void setOutputTokens(long value) {
-    
+
     outputTokens_ = value;
   }
   /**
@@ -368,7 +368,7 @@ public  final class UsageModelTotal extends
    * @param value The cacheReadTokens to set.
    */
   private void setCacheReadTokens(long value) {
-    
+
     cacheReadTokens_ = value;
   }
   /**
@@ -406,7 +406,7 @@ public  final class UsageModelTotal extends
    * @param value The cacheWriteTokens to set.
    */
   private void setCacheWriteTokens(long value) {
-    
+
     cacheWriteTokens_ = value;
   }
   /**
@@ -444,7 +444,7 @@ public  final class UsageModelTotal extends
    * @param value The billedCostNanoUsd to set.
    */
   private void setBilledCostNanoUsd(long value) {
-    
+
     billedCostNanoUsd_ = value;
   }
   /**
@@ -482,7 +482,7 @@ public  final class UsageModelTotal extends
    * @param value The listCostNanoUsd to set.
    */
   private void setListCostNanoUsd(long value) {
-    
+
     listCostNanoUsd_ = value;
   }
   /**
@@ -520,7 +520,7 @@ public  final class UsageModelTotal extends
    * @param value The listInputNanoUsd to set.
    */
   private void setListInputNanoUsd(long value) {
-    
+
     listInputNanoUsd_ = value;
   }
   /**
@@ -558,7 +558,7 @@ public  final class UsageModelTotal extends
    * @param value The listOutputNanoUsd to set.
    */
   private void setListOutputNanoUsd(long value) {
-    
+
     listOutputNanoUsd_ = value;
   }
   /**
@@ -596,7 +596,7 @@ public  final class UsageModelTotal extends
    * @param value The listCacheReadNanoUsd to set.
    */
   private void setListCacheReadNanoUsd(long value) {
-    
+
     listCacheReadNanoUsd_ = value;
   }
   /**
@@ -634,7 +634,7 @@ public  final class UsageModelTotal extends
    * @param value The listCacheWriteNanoUsd to set.
    */
   private void setListCacheWriteNanoUsd(long value) {
-    
+
     listCacheWriteNanoUsd_ = value;
   }
   /**
@@ -672,7 +672,7 @@ public  final class UsageModelTotal extends
    * @param value The unpricedRequests to set.
    */
   private void setUnpricedRequests(long value) {
-    
+
     unpricedRequests_ = value;
   }
   /**
@@ -710,7 +710,7 @@ public  final class UsageModelTotal extends
    * @param value The unbilledRequests to set.
    */
   private void setUnbilledRequests(long value) {
-    
+
     unbilledRequests_ = value;
   }
   /**
@@ -748,7 +748,7 @@ public  final class UsageModelTotal extends
    * @param value The reasoningTokens to set.
    */
   private void setReasoningTokens(long value) {
-    
+
     reasoningTokens_ = value;
   }
   /**
@@ -786,7 +786,7 @@ public  final class UsageModelTotal extends
    * @param value The reasoningReports to set.
    */
   private void setReasoningReports(long value) {
-    
+
     reasoningReports_ = value;
   }
   /**
@@ -824,7 +824,7 @@ public  final class UsageModelTotal extends
    * @param value The completeUsage to set.
    */
   private void setCompleteUsage(long value) {
-    
+
     completeUsage_ = value;
   }
   /**
@@ -862,7 +862,7 @@ public  final class UsageModelTotal extends
    * @param value The partialUsage to set.
    */
   private void setPartialUsage(long value) {
-    
+
     partialUsage_ = value;
   }
   /**
@@ -900,7 +900,7 @@ public  final class UsageModelTotal extends
    * @param value The missingUsage to set.
    */
   private void setMissingUsage(long value) {
-    
+
     missingUsage_ = value;
   }
   /**

@@ -17,7 +17,7 @@ public interface UsageDirectoryTotalsResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.UsageDirectoryTotal directories = 1 [json_name = "directories"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageDirectoryTotal> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageDirectoryTotal>
       getDirectoriesList();
   /**
    * <pre>

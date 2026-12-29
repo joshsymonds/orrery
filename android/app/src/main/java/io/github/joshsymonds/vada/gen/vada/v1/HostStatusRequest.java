@@ -43,7 +43,7 @@ public  final class HostStatusRequest extends
    * @param value The includeFolders to set.
    */
   private void setIncludeFolders(boolean value) {
-    
+
     includeFolders_ = value;
   }
   /**

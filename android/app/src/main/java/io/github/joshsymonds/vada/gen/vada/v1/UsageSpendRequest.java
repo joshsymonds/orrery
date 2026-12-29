@@ -43,7 +43,7 @@ public  final class UsageSpendRequest extends
    * @param value The from to set.
    */
   private void setFrom(long value) {
-    
+
     from_ = value;
   }
   /**
@@ -81,7 +81,7 @@ public  final class UsageSpendRequest extends
    * @param value The to to set.
    */
   private void setTo(long value) {
-    
+
     to_ = value;
   }
   /**

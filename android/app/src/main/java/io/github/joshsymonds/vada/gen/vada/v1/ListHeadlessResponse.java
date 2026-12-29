@@ -41,7 +41,7 @@ public  final class ListHeadlessResponse extends
    *
    * <code>repeated .vada.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HeadlessSessionOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HeadlessSessionOrBuilder>
       getSessionsOrBuilderList() {
     return sessions_;
   }

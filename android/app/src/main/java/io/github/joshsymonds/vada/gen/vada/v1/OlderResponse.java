@@ -41,7 +41,7 @@ public  final class OlderResponse extends
    *
    * <code>repeated .vada.v1.ConversationItem items = 1 [json_name = "items"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ConversationItemOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ConversationItemOrBuilder>
       getItemsOrBuilderList() {
     return items_;
   }
@@ -184,7 +184,7 @@ public  final class OlderResponse extends
    * @param value The oldest to set.
    */
   private void setOldest(long value) {
-    
+
     oldest_ = value;
   }
   /**
@@ -223,7 +223,7 @@ public  final class OlderResponse extends
    * @param value The more to set.
    */
   private void setMore(boolean value) {
-    
+
     more_ = value;
   }
   /**

@@ -41,7 +41,7 @@ public  final class AccountsOrderGroupsResponse extends
    *
    * <code>repeated .vada.v1.AccountGroup groups = 1 [json_name = "groups"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AccountGroupOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AccountGroupOrBuilder>
       getGroupsOrBuilderList() {
     return groups_;
   }

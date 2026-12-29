@@ -41,7 +41,7 @@ public  final class NoticesListResponse extends
    *
    * <code>repeated .vada.v1.ListedNotice notices = 1 [json_name = "notices"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ListedNoticeOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ListedNoticeOrBuilder>
       getNoticesOrBuilderList() {
     return notices_;
   }

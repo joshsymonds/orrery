@@ -388,7 +388,7 @@ public  final class OpenRequest extends
    * @param value The putOff to set.
    */
   private void setPutOff(boolean value) {
-    
+
     putOff_ = value;
   }
   /**

@@ -41,7 +41,7 @@ public  final class UsageSpendResponse extends
    *
    * <code>repeated .vada.v1.UsageSeatSpend seats = 1 [json_name = "seats"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageSeatSpendOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageSeatSpendOrBuilder>
       getSeatsOrBuilderList() {
     return seats_;
   }

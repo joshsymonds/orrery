@@ -45,7 +45,7 @@ public  final class InboxAckRequest extends
    * @param value The through to set.
    */
   private void setThrough(long value) {
-    
+
     through_ = value;
   }
   /**
@@ -80,7 +80,7 @@ public  final class InboxAckRequest extends
    *
    * <code>repeated .vada.v1.AlertAck alerts = 2 [json_name = "alerts"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AlertAckOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.AlertAckOrBuilder>
       getAlertsOrBuilderList() {
     return alerts_;
   }
@@ -218,7 +218,7 @@ public  final class InboxAckRequest extends
    *
    * <code>repeated .vada.v1.ConversationAck conversations = 3 [json_name = "conversations"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ConversationAckOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ConversationAckOrBuilder>
       getConversationsOrBuilderList() {
     return conversations_;
   }

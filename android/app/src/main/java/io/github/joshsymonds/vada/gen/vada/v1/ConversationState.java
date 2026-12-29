@@ -112,7 +112,7 @@ public  final class ConversationState extends
    *
    * <code>repeated .vada.v1.WaitingMessage waiting = 3 [json_name = "waiting"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.WaitingMessageOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.WaitingMessageOrBuilder>
       getWaitingOrBuilderList() {
     return waiting_;
   }
@@ -528,7 +528,7 @@ public  final class ConversationState extends
    * @param value The interrupting to set.
    */
   private void setInterrupting(boolean value) {
-    
+
     interrupting_ = value;
   }
   /**
@@ -564,7 +564,7 @@ public  final class ConversationState extends
    *
    * <code>repeated .vada.v1.PendingEvent pending = 9 [json_name = "pending"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PendingEventOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PendingEventOrBuilder>
       getPendingOrBuilderList() {
     return pending_;
   }
@@ -704,7 +704,7 @@ public  final class ConversationState extends
    *
    * <code>repeated .vada.v1.BackgroundTask background = 10 [json_name = "background"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.BackgroundTaskOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.BackgroundTaskOrBuilder>
       getBackgroundOrBuilderList() {
     return background_;
   }
@@ -856,7 +856,7 @@ public  final class ConversationState extends
    * @param value The interruptingSince to set.
    */
   private void setInterruptingSince(long value) {
-    
+
     interruptingSince_ = value;
   }
   /**
@@ -895,7 +895,7 @@ public  final class ConversationState extends
    * @param value The turnSince to set.
    */
   private void setTurnSince(long value) {
-    
+
     turnSince_ = value;
   }
   /**

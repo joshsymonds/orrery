@@ -112,7 +112,7 @@ public  final class HostStatusResponse extends
    *
    * <code>repeated .vada.v1.HostStat stats = 2 [json_name = "stats"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HostStatOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HostStatOrBuilder>
       getStatsOrBuilderList() {
     return stats_;
   }
@@ -322,7 +322,7 @@ public  final class HostStatusResponse extends
    *
    * <code>repeated .vada.v1.HostEntry hosts = 4 [json_name = "hosts"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HostEntryOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HostEntryOrBuilder>
       getHostsOrBuilderList() {
     return hosts_;
   }

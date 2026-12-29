@@ -17,7 +17,7 @@ public interface PanesListResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.Pane panes = 1 [json_name = "panes"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Pane> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Pane>
       getPanesList();
   /**
    * <pre>

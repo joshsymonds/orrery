@@ -17,7 +17,7 @@ public interface ListHeadlessResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.HeadlessSession sessions = 1 [json_name = "sessions"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession>
       getSessionsList();
   /**
    * <pre>

@@ -37,7 +37,7 @@ public interface UsageAccountUseOrBuilder extends
    *
    * <code>repeated .vada.v1.UsageAccountDirectory directories = 2 [json_name = "directories"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountDirectory> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountDirectory>
       getDirectoriesList();
   /**
    * <pre>

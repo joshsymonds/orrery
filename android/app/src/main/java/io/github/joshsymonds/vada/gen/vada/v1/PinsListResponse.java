@@ -41,7 +41,7 @@ public  final class PinsListResponse extends
    *
    * <code>repeated .vada.v1.Pin pins = 1 [json_name = "pins"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PinOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PinOrBuilder>
       getPinsOrBuilderList() {
     return pins_;
   }
@@ -182,7 +182,7 @@ public  final class PinsListResponse extends
    * @param value The defaultConversations to set.
    */
   private void setDefaultConversations(long value) {
-    
+
     defaultConversations_ = value;
   }
   /**

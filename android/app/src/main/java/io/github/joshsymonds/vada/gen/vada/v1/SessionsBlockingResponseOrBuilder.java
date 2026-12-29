@@ -17,7 +17,7 @@ public interface SessionsBlockingResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.BlockingTurn turns = 1 [json_name = "turns"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.BlockingTurn> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.BlockingTurn>
       getTurnsList();
   /**
    * <pre>

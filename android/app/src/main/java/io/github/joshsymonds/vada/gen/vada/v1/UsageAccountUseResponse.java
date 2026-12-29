@@ -41,7 +41,7 @@ public  final class UsageAccountUseResponse extends
    *
    * <code>repeated .vada.v1.UsageAccountUse accounts = 1 [json_name = "accounts"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountUseOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountUseOrBuilder>
       getAccountsOrBuilderList() {
     return accounts_;
   }

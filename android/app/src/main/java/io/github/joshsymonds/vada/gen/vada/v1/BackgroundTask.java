@@ -519,7 +519,7 @@ public  final class BackgroundTask extends
    * @param value The started to set.
    */
   private void setStarted(long value) {
-    
+
     started_ = value;
   }
   /**
@@ -557,7 +557,7 @@ public  final class BackgroundTask extends
    * @param value The ended to set.
    */
   private void setEnded(long value) {
-    
+
     ended_ = value;
   }
   /**

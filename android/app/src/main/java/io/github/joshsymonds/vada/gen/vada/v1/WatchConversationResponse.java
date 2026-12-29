@@ -115,7 +115,7 @@ public  final class WatchConversationResponse extends
    * @param value The seq to set.
    */
   private void setSeq(long value) {
-    
+
     seq_ = value;
   }
   /**
@@ -153,7 +153,7 @@ public  final class WatchConversationResponse extends
    * @param value The reset to set.
    */
   private void setReset(boolean value) {
-    
+
     reset_ = value;
   }
   /**
@@ -188,7 +188,7 @@ public  final class WatchConversationResponse extends
    *
    * <code>repeated .vada.v1.ConversationItem items = 4 [json_name = "items"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ConversationItemOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ConversationItemOrBuilder>
       getItemsOrBuilderList() {
     return items_;
   }
@@ -398,7 +398,7 @@ public  final class WatchConversationResponse extends
    *
    * <code>repeated .vada.v1.EngineText unfinished = 6 [json_name = "unfinished"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.EngineTextOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.EngineTextOrBuilder>
       getUnfinishedOrBuilderList() {
     return unfinished_;
   }
@@ -541,7 +541,7 @@ public  final class WatchConversationResponse extends
    * @param value The oldest to set.
    */
   private void setOldest(long value) {
-    
+
     oldest_ = value;
   }
   /**

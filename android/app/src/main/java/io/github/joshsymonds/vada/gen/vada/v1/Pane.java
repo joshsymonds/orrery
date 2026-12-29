@@ -261,7 +261,7 @@ public  final class Pane extends
    * @param value The window to set.
    */
   private void setWindow(int value) {
-    
+
     window_ = value;
   }
   /**
@@ -299,7 +299,7 @@ public  final class Pane extends
    * @param value The pane to set.
    */
   private void setPane(int value) {
-    
+
     pane_ = value;
   }
   /**
@@ -672,7 +672,7 @@ public  final class Pane extends
    * @param value The changed to set.
    */
   private void setChanged(long value) {
-    
+
     changed_ = value;
   }
   /**
@@ -710,7 +710,7 @@ public  final class Pane extends
    * @param value The seen to set.
    */
   private void setSeen(long value) {
-    
+
     seen_ = value;
   }
   /**
@@ -882,7 +882,7 @@ public  final class Pane extends
    * @param value The activity to set.
    */
   private void setActivity(long value) {
-    
+
     activity_ = value;
   }
   /**
@@ -1121,7 +1121,7 @@ public  final class Pane extends
    * @param value The newestReply to set.
    */
   private void setNewestReply(long value) {
-    
+
     newestReply_ = value;
   }
   /**
@@ -1159,7 +1159,7 @@ public  final class Pane extends
    * @param value The lastTurnEnd to set.
    */
   private void setLastTurnEnd(long value) {
-    
+
     lastTurnEnd_ = value;
   }
   /**
@@ -1266,7 +1266,7 @@ public  final class Pane extends
    * @param value The putOff to set.
    */
   private void setPutOff(boolean value) {
-    
+
     putOff_ = value;
   }
   /**
@@ -1305,7 +1305,7 @@ public  final class Pane extends
    * @param value The unbound to set.
    */
   private void setUnbound(boolean value) {
-    
+
     unbound_ = value;
   }
   /**
@@ -1345,7 +1345,7 @@ public  final class Pane extends
    * @param value The held to set.
    */
   private void setHeld(boolean value) {
-    
+
     held_ = value;
   }
   /**
@@ -1386,7 +1386,7 @@ public  final class Pane extends
    * @param value The unreachable to set.
    */
   private void setUnreachable(boolean value) {
-    
+
     unreachable_ = value;
   }
   /**

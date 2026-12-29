@@ -17,7 +17,7 @@ public interface AccountsListResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.Account accounts = 1 [json_name = "accounts"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Account> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Account>
       getAccountsList();
   /**
    * <pre>
@@ -43,7 +43,7 @@ public interface AccountsListResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.AccountGroup> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.AccountGroup>
       getGroupsList();
   /**
    * <pre>

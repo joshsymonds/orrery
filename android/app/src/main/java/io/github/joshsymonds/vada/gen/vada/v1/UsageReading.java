@@ -348,7 +348,7 @@ public  final class UsageReading extends
    * @param value The observed to set.
    */
   private void setObserved(long value) {
-    
+
     observed_ = value;
   }
   /**
@@ -386,7 +386,7 @@ public  final class UsageReading extends
    * @param value The dropped to set.
    */
   private void setDropped(boolean value) {
-    
+
     dropped_ = value;
   }
   /**

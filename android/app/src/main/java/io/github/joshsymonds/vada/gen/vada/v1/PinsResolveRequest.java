@@ -113,7 +113,7 @@ public  final class PinsResolveRequest extends
    * @param value The parents to set.
    */
   private void setParents(boolean value) {
-    
+
     parents_ = value;
   }
   /**
@@ -154,7 +154,7 @@ public  final class PinsResolveRequest extends
    * @param value The known to set.
    */
   private void setKnown(boolean value) {
-    
+
     known_ = value;
   }
   /**

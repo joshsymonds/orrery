@@ -87,7 +87,7 @@ public  final class PresenceReportRequest extends
    * @param value The inputAgeMs to set.
    */
   private void setInputAgeMs(long value) {
-    
+
     inputAgeMs_ = value;
   }
   /**
@@ -253,7 +253,7 @@ public  final class PresenceReportRequest extends
    * @param value The foreground to set.
    */
   private void setForeground(boolean value) {
-    
+
     foreground_ = value;
   }
   /**

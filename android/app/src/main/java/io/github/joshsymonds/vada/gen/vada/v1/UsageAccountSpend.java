@@ -111,7 +111,7 @@ public  final class UsageAccountSpend extends
    * @param value The billed1dNanoUsd to set.
    */
   private void setBilled1DNanoUsd(long value) {
-    
+
     billed1DNanoUsd_ = value;
   }
   /**
@@ -149,7 +149,7 @@ public  final class UsageAccountSpend extends
    * @param value The billed7dNanoUsd to set.
    */
   private void setBilled7DNanoUsd(long value) {
-    
+
     billed7DNanoUsd_ = value;
   }
   /**
@@ -187,7 +187,7 @@ public  final class UsageAccountSpend extends
    * @param value The billed31dNanoUsd to set.
    */
   private void setBilled31DNanoUsd(long value) {
-    
+
     billed31DNanoUsd_ = value;
   }
   /**
@@ -225,7 +225,7 @@ public  final class UsageAccountSpend extends
    * @param value The unknownCostRequests31d to set.
    */
   private void setUnknownCostRequests31D(long value) {
-    
+
     unknownCostRequests31D_ = value;
   }
   /**

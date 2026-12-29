@@ -41,7 +41,7 @@ public  final class PanesListResponse extends
    *
    * <code>repeated .vada.v1.Pane panes = 1 [json_name = "panes"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PaneOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PaneOrBuilder>
       getPanesOrBuilderList() {
     return panes_;
   }

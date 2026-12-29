@@ -929,7 +929,7 @@ public  final class Session extends
    * @param value The archived to set.
    */
   private void setArchived(boolean value) {
-    
+
     archived_ = value;
   }
   /**
@@ -969,7 +969,7 @@ public  final class Session extends
    * @param value The ended to set.
    */
   private void setEnded(boolean value) {
-    
+
     ended_ = value;
   }
   /**
@@ -1008,7 +1008,7 @@ public  final class Session extends
    * @param value The endedAt to set.
    */
   private void setEndedAt(long value) {
-    
+
     endedAt_ = value;
   }
   /**
@@ -1048,7 +1048,7 @@ public  final class Session extends
    * @param value The started to set.
    */
   private void setStarted(long value) {
-    
+
     started_ = value;
   }
   /**

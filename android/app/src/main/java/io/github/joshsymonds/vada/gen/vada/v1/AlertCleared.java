@@ -179,7 +179,7 @@ public  final class AlertCleared extends
    * @param value The seen to set.
    */
   private void setSeen(long value) {
-    
+
     seen_ = value;
   }
   /**

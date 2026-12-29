@@ -17,7 +17,7 @@ public interface AccountsLimitQuestionsResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.LimitQuestion questions = 1 [json_name = "questions"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.LimitQuestion> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.LimitQuestion>
       getQuestionsList();
   /**
    * <pre>

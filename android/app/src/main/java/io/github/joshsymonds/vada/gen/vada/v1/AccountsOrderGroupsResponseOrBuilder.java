@@ -17,7 +17,7 @@ public interface AccountsOrderGroupsResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.AccountGroup groups = 1 [json_name = "groups"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.AccountGroup> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.AccountGroup>
       getGroupsList();
   /**
    * <pre>

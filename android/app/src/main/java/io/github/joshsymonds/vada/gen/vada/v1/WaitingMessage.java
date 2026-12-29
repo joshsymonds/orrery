@@ -111,7 +111,7 @@ public  final class WaitingMessage extends
    * @param value The time to set.
    */
   private void setTime(long value) {
-    
+
     time_ = value;
   }
   /**
@@ -149,7 +149,7 @@ public  final class WaitingMessage extends
    * @param value The canceled to set.
    */
   private void setCanceled(boolean value) {
-    
+
     canceled_ = value;
   }
   /**

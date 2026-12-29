@@ -33,7 +33,7 @@ public interface UsageAccountSnapshotOrBuilder extends
   /**
    * <code>repeated .vada.v1.UsageAccountSnapshot.Row rows = 3 [json_name = "rows"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Row> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Row>
       getRowsList();
   /**
    * <code>repeated .vada.v1.UsageAccountSnapshot.Row rows = 3 [json_name = "rows"];</code>
@@ -47,7 +47,7 @@ public interface UsageAccountSnapshotOrBuilder extends
   /**
    * <code>repeated .vada.v1.UsageAccountSnapshot.Removal removals = 4 [json_name = "removals"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Removal> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Removal>
       getRemovalsList();
   /**
    * <code>repeated .vada.v1.UsageAccountSnapshot.Removal removals = 4 [json_name = "removals"];</code>

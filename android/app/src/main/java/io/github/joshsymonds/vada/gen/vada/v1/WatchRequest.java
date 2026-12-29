@@ -45,7 +45,7 @@ public  final class WatchRequest extends
    * @param value The after to set.
    */
   private void setAfter(long value) {
-    
+
     after_ = value;
   }
   /**

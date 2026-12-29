@@ -111,7 +111,7 @@ public  final class SchedulesGetRequest extends
    * @param value The runsBefore to set.
    */
   private void setRunsBefore(long value) {
-    
+
     runsBefore_ = value;
   }
   /**
@@ -149,7 +149,7 @@ public  final class SchedulesGetRequest extends
    * @param value The runsLimit to set.
    */
   private void setRunsLimit(int value) {
-    
+
     runsLimit_ = value;
   }
   /**

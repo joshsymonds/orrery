@@ -18,7 +18,7 @@ public interface UsageAccountSpendResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.UsageAccountSpend accounts = 1 [json_name = "accounts"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSpend> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSpend>
       getAccountsList();
   /**
    * <pre>

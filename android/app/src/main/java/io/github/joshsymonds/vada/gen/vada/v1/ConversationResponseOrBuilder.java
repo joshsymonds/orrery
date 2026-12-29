@@ -37,7 +37,7 @@ public interface ConversationResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.ConversationItem items = 2 [json_name = "items"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ConversationItem> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ConversationItem>
       getItemsList();
   /**
    * <pre>
@@ -63,7 +63,7 @@ public interface ConversationResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.WaitingMessage waiting = 4 [json_name = "waiting"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage>
       getWaitingList();
   /**
    * <pre>

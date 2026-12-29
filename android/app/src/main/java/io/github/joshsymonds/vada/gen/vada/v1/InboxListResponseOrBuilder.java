@@ -17,7 +17,7 @@ public interface InboxListResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.Alert alerts = 1 [json_name = "alerts"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Alert> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Alert>
       getAlertsList();
   /**
    * <pre>

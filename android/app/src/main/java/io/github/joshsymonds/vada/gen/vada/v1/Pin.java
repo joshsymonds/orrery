@@ -179,7 +179,7 @@ public  final class Pin extends
    * @param value The created to set.
    */
   private void setCreated(long value) {
-    
+
     created_ = value;
   }
   /**
@@ -219,7 +219,7 @@ public  final class Pin extends
    * @param value The conversations to set.
    */
   private void setConversations(long value) {
-    
+
     conversations_ = value;
   }
   /**

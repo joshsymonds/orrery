@@ -18,7 +18,7 @@ public interface TabsSyncRequestOrBuilder extends
    *
    * <code>repeated .vada.v1.SharedTab before = 1 [json_name = "before"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.SharedTab> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.SharedTab>
       getBeforeList();
   /**
    * <pre>
@@ -42,7 +42,7 @@ public interface TabsSyncRequestOrBuilder extends
   /**
    * <code>repeated .vada.v1.SharedTab after = 2 [json_name = "after"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.SharedTab> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.SharedTab>
       getAfterList();
   /**
    * <code>repeated .vada.v1.SharedTab after = 2 [json_name = "after"];</code>

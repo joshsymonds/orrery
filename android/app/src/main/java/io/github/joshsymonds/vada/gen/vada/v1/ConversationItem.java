@@ -133,7 +133,7 @@ public  final class ConversationItem extends
    * @param value The time to set.
    */
   private void setTime(long value) {
-    
+
     time_ = value;
   }
   /**
@@ -439,7 +439,7 @@ public  final class ConversationItem extends
    * @param value The error to set.
    */
   private void setError(boolean value) {
-    
+
     error_ = value;
   }
   /**
@@ -611,7 +611,7 @@ public  final class ConversationItem extends
    * @param value The tokens to set.
    */
   private void setTokens(long value) {
-    
+
     tokens_ = value;
   }
   /**
@@ -716,7 +716,7 @@ public  final class ConversationItem extends
    * @param value The round to set.
    */
   private void setRound(int value) {
-    
+
     round_ = value;
   }
   /**
@@ -828,7 +828,7 @@ public  final class ConversationItem extends
    * @param value The added to set.
    */
   private void setAdded(long value) {
-    
+
     added_ = value;
   }
   /**
@@ -867,7 +867,7 @@ public  final class ConversationItem extends
    * @param value The removed to set.
    */
   private void setRemoved(long value) {
-    
+
     removed_ = value;
   }
   /**
@@ -1111,7 +1111,7 @@ public  final class ConversationItem extends
    * @param value The seconds to set.
    */
   private void setSeconds(long value) {
-    
+
     seconds_ = value;
   }
   /**
@@ -1151,7 +1151,7 @@ public  final class ConversationItem extends
    * @param value The blockedSeconds to set.
    */
   private void setBlockedSeconds(long value) {
-    
+
     blockedSeconds_ = value;
   }
   /**

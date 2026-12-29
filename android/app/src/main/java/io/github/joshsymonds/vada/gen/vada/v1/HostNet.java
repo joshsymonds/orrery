@@ -43,7 +43,7 @@ public  final class HostNet extends
    * @param value The rxBytesPerSec to set.
    */
   private void setRxBytesPerSec(long value) {
-    
+
     rxBytesPerSec_ = value;
   }
   /**
@@ -81,7 +81,7 @@ public  final class HostNet extends
    * @param value The txBytesPerSec to set.
    */
   private void setTxBytesPerSec(long value) {
-    
+
     txBytesPerSec_ = value;
   }
   /**

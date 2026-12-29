@@ -188,7 +188,7 @@ public  final class OlderRequest extends
    * @param value The before to set.
    */
   private void setBefore(long value) {
-    
+
     before_ = value;
   }
   /**
@@ -229,7 +229,7 @@ public  final class OlderRequest extends
    * @param value The limit to set.
    */
   private void setLimit(int value) {
-    
+
     limit_ = value;
   }
   /**

@@ -40,7 +40,7 @@ public  final class TabsSyncRequest extends
    *
    * <code>repeated .vada.v1.SharedTab before = 1 [json_name = "before"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SharedTabOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SharedTabOrBuilder>
       getBeforeOrBuilderList() {
     return before_;
   }
@@ -179,7 +179,7 @@ public  final class TabsSyncRequest extends
   /**
    * <code>repeated .vada.v1.SharedTab after = 2 [json_name = "after"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SharedTabOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SharedTabOrBuilder>
       getAfterOrBuilderList() {
     return after_;
   }
@@ -276,7 +276,7 @@ public  final class TabsSyncRequest extends
    * @param value The initial to set.
    */
   private void setInitial(boolean value) {
-    
+
     initial_ = value;
   }
   /**

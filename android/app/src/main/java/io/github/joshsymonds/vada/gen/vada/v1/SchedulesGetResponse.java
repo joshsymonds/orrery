@@ -109,7 +109,7 @@ public  final class SchedulesGetResponse extends
    *
    * <code>repeated .vada.v1.ScheduleRun runs = 2 [json_name = "runs"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ScheduleRunOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ScheduleRunOrBuilder>
       getRunsOrBuilderList() {
     return runs_;
   }

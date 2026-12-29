@@ -17,7 +17,7 @@ public interface UsageAccountUseResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.UsageAccountUse accounts = 1 [json_name = "accounts"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountUse> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountUse>
       getAccountsList();
   /**
    * <pre>

@@ -181,7 +181,7 @@ public  final class UsageSessionTotal extends
    * @param value The requests to set.
    */
   private void setRequests(long value) {
-    
+
     requests_ = value;
   }
   /**
@@ -219,7 +219,7 @@ public  final class UsageSessionTotal extends
    * @param value The inputTokens to set.
    */
   private void setInputTokens(long value) {
-    
+
     inputTokens_ = value;
   }
   /**
@@ -257,7 +257,7 @@ public  final class UsageSessionTotal extends
    * @param value The outputTokens to set.
    */
   private void setOutputTokens(long value) {
-    
+
     outputTokens_ = value;
   }
   /**
@@ -295,7 +295,7 @@ public  final class UsageSessionTotal extends
    * @param value The cacheReadTokens to set.
    */
   private void setCacheReadTokens(long value) {
-    
+
     cacheReadTokens_ = value;
   }
   /**
@@ -333,7 +333,7 @@ public  final class UsageSessionTotal extends
    * @param value The cacheWriteTokens to set.
    */
   private void setCacheWriteTokens(long value) {
-    
+
     cacheWriteTokens_ = value;
   }
   /**
@@ -371,7 +371,7 @@ public  final class UsageSessionTotal extends
    * @param value The billedCostNanoUsd to set.
    */
   private void setBilledCostNanoUsd(long value) {
-    
+
     billedCostNanoUsd_ = value;
   }
   /**
@@ -409,7 +409,7 @@ public  final class UsageSessionTotal extends
    * @param value The listCostNanoUsd to set.
    */
   private void setListCostNanoUsd(long value) {
-    
+
     listCostNanoUsd_ = value;
   }
   /**

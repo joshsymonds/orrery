@@ -159,7 +159,7 @@ public  final class ClientMessage extends
    * @param value The deviceSeq to set.
    */
   private void setDeviceSeq(long value) {
-    
+
     deviceSeq_ = value;
   }
   /**
@@ -197,7 +197,7 @@ public  final class ClientMessage extends
    * @param value The composed to set.
    */
   private void setComposed(long value) {
-    
+
     composed_ = value;
   }
   /**

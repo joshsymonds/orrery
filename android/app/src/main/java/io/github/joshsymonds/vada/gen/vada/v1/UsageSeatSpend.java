@@ -111,7 +111,7 @@ public  final class UsageSeatSpend extends
    * @param value The billedCostNanoUsd to set.
    */
   private void setBilledCostNanoUsd(long value) {
-    
+
     billedCostNanoUsd_ = value;
   }
   /**
@@ -149,7 +149,7 @@ public  final class UsageSeatSpend extends
    * @param value The listCostNanoUsd to set.
    */
   private void setListCostNanoUsd(long value) {
-    
+
     listCostNanoUsd_ = value;
   }
   /**
@@ -187,7 +187,7 @@ public  final class UsageSeatSpend extends
    * @param value The unknownCostRequests to set.
    */
   private void setUnknownCostRequests(long value) {
-    
+
     unknownCostRequests_ = value;
   }
   /**

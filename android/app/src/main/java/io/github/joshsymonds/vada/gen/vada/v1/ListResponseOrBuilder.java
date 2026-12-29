@@ -17,7 +17,7 @@ public interface ListResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.Session sessions = 1 [json_name = "sessions"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Session> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Session>
       getSessionsList();
   /**
    * <pre>

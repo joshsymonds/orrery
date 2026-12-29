@@ -111,7 +111,7 @@ public  final class ConversationResponse extends
    *
    * <code>repeated .vada.v1.ConversationItem items = 2 [json_name = "items"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ConversationItemOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ConversationItemOrBuilder>
       getItemsOrBuilderList() {
     return items_;
   }
@@ -249,7 +249,7 @@ public  final class ConversationResponse extends
    *
    * <code>repeated .vada.v1.WaitingMessage waiting = 4 [json_name = "waiting"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.WaitingMessageOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.WaitingMessageOrBuilder>
       getWaitingOrBuilderList() {
     return waiting_;
   }

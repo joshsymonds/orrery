@@ -87,6 +87,8 @@ generate:
     cd proto && buf generate
     rm -rf android/app/src/main/java/io/github/joshsymonds/vada/gen
     cd proto && buf generate --template buf.gen.android.yaml --path vada/v1
+    # protoc emits trailing spaces on wrapped Java signatures. Keep renamed clients diff-clean.
+    find android/app/src/main/java/io/github/joshsymonds/vada/gen -name '*.java' -exec sed -i 's/[[:blank:]]*$//' {} +
     rm -rf web/src/gen
     cd proto && buf generate --template buf.gen.web.yaml --path vada/v1
 

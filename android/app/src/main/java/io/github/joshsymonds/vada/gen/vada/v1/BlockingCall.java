@@ -248,7 +248,7 @@ public  final class BlockingCall extends
    * @param value The start to set.
    */
   private void setStart(long value) {
-    
+
     start_ = value;
   }
   /**
@@ -286,7 +286,7 @@ public  final class BlockingCall extends
    * @param value The seconds to set.
    */
   private void setSeconds(long value) {
-    
+
     seconds_ = value;
   }
   /**

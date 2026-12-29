@@ -41,7 +41,7 @@ public  final class ListResponse extends
    *
    * <code>repeated .vada.v1.Session sessions = 1 [json_name = "sessions"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SessionOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SessionOrBuilder>
       getSessionsOrBuilderList() {
     return sessions_;
   }
@@ -182,7 +182,7 @@ public  final class ListResponse extends
    * @param value The seq to set.
    */
   private void setSeq(long value) {
-    
+
     seq_ = value;
   }
   /**

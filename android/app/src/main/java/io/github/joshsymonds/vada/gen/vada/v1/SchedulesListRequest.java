@@ -113,7 +113,7 @@ public  final class SchedulesListRequest extends
    * @param value The trimEnded to set.
    */
   private void setTrimEnded(boolean value) {
-    
+
     trimEnded_ = value;
   }
   /**

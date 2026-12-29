@@ -57,7 +57,7 @@ public interface WatchConversationResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.ConversationItem items = 4 [json_name = "items"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ConversationItem> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ConversationItem>
       getItemsList();
   /**
    * <pre>
@@ -104,7 +104,7 @@ public interface WatchConversationResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.EngineText unfinished = 6 [json_name = "unfinished"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.EngineText> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.EngineText>
       getUnfinishedList();
   /**
    * <pre>

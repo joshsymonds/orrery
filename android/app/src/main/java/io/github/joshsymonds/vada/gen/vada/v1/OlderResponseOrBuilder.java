@@ -17,7 +17,7 @@ public interface OlderResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.ConversationItem items = 1 [json_name = "items"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ConversationItem> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ConversationItem>
       getItemsList();
   /**
    * <pre>

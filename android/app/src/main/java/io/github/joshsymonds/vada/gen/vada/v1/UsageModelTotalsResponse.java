@@ -43,7 +43,7 @@ public  final class UsageModelTotalsResponse extends
    *
    * <code>repeated .vada.v1.UsageModelTotal totals = 1 [json_name = "totals"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageModelTotalOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageModelTotalOrBuilder>
       getTotalsOrBuilderList() {
     return totals_;
   }

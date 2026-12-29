@@ -44,7 +44,7 @@ public  final class HostRecentReading extends
    * @param value The at to set.
    */
   private void setAt(long value) {
-    
+
     at_ = value;
   }
   /**

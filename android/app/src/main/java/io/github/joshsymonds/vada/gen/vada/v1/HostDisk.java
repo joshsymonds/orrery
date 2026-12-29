@@ -43,7 +43,7 @@ public  final class HostDisk extends
    * @param value The usedPercent to set.
    */
   private void setUsedPercent(double value) {
-    
+
     usedPercent_ = value;
   }
   /**
@@ -81,7 +81,7 @@ public  final class HostDisk extends
    * @param value The readBytesPerSec to set.
    */
   private void setReadBytesPerSec(long value) {
-    
+
     readBytesPerSec_ = value;
   }
   /**
@@ -119,7 +119,7 @@ public  final class HostDisk extends
    * @param value The writeBytesPerSec to set.
    */
   private void setWriteBytesPerSec(long value) {
-    
+
     writeBytesPerSec_ = value;
   }
   /**

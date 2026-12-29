@@ -656,7 +656,7 @@ public  final class EngineBlock extends
    * @param value The isError to set.
    */
   private void setIsError(boolean value) {
-    
+
     isError_ = value;
   }
   /**
@@ -694,7 +694,7 @@ public  final class EngineBlock extends
    * @param value The truncated to set.
    */
   private void setTruncated(boolean value) {
-    
+
     truncated_ = value;
   }
   /**
@@ -734,7 +734,7 @@ public  final class EngineBlock extends
    * @param value The added to set.
    */
   private void setAdded(long value) {
-    
+
     added_ = value;
   }
   /**
@@ -773,7 +773,7 @@ public  final class EngineBlock extends
    * @param value The removed to set.
    */
   private void setRemoved(long value) {
-    
+
     removed_ = value;
   }
   /**

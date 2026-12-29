@@ -321,7 +321,7 @@ public  final class ConversationAck extends
    * @param value The seq to set.
    */
   private void setSeq(long value) {
-    
+
     seq_ = value;
   }
   /**

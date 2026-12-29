@@ -311,7 +311,7 @@ public  final class Device extends
    * @param value The created to set.
    */
   private void setCreated(long value) {
-    
+
     created_ = value;
   }
   /**
@@ -349,7 +349,7 @@ public  final class Device extends
    * @param value The lastSeen to set.
    */
   private void setLastSeen(long value) {
-    
+
     lastSeen_ = value;
   }
   /**

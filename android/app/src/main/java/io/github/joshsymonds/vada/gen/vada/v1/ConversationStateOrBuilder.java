@@ -37,7 +37,7 @@ public interface ConversationStateOrBuilder extends
    *
    * <code>repeated .vada.v1.WaitingMessage waiting = 3 [json_name = "waiting"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage>
       getWaitingList();
   /**
    * <pre>
@@ -152,7 +152,7 @@ public interface ConversationStateOrBuilder extends
    *
    * <code>repeated .vada.v1.PendingEvent pending = 9 [json_name = "pending"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.PendingEvent> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.PendingEvent>
       getPendingList();
   /**
    * <pre>
@@ -179,7 +179,7 @@ public interface ConversationStateOrBuilder extends
    *
    * <code>repeated .vada.v1.BackgroundTask background = 10 [json_name = "background"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.BackgroundTask> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.BackgroundTask>
       getBackgroundList();
   /**
    * <pre>

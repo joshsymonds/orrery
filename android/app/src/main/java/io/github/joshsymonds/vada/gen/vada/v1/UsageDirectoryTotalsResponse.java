@@ -41,7 +41,7 @@ public  final class UsageDirectoryTotalsResponse extends
    *
    * <code>repeated .vada.v1.UsageDirectoryTotal directories = 1 [json_name = "directories"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageDirectoryTotalOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageDirectoryTotalOrBuilder>
       getDirectoriesOrBuilderList() {
     return directories_;
   }

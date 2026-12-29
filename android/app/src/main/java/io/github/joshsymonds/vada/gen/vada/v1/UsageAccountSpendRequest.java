@@ -43,7 +43,7 @@ public  final class UsageAccountSpendRequest extends
    * @param value The to to set.
    */
   private void setTo(long value) {
-    
+
     to_ = value;
   }
   /**

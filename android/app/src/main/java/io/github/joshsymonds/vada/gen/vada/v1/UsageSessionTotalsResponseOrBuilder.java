@@ -17,7 +17,7 @@ public interface UsageSessionTotalsResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.UsageSessionTotal totals = 1 [json_name = "totals"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotal> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotal>
       getTotalsList();
   /**
    * <pre>

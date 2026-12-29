@@ -451,7 +451,7 @@ public  final class EngineRequest extends
    * @param value The refused to set.
    */
   private void setRefused(boolean value) {
-    
+
     refused_ = value;
   }
   /**

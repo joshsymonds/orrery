@@ -27,7 +27,7 @@ public interface InboxAckRequestOrBuilder extends
    *
    * <code>repeated .vada.v1.AlertAck alerts = 2 [json_name = "alerts"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.AlertAck> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.AlertAck>
       getAlertsList();
   /**
    * <pre>
@@ -53,7 +53,7 @@ public interface InboxAckRequestOrBuilder extends
    *
    * <code>repeated .vada.v1.ConversationAck conversations = 3 [json_name = "conversations"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ConversationAck> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ConversationAck>
       getConversationsList();
   /**
    * <pre>

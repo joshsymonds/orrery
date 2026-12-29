@@ -116,7 +116,7 @@ public  final class HostEntry extends
    * @param value The loadPercent to set.
    */
   private void setLoadPercent(double value) {
-    
+
     loadPercent_ = value;
   }
   /**
@@ -154,7 +154,7 @@ public  final class HostEntry extends
    * @param value The memoryPercent to set.
    */
   private void setMemoryPercent(double value) {
-    
+
     memoryPercent_ = value;
   }
   /**
@@ -192,7 +192,7 @@ public  final class HostEntry extends
    * @param value The reachable to set.
    */
   private void setReachable(boolean value) {
-    
+
     reachable_ = value;
   }
   /**
@@ -232,7 +232,7 @@ public  final class HostEntry extends
    * @param value The heard to set.
    */
   private void setHeard(long value) {
-    
+
     heard_ = value;
   }
   /**
@@ -271,7 +271,7 @@ public  final class HostEntry extends
    * @param value The inboxQueued to set.
    */
   private void setInboxQueued(int value) {
-    
+
     inboxQueued_ = value;
   }
   /**
@@ -309,7 +309,7 @@ public  final class HostEntry extends
    * @param value The inboxOldestAge to set.
    */
   private void setInboxOldestAge(long value) {
-    
+
     inboxOldestAge_ = value;
   }
   /**
@@ -347,7 +347,7 @@ public  final class HostEntry extends
    * @param value The waiting to set.
    */
   private void setWaiting(boolean value) {
-    
+
     waiting_ = value;
   }
   /**
@@ -386,7 +386,7 @@ public  final class HostEntry extends
    *
    * <code>repeated .vada.v1.HostStat stats = 9 [json_name = "stats"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HostStatOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HostStatOrBuilder>
       getStatsOrBuilderList() {
     return stats_;
   }
@@ -882,7 +882,7 @@ public  final class HostEntry extends
    *
    * <code>repeated .vada.v1.HostRecentReading recent = 15 [json_name = "recent"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HostRecentReadingOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.HostRecentReadingOrBuilder>
       getRecentOrBuilderList() {
     return recent_;
   }

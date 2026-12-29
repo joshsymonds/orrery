@@ -45,7 +45,7 @@ public  final class MarkSeenResponse extends
    * @param value The queued to set.
    */
   private void setQueued(boolean value) {
-    
+
     queued_ = value;
   }
   /**

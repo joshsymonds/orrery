@@ -41,7 +41,7 @@ public  final class PinsResolveResponse extends
    *
    * <code>repeated .vada.v1.PinsResolveEntry entries = 1 [json_name = "entries"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PinsResolveEntryOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.PinsResolveEntryOrBuilder>
       getEntriesOrBuilderList() {
     return entries_;
   }

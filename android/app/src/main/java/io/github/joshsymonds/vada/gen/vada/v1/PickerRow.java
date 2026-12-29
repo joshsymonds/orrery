@@ -451,7 +451,7 @@ public  final class PickerRow extends
    * @param value The prompt to set.
    */
   private void setPrompt(boolean value) {
-    
+
     prompt_ = value;
   }
   /**

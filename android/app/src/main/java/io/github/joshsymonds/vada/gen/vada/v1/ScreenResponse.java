@@ -45,7 +45,7 @@ public  final class ScreenResponse extends
    */
   private void setScreen(com.google.protobuf.ByteString value) {
     java.util.Objects.requireNonNull(value);
-  
+
     screen_ = value;
   }
   /**

@@ -49,7 +49,7 @@ public  final class ScheduleRun extends
    * @param value The number to set.
    */
   private void setNumber(long value) {
-    
+
     number_ = value;
   }
   /**
@@ -221,7 +221,7 @@ public  final class ScheduleRun extends
    * @param value The due to set.
    */
   private void setDue(long value) {
-    
+
     due_ = value;
   }
   /**
@@ -259,7 +259,7 @@ public  final class ScheduleRun extends
    * @param value The started to set.
    */
   private void setStarted(long value) {
-    
+
     started_ = value;
   }
   /**
@@ -297,7 +297,7 @@ public  final class ScheduleRun extends
    * @param value The missed to set.
    */
   private void setMissed(long value) {
-    
+
     missed_ = value;
   }
   /**

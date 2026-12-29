@@ -13,7 +13,7 @@ public interface TabsSyncResponseOrBuilder extends
   /**
    * <code>repeated .vada.v1.SharedTab tabs = 1 [json_name = "tabs"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.SharedTab> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.SharedTab>
       getTabsList();
   /**
    * <code>repeated .vada.v1.SharedTab tabs = 1 [json_name = "tabs"];</code>

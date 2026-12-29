@@ -180,7 +180,7 @@ public  final class LimitQuestion extends
    * @param value The reset to set.
    */
   private void setReset(long value) {
-    
+
     reset_ = value;
   }
   /**
@@ -215,7 +215,7 @@ public  final class LimitQuestion extends
    *
    * <code>repeated .vada.v1.LimitChoice choices = 4 [json_name = "choices"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.LimitChoiceOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.LimitChoiceOrBuilder>
       getChoicesOrBuilderList() {
     return choices_;
   }

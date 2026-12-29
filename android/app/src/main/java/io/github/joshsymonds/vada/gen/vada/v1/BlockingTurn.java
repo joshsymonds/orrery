@@ -44,7 +44,7 @@ public  final class BlockingTurn extends
    * @param value The ended to set.
    */
   private void setEnded(long value) {
-    
+
     ended_ = value;
   }
   /**
@@ -82,7 +82,7 @@ public  final class BlockingTurn extends
    * @param value The blockedSeconds to set.
    */
   private void setBlockedSeconds(long value) {
-    
+
     blockedSeconds_ = value;
   }
   /**
@@ -187,7 +187,7 @@ public  final class BlockingTurn extends
    * @param value The long to set.
    */
   private void setLong(boolean value) {
-    
+
     long_ = value;
   }
   /**

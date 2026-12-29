@@ -29,7 +29,7 @@ public  final class TabsSyncResponse extends
   /**
    * <code>repeated .vada.v1.SharedTab tabs = 1 [json_name = "tabs"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SharedTabOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SharedTabOrBuilder>
       getTabsOrBuilderList() {
     return tabs_;
   }

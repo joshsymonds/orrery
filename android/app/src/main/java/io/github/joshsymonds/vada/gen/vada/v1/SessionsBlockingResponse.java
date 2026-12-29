@@ -41,7 +41,7 @@ public  final class SessionsBlockingResponse extends
    *
    * <code>repeated .vada.v1.BlockingTurn turns = 1 [json_name = "turns"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.BlockingTurnOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.BlockingTurnOrBuilder>
       getTurnsOrBuilderList() {
     return turns_;
   }
@@ -182,7 +182,7 @@ public  final class SessionsBlockingResponse extends
    * @param value The blockedSeconds to set.
    */
   private void setBlockedSeconds(long value) {
-    
+
     blockedSeconds_ = value;
   }
   /**

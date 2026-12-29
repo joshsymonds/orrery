@@ -383,7 +383,7 @@ public  final class Alert extends
    * @param value The time to set.
    */
   private void setTime(long value) {
-    
+
     time_ = value;
   }
   /**
@@ -421,7 +421,7 @@ public  final class Alert extends
    * @param value The quiet to set.
    */
   private void setQuiet(boolean value) {
-    
+
     quiet_ = value;
   }
   /**
@@ -459,7 +459,7 @@ public  final class Alert extends
    * @param value The seen to set.
    */
   private void setSeen(long value) {
-    
+
     seen_ = value;
   }
   /**

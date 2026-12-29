@@ -17,7 +17,7 @@ public interface NoticesListResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.ListedNotice notices = 1 [json_name = "notices"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ListedNotice> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ListedNotice>
       getNoticesList();
   /**
    * <pre>

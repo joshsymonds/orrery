@@ -41,7 +41,7 @@ public  final class ProposeResponse extends
    *
    * <code>repeated .vada.v1.StartProposal proposals = 1 [json_name = "proposals"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.StartProposalOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.StartProposalOrBuilder>
       getProposalsOrBuilderList() {
     return proposals_;
   }

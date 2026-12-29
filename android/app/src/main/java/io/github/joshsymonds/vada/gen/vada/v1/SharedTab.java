@@ -80,7 +80,7 @@ public  final class SharedTab extends
   /**
    * <code>repeated .vada.v1.TabTarget targets = 2 [json_name = "targets"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.TabTargetOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.TabTargetOrBuilder>
       getTargetsOrBuilderList() {
     return targets_;
   }
@@ -271,7 +271,7 @@ public  final class SharedTab extends
    * @param value The pinned to set.
    */
   private void setPinned(boolean value) {
-    
+
     pinned_ = value;
   }
   /**

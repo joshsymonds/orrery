@@ -43,7 +43,7 @@ public  final class HostMemory extends
    * @param value The percent to set.
    */
   private void setPercent(double value) {
-    
+
     percent_ = value;
   }
   /**
@@ -81,7 +81,7 @@ public  final class HostMemory extends
    * @param value The totalBytes to set.
    */
   private void setTotalBytes(long value) {
-    
+
     totalBytes_ = value;
   }
   /**
@@ -119,7 +119,7 @@ public  final class HostMemory extends
    * @param value The availableBytes to set.
    */
   private void setAvailableBytes(long value) {
-    
+
     availableBytes_ = value;
   }
   /**

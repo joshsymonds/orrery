@@ -316,7 +316,7 @@ public  final class ListedNotice extends
    * @param value The time to set.
    */
   private void setTime(long value) {
-    
+
     time_ = value;
   }
   /**
@@ -354,7 +354,7 @@ public  final class ListedNotice extends
    * @param value The read to set.
    */
   private void setRead(boolean value) {
-    
+
     read_ = value;
   }
   /**

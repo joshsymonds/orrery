@@ -37,7 +37,7 @@ public interface RouteRegistryOrBuilder extends
    *
    * <code>repeated .vada.v1.RouteSeat seats = 2 [json_name = "seats"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.RouteSeat> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.RouteSeat>
       getSeatsList();
   /**
    * <pre>
@@ -63,7 +63,7 @@ public interface RouteRegistryOrBuilder extends
    *
    * <code>repeated .vada.v1.RouteContext contexts = 3 [json_name = "contexts"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.RouteContext> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.RouteContext>
       getContextsList();
   /**
    * <pre>

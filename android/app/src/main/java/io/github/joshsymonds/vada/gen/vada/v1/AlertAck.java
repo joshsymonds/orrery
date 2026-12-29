@@ -174,7 +174,7 @@ public  final class AlertAck extends
    * @param value The time to set.
    */
   private void setTime(long value) {
-    
+
     time_ = value;
   }
   /**

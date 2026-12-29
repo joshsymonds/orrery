@@ -17,7 +17,7 @@ public interface UsageReadingsResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.UsageReading readings = 1 [json_name = "readings"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageReading> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageReading>
       getReadingsList();
   /**
    * <pre>

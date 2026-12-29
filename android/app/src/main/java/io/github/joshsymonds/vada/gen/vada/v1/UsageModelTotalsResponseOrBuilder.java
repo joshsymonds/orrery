@@ -18,7 +18,7 @@ public interface UsageModelTotalsResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.UsageModelTotal totals = 1 [json_name = "totals"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageModelTotal> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageModelTotal>
       getTotalsList();
   /**
    * <pre>

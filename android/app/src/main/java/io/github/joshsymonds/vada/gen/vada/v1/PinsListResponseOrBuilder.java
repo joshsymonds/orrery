@@ -17,7 +17,7 @@ public interface PinsListResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.Pin pins = 1 [json_name = "pins"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Pin> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.Pin>
       getPinsList();
   /**
    * <pre>

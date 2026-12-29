@@ -114,7 +114,7 @@ public  final class ScreenRequest extends
    * @param value The ansi to set.
    */
   private void setAnsi(boolean value) {
-    
+
     ansi_ = value;
   }
   /**
@@ -152,7 +152,7 @@ public  final class ScreenRequest extends
    * @param value The history to set.
    */
   private void setHistory(int value) {
-    
+
     history_ = value;
   }
   /**

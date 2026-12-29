@@ -41,7 +41,7 @@ public  final class UsageSessionTotalsResponse extends
    *
    * <code>repeated .vada.v1.UsageSessionTotal totals = 1 [json_name = "totals"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalOrBuilder>
       getTotalsOrBuilderList() {
     return totals_;
   }

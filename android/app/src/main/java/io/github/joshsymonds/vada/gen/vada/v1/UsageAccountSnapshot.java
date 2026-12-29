@@ -3018,7 +3018,7 @@ public  final class UsageAccountSnapshot extends
     /**
      * <code>repeated .vada.v1.UsageAccountSnapshot.Source sources = 3 [json_name = "sources"];</code>
      */
-    java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Source> 
+    java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Source>
         getSourcesList();
     /**
      * <code>repeated .vada.v1.UsageAccountSnapshot.Source sources = 3 [json_name = "sources"];</code>
@@ -3083,7 +3083,7 @@ public  final class UsageAccountSnapshot extends
     /**
      * <code>repeated .vada.v1.UsageAccountSnapshot.Window windows = 7 [json_name = "windows"];</code>
      */
-    java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Window> 
+    java.util.List<io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Window>
         getWindowsList();
     /**
      * <code>repeated .vada.v1.UsageAccountSnapshot.Window windows = 7 [json_name = "windows"];</code>
@@ -3229,7 +3229,7 @@ public  final class UsageAccountSnapshot extends
     /**
      * <code>repeated .vada.v1.UsageAccountSnapshot.Source sources = 3 [json_name = "sources"];</code>
      */
-    public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.SourceOrBuilder> 
+    public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.SourceOrBuilder>
         getSourcesOrBuilderList() {
       return sources_;
     }
@@ -3470,7 +3470,7 @@ public  final class UsageAccountSnapshot extends
     /**
      * <code>repeated .vada.v1.UsageAccountSnapshot.Window windows = 7 [json_name = "windows"];</code>
      */
-    public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.WindowOrBuilder> 
+    public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.WindowOrBuilder>
         getWindowsOrBuilderList() {
       return windows_;
     }
@@ -3575,7 +3575,7 @@ public  final class UsageAccountSnapshot extends
      * @param value The unavailable to set.
      */
     private void setUnavailable(boolean value) {
-      
+
       unavailable_ = value;
     }
     /**
@@ -4856,7 +4856,7 @@ public  final class UsageAccountSnapshot extends
    * @param value The revision to set.
    */
   private void setRevision(long value) {
-    
+
     revision_ = value;
   }
   /**
@@ -4894,7 +4894,7 @@ public  final class UsageAccountSnapshot extends
    * @param value The complete to set.
    */
   private void setComplete(boolean value) {
-    
+
     complete_ = value;
   }
   /**
@@ -4921,7 +4921,7 @@ public  final class UsageAccountSnapshot extends
   /**
    * <code>repeated .vada.v1.UsageAccountSnapshot.Row rows = 3 [json_name = "rows"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.RowOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.RowOrBuilder>
       getRowsOrBuilderList() {
     return rows_;
   }
@@ -5015,7 +5015,7 @@ public  final class UsageAccountSnapshot extends
   /**
    * <code>repeated .vada.v1.UsageAccountSnapshot.Removal removals = 4 [json_name = "removals"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.RemovalOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.RemovalOrBuilder>
       getRemovalsOrBuilderList() {
     return removals_;
   }

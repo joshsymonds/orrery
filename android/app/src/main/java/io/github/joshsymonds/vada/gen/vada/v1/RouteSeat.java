@@ -798,7 +798,7 @@ public  final class RouteSeat extends
    * @param value The insecure to set.
    */
   private void setInsecure(boolean value) {
-    
+
     insecure_ = value;
   }
   /**
@@ -836,7 +836,7 @@ public  final class RouteSeat extends
    * @param value The stripCacheControl to set.
    */
   private void setStripCacheControl(boolean value) {
-    
+
     stripCacheControl_ = value;
   }
   /**
@@ -874,7 +874,7 @@ public  final class RouteSeat extends
    * @param value The strictStructuredOutput to set.
    */
   private void setStrictStructuredOutput(boolean value) {
-    
+
     strictStructuredOutput_ = value;
   }
   /**
@@ -912,7 +912,7 @@ public  final class RouteSeat extends
    * @param value The maxInputTokens to set.
    */
   private void setMaxInputTokens(long value) {
-    
+
     maxInputTokens_ = value;
   }
   /**

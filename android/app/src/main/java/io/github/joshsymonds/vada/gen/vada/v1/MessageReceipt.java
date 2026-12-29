@@ -176,7 +176,7 @@ public  final class MessageReceipt extends
    * @param value The at to set.
    */
   private void setAt(long value) {
-    
+
     at_ = value;
   }
   /**
@@ -348,7 +348,7 @@ public  final class MessageReceipt extends
    * @param value The queued to set.
    */
   private void setQueued(boolean value) {
-    
+
     queued_ = value;
   }
   /**

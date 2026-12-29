@@ -37,7 +37,7 @@ public interface HostStatusResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.HostStat stats = 2 [json_name = "stats"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HostStat> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HostStat>
       getStatsList();
   /**
    * <pre>
@@ -85,7 +85,7 @@ public interface HostStatusResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.HostEntry hosts = 4 [json_name = "hosts"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HostEntry> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HostEntry>
       getHostsList();
   /**
    * <pre>

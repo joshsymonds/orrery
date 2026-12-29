@@ -338,7 +338,7 @@ public  final class HeadlessSession extends
    * @param value The changed to set.
    */
   private void setChanged(long value) {
-    
+
     changed_ = value;
   }
   /**
@@ -376,7 +376,7 @@ public  final class HeadlessSession extends
    * @param value The seen to set.
    */
   private void setSeen(long value) {
-    
+
     seen_ = value;
   }
   /**
@@ -555,7 +555,7 @@ public  final class HeadlessSession extends
    * @param value The newestReply to set.
    */
   private void setNewestReply(long value) {
-    
+
     newestReply_ = value;
   }
   /**
@@ -594,7 +594,7 @@ public  final class HeadlessSession extends
    * @param value The archived to set.
    */
   private void setArchived(boolean value) {
-    
+
     archived_ = value;
   }
   /**
@@ -706,7 +706,7 @@ public  final class HeadlessSession extends
    * @param value The putOff to set.
    */
   private void setPutOff(boolean value) {
-    
+
     putOff_ = value;
   }
   /**
@@ -747,7 +747,7 @@ public  final class HeadlessSession extends
    * @param value The ended to set.
    */
   private void setEnded(boolean value) {
-    
+
     ended_ = value;
   }
   /**
@@ -786,7 +786,7 @@ public  final class HeadlessSession extends
    * @param value The endedAt to set.
    */
   private void setEndedAt(long value) {
-    
+
     endedAt_ = value;
   }
   /**
@@ -891,7 +891,7 @@ public  final class HeadlessSession extends
    * @param value The started to set.
    */
   private void setStarted(long value) {
-    
+
     started_ = value;
   }
   /**
@@ -1767,7 +1767,7 @@ public  final class HeadlessSession extends
    *
    * <code>repeated .vada.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
    */
-  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SchedulerHostStatusOrBuilder> 
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.SchedulerHostStatusOrBuilder>
       getSchedulerHostsOrBuilderList() {
     return schedulerHosts_;
   }

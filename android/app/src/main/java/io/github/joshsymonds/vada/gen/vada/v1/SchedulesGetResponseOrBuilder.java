@@ -36,7 +36,7 @@ public interface SchedulesGetResponseOrBuilder extends
    *
    * <code>repeated .vada.v1.ScheduleRun runs = 2 [json_name = "runs"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ScheduleRun> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ScheduleRun>
       getRunsList();
   /**
    * <pre>

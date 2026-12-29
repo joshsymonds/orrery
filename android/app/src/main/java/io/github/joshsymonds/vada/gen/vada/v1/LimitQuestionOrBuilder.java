@@ -67,7 +67,7 @@ public interface LimitQuestionOrBuilder extends
    *
    * <code>repeated .vada.v1.LimitChoice choices = 4 [json_name = "choices"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.LimitChoice> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.LimitChoice>
       getChoicesList();
   /**
    * <pre>

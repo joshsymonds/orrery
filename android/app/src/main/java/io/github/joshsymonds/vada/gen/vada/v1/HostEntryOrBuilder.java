@@ -110,7 +110,7 @@ public interface HostEntryOrBuilder extends
    *
    * <code>repeated .vada.v1.HostStat stats = 9 [json_name = "stats"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HostStat> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HostStat>
       getStatsList();
   /**
    * <pre>
@@ -238,7 +238,7 @@ public interface HostEntryOrBuilder extends
    *
    * <code>repeated .vada.v1.HostRecentReading recent = 15 [json_name = "recent"];</code>
    */
-  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HostRecentReading> 
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.HostRecentReading>
       getRecentList();
   /**
    * <pre>

@@ -179,7 +179,7 @@ public  final class LimitChoice extends
    * @param value The billed to set.
    */
   private void setBilled(boolean value) {
-    
+
     billed_ = value;
   }
   /**
@@ -217,7 +217,7 @@ public  final class LimitChoice extends
    * @param value The wait to set.
    */
   private void setWait(boolean value) {
-    
+
     wait_ = value;
   }
   /**
