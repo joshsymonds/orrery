@@ -27,7 +27,7 @@ func withCheckout(ctx context.Context, dir string, use func(string) error) (*wir
 		return nil, fmt.Errorf("monitor checkout: %w", err)
 	}
 	defer w.Close()
-	if err := watchCheckoutPath(w, filepath.Join(root, ".git")); err != nil {
+	if err := watchWorktree(w, root); err != nil {
 		return nil, err
 	}
 	before, err := identifyCheckout(ctx, root)
@@ -53,12 +53,29 @@ func withCheckout(ctx context.Context, dir string, use func(string) error) (*wir
 	return before, nil
 }
 
+// A node can supply a separate Git directory. In that case there need
+// not be a .git entry. Always watch the worktree and Git's actual paths.
+func watchWorktree(w *inotify.Inotify, root string) error {
+	if err := watchCheckoutPath(w, root); err != nil {
+		return err
+	}
+	dot := filepath.Join(root, ".git")
+	if _, err := os.Lstat(dot); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return watchCheckoutEntry(w, dot)
+}
+
 func watchCheckoutPath(w *inotify.Inotify, path string) error {
 	if parent := filepath.Dir(path); parent != path {
 		if err := watchCheckoutPath(w, parent); err != nil {
 			return err
 		}
 	}
+	return watchCheckoutEntry(w, path)
+}
+
+func watchCheckoutEntry(w *inotify.Inotify, path string) error {
 	mask := uint32(unix.IN_MOVE_SELF | unix.IN_DELETE_SELF | unix.IN_DONT_FOLLOW | unix.IN_MASK_ADD)
 	// A linked worktree uses regular files for .git and commondir.
 	info, err := os.Lstat(path)
@@ -82,14 +99,7 @@ func roleCheckout(ctx context.Context, q *wire.CommandWork) (*wire.CommandSource
 		if q.Repository == q.Directory {
 			return cleanSource(ctx, l, q.Comparison)
 		}
-		head, dirty, err := roleHead(ctx, l)
-		if err != nil {
-			return err
-		}
-		if head != q.Comparison || dirty {
-			return errors.New("role checkout changed before launch")
-		}
-		return nil
+		return validateRoleHead(ctx, l, q.Comparison)
 	})
 	if err != nil {
 		return nil, err

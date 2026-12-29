@@ -15,7 +15,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/portable"
 )
 
 // A project groups linked checkouts for placement and fairness. It carries
@@ -104,29 +104,40 @@ func checkoutVersion(host string, id *wire.CheckoutIdentity) string {
 	return gitProject(host, id.CommonId) + "." + digestOf(id.AdminId)
 }
 
-func (c *Controller) rememberCheckout(
-	ctx context.Context,
-	h hostexec.Host,
-	host, dir, repo, base string,
-	env *v1.ProjectEnvironment,
-) {
-	node, ok := h.(commandNode)
-	if !ok || env.GetVersion() == "" {
-		return
+// A current node returns the checked revision together with the identity.
+// For older nodes retain the original validation without granting a mapping.
+func (c *Controller) validateRole(
+	ctx context.Context, l portable.Location, host, base string, env *v1.ProjectEnvironment, shared bool,
+) error {
+	repo := l.Dir + "-source"
+	if shared {
+		repo = l.Dir
 	}
-	answer, err := node.RunCommand(ctx, &wire.CommandWork{
-		Operation: wire.CommandOperation_COMMAND_OPERATION_CHECKOUT, Execution: rand.Text(), Directory: dir, Repository: repo, Comparison: base,
-	})
-	id := answer.GetSource().GetCheckout()
-	if err == nil && answer.GetSource().GetRevision() == base && id.GetCommonId() != "" && id.GetAdminId() != "" {
-		err = persist(
-			profilePath(c.root, "mapped-"+checkoutVersion(host, id)),
-			mappedSource{Workspace: dir, Source: sourceKey(env)},
-		)
+	if node, ok := l.Host.(commandNode); ok && env.GetVersion() != "" {
+		answer, err := node.RunCommand(ctx, &wire.CommandWork{
+			Operation: wire.CommandOperation_COMMAND_OPERATION_CHECKOUT,
+			Execution: rand.Text(), Directory: l.Dir, Repository: repo, Comparison: base,
+		})
+		src := answer.GetSource()
+		id := src.GetCheckout()
+		if err == nil && src.GetRevision() == base && id.GetCommonId() != "" && id.GetAdminId() != "" {
+			p, failure := c.approvedProfile(env.Version)
+			if failure != nil {
+				return failure
+			}
+			return persist(
+				profilePath(c.root, "mapped-"+checkoutVersion(host, id)),
+				mappedSource{Workspace: l.Dir, Source: p.Source},
+			)
+		}
+		if err != nil {
+			c.log.WarnContext(ctx, "could not bind remote checkout for ordinary scheduling", "error", err)
+		}
 	}
-	if err != nil {
-		c.log.WarnContext(ctx, "could not bind remote checkout for ordinary scheduling", "error", err)
+	if shared {
+		return cleanSource(ctx, l, base)
 	}
+	return validateRoleHead(ctx, l, base)
 }
 
 func (c *Controller) sessionEnvironment(

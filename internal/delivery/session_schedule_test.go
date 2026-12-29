@@ -416,7 +416,7 @@ func TestRoleReplacementDuringPlacement(t *testing.T) {
 	if failure != nil || id.Common != filepath.Join(dir, ".git") {
 		t.Fatal("did not substitute a standalone clone", id, failure)
 	}
-	if exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("builder", id)) {
+	if err == nil || exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("builder", id)) {
 		t.Fatal("replacement acquired the controller source", err)
 	}
 }

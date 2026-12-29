@@ -62,7 +62,9 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 		if failure := placeSnapshot(ctx, checkout, s.roleRepository(i), i.Base); failure != nil {
 			return failure
 		}
-		c.rememberCheckout(ctx, h, start.Host, dir, dir, i.Base, s.Environment)
+		if failure := c.validateRole(ctx, checkout, start.Host, i.Base, s.Environment, true); failure != nil {
+			return failure
+		}
 		start.Workspace, start.PreparedWorktree = dir, dir
 		return nil
 	}
@@ -74,19 +76,25 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 	} else if a.Host != start.Host || a.Status.Phase != passed {
 		return errors.New("preparation belongs to another host or did not pass")
 	}
-	head, dirty, err := roleHead(ctx, checkout)
-	if err != nil {
+	if err := c.validateRole(ctx, checkout, start.Host, i.Base, s.Environment, false); err != nil {
 		return err
 	}
-	if head != i.Base || dirty {
-		return errors.New("role checkout changed before launch")
-	}
-	c.rememberCheckout(ctx, h, start.Host, dir, dir+"-source", i.Base, s.Environment)
 	start.Workspace = dir
 	if start.ReadOnly {
 		start.PreparedWorktree = dir
 	}
 	return c.sendInputs(ctx, s, i, checkout)
+}
+
+func validateRoleHead(ctx context.Context, l portable.Location, base string) error {
+	head, dirty, err := roleHead(ctx, l)
+	if err != nil {
+		return err
+	}
+	if head != base || dirty {
+		return errors.New("role checkout changed before launch")
+	}
+	return nil
 }
 
 func roleHead(ctx context.Context, l portable.Location) (string, bool, error) {

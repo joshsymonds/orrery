@@ -446,7 +446,7 @@ func checkFirstApproval(t *testing.T, committed bool) {
 	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
 	ctx := t.Context()
 	fresh := t.TempDir()
-	f.shell(t, "git clone -q . "+fresh)
+	f.shell(t, "git clone -q . "+fresh+"; cd "+fresh+"; touch flake.nix flake.lock; git add .; "+commit)
 	got, err := f.runCommand(ctx, "actor", f.host, fresh, &v1.RunCommandRequest{
 		OperationId: "ordinary", Host: "builder", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
 	})
@@ -469,7 +469,7 @@ func checkFirstApproval(t *testing.T, committed bool) {
 	}
 	s := f.state(t)
 	s.agreement().Repository = fresh
-	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools, Export: []string{"EXAMPLE_VALUE"}, Bindings: map[string]string{"EXAMPLE_VALUE": "private"}}, ""); err != nil {
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: "flake", Shell: "ci"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if committed {
@@ -481,7 +481,7 @@ func checkFirstApproval(t *testing.T, committed bool) {
 		}
 		s = f.state(t)
 		s.agreement().Repository = fresh
-		if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: "flake", Shell: "ci"}, ""); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.save(ctx, s); err != nil {
