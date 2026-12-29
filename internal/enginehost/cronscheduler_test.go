@@ -558,7 +558,7 @@ func newGoalFireTest(t *testing.T) (*fireTest, *Goals) {
 	fx := newFireTest(db, newFakeFireDeliver(), cronTestNow())
 	c := &Goals{
 		DB: db, Manager: NewManager(Config{Store: db}), Logger: fx.sched.logger,
-		Wake: fx.sched.Changed, DeliverEvent: fx.deliver.Deliver,
+		Now: fx.clock.read, Wake: fx.sched.Changed, DeliverEvent: fx.deliver.Deliver,
 	}
 	fx.sched.Goals = c
 	return fx, c
