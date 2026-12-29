@@ -66,7 +66,12 @@ type Controller struct {
 	flights   sync.Map // execution to its running driver
 	placing   placer
 
-	commandWake chan struct{}
+	// CommandPending durably registers a session's first asynchronous submission.
+	// Set before Start. Recovery may retry the same actor and operation after a crash.
+	CommandPending func(ctx context.Context, actor, operation string) error
+	// CommandChanged schedules a wake check after committing a terminal result.
+	CommandChanged func()
+	commandWake    chan struct{}
 	// WorkerScope is the configured systemd-run path, set before Start.
 	WorkerScope string
 	// Integrator prepares the commits that a project publishes. New has it run the command of the agreed policy. Another

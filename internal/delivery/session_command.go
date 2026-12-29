@@ -3,7 +3,6 @@ package delivery
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -53,7 +52,7 @@ func (c *Controller) runCommand(
 		q.Readback {
 		return nil, invalid("supply the Design for a commissioned command")
 	}
-	id := fmt.Sprintf("run-%x", sha256.Sum256([]byte(actor+"\x00"+q.OperationId)))
+	id := sessionCommandID(actor, q.OperationId)
 	gate := c.gate(id)
 	gate.Lock()
 	if q.Schedule != nil || exists(filepath.Join(c.root, "commands", id), planFile) {
