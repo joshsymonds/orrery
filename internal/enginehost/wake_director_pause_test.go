@@ -147,6 +147,7 @@ func TestWakeMixedPause(t *testing.T) {
 		{name: "deadline", mode: "all"},
 		{name: "design", mode: "any", design: "D"},
 		{name: "unsent", mode: "any", busy: true},
+		{name: "unsent-all", mode: "all", busy: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, actor := t.Context(), tc.name
@@ -204,6 +205,7 @@ func TestWakeMixedPause(t *testing.T) {
 			}
 			ordinary = "passed"
 			if tc.busy {
+				director = "passed"
 				busy = true
 				pass(now)
 				busy = false

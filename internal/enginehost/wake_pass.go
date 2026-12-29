@@ -209,7 +209,12 @@ func (c *Goals) designTrigger(ctx context.Context, w *wakeSchedule) (designTrigg
 		return designTrigger{}, fmt.Errorf("wake design: %w", err)
 	}
 	changed := fingerprint != w.Design
-	return designTrigger{fingerprint: fingerprint, revoked: !allowed, changed: changed && !notice, mandatory: changed && notice}, nil
+	return designTrigger{
+		fingerprint: fingerprint,
+		revoked:     !allowed,
+		changed:     changed && !notice,
+		mandatory:   changed && notice,
+	}, nil
 }
 
 func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
@@ -235,11 +240,18 @@ func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time
 		// fallback armed if that turn did not report on this Goal.
 		w.Design, updated = d.fingerprint, true
 	}
-	if w.Status == wakePending && (!d.mandatory || w.Goal != "") {
-		paused := d.paused || len(results) < len(w.Steps)+len(w.Commands)
-		return c.nextWake(ctx, w, now, updated, paused)
-	}
-	if w.Status == wakePending {
+	return c.commitDecision(ctx, w, now, kind, d, updated)
+}
+
+func (c *Goals) commitDecision(
+	ctx context.Context,
+	w *wakeSchedule,
+	now time.Time,
+	kind string,
+	d designTrigger,
+	updated bool,
+) (time.Time, error) {
+	if d.mandatory && w.Status == wakePending && w.Goal == "" {
 		w.Status = wakeFired
 		// The mandatory notice has no result references. Release the
 		// selected completions to their ordinary routes.
@@ -252,7 +264,8 @@ func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time
 		return time.Time{}, err
 	}
 	if w.Status == wakePending {
-		return c.nextWake(ctx, w, now, updated)
+		paused := d.paused || len(w.Results) < len(w.Steps)+len(w.Commands)
+		return c.nextWake(ctx, w, now, updated, paused)
 	}
 	if saveErr := c.saveWake(ctx, w, now, w.Goal != ""); saveErr != nil || w.Goal != "" {
 		return time.Time{}, saveErr
@@ -271,7 +284,7 @@ func (w *wakeSchedule) prompt() DeliverRequest {
 	)
 	switch w.Kind {
 	case wakeExplicit:
-		if refs := w.summary(); len(body)+len(refs) < store.StepEndBlockCap/2 {
+		if refs := w.summary(false); len(body)+len(refs) < store.StepEndBlockCap/2 {
 			body += " " + refs
 		}
 	case wakeCommand:
@@ -374,10 +387,13 @@ func (c *Goals) sendWake(ctx context.Context, w *wakeSchedule, r DeliverRequest,
 	return err
 }
 
-func (w *wakeSchedule) summary() string {
+func (w *wakeSchedule) summary(paused bool) string {
 	states := make([]string, 0, len(w.Results))
 	for _, r := range w.Results {
 		states = append(states, r.Ref+" "+r.Phase)
+	}
+	if paused {
+		states = append(states, "Design paused")
 	}
 	return strings.Join(states, ", ")
 }
@@ -441,11 +457,7 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, up
 		}
 		reconsider = g.ReconsiderAt
 		if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
-			state := w.summary()
-			if paused {
-				state = strings.TrimPrefix(state+", Design paused", ", ")
-			}
-			w.Status, w.Reason = wakeFired, "reconsider: "+state
+			w.Status, w.Reason = wakeFired, "reconsider: "+w.summary(paused)
 			return time.Time{}, c.saveWake(ctx, w, now, true)
 		}
 	}
