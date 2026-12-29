@@ -14,6 +14,10 @@ func directInstruction(words, intent, target string) bool {
 }
 
 func instructionClause(words, intent, target string) (string, bool) {
+	return instructionWithProject(words, intent, target, "")
+}
+
+func instructionWithProject(words, intent, target, project string) (string, bool) {
 	intent = strings.TrimSpace(intent)
 	before, after, found := strings.Cut(strings.TrimSpace(words), intent)
 	if intent == "" || !found || !questionPrefix(before) || !questionSuffix(intent, after) {
@@ -25,6 +29,12 @@ func instructionClause(words, intent, target string) (string, bool) {
 		intent += "."
 	}
 	clause := unquoteTarget(intent, target)
+	if project != "" {
+		clause = unquoteTarget(clause, project)
+		if strings.Trim(strings.TrimPrefix(clause, project), ".,!") == "" {
+			return "", false
+		}
+	}
 	// An isolated quotation of the target supplies no instruction.
 	if quotedTurn(clause) || clause != intent && strings.Trim(strings.TrimPrefix(clause, target), ".,!") == "" {
 		return "", false

@@ -496,7 +496,7 @@ func TestSchedulerIntentInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.decideScheduling(t.Context(), "read", "What is waiting?", string(history), s); err != nil {
+	if _, err := c.decideScheduling(t.Context(), "read", "What is waiting?", string(history), s, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(c.schedulingFacts(s), "irrelevant queued command") {
