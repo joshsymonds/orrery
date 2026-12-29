@@ -33,8 +33,18 @@ func TestGoalStopBeforeReplacement(t *testing.T) {
 	}
 	d := &retryGoalInterrupt{}
 	c.Manager.sessions[id] = &liveSession{id: id, turning: true, sess: &session.Attached{Driver: d}}
-	limitOps(t, &c, store.EnginePrompt{ID: id, WriteID: "current", Sender: store.PromptSenderEvent, PromptID: nextGoalPrompt(&g)}, store.EnginePromptState{ID: id, WriteID: "current", State: store.PromptStarted})
-	if _, err = c.apply(ctx, "", goalControl, goal.Command{Session: id, Operation: "stop", Action: "cancel"}); err != nil {
+	limitOps(
+		t,
+		&c,
+		store.EnginePrompt{ID: id, WriteID: "current", Sender: store.PromptSenderEvent, PromptID: nextGoalPrompt(&g)},
+		store.EnginePromptState{ID: id, WriteID: "current", State: store.PromptStarted},
+	)
+	if _, err = c.apply(
+		ctx,
+		"",
+		goalControl,
+		goal.Command{Session: id, Operation: "stop", Action: "cancel"},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if d.sent != 1 {
@@ -85,7 +95,12 @@ func TestGoalResumeAfterInterrupt(t *testing.T) {
 	const id = cronFireSession
 	storeWaitingGoal(t, c, now, time.Time{}, "child")
 	limitOps(t, c, store.StepAdd{ID: "child", Caller: store.Caller{Session: id}}, store.EngineInterrupt{ID: id})
-	if _, err := c.apply(ctx, "", goalControl, goal.Command{Session: id, Action: goalResume, Operation: "resume"}); err != nil {
+	if _, err := c.apply(
+		ctx,
+		"",
+		goalControl,
+		goal.Command{Session: id, Action: goalResume, Operation: "resume"},
+	); err != nil {
 		t.Fatal(err)
 	}
 	next, err := c.reconcile(ctx, id, now)
@@ -117,7 +132,16 @@ func TestGoalDispatchReceiptRetry(t *testing.T) {
 		t.Fatalf("dispatch %v, saved %s ready=%t, %v", err, g.Status, g.Ready, readErr)
 	}
 	c.Manager.store = db
-	limitOps(t, &c, store.EnginePrompt{ID: cronFireSession, Sender: store.PromptSenderEvent, WriteID: "sent", PromptID: nextGoalPrompt(&g)})
+	limitOps(
+		t,
+		&c,
+		store.EnginePrompt{
+			ID:       cronFireSession,
+			Sender:   store.PromptSenderEvent,
+			WriteID:  "sent",
+			PromptID: nextGoalPrompt(&g),
+		},
+	)
 	if _, err = c.reconcile(ctx, cronFireSession, now); err != nil {
 		t.Fatal(err)
 	}

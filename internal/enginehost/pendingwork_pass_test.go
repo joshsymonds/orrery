@@ -297,7 +297,8 @@ func TestPendingWorkQuietSession(t *testing.T) {
 	for range 2 {
 		passStep(t, pass)
 	}
-	if batch, single := count.Reads("PriorStepWrites"), count.Reads("WakeReceipt"); batch != 0 || single != 0 || eventMarked(t, db, passSession) {
+	batch, single := count.Reads("PriorStepWrites"), count.Reads("WakeReceipt")
+	if batch != 0 || single != 0 || eventMarked(t, db, passSession) {
 		t.Fatalf("quiet session scanned receipts %d/%d or consumed its end", batch, single)
 	}
 	m.allowGoal(passSession)

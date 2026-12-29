@@ -24,6 +24,7 @@ import (
 
 var errReceiptRead = errors.New("read prompt receipt")
 
+const wakeWhen = "wake_when"
 const goalOwner = "owner"
 const goalCancelled = "cancelled"
 const goalControl = "goal_control"
@@ -161,7 +162,7 @@ func (c *Goals) ApplyGoal(
 		return nil, errors.New("wrong session host")
 	}
 	switch r.Msg.Tool {
-	case "wake_when", "wake_inspect", "wake_cancel":
+	case wakeWhen, "wake_inspect", "wake_cancel":
 		return c.wakeRPC(ctx, actor, r.Msg)
 	}
 	var a goal.Command

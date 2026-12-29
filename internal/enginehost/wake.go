@@ -229,7 +229,7 @@ func (c *Goals) wakeRPC(
 	if err := d.Decode(&r); err != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
 		return nil, errors.New("supply one wake request")
 	}
-	if msg.Tool == "wake_when" && len(r.Steps) > 0 {
+	if msg.Tool == wakeWhen && len(r.Steps) > 0 {
 		c.stepDelivery.Lock()
 		defer c.stepDelivery.Unlock()
 	}
@@ -247,7 +247,7 @@ func (c *Goals) wakeRPC(
 }
 
 func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Request) (any, error) {
-	register := tool == "wake_when"
+	register := tool == wakeWhen
 	if err := c.authorizeWake(ctx, actor, register, r); err != nil {
 		return nil, err
 	}

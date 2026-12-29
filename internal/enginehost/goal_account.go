@@ -287,7 +287,12 @@ func (c *Goals) goalUsage(ctx context.Context, g *goal.State, claimed ...string)
 	if err != nil {
 		return ledger.Consumption{}, err
 	}
-	usage, err := c.Manager.nativeUsage.GoalTurnUsage(ctx, g.Session, g.Started.UnixMilli(), turns.usage, turns.running...)
+	usage, err := c.Manager.nativeUsage.GoalTurnUsage(
+		ctx,
+		g.Session,
+		g.Started.UnixMilli(),
+		turns.usage,
+		turns.running...)
 	return usage, errors.Join(err)
 }
 
