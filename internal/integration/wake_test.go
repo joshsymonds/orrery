@@ -38,12 +38,18 @@ func (p *deliveryProject) yieldWake(t *testing.T, d *deliveryPeer, reply string)
 	})
 }
 
-// Check the actual provider message, including the event boundary. A reference
-// in a separate individual completion must not satisfy an aggregate wait.
 func (p *deliveryProject) wakeEvent(t *testing.T, id, kind string, refs ...string) *deliveryPeer {
 	t.Helper()
 	t.Logf("waiting for %s in session %s with %q", kind, id, refs)
 	d := p.startedConversation(t, id)
+	d.wakeEventText(t, kind, refs...)
+	return d
+}
+
+// Check the actual provider message, including the event boundary. A reference
+// in a separate individual completion must not satisfy an aggregate wait.
+func (d *deliveryPeer) wakeEventText(t *testing.T, kind string, refs ...string) string {
+	t.Helper()
 	var request struct {
 		Message struct{ Content []struct{ Text string } }
 	}
@@ -61,7 +67,7 @@ func (p *deliveryProject) wakeEvent(t *testing.T, id, kind string, refs ...strin
 			t.Fatalf("missing %q in %s", ref, body)
 		}
 	}
-	return d
+	return event
 }
 
 func TestWakeOrdinaryStep(t *testing.T) {
@@ -135,6 +141,11 @@ func TestWakeOrdinaryCommand(t *testing.T) {
 func checkWake(t *testing.T, d *deliveryPeer, surface, name string, input fields, want string) {
 	t.Helper()
 	raw := d.run(t, fields{surface: name, "input": input}, true)
+	checkWakeResult(t, surface, name, input, want, raw)
+}
+
+func checkWakeResult(t *testing.T, surface, name string, input fields, want, raw string) {
+	t.Helper()
 	var got struct {
 		ID     string `json:"id"`
 		Status string `json:"status"`

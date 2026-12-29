@@ -15,7 +15,8 @@ import (
 // Exercise the public control path, then seed the 49 ordinary child ends
 // while the daemon is down. No real provider or live session participates.
 func TestWakeInterruptedRestart49(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "start")
@@ -56,12 +57,15 @@ func TestWakeInterruptedRestart49(t *testing.T) {
 		t.Fatal(err)
 	}
 	daemon = p.startOrreryd(t, true)
-	next := p.wakeEvent(t, d.Session, "step_end", "49 steps ended")
-	_, key, ok := strings.Cut(next.Prompt, "digest:")
-	if !ok {
-		t.Fatal(next.Prompt)
+	next := p.startedConversation(t, d.Session)
+	event := next.wakeEventText(t, "step_end", "49 steps ended")
+	// Follow the instruction given to the caller, independent of the transport ID.
+	header, message, _ := strings.Cut(event, ">\n")
+	_, ref, ok := strings.Cut(message, "wake_inspect id ")
+	key := strings.TrimSuffix(strings.TrimSpace(ref), ".")
+	if !ok || key == "" {
+		t.Fatalf("missing digest reference in %s", event)
 	}
-	key, _, _ = strings.Cut(key, `\`)
 	packet := next.run(t, fields{"tool": "wake_inspect", "input": fields{"id": key}}, true)
 	var receipt struct {
 		ID    string
@@ -69,6 +73,9 @@ func TestWakeInterruptedRestart49(t *testing.T) {
 	}
 	if err = json.Unmarshal([]byte(packet), &receipt); err != nil || receipt.ID != key {
 		t.Fatalf("%s %v", packet, err)
+	}
+	if !strings.Contains(header, `id="digest:`+key+`"`) {
+		t.Fatalf("digest event and lookup disagree: %s", event)
 	}
 	slices.Sort(receipt.Steps)
 	if !slices.Equal(receipt.Steps, want) {
@@ -86,6 +93,31 @@ func TestWakeInterruptedRestart49(t *testing.T) {
 	p.assertGoalTurns(t, 3)
 }
 
+// The daemon checks reconsiderAt against wall time after acquiring the Goal lock.
+// Exercise a handoff that missed its deadline, then use the same peer and ID.
+// Only a confirmed expiry permits another attempt, never a successful registration.
+func registerReconsider(t *testing.T, d *deliveryPeer, id, child string) time.Time {
+	t.Helper()
+	input := fields{"id": id, "steps": []string{child}}
+	packet := fields{"mcp": "wake_when", "input": input}
+	for window := -time.Second; ; window = max(2*time.Second, 2*window) {
+		deadline := time.Now().UTC().Add(window)
+		input["reconsiderAt"] = deadline.Format(time.RFC3339Nano)
+		raw, ok := d.try(t, packet)
+		if ok {
+			if window < 0 {
+				t.Fatalf("accepted expired reconsiderAt: %s", raw)
+			}
+			checkWakeResult(t, "mcp", "wake_when", input, "pending", raw)
+			return deadline
+		}
+		const expired = "goal wait: choose a future RFC3339 reconsiderAt for the wait"
+		if time.Now().Before(deadline) || !strings.HasSuffix(raw, expired) {
+			t.Fatalf("wake_when %v: %s", input, raw)
+		}
+	}
+}
+
 func TestWakeGoalReconsider(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
@@ -94,19 +126,7 @@ func TestWakeGoalReconsider(t *testing.T) {
 	wantExit(t, p.orrery(t, "goal", "set", d.Session, "inspect"), 0)
 	child := p.wakeStep(t, d)
 	const id = "revisit"
-	deadline := time.Now().UTC().Add(2 * time.Second)
-	checkWake(
-		t,
-		d,
-		"mcp",
-		"wake_when",
-		fields{
-			"id":           id,
-			"steps":        []string{child.Session},
-			"reconsiderAt": deadline.Format(time.RFC3339Nano),
-		},
-		"pending",
-	)
+	deadline := registerReconsider(t, d, id, child.Session)
 	p.yieldWake(t, d, "sleeping")
 	next := p.startedConversation(t, d.Session)
 	if now := time.Now().UTC(); now.Before(deadline) {
@@ -118,7 +138,7 @@ func TestWakeGoalReconsider(t *testing.T) {
 	}
 	checkWake(t, next, "tool", "wake_inspect", fields{"id": id}, "fired")
 	// A slow peer could receive the prompt after the deadline even if the Goal woke early.
-	view := next.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+	view := next.run(t, fields{"mcp": "goal_get", "input": fields{}}, true)
 	var g struct {
 		History []struct {
 			At     time.Time
@@ -142,7 +162,7 @@ func TestWakeGoalReconsider(t *testing.T) {
 	next.run(
 		t,
 		fields{
-			"tool":  "goal_update",
+			"mcp":   "goal_update",
 			"input": fields{"operationId": "done", "status": "complete", "evidence": "still running"},
 		},
 		true,
