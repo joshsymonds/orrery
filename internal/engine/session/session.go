@@ -404,14 +404,12 @@ func (u *unansweredPrompts) observeTurn(event Event) {
 	}
 }
 
-// Claude and the bridge take an unaddressed interrupt. If a prompt could
-// already be queued behind this turn, the provider may have started it
-// before its output reaches us. Wait for the queue to resolve in that case.
+// A plain interrupt leaves queued prompts intact. Only started writes
+// identify the current turn, even if the holder owes other answers.
 func (u *unansweredPrompts) interruptible(writes []string) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return len(u.active) == len(u.open)+u.owed &&
-		slices.ContainsFunc(writes, func(id string) bool { return u.active[id] })
+	return slices.ContainsFunc(writes, func(id string) bool { return u.active[id] })
 }
 
 // Interrupt writes an interrupt request for the turn in progress, under a fresh random id.

@@ -3,7 +3,10 @@ package delivery
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -32,32 +35,52 @@ func (p *sessionPlan) wakePhase() string {
 
 const registeredFile = "wake-registered"
 
+// A failed marker read proves neither presence nor absence. Keep the
+// command recoverable even at startup or before its first registration.
+func (c *Controller) commandMarker(id, name string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(c.planDir(id), name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		c.liveCommands.LoadOrStore(id, true)
+		c.retryCommandScan()
+		return false, fmt.Errorf("read command marker: %w", err)
+	}
+	return true, nil
+}
+
+func (c *Controller) retryCommandScan() {
+	select {
+	case c.retryScan <- struct{}{}:
+	default:
+	}
+}
+
 // The request and Notify commit together. Under the command gate, register
 // before dispatch (including immediate reuse) and acknowledge only success.
 // A crash between those writes retries the same session and operation.
 func (c *Controller) trackCommand(ctx context.Context, id, actor, operation string, notify, scheduled bool) error {
-	dir := c.planDir(id)
-	if exists(dir, "settled") {
-		return nil
+	settled, err := c.commandMarker(id, "settled")
+	if err != nil || settled {
+		return err
 	}
 	c.liveCommands.Store(id, scheduled)
-	if !notify || c.CommandPending == nil || exists(dir, registeredFile) {
+	if !notify || c.CommandPending == nil {
 		return nil
+	}
+	if registered, readErr := c.commandMarker(id, registeredFile); readErr != nil || registered {
+		return readErr
 	}
 	if actor == "" || operation == "" || sessionCommandID(actor, operation) != id || protocol.DeliverySession(actor) {
 		return denied("use the submitting session")
 	}
-	err := c.CommandPending(ctx, actor, operation)
+	err = c.CommandPending(ctx, actor, operation)
 	if err == nil {
-		err = markOnce(dir, registeredFile)
+		err = markOnce(c.planDir(id), registeredFile)
 	}
 	if err != nil {
-		// Use the controller's existing recovery backoff even if the
-		// submitting RPC has gone away before dispatch.
-		select {
-		case c.retryScan <- struct{}{}:
-		default:
-		}
+		c.retryCommandScan()
 	}
 	return err
 }
@@ -65,12 +88,15 @@ func (c *Controller) trackCommand(ctx context.Context, id, actor, operation stri
 // The kick is a hint to recheck durable registrations, never a second event.
 // Leave recovery armed until the terminal state is visible and the kick sent.
 func (c *Controller) settleCommand(id, actor string) error {
-	dir := c.planDir(id)
-	if !exists(dir, "settled") {
+	settled, err := c.commandMarker(id, "settled")
+	if err != nil {
+		return err
+	}
+	if !settled {
 		if actor != "" && c.CommandChanged != nil {
 			c.CommandChanged()
 		}
-		if err := markOnce(dir, "settled"); err != nil {
+		if err = markOnce(c.planDir(id), "settled"); err != nil {
 			return err
 		}
 	}

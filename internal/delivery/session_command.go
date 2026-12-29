@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -276,40 +275,40 @@ func (c *Controller) resumeCommand(ctx context.Context, id string) {
 	if _, busy := c.checking.Load(id); busy {
 		return
 	}
-	dir := c.planDir(id)
-	// Only a confirmed marker retires recovery. A transient lookup error
-	// can also happen at startup, before this ID has a live entry.
-	if _, err := os.Lstat(filepath.Join(dir, "settled")); err == nil {
+	if settled, err := c.commandMarker(id, "settled"); err != nil {
+		return
+	} else if settled {
 		c.liveCommands.Delete(id)
 		return
-	} else if !errors.Is(err, os.ErrNotExist) {
-		c.liveCommands.LoadOrStore(id, true)
-		select {
-		case c.retryScan <- struct{}{}:
-		default:
-		}
-		return
 	}
-	if exists(dir, planFile) {
+	if plan, err := c.commandMarker(id, planFile); err != nil {
+		return
+	} else if plan {
 		c.liveCommands.Store(id, true)
 		c.schedule(ctx, "@"+id)
 		return
 	}
 	// A pre-upgrade receipt has no registration. A detached worker
 	// can also finish after registration but before the kick.
-	if !exists(dir, "request") {
+	if request, err := c.commandMarker(id, "request"); err != nil || !request {
 		return
 	}
-	if exists(dir, receiptFile) && !exists(dir, registeredFile) {
-		c.liveCommands.Delete(id)
+	if receipt, err := c.commandMarker(id, receiptFile); err != nil {
 		return
+	} else if receipt {
+		if registered, readErr := c.commandMarker(id, registeredFile); readErr != nil {
+			return
+		} else if !registered {
+			c.liveCommands.Delete(id)
+			return
+		}
 	}
 	if _, busy := c.checking.LoadOrStore(id, true); busy {
 		return
 	}
 	c.liveCommands.Store(id, false)
 	c.wg.Go(func() {
-		if err := c.finishCommand(ctx, dir, id); err != nil && ctx.Err() == nil {
+		if err := c.finishCommand(ctx, c.planDir(id), id); err != nil && ctx.Err() == nil {
 			c.log.WarnContext(ctx, "command recovery pending", "execution", id, "error", err)
 		}
 	})

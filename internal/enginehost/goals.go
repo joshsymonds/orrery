@@ -920,6 +920,7 @@ func (c *Goals) settleDue(ctx context.Context, g *goal.State, now time.Time) (ti
 func (c *Goals) settle(ctx context.Context, g *goal.State, now time.Time) error {
 	// Closing the mandate and stopping its turn span a store commit
 	// and a provider call. Keep the closed Goal selectable until both succeed.
+	version := g.Revision // Final usage may also change the in-memory revision.
 	var err error
 	switch {
 	case needsStop(g):
@@ -937,7 +938,7 @@ func (c *Goals) settle(ctx context.Context, g *goal.State, now time.Time) error 
 	}
 	delete(c.turnIndex, g.Session)
 	g.Settling = false
-	return c.save(ctx, g, g.Revision)
+	return c.save(ctx, g, version)
 }
 
 func (c *Goals) establish(

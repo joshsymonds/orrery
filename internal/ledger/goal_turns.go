@@ -12,7 +12,8 @@ import (
 // primary request. A time overlap alone cannot identify a mixed turn unless
 // every dispatched write belongs to that same answer. Pass all current
 // starts in running, including independent writes. Until their grouping
-// is known a fallback can overstate a mixed charge and end the Goal.
+// is known, defer summaries that could mask a higher-priority completion.
+// Keep individual requests and completions already attributable to the Goal.
 func (l *Ledger) GoalTurnUsage(
 	ctx context.Context,
 	id string,
@@ -104,7 +105,7 @@ const goalTurnUsageSQL = goalTurnTimelineSQL + `, samples AS (
    FROM timeline WINDOW w AS (ORDER BY ms,delta DESC ROWS UNBOUNDED PRECEDING)
  ), ranked AS (
    SELECT *,min(priority) OVER(PARTITION BY answer) AS best FROM samples
-   WHERE delta=0 AND answer>0 AND (priority=1 OR answer NOT IN (
+   WHERE delta=0 AND answer>0 AND (priority<3 OR answer NOT IN (
      SELECT answer FROM owned WHERE write_id IN (SELECT value FROM json_each(?1,'$.mixed'))
    ))
  )
