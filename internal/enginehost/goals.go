@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -55,14 +54,14 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 	g.Revision = version + 1
 	data, err := json.Marshal(g)
 	return store.GoalWrite{
-		ID:      g.Session,
-		Version: g.Revision,
-		Active:  g.Open() || g.Settling,
-		Resumed: g.Resumed,
-		Data:    data,
-	}, errors.Join(
-		err,
-	)
+			ID:      g.Session,
+			Version: g.Revision,
+			Active:  g.Open() || g.Settling,
+			Resumed: g.Resumed,
+			Data:    data,
+		}, errors.Join(
+			err,
+		)
 }
 
 func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
@@ -331,34 +330,13 @@ func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error
 			return fmt.Errorf("dependency: %w", e)
 		}
 		if step.End != "" {
-			reason, e2 := c.collectSteps(ctx, g, step.End)
-			if e2 != nil {
-				return e2
-			}
-			g.Change(goalActive, reason, now)
+			g.Received = append(g.Received, g.Dependency)
+			g.Change(goalActive, "received step "+g.Dependency+" "+step.End, now)
 			g.Dependency = ""
 			g.Ready = true
 		}
 	}
 	return nil
-}
-
-// collectSteps folds any other finished work held during a wait into the same
-// receipt. The receipt and readiness are committed before any prompt is sent.
-func (c *Goals) collectSteps(ctx context.Context, g *goal.State, end string) (string, error) {
-	pending, err := c.DB.PendingSteps(ctx, g.Session)
-	if err != nil {
-		return "", fmt.Errorf("read completed work: %w", err)
-	}
-	g.Received = append(g.Received, g.Dependency)
-	reason := "received step " + g.Dependency + " " + end
-	for _, row := range pending {
-		if !row.Ended.IsZero() && !slices.Contains(g.Received, row.ID) {
-			g.Received = append(g.Received, row.ID)
-			reason += "; also ended " + row.ID
-		}
-	}
-	return reason, nil
 }
 
 func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.Time, error) {
@@ -540,16 +518,13 @@ func (c *Goals) Absorb(ctx context.Context, req DeliverRequest, cron bool) (bool
 		}
 		return false, err
 	}
-	if !cron && g.Dependency != "" && req.PromptID == "step:"+g.Dependency {
+	if !cron && g.Open() && g.Dependency != "" && req.PromptID == "step:"+g.Dependency {
 		return true, nil
 	}
 	for _, id := range g.Received {
 		if req.PromptID == "step:"+id {
 			return true, nil
 		}
-	}
-	if g.Open() && (cron || g.Status != goalActive) {
-		return false, ErrSessionBusy
 	}
 	if cron {
 		return false, nil
