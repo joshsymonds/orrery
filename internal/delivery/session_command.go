@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -276,8 +277,17 @@ func (c *Controller) resumeCommand(ctx context.Context, id string) {
 		return
 	}
 	dir := c.planDir(id)
-	if exists(dir, "settled") {
+	// Only a confirmed marker retires recovery. A transient lookup error
+	// can also happen at startup, before this ID has a live entry.
+	if _, err := os.Lstat(filepath.Join(dir, "settled")); err == nil {
 		c.liveCommands.Delete(id)
+		return
+	} else if !errors.Is(err, os.ErrNotExist) {
+		c.liveCommands.LoadOrStore(id, true)
+		select {
+		case c.retryScan <- struct{}{}:
+		default:
+		}
 		return
 	}
 	if exists(dir, planFile) {
