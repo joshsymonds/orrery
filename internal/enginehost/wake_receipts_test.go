@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/wake"
 )
@@ -14,22 +15,72 @@ import (
 func TestWakePriorStepBatch(t *testing.T) {
 	t.Parallel()
 	opt, count := storetest.Counting()
-	db, _ := openStore(t, opt)
+	db, path := openStore(t, opt)
 	ctx, now := t.Context(), fixedClock()
 	const actor = "caller"
-	const history, ends = 1000, 100
-	ops := make([]store.EngineOp, 0, 1+history+2*ends)
-	ops = append(ops, store.EngineAdd{ID: actor, ManagedGoals: true})
-	for i := range history {
-		id := fmt.Sprintf("prior-%d", i)
-		ops = append(ops, store.EnginePrompt{
-			ID: actor, PromptID: "step:" + id, WriteID: id, Sender: store.PromptSenderEvent, Text: "prior",
-		})
+	const ends = 100
+	ops := []store.EngineOp{store.EngineAdd{ID: actor, ManagedGoals: true}}
+	// The first and last prompts committed before their caller marks were lost.
+	prior := []string{"prior-1", "prior-1000"}
+	for _, id := range prior {
+		ops = append(ops,
+			store.StepAdd{ID: id, Caller: store.Caller{Session: actor}},
+			store.StepEnd{ID: id, End: "done"},
+		)
 	}
 	want := make([]string, 0, ends)
 	for i := range ends {
 		id := fmt.Sprintf("fresh-%02d", i)
 		want = append(want, id)
+		ops = append(ops,
+			store.StepAdd{ID: id, Caller: store.Caller{Session: actor}},
+			store.StepEnd{ID: id, End: "done"},
+		)
+	}
+	if err := db.ApplyEngine(ctx, ops, now); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.Exec(t, openStoreDB(t, path), `
+		INSERT INTO events (session_id, kind, at, payload, write_id)
+		SELECT $1, 'engine_prompt', $2,
+		       json_build_object('promptId', 'step:prior-' || i, 'sender', 'event', 'text', 'prior')::text,
+		       'prior-' || i FROM generate_series(1, 1000) AS i`, actor, now.Unix())
+	c := &Goals{DB: db, Wake: func() {}}
+	events := StepEndEvents{Store: db, Goals: func() *Goals { return c }}
+	if err := events.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := c.openWakes(ctx)
+	if err != nil || len(ws) != 1 || ws[0].Kind != wakeDigest || !slices.Equal(ws[0].Steps, want) {
+		t.Fatalf("want one digest of all fresh steps, got %+v, %v", ws, err)
+	}
+	if single, batch := count.Reads("WakeReceipt"), count.Reads("PriorStepWrites"); single != 0 || batch != 1 {
+		t.Fatalf("prior prompt history scans: %d individual, %d batched, want 0 and 1", single, batch)
+	}
+	for _, id := range prior {
+		if marked, e := db.CallerEventMarked(ctx, "step:"+id, actor); e != nil || !marked {
+			t.Fatalf("lost prior receipt %s: marked %t, error %v", id, marked, e)
+		}
+	}
+	if n := count.Reads("GetGoal"); n > 1 {
+		t.Fatalf("one caller without a Goal took %d individual Goal reads", n)
+	}
+}
+
+func TestWakeDigestGoalBatch(t *testing.T) {
+	t.Parallel()
+	opt, count := storetest.Counting()
+	db, _ := openStore(t, opt)
+	ctx, now := t.Context(), fixedClock()
+	const actor = "caller"
+	addSessions(t, db, actor, "current", "retired")
+	ops := []store.EngineOp{
+		store.GoalWrite{ID: actor, Version: 1, Active: true, Data: []byte(
+			`{"id":"live","status":"waiting","dependency":"held","received":["seen"]}`)},
+		store.GoalWrite{ID: "current", Version: 1, Data: []byte(`{"parent":"live"}`)},
+		store.GoalWrite{ID: "retired", Version: 1, Data: []byte(`{"parent":"old"}`)},
+	}
+	for _, id := range []string{"held", "seen", "retired", "current", "independent"} {
 		ops = append(ops,
 			store.StepAdd{ID: id, Caller: store.Caller{Session: actor}},
 			store.StepEnd{ID: id, End: "done"},
@@ -44,11 +95,15 @@ func TestWakePriorStepBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws, err := c.openWakes(ctx)
+	want := []string{"current", "independent"}
 	if err != nil || len(ws) != 1 || ws[0].Kind != wakeDigest || !slices.Equal(ws[0].Steps, want) {
-		t.Fatalf("want one digest of all fresh steps, got %+v, %v", ws, err)
+		t.Fatalf("want digest of %v, got %+v, %v", want, ws, err)
 	}
-	if single, batch := count.Reads("WakeReceipt"), count.Reads("PriorStepWrites"); single != 0 || batch != 1 {
-		t.Fatalf("prior prompt history scans: %d individual, %d batched, want 0 and 1", single, batch)
+	if owed, e := db.OwedStepEnds(ctx); e != nil || len(owed) != 0 {
+		t.Fatalf("unmarked ends %+v, error %v", owed, e)
+	}
+	if n := count.Reads("GetGoal"); n > 1 {
+		t.Fatalf("one caller with child Goals took %d individual Goal reads", n)
 	}
 }
 
