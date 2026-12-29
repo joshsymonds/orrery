@@ -2,11 +2,13 @@ package integration_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 func (p *deliveryProject) wakeStep(t *testing.T, caller *deliveryPeer) *deliveryPeer {
@@ -29,13 +31,67 @@ func (p *deliveryProject) wakeStep(t *testing.T, caller *deliveryPeer) *delivery
 	return p.startedConversation(t, step.ID)
 }
 
+// Subscribe before checking the stored result so even a fast peer cannot
+// finish between the check and the start of the change stream.
+func (p *deliveryProject) waitWakeChange(t *testing.T, what string, ready func() bool) {
+	t.Helper()
+	changes, cancel := p.openChanges(t)
+	defer cancel()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-guard:
+			cancel()
+		case <-done:
+		}
+	}()
+	for !ready() {
+		stopIfFailed(t)
+		if !changes.Receive() {
+			t.Fatalf("waiting for %s: change stream ended: %v", what, changes.Err())
+		}
+	}
+}
+
 func (p *deliveryProject) yieldWake(t *testing.T, d *deliveryPeer, reply string) {
 	t.Helper()
-	before := completedTurns(p.historyOf(t, d.Session))
+	before := len(p.historyOf(t, d.Session).Events)
 	d.send(t, fields{"prose": reply})
-	p.waitForHistory(t, d.Session, func(h store.EngineHistory) bool {
-		return completedTurns(h) > before
+	what := fmt.Sprintf("session %s to finish %q", d.Session, reply)
+	p.waitWakeChange(t, what, func() bool {
+		h := p.historyOf(t, d.Session)
+		done, err := wakeTurnEnded(h.Events[before:])
+		if err != nil || h.State == "failed" {
+			t.Fatalf("waiting for %s: state %s (%s): %v", what, h.State, h.Reason, err)
+		}
+		return done
 	})
+}
+
+// The first new end is definitive, even if another turn has already started.
+func wakeTurnEnded(events []store.EngineEvent) (bool, error) {
+	for _, event := range events {
+		if event.Kind != store.EventEngineTurnEnded {
+			continue
+		}
+		var end struct{ TerminalReason string }
+		if err := json.Unmarshal([]byte(event.Payload), &end); err != nil || end.TerminalReason != "completed" {
+			return false, fmt.Errorf("want completed turn, got %s", event.Payload)
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func TestWakeTurnMissingReason(t *testing.T) {
+	t.Parallel()
+	end := store.EngineEvent{Kind: store.EventEngineTurnEnded, Payload: `{"subtype":"success","result":"Checking"}`}
+	if done, err := wakeTurnEnded([]store.EngineEvent{end}); err == nil {
+		t.Fatalf("turn ended without a terminal reason, want failure, got done=%t", done)
+	}
 }
 
 func (p *deliveryProject) wakeEvent(t *testing.T, id, kind string, refs ...string) *deliveryPeer {
@@ -70,7 +126,7 @@ func (d *deliveryPeer) wakeEventText(t *testing.T, kind string, refs ...string) 
 	return event
 }
 
-func TestWakeOrdinaryStep(t *testing.T) {
+func TestWakeOrdinaryStepAndInterfaces(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -80,11 +136,16 @@ func TestWakeOrdinaryStep(t *testing.T) {
 	child.send(t, fields{"return": fields{"status": "done", "result": "parsed twelve cases"}})
 	next := p.wakeEvent(t, d.Session, "step_end", `id="step:`+child.Session+`"`, `end="done"`, "parsed twelve cases")
 	p.yieldWake(t, next, "Parser checked")
-	p.assertGoalTurns(t, 3)
+	const ordinaryTurns = 3
+	p.assertGoalTurns(t, ordinaryTurns)
+
+	// Reuse the checkout and daemon, but register wakes only in a fresh conversation.
+	p.checkWakeInterfaces(t, ordinaryTurns)
 }
 
 func TestWakeOrdinaryCommand(t *testing.T) {
-	p := newDeliveryProject(t)
+	t.Parallel()
+	p := newPeerProject(t)
 	hold, held := p.gateway(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
@@ -157,11 +218,9 @@ func checkWakeResult(t *testing.T, surface, name string, input fields, want, raw
 	}
 }
 
-func TestWakeInterfaces(t *testing.T) {
-	p := newDeliveryProject(t)
+func (p *deliveryProject) checkWakeInterfaces(t *testing.T, priorTurns int) {
+	t.Helper()
 	hold, held := p.gateway(t)
-	daemon := p.startOrreryd(t, true)
-	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "Check the parser and build together")
 	child := p.wakeStep(t, d)
 	const build = "build-tool"
@@ -184,15 +243,19 @@ func TestWakeInterfaces(t *testing.T) {
 	p.yieldWake(t, d, "Checks running")
 	child.send(t, fields{"return": fields{"status": "done", "result": "parser passed"}})
 	rig := stepReadoptRig{f: p.engineFixture}
-	if step := rig.awaitEnd(t, daemon, child.Session); step.End != "done" {
-		t.Fatal(step)
-	}
+	p.waitWakeChange(t, "step "+child.Session+" to finish", func() bool {
+		step := rig.step(t, child.Session)
+		if step.End != "" && step.End != "done" {
+			t.Fatal(step)
+		}
+		return step.End == "done"
+	})
 	other.send(t, fields{"return": fields{"status": "done", "result": "independent"}})
 	sibling := p.wakeEvent(t, d.Session, "step_end", `id="step:`+other.Session+`"`, "independent")
 	checkWake(t, sibling, "tool", "wake_inspect", key, "pending")
 	checkWake(t, sibling, "mcp", "wake_inspect", cancel, "cancelled")
 	p.yieldWake(t, sibling, "Still building")
-	p.assertGoalTurns(t, 4)
+	p.assertGoalTurns(t, priorTurns+4)
 	gate.Close()
 	next := p.wakeEvent(t, d.Session, "wake", `id="wake:`, id, child.Session, build)
 	checkWake(t, next, "mcp", "wake_inspect", key, "fired")
@@ -205,5 +268,5 @@ func TestWakeInterfaces(t *testing.T) {
 		t.Fatal(raw)
 	}
 	p.yieldWake(t, next, "Both checked")
-	p.assertGoalTurns(t, 5)
+	p.assertGoalTurns(t, priorTurns+5)
 }
