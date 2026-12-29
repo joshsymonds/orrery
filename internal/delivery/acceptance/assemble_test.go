@@ -252,3 +252,34 @@ func TestReapplyAfterRevert(t *testing.T) {
 		t.Fatalf("must reconcile a target that already contains the resolution: %s %v %v", rev, conflict, err)
 	}
 }
+
+func TestTargetAlreadyContainsSources(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	a, b := p.accepted("alpha", p.emitter()), p.accepted("beta", p.reader())
+	plan := p.plan("inspect", a, b)
+	proposal, err := p.ledger.Propose(t.Context(), p.in, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Base = proposal.Revision
+	check := p.assemble(plan)
+	if check.Conflict == nil || check.Conflict.Onto != plan.Base {
+		t.Fatal("ancestry alone must prompt a check for reverts")
+	}
+	verified := p.plan("verified", a, b)
+	verified.Previous, verified.Base, verified.Resolution = plan.ID, plan.Base, plan.Base
+	p.assemble(verified)
+	id := acceptance.Ref{Candidate: verified.ID}
+	if p.inspect(id).Accepted {
+		t.Fatal("the verified target skipped the project checks")
+	}
+	// The reader is incompatible with the emitter. Explicit selection
+	// of main cannot bypass the interface check.
+	report := p.finish(id)
+	p.accept(report, false)
+	if !strings.Contains(describe(report), "interface failed") {
+		t.Fatalf("missing interface failure: %s", describe(report))
+	}
+	p.counts(2, 0)
+}

@@ -201,6 +201,12 @@ func (y *yard) resolved(id, first, second string, extra map[string]string) strin
 	y.git("add", "-A")
 	y.git("commit", "-qm", "Keep both")
 	merged := y.git("rev-parse", "HEAD")
+	y.submitResolution(id, merged)
+	return merged
+}
+
+func (y *yard) submitResolution(id, merged string) {
+	y.t.Helper()
 	if err := workspace.Pin(y.t.Context(), y.repo, merged); err != nil {
 		y.t.Fatal(err)
 	}
@@ -219,8 +225,6 @@ func (y *yard) resolved(id, first, second string, extra map[string]string) strin
 		}); err != nil {
 		y.t.Fatal(err)
 	}
-
-	return merged
 }
 
 // The policy's checks change while an Engineer corrects a combination. It owes
