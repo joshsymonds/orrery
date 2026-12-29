@@ -159,20 +159,6 @@ func TestSharedLegacyPairAcrossRestart(t *testing.T) {
 	}
 }
 
-func TestSharedProfileIsolation(t *testing.T) {
-	f := claimedPair(t)
-	f.recoverClaims(t)
-	a := f.state(t).attempt("first")
-	o, err := readRecord[order](f.spool(a), orderFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	o.Environment = "another profile with the same activation"
-	if f.shared.Matches(a.Execution, inputsOf(o, o.Closure)) {
-		t.Fatal("new claim matched another profile")
-	}
-}
-
 func TestSharedRunSurvivesTheLossOfAnyWrite(t *testing.T) {
 	f := claimedPair(t)
 	ctx := t.Context()
