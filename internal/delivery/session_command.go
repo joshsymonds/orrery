@@ -170,6 +170,11 @@ func commandViewResult(spool, id, operation, host string) (*v1.RunCommandRespons
 	return out, ended, nil
 }
 
+// Persist this decision on first submission. A later await cannot change it.
+func needsCommandWake(actor string, q *v1.RunCommandRequest) bool {
+	return actor != "" && !q.Await
+}
+
 func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunCommandRequest) (*job, error) {
 	spool := filepath.Join(c.root, "commands", id)
 	path := filepath.Join(spool, "request")
@@ -197,7 +202,7 @@ func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunComm
 		return nil, fmt.Errorf("prepare command: %w", err)
 	}
 	j = job{
-		Notify:     actor != "" && !q.Await,
+		Notify:     needsCommandWake(actor, q),
 		Root:       c.root,
 		Dir:        dir,
 		RequestDir: q.Directory,

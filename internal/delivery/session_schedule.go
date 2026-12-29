@@ -143,7 +143,7 @@ func (c *Controller) planSession(
 		Directory: ".", Argv: displayArgs(q.Argv),
 	}}
 	plan := &sessionPlan{Request: original, Attempt: a, Source: source, Directory: dir}
-	plan.Notify = actor != "" && !q.Await
+	plan.Notify = needsCommandWake(actor, q)
 	s := plan.owner(id)
 	i := s.Invocations[0]
 	c.newScheduled(s, i, "command", a)
