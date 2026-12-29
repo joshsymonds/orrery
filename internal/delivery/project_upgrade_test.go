@@ -71,6 +71,41 @@ func TestProjectBeforeSnapshot(t *testing.T) {
 	}
 }
 
+func TestAutomaticHostRecipe(t *testing.T) {
+	y := newYard(t)
+	y.commitCheckout()
+	y.base = y.git("rev-parse", "HEAD")
+	y.design("auto", y.base, nil)
+	ctx := t.Context()
+	plan := func(id string) (*state, error) {
+		return y.planSession(ctx, "@run-"+id, "", y.host, y.repo, &v1.RunCommandRequest{
+			OperationId: id, Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512, Selected: true},
+		})
+	}
+	bare, err := plan("bare")
+	if err != nil || bare.Environment.Version != y.state("auto").Environment.Version {
+		t.Fatal("lost discovered host profile", err)
+	}
+	y.write(projectFile, strings.Replace(projectTOML, `"host"`, `"flake"`, 1))
+	y.write("flake.nix", "{}")
+	y.write("flake.lock", "original")
+	y.commitCheckout()
+	configured, err := plan("configured")
+	if err != nil || configured.Environment.Recipe.Activate != flakeTools {
+		t.Fatal("missing flake approval", err)
+	}
+	if err = os.Remove(filepath.Join(y.repo, projectFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = plan("missing"); err == nil {
+		t.Error("selected HEAD dropped committed flake activation")
+	}
+	y.commitCheckout()
+	if _, err = plan("removed"); err == nil {
+		t.Error("prior approval fell back to discovered host tools")
+	}
+}
+
 func TestStandaloneMove(t *testing.T) {
 	y := newYard(t)
 	y.write(projectFile, projectTOML)
@@ -156,6 +191,12 @@ func TestLegacyStandalone(t *testing.T) {
 		t.Fatal(err)
 	}
 	y.Controller = y.restarted()
+	again, err := y.planSession(ctx, "@run-next", "talk", y.host, y.repo, &v1.RunCommandRequest{
+		OperationId: "next", Argv: q.Argv, Schedule: &v1.Schedule{},
+	})
+	if err != nil || again.Environment.Version != p.Public.Version {
+		t.Error("unchanged submission replaced the queued approval", err)
+	}
 	if !y.currentProject(o) || y.checkScheduledGrant("builder", p) != nil {
 		t.Error("unchanged legacy approval cannot resume")
 	}
@@ -214,9 +255,26 @@ func TestLegacyRemoteProject(t *testing.T) {
 	if err := persist(profilePath(y.root, key), env); err != nil {
 		t.Fatal(err)
 	}
+	y.checkOfflineClone()
 	expected := gitProject("desk", id.CommonId)
 	if got, _ := y.schedulerProjects(ctx).resolve(filepath.Base(y.repo)); got != expected {
 		t.Errorf("legacy rule targets %q, want %q", got, expected)
+	}
+}
+
+func (y *yard) checkOfflineClone() {
+	y.t.Helper()
+	ctx := y.t.Context()
+	online := y.steps
+	y.steps = placementSteps(hostexec.Map{})
+	defer func() { y.steps = online }()
+	name := filepath.Base(y.repo)
+	clone := filepath.Join(y.t.TempDir(), name)
+	y.git("clone", "-q", y.repo, clone)
+	remoteThreadRows(y.t, y, store.EngineAdd{ID: "clone", Kind: store.KindEngine, Host: y.host, Dir: clone})
+	projects := y.schedulerProjects(ctx)
+	if id, reply := projects.resolve(name); id != "" || !strings.Contains(reply, "desk") {
+		y.t.Errorf("offline source allowed an ambiguous exclusion: %q %q", id, reply)
 	}
 }
 
@@ -248,9 +306,21 @@ func TestLegacyRetainedProject(t *testing.T) {
 	if got := y.scheduledProject(key); got != key {
 		t.Error("unverified retained copy was eligible", got)
 	}
+	online := y.steps
+	y.Controller = y.restarted()
+	y.steps = placementSteps(hostexec.Map{})
 	y.recoverSources(ctx)
+	y.steps = online
+	q := &v1.RunCommandRequest{Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+	env, _, err := y.sessionProject(ctx, "", "desk", y.repo, q)
+	if err != nil || y.placementProject(env) != want {
+		t.Fatal("ordinary submission after reconnect", env, err)
+	}
 	if err := y.checkScheduledGrant("builder", p); err != nil {
-		t.Fatal(err)
+		t.Error("ordinary submission did not restore Design dispatch", err)
+	}
+	if got := y.scheduledProject(key); got != want {
+		t.Error("Design still unresolved before Scheduler conversation", got)
 	}
 	if got, _ := y.schedulerProjects(ctx).resolve(filepath.Base(y.repo)); got != want {
 		t.Error("recovered the wrong Scheduler name", got)
