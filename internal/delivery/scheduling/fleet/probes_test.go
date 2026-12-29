@@ -95,3 +95,48 @@ func TestProbePinBudgetHeadroom(t *testing.T) {
 	check(true)
 	admitted(t, y.round(), "pin")
 }
+
+func TestProbePinUsesMeasuredStorageFromAnotherHost(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	source, target := hostA(), hostB()
+	source.Capacity.Storage = 8 * gib
+	source.Protected.Storage = 2 * gib
+	target.Capacity.Storage = 6 * gib
+	y.join(source, target)
+	q := job("past", size(1, 1, 0), pinnedTo(source.ID))
+	q.Workload = "suite"
+	y.enqueue(q)
+	r := admitted(t, y.round(), q.ID)
+	y.launch(r)
+	done := y.receipt(r, 0)
+	done.Peak.Storage = 7 * gib
+	_, err := y.Finish(t.Context(), done)
+	y.must(err)
+	_, err = y.Release(t.Context(), r.Ticket)
+	y.must(err)
+
+	// The planner caps the measured peak at the source's unprotected capacity.
+	q.ID, q.Hosts = "pin", []string{target.ID}
+	y.enqueue(q)
+	o := y.seen[target.ID]
+	o.Unmanaged.Storage = 1
+	y.report(o)
+	s := y.snapshot()
+	p := y.Probes(s)
+	if !p.Relevant(s.Hosts[1]) || p.ReadyPin(s.Hosts[1]) {
+		t.Error("one byte short of measured storage, should keep sampling without skipping comparison")
+	}
+	if got := y.round(); len(got.Admitted) != 0 {
+		t.Fatal("planner ignored measured storage", got)
+	}
+	o.Unmanaged.Storage = 0
+	y.report(o)
+	s = y.snapshot()
+	if !y.Probes(s).ReadyPin(s.Hosts[1]) {
+		t.Fatal("exact fit at source capacity should skip comparison")
+	}
+	if got := admitted(t, y.round(), q.ID).Held.Storage; got != target.Capacity.Storage {
+		t.Fatalf("held %d bytes, want %d", got, target.Capacity.Storage)
+	}
+}
