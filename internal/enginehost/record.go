@@ -329,6 +329,9 @@ func (r *recorder) promptState(ev session.Lifecycle) []store.EngineOp {
 	if !ok {
 		return nil
 	}
+	if state == store.PromptDiscarded && solDaybreak(r.harness, r.model) {
+		return []store.EngineOp{store.EnginePromptRefusal{ID: r.id, WriteID: ev.CommandUUID}}
+	}
 	if state == store.PromptDiscarded && r.harness != roles.HarnessCodex {
 		return []store.EngineOp{store.EngineReportedDiscard{ID: r.id, WriteID: ev.CommandUUID}}
 	}

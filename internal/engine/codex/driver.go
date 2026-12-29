@@ -298,8 +298,8 @@ func (c Config) savedModel(actual string) (string, error) {
 	if c.Model != SolDaybreak {
 		return actual, nil
 	}
-	if actual != solModel {
-		return "", fmt.Errorf("codex: expected %s for Daybreak, got %q", solModel, actual)
+	if actual != SolModel {
+		return "", fmt.Errorf("codex: expected %s for Daybreak, got %q", SolModel, actual)
 	}
 	return SolDaybreak, nil
 }

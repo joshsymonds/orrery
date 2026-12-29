@@ -1286,3 +1286,21 @@ func TestScheduleAndSessionCronAreSeparate(t *testing.T) {
 		t.Fatalf("the creator's prompts = %+v, want only its first", got)
 	}
 }
+
+func TestScheduleInheritsSolWithoutDaybreak(t *testing.T) {
+	t.Parallel()
+	rig := newScheduleRig(t)
+	const creator = "director"
+	rig.verified[creator] = true
+	err := rig.st.ApplyEngine(t.Context(), []store.EngineOp{store.EngineAdd{
+		ID: creator, Dir: alphaDir, State: "idle", Kind: store.KindEngine, Host: testHostName,
+		Harness: "codex", Model: "gpt-6-sol+daybreak",
+	}}, time.Unix(1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := rig.create(creator, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "1h"}})
+	if got := made.GetEffective(); got.GetHarness() != "codex" || got.GetModel() != "gpt-6-sol" {
+		t.Fatalf("inherited %v", got)
+	}
+}

@@ -44,6 +44,31 @@ type EnginePromptState struct {
 	State   string
 }
 
+// EnginePromptRefusal settles a refused submission without offering a caller event again.
+// An event delivery attempt ends with its failure. Owner messages remain recoverable as undelivered.
+type EnginePromptRefusal struct {
+	ID      string
+	WriteID string
+}
+
+func (op EnginePromptRefusal) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
+	ids, err := json.Marshal([]string{op.WriteID})
+	if err != nil {
+		return fmt.Errorf("encode refused write: %w", err)
+	}
+	rows, err := queries.ListPromptsOfWrites(ctx, sqlcgen.ListPromptsOfWritesParams{ID: op.ID, WriteIds: string(ids)})
+	if err != nil {
+		return fmt.Errorf("read refused prompt: %w", err)
+	}
+	state := PromptDiscarded
+	for _, row := range rows {
+		if row.Sender == PromptSenderEvent {
+			state = PromptCompleted
+		}
+	}
+	return EnginePromptState{ID: op.ID, WriteID: op.WriteID, State: state}.applyEngine(ctx, queries, now)
+}
+
 // EngineReconcilePrompt removes a write the native thread already accepted from the holder's carried prompts and
 // records PromptStarted if the write is still queued. A write this launch did not carry is left untouched.
 type EngineReconcilePrompt struct {

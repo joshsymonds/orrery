@@ -485,6 +485,13 @@ func TestSolDaybreakTrimmedReadopt(t *testing.T) {
 		t.Errorf("usage model = %q", got)
 	}
 	events := feed(t, p, d, `{"id":"start:p1","error":{"code":-32602,"message":"program unavailable"}}`)
+	if block := event[session.Block](
+		t,
+		events,
+	); block.Role != "assistant" || !block.IsError ||
+		!strings.Contains(block.Text, "program unavailable") {
+		t.Fatalf("missing refusal in conversation: %+v", block)
+	}
 	if failed := event[session.TurnEnded](
 		t,
 		events,

@@ -116,7 +116,7 @@ func (d *Driver) Prompt(id, text string) error {
 		return nil
 	}
 	active := d.active
-	daybreak := d.cfg.Model == SolDaybreak && d.model == solModel
+	daybreak := d.cfg.Model == SolDaybreak && d.model == SolModel
 	kind := startTurn
 	if active != "" {
 		kind = steerTurn
@@ -266,6 +266,13 @@ func (d *Driver) accept(target, key string) []session.Event {
 
 func (d *Driver) refused(key, message string) []session.Event {
 	events := []session.Event{session.Lifecycle{CommandUUID: key, State: session.LifecycleDiscarded}}
+	if d.cfg.Model == SolDaybreak {
+		// A refused submission has no provider text block. Keep the reason in the transcript and owner notice.
+		events = append(events, session.Block{
+			Kind: session.BlockText, Role: assistant, MessageID: "refused-" + key,
+			IsError: true, APIError: statusRejected, Text: "Codex refused this submission. " + message,
+		})
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	remaining := d.answerLocked([]string{key})

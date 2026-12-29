@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clock"
+	"github.com/joshsymonds/orrery/internal/engine/codex"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
@@ -401,6 +402,10 @@ func (s *Schedules) inherit(
 	dir := row.Dir
 	if place == where {
 		dir = ""
+	}
+	// A new scheduled conversation inherits the model, not the creator's program opt-in.
+	if solDaybreak(row.Harness, row.Model) {
+		row.Model = codex.SolModel
 	}
 	return where, schedule.Selection{
 		Host: place.host, Dir: dir, Harness: cmp.Or(row.Harness, roles.HarnessClaude), Model: row.Model,

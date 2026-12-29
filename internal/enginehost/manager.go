@@ -3188,7 +3188,10 @@ func checkStart(req StartRequest) error {
 			return fmt.Errorf("start: %w", err)
 		}
 	}
-	return checkConversationModel(req.Harness, req.Model)
+	if solDaybreak(req.Harness, req.Model) {
+		return nil
+	}
+	return checkModel(req.Model)
 }
 
 // checkID reports whether id is 32 lowercase hex digits, the form newSessionID mints. It returns ErrBadID otherwise.
@@ -3374,6 +3377,13 @@ func sessionSpawnBy(harness, model string, load func() (roles.Routing, error)) (
 			return spawnSpec{}, fmt.Errorf("session routing: %w", err)
 		}
 	}
+	// A program choice belongs to this request. Never resolve it from a default or registry alias.
+	if solDaybreak(harness, model) {
+		return spawnSpec{
+			requestedModel: model, requestedHarness: harness, harness: harness, model: model,
+			appendSystemPrompt: activityHint,
+		}, nil
+	}
 	var effort string
 	if c := routing.Conversation; harness == "" && model == "" && c != nil {
 		if err := roles.CheckHarness(c.Harness); err != nil {
@@ -3386,7 +3396,7 @@ func sessionSpawnBy(harness, model string, load func() (roles.Routing, error)) (
 	if routeErr != nil {
 		return spawnSpec{}, fmt.Errorf("session routing: %w", routeErr)
 	}
-	if err := checkConversationModel(harness, model); err != nil {
+	if err := checkModel(model); err != nil {
 		return spawnSpec{}, fmt.Errorf("session routing: %w", err)
 	}
 	harness = cmp.Or(harness, roles.HarnessClaude)

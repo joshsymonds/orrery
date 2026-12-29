@@ -4,7 +4,7 @@ package codex
 // SolDaybreak is an Orrery selector. Only the native model ID goes to Codex.
 const (
 	SolDaybreak = "gpt-6-sol+daybreak"
-	solModel    = "gpt-6-sol"
+	SolModel    = "gpt-6-sol"
 )
 
 // Config identifies one conversation. Resume is a Codex thread ID, never an Orrery ID.
@@ -51,7 +51,7 @@ const ApprovalPolicy = "never"
 // nativeModel also seeds usage on readoption when the spool no longer contains the handshake.
 func (c Config) nativeModel() string {
 	if c.Model == SolDaybreak {
-		return solModel
+		return SolModel
 	}
 	return c.Model
 }

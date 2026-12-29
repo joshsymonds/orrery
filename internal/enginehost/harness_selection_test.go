@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holderhost"
@@ -168,5 +169,80 @@ func TestCodexReadoptKeepsOriginalSelection(t *testing.T) {
 	sp, err := m.readoptSpec(t.Context(), row)
 	if err != nil || sp.harness != row.Harness || sp.model != row.Model || sp.effort != row.Effort {
 		t.Fatalf("readopt = %+v, %v; want saved Codex selection", sp, err)
+	}
+}
+
+func TestSolDaybreakRequiresExplicitChoice(t *testing.T) {
+	t.Parallel()
+	const selector = "gpt-6-sol+daybreak"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "role-definitions.toml")
+	if err := os.WriteFile(filepath.Join(dir, "routing.toml"), []byte(`[conversation]
+harness = "codex"
+model = "gpt-6-sol+daybreak"
+[models]
+alias = "gpt-6-sol+daybreak"
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	load := func() (roles.Routing, error) { return roles.ReadRouting(path) }
+	for _, tc := range [][2]string{{"", ""}, {"codex", "alias"}, {"", selector}, {"claude", selector}} {
+		if _, err := sessionSpawnBy(tc[0], tc[1], load); !errors.Is(err, ErrBadModel) {
+			t.Errorf("accepted implicit selector %q: %v", tc, err)
+		}
+	}
+}
+
+func TestSolDaybreakEventRefusalIsFinal(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _ := openStore(t)
+	const selector = "gpt-6-sol+daybreak"
+	row := store.EngineRow{ID: stepA, Harness: "codex", Model: selector}
+	ops := []store.EngineOp{
+		store.EngineAdd{ID: stepA, Dir: t.TempDir(), State: "working", Harness: row.Harness, Model: row.Model},
+		store.EnginePrompt{
+			ID:       stepA,
+			WriteID:  "p1",
+			PromptID: "step:child",
+			Sender:   store.PromptSenderEvent,
+			Text:     "step end",
+		},
+		store.EnginePrompt{
+			ID:       stepA,
+			WriteID:  "p2",
+			PromptID: "owner",
+			Sender:   store.PromptSenderOwner,
+			Text:     "owner text",
+		},
+	}
+	if err := s.ApplyEngine(ctx, ops, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkCallerEvent(ctx, "step:child", stepA, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rec := savedRecorder(row)
+	for _, key := range []string{"p1", "p2"} {
+		if err := s.ApplyEngine(
+			ctx,
+			rec.ops(session.Lifecycle{CommandUUID: key, State: session.LifecycleDiscarded}),
+			time.Now(),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if marked, err := s.CallerEventMarked(ctx, "step:child", stepA); err != nil || !marked {
+		t.Errorf("event owed again: %v", err)
+	}
+	if sent, err := s.EnginePromptSent(ctx, stepA, "step:child"); err != nil || !sent {
+		t.Errorf("duplicate event possible: %v", err)
+	}
+	if states, err := s.PromptStates(
+		ctx,
+		stepA,
+	); err != nil || len(states) != 2 ||
+		states[1].State != store.PromptDiscarded {
+		t.Errorf("owner refusal: %+v, %v", states, err)
 	}
 }

@@ -77,9 +77,6 @@ func (sp spawnSpec) readopt(
 }
 
 // Only explicit Codex conversations can use the preset. Keep ordinary aliases and step validation unchanged.
-func checkConversationModel(harness, model string) error {
-	if harness == roles.HarnessCodex && model == codex.SolDaybreak {
-		return nil
-	}
-	return checkModel(model)
+func solDaybreak(harness, model string) bool {
+	return harness == roles.HarnessCodex && model == codex.SolDaybreak
 }
