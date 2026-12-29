@@ -102,7 +102,7 @@ const (
 // sent back to restore it. A read-only step's done return passes on its schema check alone. A nil cleanup has nothing
 // to run. The run reads now as its clock, time.Now when now is nil. prompt is the step's first prompt. wake is called
 // once each stored end or usage-limit hold, after each prompt the run sends its session and after each resume of a
-// limited run, so a caller event that waited on the step is offered again, and a nil wake does nothing.
+// limited run, and when a busy loop becomes available to a waiting sender. A nil wake does nothing.
 type stepRunConfig struct {
 	goals *Goals
 	// closing closes when the Steps that runs the step's loop closes. A step's end bounds its work on its host by it, so
@@ -171,6 +171,8 @@ type stepRun struct {
 	afterReadError func(time.Duration) <-chan time.Time
 	retryAt        <-chan time.Time
 	replay         func() bool
+	// An automatic prompt must not supersede a final return awaiting a Goal read.
+	retryFinal bool
 	// restarting is set before an exit that ends the step engine_restarted is handed to exits (see ExitedRestarted), so that run ends
 	// the step engine_restarted once it takes that exit.
 	restarting atomic.Bool
@@ -212,8 +214,10 @@ type stepRun struct {
 	ended chan struct{}
 	// runDone is closed when run returns, so Return and Exited never wait on a run that will not drain them.
 	runDone chan struct{}
-	// calls hands owner actions to run, which runs each in its goroutine and replies with its error.
+	// calls hands owner actions and automatic deliveries to run for a synchronous reply.
 	calls chan stepOwnerCall
+	// redeliver asks the loop to wake senders when it can take an event again.
+	redeliver chan struct{}
 	// held is set when a hold lands. A held run's turn ends are no round. Run sets it and Steps.Held reads it.
 	held atomic.Bool
 	once sync.Once
@@ -238,6 +242,7 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 		ended:         make(chan struct{}),
 		runDone:       make(chan struct{}),
 		calls:         make(chan stepOwnerCall),
+		redeliver:     make(chan struct{}, 1),
 
 		afterReadError: time.After,
 	}
@@ -314,9 +319,15 @@ func (r *stepRun) run(ctx context.Context) {
 		return
 	}
 	for {
+		redeliver := r.redeliver
+		if r.pendingReturn() {
+			redeliver = nil
+		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-redeliver:
+			r.wakeCaller()
 		case <-r.retryAt:
 			if !r.replayRead() {
 				return
@@ -430,7 +441,7 @@ func (r *stepRun) replayRead() bool {
 }
 
 func (r *stepRun) clearReadRetry() {
-	r.retryAt, r.replay = nil, nil
+	r.retryAt, r.replay, r.retryFinal = nil, nil, false
 }
 
 // awaitingWork keeps a non-final return open while a child runs or its end is still owed.
@@ -974,7 +985,13 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 	acted := false
 	r.once.Do(func() {
 		acted = true
-		defer close(r.ended)
+		defer func() {
+			close(r.ended)
+			// An event offered during cleanup could have missed the wake at commit.
+			if len(r.redeliver) != 0 {
+				r.wakeCaller()
+			}
+		}()
 		if err := r.writer.Commit(ctx, r.id, stepEnd); err != nil {
 			r.logger.ErrorContext(ctx, "record step end", "step", r.id, "err", err)
 		} else {
