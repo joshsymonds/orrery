@@ -616,10 +616,19 @@ func visible(actor string, g *goal.State) bool {
 }
 
 func (m *Manager) goalBusy(id string) bool {
+	// recordLine clears turning before it commits the answer. Do not
+	// admit a continuation until accounting can see the finished turn.
+	m.mu.Lock()
+	live := m.sessions[id]
+	m.mu.Unlock()
+	if live == nil {
+		return false
+	}
+	live.order.Lock()
+	defer live.order.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	live := m.sessions[id]
-	return live != nil && (live.turning || live.sending > 0 || live.interrupting || live.closing)
+	return m.sessions[id] != live || live.turning || live.sending > 0 || live.interrupting || live.closing
 }
 
 func (c *Goals) account(ctx context.Context, g *goal.State, now time.Time) error {

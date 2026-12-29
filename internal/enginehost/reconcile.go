@@ -1967,7 +1967,7 @@ func (m *Manager) resumable(ctx context.Context, row store.EngineRow) bool {
 	if row.State != string(protocol.StateWorking) || savedThread(row) == "" || m.resumeHeld(row.ID) {
 		return false
 	}
-	prompts, err := m.store.HolderPrompts(ctx, row.ID)
+	prompts, err := m.store.LaunchPrompts(ctx, row.ID)
 	if err != nil {
 		m.logger.WarnContext(ctx, "read prompts of session", "session", row.ID, "err", err)
 		return false

@@ -229,6 +229,10 @@ func (f failingStore) HolderPrompts(context.Context, string) ([]store.HolderProm
 	return nil, f.err
 }
 
+func (f failingStore) LaunchPrompts(context.Context, string) ([]store.HolderPrompt, error) {
+	return nil, f.err
+}
+
 func (f failingStore) HolderPromptsUnanswered(context.Context, string, []string) (int, error) {
 	return 0, f.err
 }

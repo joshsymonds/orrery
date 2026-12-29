@@ -154,7 +154,7 @@ func (m *Manager) lostOpener(ctx context.Context, row store.EngineRow, class los
 		return ""
 	}
 	var first []store.WritePrompt
-	prompts, err := m.store.HolderPrompts(ctx, row.ID)
+	prompts, err := m.store.LaunchPrompts(ctx, row.ID)
 	if err == nil && len(prompts) > 0 {
 		first, err = m.store.PromptsOfWrites(ctx, row.ID, []string{prompts[0].WriteID})
 	}

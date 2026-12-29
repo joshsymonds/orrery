@@ -243,3 +243,23 @@ func TestEngineReadoptOpsFailOnMissingRow(t *testing.T) {
 		})
 	}
 }
+
+// Losing a holder settles an unsent opener before recovery inspects it.
+// Keep its identity for recovery without ever replaying a discarded prompt.
+func TestDiscardedOpenerOnlyInLaunchHistory(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openSyncStore(t)
+	owedSetup(ctx, t, s,
+		EnginePrompt{ID: "e1", Text: "opener", WriteID: "first"},
+		EnginePromptState{ID: "e1", WriteID: "first", State: PromptQueued},
+		EngineUnstartedDiscard{ID: "e1"},
+	)
+	if prompts := holderPrompts(ctx, t, s); len(prompts) != 0 {
+		t.Fatalf("replaying discarded opener: %+v", prompts)
+	}
+	history, err := s.LaunchPrompts(ctx, "e1")
+	if err != nil || len(history) != 1 || history[0].WriteID != "first" || history[0].Text != "opener" {
+		t.Fatalf("missing original opener: %+v, %v", history, err)
+	}
+}

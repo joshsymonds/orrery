@@ -318,7 +318,8 @@ WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_prompt' AND eve
   AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
        OR events.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id))::json) AS item(value)))
   AND NOT EXISTS (SELECT 1 FROM prompt_states ps WHERE ps.session_id=events.session_id
-                  AND ps.write_id=events.write_id AND ps.state IN ('discarded','canceled'))
+                  AND ps.write_id=events.write_id AND (ps.state='canceled' OR
+                       (ps.state='discarded' AND NOT sqlc.arg(include_discarded)::boolean)))
 ORDER BY events.seq;
 
 -- Check for queued writes once before reading the event log. Keep the

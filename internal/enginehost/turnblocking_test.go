@@ -61,6 +61,10 @@ func (st blockingStore) HolderPrompts(context.Context, string) ([]store.HolderPr
 	return nil, nil
 }
 
+func (st blockingStore) LaunchPrompts(context.Context, string) ([]store.HolderPrompt, error) {
+	return nil, nil
+}
+
 // blockingRig is a manager over an invented store, on a fake clock that starts at turnEpoch, whose writer records its ops.
 type blockingRig struct {
 	m     *Manager

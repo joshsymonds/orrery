@@ -78,9 +78,22 @@ func (s *Store) OwedPrompts(ctx context.Context, id string) ([]OwedPrompt, error
 // HolderPrompts returns the prompts sent to an engine session after its launch, in seq order, with the prompts the
 // launch carried. Each is an engine_prompt event that carries a write id and is either above the session's
 // prompts_from or named by its carried list, so each is listed once. It returns none for an id that names no engine
-// session.
+// session. Discarded and canceled writes must never be replayed.
 func (s *Store) HolderPrompts(ctx context.Context, id string) ([]HolderPrompt, error) {
-	rows, err := sqlcgen.New(s.read).ListHolderPrompts(ctx, id)
+	return s.holderPrompts(ctx, id, false)
+}
+
+// LaunchPrompts includes writes discarded while settling a lost holder. Recovery
+// needs the original opener and the last resume attempt even after settlement.
+// These records are evidence only. Use HolderPrompts for replay.
+func (s *Store) LaunchPrompts(ctx context.Context, id string) ([]HolderPrompt, error) {
+	return s.holderPrompts(ctx, id, true)
+}
+
+func (s *Store) holderPrompts(ctx context.Context, id string, discarded bool) ([]HolderPrompt, error) {
+	rows, err := sqlcgen.New(s.read).ListHolderPrompts(ctx, sqlcgen.ListHolderPromptsParams{
+		ID: id, IncludeDiscarded: discarded,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list holder prompts of engine session %s: %w", id, err)
 	}

@@ -2775,9 +2775,15 @@ WHERE events.session_id = $1 AND events.kind = 'engine_prompt' AND events.write_
   AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
        OR events.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = $1)::json) AS item(value)))
   AND NOT EXISTS (SELECT 1 FROM prompt_states ps WHERE ps.session_id=events.session_id
-                  AND ps.write_id=events.write_id AND ps.state IN ('discarded','canceled'))
+                  AND ps.write_id=events.write_id AND (ps.state='canceled' OR
+                       (ps.state='discarded' AND NOT $2::boolean)))
 ORDER BY events.seq
 `
+
+type ListHolderPromptsParams struct {
+	ID               string
+	IncludeDiscarded bool
+}
 
 type ListHolderPromptsRow struct {
 	WriteID string
@@ -2785,8 +2791,8 @@ type ListHolderPromptsRow struct {
 	EventID string
 }
 
-func (q *Queries) ListHolderPrompts(ctx context.Context, id string) ([]ListHolderPromptsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listHolderPrompts, id)
+func (q *Queries) ListHolderPrompts(ctx context.Context, arg ListHolderPromptsParams) ([]ListHolderPromptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listHolderPrompts, arg.ID, arg.IncludeDiscarded)
 	if err != nil {
 		return nil, err
 	}
