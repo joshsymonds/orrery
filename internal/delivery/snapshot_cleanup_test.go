@@ -176,7 +176,10 @@ func TestSnapshotGitRedirect(t *testing.T) {
 			if err := os.Mkdir(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			link := filepath.Join(root, "current")
+			link := filepath.Join(root, "target")
+			if err := os.Symlink("target", filepath.Join(root, "current")); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.Symlink(repo, link); err != nil {
 				t.Fatal(err)
 			}
@@ -194,20 +197,25 @@ func TestSnapshotGitRedirect(t *testing.T) {
 					t.Fatal(err)
 				}
 				write(filepath.Join(admin, "HEAD"), "ref: "+roleGit(t, repo, "symbolic-ref", "HEAD"))
-				write(filepath.Join(admin, marker), link+"/.git\n")
+				write(filepath.Join(admin, marker), root+"/current/.git\n")
 			}
-			before, err := identifyCheckout(t.Context(), dir)
-			if err != nil || before.CommonId != sourceID(filepath.Join(repo, ".git")) {
-				t.Fatalf("initial identity %v, %v", before, err)
-			}
-			installGitRedirect(t, root, repo, link)
-			answer, err := NodeCommand(t.Context(), root, "", &wire.CommandWork{
+			q := &wire.CommandWork{
 				Operation: snapshotCommand, Execution: "redirect", Directory: dir, Snapshot: &v1.Schedule{},
-			})
+			}
+			path := os.Getenv("PATH")
+			installGitRedirect(t, root, repo, link)
+			answer, err := NodeCommand(t.Context(), root, "", q)
+			if err == nil || !exists(root, "restored") || len(snapshotPacks(t, root)) != 0 {
+				t.Fatalf("accepted redirected snapshot or retained pack: %v, %v", answer.GetSource(), err)
+			}
+
+			// The same layout must work when the external link stays put.
+			t.Setenv("PATH", path)
+			answer, err = NodeCommand(t.Context(), root, "", q)
 			src := answer.GetSource()
-			if err != nil || !exists(root, "restored") || src.GetRevision() != want ||
-				src.GetCheckout().GetCommonId() != before.CommonId || src.GetCheckout().GetAdminId() != before.AdminId {
-				t.Fatalf("want %s under %v, got %v, %v", want, before, src, err)
+			if err != nil || src.GetRevision() != want ||
+				src.GetCheckout().GetCommonId() != sourceID(filepath.Join(repo, ".git")) {
+				t.Fatalf("stable snapshot: want %s from original clone, got %v, %v", want, src, err)
 			}
 		})
 	}
