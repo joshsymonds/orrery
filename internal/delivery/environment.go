@@ -162,6 +162,11 @@ func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.Proje
 		return invalid("source worktree unavailable")
 	}
 	repo := s.agreement().Repository
+	// Explicit local approvals include the owner's current inputs and private
+	// files. Automatic discovery reads only the retained agreed base.
+	if src := s.Checkout; discovery == "" && src != nil && src.Host == c.host && src.Repository == repo {
+		repo = src.Directory
+	}
 	if r.Recipe != "" {
 		merged, err := sourceRecipe(ctx, repo, r)
 		if err != nil {

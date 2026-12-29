@@ -451,7 +451,19 @@ func TestLocalProjectReplacement(t *testing.T) {
 	if reused.observedSource == nil {
 		t.Fatal("missing automatic profile read")
 	}
-	if err := y.configure(ctx, first, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+	y.write("project.env", "APP_MODE=fixture\n")
+	recipe := &v1.ProjectRecipe{
+		Activate: hostTools,
+		Files:    []*v1.ProjectFile{{Source: "project.env", Names: []string{"APP_MODE"}}},
+	}
+	if err := y.configure(ctx, first, recipe, ""); err != nil {
+		t.Fatal(err)
+	}
+	if first.Environment.Recipe.ApprovedRevision != y.git("rev-parse", "HEAD") ||
+		first.publishProfile.Values["APP_MODE"] != "fixture" {
+		t.Fatal("approval did not use current local inputs")
+	}
+	if err := os.Remove(filepath.Join(y.repo, "project.env")); err != nil {
 		t.Fatal(err)
 	}
 	if err := y.save(ctx, first); err != nil {
