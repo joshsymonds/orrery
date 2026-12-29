@@ -10,7 +10,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/wake"
@@ -246,12 +245,10 @@ func TestGoalDiscardReceipt(t *testing.T) {
 }
 
 type wakeQueueDriver struct {
-	session.Driver
+	appliedDriver
 	sent []string
 }
 
-func (*wakeQueueDriver) UnansweredPrompts() int      { return 0 }
-func (*wakeQueueDriver) Applied(string) bool         { return false }
 func (*wakeQueueDriver) ExpectPrompt(string)         {}
 func (d *wakeQueueDriver) Prompt(id, _ string) error { d.sent = append(d.sent, id); return nil }
 

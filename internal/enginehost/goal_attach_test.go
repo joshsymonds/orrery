@@ -41,12 +41,15 @@ func primeConversation(t *testing.T, m *Manager, id string, d session.Driver, wr
 // the continuation. Only the holder can say whether the write was applied.
 func TestGoalAttachContinuation(t *testing.T) {
 	t.Parallel()
-	for _, test := range []string{"active", "expired", "limited", "cancelled", "paused", "replaced", "applied", "legacy"} {
+	for _, test := range []string{
+		"active", "expired", "limited", "cancelled", "paused", "replaced", "applied", "native", "legacy", "counted",
+	} {
 		t.Run(test, func(t *testing.T) {
+			t.Parallel()
 			c, g := attachGoal(t)
 			ctx := t.Context()
 			p := limitPrompt(g)
-			if test != "legacy" {
+			if test != "legacy" && test != "counted" {
 				p.Sender = store.PromptSenderEvent
 			}
 			p.Text = g.Prompt(fixedClock())
@@ -55,9 +58,13 @@ func TestGoalAttachContinuation(t *testing.T) {
 			version := g.Revision
 			g.Ready = true
 			var written []string
+			d := &wakeQueueDriver{}
 			switch test {
 			case "active":
 				g.QueuedWrite = p.WriteID
+			case "counted":
+				// Older controllers counted cron at dispatch.
+				g.Ready, g.Continuations = false, 1
 			case "expired":
 				c.Now = func() time.Time { return g.Until }
 			case "replaced":
@@ -65,11 +72,14 @@ func TestGoalAttachContinuation(t *testing.T) {
 				if err := g.Set(g.Session, goalOwner, g.Spec, fixedClock()); err != nil {
 					t.Fatal(err)
 				}
-			case "applied", "legacy":
+			case "applied":
 				g.Change("paused", test, fixedClock())
-				if test == "applied" {
-					written = append(written, p.WriteID)
-				}
+				written = append(written, p.WriteID)
+			case "native":
+				g.Change("paused", test, fixedClock())
+				d.applied = []string{p.WriteID}
+			case "legacy":
+				g.Change("paused", test, fixedClock())
 			default:
 				g.Change(test, test, fixedClock())
 			}
@@ -77,22 +87,25 @@ func TestGoalAttachContinuation(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			d := &wakeQueueDriver{}
 			live := primeConversation(t, c.Manager, g.Session, d, written...)
 			var want []string
-			if test == "active" {
+			if test == "active" || test == "counted" {
 				want = []string{p.WriteID}
 			}
 			if !slices.Equal(d.sent, want) {
 				t.Errorf("sent %v, want %v", d.sent, want)
 			}
-			busy := test == "active" || test == "applied"
+			busy := len(want) > 0 || test == "applied" || test == "native"
+			state, count := "done", 0
+			if busy {
+				state, count = "working", 1
+			}
 			row, err := c.DB.EngineSession(ctx, g.Session)
-			if err != nil || live.turning != busy || (row.State == "working") != busy {
+			if err != nil || live.turning != busy || row.State != state {
 				t.Errorf("turning %t state %q, want busy %t, %v", live.turning, row.State, busy, err)
 			}
 			prompts, err := c.DB.HolderPrompts(ctx, g.Session)
-			if err != nil || (len(prompts) == 1) != busy {
+			if err != nil || len(prompts) != count {
 				t.Errorf("holder prompts %v, %v", prompts, err)
 			}
 		})
@@ -106,7 +119,10 @@ func TestGoalAttachReconsider(t *testing.T) {
 	now := g.Until.Add(-30 * time.Second)
 	c.Now = func() time.Time { return now }
 	version := g.Revision
-	if err := g.Report(goal.Command{Status: goalWaiting, ReconsiderAt: now.Format(time.RFC3339)}, fixedClock()); err != nil {
+	if err := g.Report(
+		goal.Command{Status: goalWaiting, ReconsiderAt: now.Format(time.RFC3339)},
+		fixedClock(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.save(ctx, g, version); err != nil {
@@ -137,5 +153,58 @@ func TestGoalAttachReconsider(t *testing.T) {
 	}
 	if len(d.sent) != 1 {
 		t.Fatalf("reconsideration sends %v", d.sent)
+	}
+}
+
+func TestGoalAttachDiscardKeepsOtherWork(t *testing.T) {
+	t.Parallel()
+	for _, test := range []string{"owner", "applied", "replayed"} {
+		t.Run(test, func(t *testing.T) {
+			t.Parallel()
+			c, g := attachGoal(t)
+			ctx, m := t.Context(), c.Manager
+			p := limitPrompt(g)
+			p.Sender = store.PromptSenderEvent
+			version := g.Revision
+			g.Change("paused", "owner", fixedClock())
+			if err := c.save(ctx, g, version); err != nil {
+				t.Fatal(err)
+			}
+			d := &wakeQueueDriver{}
+			re := &readoption{}
+			var want []string
+			if test == "replayed" {
+				re.lines = []session.Line{{Events: []session.Event{session.Started{}}}}
+			} else {
+				// Even a matching owner-chosen ID is independent.
+				owner := store.EnginePrompt{
+					ID:       g.Session,
+					Sender:   store.PromptSenderOwner,
+					WriteID:  "owner",
+					PromptID: p.PromptID,
+				}
+				limitOps(t, c, owner)
+				if test == "owner" {
+					want = []string{owner.WriteID}
+				} else {
+					re.written = []string{owner.WriteID}
+					d.running = 1
+				}
+			}
+			limitOps(t, c, p, store.EnginePromptState{ID: g.Session, WriteID: p.WriteID, State: store.PromptQueued})
+			var err error
+			re.row, err = c.DB.EngineSession(ctx, g.Session)
+			if err != nil {
+				t.Fatal(err)
+			}
+			live := replaySession(re.row, &session.Attached{Driver: d})
+			if _, err = m.prime(ctx, live, live.rec, re); err != nil {
+				t.Fatal(err)
+			}
+			row, err := c.DB.EngineSession(ctx, g.Session)
+			if err != nil || !live.turning || row.State != "working" || !slices.Equal(d.sent, want) {
+				t.Fatalf("turning %t state %q sent %v, %v", live.turning, row.State, d.sent, err)
+			}
+		})
 	}
 }

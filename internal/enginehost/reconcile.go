@@ -1246,6 +1246,11 @@ func (m *Manager) leaveAttachWait(ado *adoption) {
 	defer m.mu.Unlock()
 	if m.attachWaits[ado.id] == ado {
 		delete(m.attachWaits, ado.id)
+		// A Goal may have become ready during the wait. An idle holder
+		// produces no turn end to wake the scheduler after registration.
+		if !m.closed {
+			m.wakeCron(ado.id)
+		}
 	}
 	close(ado.left)
 }
