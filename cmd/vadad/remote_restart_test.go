@@ -367,7 +367,7 @@ func (f *restartFixture) startController(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
-	opts.orrery = routingController
+	opts.controllerName = routingController
 	opts.environ = f.env.environ
 	opts.relayWhoIs = routingWhoIs{}
 	opts.nodeClock = f.clock

@@ -20,7 +20,7 @@ const (
 	callerEventStamp  = int64(1_700_000_000)
 )
 
-// TestStepEndPushWiringNoTicker checks that a --sessions orreryd delivers a seeded step end from its start pass, and a
+// TestStepEndPushWiringNoTicker checks that a --sessions vadad delivers a seeded step end from its start pass, and a
 // step end stored after the start only once the host's caller-event delivery is woken. The synthetic steps end under a
 // caller of kind step, which receives nothing and is marked. The pass-count seam shows that no pass runs between the
 // start and the wake, and options has no tick seam.

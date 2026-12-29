@@ -66,7 +66,7 @@ func requireRunning(t *testing.T, run *running) {
 
 // TestHolderKeepsItsChildWithNoControllerAttached: a holder keeps its child running while no controller is attached,
 // at its start, past a connection that only says hello, and after its controller detaches, however far its clock runs,
-// while its directory is its own: a controller that is gone may be an orreryd that an upgrade or an OOM is restarting,
+// while its directory is its own: a controller that is gone may be a vadad that an upgrade or an OOM is restarting,
 // whose next start re-adopts the holder. Each check of the directory finds it and arms the next, and the child still
 // answers a prompt a year on. A stop still ends the child, with reason stopped. The holder used to stop its child once
 // no controller had been attached for ten minutes.

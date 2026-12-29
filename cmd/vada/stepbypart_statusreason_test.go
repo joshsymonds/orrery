@@ -10,7 +10,7 @@ import (
 	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
-// TestStepByPartStatusCommandCutsReason checks that `orrery tool step_status` prints a reason's first line cut to 200
+// TestStepByPartStatusCommandCutsReason checks that `vada tool step_status` prints a reason's first line cut to 200
 // runes, with a limit reported beside it, and leaves out the rest of the reason, the result and the check's detail.
 func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 	t.Parallel()
@@ -48,9 +48,9 @@ func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 		LimitResets int64  `json:"limitResets"`
 	}
 	if err := json.Unmarshal([]byte(res.stdout), &got); err != nil {
-		t.Fatalf("orrery tool step_status printed %q, want one JSON object: %v", res.stdout, err)
+		t.Fatalf("vada tool step_status printed %q, want one JSON object: %v", res.stdout, err)
 	}
-	t.Logf("orrery tool step_status printed: %s", strings.TrimSuffix(res.stdout, "\n"))
+	t.Logf("vada tool step_status printed: %s", strings.TrimSuffix(res.stdout, "\n"))
 
 	wantReason := strings.Repeat("é", 199) + "…"
 	if got.Reason != wantReason {
@@ -58,22 +58,22 @@ func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 	} else if n := utf8.RuneCountInString(got.Reason); n != 200 {
 		t.Errorf("reason is %d runes, want 200", n)
 	} else {
-		t.Logf("orrery tool step_status reason is the 250-rune first line cut to 200 runes (199 + …)")
+		t.Logf("vada tool step_status reason is the 250-rune first line cut to 200 runes (199 + …)")
 	}
 
 	if !got.Limited || got.LimitKind != "invented-limit-kind" || got.LimitResets != 1700003600 {
 		t.Errorf("limited = %t, limitKind = %q, limitResets = %d; want true, invented-limit-kind, 1700003600",
 			got.Limited, got.LimitKind, got.LimitResets)
 	} else {
-		t.Logf("orrery tool step_status limited = true, limitKind = invented-limit-kind, limitResets = 1700003600")
+		t.Logf("vada tool step_status limited = true, limitKind = invented-limit-kind, limitResets = 1700003600")
 	}
 
 	for _, leaked := range []string{"invented-reason-tail", "invented-result", "invented-detail"} {
 		if strings.Contains(res.stdout, leaked) {
-			t.Errorf("orrery tool step_status prints %q, want the reason cut and the state only: %s",
+			t.Errorf("vada tool step_status prints %q, want the reason cut and the state only: %s",
 				leaked, res.stdout)
 		} else {
-			t.Logf("orrery tool step_status prints no %q", leaked)
+			t.Logf("vada tool step_status prints no %q", leaked)
 		}
 	}
 }

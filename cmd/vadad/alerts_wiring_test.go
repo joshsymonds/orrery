@@ -54,7 +54,7 @@ const (
 )
 
 // TestAlertsPostReachesDeskAsOneNotice checks that a webhook with one firing alert POSTed to the --metrics-listen of a
-// --sessions orreryd reaches the desk stream as one notice line carrying the alert name and summary and nothing else
+// --sessions vadad reaches the desk stream as one notice line carrying the alert name and summary and nothing else
 // from the webhook, and that GET /metrics still answers on the same listener.
 func TestAlertsPostReachesDeskAsOneNotice(t *testing.T) {
 	t.Parallel()

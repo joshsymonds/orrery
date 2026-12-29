@@ -43,7 +43,7 @@ func startNotNowHost(
 	t.Helper()
 	opts := wiringOptions(t)
 	opts.server = server
-	opts.orrery = paneHost
+	opts.controllerName = paneHost
 	opts.fleet = controllerNodeFleet(t, st, paneHost, opts, getenv)
 	host, err := startSessions(t.Context(), opts, paneHost, st, router, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {

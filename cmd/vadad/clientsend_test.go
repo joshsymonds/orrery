@@ -247,14 +247,14 @@ func requireOneWork(t *testing.T, st *store.Store) int64 {
 	return items[0].ID
 }
 
-// TestSendDedupesByIDThroughOrreryd checks that Inbox.Send carries each client message out once, by its id, through
-// the wiring of a --sessions orreryd. Through the handlers of the host, it sends a session message and
+// TestSendDedupesByIDThroughVadad checks that Inbox.Send carries each client message out once, by its id, through
+// the wiring of a --sessions vadad. Through the handlers of the host, it sends a session message and
 // a pane message from a registered device. Each is sent again right after it is sent, again once it is delivered, and
-// again after orreryd restarts over the same state directory, and each repeat answers the stored receipt. The session
+// again after vadad restarts over the same state directory, and each repeat answers the stored receipt. The session
 // holds exactly one engine_prompt event carrying the say's id, and the pane message makes one host Work however often
 // it is sent. The test's Keeper has no PaneResult hook, so the pane message's Result is handed to the relay that the
 // hook would call.
-func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
+func TestSendDedupesByIDThroughVadad(t *testing.T) {
 	t.Parallel()
 	st, getenv, path := openSessionStorePath(t)
 	fx := newSendFixture(path, getenv)
@@ -308,7 +308,7 @@ func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
 	stop()
 }
 
-// TestClientSendWired checks that a --sessions orreryd with no store answers Inbox.Send, and the conversation acks of
+// TestClientSendWired checks that a --sessions vadad with no store answers Inbox.Send, and the conversation acks of
 // Inbox.Ack, on its session socket as unavailable: no store means no client sender and no client inbox handlers, so no
 // part is set for either call.
 func TestClientSendWired(t *testing.T) {

@@ -29,7 +29,7 @@ const (
 )
 
 // cronRefusalPrefix begins every refusal the cron answers give.
-const cronRefusalPrefix = "orrery refused this call, so nothing was scheduled or canceled: "
+const cronRefusalPrefix = "Vada refused this call, so nothing was scheduled or canceled: "
 
 // cronStoreOffset is the offset, in seconds, of the zone the cron commands read times in: UTC+9, never UTC.
 const cronStoreOffset = 9 * 3600
@@ -93,7 +93,7 @@ func cronHookInput(t *testing.T, tool, toolUseID, toolInput string) string {
 	return string(raw)
 }
 
-// runCronHook runs `orrery --socket socket hook cron` for a call of tool with toolInput, with ORRERY_SESSION set to
+// runCronHook runs `vada --socket socket hook cron` for a call of tool with toolInput, with ORRERY_SESSION set to
 // cronStoreSession. It checks that the command exits 0, and returns the reason of its deny decision.
 func runCronHook(t *testing.T, socket, tool, toolUseID, toolInput string) string {
 	t.Helper()
@@ -117,7 +117,7 @@ func cronStoreJobs(t *testing.T, st *store.Store, session string) []store.CronJo
 	return jobs
 }
 
-// TestCronTakeoverCommandCreateStoresJob runs `orrery hook cron` on a CronCreate call and checks that the deny says the
+// TestCronTakeoverCommandCreateStoresJob runs `vada hook cron` on a CronCreate call and checks that the deny says the
 // job is scheduled with its id, cron, prompt and next run, and that the job is stored under ORRERY_SESSION, not under
 // the session_id of the hook input.
 func TestCronTakeoverCommandCreateStoresJob(t *testing.T) {
@@ -129,7 +129,7 @@ func TestCronTakeoverCommandCreateStoresJob(t *testing.T) {
 	if len(jobs) != 1 {
 		t.Fatalf("session has %d jobs, want 1", len(jobs))
 	}
-	want := "orrery scheduled this job as " + jobs[0].ID +
+	want := "Vada scheduled this job as " + jobs[0].ID +
 		". Cron */5 * * * *, prompt \"check the build\", next run Wed 2026-11-18 10:05 JST."
 	if !strings.HasPrefix(reason, want) {
 		t.Fatalf("reason = %q, want it to start %q", reason, want)
@@ -151,7 +151,7 @@ func TestCronTakeoverCommandCreateIsIdempotent(t *testing.T) {
 	if len(jobs) != 1 {
 		t.Fatalf("session has %d jobs, want 1", len(jobs))
 	}
-	prefix := "orrery scheduled this job as " + jobs[0].ID + "."
+	prefix := "Vada scheduled this job as " + jobs[0].ID + "."
 	if !strings.HasPrefix(first, prefix) || !strings.HasPrefix(second, prefix) {
 		t.Fatalf("answers %q and %q, want both to name job %s", first, second, jobs[0].ID)
 	}
@@ -170,7 +170,7 @@ func TestCronTakeoverCommandDeleteCancels(t *testing.T) {
 	}
 	id := jobs[0].ID
 	reason := runCronHook(t, socket, cronToolDelete, "toolu_02", fmt.Sprintf(`{"id":%q}`, id))
-	if want := "orrery canceled job " + id + "; it will not fire again."; reason != want {
+	if want := "Vada canceled job " + id + "; it will not fire again."; reason != want {
 		t.Fatalf("reason = %q, want %q", reason, want)
 	}
 	if left := cronStoreJobs(t, st, cronStoreSession); len(left) != 0 {
@@ -194,7 +194,7 @@ func TestCronTakeoverCommandListsJobs(t *testing.T) {
 		t.Fatalf("CreateCronJob: %v", err)
 	}
 	reason := runCronHook(t, socket, cronToolList, "toolu_03", `{}`)
-	if !strings.HasPrefix(reason, "This session's orrery cron jobs:") {
+	if !strings.HasPrefix(reason, "This session's Vada cron jobs:") {
 		t.Fatalf("reason = %q, want a list of the session's jobs", reason)
 	}
 	jobs := cronStoreJobs(t, st, cronStoreSession)
@@ -233,14 +233,14 @@ func TestCronTakeoverCommandRefusesUnknownID(t *testing.T) {
 	st := openCronStore(t)
 	socket := serveCronAnswers(t, st)
 	reason := runCronHook(t, socket, cronToolDelete, "toolu_01", `{"id":"cron-00000000"}`)
-	const want = cronRefusalPrefix + "orrery has no job cron-00000000 in this session, so nothing was canceled. " +
-		"The orrery MCP tool cron_list, or `vada tool cron_list` with {} on stdin, lists this session's jobs."
+	const want = cronRefusalPrefix + "Vada has no job cron-00000000 in this session, so nothing was canceled. " +
+		"The Vada MCP tool cron_list, or `vada tool cron_list` with {} on stdin, lists this session's jobs."
 	if reason != want {
 		t.Fatalf("reason = %q, want %q", reason, want)
 	}
 }
 
-// TestCronTakeoverCommandNoDaemonStoresNothing runs CronCreate with no orreryd listening, and checks that the deny says
+// TestCronTakeoverCommandNoDaemonStoresNothing runs CronCreate with no vadad listening, and checks that the deny says
 // the job was not scheduled and that nothing is stored, not even under its tool_use_id. Once a daemon listens, the same
 // CronCreate with the same tool_use_id is scheduled.
 func TestCronTakeoverCommandNoDaemonStoresNothing(t *testing.T) {
@@ -266,8 +266,8 @@ func TestCronTakeoverCommandNoDaemonStoresNothing(t *testing.T) {
 	}
 	serveCronAnswersAt(t, st, daemon)
 	reason = runCronHook(t, daemon, cronToolCreate, "toolu_01", cronStoreCreateInput)
-	if !strings.HasPrefix(reason, "orrery scheduled this job as ") {
-		t.Fatalf("reason = %q, want it to start %q", reason, "orrery scheduled this job as ")
+	if !strings.HasPrefix(reason, "Vada scheduled this job as ") {
+		t.Fatalf("reason = %q, want it to start %q", reason, "Vada scheduled this job as ")
 	}
 	if jobs := cronStoreJobs(t, st, cronStoreSession); len(jobs) != 1 {
 		t.Fatalf("session has %d jobs after the scheduled call, want 1", len(jobs))

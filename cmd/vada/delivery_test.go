@@ -160,8 +160,8 @@ func startDelivery(t *testing.T, fake *deliveryFake) string {
 	return filepath.Join(dir, "orreryd.sock")
 }
 
-// runOrreryCommand runs `orrery --socket DAEMON ARGS...` with stdin on a retry clock that costs no time.
-func runOrreryCommand(
+// runVadaCommand runs `vada --socket DAEMON ARGS...` with stdin on a retry clock that costs no time.
+func runVadaCommand(
 	t *testing.T, getenv func(string) string, daemon, stdin string, args ...string,
 ) toolRun {
 	t.Helper()
@@ -252,7 +252,7 @@ func TestDeliveryCommandCarriesOwnerOperations(t *testing.T) {
 			t.Parallel()
 			fake := &deliveryFake{}
 			getenv := envFrom(map[string]string{"TMUX": "/tmp/tmux-1000/orrery-test,4242,0", "TMUX_PANE": "%3"})
-			got := runOrreryCommand(t, getenv, startDelivery(t, fake), op.input, "delivery", op.verb)
+			got := runVadaCommand(t, getenv, startDelivery(t, fake), op.input, "delivery", op.verb)
 			if got.code != exitOK || got.stderr != "" {
 				t.Fatalf("exit %d stderr %q, want exit %d and no stderr", got.code, got.stderr, exitOK)
 			}
@@ -265,7 +265,7 @@ func TestDeliveryCommandCarriesOwnerOperations(t *testing.T) {
 	}
 }
 
-// TestDeliveryCommandIsRefusedInsideASession checks that no session orrery started, a delivery role's or any other,
+// TestDeliveryCommandIsRefusedInsideASession checks that no session Vada started, a delivery role's or any other,
 // acts as the owner. The refusal says what remains possible, and nothing is sent.
 func TestDeliveryCommandIsRefusedInsideASession(t *testing.T) {
 	t.Parallel()
@@ -275,7 +275,7 @@ func TestDeliveryCommandIsRefusedInsideASession(t *testing.T) {
 				t.Parallel()
 				fake := &deliveryFake{}
 				getenv := envFrom(map[string]string{protocol.EnvSession: session})
-				got := runOrreryCommand(t, getenv, startDelivery(t, fake), op.input, "delivery", op.verb)
+				got := runVadaCommand(t, getenv, startDelivery(t, fake), op.input, "delivery", op.verb)
 				if got.code != exitFailure || got.stdout != "" {
 					t.Fatalf("exit %d stdout %q, want exit %d and no stdout", got.code, got.stdout, exitFailure)
 				}
@@ -322,7 +322,7 @@ func TestDeliveryCommandRefusesBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &deliveryFake{}
-			got := runOrreryCommand(t, envFrom(nil), startDelivery(t, fake), tc.stdin,
+			got := runVadaCommand(t, envFrom(nil), startDelivery(t, fake), tc.stdin,
 				append([]string{"delivery"}, tc.args...)...)
 			message, _, _ := strings.Cut(got.stderr, "\n")
 			if got.code != exitUsage || got.stdout != "" || !strings.Contains(message, tc.want) ||
@@ -343,12 +343,12 @@ func TestDeliveryRecoverNeedsNoController(t *testing.T) {
 	t.Parallel()
 	state := map[string]string{"HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}
 	nowhere := filepath.Join(t.TempDir(), "orreryd.sock")
-	got := runOrreryCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1")
+	got := runVadaCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1")
 	if got.code != exitFailure || !strings.Contains(got.stderr, `no guarded command "operation-1" on this host`) {
 		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
 	}
 	state[protocol.EnvSession] = "session-7"
-	got = runOrreryCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1", "--restore")
+	got = runVadaCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1", "--restore")
 	if got.code != exitFailure || !strings.Contains(got.stderr, "only the owner") {
 		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
 	}
@@ -364,7 +364,7 @@ func TestDeliveryCommandReportsARefusalOnce(t *testing.T) {
 			fake := &deliveryFake{fail: func(int) error {
 				return connect.NewError(connect.CodeFailedPrecondition, errors.New("generation 3 is current"))
 			}}
-			got := runOrreryCommand(t, envFrom(nil), startDelivery(t, fake), op.input, "delivery", op.verb)
+			got := runVadaCommand(t, envFrom(nil), startDelivery(t, fake), op.input, "delivery", op.verb)
 			if got.code != exitFailure || got.stdout != "" || !strings.Contains(got.stderr, "generation 3 is current") {
 				t.Fatalf("exit %d stdout %q stderr %q, want exit %d and the refusal", got.code, got.stdout,
 					got.stderr, exitFailure)
@@ -401,7 +401,7 @@ func TestDeliveryCommandRepeatsALostCallUnderItsKey(t *testing.T) {
 		t.Run(op.verb, func(t *testing.T) {
 			t.Parallel()
 			fake := &deliveryFake{fail: unavailableOnce}
-			got := runOrreryCommand(t, envFrom(nil), startDelivery(t, fake), op.input, "delivery", op.verb)
+			got := runVadaCommand(t, envFrom(nil), startDelivery(t, fake), op.input, "delivery", op.verb)
 			if got.code != exitOK {
 				t.Fatalf("exit %d stderr %q, want exit %d", got.code, got.stderr, exitOK)
 			}
@@ -410,7 +410,7 @@ func TestDeliveryCommandRepeatsALostCallUnderItsKey(t *testing.T) {
 	}
 }
 
-// mcpToolNames returns the tools that `orrery mcp ARGS...` serves a session with getenv as its environment.
+// mcpToolNames returns the tools that `vada mcp ARGS...` serves a session with getenv as its environment.
 func mcpToolNames(t *testing.T, getenv func(string) string, daemon string, args ...string) []string {
 	t.Helper()
 	cmd := startCallerRun(t, getenv, append([]string{"--socket", daemon, "mcp"}, args...)...)
@@ -427,7 +427,7 @@ func mcpToolNames(t *testing.T, getenv func(string) string, daemon string, args 
 		t.Fatalf("decode tools/list: %v", err)
 	}
 	if code := cmd.finish(); code != exitOK {
-		t.Fatalf("orrery mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
+		t.Fatalf("vada mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
 	}
 	names := make([]string, 0, len(listed.Tools))
 	for _, tool := range listed.Tools {
@@ -460,7 +460,7 @@ func TestDeliverySessionGetsOnlyTheDeliveryTools(t *testing.T) {
 	want := []string{"delivery_act", "delivery_inspect"}
 	for _, args := range [][]string{nil, {"--step"}} {
 		if got := mcpToolNames(t, getenv, daemon, args...); !slices.Equal(got, want) {
-			t.Errorf("orrery mcp %v serves %v, want %v", args, got, want)
+			t.Errorf("vada mcp %v serves %v, want %v", args, got, want)
 		}
 	}
 	if got := commandToolNames(t, getenv, daemon); !slices.Equal(got, want) {
@@ -657,7 +657,7 @@ func TestDeliveryToolsCarryRoleCalls(t *testing.T) {
 		}
 	}
 	if code := cmd.finish(); code != exitOK {
-		t.Fatalf("orrery mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
+		t.Fatalf("vada mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
 	}
 }
 
@@ -739,7 +739,7 @@ func checkDeliveryRetries(t *testing.T, session string) {
 		t.Run(call.tool, func(t *testing.T) {
 			t.Parallel()
 			fake := &deliveryFake{fail: unavailableOnce}
-			got := runOrreryCommand(t, getenv, startDelivery(t, fake), call.args, "tool", call.tool)
+			got := runVadaCommand(t, getenv, startDelivery(t, fake), call.args, "tool", call.tool)
 			if got.code != exitOK {
 				t.Fatalf("exit %d stderr %q, want exit %d", got.code, got.stderr, exitOK)
 			}
@@ -748,7 +748,7 @@ func checkDeliveryRetries(t *testing.T, session string) {
 			refusing := &deliveryFake{fail: func(int) error {
 				return connect.NewError(connect.CodePermissionDenied, errors.New("another Engineer owns c1"))
 			}}
-			got = runOrreryCommand(t, getenv, startDelivery(t, refusing), call.args, "tool", call.tool)
+			got = runVadaCommand(t, getenv, startDelivery(t, refusing), call.args, "tool", call.tool)
 			if got.code != exitFailure || !strings.Contains(got.stderr, "another Engineer owns c1") {
 				t.Fatalf("exit %d stderr %q, want exit %d and the refusal", got.code, got.stderr, exitFailure)
 			}
@@ -806,14 +806,14 @@ func TestDeliveryActOutlivesItsCancellation(t *testing.T) {
 	}
 	requireJSONMessage(t, called.Content[0].Text, actAnswer())
 	if code := cmd.finish(); code != exitOK {
-		t.Fatalf("orrery mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
+		t.Fatalf("vada mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
 	}
 }
 
 func TestDeliveryTell(t *testing.T) {
 	t.Parallel()
 	fake := &deliveryFake{}
-	result := runOrreryCommand(
+	result := runVadaCommand(
 		t,
 		envFrom(nil),
 		startDelivery(t, fake),

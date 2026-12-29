@@ -21,7 +21,7 @@ func TestPlacedRunClients(t *testing.T) {
 		OperationId: "one", Host: "builder", Argv: []string{"echo", "$(false)", "--help"}, Await: true,
 	}
 	args := append([]string{"run", "--host", "builder", "--id", "one", "--"}, want.Argv...)
-	result := runOrreryCommand(t, getenv, socket, "", args...)
+	result := runVadaCommand(t, getenv, socket, "", args...)
 	if result.code != exitOK || !strings.Contains(result.stderr, "command one") {
 		t.Fatalf("run %+v", result)
 	}
@@ -54,7 +54,7 @@ func TestRunCommandPlacement(t *testing.T) {
 		{[]string{"--await"}, &v1.RunCommandRequest{Await: true}},
 		{[]string{"--cancel"}, &v1.RunCommandRequest{Cancel: true}},
 	} {
-		result := runOrreryCommand(t, getenv, socket, "", append([]string{"run", "--id", "op"}, tc.args...)...)
+		result := runVadaCommand(t, getenv, socket, "", append([]string{"run", "--id", "op"}, tc.args...)...)
 		tc.want.OperationId = "op"
 		if result.code != exitOK {
 			t.Errorf("%v: %+v", tc.args, result)
@@ -87,7 +87,7 @@ func TestRunCommandInvalidInput(t *testing.T) {
 		{"--design-id", "d", "--", "probe"}, {"--generation", "2", "--", "probe"},
 		{"--id", "op", "--cpus", "1", "--memory-mib", "10"},
 	} {
-		result := runOrreryCommand(t, getenv, socket, "", append([]string{"run"}, args...)...)
+		result := runVadaCommand(t, getenv, socket, "", append([]string{"run"}, args...)...)
 		if result.code != exitUsage {
 			t.Errorf("%v: %+v", args, result)
 		}

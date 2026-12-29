@@ -84,7 +84,7 @@ func wantHeld(t *testing.T, f *inboxFixture, key notice.Key) {
 	f.wantPublishes()
 }
 
-// TestViewingHoldsSessionNoticeOnEverySurface wires the viewing tracker into the router orreryd builds, on one
+// TestViewingHoldsSessionNoticeOnEverySurface wires the viewing tracker into the router vadad builds, on one
 // synthetic clock. While the reports name the notice's key and are under 30 s old, the notice shows on no surface: no
 // desk post, no alert and no push. Once the reports stop, the notice is raised at the first recheck that finds its
 // newest report 30 s old.

@@ -34,7 +34,7 @@ allow = []
 deny = ["Bash", "Edit"]
 `
 
-// rolesFileOutput is what `orrery roles` prints for rolesFileText: each role sorted by name, with its fields and
+// rolesFileOutput is what `vada roles` prints for rolesFileText: each role sorted by name, with its fields and
 // the arguments its step runs with.
 const rolesFileOutput = `role judge
   harness: claude
@@ -43,7 +43,7 @@ const rolesFileOutput = `role judge
   prompt: (default)
   tools.allow: every tool
   tools.deny: none
-  step: --agents {"judge":{"description":"orrery role judge","prompt":""}} --agent judge --strict-mcp-config
+  step: --agents {"judge":{"description":"Vada role judge","prompt":""}} --agent judge --strict-mcp-config
 role planner
   harness: claude
   model: opus
@@ -53,7 +53,7 @@ role planner
     Keep it small.
   tools.allow: Read,Grep
   tools.deny: Bash
-  step: --effort high --agents {"planner":{"description":"orrery role planner","disallowedTools":["Bash"],"effort":"high","model":"opus","prompt":"Plan the change.\nKeep it small.","tools":["Read","Grep","StructuredOutput"]}} --agent planner --strict-mcp-config
+  step: --effort high --agents {"planner":{"description":"Vada role planner","disallowedTools":["Bash"],"effort":"high","model":"opus","prompt":"Plan the change.\nKeep it small.","tools":["Read","Grep","StructuredOutput"]}} --agent planner --strict-mcp-config
 role reviewer
   harness: claude
   model: (default)
@@ -61,7 +61,7 @@ role reviewer
   prompt: (default)
   tools.allow: none
   tools.deny: Bash,Edit
-  step: --agents {"reviewer":{"description":"orrery role reviewer","disallowedTools":["Bash","Edit"],"prompt":"","tools":["StructuredOutput"]}} --agent reviewer --strict-mcp-config
+  step: --agents {"reviewer":{"description":"Vada role reviewer","disallowedTools":["Bash","Edit"],"prompt":"","tools":["StructuredOutput"]}} --agent reviewer --strict-mcp-config
 `
 
 // TestRoleFileRendersEachRoleFromFlag prints the roles of an invented role file given by --file: each role sorted by
@@ -115,7 +115,7 @@ deny = ["Agent"]
 }
 
 // TestRoleFileRendersEachRoleFromXDGConfigHome prints the roles of the role file under an invented XDG_CONFIG_HOME,
-// which orrery roles reads when it is given no --file.
+// which vada roles reads when it is given no --file.
 func TestRoleFileRendersEachRoleFromXDGConfigHome(t *testing.T) {
 	t.Parallel()
 	xdg := t.TempDir()
@@ -138,7 +138,7 @@ func TestRoleFileRendersEachRoleFromXDGConfigHome(t *testing.T) {
 	}
 }
 
-// TestRoleFileBadFileExitsNonZeroNamingIt gives orrery roles a file that does not parse and a file that is absent. Each
+// TestRoleFileBadFileExitsNonZeroNamingIt gives vada roles a file that does not parse and a file that is absent. Each
 // exits 1, prints nothing, and names the file on stderr.
 func TestRoleFileBadFileExitsNonZeroNamingIt(t *testing.T) {
 	t.Parallel()
@@ -168,7 +168,7 @@ func TestRoleFileBadFileExitsNonZeroNamingIt(t *testing.T) {
 	}
 }
 
-// TestRoleFileIsListedInUsage lists orrery roles on its own line in the usage text, with what it prints.
+// TestRoleFileIsListedInUsage lists vada roles on its own line in the usage text, with what it prints.
 func TestRoleFileIsListedInUsage(t *testing.T) {
 	t.Parallel()
 	for _, line := range strings.Split(usageText, "\n") {

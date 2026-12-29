@@ -29,9 +29,8 @@ const StopTimeout = 3 * DefaultGrace
 
 // LaunchConfig describes one session's launch.
 type LaunchConfig struct {
-	// Orrery is the orrery binary that runs the holder. Empty takes orrery beside the running executable when that file
-	// exists, else orrery on PATH. The path used is absolute.
-	Orrery string
+	// Binary overrides the Vada executable that runs the holder. Empty uses the default lookup.
+	Binary string
 	// Scope is the absolute path of systemd-run, which runs the holder in its own user scope. Empty starts the holder
 	// plainly.
 	Scope string
@@ -46,7 +45,7 @@ type LaunchConfig struct {
 	Clock Clock
 }
 
-// Launch starts the session's child under orrery holder and returns the child as a Process. When cfg.Scope is set, the
+// Launch starts the session's child under vada holder and returns the child as a Process. When cfg.Scope is set, the
 // holder runs in its own user scope, named for this launch, and a scope that fails fails the launch with its reason,
 // with no plain start in its place. Every scope still loaded for the session, whatever its nonce, is stopped before the
 // holder starts, and the Process stops the holder's scope once the holder has ended, so nothing the child started
@@ -56,7 +55,7 @@ func Launch(ctx context.Context, cfg LaunchConfig) (*Process, error) {
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
 	}
-	orrery, err := Binary(cfg.Orrery)
+	binary, err := Binary(cfg.Binary)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +65,7 @@ func Launch(ctx context.Context, cfg LaunchConfig) (*Process, error) {
 			return nil, fmt.Errorf("holder: make state dir: %w", err)
 		}
 	}
-	held, err := launchIn(ctx, cfg, orrery, stateDir, private)
+	held, err := launchIn(ctx, cfg, binary, stateDir, private)
 	if err != nil && private {
 		if rmErr := os.RemoveAll(stateDir); rmErr != nil {
 			err = errors.Join(err, fmt.Errorf("holder: remove %s: %w", stateDir, rmErr))
@@ -77,7 +76,7 @@ func Launch(ctx context.Context, cfg LaunchConfig) (*Process, error) {
 
 // launchIn starts the holder for cfg's session in stateDir and attaches to it. private reports whether Launch made
 // stateDir, in which case the holder's Process removes stateDir rather than the session's directory.
-func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, private bool) (*Process, error) {
+func launchIn(ctx context.Context, cfg LaunchConfig, binary, stateDir string, private bool) (*Process, error) {
 	dir, err := SessionDir(filepath.Join(stateDir, holdersName), cfg.Session)
 	if err != nil {
 		return nil, err
@@ -109,7 +108,7 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 		unit = scopeUnit(cfg.Session, nonce)
 		scope = newScopeStopper(cfg.Scope, unit)
 	}
-	path, args := holderCommand(cfg, orrery, stateDir, unit)
+	path, args := holderCommand(cfg, binary, stateDir, unit)
 	held, err := proc.Start(proc.Config{
 		Path:        path,
 		Args:        args,
@@ -139,21 +138,21 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 	return newAttachedProcess(context.WithoutCancel(ctx), held, conn, sock, remove, 0, Frame{}, scope), nil
 }
 
-// holderCommand returns the program and argument vector that start the holder: orrery holder, with the session and the
+// holderCommand returns the program and argument vector that start the holder: vada holder, with the session and the
 // state directory, and the child's path and arguments after the separator. When cfg.Scope is set, the program is the
-// scope, named unit, and orrery's argv follows the scope's arguments. The scope's memory cap is the host's: a systemd
+// scope, named unit, and the holder's argv follows the scope's arguments. The scope's memory cap is the host's: a systemd
 // drop-in for orrery-hold-*.scope units sets it, as it does for terminal scopes. OOMPolicy=continue keeps the scope, and
 // with it the holder, running past a kill at that cap, so the holder records it in the exit record. The scope's
 // arguments are ScopeFlags's.
-func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []string) {
+func holderCommand(cfg LaunchConfig, binary, stateDir, unit string) (string, []string) {
 	argv := slices.Concat(
 		[]string{"holder", "--session", cfg.Session, "--state-dir", stateDir, "--", cfg.Child.Path},
 		cfg.Child.Args,
 	)
 	if cfg.Scope == "" {
-		return orrery, argv
+		return binary, argv
 	}
-	scoped := append(ScopeFlags(unit), orrery)
+	scoped := append(ScopeFlags(unit), binary)
 	return cfg.Scope, append(scoped, argv...)
 }
 
@@ -166,34 +165,45 @@ func ScopeFlags(unit string) []string {
 	}
 }
 
-// Binary returns the absolute path of the orrery binary that runs a holder. An empty orrery takes the default.
-func Binary(orrery string) (string, error) {
-	if orrery == "" {
-		var err error
-		if orrery, err = defaultOrrery(); err != nil {
-			return "", err
+// Binary returns the absolute path of the Vada executable. An empty path searches beside the running
+// executable first, then each directory on PATH, preferring vada over the legacy orrery in each directory.
+func Binary(path string) (string, error) {
+	if path == "" {
+		if exe, err := os.Executable(); err == nil {
+			return defaultBinary(exe)
 		}
+		return defaultBinary("")
 	}
-	abs, err := filepath.Abs(orrery)
+	abs, err := filepath.Abs(path)
 	if err != nil {
-		return "", fmt.Errorf("holder: absolute path of orrery: %w", err)
+		return "", fmt.Errorf("holder: absolute path of vada: %w", err)
 	}
 	return abs, nil
 }
 
-// defaultOrrery returns orrery beside the running executable when that file exists, and otherwise orrery on PATH.
-func defaultOrrery() (string, error) {
-	if exe, err := os.Executable(); err == nil {
-		beside := filepath.Join(filepath.Dir(exe), "orrery")
-		if _, statErr := os.Stat(beside); statErr == nil {
-			return beside, nil
+// Keep PATH order so a private build of cmd/vada takes precedence over a system installation of vada.
+func defaultBinary(exe string) (string, error) {
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	if exe != "" {
+		dirs = append([]string{filepath.Dir(exe)}, dirs...)
+	}
+	for _, dir := range dirs {
+		if dir == "" {
+			dir = "."
+		}
+		for _, name := range []string{"vada", "orrery"} {
+			// Keep the slash even for "." so LookPath only checks this directory.
+			path, err := exec.LookPath(dir + string(filepath.Separator) + name)
+			if err != nil {
+				continue
+			}
+			if !filepath.IsAbs(path) {
+				return "", fmt.Errorf("holder: find %s: %w", name, exec.ErrDot)
+			}
+			return filepath.Clean(path), nil
 		}
 	}
-	found, err := exec.LookPath("orrery")
-	if err != nil {
-		return "", fmt.Errorf("holder: find orrery: %w", err)
-	}
-	return found, nil
+	return "", fmt.Errorf("holder: find vada or orrery: %w", exec.ErrNotFound)
 }
 
 // dialServing dials sock every launchDialEvery on clock until the holder serves it. It fails when held ends first, when

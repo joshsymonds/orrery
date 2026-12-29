@@ -99,10 +99,10 @@ func relayHTTP(t *testing.T, addr string) *http.Client {
 	return &http.Client{Transport: transport}
 }
 
-// TestRelayAuthOrrerydServesListedAgent checks that a --sessions orreryd with --relay-listen and a hosts file that
+// TestRelayAuthVadadServesListedAgent checks that a --sessions vadad with --relay-listen and a hosts file that
 // lists agent b answers a Connect call through the relay address, from a peer that WhoIs names as b, signed in as the
 // owner.
-func TestRelayAuthOrrerydServesListedAgent(t *testing.T) {
+func TestRelayAuthVadadServesListedAgent(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, relayHostsFile)
 	relayAddr := relayFreeAddr(t)
 	args := append(hostMigrationSessionArgs(t, filepath.Join(root, "orreryd.sock")),
@@ -119,9 +119,9 @@ func TestRelayAuthOrrerydServesListedAgent(t *testing.T) {
 	}
 }
 
-// TestRelayAuthOrrerydNoHostsFileOpensNothing checks that a --sessions orreryd with --relay-listen and no hosts file
+// TestRelayAuthVadadNoHostsFileOpensNothing checks that a --sessions vadad with --relay-listen and no hosts file
 // serves its sessions socket, and opens no relay: a dial of the relay address is refused.
-func TestRelayAuthOrrerydNoHostsFileOpensNothing(t *testing.T) {
+func TestRelayAuthVadadNoHostsFileOpensNothing(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, "")
 	relayAddr := relayFreeAddr(t)
 	socket := filepath.Join(root, "orreryd.sock")

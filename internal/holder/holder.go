@@ -41,7 +41,7 @@ type Config struct {
 	Spool SpoolConfig
 	// Clock supplies the holder's timers: the check of its directory every dirCheckEvery, and the child's, its stop's
 	// grace, when ChildConfig.Clock is nil. Nil takes SystemClock{}. No timer stops the child for want
-	// of a controller: a controller that is gone may be an orreryd that an upgrade or an OOM is restarting, whose next
+	// of a controller: a controller that is gone may be a vadad that an upgrade or an OOM is restarting, whose next
 	// start re-adopts the holder or clears it. The check stops the child once the holder's directory is gone for good.
 	Clock Clock
 	// Logger receives the holder's diagnostics. Nil discards them.
@@ -341,7 +341,7 @@ func (h *holder) ownsDir() bool {
 
 // dirGoneLine is the stderr line of the exit record of a holder whose directory dir was removed or replaced.
 func dirGoneLine(dir string) string {
-	return fmt.Sprintf("orrery holder: the holder's directory %s was removed or replaced", dir)
+	return fmt.Sprintf("vada holder: the holder's directory %s was removed or replaced", dir)
 }
 
 // accept serves each connection the listener takes, until the listener closes.

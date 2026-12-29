@@ -126,11 +126,11 @@ func createCronWiringJob(t *testing.T, path string, st *store.Store) store.CronJ
 	return jobs[0]
 }
 
-// TestCronFireThroughOrrerydWiring checks that a --sessions orreryd fires a cron job through its wiring. A CronCreate
+// TestCronFireThroughVadadWiring checks that a --sessions vadad fires a cron job through its wiring. A CronCreate
 // call on the session socket stores the job, and the scheduler arms its timer for the job's due fire. Firing that timer
 // before the due time delivers nothing. Firing it at the due time delivers the job's prompt to the session in the
 // Orrery-Session header, once, and re-arms the timer for the next match. The host then stops without error.
-func TestCronFireThroughOrrerydWiring(t *testing.T) {
+func TestCronFireThroughVadadWiring(t *testing.T) {
 	ctx := t.Context()
 	env := map[string]string{
 		"XDG_STATE_HOME":  t.TempDir(),

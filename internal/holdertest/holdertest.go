@@ -1,4 +1,4 @@
-// Package holdertest gives test packages one TestMain body for sessions that run under orrery holder, with its check for
+// Package holdertest gives test packages one TestMain body for sessions that run under vada holder, with its check for
 // holders a run leaves behind, and the Reaper of holders whose test binary is gone. Tests import it, and so does the
 // holderreap command the check recipes run.
 package holdertest
@@ -24,7 +24,7 @@ import (
 // names each such holder and kills it (reportLeaks). A build failure prints the go output to stderr and returns 1
 // without running the tests.
 //
-// needing names the tests that run under orrery holder. When any are named, Main builds only if the run's -run pattern
+// needing names the tests that run under vada holder. When any are named, Main builds only if the run's -run pattern
 // selects one of them, and otherwise runs the tests without a build. With no names, Main always builds.
 func Main(m *testing.M, needing ...string) int {
 	// The directory names this test binary's pid, so a reaper can tell its holders from a live run's once it is gone
@@ -48,7 +48,7 @@ func Main(m *testing.M, needing ...string) int {
 		return guard.Check(m.Run())
 	}
 	if err = installHolder(dir, os.Getenv("ORRERY_TEST_HOLDER_DIR")); err != nil {
-		fmt.Fprintf(os.Stderr, "install orrery: %v\n", err)
+		fmt.Fprintf(os.Stderr, "install cmd/vada: %v\n", err)
 		return 1
 	}
 	if err = os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
@@ -115,7 +115,7 @@ func buildHolder(dir string) error {
 	build.Env = append(os.Environ(), "GOBIN="+dir)
 	out, err := build.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("build orrery: %w\n%s", err, out)
+		return fmt.Errorf("build cmd/vada: %w\n%s", err, out)
 	}
 	return nil
 }

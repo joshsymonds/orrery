@@ -16,7 +16,7 @@ func envFrom(values map[string]string) func(string) string {
 	}
 }
 
-// startCallerRun runs `orrery args` on its own goroutine with pipes for stdin and stdout and with getenv as its
+// startCallerRun runs `vada args` on its own goroutine with pipes for stdin and stdout and with getenv as its
 // environment. The command closes stdout when it returns.
 func startCallerRun(t *testing.T, getenv func(string) string, args ...string) *mcpRun {
 	t.Helper()
@@ -36,7 +36,7 @@ func startCallerRun(t *testing.T, getenv func(string) string, args ...string) *m
 	return r
 }
 
-// callMCPCronList serves a Crons fake and runs `orrery --socket S mcp` with getenv as its environment. It calls
+// callMCPCronList serves a Crons fake and runs `vada --socket S mcp` with getenv as its environment. It calls
 // cron_list over MCP, checks that the call answers with the fake's text and that the command exits 0, and returns the
 // request headers of the CronCall call.
 func callMCPCronList(t *testing.T, getenv func(string) string) http.Header {
@@ -62,7 +62,7 @@ func callMCPCronList(t *testing.T, getenv func(string) string) http.Header {
 	return header
 }
 
-// TestMCPSendsSessionHeader runs `orrery mcp` in a session that orrery started and checks that the Crons service
+// TestMCPSendsSessionHeader runs `vada mcp` in a session that Vada started and checks that the Crons service
 // receives the session as Orrery-Session.
 func TestMCPSendsSessionHeader(t *testing.T) {
 	t.Parallel()
@@ -72,7 +72,7 @@ func TestMCPSendsSessionHeader(t *testing.T) {
 	}
 }
 
-// TestMCPSendsTmuxHeaders runs `orrery mcp` in a session in tmux and checks that the Crons service receives the TMUX
+// TestMCPSendsTmuxHeaders runs `vada mcp` in a session in tmux and checks that the Crons service receives the TMUX
 // and TMUX_PANE of the session as Orrery-Tmux and Orrery-Tmux-Pane.
 func TestMCPSendsTmuxHeaders(t *testing.T) {
 	t.Parallel()

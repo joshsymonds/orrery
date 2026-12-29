@@ -30,7 +30,7 @@ func (f *stepsFake) ReadStepCheck(
 	}), nil
 }
 
-// TestStepCheckPrintsTheCheckAsStepCheckDoes runs step_check through `orrery tool` with every argument and with only
+// TestStepCheckPrintsTheCheckAsStepCheckDoes runs step_check through `vada tool` with every argument and with only
 // the id and the check. Each sends one ReadStepCheck carrying what its JSON names, prints step_check's text, and exits
 // 0. Without a round, the request asks for round 0, the check's last.
 func TestStepCheckPrintsTheCheckAsStepCheckDoes(t *testing.T) {
@@ -65,13 +65,13 @@ func TestStepCheckPrintsTheCheckAsStepCheckDoes(t *testing.T) {
 				t.Errorf("stdout =\n%s\nwant\n%s", res.stdout, want)
 			}
 			if got := fake.received(); !slices.Equal(got, []string{tc.call}) {
-				t.Errorf("orreryd received %q, want [%s]", got, tc.call)
+				t.Errorf("vadad received %q, want [%s]", got, tc.call)
 			}
 		})
 	}
 }
 
-// TestStepCheckRefusedExitsOne runs step_check through `orrery tool` for a check the step did not run. orreryd's
+// TestStepCheckRefusedExitsOne runs step_check through `vada tool` for a check the step did not run. vadad's
 // refusal names the step's checks. The tool exits 1 with that refusal on stderr and writes nothing to stdout.
 func TestStepCheckRefusedExitsOne(t *testing.T) {
 	t.Parallel()

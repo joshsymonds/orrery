@@ -28,7 +28,7 @@ func startStacksHeld(reached chan<- struct{}, release <-chan struct{}) {
 	<-release
 }
 
-// startStacksOptions returns the options of a --sessions orreryd whose start is timed on clock, from the clock's time
+// startStacksOptions returns the options of a --sessions vadad whose start is timed on clock, from the clock's time
 // now. Its start watch arms on armed in place of a real timer, so the test fires the timer by calling the arm's fire.
 func startStacksOptions(
 	t *testing.T, getenv func(string) string, clock *flightClock, armed chan<- startStacksArm,

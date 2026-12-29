@@ -72,14 +72,70 @@ func mustLaunch(t *testing.T, cfg LaunchConfig) *Process {
 	return p
 }
 
-// orreryPath returns the absolute path of the orrery that the test build put first on PATH.
-func orreryPath(t *testing.T) string {
+// testBinary returns the absolute path of the client that the test build put first on PATH.
+func testBinary(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("orrery")
 	if err != nil {
 		t.Fatalf("find orrery: %v", err)
 	}
 	return path
+}
+
+func TestBinarySearch(t *testing.T) {
+	legacy, current, adjacent := t.TempDir(), t.TempDir(), t.TempDir()
+	install := func(dir, name string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		exectest.WriteFile(t, path, []byte("#!/bin/sh\n"), 0o700)
+		return path
+	}
+	old := install(legacy, "orrery")
+	newPath := install(current, "vada")
+	for _, tc := range []struct {
+		name, path, want string
+	}{
+		{"vada only", current, newPath},
+		{"legacy only", legacy, old},
+		{"private test build before installed vada", legacy + string(os.PathListSeparator) + current, old},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PATH", tc.path)
+			if got, err := Binary(""); err != nil || got != tc.want {
+				t.Fatalf("Binary = %q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+
+	t.Setenv("PATH", current)
+	install(current, "orrery")
+	if got, err := Binary(""); err != nil || got != newPath {
+		t.Fatalf("both names on PATH = %q, %v, want %q", got, err, newPath)
+	}
+	exe := filepath.Join(adjacent, "vadad")
+	for _, name := range []string{"orrery", "vada"} {
+		want := install(adjacent, name)
+		if got, err := defaultBinary(exe); err != nil || got != want {
+			t.Fatalf("beside daemon = %q, %v, want %q", got, err, want)
+		}
+	}
+}
+
+func TestBinaryExplicitPathAndLookupErrors(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	exectest.WriteFile(t, filepath.Join(dir, "vada"), []byte("#!/bin/sh\n"), 0o700)
+	t.Setenv("PATH", ".")
+	if _, err := Binary(""); !errors.Is(err, exec.ErrDot) {
+		t.Fatalf("relative PATH error = %v, want exec.ErrDot", err)
+	}
+	if got, err := Binary("./vada"); err != nil || got != filepath.Join(dir, "vada") {
+		t.Fatalf("explicit binary = %q, %v, want vada under %q", got, err, dir)
+	}
+	t.Setenv("PATH", "")
+	if _, err := Binary(""); !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("empty PATH error = %v, want exec.ErrNotFound", err)
+	}
 }
 
 // fakeSystemdRunPath returns the absolute path of the test's fake systemd-run, with a fake systemctl beside it.
@@ -149,25 +205,25 @@ func launchedScopes(t *testing.T, record string) []string {
 	return scopes
 }
 
-// holderArgv returns the argv a launch runs its holder with: orrery holder, then the child's path and arguments after
+// holderArgv returns the argv a launch runs its holder with: vada holder, then the child's path and arguments after
 // the separator.
-func holderArgv(orrery, stateDir string, child proc.Config) []string {
+func holderArgv(binary, stateDir string, child proc.Config) []string {
 	return append([]string{
-		orrery, "holder", "--session", testSession, "--state-dir", stateDir, "--", child.Path,
+		binary, "holder", "--session", testSession, "--state-dir", stateDir, "--", child.Path,
 	}, child.Args...)
 }
 
-// neverServingOrrery returns an orrery binary that writes its pid to the returned file and then sleeps, so the holder
+// neverServingBinary returns a fake client that writes its pid to the returned file and then sleeps, so the holder
 // it stands for never serves its socket.
-func neverServingOrrery(t *testing.T) (string, string) {
+func neverServingBinary(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "holder.pid")
-	orrery := filepath.Join(dir, "orrery")
+	binary := filepath.Join(dir, "vada")
 	// The pid lands under a temporary name and is renamed into place, so the file appears only with its contents.
 	script := "#!/bin/sh\necho $$ > " + pidFile + ".tmp\nmv " + pidFile + ".tmp " + pidFile + "\nexec sleep 3600\n"
-	exectest.WriteFile(t, orrery, []byte(script), 0o700)
-	return orrery, pidFile
+	exectest.WriteFile(t, binary, []byte(script), 0o700)
+	return binary, pidFile
 }
 
 // readPid returns the pid that the file at path holds.
@@ -263,7 +319,7 @@ func TestLaunchPlainStartRunsTheChildUnderItsHoldersArgv(t *testing.T) {
 		t.Fatalf("child echoed %q, want %q", echoed, launchLine)
 	}
 	childPid := readPid(t, filepath.Join(child.Dir, launchChildPid))
-	want := holderArgv(orreryPath(t), root, child)
+	want := holderArgv(testBinary(t), root, child)
 	if got := cmdlineOf(t, parentPid(t, childPid)); !slices.Equal(got, want) {
 		t.Fatalf("holder argv %q, want %q", got, want)
 	}
@@ -288,7 +344,7 @@ func TestLaunchScopeRunsTheHolderBehindTheScopeArgs(t *testing.T) {
 		t.Fatalf("read the fake systemd-run's record: %v", err)
 	}
 	got := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	want := append(scopeArgs(scopeUnitArg(t, got)), holderArgv(orreryPath(t), root, child)...)
+	want := append(scopeArgs(scopeUnitArg(t, got)), holderArgv(testBinary(t), root, child)...)
 	if !slices.Equal(got, want) {
 		t.Fatalf("systemd-run argv %q, want %q", got, want)
 	}
@@ -334,12 +390,12 @@ func TestLaunchFailureRemovesThePrivateStateDir(t *testing.T) {
 
 func TestLaunchTimeoutFailsAndStopsAHolderThatNeverServes(t *testing.T) {
 	root := launchRoot(t)
-	orrery, pidFile := neverServingOrrery(t)
+	binary, pidFile := neverServingBinary(t)
 	clock := newFakeClock()
 	child := launchChild(t, "exec cat")
 	result := startAsync(func() error {
 		_, err := Launch(t.Context(), LaunchConfig{
-			Orrery:   orrery,
+			Binary:   binary,
 			StateDir: root,
 			Session:  testSession,
 			Child:    child,
@@ -359,12 +415,12 @@ func TestLaunchTimeoutFailsAndStopsAHolderThatNeverServes(t *testing.T) {
 
 func TestLaunchCancelStopsAHolderThatNeverServes(t *testing.T) {
 	root := launchRoot(t)
-	orrery, pidFile := neverServingOrrery(t)
+	binary, pidFile := neverServingBinary(t)
 	child := launchChild(t, "exec cat")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	result := startAsync(func() error {
-		_, err := Launch(ctx, LaunchConfig{Orrery: orrery, StateDir: root, Session: testSession, Child: child})
+		_, err := Launch(ctx, LaunchConfig{Binary: binary, StateDir: root, Session: testSession, Child: child})
 		return err
 	})
 	ended, launched := waittest.Closed(result)

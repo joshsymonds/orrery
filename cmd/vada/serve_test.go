@@ -219,7 +219,7 @@ func TestBarePathServeAskAnswersMissingClaude(t *testing.T) {
 }
 
 // TestBarePathServeConfigResolvesClaude runs serve's picker with only a fake claude on PATH. The config carries
-// claude's absolute path, serve's tmux client, the reader of orreryd's store, and the default root $HOME/Personal.
+// claude's absolute path, serve's tmux client, the reader of vadad's store, and the default root $HOME/Personal.
 func TestBarePathServeConfigResolvesClaude(t *testing.T) {
 	bin := t.TempDir()
 	claude := writeServeFakeBinary(t, bin, "claude")
@@ -242,14 +242,14 @@ func TestBarePathServeConfigResolvesClaude(t *testing.T) {
 		t.Errorf("Tmux is not serve's tmux client")
 	}
 	if cfg.Store == nil {
-		t.Errorf("Store is nil, want the reader of orreryd's store")
+		t.Errorf("Store is nil, want the reader of vadad's store")
 	}
 	if want := filepath.Join(home, "Personal"); cfg.Root != want {
 		t.Errorf("Root = %q, want %q", cfg.Root, want)
 	}
 }
 
-// TestServeAnswersPageAtRoot runs orrery serve through runServe on a free loopback port. GET / with the allowed login
+// TestServeAnswersPageAtRoot runs vada serve through runServe on a free loopback port. GET / with the allowed login
 // and no client header answers the embedded page, with the page's CSP and nosniff headers, and the page's bytes.
 func TestServeAnswersPageAtRoot(t *testing.T) {
 	state := t.TempDir()
@@ -310,7 +310,7 @@ func TestServeAnswersPageAtRoot(t *testing.T) {
 	}
 }
 
-// TestServeReportsInputToDaemon runs orrery serve through runServe with a daemon socket a test listener holds. A
+// TestServeReportsInputToDaemon runs vada serve through runServe with a daemon socket a test listener holds. A
 // Presence.Report through the login guard sends one input report to the daemon, dated at the serve clock's now.
 func TestServeReportsInputToDaemon(t *testing.T) {
 	daemon, ln := listenDaemon(t)
@@ -363,10 +363,10 @@ func TestServeReportsInputToDaemon(t *testing.T) {
 	}
 }
 
-// TestServeReportsViewingKeyWithInput runs orrery serve through runServe with a daemon socket a test listener holds.
+// TestServeReportsViewingKeyWithInput runs vada serve through runServe with a daemon socket a test listener holds.
 // One Presence.Report that names the pane the page views sends one input report that carries that pane. serveStart
 // returns once serve listens, so the test makes that one call and no poll. The test does not read the wall clock: the
-// input time is the serve clock's now, which the server and orreryd tests pin on a synthetic clock, so here it is only
+// input time is the serve clock's now, which the server and vadad tests pin on a synthetic clock, so here it is only
 // checked to be dated.
 func TestServeReportsViewingKeyWithInput(t *testing.T) {
 	daemon, ln := listenDaemon(t)
@@ -449,7 +449,7 @@ type serveReceived struct {
 // serveNoEnv is a getenv that sets nothing, so no daemon socket resolves from the environment.
 func serveNoEnv(string) string { return "" }
 
-// listenDaemon listens on a fresh unix socket that stands in for orreryd, and returns its path and listener.
+// listenDaemon listens on a fresh unix socket that stands in for vadad, and returns its path and listener.
 func listenDaemon(t *testing.T) (string, *net.UnixListener) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orreryd.sock")
@@ -579,7 +579,7 @@ func serveStartPane(t *testing.T, tmuxServer tmuxctl.Server) string {
 	return strings.TrimSpace(out)
 }
 
-// serveEngine is an in-process orreryd Engine for the serve test. Interrupt records the id it is sent. The other
+// serveEngine is an in-process vadad Engine for the serve test. Interrupt records the id it is sent. The other
 // methods are not reached by the test.
 type serveEngine struct {
 	enginev1connect.UnimplementedEngineHandler
@@ -602,8 +602,8 @@ type serveHold struct {
 	header http.Header
 }
 
-// serveSteps is an in-process orreryd Steps for the serve test. StepStatus finds only the step known, and answers
-// not_found for any other id, as orreryd does. HoldStep records the id it is sent and the headers it is sent with. The
+// serveSteps is an in-process vadad Steps for the serve test. StepStatus finds only the step known, and answers
+// not_found for any other id, as vadad does. HoldStep records the id it is sent and the headers it is sent with. The
 // other methods are not reached by the test.
 type serveSteps struct {
 	enginev1connect.UnimplementedStepsHandler
@@ -661,8 +661,8 @@ func serveSessionSocketAt(t *testing.T, daemon string, register func(mux *http.S
 	})
 }
 
-// serveDevices is an in-process orreryd Devices for the serve tests. Register records the device it names for the login
-// it is called for in the store at dbPath, as orreryd's Devices does, and answers the device.
+// serveDevices is an in-process vadad Devices for the serve tests. Register records the device it names for the login
+// it is called for in the store at dbPath, as vadad's Devices does, and answers the device.
 type serveDevices struct {
 	enginev1connect.UnimplementedDevicesHandler
 	dbPath string
@@ -801,8 +801,8 @@ func serveStartLines(ctx context.Context, t *testing.T, opts globals, getenv fun
 }
 
 // TestServeForwardsStepHold runs serve through runServe with --socket naming a daemon socket whose session socket serves
-// a fake orreryd Steps. A phone's Steps.Hold through the guard reaches that Steps with the step's id and no caller
-// header, so orreryd takes it as the owner's.
+// a fake vadad Steps. A phone's Steps.Hold through the guard reaches that Steps with the step's id and no caller
+// header, so vadad takes it as the owner's.
 func TestServeForwardsStepHold(t *testing.T) {
 	t.Parallel()
 	fake := &serveSteps{known: "step-7", held: make(chan serveHold, 1)}
@@ -827,7 +827,7 @@ func TestServeForwardsStepHold(t *testing.T) {
 	}
 	got := <-fake.held
 	if got.id != "step-7" {
-		t.Errorf("orreryd held step %q, want step-7", got.id)
+		t.Errorf("vadad held step %q, want step-7", got.id)
 	}
 	for _, name := range callerHeaderNames() {
 		if value := got.header.Get(name); value != "" {
@@ -843,7 +843,7 @@ func TestServeForwardsStepHold(t *testing.T) {
 }
 
 // TestServeForwardsSessionControl runs serve through runServe with --socket naming a daemon socket whose session socket
-// serves a fake orreryd Engine and a Steps that holds no step of the session's id. A phone's Control.Interrupt through
+// serves a fake vadad Engine and a Steps that holds no step of the session's id. A phone's Control.Interrupt through
 // the guard reaches that Engine with the session's id, and answers with the texts the Engine returns.
 func TestServeForwardsSessionControl(t *testing.T) {
 	t.Parallel()
@@ -874,7 +874,7 @@ func TestServeForwardsSessionControl(t *testing.T) {
 		t.Errorf("Control.Interrupt texts = %q, want the Engine's", got)
 	}
 	if got := <-fake.interrupted; got != "session-7" {
-		t.Errorf("orreryd interrupted %q, want session-7", got)
+		t.Errorf("vadad interrupted %q, want session-7", got)
 	}
 
 	cancel()

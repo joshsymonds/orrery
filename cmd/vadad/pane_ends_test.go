@@ -24,12 +24,12 @@ const (
 	reasonSeen    = "seen"
 )
 
-// TestRestoredPaneEnds restarts orreryd while a deciding waiting notice's pane has ended. The restore ends the notice
+// TestRestoredPaneEnds restarts vadad while a deciding waiting notice's pane has ended. The restore ends the notice
 // `changed` when the controller's node holds no such pane or holds it in another state, and `seen` when the pane was seen
 // at or after the notice's time. Each ends with one line and raises no alert. A pane seen before the notice's time
 // resumes.
 func TestRestoredPaneEnds(t *testing.T) {
-	t.Run("a pane killed while orreryd was down ends changed", endsKilledPane)
+	t.Run("a pane killed while vadad was down ends changed", endsKilledPane)
 	t.Run("a pane in another state ends changed", endsOtherState)
 	t.Run("a pane seen at the notice's time ends seen", endsSeenAt)
 	t.Run("a pane seen after the notice's time ends seen", endsSeenAfter)
@@ -68,7 +68,7 @@ func panesWith(state protocol.State, seen int64) remotePanes {
 // It attaches the router to f's store, which restores the notices stored there, and returns once they have routed.
 func restartRelay(f *inboxFixture, home string, panes remotePanes) {
 	hub := f.routeRelay(f.clock, &relay{
-		orrery: paneHost, home: home, logger: slog.New(slog.DiscardHandler),
+		controllerName: paneHost, home: home, logger: slog.New(slog.DiscardHandler),
 		judge: donejudge.New(&paneJudgeCaller{}, nil), reads: newReadTimes(), views: newDoneViews(), panes: panes,
 	})
 	hub.hostFiles.set(hostexec.Map{paneHost: hostexec.NewLocal()})
@@ -77,7 +77,7 @@ func restartRelay(f *inboxFixture, home string, panes remotePanes) {
 }
 
 // restartDeciding stores the row that the controller's node's transition leaves for a deciding waiting notice on the
-// controller's pane, and restarts orreryd over the store with panes as the node's snapshots. It returns the inbox the
+// controller's pane, and restarts vadad over the store with panes as the node's snapshots. It returns the inbox the
 // restart ran in, whose clock reads the restart's time.
 func restartDeciding(t *testing.T, home string, panes remotePanes) *inboxFixture {
 	t.Helper()
@@ -111,31 +111,31 @@ func checkEnded(t *testing.T, f *inboxFixture, reason string) {
 	checkRows(t, f.store)
 }
 
-// endsKilledPane restarts orreryd after the pane was killed: the node no longer holds it.
+// endsKilledPane restarts vadad after the pane was killed: the node no longer holds it.
 func endsKilledPane(t *testing.T) {
 	f := restartDeciding(t, t.TempDir(), noPanes{})
 	checkEnded(t, f, reasonChanged)
 }
 
-// endsOtherState restarts orreryd after the pane moved on from waiting to working.
+// endsOtherState restarts vadad after the pane moved on from waiting to working.
 func endsOtherState(t *testing.T) {
 	f := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWorking, 0))
 	checkEnded(t, f, reasonChanged)
 }
 
-// endsSeenAt restarts orreryd after the pane was seen at the notice's time.
+// endsSeenAt restarts vadad after the pane was seen at the notice's time.
 func endsSeenAt(t *testing.T) {
 	f := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWaiting, paneClock))
 	checkEnded(t, f, reasonSeen)
 }
 
-// endsSeenAfter restarts orreryd after the pane was seen a second after the notice's time.
+// endsSeenAfter restarts vadad after the pane was seen a second after the notice's time.
 func endsSeenAfter(t *testing.T) {
 	f := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWaiting, paneClock+1))
 	checkEnded(t, f, reasonSeen)
 }
 
-// resumesSeenBefore restarts orreryd after the pane was seen a second before the notice's time. The notice resumes as
+// resumesSeenBefore restarts vadad after the pane was seen a second before the notice's time. The notice resumes as
 // it does when its pane was never seen: it is decided away and raised as an alert, which is posted to the desk and
 // published once.
 func resumesSeenBefore(t *testing.T) {

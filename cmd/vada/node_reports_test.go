@@ -134,7 +134,7 @@ func (c *nodeStartedClock) After(d time.Duration) <-chan time.Time {
 	return c.clock.After(d)
 }
 
-// startNodeReports runs orrery node as agent b, with --relay at relayAddr and the fleet secret, and with clock as the
+// startNodeReports runs vada node as agent b, with --relay at relayAddr and the fleet secret, and with clock as the
 // clock of its reports. Its health reads an empty root, so no test reads the machine's files. It runs through parseNode
 // and serveNode, as startNodeForward does, and returns once the node has started its reports. The node runs until the
 // test ends.
@@ -143,7 +143,7 @@ func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
 	startNodeReportsWith(t, relayAddr, clock, nil, nodeSeams{rootFS: fstest.MapFS{}})
 }
 
-// startNodeReportsWith runs orrery node as startNodeReports does, with the flags of extra added to its command line and
+// startNodeReportsWith runs vada node as startNodeReports does, with the flags of extra added to its command line and
 // the seams of seams. The stateDir, clock and build seams are set by startNodeReportsWith, so seams sets the
 // others.
 func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock, extra []string, seams nodeSeams) {
@@ -179,12 +179,12 @@ func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock
 	case <-started.started:
 	case serveErr := <-done:
 		cancel()
-		t.Fatalf("orrery node: %v", serveErr)
+		t.Fatalf("vada node: %v", serveErr)
 	}
 	t.Cleanup(func() {
 		cancel()
 		if serveErr := <-done; serveErr != nil {
-			t.Errorf("orrery node: %v", serveErr)
+			t.Errorf("vada node: %v", serveErr)
 		}
 	})
 }

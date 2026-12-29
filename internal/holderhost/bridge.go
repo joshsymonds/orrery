@@ -51,7 +51,7 @@ func (l *Local) LaunchBridge(ctx context.Context, s Spec) (*holder.Process, erro
 		ReadOnly:     s.ReadOnly,
 		Instructions: s.AppendSystemPrompt,
 		Schema:       s.Schema,
-		Orrery:       exe,
+		MCPBinary:    exe,
 		Socket:       socket,
 	}
 	if checkErr := cfg.Check(); checkErr != nil {

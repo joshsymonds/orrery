@@ -36,7 +36,7 @@ const (
 	nohostHangGuard = 3 * time.Minute
 )
 
-// nohostFixture is orreryd's start over a store the test seeds, with the hosts file that names nohostRemote. Each await the
+// nohostFixture is vadad's start over a store the test seeds, with the hosts file that names nohostRemote. Each await the
 // Keeper refuses under the start context is counted in refused.
 type nohostFixture struct {
 	getenv func(string) string
@@ -140,7 +140,7 @@ func (f *nohostFixture) refusals() []string {
 	return append([]string(nil), f.refused...)
 }
 
-// start runs serve in-process, as orreryd runs its sessions, and returns the function that ends its context and the
+// start runs serve in-process, as vadad runs its sessions, and returns the function that ends its context and the
 // channel serve's error comes on. Its node timers never fire, and its refusals are counted by refuse.
 func (f *nohostFixture) start(t *testing.T) (func(), <-chan error) {
 	t.Helper()
@@ -267,7 +267,7 @@ func nohostSeedDone(t *testing.T, st *store.Store) {
 	}
 }
 
-// TestStartAwaitsNoHostReadyWithEveryRestorableKind checks that orreryd's start signals READY with every restorable kind
+// TestStartAwaitsNoHostReadyWithEveryRestorableKind checks that vadad's start signals READY with every restorable kind
 // stored and a remote host whose node never takes, and that the start awaits no host on the way: the Keeper refuses none
 // of the awaits the start makes under its context.
 func TestStartAwaitsNoHostReadyWithEveryRestorableKind(t *testing.T) {

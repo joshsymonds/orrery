@@ -14,7 +14,7 @@ func TestDeliveryMove(t *testing.T) {
 	fake := new(deliveryFake)
 	socket := startDelivery(t, fake)
 	move := func() toolRun {
-		return runOrreryCommand(
+		return runVadaCommand(
 			t,
 			func(string) string { return "" },
 			socket,

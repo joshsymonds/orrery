@@ -21,11 +21,11 @@ import (
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
-// awaitController is the host orreryd runs as in TestReadoptAwaitsLateHolder: the fleet's host a, which the hosts file names.
+// awaitController is the host vadad runs as in TestReadoptAwaitsLateHolder: the fleet's host a, which the hosts file names.
 const awaitController = "a"
 
-// awaitFixture is orreryd over a fleet of hosts a and b. orreryd runs as a, and its sessions run on b, whose agent the fleet runs.
-// The store, the state of orreryd and its socket are the fixture's own, and each start of orreryd runs over the same store.
+// awaitFixture is vadad over a fleet of hosts a and b. vadad runs as a, and its sessions run on b, whose agent the fleet runs.
+// The store, the state of vadad and its socket are the fixture's own, and each start of vadad runs over the same store.
 type awaitFixture struct {
 	fleet  *fleettest.Fleet
 	getenv func(string) string
@@ -34,10 +34,10 @@ type awaitFixture struct {
 	shell  string
 	claude string
 	socket string
-	// clock is the clock of orreryd's host timers. The test never moves it, so no wait of orreryd's own fires on it.
+	// clock is the clock of vadad's host timers. The test never moves it, so no wait of vadad's own fires on it.
 	clock  *restartClock
 	router discardRouter
-	// stop stops the sessions of the running orreryd, as serve does: its context ends first (see start).
+	// stop stops the sessions of the running vadad, as serve does: its context ends first (see start).
 	stop func() error
 }
 
@@ -55,7 +55,7 @@ func (f *awaitFixture) driveUntil(t *testing.T, what string, ready func() bool) 
 	})
 }
 
-// newAwaitFixture starts the fleet of hosts a and b, writes the hosts file that names b, and opens the store orreryd runs over.
+// newAwaitFixture starts the fleet of hosts a and b, writes the hosts file that names b, and opens the store vadad runs over.
 func newAwaitFixture(t *testing.T) *awaitFixture {
 	t.Helper()
 	root, err := shortStateRoot()
@@ -84,7 +84,7 @@ func newAwaitFixture(t *testing.T) *awaitFixture {
 	fleet := fleettest.StartWith(t, fleettest.Options{
 		Shell: shell, Claude: claude, Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
 	}, awaitController, routingHostB)
-	// The holders of b are cleared after orreryd's sessions stop and before the fleet's agents do, so each withheld holder is resumed
+	// The holders of b are cleared after vadad's sessions stop and before the fleet's agents do, so each withheld holder is resumed
 	// first (see withhold).
 	t.Cleanup(func() { clearHolders(t, fleet.StateDirs[routingHostB]) })
 	writeRoutingFile(t, filepath.Join(config, "orrery", "hosts.toml"), fmt.Sprintf(
@@ -123,7 +123,7 @@ func clearHolders(t *testing.T, stateDir string) {
 	}
 }
 
-// options returns the options of orreryd's start: the flags of a controller that runs its sessions, with the fleet's Keeper for its hosts.
+// options returns the options of vadad's start: the flags of a controller that runs its sessions, with the fleet's Keeper for its hosts.
 func (f *awaitFixture) options(t *testing.T) options {
 	t.Helper()
 	opts, err := parseFlags([]string{
@@ -133,13 +133,13 @@ func (f *awaitFixture) options(t *testing.T) options {
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
-	opts.orrery = awaitController
+	opts.controllerName = awaitController
 	opts.nodeClock = f.clock
 	opts.fleet = &enginehost.Fleet{Router: f.router, Keeper: f.fleet.Keeper, Work: f.fleet.Keeper}
 	return opts
 }
 
-// start runs orreryd's start, startSessions, over the fixture's store, and registers its stop. When drive is set, the attach clock of b
+// start runs vadad's start, startSessions, over the fixture's store, and registers its stop. When drive is set, the attach clock of b
 // is moved while the start runs, so each withheld re-adoption reports its wait and the start returns while the holders withhold.
 func (f *awaitFixture) start(t *testing.T, drive bool) *sessionHost {
 	t.Helper()
@@ -180,17 +180,17 @@ func (f *awaitFixture) start(t *testing.T, drive bool) *sessionHost {
 	f.stop = stop
 	t.Cleanup(func() {
 		if err := stop(); err != nil {
-			t.Errorf("stop orreryd: %v", err)
+			t.Errorf("stop vadad: %v", err)
 		}
 	})
 	return host
 }
 
-// stopOrreryd ends the running orreryd as the controller's serve does: its context ends, then its sessions stop. Its holders keep running.
-func (f *awaitFixture) stopOrreryd(t *testing.T) {
+// stopVadad ends the running vadad as the controller's serve does: its context ends, then its sessions stop. Its holders keep running.
+func (f *awaitFixture) stopVadad(t *testing.T) {
 	t.Helper()
 	if err := f.stop(); err != nil {
-		t.Fatalf("stop orreryd: %v", err)
+		t.Fatalf("stop vadad: %v", err)
 	}
 }
 
@@ -336,7 +336,7 @@ func countContaining(lines []string, text string) int {
 	return n
 }
 
-// TestReadoptAwaitsLateHolder checks that orreryd's start returns while the holders of its sessions on b hold their locks and withhold
+// TestReadoptAwaitsLateHolder checks that vadad's start returns while the holders of its sessions on b hold their locks and withhold
 // their answers. Each waiting session lists its wait, takes an owner's message and a cron fire without starting another
 // holder, and takes Stop. Another session on b is re-adopted meanwhile. Once its holder answers, the waiting session is live and its
 // messages are written once, in order. It runs serially: fleettest.StartWith runs its git in the process's own
@@ -354,7 +354,7 @@ func TestReadoptAwaitsLateHolder(t *testing.T) {
 	free, _ := startOnB(t, m, "first")
 	awaitTurnDone(t, f.path, stopped)
 	awaitTurnDone(t, f.path, free)
-	f.stopOrreryd(t)
+	f.stopVadad(t)
 
 	pids := f.withhold(t, waiting, stopped)
 	second := f.start(t, true)

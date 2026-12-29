@@ -66,8 +66,8 @@ func deskHelloHost(t *testing.T, socket string) string {
 	return host
 }
 
-// TestControllerOneNameEverywhere runs orreryd with a hosts file whose top-level name differs from the machine's host
-// name, and checks that each place orreryd names the controller's host names the one name: controllerHost, the
+// TestControllerOneNameEverywhere runs vadad with a hosts file whose top-level name differs from the machine's host
+// name, and checks that each place vadad names the controller's host names the one name: controllerHost, the
 // desk stream's hello and the engine row the start names.
 func TestControllerOneNameEverywhere(t *testing.T) {
 	t.Parallel()
@@ -133,7 +133,7 @@ func assertOneNameIsHost(t *testing.T, opts options, getenv func(string) string)
 	}
 }
 
-// TestControllerOneNameOldRows runs orreryd with a hosts file whose name differs from the machine's host name, over rows
+// TestControllerOneNameOldRows runs vadad with a hosts file whose name differs from the machine's host name, over rows
 // stored before the controller had one name: a row that names the machine's host name is renamed to the one name at
 // start and read as the controller's, a row that reads no host is named the one name, and a row of another host stays.
 func TestControllerOneNameOldRows(t *testing.T) {

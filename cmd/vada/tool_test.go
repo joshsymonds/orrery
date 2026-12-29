@@ -26,7 +26,7 @@ const cronCallPath = enginev1connect.CronsCronCallProcedure
 // inventedInteger is the integer an invented argument of the tests holds.
 const inventedInteger = 7
 
-// firstToolCallID is the request id of the first tools/call over orrery mcp: id 1 is initialize.
+// firstToolCallID is the request id of the first tools/call over vada mcp: id 1 is initialize.
 const firstToolCallID = 2
 
 // toolRPC is one RPC the fake session socket received: its path, its request body and its request headers.
@@ -73,8 +73,8 @@ func (f *toolFake) take() []toolRPC {
 	return rpcs
 }
 
-// startToolDaemon serves fake on sessions.sock in a temporary directory, the session socket that `orrery tool` and
-// `orrery mcp` dial beside the daemon socket. It returns the daemon socket path that `--socket` names.
+// startToolDaemon serves fake on sessions.sock in a temporary directory, the session socket that `vada tool` and
+// `vada mcp` dial beside the daemon socket. It returns the daemon socket path that `--socket` names.
 func startToolDaemon(t *testing.T, fake http.Handler) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -113,14 +113,14 @@ func toolStdin(t *testing.T, text string) *os.File {
 	return f
 }
 
-// toolRun is what `orrery tool` returned: its exit code and what it printed on each stream.
+// toolRun is what `vada tool` returned: its exit code and what it printed on each stream.
 type toolRun struct {
 	code   int
 	stdout string
 	stderr string
 }
 
-// runToolCommand runs `orrery --socket DAEMON tool ARGS...` with stdin as its stdin and getenv as its environment.
+// runToolCommand runs `vada --socket DAEMON tool ARGS...` with stdin as its stdin and getenv as its environment.
 func runToolCommand(t *testing.T, getenv func(string) string, daemon, stdin string, args ...string) toolRun {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -134,7 +134,7 @@ type mcpOutcome struct {
 	isError bool
 }
 
-// callMCPTool calls tool name with args as request id over the orrery mcp run cmd, waits for its reply, and returns the
+// callMCPTool calls tool name with args as request id over the vada mcp run cmd, waits for its reply, and returns the
 // text of the reply's one content block and whether the reply is a tool error.
 func callMCPTool(t *testing.T, cmd *mcpRun, id int, name string, args json.RawMessage) mcpOutcome {
 	t.Helper()
@@ -212,7 +212,7 @@ func rpcKeys(rpcs []toolRPC) []string {
 	return keys
 }
 
-// toolCall is one tool of the table called with invented arguments, over orrery mcp and as orrery tool NAME, with the
+// toolCall is one tool of the table called with invented arguments, over vada mcp and as vada tool NAME, with the
 // RPCs each of the two calls made.
 type toolCall struct {
 	name    string
@@ -222,8 +222,8 @@ type toolCall struct {
 	cliRPCs []toolRPC
 }
 
-// callEveryTool calls each tool of the table in table order with invented arguments: first as tools/call of one orrery
-// mcp run, then as `orrery tool NAME` with the same arguments on stdin. Both run with getenv as their environment
+// callEveryTool calls each tool of the table in table order with invented arguments: first as tools/call of one vada
+// mcp run, then as `vada tool NAME` with the same arguments on stdin. Both run with getenv as their environment
 // against one fake session socket, and each call's RPCs are the ones that call made.
 func callEveryTool(t *testing.T, getenv func(string) string) []toolCall {
 	t.Helper()
@@ -248,13 +248,13 @@ func callEveryTool(t *testing.T, getenv func(string) string) []toolCall {
 		calls = append(calls, call)
 	}
 	if code := cmd.finish(); code != exitOK {
-		t.Fatalf("orrery mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
+		t.Fatalf("vada mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
 	}
 	return calls
 }
 
-// TestToolEntryRunsEveryToolLikeToolsCall calls each tool of the table with invented arguments, over orrery mcp as
-// tools/call and as `orrery tool NAME` with the same arguments on stdin. Each makes the same RPCs with the same request
+// TestToolEntryRunsEveryToolLikeToolsCall calls each tool of the table with invented arguments, over vada mcp as
+// tools/call and as `vada tool NAME` with the same arguments on stdin. Each makes the same RPCs with the same request
 // bodies, and prints the same text: on stdout with exit 0, or, for a tool error, on stderr with exit 1.
 func TestToolEntryRunsEveryToolLikeToolsCall(t *testing.T) {
 	// Both entry points run model_list in this process. Keep it independent of installed provider CLIs.
@@ -265,19 +265,19 @@ func TestToolEntryRunsEveryToolLikeToolsCall(t *testing.T) {
 		made += len(call.mcpRPCs)
 		t.Run(call.name, func(t *testing.T) {
 			if got, want := rpcKeys(call.cliRPCs), rpcKeys(call.mcpRPCs); !slices.Equal(got, want) {
-				t.Fatalf("orrery tool made RPCs %q, tools/call made %q", got, want)
+				t.Fatalf("vada tool made RPCs %q, tools/call made %q", got, want)
 			}
 			if call.mcp.isError {
 				want := call.mcp.text + "\n"
 				if call.cli.code != exitFailure || call.cli.stdout != "" || call.cli.stderr != want {
-					t.Fatalf("orrery tool exit %d stdout %q stderr %q, want exit %d and stderr %q",
+					t.Fatalf("vada tool exit %d stdout %q stderr %q, want exit %d and stderr %q",
 						call.cli.code, call.cli.stdout, call.cli.stderr, exitFailure, want)
 				}
 				return
 			}
 			want := call.mcp.text + "\n"
 			if call.cli.code != exitOK || call.cli.stdout != want || call.cli.stderr != "" {
-				t.Fatalf("orrery tool exit %d stdout %q stderr %q, want exit %d and stdout %q",
+				t.Fatalf("vada tool exit %d stdout %q stderr %q, want exit %d and stdout %q",
 					call.cli.code, call.cli.stdout, call.cli.stderr, exitOK, want)
 			}
 		})
@@ -287,8 +287,8 @@ func TestToolEntryRunsEveryToolLikeToolsCall(t *testing.T) {
 	}
 }
 
-// TestToolEntryToolErrorExitsOneOnStderr makes cron_delete fail at the daemon. Over orrery mcp the call is a tool error
-// with the failure's text, and orrery tool prints that text on stderr with exit 1, and nothing on stdout.
+// TestToolEntryToolErrorExitsOneOnStderr makes cron_delete fail at the daemon. Over vada mcp the call is a tool error
+// with the failure's text, and vada tool prints that text on stderr with exit 1, and nothing on stdout.
 func TestToolEntryToolErrorExitsOneOnStderr(t *testing.T) {
 	t.Parallel()
 	fake := &toolFake{failPath: cronCallPath, failMsg: "refused by the fake session socket"}
@@ -301,7 +301,7 @@ func TestToolEntryToolErrorExitsOneOnStderr(t *testing.T) {
 	cmd.send(mcpInitialized)
 	over := callMCPTool(t, cmd, 2, "cron_delete", json.RawMessage(args))
 	if code := cmd.finish(); code != exitOK {
-		t.Fatalf("orrery mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
+		t.Fatalf("vada mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
 	}
 	if !over.isError || !strings.Contains(over.text, "refused by the fake session socket") {
 		t.Fatalf("tools/call cron_delete = %+v, want a tool error naming the refusal", over)
@@ -310,15 +310,15 @@ func TestToolEntryToolErrorExitsOneOnStderr(t *testing.T) {
 
 	got := runToolCommand(t, envFrom(nil), daemon, args, "cron_delete")
 	if got.code != exitFailure || got.stdout != "" || got.stderr != over.text+"\n" {
-		t.Fatalf("orrery tool cron_delete = exit %d stdout %q stderr %q, want exit %d and stderr %q",
+		t.Fatalf("vada tool cron_delete = exit %d stdout %q stderr %q, want exit %d and stderr %q",
 			got.code, got.stdout, got.stderr, exitFailure, over.text+"\n")
 	}
 	if rpcs := fake.take(); len(rpcs) != 1 || rpcs[0].path != cronCallPath {
-		t.Fatalf("orrery tool cron_delete made RPCs %q, want one CronCall", rpcKeys(rpcs))
+		t.Fatalf("vada tool cron_delete made RPCs %q, want one CronCall", rpcKeys(rpcs))
 	}
 }
 
-// TestToolEntryRefusesUnknownNameAndNonObjectStdin gives orrery tool a name that no tool has, no name, extra
+// TestToolEntryRefusesUnknownNameAndNonObjectStdin gives vada tool a name that no tool has, no name, extra
 // arguments, and stdin that is not one JSON object. Each exits 2 with a usage error that says `vada tool --help`
 // lists the tools, and each makes no RPC.
 func TestToolEntryRefusesUnknownNameAndNonObjectStdin(t *testing.T) {
@@ -403,7 +403,7 @@ func TestToolEntryHelpListsToolsAsToolsList(t *testing.T) {
 	cmd.send(mcpList)
 	listed := requireResult(t, cmd.receive(), 2)
 	if code := cmd.finish(); code != exitOK {
-		t.Fatalf("orrery mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
+		t.Fatalf("vada mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
 	}
 	var list struct {
 		Tools []struct {
@@ -429,7 +429,7 @@ func TestToolEntryHelpListsToolsAsToolsList(t *testing.T) {
 	}
 }
 
-// TestToolEntryNameHelpShowsDescriptionAndSchema checks that `orrery tool NAME --help` prints the tool's description
+// TestToolEntryNameHelpShowsDescriptionAndSchema checks that `vada tool NAME --help` prints the tool's description
 // on its first line, then its input schema as JSON, for every tool of the table.
 func TestToolEntryNameHelpShowsDescriptionAndSchema(t *testing.T) {
 	t.Parallel()
@@ -443,7 +443,7 @@ func TestToolEntryNameHelpShowsDescriptionAndSchema(t *testing.T) {
 			t.Parallel()
 			got := runToolCommand(t, envFrom(nil), daemon, "", tool.Name, "--help")
 			if got.code != exitOK || got.stderr != "" {
-				t.Fatalf("orrery tool %s --help = exit %d stderr %q, want exit %d and no stderr",
+				t.Fatalf("vada tool %s --help = exit %d stderr %q, want exit %d and no stderr",
 					tool.Name, got.code, got.stderr, exitOK)
 			}
 			description, schema, found := strings.Cut(got.stdout, "\n")

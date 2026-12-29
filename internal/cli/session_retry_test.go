@@ -439,7 +439,7 @@ func TestSessionStopSucceedsAfterOneUnavailable(t *testing.T) {
 
 func TestSessionStartFailsAfterTheWindow(t *testing.T) {
 	t.Parallel()
-	engine := &retryEngine{startErr: connect.NewError(connect.CodeUnavailable, errors.New("orreryd is restarting"))}
+	engine := &retryEngine{startErr: connect.NewError(connect.CodeUnavailable, errors.New("vadad is restarting"))}
 	daemon := retryServe(t, engine, enginev1connect.EngineStartProcedure, 0)
 	clock := newRetryClock()
 	begin := clock.Now()
@@ -447,7 +447,7 @@ func TestSessionStartFailsAfterTheWindow(t *testing.T) {
 	if err == nil {
 		t.Fatal("session start answered Unavailable on every attempt returned nil")
 	}
-	if want := "session start: orreryd is restarting"; err.Error() != want {
+	if want := "session start: vadad is restarting"; err.Error() != want {
 		t.Errorf("error = %q, want %q", err, want)
 	}
 	if got := clock.Now().Sub(begin); got != rpcretry.Window {

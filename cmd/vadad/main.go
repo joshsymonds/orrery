@@ -174,7 +174,7 @@ type options struct {
 	usage           *ledger.Ledger
 	usageReader     *ledger.Reader
 	inboxStore      *store.Reader // the store the host inbox gauge reads per scrape; set by run, nil when unnamed
-	notifySocket    string        // the NOTIFY_SOCKET value orreryd started with, "" when unset
+	notifySocket    string        // the NOTIFY_SOCKET value vadad started with, "" when unset
 	// holdReconcile is a test seam: reconcile calls it before it starts, and production leaves it nil.
 	holdReconcile func(ctx context.Context)
 	// clock is a test seam: the clock the flight recorder times the start and reconcile phases on. Production leaves
@@ -224,10 +224,10 @@ type options struct {
 	// host is a test seam: the host name the desk stream and the notices use in place of os.Hostname. Production leaves
 	// it "".
 	host string
-	// orrery is the controller's one name, which controllerHost gives: the top-level name of hosts.toml when it is set,
+	// controllerName is the controller's one name, which controllerHost gives: the top-level name of hosts.toml when it is set,
 	// else the machine's host name. serve sets it, and the components the pane and relay wiring build take it from here.
 	// A test that calls startSessions directly leaves it "", which names no host.
-	orrery string
+	controllerName string
 	// fleet is the Fleet service's router and desk. serve sets it to the notice router and desk hub it builds, and
 	// startSessionSocket serves it on the relay and the session socket. A test that calls startSessions directly
 	// leaves it nil.
@@ -250,7 +250,7 @@ type options struct {
 	// relayWhoIs is a test seam: the WhoIs the relay of --relay-listen admits its connections by, in place of
 	// node.Tailnet(). Production leaves it nil.
 	relayWhoIs node.WhoIs
-	// intervals is the clock orreryd reads its intervals from, which run builds with clock.FromEnv: the wall clock unless
+	// intervals is the clock vadad reads its intervals from, which run builds with clock.FromEnv: the wall clock unless
 	// ORRERY_CLOCK names a driven clock. The Keeper's offline deadlines are timed on it (see attachHostKeeper).
 	intervals clock.Clock
 	// environ is a test seam: the base environment the controller's children start from, which baseEnviron resolves.
@@ -315,9 +315,9 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv))
 }
 
-// run starts orreryd with the command line args and returns its exit code. It exits 0 after SIGINT or SIGTERM.
+// run starts vadad with the command line args and returns its exit code. It exits 0 after SIGINT or SIGTERM.
 func run(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
-	// start is when orreryd began, the start of the start phase that the flight recorder times to READY.
+	// start is when vadad began, the start of the start phase that the flight recorder times to READY.
 	start := time.Now()
 	// The notify socket is read and removed before anything captures the environment, so no child inherits it.
 	notifySocket := getenv(envNotifySocket)
@@ -333,7 +333,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	defer shutdownPhase(logger, "signals", stop)
-	// The clock is the one value orreryd reads its intervals from: the wall clock, unless ORRERY_CLOCK names a driven
+	// The clock is the one value vadad reads its intervals from: the wall clock, unless ORRERY_CLOCK names a driven
 	// clock. A clock that cannot be opened fails the start, and a driven clock is closed as run returns.
 	clk, err := clock.FromEnv(getenv)
 	if err != nil {
@@ -375,7 +375,7 @@ func closeClock(clk clock.Clock, logger *slog.Logger) {
 }
 
 // inboxStoreReader returns a reader of the store that the host inbox gauge reads at each scrape. A store path that
-// cannot be named is logged, and nil is returned, so the gauge is off and orreryd serves on.
+// cannot be named is logged, and nil is returned, so the gauge is off and vadad serves on.
 func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *slog.Logger) *store.Reader {
 	storePath, err := store.Path(getenv)
 	if err != nil {
@@ -386,7 +386,7 @@ func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *s
 }
 
 // startFlight starts the flight recorder over the traces directory beside the store, so a phase that takes longer than
-// threshold writes a trace there. A recorder that cannot start is logged and nil is returned, so orreryd serves on.
+// threshold writes a trace there. A recorder that cannot start is logged and nil is returned, so vadad serves on.
 func startFlight(
 	ctx context.Context,
 	getenv func(string) string,
@@ -453,7 +453,7 @@ func hostName(seam string) (string, error) {
 }
 
 // controllerHost returns the controller's one name: the top-level name of the hosts file that getenv locates when the file
-// sets one, and the machine's host name, which hostName gives, otherwise. Every place orreryd names the controller's host
+// sets one, and the machine's host name, which hostName gives, otherwise. Every place vadad names the controller's host
 // uses this name. A host name that is empty, a hosts file that does not load, a hosts file whose default names neither
 // the one name nor a listed host, and a hosts file that lists a host with no usable fleet secret in the --fleet-secret
 // file of opts are errors. With neither XDG_CONFIG_HOME nor HOME set there is no hosts file to locate, so the controller
@@ -694,15 +694,15 @@ func resolveDir(dir string) string {
 // claude and models, under home.
 func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 	return &relay{
-		orrery:   opts.orrery,
-		home:     home,
-		logger:   logger,
-		judge:    newDoneJudge(opts.claude, opts.models, opts.metrics, opts.usage, logger),
-		closures: newClosureJudge(opts.claude, opts.models, opts.metrics, opts.usage, logger),
-		reads:    newReadTimes(),
-		webhook:  opts.webhook,
-		views:    newDoneViews(),
-		now:      opts.relayNow,
+		controllerName: opts.controllerName,
+		home:           home,
+		logger:         logger,
+		judge:          newDoneJudge(opts.claude, opts.models, opts.metrics, opts.usage, logger),
+		closures:       newClosureJudge(opts.claude, opts.models, opts.metrics, opts.usage, logger),
+		reads:          newReadTimes(),
+		webhook:        opts.webhook,
+		views:          newDoneViews(),
+		now:            opts.relayNow,
 	}
 }
 
@@ -768,7 +768,7 @@ func buildClientInbox(
 // serve opens the store before it builds the router, since a router with a store raises its notices as alerts in the
 // inbox. So while a busy store is retried the router does not exist yet, and POST /alerts answers 503 rather than
 // routing.
-// It binds sessions.sock and no hook or notices socket: the controller's machine reaches orreryd through its node, and
+// It binds sessions.sock and no hook or notices socket: the controller's machine reaches vadad through its node, and
 // the desks reach the desk hub through the node's notices socket, through Fleet.WatchDesk. Once the store is open, the
 // tidy runs the store's retention prune and forgets the client inbox's devices gone past retention, on its own timer,
 // once the start has succeeded, and it stops before the store closes. A failed sessions start stops serving and returns
@@ -792,7 +792,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if err != nil {
 		return err
 	}
-	opts.orrery = host
+	opts.controllerName = host
 	pushes, err := openPushes(opts, getenv)
 	if err != nil {
 		return err
@@ -997,7 +997,7 @@ func (opts options) flightNow() time.Time {
 
 // notifyReady ends the start watch with endStartWatch first, so no stacks are written once READY is sent. Then it
 // records the ready time on metrics, and sends systemd READY=1 to opts.notifySocket. An empty socket means systemd did
-// not start orreryd, so nothing is sent. A failed send is logged and serving goes on. A nil metrics records nothing.
+// not start vadad, so nothing is sent. A failed send is logged and serving goes on. A nil metrics records nothing.
 // The start to READY time is then observed by the flight recorder, which writes a start trace when it is over the
 // threshold.
 func notifyReady(ctx context.Context, logger *slog.Logger, opts options, endStartWatch func()) {
@@ -1015,7 +1015,7 @@ func notifyReady(ctx context.Context, logger *slog.Logger, opts options, endStar
 // metricsListeningMessage is the message of the log line that names the address the metrics listener bound.
 const metricsListeningMessage = "metrics listening"
 
-// startMetrics serves /metrics and POST /alerts for a --metrics-listen orreryd until ctx ends or serve stops it. It
+// startMetrics serves /metrics and POST /alerts for a --metrics-listen vadad until ctx ends or serve stops it. It
 // binds the address and logs the address it bound, so a port 0 address can be found, records start as the start time,
 // and sets opts.metrics and opts.metricsHandlers, which the push publisher, the writer, the manager and the session
 // services take, and opts.webhook, which serve's relay attaches to the notice router. Without the flag it sets nothing.
@@ -1100,7 +1100,7 @@ func shutdownServe(
 	return sessionErr
 }
 
-// sessionHost is the engine session service of a --sessions orreryd. The manager runs the sessions, the steps run each
+// sessionHost is the engine session service of a --sessions vadad. The manager runs the sessions, the steps run each
 // step in a session of the manager, the writer stores their events, and the listener answers the Engine, Steps, Crons,
 // Changes, Accounts, PaneSends, Fleet, Hosts, Devices and Inbox services on sessions.sock. Without a store the manager,
 // the steps and the writer are nil and every engine and step RPC is refused.
@@ -1253,7 +1253,7 @@ func startSessions(
 	host := newSessionHost(logger)
 	// hostName is the controller's own name, as serve names it, so the session manager and the pane questions name the
 	// controller by it, the key its host has under hostName.
-	opts.orrery = hostName
+	opts.controllerName = hostName
 	var (
 		commands enginehost.Commands
 		steps    enginehost.StepCommands
@@ -1287,7 +1287,7 @@ func startSessions(
 			Claude:      opts.claude,
 			Environ:     childEnviron,
 			HolderScope: opts.holderScope,
-			HostName:    opts.orrery,
+			HostName:    opts.controllerName,
 			Placement:   placement,
 			Folders:     folders,
 			StateDir:    stateDir,
@@ -1573,7 +1573,7 @@ func (h *sessionHost) reconcile(
 // calls reach the same services as the session socket, and both drain before the sessions shut down: from then on they
 // refuse every call but the Fleet service's, so no host starts new work, and a desk's stream stays open to receive the
 // notices the shutdown posts. The Fleet calls stay served through the shutdown, since the steps and sessions that
-// end in it do their last work on their hosts, removing a worktree or stopping a holder, and a host reaches orreryd only
+// end in it do their last work on their hosts, removing a worktree or stopping a holder, and a host reaches vadad only
 // through the relay. It returns the errors the relay and the session service ended with, if any.
 func (h *sessionHost) stop() error {
 	h.draining.Store(true)
@@ -1659,7 +1659,7 @@ func (d drainingSessions) WrapStreamingHandler(next connect.StreamingHandlerFunc
 // sessionState returns the state directory getenv names and the environment of every child a holder runs, built from
 // base: each session and step builds with Gradle daemonless (enginehost.GradleEnviron), since a holder's scope is stopped
 // when the holder ends, which would end a daemon another session's build runs in, and with the machine's own Gradle
-// settings from the orrery config directory (enginehost.MachineGradleDir).
+// settings from the Vada config directory (enginehost.MachineGradleDir).
 func sessionState(
 	ctx context.Context, getenv func(string) string, base []string, logger *slog.Logger,
 ) (string, []string, error) {
@@ -2031,7 +2031,7 @@ func (h *sessionHost) abortStart(err error) error {
 // shutdown closes the client sender and waits for its carries, stops the idle check, ends the cleanup of the step
 // starts that failed, and waits for the due pass, the limit prober when one runs, the limit questions, the cron fires,
 // the session titles, the session headlines, the session closures and the caller-event delivery to return. It then ends
-// every step loop, which leaves each open step row for the next orreryd, stops every live session, and ends the writer
+// every step loop, which leaves each open step row for the next vadad, stops every live session, and ends the writer
 // after its last flush. The notices the sessions started are waited on in serve. Without a manager and writer it does nothing.
 func (h *sessionHost) shutdown() {
 	if h.clientSender != nil {
@@ -2112,7 +2112,7 @@ func (h *sessionHost) phase(name string, phase func()) {
 // disconnected database every storeOpenRetry, waiting on
 // retryAfter (time.After when nil), until it opens or ctx ends; the wait is logged as "store unavailable, retrying open". When
 // the path does not resolve or the store cannot be opened for another reason, it logs the error and returns nil, so
-// orreryd serves hooks and notifications without the store. The store warns on logger of each call over 100 ms and
+// vadad serves hooks and notifications without the store. The store warns on logger of each call over 100 ms and
 // counts it on metrics, and each of its writes waits at most busy for the write lock.
 func openStore(
 	ctx context.Context,
@@ -2151,7 +2151,7 @@ func openStore(
 }
 
 // attachStore attaches st to the router, which stores the notices already pending and restores the ones a previous
-// orreryd left. Without a store there is nothing to attach. serve calls it before the sessions start, so a reconciled
+// vadad left. Without a store there is nothing to attach. serve calls it before the sessions start, so a reconciled
 // session's notice is newer than any it restores.
 func attachStore(ctx context.Context, st *store.Store, router *route.Router) {
 	if st == nil {
@@ -2218,10 +2218,10 @@ type relay struct {
 	views   *doneViews       // each done's viewing check, which the notice's first watching check takes
 	now     func() time.Time // the clock the viewing checks read; nil reads time.Now
 
-	orrery   string                       // the controller's one name, the host of the controller's own panes
-	closures *closurejudge.Judge          // decides whether a done pane's conversation is closed
-	verdicts atomic.Pointer[verdictStore] // stores the closure verdicts, once the store opens
-	closing  sync.WaitGroup               // the closure checks, which wait returns after
+	controllerName string                       // the controller's one name, the host of the controller's own panes
+	closures       *closurejudge.Judge          // decides whether a done pane's conversation is closed
+	verdicts       atomic.Pointer[verdictStore] // stores the closure verdicts, once the store opens
+	closing        sync.WaitGroup               // the closure checks, which wait returns after
 	// callerWake holds the caller-event wake once startSessions has returned the host, so a done pane does nothing until
 	// then (see publishCallerWake and wakeCallerOnDone).
 	callerWake atomic.Pointer[func()]

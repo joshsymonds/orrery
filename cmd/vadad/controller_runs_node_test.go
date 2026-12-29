@@ -304,13 +304,13 @@ func answerWork(
 	return agent.Follow(ctx, work, push)
 }
 
-// startSocketNode runs the node of the controller's name over the session socket of the orreryd serving socket, as orrery
+// startSocketNode runs the node of the controller's name over the session socket of the vadad serving socket, as vada
 // node does on the controller's machine: its Fleet client dials that socket, which admits the call as the controller's
 // host by name, and it takes the Works queued for the name until its stop, which the test's cleanup also calls. The node's
 // holders start the claude and the shell opts names, and keep their sessions under the state directory getenv names.
 //
-// A stream the node keeps open holds up orreryd's shutdown until the shutdown's own bound ends it, so a test that stops
-// orreryd calls the returned stop first. stop is idempotent.
+// A stream the node keeps open holds up vadad's shutdown until the shutdown's own bound ends it, so a test that stops
+// vadad calls the returned stop first. stop is idempotent.
 func startSocketNode(t *testing.T, socket, name string, opts options, getenv func(string) string) (stop func()) {
 	t.Helper()
 	stateDir, err := stateDirOf(getenv)
@@ -367,7 +367,7 @@ func controllerNodeHost(keeper *fleetctl.Keeper, name string) *fleethost.Host {
 	)
 }
 
-// TestControllerRunsNodeAdmittedByName runs orreryd's sessions, and a node that dials its sessions socket directly, with no
+// TestControllerRunsNodeAdmittedByName runs vadad's sessions, and a node that dials its sessions socket directly, with no
 // relay, under the controller's name. The session the controller starts is taken by that node through the socket: its inbox
 // item is taken and settled.
 func TestControllerRunsNodeAdmittedByName(t *testing.T) {
@@ -498,7 +498,7 @@ func countedControllerStore(t *testing.T, option store.Option) *store.Store {
 // A restored notice can ask for its files as soon as the store attaches, before startSessions runs.
 func TestRemoteFilesReadyBeforeNoticeRestore(t *testing.T) {
 	f := newSpawnFixture(t, spawnSeedDone)
-	hub := &relay{orrery: spawnController}
+	hub := &relay{controllerName: spawnController}
 	opts := options{sessions: true, fleet: &enginehost.Fleet{}}
 	if err := attachHostKeeper(t.Context(), &opts, f.store, hub, slog.New(slog.DiscardHandler), f.getenv); err != nil {
 		t.Fatal(err)
@@ -513,7 +513,7 @@ func TestRemoteFilesReadyBeforeNoticeRestore(t *testing.T) {
 func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
-	hub := &relay{orrery: controllerNodeName}
+	hub := &relay{controllerName: controllerNodeName}
 	opts, err := parseFlags(
 		[]string{
 			"--sessions", "--session-shell", testShell(t), "--host", controllerNodeName,

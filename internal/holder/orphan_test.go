@@ -240,7 +240,7 @@ func startOrphan(t *testing.T) (string, Pids) {
 	if err != nil {
 		t.Fatalf("SessionDir: %v", err)
 	}
-	holder := exec.Command(orreryPath(t), "holder", "--session", testSession, "--state-dir", root, "--",
+	holder := exec.Command(testBinary(t), "holder", "--session", testSession, "--state-dir", root, "--",
 		shPath(t), "-c", orphanChildScript)
 	if err = holder.Start(); err != nil {
 		t.Fatalf("start holder: %v", err)

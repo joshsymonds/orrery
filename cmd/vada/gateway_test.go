@@ -51,7 +51,7 @@ func TestGatewayServesInjectSeat(t *testing.T) {
 		t.Errorf("the fake upstream received no request")
 	}
 	if err := run.stop(); err != nil {
-		t.Fatalf("orrery gateway stopped with %v, want nil", err)
+		t.Fatalf("vada gateway stopped with %v, want nil", err)
 	}
 }
 
@@ -71,14 +71,14 @@ func TestGatewayServesWithoutLedger(t *testing.T) {
 		t.Errorf("POST /v1/messages = %d %q, want 200 with the upstream's answer", status, body)
 	}
 	if err := run.stop(); err != nil {
-		t.Fatalf("orrery gateway stopped with %v, want nil", err)
+		t.Fatalf("vada gateway stopped with %v, want nil", err)
 	}
 	if !strings.Contains(run.out.String(), "open the ledger") {
 		t.Errorf("stderr = %q, want the ledger failure logged", run.out.String())
 	}
 }
 
-// TestGatewayServesDefaultListen checks that `orrery gateway` without --listen listens on 127.0.0.1:4110.
+// TestGatewayServesDefaultListen checks that `vada gateway` without --listen listens on 127.0.0.1:4110.
 func TestGatewayServesDefaultListen(t *testing.T) {
 	t.Parallel()
 	parsed, err := parseGatewayFlags(nil)
@@ -99,7 +99,7 @@ func TestGatewayServesRefusesNonLoopback(t *testing.T) {
 			t.Parallel()
 			err := runGateway(t.Context(), []string{"--listen", listen}, io.Discard, envFrom(nil))
 			if err == nil {
-				t.Fatalf("orrery gateway --listen %s returned nil, want a refusal", listen)
+				t.Fatalf("vada gateway --listen %s returned nil, want a refusal", listen)
 			}
 			if !strings.Contains(err.Error(), "not a loopback IP literal") {
 				t.Errorf("error = %v, want the loopback refusal", err)
@@ -176,7 +176,7 @@ func startFakeUpstream(t *testing.T) (string, <-chan http.Header) {
 	return upstream.URL, seen
 }
 
-// gatewayRun is an `orrery gateway` the test started in process on 127.0.0.1:0.
+// gatewayRun is an `vada gateway` the test started in process on 127.0.0.1:0.
 type gatewayRun struct {
 	addr   string
 	out    *gatewayOutput
@@ -201,11 +201,11 @@ func startGatewayRun(t *testing.T, getenv func(string) string, flags ...string) 
 	select {
 	case addr := <-out.bound:
 		if !strings.HasPrefix(addr, "127.0.0.1:") {
-			t.Errorf("orrery gateway bound %q, want a 127.0.0.1 address", addr)
+			t.Errorf("vada gateway bound %q, want a 127.0.0.1 address", addr)
 		}
 		run = &gatewayRun{addr: addr, out: out, cancel: cancel, done: done}
 	case err := <-done:
-		t.Fatalf("orrery gateway returned before it bound a listener: %v", err)
+		t.Fatalf("vada gateway returned before it bound a listener: %v", err)
 	}
 
 	return run
@@ -312,6 +312,6 @@ func TestGatewaySignsSigV4SeatsWithTheAWSCLI(t *testing.T) {
 		t.Errorf("aws calls = %q (%v), want one export of example-profile", calls, err)
 	}
 	if err := run.stop(); err != nil {
-		t.Fatalf("orrery gateway stopped with %v, want nil", err)
+		t.Fatalf("vada gateway stopped with %v, want nil", err)
 	}
 }

@@ -113,7 +113,7 @@ func newInboxHostRelay(t *testing.T, f *inboxFixture) *relay {
 		Logger:     slog.New(slog.DiscardHandler),
 		Inbox:      f.inbox,
 	}, &relay{
-		orrery: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
+		controllerName: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
 		logger: slog.New(slog.DiscardHandler), now: f.clock.Now,
 	})
 	t.Cleanup(hub.router.Close)

@@ -22,7 +22,7 @@ type Provider struct {
 	Binary  string `json:"binary"`
 }
 
-// Resolve locates an installed CLI with a private Orrery home.
+// Resolve locates an installed CLI with a private Vada home.
 func Resolve(state, h string) (Provider, error) {
 	name := "agy"
 	if h == roles.HarnessMuse {

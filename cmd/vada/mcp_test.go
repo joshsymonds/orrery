@@ -31,7 +31,7 @@ type mcpReply struct {
 	Error  json.RawMessage `json:"error"`
 }
 
-// mcpRun is one orrery command line running on a goroutine, with the test holding its stdin and stdout.
+// mcpRun is one vada command line running on a goroutine, with the test holding its stdin and stdout.
 type mcpRun struct {
 	t      *testing.T
 	stdin  *os.File
@@ -64,7 +64,7 @@ func closeFile(t *testing.T, f *os.File) {
 	}
 }
 
-// startRun runs `orrery args` with pipes for stdin and stdout. The command returns on its own goroutine, and it
+// startRun runs `vada args` with pipes for stdin and stdout. The command returns on its own goroutine, and it
 // closes stdout when it returns.
 func startRun(t *testing.T, args ...string) *mcpRun {
 	t.Helper()
@@ -134,7 +134,7 @@ func requireResult(t *testing.T, reply mcpReply, id int) json.RawMessage {
 	return reply.Result
 }
 
-// TestMCPServesToolsOverDaemon drives `orrery --socket S mcp` through the handshake, a tool listing, and a step_status
+// TestMCPServesToolsOverDaemon drives `vada --socket S mcp` through the handshake, a tool listing, and a step_status
 // call, each answered before the next is sent. The listing must name exactly the step and cron tools. The command must
 // answer with the test daemon's step, write nothing else to stdout, and exit 0 once stdin closes.
 func TestMCPServesToolsOverDaemon(t *testing.T) {

@@ -79,7 +79,7 @@ func sessionDirOf(t *testing.T, root, session string) string {
 	return dir
 }
 
-// holderCommand is one `orrery holder` run in process. Its result arrives on ch; done is set once the result has been
+// holderCommand is one `vada holder` run in process. Its result arrives on ch; done is set once the result has been
 // taken, so the cleanup stops only a holder that is still serving.
 type holderCommand struct {
 	t      *testing.T
@@ -89,7 +89,7 @@ type holderCommand struct {
 	res    runResult
 }
 
-// startHolderCommand runs `orrery holder --state-dir root --session session -- child...` in process, where child is
+// startHolderCommand runs `vada holder --state-dir root --session session -- child...` in process, where child is
 // PATH followed by its ARGS. Its cleanup stops a holder still serving, so a failing test leaves no child running.
 func startHolderCommand(t *testing.T, root, session string, child ...string) *holderCommand {
 	t.Helper()
@@ -98,7 +98,7 @@ func startHolderCommand(t *testing.T, root, session string, child ...string) *ho
 		t.Fatalf("SocketPath: %v", err)
 	}
 	args := append([]string{"holder", "--state-dir", root, "--session", session, "--"}, child...)
-	hc := &holderCommand{t: t, ch: startOrrery(t, io.Discard, args...), socket: socket}
+	hc := &holderCommand{t: t, ch: startVada(t, io.Discard, args...), socket: socket}
 	t.Cleanup(hc.stopIfServing)
 	return hc
 }
@@ -107,7 +107,7 @@ func startHolderCommand(t *testing.T, root, session string, child ...string) *ho
 func (hc *holderCommand) result() runResult {
 	hc.t.Helper()
 	if !hc.done {
-		hc.res = awaitOrrery(hc.t, hc.ch)
+		hc.res = awaitVada(hc.t, hc.ch)
 		hc.done = true
 	}
 	return hc.res
@@ -130,7 +130,7 @@ func (hc *holderCommand) dial() *holderConn {
 		select {
 		case res := <-hc.ch:
 			hc.res, hc.done = res, true
-			hc.t.Fatalf("orrery holder returned %+v before its socket %s accepted", res, hc.socket)
+			hc.t.Fatalf("vada holder returned %+v before its socket %s accepted", res, hc.socket)
 		case <-time.After(holderPollInterval):
 		}
 	}
@@ -346,7 +346,7 @@ func TestHolderUsageErrorsExitTwo(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root := shortStateDir(t)
-			res := awaitOrrery(t, startOrrery(t, io.Discard, tc.args(root)...))
+			res := awaitVada(t, startVada(t, io.Discard, tc.args(root)...))
 			if res.code != exitUsage {
 				t.Errorf("exit status %d, want %d; stderr %q", res.code, exitUsage, res.stderr)
 			}
@@ -383,7 +383,7 @@ func TestHolderDefaultStateDirIsHoldersDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SocketPath: %v", err)
 	}
-	hc := &holderCommand{t: t, ch: startOrrery(t, io.Discard, "holder", "--session", "s1", "--", fake), socket: socket}
+	hc := &holderCommand{t: t, ch: startVada(t, io.Discard, "holder", "--session", "s1", "--", fake), socket: socket}
 	t.Cleanup(hc.stopIfServing)
 	conn := hc.dial()
 	if answer := conn.hello(); answer.Type != holder.TypeHello || answer.Session != "s1" {

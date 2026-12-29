@@ -154,7 +154,7 @@ func sessionHostsAt(t *testing.T, path string) map[string]string {
 	return hosts
 }
 
-// startHostMigrationServe runs serve in-process over opts until the test ends. orreryd sends READY=1 to a notify socket
+// startHostMigrationServe runs serve in-process over opts until the test ends. vadad sends READY=1 to a notify socket
 // of the test's own once it has opened and named its store and started its sessions, and the test waits for that
 // notification, and fails if serve ends first. The returned stop cancels serve and returns its error; the first call
 // waits for serve to return, and later calls return the same error.
@@ -204,7 +204,7 @@ func startHostMigrationServe(t *testing.T, getenv func(string) string, opts opti
 	return stop
 }
 
-// hostMigrationSessionArgs returns the flags of a --sessions orreryd on socket, whose sessions run the fake claude, and
+// hostMigrationSessionArgs returns the flags of a --sessions vadad on socket, whose sessions run the fake claude, and
 // which names hostMigrationName with --host.
 func hostMigrationSessionArgs(t *testing.T, socket string) []string {
 	t.Helper()
@@ -233,7 +233,7 @@ func startHostMigrationSession(t *testing.T, daemonSocket string) string {
 	return resp.Msg.GetId()
 }
 
-// TestHostMigrationServeNamesPreMigrationRows runs orreryd in-process with --host over a store holding rows from before
+// TestHostMigrationServeNamesPreMigrationRows runs vadad in-process with --host over a store holding rows from before
 // the host column, and reads every session's host once it has shut down: each reads the name the seam gives.
 func TestHostMigrationServeNamesPreMigrationRows(t *testing.T) {
 	t.Parallel()
@@ -259,7 +259,7 @@ func TestHostMigrationServeNamesPreMigrationRows(t *testing.T) {
 	}
 }
 
-// TestHostMigrationHeadlessStartCarriesHostName runs a --sessions orreryd with no hosts file, starts a headless session
+// TestHostMigrationHeadlessStartCarriesHostName runs a --sessions vadad with no hosts file, starts a headless session
 // with no host named, and reads the host of every row: the pre-migration rows and the new one all read the name --host
 // gives.
 func TestHostMigrationHeadlessStartCarriesHostName(t *testing.T) {
@@ -289,9 +289,9 @@ func TestHostMigrationHeadlessStartCarriesHostName(t *testing.T) {
 	}
 }
 
-// TestHostMigrationHostsFileNameIsTheOrreryName runs a --sessions orreryd whose hosts file sets the top-level name, and
+// TestHostMigrationHostsFileNameIsTheControllerName runs a --sessions vadad whose hosts file sets the top-level name, and
 // reads the host of every row: each reads that name, not the --host name.
-func TestHostMigrationHostsFileNameIsTheOrreryName(t *testing.T) {
+func TestHostMigrationHostsFileNameIsTheControllerName(t *testing.T) {
 	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "name = \""+hostMigrationFileName+"\"\n")
 	path, err := store.Path(getenv)
@@ -320,7 +320,7 @@ func TestHostMigrationHostsFileNameIsTheOrreryName(t *testing.T) {
 	}
 }
 
-// TestHostMigrationHostsFileErrorFailsStartup runs orreryd with a hosts file that breaks a rule of hosts.Load. The run
+// TestHostMigrationHostsFileErrorFailsStartup runs vadad with a hosts file that breaks a rule of hosts.Load. The run
 // exits with a failure that reports the file, and before the store is named: the pre-migration rows still have the
 // empty host.
 // It stays serial: run unsets the process's notify socket variable with os.Unsetenv.

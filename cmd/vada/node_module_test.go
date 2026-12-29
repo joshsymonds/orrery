@@ -38,7 +38,7 @@ func nodeModuleForms(t *testing.T) (controller, remote string) {
 }
 
 // TestNodeModuleOnController reads the orrery-node ExecStart of the controller form. The controller's own node runs
-// orrery node with its controller's name and --session-socket, the controller's sessions.sock. It takes neither --relay
+// vada node with its controller's name and --session-socket, the controller's sessions.sock. It takes neither --relay
 // nor --secret-file, since it is on the session socket's machine.
 func TestNodeModuleOnController(t *testing.T) {
 	controller, _ := nodeModuleForms(t)

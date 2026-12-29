@@ -84,6 +84,18 @@ func TestQueueAndInterrupt(t *testing.T) {
 	}
 }
 
+func TestMCPBinaryWireName(t *testing.T) {
+	const path = "/bin/vada"
+	var cfg Config
+	if err := json.Unmarshal([]byte(`{"orrery":"/bin/vada"}`), &cfg); err != nil || cfg.MCPBinary != path {
+		t.Fatalf("legacy config decoded to %q, %v", cfg.MCPBinary, err)
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil || !bytes.Contains(data, []byte(`"orrery":"/bin/vada"`)) {
+		t.Fatalf("missing legacy command field in %s, %v", data, err)
+	}
+}
+
 func TestReadOnlyWorkspace(t *testing.T) {
 	if _, err := exec.LookPath("setpriv"); err != nil {
 		t.Skip("requires Linux setpriv with Landlock")
@@ -98,11 +110,11 @@ func TestReadOnlyWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := Config{
-		Provider: Provider{Harness: "antigravity", Home: home, Binary: script},
-		Orrery:   script,
-		Session:  "reader",
-		ReadOnly: true,
-		Dir:      dir,
+		Provider:  Provider{Harness: "antigravity", Home: home, Binary: script},
+		MCPBinary: script,
+		Session:   "reader",
+		ReadOnly:  true,
+		Dir:       dir,
 	}
 	if err := c.Check(); err != nil {
 		t.Fatal(err)

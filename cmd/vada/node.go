@@ -244,7 +244,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	return serveAgent(ctx, host, local, fwd, reports)
 }
 
-// nodeName returns the orrery name of the node that cfg describes. The controller form is the controller's own machine,
+// nodeName returns the Vada name of the node that cfg describes. The controller form is the controller's own machine,
 // so its name is the --controller value, which the controller knows it by. The remote form's name is the machine's host
 // name. It fails when the machine's host name cannot be read.
 func nodeName(cfg nodeConfig) (string, error) {
@@ -847,7 +847,7 @@ func noticeStateName(state fleetv1.NoticeState) string {
 	}
 }
 
-// nodeHostDirs returns the orrery config directory, $XDG_CONFIG_HOME/orrery or else $HOME/.config/orrery, and Claude's
+// nodeHostDirs returns the Vada config directory, $XDG_CONFIG_HOME/orrery or else $HOME/.config/orrery, and Claude's
 // directory, $HOME/.claude. The agent's file ops may name paths under them, beside its roots and its state
 // directory. The Claude directory is empty when HOME is not set. It fails when neither XDG_CONFIG_HOME nor HOME is set,
 // since then there is no config directory.

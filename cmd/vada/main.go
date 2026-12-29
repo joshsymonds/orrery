@@ -548,7 +548,7 @@ func runDesk(ctx context.Context, opts globals, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	err = desk.Run(ctx, desk.Config{
-		Orrery: executable,
+		Binary: executable,
 		Socket: opts.daemonSocket,
 		Hosts:  hosts,
 		Sound:  *sound,
@@ -1265,12 +1265,12 @@ func clientListed(ctx context.Context, client *tmuxctl.Client, tty string) (bool
 // at once, so the open command does not wait for the popup. The popup runs this binary. Its command is one shell word,
 // quoted for the shell and then for tmux, so that no path or tty is split or expanded.
 func openTree(ctx context.Context, client *tmuxctl.Client, tty string) error {
-	orrery, err := os.Executable()
+	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("open tree: locate vada binary: %w", err)
 	}
 	popup := "display-popup -c " + quoteTmux(tty) + " -E " +
-		quoteTmux(quoteShell(orrery)+" tree --client "+quoteShell(tty))
+		quoteTmux(quoteShell(executable)+" tree --client "+quoteShell(tty))
 	if _, err = client.Run(ctx, "run-shell", "-b", "-C", popup); err != nil {
 		return fmt.Errorf("open tree: %w", err)
 	}
@@ -1282,11 +1282,11 @@ func openTree(ctx context.Context, client *tmuxctl.Client, tty string) error {
 // command returns to stderr, the attached terminal. A popup that never came would otherwise show nothing at all. The
 // popup's command is one shell word, its "#" doubled because display-popup format-expands it.
 func openAttachedTree(ctx context.Context, client *tmuxctl.Client, tty string, stderr io.Writer) error {
-	orrery, err := os.Executable()
+	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("open tree: locate vada binary: %w", err)
 	}
-	command := strings.ReplaceAll(quoteShell(orrery)+" tree --client "+quoteShell(tty), "#", "##")
+	command := strings.ReplaceAll(quoteShell(executable)+" tree --client "+quoteShell(tty), "#", "##")
 	popupCtx := context.WithoutCancel(ctx)
 	go func() {
 		if _, popupErr := client.Run(popupCtx, "display-popup", "-c", tty, "-E", command); popupErr != nil {
@@ -1402,14 +1402,14 @@ func tmuxConf(args []string, stdout io.Writer) error {
 	if flags.NArg() > 0 {
 		return usagef("tmux-conf: unexpected argument %q", flags.Arg(0))
 	}
-	orrery := *binary
-	if orrery == "" {
+	executable := *binary
+	if executable == "" {
 		var err error
-		if orrery, err = os.Executable(); err != nil {
+		if executable, err = os.Executable(); err != nil {
 			return fmt.Errorf("tmux-conf: locate vada binary: %w", err)
 		}
 	}
-	if err := tmuxconf.Print(stdout, orrery); err != nil {
+	if err := tmuxconf.Print(stdout, executable); err != nil {
 		return fmt.Errorf("tmux-conf: %w", err)
 	}
 	return nil

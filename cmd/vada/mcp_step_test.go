@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestStepMCPServerCommandListsTheStepTools drives `orrery --socket S mcp --step` through the handshake and a
+// TestStepMCPServerCommandListsTheStepTools drives `vada --socket S mcp --step` through the handshake and a
 // tool listing, each answered before the next is sent. The listing must name exactly the step tools, the
 // command must write nothing else to stdout, and it must exit 0 once stdin closes.
 func TestStepMCPServerCommandListsTheStepTools(t *testing.T) {

@@ -10,12 +10,12 @@ import (
 	"github.com/joshsymonds/vada/internal/push"
 )
 
-// serveFlagArgs is the least `orrery serve` takes: a listen address and one login.
+// serveFlagArgs is the least `vada serve` takes: a listen address and one login.
 func serveFlagArgs(extra ...string) []string {
 	return append([]string{"--listen", "127.0.0.1:0", "--allow-login", serveTestLogin}, extra...)
 }
 
-// TestServeControlTimeoutFlag checks the --control-timeout test seam of `orrery serve`: without it the bound is zero,
+// TestServeControlTimeoutFlag checks the --control-timeout test seam of `vada serve`: without it the bound is zero,
 // which the server reads as its default, a duration replaces it, a negative one is a usage error, and the usage text
 // does not list the seam.
 func TestServeControlTimeoutFlag(t *testing.T) {

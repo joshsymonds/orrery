@@ -40,7 +40,7 @@ func panesNewServer(t *testing.T) *tmuxctl.Client {
 	return client
 }
 
-func TestPanesStampsHostAndOrreryOptions(t *testing.T) {
+func TestPanesStampsHostAndVadaOptions(t *testing.T) {
 	t.Parallel()
 	client := panesNewServer(t)
 	if _, err := client.Run(t.Context(), "-f", "/dev/null", "new-session", "-d", "-s", "example",

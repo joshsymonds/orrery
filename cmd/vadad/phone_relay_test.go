@@ -25,7 +25,7 @@ func newNoticeHostRelay(t *testing.T, sinks *paneSinks) *relay {
 		Log:        sinks,
 		Logger:     slog.New(slog.DiscardHandler),
 	}, &relay{
-		orrery: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
+		controllerName: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
 		logger: slog.New(slog.DiscardHandler), now: sinks.Now,
 	})
 	t.Cleanup(hub.router.Close)

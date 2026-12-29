@@ -59,7 +59,7 @@ const (
 	phaseRaised    = "raised"
 )
 
-// paneSinks is the desk and log of one orreryd process, and the clock its router reads. Its After timers are the waits
+// paneSinks is the desk and log of one vadad process, and the clock its router reads. Its After timers are the waits
 // its router started, and the bound on each of its store calls, and fire runs one of them. A store-call bound on this
 // clock fires only when a test fires it, so no store write reads as late however long it takes.
 type paneSinks struct {
@@ -227,7 +227,7 @@ func setPaneText(t *testing.T, client *tmuxctl.Client, pane string) {
 	}
 }
 
-// setPaneState stores the state orreryd writes on pane when its transition moves it to state.
+// setPaneState stores the state vadad writes on pane when its transition moves it to state.
 func setPaneState(t *testing.T, client *tmuxctl.Client, pane string, state protocol.State) {
 	t.Helper()
 	if err := client.SetPaneOption(t.Context(), pane, protocol.OptionState, string(state)); err != nil {
@@ -453,7 +453,7 @@ func reopenPaneStore(t *testing.T, s *store.Store, path string) *store.Store {
 	return openPaneStore(t, path)
 }
 
-// startInboxProcess is startProcess with the inbox: one orreryd process's relay over sinks and s, whose router has no
+// startInboxProcess is startProcess with the inbox: one vadad process's relay over sinks and s, whose router has no
 // phone and raises each notice as an alert in inbox. Its other arguments are startProcess's.
 func startInboxProcess(
 	t *testing.T, sinks *paneSinks, s *store.Store, home string, caller *paneJudgeCaller, viewed func() time.Time,
@@ -470,14 +470,14 @@ func startInboxProcess(
 		Logger:     slog.New(slog.DiscardHandler),
 		Inbox:      inbox,
 	}, &relay{
-		orrery: paneHost,
-		home:   home,
-		logger: slog.New(slog.DiscardHandler),
-		judge:  donejudge.New(caller, nil),
-		reads:  newReadTimes(),
-		views:  newDoneViews(),
-		now:    viewed,
-		panes:  panes,
+		controllerName: paneHost,
+		home:           home,
+		logger:         slog.New(slog.DiscardHandler),
+		judge:          donejudge.New(caller, nil),
+		reads:          newReadTimes(),
+		views:          newDoneViews(),
+		now:            viewed,
+		panes:          panes,
 	})
 	hub.hostFiles.set(hostexec.Map{paneHost: hostexec.NewLocal()})
 	if before != nil {
@@ -508,7 +508,7 @@ func controllerPanes(state protocol.State) remotePanes {
 	return everyHostPanes{snapshot: controllerSnapshot(paneTestPane, state)}
 }
 
-// resumeDeciding restarts orreryd while a waiting notice is deciding. The row a crash mid-decision leaves is the row
+// resumeDeciding restarts vadad while a waiting notice is deciding. The row a crash mid-decision leaves is the row
 // the controller's node's transition writes, so the test writes that row directly. The restart then decides the notice
 // anew, and raises it in the inbox.
 func resumeDeciding(t *testing.T) {
@@ -538,7 +538,7 @@ func resumeDeciding(t *testing.T) {
 	checkRows(t, s)
 }
 
-// resumeHeld restarts orreryd while a waiting notice is held because a client watches its pane. The controller's node
+// resumeHeld restarts vadad while a waiting notice is held because a client watches its pane. The controller's node
 // reports a read of the pane while the client keeps its input, so the restarted router checks the watch at once and
 // writes no second watching line. Both processes' viewing checks read the clock at paneClock, so the read stays recent.
 func resumeHeld(t *testing.T) {
@@ -586,7 +586,7 @@ func resumeHeld(t *testing.T) {
 	}
 }
 
-// resumeDelayed restarts orreryd while a done notice waits out its judge delay. The restart arms only the rest of that
+// resumeDelayed restarts vadad while a done notice waits out its judge delay. The restart arms only the rest of that
 // wait, and the judge then reads the last assistant message the stored hook carries.
 func resumeDelayed(t *testing.T) {
 	ctx := t.Context()
@@ -644,7 +644,7 @@ func resumeDelayed(t *testing.T) {
 	checkRows(t, s)
 }
 
-// resumeRaised restarts orreryd while a waiting notice is raised in the inbox but not yet settled, as a crash after the
+// resumeRaised restarts vadad while a waiting notice is raised in the inbox but not yet settled, as a crash after the
 // raise leaves it. The row is the one the raise writes, under the alert id it keeps, so the test writes that row
 // directly. The restart raises the notice again under that id: it posts nothing to the desk and writes no line, and
 // pushes the alert once.
@@ -679,7 +679,7 @@ func resumeRaised(t *testing.T) {
 	checkRows(t, s)
 }
 
-// TestPaneNoticeResumesEachPhase restarts orreryd while a pane notice is in each phase. The notice's row stores its
+// TestPaneNoticeResumesEachPhase restarts vadad while a pane notice is in each phase. The notice's row stores its
 // transition with the hook, and the restarted router resumes the notice from that transition in its phase.
 func TestPaneNoticeResumesEachPhase(t *testing.T) {
 	t.Run("a deciding notice is decided anew and raised in the inbox", resumeDeciding)

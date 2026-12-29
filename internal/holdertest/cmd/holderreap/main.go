@@ -1,4 +1,4 @@
-// Command holderreap kills the orrery holders that tests started and that outlived their test binaries (see
+// Command holderreap kills the Vada holders that tests started and that outlived their test binaries (see
 // holdertest.Reaper). The check recipes run it first. It prints each holder it kills, and exits 1 when a kill fails.
 package main
 

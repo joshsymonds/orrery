@@ -72,7 +72,7 @@ func TestGatewayWaitsAtCapacity(t *testing.T) {
 		t.Error("expected exactly one more upstream call")
 	}
 	if err := run.stop(); err != nil {
-		t.Fatalf("orrery gateway stopped with %v, want nil", err)
+		t.Fatalf("vada gateway stopped with %v, want nil", err)
 	}
 }
 

@@ -10,8 +10,8 @@ import (
 	"github.com/joshsymonds/vada/internal/server"
 )
 
-// setServeHosts sets the controller's orrery name and the orrery name of each host of the hosts file, in file order, on
-// cfg. The name is the file's top-level name when it sets one, and the machine's host name otherwise, as orreryd names
+// setServeHosts sets the controller's Vada name and the Vada name of each host of the hosts file, in file order, on
+// cfg. The name is the file's top-level name when it sets one, and the machine's host name otherwise, as vadad names
 // the controller. Without a hosts file the name is the host name and no host is set, so serve is as it was before
 // hosts.toml existed. A hosts file that lists a host with no usable fleet secret is an error, as fleetSecretOf gives
 // it: serve still reads the fleet secret file.

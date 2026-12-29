@@ -103,7 +103,7 @@ func donePush(host string) noticeHostPush {
 // its own pane's read times and done views, and f's clock.
 func noticeHostRelay(f *inboxFixture) *relay {
 	return f.routeRelay(f.clock, &relay{
-		orrery: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
+		controllerName: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
 		logger: slog.New(slog.DiscardHandler), now: f.clock.Now,
 	})
 }

@@ -56,7 +56,7 @@ type Config struct {
 	// Home is the user's home directory. Each applied pane update's Cwd is searched for a context stamp below it. Empty
 	// means no stamp is found.
 	Home string
-	// Sessions is whether this orreryd serves sessions.sock. A sessions question is answered with it.
+	// Sessions is whether this vadad serves sessions.sock. A sessions question is answered with it.
 	Sessions bool
 }
 
@@ -86,7 +86,7 @@ type Observer func(Transition)
 type Transition struct {
 	PaneID string
 	Server tmuxctl.Server
-	// Host is the orrery name of the pane's host, and is empty for a pane of the controller's own tmux.
+	// Host is the Vada name of the pane's host, and is empty for a pane of the controller's own tmux.
 	Host string
 	From protocol.State
 	To   protocol.State
@@ -286,7 +286,7 @@ func (h *frameHandler) serveConn(ctx context.Context, conn net.Conn) {
 	h.reportSeen(ctx, frame)
 }
 
-// answerSessions writes whether this orreryd serves sessions to conn. It never touches tmux, a pane, the observers,
+// answerSessions writes whether this vadad serves sessions to conn. It never touches tmux, a pane, the observers,
 // Config.Seen, Config.Read or Config.Input.
 func (h *frameHandler) answerSessions(ctx context.Context, conn net.Conn) {
 	if err := conn.SetWriteDeadline(time.Now().Add(answerTimeout)); err != nil {

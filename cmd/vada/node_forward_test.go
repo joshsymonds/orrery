@@ -56,7 +56,7 @@ func startNodeForwardController(t *testing.T) (string, *nodeCalls) {
 	return relayAddr, calls
 }
 
-// startNodeForward runs orrery node as agent b, with --relay at relayAddr and the fleet secret, and with its
+// startNodeForward runs vada node as agent b, with --relay at relayAddr and the fleet secret, and with its
 // sessions.sock beside daemonSocket, the daemon socket that the global --socket names. It runs through parseNode and
 // serveNode, with the session socket runNode gives it. It returns once the node has started its reports, which it does
 // only after it has bound sessions.sock. When the node returns before that, it returns the error and starts nothing. A
@@ -93,19 +93,19 @@ func startNodeForward(t *testing.T, relayAddr, daemonSocket string) error {
 	t.Cleanup(func() {
 		cancel()
 		if serveErr := <-done; serveErr != nil {
-			t.Errorf("orrery node: %v", serveErr)
+			t.Errorf("vada node: %v", serveErr)
 		}
 	})
 	return nil
 }
 
-// startNodeForwardAgent runs orrery node as agent b through startNodeForward, with a daemon socket of its own, and
+// startNodeForwardAgent runs vada node as agent b through startNodeForward, with a daemon socket of its own, and
 // returns that daemon socket. The test fails when the node does not start.
 func startNodeForwardAgent(t *testing.T, relayAddr string) string {
 	t.Helper()
 	daemonSocket := filepath.Join(t.TempDir(), "orreryd.sock")
 	if err := startNodeForward(t, relayAddr, daemonSocket); err != nil {
-		t.Fatalf("orrery node: %v", err)
+		t.Fatalf("vada node: %v", err)
 	}
 	return daemonSocket
 }
@@ -142,7 +142,7 @@ func TestNodeForwardSocketIsOwnerOnly(t *testing.T) {
 	}
 }
 
-// TestNodeForwardToolArrivesAsHostB checks that cron_list run through `orrery tool` on agent b reaches the controller's
+// TestNodeForwardToolArrivesAsHostB checks that cron_list run through `vada tool` on agent b reaches the controller's
 // relay through sessions.sock, and arrives as host b.
 func TestNodeForwardToolArrivesAsHostB(t *testing.T) {
 	t.Parallel()
@@ -158,7 +158,7 @@ func TestNodeForwardToolArrivesAsHostB(t *testing.T) {
 	requireForwardCalls(t, calls, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
 }
 
-// TestNodeForwardSessionVerbArrivesAsHostB checks that `orrery session interrupt` run on agent b reaches the
+// TestNodeForwardSessionVerbArrivesAsHostB checks that `vada session interrupt` run on agent b reaches the
 // controller's relay through sessions.sock, and arrives as host b.
 func TestNodeForwardSessionVerbArrivesAsHostB(t *testing.T) {
 	t.Parallel()
@@ -171,7 +171,7 @@ func TestNodeForwardSessionVerbArrivesAsHostB(t *testing.T) {
 	requireForwardCalls(t, calls, nodeCall{procedure: enginev1connect.EngineInterruptProcedure, host: "b"})
 }
 
-// TestNodeForwardMCPArrivesAsHostB checks that a cron_list tool call over `orrery mcp` run on agent b reaches the
+// TestNodeForwardMCPArrivesAsHostB checks that a cron_list tool call over `vada mcp` run on agent b reaches the
 // controller's relay through sessions.sock, and arrives as host b.
 func TestNodeForwardMCPArrivesAsHostB(t *testing.T) {
 	t.Parallel()
@@ -213,7 +213,7 @@ func TestNodeForwardReplacesAStaleSocket(t *testing.T) {
 	sock := protocol.SessionSocketPath(daemonSocket)
 	exectest.StaleSocket(t, sock)
 	if err := startNodeForward(t, relayAddr, daemonSocket); err != nil {
-		t.Fatalf("orrery node over a stale socket: %v", err)
+		t.Fatalf("vada node over a stale socket: %v", err)
 	}
 	code, _, stderr := runNodeCronList(t, forwardGetenv(daemonSocket))
 	if code != 0 {
@@ -240,7 +240,7 @@ func TestNodeForwardRefusesALiveSocket(t *testing.T) {
 	})
 	err = startNodeForward(t, relayAddr, daemonSocket)
 	if err == nil || !strings.Contains(err.Error(), "live listener") {
-		t.Fatalf("orrery node over a live socket: err = %v, want one naming the live listener", err)
+		t.Fatalf("vada node over a live socket: err = %v, want one naming the live listener", err)
 	}
 	if _, err := os.Stat(sock); err != nil {
 		t.Fatalf("the live socket was removed: %v", err)

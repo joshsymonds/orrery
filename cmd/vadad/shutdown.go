@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// shutdownStacksAfter is how long a shutdown runs before orreryd writes every goroutine's stack to a file beside the
-// flight traces. systemd kills orreryd 90 s into a stop, so the stacks are written well before that, and a stop that
+// shutdownStacksAfter is how long a shutdown runs before vadad writes every goroutine's stack to a file beside the
+// flight traces. systemd kills vadad 90 s into a stop, so the stacks are written well before that, and a stop that
 // hangs names the wait it hangs in.
 const shutdownStacksAfter = 30 * time.Second
 

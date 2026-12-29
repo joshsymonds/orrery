@@ -79,13 +79,13 @@ func TestSocketPath(t *testing.T) {
 }
 
 func TestTitles(t *testing.T) {
-	if got, want := PaneTitle("orrery", "main", 2), "orrery · main:2"; got != want {
+	if got, want := PaneTitle("Vada", "main", 2), "Vada · main:2"; got != want {
 		t.Fatalf("PaneTitle = %q, want %q", got, want)
 	}
-	if got, want := SessionTitle("orrery", "0123456789abcdef"), "orrery · session 01234567"; got != want {
+	if got, want := SessionTitle("Vada", "0123456789abcdef"), "Vada · session 01234567"; got != want {
 		t.Fatalf("SessionTitle = %q, want %q", got, want)
 	}
-	if got, want := SessionTitle("orrery", "abc"), "orrery · session abc"; got != want {
+	if got, want := SessionTitle("Vada", "abc"), "Vada · session abc"; got != want {
 		t.Fatalf("SessionTitle short id = %q, want %q", got, want)
 	}
 }

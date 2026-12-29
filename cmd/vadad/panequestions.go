@@ -30,7 +30,7 @@ type paneAgent interface {
 	DeclinePane(ctx context.Context, pane, questionHash string) error
 }
 
-// hostPaneQuestions is the enginehost.PaneQuestions of orreryd. A pane on the controller's own host, named controller,
+// hostPaneQuestions is the enginehost.PaneQuestions of vadad. A pane on the controller's own host, named controller,
 // is read and declined through local, and a pane on another host through that host. A host that is neither is
 // refused as a pane no host lists. PaneSeen ends the pane's pending notice through the notice router, keyed by the
 // pane's host.
@@ -56,7 +56,7 @@ func newPaneQuestions(server tmuxctl.Server) *paneQuestions {
 }
 
 // controllerPaneQuestions returns the PaneQuestions the manager reads and declines panes through: the controller's own
-// panes, named opts.orrery, on the server questionServer names, and each of remotes, the remote hosts. Each pane seen is
+// panes, named opts.controllerName, on the server questionServer names, and each of remotes, the remote hosts. Each pane seen is
 // reported to router.
 func controllerPaneQuestions(
 	opts options,
@@ -68,7 +68,7 @@ func controllerPaneQuestions(
 		agents[name] = host
 	}
 	return &hostPaneQuestions{
-		controller: opts.orrery,
+		controller: opts.controllerName,
 		local:      newPaneQuestions(questionServer(opts)),
 		agents:     agents,
 		router:     router,

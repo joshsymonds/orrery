@@ -212,7 +212,7 @@ func f() {
 	}
 }
 
-// TestNoHostDialNodeRefusesListen runs orrery node with every flag it needs and with --listen. The flag is an unknown
+// TestNoHostDialNodeRefusesListen runs vada node with every flag it needs and with --listen. The flag is an unknown
 // flag, so the node is refused as a usage error that names it, and nothing starts.
 func TestNoHostDialNodeRefusesListen(t *testing.T) {
 	secret := nodeAgentSecretFile(t, nodeAgentSecret)
@@ -224,7 +224,7 @@ func TestNoHostDialNodeRefusesListen(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run(args, nil, &stdout, &stderr, envFrom(nil))
 	if code != exitUsage || !strings.Contains(stderr.String(), "-listen") {
-		t.Fatalf("orrery node --listen: exit %d, stderr %q; want exit %d and an unknown-flag error that names -listen",
+		t.Fatalf("vada node --listen: exit %d, stderr %q; want exit %d and an unknown-flag error that names -listen",
 			code, stderr.String(), exitUsage)
 	}
 }

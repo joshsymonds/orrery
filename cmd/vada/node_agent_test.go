@@ -37,9 +37,9 @@ import (
 	"github.com/joshsymonds/vada/internal/tmuxtest"
 )
 
-// TestMain puts a built orrery first on PATH when a run selects a test that needs it: TestNodeAgentServe and the node
-// restart tests, since each session the agent launches runs under orrery holder, and TestNodeLocalVerbsDesk, since the
-// desk runs orrery as a process. TestVersionCLI links that same binary into a temporary install (see holdertest.Main).
+// TestMain puts a build of cmd/vada first on PATH when a run selects a test that needs it: TestNodeAgentServe and the node
+// restart tests, since each session the agent launches runs under vada holder, and TestNodeLocalVerbsDesk, since the
+// desk runs the client as a process. TestVersionCLI links that same binary into a temporary install (see holdertest.Main).
 func TestMain(m *testing.M) {
 	os.Exit(
 		holdertest.Main(
@@ -257,14 +257,14 @@ func (c *nodeAgentFleet) awaitReport(
 				return req
 			}
 		case <-served:
-			t.Fatal("orrery node returned while the test waited for its report")
+			t.Fatal("vada node returned while the test waited for its report")
 		}
 	}
 }
 
-// nodeAgentRun is an orrery node that a test started as agent b of ctl. host is the controller's view of the node, clock
-// times its reports, and served closes once orrery node has returned. stop ends the node and returns the error that
-// orrery node returned with, and a second stop returns nil.
+// nodeAgentRun is a vada node that a test started as agent b of ctl. host is the controller's view of the node, clock
+// times its reports, and served closes once vada node has returned. stop ends the node and returns the error that
+// vada node returned with, and a second stop returns nil.
 type nodeAgentRun struct {
 	host   *fleethost.Host
 	clock  *nodeReportClock
@@ -281,7 +281,7 @@ func (r nodeAgentRun) fireHeartbeat(t *testing.T) {
 	select {
 	case next = <-r.clock.timers:
 	case <-r.served:
-		t.Fatal("orrery node returned before its first heartbeat timer")
+		t.Fatal("vada node returned before its first heartbeat timer")
 	}
 	next.fire <- time.Time{}
 	r.ctl.awaitReport(t, r.served, func(req *fleetv1.ReportRequest) bool { return req.GetHeartbeat() != nil })
@@ -301,12 +301,12 @@ func (r nodeAgentRun) awaitNodeHeard(t *testing.T) {
 		select {
 		case <-changed:
 		case <-r.served:
-			t.Fatal("orrery node returned before the controller held its Take open")
+			t.Fatal("vada node returned before the controller held its Take open")
 		}
 	}
 }
 
-// startNodeAgent runs orrery node as agent b of a controller of its own, with one --root for each of roots, and returns
+// startNodeAgent runs vada node as agent b of a controller of its own, with one --root for each of roots, and returns
 // once the controller can call it. Its state directory is a directory of the test's own, and its holders run the fake
 // claude. The node runs until the test ends.
 func startNodeAgent(t *testing.T, server tmuxctl.Server, roots ...string) nodeAgentRun {
@@ -316,7 +316,7 @@ func startNodeAgent(t *testing.T, server tmuxctl.Server, roots ...string) nodeAg
 	return startNodeAgentOn(t, startNodeAgentController(t), server, t.TempDir(), claude, roots...)
 }
 
-// startNodeAgentOn runs orrery node as agent b of ctl, over stateDir, with claude as the claude its holders run, server as
+// startNodeAgentOn runs vada node as agent b of ctl, over stateDir, with claude as the claude its holders run, server as
 // the tmux server of its panes, and one --root for each of roots. Its flags name ctl's relay and a secret file that holds
 // nodeAgentSecret. It returns once the controller has the node's Take open, and the node runs until the test ends, unless
 // the test stops it first.
@@ -369,7 +369,7 @@ func startNodeAgentOn(
 	}
 	t.Cleanup(func() {
 		if err := run.stop(); err != nil {
-			t.Errorf("orrery node: %v", err)
+			t.Errorf("vada node: %v", err)
 		}
 	})
 	ctl.awaitTake(t, served)
@@ -646,7 +646,7 @@ func TestNodeAgentServeWakesAPane(t *testing.T) {
 	}
 }
 
-// TestNodeAgentServeNeedsItsFlagsAndSecretFile runs orrery node through run with each start that the verb refuses. A
+// TestNodeAgentServeNeedsItsFlagsAndSecretFile runs vada node through run with each start that the verb refuses. A
 // missing --controller or --relay is a usage error that names the flag. A --secret-file that is unset or that
 // node.ReadSecret refuses fails with an error that names the flag or the file. None of them starts an agent.
 func TestNodeAgentServeNeedsItsFlagsAndSecretFile(t *testing.T) {

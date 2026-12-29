@@ -31,7 +31,7 @@ type Leak struct {
 	Lock    string
 }
 
-// Leaked returns the holders running from the orrery binary at bin, read from the proc file system at root: each live
+// Leaked returns the holders running from the test binary at bin, read from the proc file system at root: each live
 // process whose first argument is bin and whose second is holder, with the session lock its --session and --state-dir
 // name. A holder detaches from the test binary that started it, so one a test does not stop outlives the run,
 // reparented to init, until its idle timeout. A process that has exited and waits to be reaped has an empty command
@@ -202,7 +202,7 @@ func commandAt(root string, pid int) string {
 	return string(bytes.Join(bytes.Split(bytes.TrimRight(cmdline, "\x00"), []byte{0}), []byte(" ")))
 }
 
-// reportLeaks names each holder from the orrery binary at bin that the run left running (leaking) on stderr, kills it
+// reportLeaks names each holder from the test binary at bin that the run left running (leaking) on stderr, kills it
 // with its process group, which holds the child it runs, and returns 1 when it found any, so the run fails as a test
 // that leaves a tmux server behind does. It returns code otherwise. A run whose proc file system cannot be read keeps
 // code.
@@ -225,7 +225,7 @@ func reportLeaks(code int, bin string) int {
 	if len(leaks) == 0 {
 		return code
 	}
-	fmt.Fprintf(os.Stderr, "tests left %d orrery holder processes running (stop each session or holder a test "+
+	fmt.Fprintf(os.Stderr, "tests left %d Vada holder processes running (stop each session or holder a test "+
 		"starts, as holder.Clear does); they are killed now:\n", len(leaks))
 	for _, leak := range leaks {
 		fmt.Fprintf(os.Stderr, "  pid %d: %s\n", leak.PID, leak.Command)

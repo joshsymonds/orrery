@@ -92,7 +92,7 @@ func judgeDoneOf(r *relay, transition daemon.Transition) func(context.Context) (
 	return r.remoteJudge(transition)
 }
 
-// judgeStampNamed returns base with dir named in its path the way an orrery call names its conversation's directory:
+// judgeStampNamed returns base with dir named in its path the way a Vada call names its conversation's directory:
 // the /dir/<escaped dir> segment leads the path, before the /ctx/<name> the base URL carries.
 func judgeStampNamed(base, dir string) string {
 	return strings.Replace(base, "/ctx/", "/dir/"+url.PathEscape(dir)+"/ctx/", 1)

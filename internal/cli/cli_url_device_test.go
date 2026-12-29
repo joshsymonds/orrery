@@ -100,8 +100,8 @@ func errString(err error) string {
 	return err.Error()
 }
 
-// runCLIURLCalls serves the guarded handler of a serve whose Devices is devices, and runs `orrery events --url`,
-// `orrery session --url` with say and watch, and `orrery usage --url` against it. The serve's ledger is absent, so the
+// runCLIURLCalls serves the guarded handler of a serve whose Devices is devices, and runs `vada events --url`,
+// `vada session --url` with say and watch, and `vada usage --url` against it. The serve's ledger is absent, so the
 // usage reads empty. The serve's login is set the way Tailscale serve sets it.
 func runCLIURLCalls(t *testing.T, devices server.DeviceLookup) cliURLResult {
 	t.Helper()
@@ -153,7 +153,7 @@ func runCLIURLCalls(t *testing.T, devices server.DeviceLookup) cliURLResult {
 	return res
 }
 
-// TestCLIURLCallsServed runs `orrery events --url`, `orrery session --url` with say and watch, and `orrery usage
+// TestCLIURLCallsServed runs `vada events --url`, `vada session --url` with say and watch, and `vada usage
 // --url` against a serve whose Devices holds no device. The CLI names no device, so each call is answered as it is with
 // Devices unset: the events and the watch write their lines, say reaches the engine, and the usage writes its tables.
 func TestCLIURLCallsServed(t *testing.T) {

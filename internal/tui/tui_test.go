@@ -33,7 +33,7 @@ const (
 	testNowUnix = 1_700_000_000
 )
 
-// treePanes is synthetic `orrery list --json` output: waiting, unseen done, seen working,
+// treePanes is synthetic `vada list --json` output: waiting, unseen done, seen working,
 // unset state, and a popup-shell pane that the tree must leave out.
 const treePanes = `[
  {"id":"%1","host":"","session":"s1","window":0,"pane":0,"cwd":"/home/user/src/alpha","command":"claude","state":"waiting","summary":"needs approval","label":"alpha-review","changed":1699999880,"seen":1699999880,"question":"","context":""},

@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// cronMCPToolsStart runs `orrery --socket socket mcp` with ORRERY_SESSION set to cronStoreSession, with pipes for stdin
+// cronMCPToolsStart runs `vada --socket socket mcp` with ORRERY_SESSION set to cronStoreSession, with pipes for stdin
 // and stdout. The command closes stdout when it returns.
 func cronMCPToolsStart(t *testing.T, socket string) *mcpRun {
 	t.Helper()
@@ -98,7 +98,7 @@ func cronMCPToolsStore(t *testing.T, st *store.Store, job store.CronJob) {
 	}
 }
 
-// TestCronOutsideMCPToolsListAndDelete stores two jobs of the session, and drives `orrery mcp` through a listing of the
+// TestCronOutsideMCPToolsListAndDelete stores two jobs of the session, and drives `vada mcp` through a listing of the
 // tools, a cron_list that names both jobs, a cron_delete of one, and a cron_list that no longer names it. The store
 // keeps only the other job.
 func TestCronOutsideMCPToolsListAndDelete(t *testing.T) {
@@ -130,7 +130,7 @@ func TestCronOutsideMCPToolsListAndDelete(t *testing.T) {
 	}
 
 	deleted, isError := cronMCPToolsCall(t, cmd, 4, "cron_delete", fmt.Sprintf(`{"id":%q}`, first.ID))
-	if want := "orrery canceled job " + first.ID + "; it will not fire again."; isError || deleted != want {
+	if want := "Vada canceled job " + first.ID + "; it will not fire again."; isError || deleted != want {
 		t.Fatalf("cron_delete = %q (error %t), want %q without error", deleted, isError, want)
 	}
 
@@ -154,7 +154,7 @@ func TestCronOutsideMCPToolsListAndDelete(t *testing.T) {
 	}
 }
 
-// TestCronOutsideMCPToolsDeleteOtherSessionRefused runs cron_delete through `orrery mcp` for a job that session-9
+// TestCronOutsideMCPToolsDeleteOtherSessionRefused runs cron_delete through `vada mcp` for a job that session-9
 // stores. The call is a tool error whose text is the refusal and names the job, and the job stays stored.
 func TestCronOutsideMCPToolsDeleteOtherSessionRefused(t *testing.T) {
 	t.Parallel()
@@ -169,7 +169,7 @@ func TestCronOutsideMCPToolsDeleteOtherSessionRefused(t *testing.T) {
 	if !isError {
 		t.Fatalf("cron_delete = %q, want a tool error", text)
 	}
-	if !strings.HasPrefix(text, "orrery refused this call") || !strings.Contains(text, other.ID) {
+	if !strings.HasPrefix(text, "Vada refused this call") || !strings.Contains(text, other.ID) {
 		t.Fatalf("cron_delete = %q, want a refusal naming job %s", text, other.ID)
 	}
 	if code := cmd.finish(); code != 0 {

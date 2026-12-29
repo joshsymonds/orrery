@@ -117,7 +117,7 @@ func fleetSecretFileWith(t *testing.T, data string) string {
 
 // TestFleetSecretServe runs serve through runServe, with a hosts file that lists the fake agent. It shows that serve
 // with a host listed and a usable --fleet-secret starts, and that a Panes.WatchConversation of the listed host fails
-// with no request reaching the agent: serve dials no agent, and the watch runs through orreryd. It also shows that serve
+// with no request reaching the agent: serve dials no agent, and the watch runs through vadad. It also shows that serve
 // with a host listed and no usable fleet secret fails, and names --fleet-secret, before any request reaches the agent.
 func TestFleetSecretServe(t *testing.T) {
 	t.Run("a host listed with a usable --fleet-secret starts, and its watch reaches no agent", func(t *testing.T) {
@@ -133,7 +133,7 @@ func TestFleetSecretServe(t *testing.T) {
 			"--fleet-secret", fleetSecretFileWith(t, fleetSecretText))
 		registerServeDevice(ctx, t, addr)
 
-		// Panes.WatchConversation of the listed host is one Hosts.Watch through orreryd's session socket. No orreryd runs
+		// Panes.WatchConversation of the listed host is one Hosts.Watch through vadad's session socket. No vadad runs
 		// in this test, and the session socket serves no Hosts, so the watch fails at once, and serve never dials the
 		// agent. The stream's call or its stream.Err carries the failure.
 		panesClient := orreryv1connect.NewPanesClient(

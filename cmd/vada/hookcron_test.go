@@ -51,7 +51,7 @@ func (c *cronCalls) lastHeader() http.Header {
 	return c.header
 }
 
-// startCronDaemon serves crons on sessions.sock in a temporary directory, the session socket that `orrery hook cron`
+// startCronDaemon serves crons on sessions.sock in a temporary directory, the session socket that `vada hook cron`
 // dials beside the daemon socket. It returns the daemon socket path that `--socket` names.
 func startCronDaemon(t *testing.T, crons enginev1connect.CronsHandler) string {
 	t.Helper()
@@ -112,7 +112,7 @@ func decodeCronDeny(t *testing.T, out string) string {
 	return got.PermissionDecisionReason
 }
 
-// TestCronTakeoverCommandDeniesWithoutDaemon runs `orrery --socket S hook cron` with no daemon listening at S and
+// TestCronTakeoverCommandDeniesWithoutDaemon runs `vada --socket S hook cron` with no daemon listening at S and
 // checks that the command exits 0 and denies the call as not scheduled.
 func TestCronTakeoverCommandDeniesWithoutDaemon(t *testing.T) {
 	t.Parallel()
@@ -123,7 +123,7 @@ func TestCronTakeoverCommandDeniesWithoutDaemon(t *testing.T) {
 	if code := run(args, hookStdin(t, cronCreateInput), &stdout, &stderr, getenv); code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr.String())
 	}
-	const prefix = "orrery could not reach orreryd, so the job was not scheduled ("
+	const prefix = "Vada could not reach vadad, so the job was not scheduled ("
 	const suffix = "). Call CronCreate again."
 	reason := decodeCronDeny(t, stdout.String())
 	if !strings.HasPrefix(reason, prefix) || !strings.HasSuffix(reason, suffix) {
@@ -131,7 +131,7 @@ func TestCronTakeoverCommandDeniesWithoutDaemon(t *testing.T) {
 	}
 }
 
-// TestCronTakeoverCommandDeniesWhenFlagsFail runs `orrery -L NAME -S PATH hook cron`, whose global flags are refused as
+// TestCronTakeoverCommandDeniesWhenFlagsFail runs `vada -L NAME -S PATH hook cron`, whose global flags are refused as
 // mutually exclusive, and checks that the command still exits 0 and denies the call as not scheduled.
 func TestCronTakeoverCommandDeniesWhenFlagsFail(t *testing.T) {
 	t.Parallel()
@@ -140,14 +140,14 @@ func TestCronTakeoverCommandDeniesWhenFlagsFail(t *testing.T) {
 	if code := run(args, hookStdin(t, cronCreateInput), &stdout, &stderr, envFrom(nil)); code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr.String())
 	}
-	const want = "orrery could not reach orreryd, so the job was not scheduled " +
+	const want = "Vada could not reach vadad, so the job was not scheduled " +
 		"(-L and -S are mutually exclusive). Call CronCreate again."
 	if got := decodeCronDeny(t, stdout.String()); got != want {
 		t.Fatalf("reason = %q, want %q", got, want)
 	}
 }
 
-// TestCronTakeoverCommandSendsSessionHeader runs `orrery --socket S hook cron` in a session that orrery started, and
+// TestCronTakeoverCommandSendsSessionHeader runs `vada --socket S hook cron` in a session that Vada started, and
 // checks that the Crons service receives the session as Orrery-Session and that the command prints its reason.
 func TestCronTakeoverCommandSendsSessionHeader(t *testing.T) {
 	t.Parallel()
@@ -167,6 +167,6 @@ func TestCronTakeoverCommandSendsSessionHeader(t *testing.T) {
 		t.Fatalf("%s = %q, want %q", protocol.HeaderSession, got, "session-7")
 	}
 	if got := decodeCronDeny(t, stdout.String()); got != crons.reason {
-		t.Fatalf("reason = %q, want orreryd's %q", got, crons.reason)
+		t.Fatalf("reason = %q, want vadad's %q", got, crons.reason)
 	}
 }

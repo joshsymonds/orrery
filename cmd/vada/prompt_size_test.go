@@ -9,7 +9,7 @@ import (
 	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
-// TestPromptSizeStepStatusPrintsRoleBytesAndSections checks that `orrery tool step_status` prints a step's role, the
+// TestPromptSizeStepStatusPrintsRoleBytesAndSections checks that `vada tool step_status` prints a step's role, the
 // bytes of its prompt and its largest sections, as the step object carries them, on the one line it writes.
 func TestPromptSizeStepStatusPrintsRoleBytesAndSections(t *testing.T) {
 	t.Parallel()
@@ -35,7 +35,7 @@ func TestPromptSizeStepStatusPrintsRoleBytesAndSections(t *testing.T) {
 	if stdout.String() != want {
 		t.Errorf("stdout = %q, want %q", stdout.String(), want)
 	} else {
-		t.Logf("orrery tool step_status printed role, promptBytes and promptSections: %s",
+		t.Logf("vada tool step_status printed role, promptBytes and promptSections: %s",
 			strings.TrimSuffix(stdout.String(), "\n"))
 	}
 }

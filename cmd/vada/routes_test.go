@@ -24,7 +24,7 @@ const (
 	routesTestToken   = "sk-ant-oat01-synthetic-token"
 )
 
-// routesImportEveryField is a routes file that uses every field orrery stores. Its seats and contexts are not in id
+// routesImportEveryField is a routes file that uses every field Vada stores. Its seats and contexts are not in id
 // order, so the import shows that they are stored in id order.
 const routesImportEveryField = `{
   "default_context": "ctx-main",
@@ -164,7 +164,7 @@ func writeRoutesFile(t *testing.T, doc string) string {
 	return path
 }
 
-// runRoutesCLI runs `orrery --socket DAEMON routes ARGS...` and returns its exit code and what it wrote to stdout and
+// runRoutesCLI runs `vada --socket DAEMON routes ARGS...` and returns its exit code and what it wrote to stdout and
 // stderr.
 func runRoutesCLI(t *testing.T, daemon string, args ...string) (int, string, string) {
 	t.Helper()
@@ -210,7 +210,7 @@ func TestRoutesImportStoresEveryStoredField(t *testing.T) {
 }
 
 // TestRoutesImportRefusesUnknownAccountAndKeepsRoutes checks that a file whose context names an account is refused,
-// since a routes file names no account and orrery stores none of its members, prints the refusal and exits non-zero,
+// since a routes file names no account and Vada stores none of its members, prints the refusal and exits non-zero,
 // and leaves the stored routes as they were.
 func TestRoutesImportRefusesUnknownAccountAndKeepsRoutes(t *testing.T) {
 	t.Parallel()
@@ -229,13 +229,13 @@ func TestRoutesImportRefusesUnknownAccountAndKeepsRoutes(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("stdout = %q, want nothing", stdout)
 	}
-	if want := `field "account" is not one orrery stores`; !strings.Contains(stderr, want) {
+	if want := `field "account" is not one Vada stores`; !strings.Contains(stderr, want) {
 		t.Errorf("stderr = %q, want it to name the refusal %q", stderr, want)
 	}
 	checkStoredRoutes(t, st, routesTestBaseline())
 }
 
-// TestRoutesImportRefusesUnstoredFieldAndKeepsRoutes checks that a file naming a field orrery does not store is refused
+// TestRoutesImportRefusesUnstoredFieldAndKeepsRoutes checks that a file naming a field Vada does not store is refused
 // before anything is sent, names the field, exits non-zero, and leaves the stored routes as they were.
 func TestRoutesImportRefusesUnstoredFieldAndKeepsRoutes(t *testing.T) {
 	t.Parallel()
@@ -273,7 +273,7 @@ func TestRoutesImportRefusesUnstoredFieldAndKeepsRoutes(t *testing.T) {
 	}
 }
 
-// TestRoutesImportRequiresImportAndFile checks that `orrery routes` with anything but `import FILE` is a usage error,
+// TestRoutesImportRequiresImportAndFile checks that `vada routes` with anything but `import FILE` is a usage error,
 // which exits 2 and calls nothing, so no daemon socket is dialed.
 func TestRoutesImportRequiresImportAndFile(t *testing.T) {
 	t.Parallel()

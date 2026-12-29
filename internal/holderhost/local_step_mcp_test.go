@@ -41,7 +41,7 @@ func launchStep(t *testing.T, l *Local, id string) (*session.Attached, string) {
 	return sess, dir
 }
 
-func TestLocalHostStepMCPServerRunsOrreryOfLaunchingHost(t *testing.T) {
+func TestLocalHostStepMCPServerRunsClientOfLaunchingHost(t *testing.T) {
 	t.Parallel()
 	l := testLocal(t, fakeClaude(t), false)
 	sess, dir := launchStep(t, l, "step-mcp")
@@ -51,7 +51,7 @@ func TestLocalHostStepMCPServerRunsOrreryOfLaunchingHost(t *testing.T) {
 	if !slices.Contains(args, "--strict-mcp-config") {
 		t.Fatalf("step arguments %q have no --strict-mcp-config", args)
 	}
-	orrery, err := holder.Binary("")
+	binary, err := holder.Binary("")
 	if err != nil {
 		t.Fatalf("holder.Binary: %v", err)
 	}
@@ -66,8 +66,8 @@ func TestLocalHostStepMCPServerRunsOrreryOfLaunchingHost(t *testing.T) {
 	if !ok {
 		t.Fatalf("--mcp-config servers = %+v, want orrery", doc.MCPServers)
 	}
-	if server.Command != orrery {
-		t.Errorf("orrery server runs %q, want the launching host's %q", server.Command, orrery)
+	if server.Command != binary {
+		t.Errorf("orrery server runs %q, want the launching host's %q", server.Command, binary)
 	}
 	if want := []string{"mcp", "--step"}; !slices.Equal(server.Args, want) {
 		t.Errorf("orrery server args = %q, want %q", server.Args, want)
@@ -88,14 +88,14 @@ func TestLocalHostNonStepMCPServerHasNoMCPConfig(t *testing.T) {
 	}
 }
 
-func TestLocalHostStepMCPServerFailsLaunchWhenOrreryUnresolved(t *testing.T) {
-	// Not parallel: it empties PATH, so orrery cannot be found on the host.
+func TestLocalHostStepMCPServerFailsLaunchWhenClientUnresolved(t *testing.T) {
+	// Not parallel: it empties PATH, so the client cannot be found on the host.
 	l := testLocal(t, fakeClaude(t), false)
 	t.Setenv("PATH", "")
 	dir := t.TempDir()
 	_, err := l.Launch(t.Context(), Spec{Session: "unresolved-mcp", Dir: dir, Step: true})
 	if !errors.Is(err, exec.ErrNotFound) {
-		t.Fatalf("Launch with no orrery on PATH error = %v, want exec.ErrNotFound", err)
+		t.Fatalf("Launch with no client on PATH error = %v, want exec.ErrNotFound", err)
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "args")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("claude ran before the launch failed: stat args = %v", statErr)

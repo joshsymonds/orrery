@@ -8,7 +8,7 @@ import (
 	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 )
 
-// TestStepByPartStatusCommandIsStateOnly checks that `orrery tool step_status` prints a step's state only: one line
+// TestStepByPartStatusCommandIsStateOnly checks that `vada tool step_status` prints a step's state only: one line
 // holding the state-only step object, with the step's result, its check's detail and the rest of its reason left out.
 func TestStepByPartStatusCommandIsStateOnly(t *testing.T) {
 	t.Parallel()
@@ -42,13 +42,13 @@ func TestStepByPartStatusCommandIsStateOnly(t *testing.T) {
 	if res.stdout != want {
 		t.Errorf("stdout = %q, want %q", res.stdout, want)
 	} else {
-		t.Logf("orrery tool step_status printed: %s", strings.TrimSuffix(res.stdout, "\n"))
+		t.Logf("vada tool step_status printed: %s", strings.TrimSuffix(res.stdout, "\n"))
 	}
 	for _, leaked := range []string{"invented-result", "invented-detail", "invented-reason-tail"} {
 		if strings.Contains(res.stdout, leaked) {
-			t.Errorf("orrery tool step_status prints %q, want the state only: %s", leaked, res.stdout)
+			t.Errorf("vada tool step_status prints %q, want the state only: %s", leaked, res.stdout)
 		} else {
-			t.Logf("orrery tool step_status prints no %q", leaked)
+			t.Logf("vada tool step_status prints no %q", leaked)
 		}
 	}
 }

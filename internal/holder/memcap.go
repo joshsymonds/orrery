@@ -127,5 +127,5 @@ func memoryCapLine(kills int, limit string) string {
 	if kills == 1 {
 		noun = "process"
 	}
-	return fmt.Sprintf("orrery holder: the scope's memory cap (memory.max %s) killed %d %s", limit, kills, noun)
+	return fmt.Sprintf("vada holder: the scope's memory cap (memory.max %s) killed %d %s", limit, kills, noun)
 }

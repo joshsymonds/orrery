@@ -296,8 +296,8 @@ func metricsWiringScrapeValue(t *testing.T, provider *telemetry.Provider, name s
 	return metricsWiringValue(t, families, name, nil)
 }
 
-// metricsWiringHeld runs a --sessions orreryd whose --metrics-listen is 127.0.0.1:0, and whose reconcile is held until
-// release is closed or the test ends. It returns the address the metrics listener bound, read from orreryd's log, once
+// metricsWiringHeld runs a --sessions vadad whose --metrics-listen is 127.0.0.1:0, and whose reconcile is held until
+// release is closed or the test ends. It returns the address the metrics listener bound, read from vadad's log, once
 // reconcile has been reached, so the metrics listener is up and READY has not been reached. notify is the notify socket
 // serve sends READY=1 to, or "" for none.
 func metricsWiringHeld(t *testing.T, notify string) (string, string, chan struct{}) {
@@ -306,7 +306,7 @@ func metricsWiringHeld(t *testing.T, notify string) (string, string, chan struct
 	return addr, socket, release
 }
 
-// metricsWiringHeldLogged is metricsWiringHeld, and also returns the handler that keeps the records orreryd logs.
+// metricsWiringHeldLogged is metricsWiringHeld, and also returns the handler that keeps the records vadad logs.
 func metricsWiringHeldLogged(t *testing.T, notify string) (string, string, chan struct{}, *boundAddrHandler) {
 	t.Helper()
 	getenv := metricsWiringEnv(t)

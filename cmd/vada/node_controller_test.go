@@ -92,8 +92,8 @@ func (s *controllerSink) Input(_ context.Context, host string, input int64, view
 	s.inputs <- controllerInput{host: host, input: input, view: view}
 }
 
-// controllerRun is an orrery node in the controller form that startControllerNode started. daemonSocket is the daemon
-// socket the node binds. clock times its heartbeats, and served closes once orrery node has returned.
+// controllerRun is a vada node in the controller form that startControllerNode started. daemonSocket is the daemon
+// socket the node binds. clock times its heartbeats, and served closes once vada node has returned.
 type controllerRun struct {
 	daemonSocket string
 	clock        *nodeReportClock
@@ -127,7 +127,7 @@ func startControllerSessions(t *testing.T, path string, keeper *controllerKeeper
 	})
 }
 
-// startControllerNode runs orrery node in the controller form, as the node of nodeAgentController. Its --session-socket
+// startControllerNode runs vada node in the controller form, as the node of nodeAgentController. Its --session-socket
 // is the session socket that startControllerSessions serves over keeper and sink, and its daemon socket is one of
 // its own under a directory of the test's. It returns once the node's Take is open at that session socket, and the
 // node runs until the test ends. Its clock is the test's, and its reports read no file of the machine.
@@ -167,13 +167,13 @@ func startControllerNode(t *testing.T, keeper *controllerKeeper, sink *controlle
 		cancel()
 		<-served
 		if serveErr != nil {
-			t.Errorf("orrery node: %v", serveErr)
+			t.Errorf("vada node: %v", serveErr)
 		}
 	})
 	select {
 	case <-keeper.taken:
 	case <-served:
-		t.Fatalf("orrery node returned before its Take opened: %v", serveErr)
+		t.Fatalf("vada node returned before its Take opened: %v", serveErr)
 	}
 	return controllerRun{daemonSocket: daemonSocket, clock: clock, served: served}
 }
@@ -294,7 +294,7 @@ func TestControllerRunsNodeFormAdmitted(t *testing.T) {
 	select {
 	case next = <-node.clock.timers:
 	case <-node.served:
-		t.Fatal("orrery node returned before its heartbeat timer")
+		t.Fatal("vada node returned before its heartbeat timer")
 	}
 	next.fire <- time.Time{}
 	for {
@@ -308,7 +308,7 @@ func TestControllerRunsNodeFormAdmitted(t *testing.T) {
 			}
 			return
 		case <-node.served:
-			t.Fatal("orrery node returned while the test waited for its heartbeat")
+			t.Fatal("vada node returned while the test waited for its heartbeat")
 		}
 	}
 }
@@ -345,7 +345,7 @@ func TestControllerRunsNodeFormForwardsReports(t *testing.T) {
 				got.pane, got.host, got.read, "%7", nodeAgentController, controllerReadAt)
 		}
 	case <-node.served:
-		t.Fatal("orrery node returned while the test waited for the read report")
+		t.Fatal("vada node returned while the test waited for the read report")
 	}
 	view := protocol.ViewKey{Pane: "%7"}
 	if err := hook.ReportInput(node.daemonSocket, controllerInputAt, view); err != nil {
@@ -358,7 +358,7 @@ func TestControllerRunsNodeFormForwardsReports(t *testing.T) {
 				got.host, got.input, got.view, nodeAgentController, controllerInputAt, view)
 		}
 	case <-node.served:
-		t.Fatal("orrery node returned while the test waited for the input report")
+		t.Fatal("vada node returned while the test waited for the input report")
 	}
 }
 
@@ -448,7 +448,7 @@ func TestControllerPanesThroughNodeDeskThroughWatchDesk(t *testing.T) {
 		t.Errorf("hello line = %v, want %v", stream.Msg(), wantHello)
 	}
 
-	hub.Post(deskstream.Notice{State: "waiting", Title: "orrery · s:1", Body: "Which branch?", Quiet: true})
+	hub.Post(deskstream.Notice{State: "waiting", Title: "Vada · s:1", Body: "Which branch?", Quiet: true})
 	if !stream.Receive() {
 		t.Fatalf("no notice line: %v", stream.Err())
 	}
@@ -456,7 +456,7 @@ func TestControllerPanesThroughNodeDeskThroughWatchDesk(t *testing.T) {
 		LineKind:    fleetv1.DeskLineKind_DESK_LINE_KIND_NOTICE,
 		Host:        nodeAgentController,
 		NoticeState: fleetv1.NoticeState_NOTICE_STATE_WAITING,
-		Title:       "orrery · s:1",
+		Title:       "Vada · s:1",
 		Body:        "Which branch?",
 		Quiet:       true,
 	}

@@ -101,7 +101,7 @@ func roleBaseConfig() session.Config {
 		Claude:         "/usr/bin/claude",
 		Dir:            "/",
 		PermissionMode: "default",
-		Name:           "orrery-roles",
+		Name:           "vada-roles",
 	}
 }
 

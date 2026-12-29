@@ -97,15 +97,15 @@ func openUpgradeStore(t *testing.T, path string) (*store.Store, func() error) {
 	return st, closeOnce
 }
 
-// upgradeController is one orreryd --sessions of the test's controller over the store.
+// upgradeController is one vadad --sessions of the test's controller over the store.
 type upgradeController struct {
 	host     *sessionHost
 	stop     func() error
 	stopNode func()
 }
 
-// startUpgradeController starts the controller over st, with the flags of an orreryd whose hosts file names no host,
-// and its socket under root. Its holders run under the fake systemd-run at scope, as an orreryd run under
+// startUpgradeController starts the controller over st, with the flags of a vadad whose hosts file names no host,
+// and its socket under root. Its holders run under the fake systemd-run at scope, as a vadad run under
 // --holder-scope has them, so its shutdown detaches each session rather than stopping it. The node agent of the
 // controller's machine, agent, takes the controller's Works over st, as the machine's one node does across an upgrade.
 // Its stop ends it, once, and the test's cleanup ends it too if it still runs. Its stopNode ends the node's Take on st.
@@ -120,7 +120,7 @@ func startUpgradeController(
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
-	opts.orrery = upgradeHost
+	opts.controllerName = upgradeHost
 	c := &upgradeController{}
 	keeper := newTestKeeper(st, []string{upgradeHost}, routingNow, idleClock{}.After)
 	reportHeartbeat(t, keeper, upgradeHost)
@@ -153,7 +153,7 @@ func upgradeHolderSessions(t *testing.T, stateDir string) []string {
 }
 
 // TestUpgradeKeepsLocalWork runs a session on the controller's own host across an upgrade. The controller stops, and
-// restarts under the upgraded orreryd over the same store and state directory, whose hosts file names no host. The session
+// restarts under the upgraded vadad over the same store and state directory, whose hosts file names no host. The session
 // is re-adopted on the controller's host under the holder it had, and a new session then runs there too.
 func TestUpgradeKeepsLocalWork(t *testing.T) {
 	getenv, root := upgradeEnv(t)
@@ -168,7 +168,7 @@ func TestUpgradeKeepsLocalWork(t *testing.T) {
 
 	st, closeStore := openUpgradeStore(t, path)
 	// One node serves both controllers, as the controller's machine runs one node across an upgrade: its holders lie under
-	// the state directory, and its Take is on whichever Keeper the store of the running orreryd gives it.
+	// the state directory, and its Take is on whichever Keeper the store of the running vadad gives it.
 	agent := newNodeAgent(t, testShell(t), testClaude(t), scope, getenv)
 	before := startUpgradeController(t, getenv, st, root, scope, agent)
 	id, err := before.host.manager.Start(ctx, enginehost.StartRequest{Dir: t.TempDir(), Prompt: upgradePrompt})
@@ -185,7 +185,7 @@ func TestUpgradeKeepsLocalWork(t *testing.T) {
 		t.Fatalf("close store before the upgrade: %v", err)
 	}
 
-	// The upgraded orreryd starts over the same store and state directory, with no hosts file, so the only host is the
+	// The upgraded vadad starts over the same store and state directory, with no hosts file, so the only host is the
 	// controller's own.
 	st, _ = openUpgradeStore(t, path)
 	after := startUpgradeController(t, getenv, st, root, scope, agent)

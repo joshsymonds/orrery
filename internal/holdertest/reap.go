@@ -12,16 +12,16 @@ import (
 	"strings"
 )
 
-// binDirPrefix starts the name of the directory Main builds orrery into, which goes on with the test binary's pid, a
+// binDirPrefix starts the name of the directory Main builds cmd/vada into, which goes on with the test binary's pid, a
 // dash and the random part os.MkdirTemp gives: orrery-holder-bin-<pid>-<digits>.
 const binDirPrefix = "orrery-holder-bin-"
 
-// Orphan is a holder a test started from Main's build of orrery whose test binary is gone: a binary killed, timed out
+// Orphan is a holder a test started from Main's build of cmd/vada whose test binary is gone: a binary killed, timed out
 // or ended by a panic runs no cleanup and no leak check, and its holders run on until their idle timeout.
 type Orphan struct {
 	// PID is the holder's process id.
 	PID int
-	// Bin is the orrery the holder runs, in Main's build directory.
+	// Bin is the client the holder runs, in Main's build directory.
 	Bin string
 	// Owner is the pid of the test binary, taken from the build directory's name.
 	Owner int

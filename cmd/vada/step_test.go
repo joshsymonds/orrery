@@ -77,7 +77,7 @@ func cloneStep(row *v1.Step) *v1.Step {
 	return out
 }
 
-// noStepError is the refusal orreryd sends for an id no step has: NotFound, with the store's text naming the id.
+// noStepError is the refusal vadad sends for an id no step has: NotFound, with the store's text naming the id.
 func noStepError(id string) error {
 	return connect.NewError(connect.CodeNotFound, fmt.Errorf("step %s: no step", id))
 }
@@ -109,7 +109,7 @@ func serveStepsFake(t *testing.T, daemon string, fake *stepsFake) {
 	})
 }
 
-// TestStepResumeSendsResume runs step_resume on s1 through `orrery tool`, with JSON on stdin, against a Steps fake. It
+// TestStepResumeSendsResume runs step_resume on s1 through `vada tool`, with JSON on stdin, against a Steps fake. It
 // exits 0, sends one ResumeStep for s1, and writes the tool's result.
 func TestStepResumeSendsResume(t *testing.T) {
 	t.Parallel()
@@ -121,7 +121,7 @@ func TestStepResumeSendsResume(t *testing.T) {
 		t.Fatalf("exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
 	}
 	if got := fake.received(); !slices.Equal(got, []string{"Resume s1"}) {
-		t.Errorf("orreryd received %q, want [Resume s1]", got)
+		t.Errorf("vadad received %q, want [Resume s1]", got)
 	}
 	if want := `{"id":"s1","resumed":true}` + "\n"; res.stdout != want {
 		t.Errorf("stdout = %q, want %q", res.stdout, want)
@@ -131,8 +131,8 @@ func TestStepResumeSendsResume(t *testing.T) {
 	}
 }
 
-// TestStepResumeRefusedExitsOne runs step_resume on s1 through `orrery tool` against a refusal from orreryd. It exits 1
-// with orreryd's reason on stderr, writes nothing to stdout, and sends the one call: a refusal is not retried.
+// TestStepResumeRefusedExitsOne runs step_resume on s1 through `vada tool` against a refusal from vadad. It exits 1
+// with vadad's reason on stderr, writes nothing to stdout, and sends the one call: a refusal is not retried.
 func TestStepResumeRefusedExitsOne(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -160,7 +160,7 @@ func TestStepResumeRefusedExitsOne(t *testing.T) {
 				t.Errorf("stdout %q, want nothing", res.stdout)
 			}
 			if got := fake.received(); !slices.Equal(got, []string{"Resume s1"}) {
-				t.Errorf("orreryd received %q, want [Resume s1]", got)
+				t.Errorf("vadad received %q, want [Resume s1]", got)
 			}
 		})
 	}

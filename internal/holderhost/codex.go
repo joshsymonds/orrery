@@ -109,7 +109,7 @@ func checkCodex(spec Spec) error {
 // The app-server can start MCP servers before thread/start. Give it the launch policy
 // up front, without consulting a login shell or sharing per-session config files.
 func (l *Local) codexArgs(spec Spec) ([]string, error) {
-	orrery, err := holder.Binary("")
+	binary, err := holder.Binary("")
 	if err != nil {
 		return nil, fmt.Errorf("codex: MCP server: %w", err)
 	}
@@ -129,7 +129,7 @@ func (l *Local) codexArgs(spec Spec) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode Codex MCP server arguments: %w", err)
 	}
-	command, err := json.Marshal(orrery)
+	command, err := json.Marshal(binary)
 	if err != nil {
 		return nil, fmt.Errorf("encode Codex MCP binary: %w", err)
 	}

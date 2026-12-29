@@ -106,7 +106,7 @@ func sessionSocketUp(socket string) bool {
 }
 
 // TestControllerRunsNodeSocketsNotBound checks that serve binds the session socket and neither the daemon socket nor
-// the notices socket beside it: the controller's machine reaches orreryd through its node, and the desks through the
+// the notices socket beside it: the controller's machine reaches vadad through its node, and the desks through the
 // node's notices socket.
 func TestControllerRunsNodeSocketsNotBound(t *testing.T) {
 	t.Parallel()

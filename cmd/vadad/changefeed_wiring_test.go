@@ -36,10 +36,10 @@ func changeFeedWiringClient(t *testing.T, path string) enginev1connect.ChangesCl
 	return enginev1connect.NewChangesClient(&http.Client{Transport: transport}, "http://changes.invalid")
 }
 
-// TestOrrerydStreamFeedRelaysAppendedSessions checks that a --sessions orreryd relays a store write that appends an
+// TestVadadStreamFeedRelaysAppendedSessions checks that a --sessions vadad relays a store write that appends an
 // event for a session to the Changes.Watch streams on its session socket. The stream opens with the opened message,
 // then receives a Scheduler refresh and the appended event, separately or coalesced.
-func TestOrrerydStreamFeedRelaysAppendedSessions(t *testing.T) {
+func TestVadadStreamFeedRelaysAppendedSessions(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

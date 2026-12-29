@@ -28,7 +28,7 @@ func oneNameServeEnv(t *testing.T, contents string) func(string) string {
 	return func(key string) string { return env[key] }
 }
 
-// TestControllerOneNameServeListing shows that serve's pane listing names the controller by the one name orreryd gives
+// TestControllerOneNameServeListing shows that serve's pane listing names the controller by the one name vadad gives
 // it: the hosts file's top-level name when the file sets one, and the machine's host name when it sets none.
 func TestControllerOneNameServeListing(t *testing.T) {
 	t.Run("the hosts file's name", func(t *testing.T) {

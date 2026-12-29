@@ -35,7 +35,7 @@ const (
 	spawnStamp      = int64(1_800_000_000)
 )
 
-// spawnFixture is orreryd's start over a store the test seeds, with the hosts file that names spawnRemote and a relay
+// spawnFixture is vadad's start over a store the test seeds, with the hosts file that names spawnRemote and a relay
 // that spawnRemote's agent dials. Each Work the start refuses is sent to refused, and each Work the fake host answers
 // is recorded in record.
 type spawnFixture struct {
@@ -124,7 +124,7 @@ func listenReady(t *testing.T, root string, ready chan struct{}) string {
 	return path
 }
 
-// start runs serve in-process, as orreryd runs its sessions, and returns the function that ends its context and the
+// start runs serve in-process, as vadad runs its sessions, and returns the function that ends its context and the
 // channel serve's error comes on. Its judges run at once, its node timers never fire, and its refusals go to f.refused.
 func (f *spawnFixture) start(t *testing.T) (func(), <-chan error) {
 	t.Helper()

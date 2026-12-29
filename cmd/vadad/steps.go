@@ -178,7 +178,7 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 		DeliverStep: func(ctx context.Context, req enginehost.DeliverRequest) error {
 			return h.steps.DeliverChildEnd(ctx, req)
 		},
-		WakePane:    enginehost.HostPaneWake(opts.orrery, local, opts.paneAgents),
+		WakePane:    enginehost.HostPaneWake(opts.controllerName, local, opts.paneAgents),
 		SessionHost: st.SessionHost,
 		Store:       st,
 		Now:         time.Now,

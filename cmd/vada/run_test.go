@@ -7,15 +7,15 @@ import (
 	"testing"
 )
 
-// runResult is what one `orrery` command line returned.
+// runResult is what one `vada` command line returned.
 type runResult struct {
 	code   int
 	stderr string
 }
 
-// startOrrery runs `orrery args` on its own goroutine with stdin from /dev/null, its stdout written to stdout, and its
+// startVada runs `vada args` on its own goroutine with stdin from /dev/null, its stdout written to stdout, and its
 // stderr captured. The result arrives on the returned channel.
-func startOrrery(t *testing.T, stdout io.Writer, args ...string) <-chan runResult {
+func startVada(t *testing.T, stdout io.Writer, args ...string) <-chan runResult {
 	t.Helper()
 	out := make(chan runResult, 1)
 	go func() {
@@ -32,9 +32,9 @@ func startOrrery(t *testing.T, stdout io.Writer, args ...string) <-chan runResul
 	return out
 }
 
-// awaitOrrery returns the result from ch. It has no deadline of its own: the run starts real processes and talks to a
+// awaitVada returns the result from ch. It has no deadline of its own: the run starts real processes and talks to a
 // real socket at the machine's pace, and the test binary's timeout ends a run that never returns.
-func awaitOrrery(t *testing.T, ch <-chan runResult) runResult {
+func awaitVada(t *testing.T, ch <-chan runResult) runResult {
 	t.Helper()
 	return <-ch
 }

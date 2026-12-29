@@ -29,7 +29,7 @@ import (
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// localControllerName is the orrery name of the controller these tests run as. Its desk stream names it as the host of
+// localControllerName is the Vada name of the controller these tests run as. Its desk stream names it as the host of
 // each line.
 const localControllerName = "controller"
 
@@ -253,7 +253,7 @@ func TestNodeLocalVerbsSessionsAskAnswersOn(t *testing.T) {
 	}
 }
 
-// TestNodeLocalVerbsSessionStartSayStop checks that `orrery session` start, say and stop run on agent b reach the
+// TestNodeLocalVerbsSessionStartSayStop checks that `vada session` start, say and stop run on agent b reach the
 // controller as host b. Each reaches the controller's session command with the arguments the CLI gave it, and the
 // controller's answer comes back to the CLI.
 func TestNodeLocalVerbsSessionStartSayStop(t *testing.T) {
@@ -295,7 +295,7 @@ func TestNodeLocalVerbsSessionStartSayStop(t *testing.T) {
 	)
 }
 
-// TestNodeLocalVerbsSeenReportArrivesAsHostB checks that `orrery seen` run on agent b reports the pane seen through the
+// TestNodeLocalVerbsSeenReportArrivesAsHostB checks that `vada seen` run on agent b reports the pane seen through the
 // daemon socket, and that the controller's router records the pane under host b.
 func TestNodeLocalVerbsSeenReportArrivesAsHostB(t *testing.T) {
 	t.Parallel()
@@ -317,7 +317,7 @@ func TestNodeLocalVerbsSeenReportArrivesAsHostB(t *testing.T) {
 	requireForwardCalls(t, ctrl.calls, nodeCall{procedure: fleetv1connect.FleetReportSeenProcedure, host: "b"})
 }
 
-// TestNodeLocalVerbsNoticesStreamTheController checks that `orrery notices` run on agent b prints the controller's desk
+// TestNodeLocalVerbsNoticesStreamTheController checks that `vada notices` run on agent b prints the controller's desk
 // stream: its hello line, then each notice that the controller posts, each naming the controller as its host.
 func TestNodeLocalVerbsNoticesStreamTheController(t *testing.T) {
 	t.Parallel()
@@ -358,23 +358,23 @@ func TestNodeLocalVerbsNoticesStreamTheController(t *testing.T) {
 		t.Fatalf("read the notices stream: %v", err)
 	}
 	if code := <-done; code != 0 {
-		t.Fatalf("orrery notices: exit code = %d, want 0", code)
+		t.Fatalf("vada notices: exit code = %d, want 0", code)
 	}
 }
 
-// TestNodeLocalVerbsDeskNamesController runs `orrery desk` on agent b, naming the controller as a host. The desk's
-// local link runs `orrery notices` on b, so the controller's notice reaches the desk, which shows it as a popup. The
+// TestNodeLocalVerbsDeskNamesController runs `vada desk` on agent b, naming the controller as a host. The desk's
+// local link runs `vada notices` on b, so the controller's notice reaches the desk, which shows it as a popup. The
 // desk logs each popup it fails to show, since its PATH holds no notify-send, and the test reads that log for the
 // notice's title.
 func TestNodeLocalVerbsDeskNamesController(t *testing.T) {
 	t.Parallel()
 	ctrl := startLocalController(t)
 	daemonSocket := startNodeForwardAgent(t, ctrl.relayAddr)
-	orrery, err := exec.LookPath("orrery")
+	executable, err := exec.LookPath("orrery")
 	if err != nil {
 		t.Fatalf("find orrery on PATH: %v", err)
 	}
-	cmd := exec.CommandContext(t.Context(), orrery, "--socket", daemonSocket, "desk",
+	cmd := exec.CommandContext(t.Context(), executable, "--socket", daemonSocket, "desk",
 		"--sound", filepath.Join(t.TempDir(), "sound.wav"), "--host", localControllerName)
 	cmd.Env = []string{"PATH=" + t.TempDir()}
 	stderr, err := cmd.StderrPipe()
@@ -382,7 +382,7 @@ func TestNodeLocalVerbsDeskNamesController(t *testing.T) {
 		t.Fatalf("stderr pipe: %v", err)
 	}
 	if err := cmd.Start(); err != nil {
-		t.Fatalf("start orrery desk: %v", err)
+		t.Fatalf("start vada desk: %v", err)
 	}
 	// The controller sends the first line of a desk stream only once the stream has subscribed to the desk, so a notice
 	// posted after this reaches the desk's local link.
@@ -398,15 +398,15 @@ func TestNodeLocalVerbsDeskNamesController(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("orrery desk logged no popup for the controller's notice; last read error: %v", logs.Err())
+		t.Fatalf("vada desk logged no popup for the controller's notice; last read error: %v", logs.Err())
 	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatalf("interrupt orrery desk: %v", err)
+		t.Fatalf("interrupt vada desk: %v", err)
 	}
 	if _, err := io.Copy(io.Discard, stderr); err != nil {
 		t.Fatalf("drain the desk's log: %v", err)
 	}
 	if err := cmd.Wait(); err != nil {
-		t.Fatalf("orrery desk after an interrupt: %v", err)
+		t.Fatalf("vada desk after an interrupt: %v", err)
 	}
 }

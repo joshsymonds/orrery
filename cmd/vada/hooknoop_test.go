@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// hookNoopInput is a Stop event, the stdin of a plain `orrery hook` that a Claude Code pane runs.
+// hookNoopInput is a Stop event, the stdin of a plain `vada hook` that a Claude Code pane runs.
 const hookNoopInput = `{"hook_event_name":"Stop","session_id":"session-7"}`
 
 // hookNoopSentinel is what the sentinel connection of TestHookNoopMakesNoConnection sends, so that a connection the
@@ -34,7 +34,7 @@ func listenHookNoop(t *testing.T) (string, net.Listener) {
 	return path, ln
 }
 
-// runHookNoop runs `orrery --socket SOCKET hook` in a pane, with stdin as its standard input, and returns its exit code
+// runHookNoop runs `vada --socket SOCKET hook` in a pane, with stdin as its standard input, and returns its exit code
 // and what it wrote to stdout and stderr.
 func runHookNoop(t *testing.T, socket string, stdin *os.File) (int, string, string) {
 	t.Helper()
@@ -47,7 +47,7 @@ func runHookNoop(t *testing.T, socket string, stdin *os.File) (int, string, stri
 	return code, stdout.String(), stderr.String()
 }
 
-// TestHookNoopReadsStdinToEnd checks that plain `orrery hook` reads its stdin to the end.
+// TestHookNoopReadsStdinToEnd checks that plain `vada hook` reads its stdin to the end.
 func TestHookNoopReadsStdinToEnd(t *testing.T) {
 	t.Parallel()
 	socket, _ := listenHookNoop(t)
@@ -62,7 +62,7 @@ func TestHookNoopReadsStdinToEnd(t *testing.T) {
 	}
 }
 
-// TestHookNoopExitsZeroSilently checks that plain `orrery hook` exits 0 and writes nothing to stdout or stderr.
+// TestHookNoopExitsZeroSilently checks that plain `vada hook` exits 0 and writes nothing to stdout or stderr.
 func TestHookNoopExitsZeroSilently(t *testing.T) {
 	t.Parallel()
 	socket, _ := listenHookNoop(t)
@@ -78,7 +78,7 @@ func TestHookNoopExitsZeroSilently(t *testing.T) {
 	}
 }
 
-// TestHookNoopMakesNoConnection checks that plain `orrery hook` connects to no daemon socket. The hook runs first,
+// TestHookNoopMakesNoConnection checks that plain `vada hook` connects to no daemon socket. The hook runs first,
 // then a sentinel connects and sends hookNoopSentinel. Connections queue in the order they arrive, so a connection the
 // hook made would be accepted before the sentinel, and its read would not be the sentinel.
 func TestHookNoopMakesNoConnection(t *testing.T) {

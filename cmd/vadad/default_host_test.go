@@ -32,7 +32,7 @@ func TestDefaultHostUnknownFailsStartup(t *testing.T) {
 			t.Errorf("controllerHost = %q, want %q", name, hostMigrationName)
 		}
 	})
-	t.Run("the orrery name", func(t *testing.T) {
+	t.Run("the controller name", func(t *testing.T) {
 		getenv, _ := hostMigrationEnv(t,
 			"name = \""+hostMigrationFileName+"\"\ndefault = \""+hostMigrationFileName+"\"\n")
 		name, err := controllerHost(options{host: hostMigrationName}, getenv)

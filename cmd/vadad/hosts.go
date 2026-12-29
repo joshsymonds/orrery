@@ -27,7 +27,7 @@ import (
 // them as that host's pane notices, and each queued send whose landing fails through hub.observeUndelivered, which
 // routes it as a notice of its own. A Result that settles a pane message's Work goes through
 // hub.clientSettled to the client sender, which startSessions sets once it builds the sender. The Keeper stamps each
-// heard time with now, the controller's clock, and logs to logger. It answers the controller's own name, hub.orrery, as
+// heard time with now, the controller's clock, and logs to logger. It answers the controller's own name, hub.controllerName, as
 // one of its hosts, since
 // the controller's node reports its panes and calls through sessions.sock under that name, and each remote host that the
 // hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's
@@ -42,7 +42,7 @@ func newHostKeeper(
 	return newHostKeeperOn(ctx, st, hub, now, time.After, logger, getenv, nil)
 }
 
-// newHostKeeperOn is newHostKeeper with the timer of each host's offline deadline set to after, the clock orreryd reads its
+// newHostKeeperOn is newHostKeeper with the timer of each host's offline deadline set to after, the clock vadad reads its
 // intervals from (see attachHostKeeper). A nil after is time.After. An await of a host the start refuses is logged with
 // its host and the kind of its Work, and then startAwait, when set, is called with the same host and kind.
 func newHostKeeperOn(
@@ -54,7 +54,7 @@ func newHostKeeperOn(
 		return nil, err
 	}
 	names := make([]string, 0, len(file.Hosts)+1)
-	names = append(names, hub.orrery)
+	names = append(names, hub.controllerName)
 	for _, remote := range file.Hosts {
 		names = append(names, remote.Name)
 	}
@@ -95,7 +95,7 @@ func newHostKeeperOn(
 func attachHostKeeper(
 	ctx context.Context, opts *options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
 ) error {
-	// The Keeper's offline deadlines are timers on the clock orreryd reads its intervals from, which is the wall clock unless
+	// The Keeper's offline deadlines are timers on the clock vadad reads its intervals from, which is the wall clock unless
 	// ORRERY_CLOCK names a driven clock (see opts.intervals).
 	after := time.After
 	if opts.intervals != nil {
@@ -109,13 +109,13 @@ func attachHostKeeper(
 	opts.fleet.Work = keeper
 	if opts.sessions {
 		// attachStore can start a remote judge immediately, before startSessions.
-		opts.execHosts, opts.remotes = routedHosts(ctx, *opts, hub.orrery, getenv, logger)
+		opts.execHosts, opts.remotes = routedHosts(ctx, *opts, hub.controllerName, getenv, logger)
 		hub.hostFiles.set(opts.execHosts)
 	}
 	return nil
 }
 
-// remoteFiles resolves each host's name to the hostexec.Host that orreryd's routing gives it, so a remote pane's transcript
+// remoteFiles resolves each host's name to the hostexec.Host that vadad's routing gives it, so a remote pane's transcript
 // and context stamp are read through that host's file ops. The Keeper installs these routes before notice restoration.
 type remoteFiles struct {
 	mu    sync.Mutex
@@ -298,11 +298,11 @@ func paneWaiters(remotes map[string]*fleethost.Host) map[string]enginehost.PaneW
 // controller's name runs and wakes through its agent in opts.paneAgents. Without that agent the function fails, and no
 // pane is typed from this process.
 func controllerWakePane(opts options) func(ctx context.Context, server, pane, text string) (bool, error) {
-	agent, ok := opts.paneAgents[opts.orrery]
+	agent, ok := opts.paneAgents[opts.controllerName]
 	if !ok {
 		return func(_ context.Context, server, pane, _ string) (bool, error) {
 			return false, fmt.Errorf(
-				"wake pane %s of server %q: no node for the controller %q", pane, server, opts.orrery)
+				"wake pane %s of server %q: no node for the controller %q", pane, server, opts.controllerName)
 		}
 	}
 	return agent.WakePane

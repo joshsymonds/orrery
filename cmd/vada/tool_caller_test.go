@@ -15,7 +15,7 @@ func callerHeaderNames() []string {
 	return []string{protocol.HeaderSession, protocol.HeaderTmux, protocol.HeaderTmuxPane}
 }
 
-// requireCallerHeaders checks that every RPC the calls made, over orrery mcp and as orrery tool, carries each caller
+// requireCallerHeaders checks that every RPC the calls made, over vada mcp and as vada tool, carries each caller
 // header with the value want gives it, and that a header want does not name is absent. It fails the test when no call
 // made an RPC, so that the check is never empty.
 func requireCallerHeaders(t *testing.T, calls []toolCall, want map[string]string) {
@@ -36,15 +36,15 @@ func requireCallerHeaders(t *testing.T, calls []toolCall, want map[string]string
 	}
 }
 
-// TestCallerHeadersEverywhereSendsTheSessionHeader calls every tool in a session that orrery started, over orrery mcp
-// and as orrery tool NAME. Each RPC carries the session as Orrery-Session, and no tmux header.
+// TestCallerHeadersEverywhereSendsTheSessionHeader calls every tool in a session that Vada started, over vada mcp
+// and as vada tool NAME. Each RPC carries the session as Orrery-Session, and no tmux header.
 func TestCallerHeadersEverywhereSendsTheSessionHeader(t *testing.T) {
 	t.Parallel()
 	getenv := envFrom(map[string]string{protocol.EnvSession: "session-11"})
 	requireCallerHeaders(t, callEveryTool(t, getenv), map[string]string{protocol.HeaderSession: "session-11"})
 }
 
-// TestCallerHeadersEverywhereSendsTheTmuxHeaders calls every tool in a session in tmux, over orrery mcp and as orrery
+// TestCallerHeadersEverywhereSendsTheTmuxHeaders calls every tool in a session in tmux, over vada mcp and as vada
 // tool NAME. Each RPC carries the TMUX and TMUX_PANE of the session as Orrery-Tmux and Orrery-Tmux-Pane, and no session
 // header.
 func TestCallerHeadersEverywhereSendsTheTmuxHeaders(t *testing.T) {
@@ -56,7 +56,7 @@ func TestCallerHeadersEverywhereSendsTheTmuxHeaders(t *testing.T) {
 	})
 }
 
-// TestCallerHeadersEverywhereSendsNoCallerHeader calls every tool from no session, over orrery mcp and as orrery tool
+// TestCallerHeadersEverywhereSendsNoCallerHeader calls every tool from no session, over vada mcp and as vada tool
 // NAME. No RPC carries a caller header.
 func TestCallerHeadersEverywhereSendsNoCallerHeader(t *testing.T) {
 	t.Parallel()
@@ -79,14 +79,14 @@ func stepStartArgs(t *testing.T) string {
 	return string(args)
 }
 
-// TestCallerHeadersEverywhereStepStartRefusedFromNoSession runs `orrery tool step_start` from no session against a real
+// TestCallerHeadersEverywhereStepStartRefusedFromNoSession runs `vada tool step_start` from no session against a real
 // Steps. The step is refused: the command exits 1 with stderr that names the places a step is started from.
 func TestCallerHeadersEverywhereStepStartRefusedFromNoSession(t *testing.T) {
 	t.Parallel()
 	socket, _ := startStepCallerSteps(t)
 	got := runToolCommand(t, envFrom(nil), socket, stepStartArgs(t), "step_start")
 	if got.code != exitFailure || got.stdout != "" {
-		t.Fatalf("orrery tool step_start = exit %d stdout %q, want exit %d and no stdout; stderr %q",
+		t.Fatalf("vada tool step_start = exit %d stdout %q, want exit %d and no stdout; stderr %q",
 			got.code, got.stdout, exitFailure, got.stderr)
 	}
 	for _, want := range []string{"a Vada session, a pane or a headless session", "where the step's end can return"} {
@@ -96,7 +96,7 @@ func TestCallerHeadersEverywhereStepStartRefusedFromNoSession(t *testing.T) {
 	}
 }
 
-// TestCallerHeadersEverywhereStepStartFromASessionStartsAStep runs `orrery tool step_start` in a session whose row the
+// TestCallerHeadersEverywhereStepStartFromASessionStartsAStep runs `vada tool step_start` in a session whose row the
 // store holds. The step starts, and the command prints its id and exits 0. The stored step names the session as caller.
 func TestCallerHeadersEverywhereStepStartFromASessionStartsAStep(t *testing.T) {
 	t.Parallel()
@@ -108,7 +108,7 @@ func TestCallerHeadersEverywhereStepStartFromASessionStartsAStep(t *testing.T) {
 	getenv := envFrom(map[string]string{protocol.EnvSession: "session-7"})
 	got := runToolCommand(t, getenv, socket, stepStartArgs(t), "step_start")
 	if got.code != exitOK || got.stderr != "" {
-		t.Fatalf("orrery tool step_start = exit %d stdout %q stderr %q, want exit %d", got.code, got.stdout,
+		t.Fatalf("vada tool step_start = exit %d stdout %q stderr %q, want exit %d", got.code, got.stdout,
 			got.stderr, exitOK)
 	}
 	var started struct {

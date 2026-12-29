@@ -155,7 +155,7 @@ func TestHolderRecordsTheKillsOfTheScopesMemoryCap(t *testing.T) {
 	want := Exit{
 		Reason:      ReasonExited,
 		Code:        137,
-		Stderr:      "partial\norrery holder: the scope's memory cap (memory.max 8589934592) killed 2 processes",
+		Stderr:      "partial\nvada holder: the scope's memory cap (memory.max 8589934592) killed 2 processes",
 		StderrBytes: int64(len("partial\n")),
 		MemoryKills: 2,
 	}
@@ -184,7 +184,7 @@ func TestHolderRecordsNoKillsWhenTheCountHolds(t *testing.T) {
 
 func TestMemoryCapLineNamesOneProcess(t *testing.T) {
 	t.Parallel()
-	want := "orrery holder: the scope's memory cap (memory.max max) killed 1 process"
+	want := "vada holder: the scope's memory cap (memory.max max) killed 1 process"
 	if got := memoryCapLine(1, "max"); got != want {
 		t.Fatalf("line = %q, want %q", got, want)
 	}

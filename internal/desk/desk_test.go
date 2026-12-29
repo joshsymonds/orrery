@@ -20,9 +20,9 @@ const (
 	deskSocket = "/run/user/1000/orrery/orreryd.sock"
 )
 
-// deskRig runs desk.Run on fake ssh, notify-send, pw-play and orrery. Each fake records its argv in dir, one
-// invocation per line with NUL between arguments. The fakes come first on PATH and orrery is the fake at dir/orrery.
-// Streams are scripts named dir/stream.NAME: the ssh fake runs the stream of the host it is given, and the orrery
+// deskRig runs desk.Run on fake ssh, notify-send, pw-play and vada. Each fake records its argv in dir, one
+// invocation per line with NUL between arguments. The fakes come first on PATH and vada is the fake at dir/vada.
+// Streams are scripts named dir/stream.NAME: the ssh fake runs the stream of the host it is given, and the vada
 // fake runs the stream named local.
 type deskRig struct {
 	t      *testing.T
@@ -66,7 +66,7 @@ func newDeskRig(t *testing.T) *deskRig {
 		"if [ -e \"$dir/busy\" ]; then echo overlap >> \"$dir/overlap\"; fi\n"+
 			"touch \"$dir/busy\"\nsleep 0.02\nrm -f \"$dir/busy\"\n"))
 	writeTool(t, filepath.Join(bin, "pw-play"), rigTool(dir, "pw-play", ""))
-	writeTool(t, filepath.Join(dir, "orrery"), rigTool(dir, "orrery",
+	writeTool(t, filepath.Join(dir, "vada"), rigTool(dir, "vada",
 		"exec /bin/sh \"$dir/stream.local\"\n"))
 	hub := newWaitHub(t, dir)
 	clock := newFakeClock(testStart())
@@ -100,7 +100,7 @@ func (r *deskRig) exits(name string) {
 // config is the desk's Config for hosts, with the rig's clock.
 func (r *deskRig) config(hosts ...string) desk.Config {
 	return desk.Config{
-		Orrery: filepath.Join(r.dir, "orrery"),
+		Binary: filepath.Join(r.dir, "vada"),
 		Hosts:  hosts,
 		Sound:  deskSound,
 		Clock:  r.clock,
@@ -232,8 +232,8 @@ func TestRunLocalArgv(t *testing.T) {
 			cfg.Socket = tt.socket
 			rig.run(cfg)
 
-			waitFor(t, rig.hub, func() bool { return len(rig.calls("orrery")) == 1 })
-			if got := rig.calls("orrery")[0]; !slices.Equal(got, tt.want) {
+			waitFor(t, rig.hub, func() bool { return len(rig.calls("vada")) == 1 })
+			if got := rig.calls("vada")[0]; !slices.Equal(got, tt.want) {
 				t.Fatalf("local argv = %q, want %q", got, tt.want)
 			}
 			rig.finish()

@@ -34,7 +34,7 @@ func (c *retryClock) After(d time.Duration) <-chan time.Time {
 	return fired
 }
 
-// TestRetryClockWaitsOutTheWindowOnAMissingDaemon runs `orrery session say` through run to a daemon socket that does not
+// TestRetryClockWaitsOutTheWindowOnAMissingDaemon runs `vada session say` through run to a daemon socket that does not
 // exist, on a clock that counts its waits. Each attempt never connects, so the call is retried until rpcretry.Window has
 // passed on the clock, then exits 1. The waits the clock counted cover exactly rpcretry.Window.
 func TestRetryClockWaitsOutTheWindowOnAMissingDaemon(t *testing.T) {

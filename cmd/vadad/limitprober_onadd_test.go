@@ -19,7 +19,7 @@ import (
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// limitProbeOnAddToken is the invented setup-token of the account TestLimitsProbeOnAddThroughOrreryd adds. It starts
+// limitProbeOnAddToken is the invented setup-token of the account TestLimitsProbeOnAddThroughVadad adds. It starts
 // sk-ant-oat, as the Accounts service requires, and is never sent anywhere.
 const limitProbeOnAddToken = "sk-ant-oat01-synthetic-on-add"
 
@@ -76,11 +76,11 @@ func awaitLimitProbeOnAddArms(t *testing.T, tm *limitProbeOnAddTimer, n int) []t
 	}
 }
 
-// TestLimitsProbeOnAddThroughOrreryd starts a --sessions host with a gateway over a store that holds no account, and
-// waits for the prober's first pass, which probes nothing. It then adds an account through orreryd's Accounts service
+// TestLimitsProbeOnAddThroughVadad starts a --sessions host with a gateway over a store that holds no account, and
+// waits for the prober's first pass, which probes nothing. It then adds an account through vadad's Accounts service
 // on the session socket, as serve forwards an add, and checks that the account is probed at once, pinned at the
 // gateway: the store's add wakes the prober, since its timer never fires and its clock never moves.
-func TestLimitsProbeOnAddThroughOrreryd(t *testing.T) {
+func TestLimitsProbeOnAddThroughVadad(t *testing.T) {
 	rec := newLimitProbeWiringRecorder()
 	timer := newLimitProbeOnAddTimer()
 	st, getenv := openSessionStore(t)

@@ -104,7 +104,7 @@ func awaitPaneTransition(events <-chan node.PaneEvent, state protocol.State) {
 	}
 }
 
-// TestPaneNoticesEveryHostNodeSeenToFleet runs the pane host that orrery node runs over a tmux server of the test. Its
+// TestPaneNoticesEveryHostNodeSeenToFleet runs the pane host that vada node runs over a tmux server of the test. Its
 // session process goes done, and the pane is viewed, so the host marks the pane seen, and the node reports the mark to
 // the controller's Fleet.ReportSeen with the pane and the seen time.
 func TestPaneNoticesEveryHostNodeSeenToFleet(t *testing.T) {

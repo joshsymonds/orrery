@@ -20,13 +20,13 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// inappPackage is the in-app hub's package, which orreryd no longer builds.
+// inappPackage is the in-app hub's package, which vadad no longer builds.
 const inappPackage = "github.com/joshsymonds/vada/internal/inapp"
 
-// TestOldNoticeCallsGoneInbox checks that a notice orreryd routes reaches a registered device's inbox, and that the
+// TestOldNoticeCallsGoneInbox checks that a notice vadad routes reaches a registered device's inbox, and that the
 // build holds no in-app hub. It wires the alert inbox and the router as serve does, without the hub, registers a device
 // of the owner through the sessions socket, and routes a pane notice. The device's Inbox.Take sends the alert the
-// notice raised. Then go list names orreryd's dependencies, and none of them is the in-app hub.
+// notice raised. Then go list names vadad's dependencies, and none of them is the in-app hub.
 func TestOldNoticeCallsGoneInbox(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -97,7 +97,7 @@ func TestOldNoticeCallsGoneInbox(t *testing.T) {
 	}
 	deps := strings.Fields(string(out))
 	if !slices.Contains(deps, "github.com/joshsymonds/vada/internal/alertinbox") {
-		t.Fatalf("go list -deps ./cmd/vadad names %d packages and not the alert inbox, so it is not orreryd's list",
+		t.Fatalf("go list -deps ./cmd/vadad names %d packages and not the alert inbox, so it is not vadad's list",
 			len(deps))
 	}
 	if slices.Contains(deps, inappPackage) {

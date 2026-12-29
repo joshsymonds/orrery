@@ -29,7 +29,7 @@ const (
 	flightWiringPoll      = 10 * time.Millisecond
 )
 
-// flightClock is a clock that moves only when advanced. The flight wiring tests time orreryd's phases on it.
+// flightClock is a clock that moves only when advanced. The flight wiring tests time vadad's phases on it.
 type flightClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -159,7 +159,7 @@ func TestFlightReconcileTraceOnlyWhenSlow(t *testing.T) {
 	}
 }
 
-// TestFlightStartTraceWhenReadyIsLate checks that a --sessions orreryd whose READY comes after the lowered threshold
+// TestFlightStartTraceWhenReadyIsLate checks that a --sessions vadad whose READY comes after the lowered threshold
 // writes one start trace in the traces directory beside the store.
 func TestFlightStartTraceWhenReadyIsLate(t *testing.T) {
 	getenv, path, traces := flightWiringEnv(t)
@@ -202,7 +202,7 @@ func TestFlightStartTraceWhenReadyIsLate(t *testing.T) {
 }
 
 // TestFlightRefusedStartServesOn checks that a recorder which cannot start, because one already runs in the
-// process, is logged, and that orreryd serves on until it is signaled.
+// process, is logged, and that vadad serves on until it is signaled.
 func TestFlightRefusedStartServesOn(t *testing.T) {
 	getenv, path, _ := flightWiringEnv(t)
 	storetest.Seed(t, path)

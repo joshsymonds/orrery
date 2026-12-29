@@ -246,7 +246,7 @@ func checkLimitProbeWiringGateway(t *testing.T) {
 	t.Logf("gateway %s: shutdown stopped the prober and closed its done channel", limitProbeWiringGateway)
 }
 
-// TestLimitsProberLifecycle checks that orreryd runs the limit prober with its loops only when given a gateway address:
+// TestLimitsProberLifecycle checks that vadad runs the limit prober with its loops only when given a gateway address:
 // that --gateway gives options.gateway and refuses a value that is not a gateway URL; that with an empty gateway no
 // prober starts; and that with a gateway the prober probes the account at the gateway on the injected clock, and
 // shutdown stops it.

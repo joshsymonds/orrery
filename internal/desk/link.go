@@ -94,7 +94,7 @@ func (l *Link) runOnce(ctx context.Context, logger *slog.Logger, st *linkState) 
 }
 
 // start runs Command once with its stdin and stdout piped and begins reading its lines. The command keeps its stdin
-// pipe open until it exits, because `orrery notices` exits when its stdin ends.
+// pipe open until it exits, because `vada notices` exits when its stdin ends.
 func (l *Link) start(ctx context.Context, logger *slog.Logger) (*session, error) {
 	cmd := exec.CommandContext(ctx, l.Command[0], l.Command[1:]...)
 	if _, err := cmd.StdinPipe(); err != nil {

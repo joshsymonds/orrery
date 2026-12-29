@@ -60,7 +60,7 @@ func argsOf(args []string) [][]byte {
 	return out
 }
 
-func TestOrreryResolvesToBuiltBinaryFirstOnPath(t *testing.T) {
+func TestClientResolvesToBuiltBinaryFirstOnPath(t *testing.T) {
 	got, err := exec.LookPath("orrery")
 	if err != nil {
 		t.Fatalf("LookPath(orrery): %v", err)
@@ -118,7 +118,7 @@ func TestMainIsolatesProviders(t *testing.T) {
 	}
 }
 
-func TestBuiltOrreryHolderWithoutArgumentsExitsTwo(t *testing.T) {
+func TestBuiltHolderWithoutArgumentsExitsTwo(t *testing.T) {
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(t.Context(), "orrery", "holder")
 	cmd.Stderr = &stderr

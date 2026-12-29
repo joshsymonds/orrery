@@ -11,9 +11,9 @@ import (
 	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
 )
 
-// TestRelayRefusesHostsThroughOrreryd checks that a --sessions orreryd with --relay-listen and a hosts file that lists
+// TestRelayRefusesHostsThroughVadad checks that a --sessions vadad with --relay-listen and a hosts file that lists
 // agent b answers a Hosts.Call that the relay admits, from agent b with the fleet secret, as unimplemented.
-func TestRelayRefusesHostsThroughOrreryd(t *testing.T) {
+func TestRelayRefusesHostsThroughVadad(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, relayHostsFile)
 	relayAddr := relayFreeAddr(t)
 	args := append(hostMigrationSessionArgs(t, filepath.Join(root, "orreryd.sock")),

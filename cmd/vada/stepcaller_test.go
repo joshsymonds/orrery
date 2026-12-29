@@ -159,7 +159,7 @@ func stepCallerStepID(t *testing.T, result json.RawMessage) string {
 	return started.ID
 }
 
-// TestStepCallerMCPStepStartRecordsTheRowOfItsCaller runs `orrery --socket S mcp` in each caller's environment, calls
+// TestStepCallerMCPStepStartRecordsTheRowOfItsCaller runs `vada --socket S mcp` in each caller's environment, calls
 // step_start over MCP against the real step service, and checks that the store records as the step's caller the row
 // of the session that made the call.
 func TestStepCallerMCPStepStartRecordsTheRowOfItsCaller(t *testing.T) {
@@ -171,7 +171,7 @@ func TestStepCallerMCPStepStartRecordsTheRowOfItsCaller(t *testing.T) {
 		setup func(t *testing.T, s *store.Store) (map[string]string, string)
 	}{
 		{
-			name: "orrery session names its headless row",
+			name: "vada session names its headless row",
 			setup: func(t *testing.T, s *store.Store) (map[string]string, string) {
 				t.Helper()
 				engine := store.EngineAdd{ID: "session-7", Dir: "/work", State: "idle", Kind: store.KindEngine}

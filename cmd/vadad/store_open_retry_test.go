@@ -51,9 +51,9 @@ func holdStoreWriteLock(t *testing.T, path string) func() {
 	return release
 }
 
-// TestStoreOpenRetryServesWithStoreAfterBusyOpen checks that a --sessions orreryd whose store is busy when it opens tries
+// TestStoreOpenRetryServesWithStoreAfterBusyOpen checks that a --sessions vadad whose store is busy when it opens tries
 // the open again only when its retry timer fires, and then serves with the store: the store opens, the Crons service
-// answers CronList, and orreryd never logs that it serves without the store. An exclusive lock on the
+// answers CronList, and vadad never logs that it serves without the store. An exclusive lock on the
 // manifest prevents PostgreSQL from validating the first connection until the test releases it.
 func TestStoreOpenRetryServesWithStoreAfterBusyOpen(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -119,7 +119,7 @@ func TestStoreOpenRetryServesWithStoreAfterBusyOpen(t *testing.T) {
 	})
 	logged := logs.String()
 	if strings.Contains(logged, storeRetryNoStore) {
-		t.Fatalf("orreryd serves without its store after a busy open; logs %q", logged)
+		t.Fatalf("vadad serves without its store after a busy open; logs %q", logged)
 	}
 	if n := strings.Count(logged, storeRetryBusyLine); n != 1 {
 		t.Fatalf("busy opens logged = %d before the retry timer fired, want 1; logs %q", n, logged)
@@ -145,7 +145,7 @@ func TestStoreOpenRetryServesWithStoreAfterBusyOpen(t *testing.T) {
 		t.Errorf("store opens logged = %d, want 1; logs %q", n, logs.String())
 	}
 	if strings.Contains(logs.String(), storeRetryNoStore) {
-		t.Errorf("logs %q say orreryd serves without its store", logs.String())
+		t.Errorf("logs %q say vadad serves without its store", logs.String())
 	}
 
 	cancel()

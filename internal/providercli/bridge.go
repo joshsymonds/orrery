@@ -39,7 +39,7 @@ const (
 // ConfigEnv carries node-resolved settings to the held adapter only.
 const ConfigEnv = "ORRERY_PROVIDER_CONFIG"
 
-// Config specifies the workspace, provider and scoped Orrery MCP service.
+// Config specifies the workspace, provider and scoped Vada MCP service.
 type Config struct {
 	Provider `json:"provider"`
 
@@ -51,7 +51,7 @@ type Config struct {
 	Resume       string `json:"resume"`
 	Instructions string `json:"instructions"`
 	Schema       string `json:"schema"`
-	Orrery       string `json:"orrery"`
+	MCPBinary    string `json:"orrery"`
 	Socket       string `json:"socket"`
 	Step         bool   `json:"step"`
 	ReadOnly     bool   `json:"readOnly"`
@@ -60,7 +60,7 @@ type Config struct {
 // Check validates settings before launching tools with node-user permissions.
 func (c Config) Check() error {
 	if !roles.Bridged(c.Harness) || !filepath.IsAbs(c.Dir) || !filepath.IsAbs(c.Home) || !filepath.IsAbs(c.Binary) ||
-		!filepath.IsAbs(c.Orrery) ||
+		!filepath.IsAbs(c.MCPBinary) ||
 		c.Session == "" {
 		return errors.New("invalid provider configuration")
 	}
@@ -418,7 +418,7 @@ func (b *bridge) googleSetup(info obj, args []string) error {
 	}
 	server := obj{
 		nameKey:   mcpName,
-		"command": b.Orrery,
+		"command": b.MCPBinary,
 		"args":    args,
 		"env": []obj{
 			{nameKey: "ORRERY_SESSION", valueKey: b.Session},
@@ -516,7 +516,7 @@ func (b *bridge) museSetup(info obj, args []string) error {
 		"transport": "stdio",
 		"framing":   "lineDelimitedJson",
 		"mode":      "required",
-		"command":   b.Orrery,
+		"command":   b.MCPBinary,
 		"args":      args,
 		"env": obj{
 			"ORRERY_SESSION":            b.Session,

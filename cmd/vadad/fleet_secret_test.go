@@ -95,10 +95,10 @@ func fleetSecretFileWith(t *testing.T, data string) string {
 	return path
 }
 
-// TestFleetSecretOrreryd starts orreryd, with a hosts file that lists the fake agent, and shows that a start with a host
+// TestFleetSecretVadad starts vadad, with a hosts file that lists the fake agent, and shows that a start with a host
 // listed and the secret of the --fleet-secret file reaches READY. It also shows that a start with a host listed and no
 // usable fleet secret fails, and names --fleet-secret, before any request reaches the agent.
-func TestFleetSecretOrreryd(t *testing.T) {
+func TestFleetSecretVadad(t *testing.T) {
 	t.Run("a host listed with the flag's secret starts", func(t *testing.T) {
 		agent := startFleetSecretAgent(t)
 		getenv, root := hostMigrationEnv(t, fleetSecretHostsFile(agent.addr))

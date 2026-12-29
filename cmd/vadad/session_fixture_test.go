@@ -21,7 +21,7 @@ import (
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
-// TestMain builds orrery once for the package, because the sessions these tests launch run under orrery holder.
+// TestMain builds cmd/vada once for the package, because the sessions these tests launch run under vada holder.
 func TestMain(m *testing.M) {
 	os.Exit(holdertest.Main(m))
 }

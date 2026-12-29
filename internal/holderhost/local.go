@@ -45,7 +45,7 @@ type LocalConfig struct {
 	// Scope is the absolute path of systemd-run, which runs each holder in its own user scope. Empty starts the holders
 	// plainly.
 	Scope string
-	// CronHook makes a session that is not a step take the settings that carry its cron tools to the orrery hook. A step
+	// CronHook makes a session that is not a step take the settings that carry its cron tools to the Vada hook. A step
 	// never takes them.
 	CronHook bool
 	// AttachTimeout bounds the hello and the attach of each Reattach. Zero takes holder.AttachTimeout.
@@ -176,11 +176,11 @@ func (l *Local) settings(ctx context.Context, spec Spec) (string, error) {
 	if !l.cfg.CronHook {
 		return stamp.Settings(false, found.Env, nil), nil
 	}
-	orrery, err := holder.Binary("")
+	binary, err := holder.Binary("")
 	if err != nil {
 		return "", fmt.Errorf("cron hook for %s: %w", spec.Dir, err)
 	}
-	return stamp.HeadlessSettings(found.Env, orrery), nil
+	return stamp.HeadlessSettings(found.Env, binary), nil
 }
 
 // stepMCPServer is one stdio MCP server in a --mcp-config document: the command that runs it and its arguments.
@@ -194,17 +194,17 @@ type stepMCPDocument struct {
 	MCPServers map[string]stepMCPServer `json:"mcpServers"`
 }
 
-// stepMCPConfig returns the --mcp-config JSON of a step: its only server is orrery's step MCP server, run as
-// `<orrery> mcp --step` with orrery the absolute path holder.Binary("") resolves on this host. The server takes no env,
-// since claude starts it with its own environment, which carries ORRERY_SESSION. It fails when orrery cannot be
+// stepMCPConfig returns the --mcp-config JSON of a step: its only server is Vada's step MCP server, run as
+// `<binary> mcp --step` with binary the absolute path holder.Binary("") resolves on this host. The server takes no env,
+// since claude starts it with its own environment, which carries ORRERY_SESSION. It fails when the client cannot be
 // resolved, before claude runs.
 func stepMCPConfig() (string, error) {
-	orrery, err := holder.Binary("")
+	binary, err := holder.Binary("")
 	if err != nil {
 		return "", fmt.Errorf("step MCP server: %w", err)
 	}
 	doc := stepMCPDocument{MCPServers: map[string]stepMCPServer{
-		"orrery": {Command: orrery, Args: []string{"mcp", "--step"}},
+		"orrery": {Command: binary, Args: []string{"mcp", "--step"}},
 	}}
 	data, err := json.Marshal(doc)
 	if err != nil {

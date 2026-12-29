@@ -135,7 +135,7 @@ func (r *relay) rebuildPane(ctx context.Context, data []byte, at int64) (route.N
 		return route.Notice{}, err
 	}
 	if transition.Host == "" {
-		transition.Host = r.orrery
+		transition.Host = r.controllerName
 	}
 	return r.rebuildRemotePane(ctx, transition, at)
 }

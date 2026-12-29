@@ -118,7 +118,7 @@ func TestCodexLocalLaunch(t *testing.T) {
 			if len(got.Argv) < 2 || got.Argv[0] != "app-server" || got.Argv[1] != "--stdio" {
 				t.Fatalf("not a native app-server: %q", got.Argv)
 			}
-			orrery, err := holder.Binary("")
+			binary, err := holder.Binary("")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,7 +140,7 @@ func TestCodexLocalLaunch(t *testing.T) {
 				`model_reasoning_effort="high"`,
 				`agents.enabled=false`, `features.multi_agent_v2=false`, `features.apps=false`, `features.goals=false`,
 				`features.plugins=false`, hooks, `approval_policy="never"`, sandbox,
-				`project_doc_fallback_filenames=["CLAUDE.md"]`, `mcp_servers.orrery.command="` + orrery + `"`,
+				`project_doc_fallback_filenames=["CLAUDE.md"]`, `mcp_servers.orrery.command="` + binary + `"`,
 				`mcp_servers.orrery.env_vars=["ORRERY_SESSION"]`, `mcp_servers.orrery.required=true`,
 				`mcp_servers.orrery.default_tools_approval_mode="approve"`,
 				`mcp_servers.orrery.args=` + string(mcp),

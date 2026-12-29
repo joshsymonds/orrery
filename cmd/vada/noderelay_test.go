@@ -220,7 +220,7 @@ func (r *nodeRelay) requireCalls(t *testing.T, want ...nodeCall) {
 	}
 }
 
-// runNodeCLI runs `orrery args` in-process with getenv as its environment, and returns its exit code, stdout and
+// runNodeCLI runs `vada args` in-process with getenv as its environment, and returns its exit code, stdout and
 // stderr.
 func runNodeCLI(t *testing.T, getenv func(string) string, args ...string) (int, string, string) {
 	t.Helper()
@@ -234,14 +234,14 @@ func runNodeCLI(t *testing.T, getenv func(string) string, args ...string) (int, 
 	return code, stdout.String(), stderr.String()
 }
 
-// runNodeCronList runs `orrery tool cron_list` on agent b, with getenv as its environment. It returns the exit code and
+// runNodeCronList runs `vada tool cron_list` on agent b, with getenv as its environment. It returns the exit code and
 // what the command wrote to stdout and stderr.
 func runNodeCronList(t *testing.T, getenv func(string) string) (int, string, string) {
 	t.Helper()
 	return runNodeCLI(t, getenv, "tool", "cron_list")
 }
 
-// TestNodeRelayCLIToolArrivesAsHost checks that cron_list run through `orrery tool` on agent b reaches the controller as
+// TestNodeRelayCLIToolArrivesAsHost checks that cron_list run through `vada tool` on agent b reaches the controller as
 // host b.
 func TestNodeRelayCLIToolArrivesAsHost(t *testing.T) {
 	t.Parallel()
@@ -256,7 +256,7 @@ func TestNodeRelayCLIToolArrivesAsHost(t *testing.T) {
 	r.requireCalls(t, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
 }
 
-// TestNodeRelayMCPToolArrivesAsHost checks that a cron_list tool call over `orrery mcp` on agent b reaches the
+// TestNodeRelayMCPToolArrivesAsHost checks that a cron_list tool call over `vada mcp` on agent b reaches the
 // controller as host b.
 func TestNodeRelayMCPToolArrivesAsHost(t *testing.T) {
 	t.Parallel()
@@ -288,7 +288,7 @@ func TestNodeRelayIgnoresStatedHost(t *testing.T) {
 }
 
 // TestNodeRelayRefusesSessionClaimOnOtherHost checks that a CLI call from agent b in a session that runs on host c
-// fails as permission_denied, and that the controller sees no call. `orrery tool cron_list` sends the session its
+// fails as permission_denied, and that the controller sees no call. `vada tool cron_list` sends the session its
 // environment names as its Orrery-Session.
 func TestNodeRelayRefusesSessionClaimOnOtherHost(t *testing.T) {
 	t.Parallel()
@@ -303,7 +303,7 @@ func TestNodeRelayRefusesSessionClaimOnOtherHost(t *testing.T) {
 	r.requireCalls(t)
 }
 
-// TestNodeRelayServesTargetOnOtherHost checks that `orrery session interrupt` on agent b, which makes no session claim,
+// TestNodeRelayServesTargetOnOtherHost checks that `vada session interrupt` on agent b, which makes no session claim,
 // is served for a session on host c: the session it names is the target of the call, not a claim on it.
 func TestNodeRelayServesTargetOnOtherHost(t *testing.T) {
 	t.Parallel()

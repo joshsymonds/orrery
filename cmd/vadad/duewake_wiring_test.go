@@ -24,9 +24,9 @@ func requireDueWakeWiringCount(t *testing.T, rec *dueWakeWiringRecorder, want in
 	}
 }
 
-// TestOrrerydDueDeadlineWakes checks that the steps' Stored, which can move a due row, wakes the due pass once the relay
+// TestVadadDueDeadlineWakes checks that the steps' Stored, which can move a due row, wakes the due pass once the relay
 // is set. Before the relay is set, it does nothing and does not block.
-func TestOrrerydDueDeadlineWakes(t *testing.T) {
+func TestVadadDueDeadlineWakes(t *testing.T) {
 	t.Parallel()
 	logger := slog.New(slog.DiscardHandler)
 	st, _ := openSessionStore(t)

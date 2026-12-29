@@ -16,15 +16,15 @@ import (
 const (
 	// lostTitle titles the popup for a host whose stream has been down for five minutes.
 	lostTitle = "Vada desk"
-	// noticesArg is the orrery subcommand that prints a host's notice stream.
+	// noticesArg is the vada subcommand that prints a host's notice stream.
 	noticesArg = "notices"
 )
 
-// Config is what Run needs. Orrery is the orrery binary the local link runs, and Socket is the --socket path it
+// Config is what Run needs. Binary is the Vada binary the local link runs, and Socket is the --socket path it
 // passes on, or empty for the default. Hosts are the other machines whose streams the desk keeps. Sound is the file
 // pw-play plays for each popup that is not quiet. Clock times the links.
 type Config struct {
-	Orrery string
+	Binary string
 	Socket string
 	Hosts  []string
 	Sound  string
@@ -45,8 +45,9 @@ func (SystemClock) After(d time.Duration) <-chan time.Time {
 	return time.After(d)
 }
 
-// SSHCommand returns the argv that runs `orrery notices` on host over ssh. The connection is batch-only, never shares
-// a ControlMaster, and sends its own keepalive, so a dead network ends the stream within about 45 seconds.
+// SSHCommand runs notices over ssh with the orrery alias for hosts running older releases.
+// The connection is batch-only, never shares a ControlMaster, and sends its own keepalive,
+// so a dead network ends the stream within about 45 seconds.
 func SSHCommand(host string) []string {
 	return []string{
 		"ssh", "-T",
@@ -79,9 +80,9 @@ func Run(ctx context.Context, cfg Config) error {
 		close(popupsDone)
 	}()
 
-	localCommand := []string{cfg.Orrery, noticesArg}
+	localCommand := []string{cfg.Binary, noticesArg}
 	if cfg.Socket != "" {
-		localCommand = []string{cfg.Orrery, "--socket", cfg.Socket, noticesArg}
+		localCommand = []string{cfg.Binary, "--socket", cfg.Socket, noticesArg}
 	}
 	links := []*Link{newLink(local, localCommand, cfg, queue, logger)}
 	for _, host := range cfg.Hosts {
