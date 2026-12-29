@@ -1,6 +1,38 @@
 package delivery
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
+)
+
+func TestSchedulerQuotedProjectApostrophe(t *testing.T) {
+	const name = "Rock 'n' Roll"
+	const request = `Prefer "Rock 'n' Roll" on builder`
+	projects := projectNames(map[string]string{"rock": "/" + name})
+	snap := fleet.Snapshot{Hosts: []fleet.HostStatus{{Host: schedulerBuilder()}}}
+	for _, tc := range []struct {
+		words string
+		allow bool
+	}{
+		{request, true},
+		{"They said: " + request, false},
+		{"“" + request + "”", false},
+	} {
+		c := Controller{Scheduler: scriptedScheduling(projectAnswer("prefer", name, tc.words))}
+		d, err := c.decideScheduling(t.Context(), "turn", tc.words, "", snap, projects)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.allow {
+			if d.Change == nil || d.Change.Project != "rock" {
+				t.Errorf("%q wanted preference for rock, got %+v, %q", tc.words, d.Change, d.Reply)
+			}
+		} else if d.Change != nil {
+			t.Errorf("%q unexpectedly changed policy: %+v", tc.words, d.Change)
+		}
+	}
+}
 
 func TestDirectInstruction(t *testing.T) {
 	for _, tt := range []struct {
