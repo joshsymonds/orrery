@@ -52,6 +52,9 @@ const (
 type Controller struct {
 	// DirectorEvent delivers notices through the session manager, including after a move.
 	DirectorEvent func(context.Context, enginehost.DeliverRequest) error
+	// DesignChanged schedules a recheck of optional waits. Set before Start.
+	// It runs under the Design gate and must not block.
+	DesignChanged func()
 
 	// Scheduler chooses between feasible placements, set before Start. Without one the ledger's default applies.
 	Scheduler     Chooser
@@ -109,7 +112,8 @@ type lock struct {
 	noticeID  string
 	stopTimer func() bool
 	sync.Mutex
-	changed chan struct{}
+	changed    chan struct{}
+	wakeDigest []byte // last committed input to optional Director waits
 
 	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
 	scanning, pending bool
@@ -133,7 +137,8 @@ type state struct {
 	id             string
 	gate           *lock
 	savedEntries   int
-	retiring       []string // shelved ledgers whose claims must end before this save
+	savedNotice    *v1.Notice // last notice addressed to the Director at load or commit
+	retiring       []string   // shelved ledgers whose claims must end before this save
 	operation      string
 	publishProfile *profile
 	project        *v1.ShippingInstruction // current lane mandate, never saved on another Design
@@ -210,12 +215,13 @@ func (c *Controller) snapshot(ctx context.Context, id string) (*state, error) {
 	}
 	return &state{
 		controller: c, Design: record.Design,
-		record:    record,
-		version:   row.Version,
-		rowClosed: row.Closed,
-		id:        id,
-		gate:      c.gate(id),
-		managed:   func(s *state) bool { return c.managed(ctx, s) },
+		savedNotice: latestDirectorNotice(record.Design),
+		record:      record,
+		version:     row.Version,
+		rowClosed:   row.Closed,
+		id:          id,
+		gate:        c.gate(id),
+		managed:     func(s *state) bool { return c.managed(ctx, s) },
 	}, nil
 }
 
@@ -267,6 +273,10 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	if err != nil {
 		return err
 	}
+	digest, err := s.prepareDesignWake()
+	if err != nil {
+		return err
+	}
 	record, outputs := s.separateOutputs()
 	data, err := marshalSnapshot(record)
 	if err != nil {
@@ -278,7 +288,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		Data:    data,
 		Closed:  c.finished(s),
 	}
-	return c.commitSnapshot(ctx, s, row, history, outputs, record)
+	return c.commitSnapshot(ctx, s, row, history, outputs, record, digest)
 }
 
 func (c *Controller) commitSnapshot(
@@ -288,6 +298,7 @@ func (c *Controller) commitSnapshot(
 	history []byte,
 	outputs map[string][]byte,
 	record *v1.DeliveryRecord,
+	digest []byte,
 ) error {
 	if s.publishProfile != nil {
 		if err := c.stageSource(ctx, s, row, history); err != nil {
@@ -301,6 +312,7 @@ func (c *Controller) commitSnapshot(
 		return fmt.Errorf("commit Design: %w", err)
 	}
 	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil
+	s.savedNotice = latestDirectorNotice(s.Design)
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
@@ -308,6 +320,10 @@ func (c *Controller) commitSnapshot(
 	s.cancelObsoleteNotice()
 	c.indexInvocations(ctx, s)
 	c.notifyDesign(s)
+	if c.DesignChanged != nil && !bytes.Equal(s.gate.wakeDigest, digest) {
+		s.gate.wakeDigest = digest
+		c.DesignChanged()
+	}
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
 	if s.Delivered == nil || s.publishProfile == nil {
