@@ -15,7 +15,7 @@ import io.github.joshsymonds.vada.push.PushNotifier.Companion.EXTRA_ALERT_ID
  * Acks an alert seen when the owner swipes its notification away: the notification's delete intent names the alert. The
  * work runs on a plain thread under goAsync, as a notification action's does.
  */
-abstract class VadaAlertSeenReceiver : BroadcastReceiver() {
+class VadaAlertSeenReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alert = intent.getStringExtra(EXTRA_ALERT_ID).orEmpty()
         if (alert.isEmpty()) return

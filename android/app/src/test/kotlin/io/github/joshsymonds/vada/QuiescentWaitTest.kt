@@ -161,7 +161,7 @@ class QuiescentWaitTest {
     fun backgroundWorkWhoseThreadHasNotRunYetIsStillWaitedFor() {
         val previous = BackgroundWork.start
         // A timer starts the work's thread late, so when the wait first looks no thread has the work yet: the
-        // order in which ReplyReceiverTest.blankReplySendsNothingAndShowsNotSent saw "nothing is in flight".
+        // order in which VadaReplyReceiverTest.blankReplySendsNothingAndShowsNotSent saw "nothing is in flight".
         val startLate: (Runnable) -> Unit = { work -> Timer(true).schedule(LATE_START_MILLIS) { Thread(work).start() } }
         val startUncountedLate: (String, Runnable) -> Unit = { _, work -> startLate(work) }
         try {

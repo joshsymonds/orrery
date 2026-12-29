@@ -7,8 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.vada.MainActivity
-import io.github.joshsymonds.vada.push.AlertSeenReceiver
+import io.github.joshsymonds.vada.VadaActivity
 import io.github.joshsymonds.vada.R
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.ACTION_REPLY
@@ -109,23 +108,23 @@ class PushNotifierTest {
     }
 
     @Test
-    fun contentIntentOpensMainActivityWithPane() {
+    fun contentIntentOpensVadaActivityWithPane() {
         notifier.show(idleEvent)
 
         val pending = posted(notificationId(host, pane)).contentIntent
         val intent = intentOf(pending)
-        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        assertEquals(VadaActivity::class.java.name, intent.component?.className)
         assertEquals(pane, intent.getStringExtra(EXTRA_PANE))
         assertEquals(host, intent.getStringExtra(EXTRA_HOST))
         assertTrue(shadowOf(pending).flags and PendingIntent.FLAG_IMMUTABLE != 0)
     }
 
     @Test
-    fun sessionContentIntentOpensMainActivityWithSessionNotPane() {
+    fun sessionContentIntentOpensVadaActivityWithSessionNotPane() {
         notifier.show(idleEvent.copy(pane = "", session = "sess-1"))
 
         val intent = intentOf(posted(notificationId(host, "sess-1")).contentIntent)
-        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        assertEquals(VadaActivity::class.java.name, intent.component?.className)
         assertEquals("sess-1", intent.getStringExtra(EXTRA_SESSION))
         assertFalse(intent.hasExtra(EXTRA_PANE))
     }
@@ -180,7 +179,7 @@ class PushNotifierTest {
         val actions = posted(notificationId(host, pane)).actions.orEmpty()
         assertEquals(listOf("Open", "Reply"), titlesOf(actions))
         val open = intentOf(actions[0].actionIntent)
-        assertEquals(MainActivity::class.java.name, open.component?.className)
+        assertEquals(VadaActivity::class.java.name, open.component?.className)
         assertEquals(pane, open.getStringExtra(EXTRA_PANE))
         assertEquals(notificationId(host, pane), open.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
         assertEquals(questionEvent.project, open.getStringExtra(EXTRA_DIR))
@@ -394,10 +393,10 @@ class PushNotifierTest {
         val notification = posted(notificationId(host, pane))
         assertEquals("vada-demo: not answered", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("The server refused it. Open it to see why.", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
-        assertEquals(MainActivity::class.java.name, intentOf(notification.contentIntent).component?.className)
+        assertEquals(VadaActivity::class.java.name, intentOf(notification.contentIntent).component?.className)
         val actions = notification.actions.orEmpty()
         assertEquals(listOf("Open"), actions.map { it.title.toString() })
-        assertEquals(MainActivity::class.java.name, intentOf(actions.single().actionIntent).component?.className)
+        assertEquals(VadaActivity::class.java.name, intentOf(actions.single().actionIntent).component?.className)
         assertEquals(1, shadowOf(manager).allNotifications.size)
     }
 
@@ -707,16 +706,16 @@ class PushNotifierTest {
         notifier.show(idleEvent.copy(id = "alert-7"))
 
         val intent = intentOf(posted(notificationId(host, pane)).contentIntent)
-        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        assertEquals(VadaActivity::class.java.name, intent.component?.className)
         assertEquals("alert-7", intent.getStringExtra(EXTRA_ALERT_ID))
     }
 
     @Test
-    fun alertNoticeDeleteIntentBroadcastsItsAlertIdToAlertSeenReceiver() {
+    fun alertNoticeDeleteIntentBroadcastsItsAlertIdToVadaAlertSeenReceiver() {
         notifier.show(idleEvent.copy(id = "alert-7"))
 
         val intent = intentOf(checkNotNull(posted(notificationId(host, pane)).deleteIntent))
-        assertEquals(AlertSeenReceiver::class.java.name, intent.component?.className)
+        assertEquals(VadaAlertSeenReceiver::class.java.name, intent.component?.className)
         assertEquals("alert-7", intent.getStringExtra(EXTRA_ALERT_ID))
     }
 
@@ -756,7 +755,7 @@ class PushNotifierTest {
         val notification = posted(notificationId(host, pane))
         assertEquals("alert-7", notification.extras.getString(EXTRA_ALERT_ID))
         val intent = intentOf(checkNotNull(notification.deleteIntent))
-        assertEquals(AlertSeenReceiver::class.java.name, intent.component?.className)
+        assertEquals(VadaAlertSeenReceiver::class.java.name, intent.component?.className)
         assertEquals("alert-7", intent.getStringExtra(EXTRA_ALERT_ID))
     }
 }

@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.Quiescence
@@ -84,7 +83,7 @@ class AlertAcksDroidTest {
     private lateinit var inbox: FakeInbox
 
     /** Every activity a test launched, destroyed after it so no screen keeps running into the next test. */
-    private val launched = mutableListOf<ActivityController<MainActivity>>()
+    private val launched = mutableListOf<ActivityController<VadaActivity>>()
 
     @Before
     fun setUp() {
@@ -136,8 +135,8 @@ class AlertAcksDroidTest {
     }
 
     /** Starts the app's activity on [intent]: its streams run while it is started, and it keeps the alert book. */
-    private fun launch(intent: Intent = Intent(context, MainActivity::class.java)): ActivityController<MainActivity> =
-        Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
+    private fun launch(intent: Intent = Intent(context, VadaActivity::class.java)): ActivityController<VadaActivity> =
+        Robolectric.buildActivity(VadaActivity::class.java, intent).setup().also { launched += it }
 
     private fun countNodes(matcher: SemanticsMatcher): Int =
         composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size

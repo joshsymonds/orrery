@@ -78,7 +78,7 @@ internal const val ROOT_SURFACE_TAG = "root-surface"
 /** Semantics key: the colour the app's root surface is filled with, on that surface's node. */
 val RootColourKey = SemanticsPropertyKey<ComposeColor>("RootColour")
 
-abstract class VadaActivity : ComponentActivity() {
+class VadaActivity : ComponentActivity() {
     private var screen by mutableStateOf<Screen>(Screen.Panes)
 
     override fun onSaveInstanceState(outState: Bundle) {

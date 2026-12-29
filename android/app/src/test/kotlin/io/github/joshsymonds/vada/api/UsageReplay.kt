@@ -23,7 +23,7 @@ internal data class UsageReplayStep(
 
 /** Decode only the wire bytes as input. Keep the independent JSON oracle for assertions after each event. */
 internal fun usageReplay(): List<UsageReplayScenario> {
-    val file = File(requireNotNull(System.getProperty("vada.usageReplay") ?: System.getProperty("vada.usageReplay")))
+    val file = File(requireNotNull(System.getProperty("vada.usageReplay")))
     val scenarios = JSONObject(file.readText()).getJSONArray("scenarios")
     return List(scenarios.length()) { index ->
         val scenario = scenarios.getJSONObject(index)

@@ -39,7 +39,7 @@ class ToolWordsTest {
 
     @Test
     fun mcpNameReadsAsItsShortNameRow() {
-        for (name in listOf("mcp__vada__Read", "mcp__vada__Read")) {
+        for (name in listOf("mcp__vada__Read", "mcp__other__Read")) {
             assertEquals(name, ToolWords("reading a file", background = false), toolWords(name))
         }
     }

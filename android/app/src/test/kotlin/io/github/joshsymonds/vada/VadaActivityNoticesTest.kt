@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.Quiescence
@@ -55,7 +54,7 @@ private const val SIXTY_SECONDS = 60_000L
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
-class MainActivityNoticesTest {
+class VadaActivityNoticesTest {
     @get:Rule
     val composeRule = mainThreadEmptyComposeRule()
 
@@ -64,7 +63,7 @@ class MainActivityNoticesTest {
     private lateinit var inbox: FakeInbox
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
-    private val launched = mutableListOf<ActivityController<MainActivity>>()
+    private val launched = mutableListOf<ActivityController<VadaActivity>>()
 
     @Before
     fun pointSettingsAtFakeServer() {
@@ -142,11 +141,11 @@ class MainActivityNoticesTest {
 
     private fun alertAlert(): Alert = alert("disk-filling", "alert:DiskFilling", "firing", "Disk filling", ALERT_TIME - 100)
 
-    private fun launch(intent: Intent = Intent(context, MainActivity::class.java)): ActivityController<MainActivity> =
-        Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
+    private fun launch(intent: Intent = Intent(context, VadaActivity::class.java)): ActivityController<VadaActivity> =
+        Robolectric.buildActivity(VadaActivity::class.java, intent).setup().also { launched += it }
 
     /** Launches the app and opens its Notices from the bell on the home screen. */
-    private fun openNoticesFromHome(): ActivityController<MainActivity> {
+    private fun openNoticesFromHome(): ActivityController<VadaActivity> {
         val controller = launch()
         awaitNode(hasTestTag(BELL))
         composeRule.onNodeWithTag(BELL).performClick()

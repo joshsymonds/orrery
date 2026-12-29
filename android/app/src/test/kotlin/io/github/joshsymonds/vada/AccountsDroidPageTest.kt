@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.gen.vada.v1.Account
 import io.github.joshsymonds.vada.gen.vada.v1.AccountsListResponse
@@ -48,7 +47,7 @@ class AccountsDroidPageTest {
     private lateinit var server: FakeVadaServer
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
-    private val launched = mutableListOf<ActivityController<MainActivity>>()
+    private val launched = mutableListOf<ActivityController<VadaActivity>>()
 
     @Before
     fun pointSettingsAtFakeServer() {
@@ -126,8 +125,8 @@ class AccountsDroidPageTest {
         .setDefaultSeat(defaultSeat)
         .build()
 
-    private fun launch(): ActivityController<MainActivity> =
-        Robolectric.buildActivity(MainActivity::class.java).setup().also { launched += it }
+    private fun launch(): ActivityController<VadaActivity> =
+        Robolectric.buildActivity(VadaActivity::class.java).setup().also { launched += it }
 
     private fun awaitNode(matcher: SemanticsMatcher) {
         composeRule.awaitUntil {

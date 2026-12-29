@@ -11,8 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Bundle
-import io.github.joshsymonds.vada.MainActivity
-import io.github.joshsymonds.vada.push.AlertSeenReceiver
+import io.github.joshsymonds.vada.VadaActivity
 import io.github.joshsymonds.vada.R
 import io.github.joshsymonds.vada.api.AlertShade
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.ACTION_KEY
@@ -254,7 +253,7 @@ class PushNotifier(private val context: Context) : AlertShade {
         if (answers.size < MAX_ANSWER_ACTIONS) answers + reply else answers
 
     private fun contentIntent(event: PushEvent, tag: String, id: Int, slot: String = "content"): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = Intent(context, VadaActivity::class.java)
             .putExtra(EXTRA_NOTIFICATION_ID, id)
             .putExtra(EXTRA_DIR, event.project)
             .withAlertId(event)
@@ -309,7 +308,7 @@ class PushNotifier(private val context: Context) : AlertShade {
 
     // Swiping the notification away acks its alert seen: the delete intent is a broadcast naming the alert.
     private fun deleteIntentOf(alert: String, host: String, tag: String): PendingIntent {
-        val intent = Intent(context, AlertSeenReceiver::class.java).putExtra(EXTRA_ALERT_ID, alert)
+        val intent = Intent(context, VadaAlertSeenReceiver::class.java).putExtra(EXTRA_ALERT_ID, alert)
         return PendingIntent.getBroadcast(
             context,
             requestCode(host, tag, "delete"),

@@ -11,7 +11,7 @@ private val DEFAULT_RULES = Regex("""\b(createComposeRule|createAndroidComposeRu
  * Every Compose test builds its rule through ComposeRules.kt, whose rules keep composition and its coroutines on
  * the main thread. The factories' default UnconfinedTestDispatcher resumes a coroutine on whatever thread finished
  * its wait, so app code after an IO call ran beside the main thread's layout: the crashes in
- * MainActivityInsetsTest and PoolsScreenTest, and ConversationView's scrolls judged by an order the app never sees.
+ * VadaActivityInsetsTest and PoolsScreenTest, and ConversationView's scrolls judged by an order the app never sees.
  */
 class ComposeRulesUseTest {
     @Test

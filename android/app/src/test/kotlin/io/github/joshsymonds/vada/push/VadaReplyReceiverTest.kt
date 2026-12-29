@@ -10,9 +10,7 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.vada.MainActivity
-import io.github.joshsymonds.vada.push.AlertSeenReceiver
-import io.github.joshsymonds.vada.push.ReplyReceiver
+import io.github.joshsymonds.vada.VadaActivity
 import io.github.joshsymonds.vada.ServerSettings
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
@@ -58,7 +56,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class ReplyReceiverTest {
+class VadaReplyReceiverTest {
     private companion object {
         const val PANE = "pane"
         const val SESSION = "session"
@@ -381,12 +379,14 @@ class ReplyReceiverTest {
     }
 
     @Test
-    fun manifestResolvesBothActionsToNonExportedReplyReceiver() {
+    fun manifestResolvesBothActionsToNonExportedVadaReplyReceiver() {
+        assertEquals("${context.packageName}.action.KEY", ACTION_KEY)
+        assertEquals("${context.packageName}.action.REPLY", ACTION_REPLY)
         listOf(ACTION_KEY, ACTION_REPLY).forEach { action ->
             val resolved = context.packageManager
                 .queryBroadcastReceivers(Intent(action).setPackage(context.packageName), 0)
             assertEquals("action $action", 1, resolved.size)
-            assertEquals(ReplyReceiver::class.java.name, resolved.single().activityInfo.name)
+            assertEquals(VadaReplyReceiver::class.java.name, resolved.single().activityInfo.name)
             assertFalse("action $action", resolved.single().activityInfo.exported)
         }
     }
@@ -404,7 +404,7 @@ class ReplyReceiverTest {
 
     @Test
     fun alertReceiverIsRegisteredNotExported() {
-        val receiver = context.packageManager.getReceiverInfo(ComponentName(context, AlertSeenReceiver::class.java), 0)
+        val receiver = context.packageManager.getReceiverInfo(ComponentName(context, VadaAlertSeenReceiver::class.java), 0)
 
         assertFalse(receiver.exported)
     }
@@ -497,7 +497,7 @@ class ReplyReceiverTest {
         val actions = checkNotNull(shown(notice)).actions.orEmpty()
         assertEquals(listOf("Open"), actions.map { it.title.toString() })
         val opened = shadowOf(actions.single().actionIntent).savedIntent
-        assertEquals(MainActivity::class.java.name, opened.component?.className)
+        assertEquals(VadaActivity::class.java.name, opened.component?.className)
         assertEquals(notice, opened.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
     }
 

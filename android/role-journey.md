@@ -7,7 +7,6 @@ Use the combined checkout with the generated v1 Java lite bindings. The app cons
 
 On the host running the tagged disposable service, set `VADA_TEST_URL` to
 `http://127.0.0.1:PORT` and `VADA_TEST_REPOSITORY_ID` to the opaque key of the held project.
-The fixture also accepts the older `VADA_TEST_` prefix for each unset variable.
 Use the same checkout for both reads. The JVM fixture adds the test owner and Android
 device headers only to the loopback client. It disables redirects and proxies.
 

@@ -19,7 +19,7 @@ private const val TAG = "VadaPushService"
 private const val CLEAR_KIND = "clear"
 private const val SILENT_TRUE = "true"
 
-abstract class VadaPushService : PushService() {
+class VadaPushService : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         val keys = endpoint.pubKeySet
         if (keys == null) {

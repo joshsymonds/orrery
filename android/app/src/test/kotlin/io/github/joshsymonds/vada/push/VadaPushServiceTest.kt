@@ -6,8 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.vada.MainActivity
-import io.github.joshsymonds.vada.push.VadaPushService
+import io.github.joshsymonds.vada.VadaActivity
 import io.github.joshsymonds.vada.ServerSettings
 import io.github.joshsymonds.vada.api.AlertBook
 import io.github.joshsymonds.vada.api.FakeInbox
@@ -419,7 +418,7 @@ class VadaPushServiceTest {
         service.onMessage(PushMessage(alertPayload(), decrypted = true), instance)
 
         val intent = shadowOf(checkNotNull(postedAlert()).contentIntent).savedIntent
-        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        assertEquals(VadaActivity::class.java.name, intent.component?.className)
         assertNull(intent.getStringExtra(EXTRA_PANE))
         assertNull(intent.getStringExtra(EXTRA_SESSION))
     }

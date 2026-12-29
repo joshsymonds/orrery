@@ -1,11 +1,9 @@
 package io.github.joshsymonds.vada
 
 import android.Manifest
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,7 +21,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.RecordedRequest
 import io.github.joshsymonds.vada.api.Reply
@@ -81,7 +78,7 @@ private const val ENVELOPE_HEADER_BYTES = 5
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
-class MainActivityTest {
+class VadaActivityTest {
     @get:Rule
     val composeRule = mainThreadEmptyComposeRule()
 
@@ -89,7 +86,7 @@ class MainActivityTest {
     private lateinit var server: FakeVadaServer
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
-    private val launched = mutableListOf<ActivityController<MainActivity>>()
+    private val launched = mutableListOf<ActivityController<VadaActivity>>()
 
     @Before
     fun pointSettingsAtFakeServer() {
@@ -186,15 +183,15 @@ class MainActivityTest {
         ).id
     }
 
-    private fun launch(extraPane: String? = null, extraSession: String? = null): ActivityController<MainActivity> {
-        val intent = Intent(context, MainActivity::class.java)
+    private fun launch(extraPane: String? = null, extraSession: String? = null): ActivityController<VadaActivity> {
+        val intent = Intent(context, VadaActivity::class.java)
         if (extraPane != null) {
             intent.putExtra(PushNotifier.EXTRA_PANE, extraPane)
         }
         if (extraSession != null) {
             intent.putExtra(PushNotifier.EXTRA_SESSION, extraSession)
         }
-        return Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
+        return Robolectric.buildActivity(VadaActivity::class.java, intent).setup().also { launched += it }
     }
 
     private fun awaitNode(matcher: SemanticsMatcher) {
@@ -410,7 +407,7 @@ class MainActivityTest {
         val controller = launch(extraPane = "%1")
         awaitNode(titled("alpha-build"))
 
-        val next = Intent(context, MainActivity::class.java).putExtra(PushNotifier.EXTRA_PANE, "%2")
+        val next = Intent(context, VadaActivity::class.java).putExtra(PushNotifier.EXTRA_PANE, "%2")
         controller.newIntent(next)
 
         awaitNode(titled("alpha-review"))
@@ -435,7 +432,7 @@ class MainActivityTest {
         val controller = launch(extraSession = SESSION_ALPHA)
         awaitNode(titled("alpha-session"))
 
-        val next = Intent(context, MainActivity::class.java).putExtra(PushNotifier.EXTRA_SESSION, SESSION_BETA)
+        val next = Intent(context, VadaActivity::class.java).putExtra(PushNotifier.EXTRA_SESSION, SESSION_BETA)
         controller.newIntent(next)
 
         awaitNode(titled("beta-session"))
@@ -643,12 +640,13 @@ class MainActivityTest {
     }
 
     @Test
-    fun mainActivityIsSingleTop() {
-        val info = context.packageManager.getActivityInfo(
-            ComponentName(context, MainActivity::class.java),
-            PackageManager.GET_META_DATA,
-        )
+    fun vadaLaunchesDirectlyIntoTheSingleTopActivity() {
+        assertEquals("io.github.joshsymonds.vada", context.packageName)
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
+        val info = context.packageManager.queryIntentActivities(launcher, 0).single().activityInfo
 
+        assertEquals(VadaActivity::class.java.name, info.name)
+        assertTrue(info.exported)
         assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
     }
 }

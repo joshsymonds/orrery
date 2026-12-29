@@ -37,7 +37,7 @@ private const val LATCH_SECONDS = 5L
  * the pending snapshot changes from there, so ConversationView's viewport follower scrolled, and so
  * measured, from the IO thread in the middle of the main thread's measure:
  * IllegalArgumentException "performMeasureAndLayout called during measure layout", the failure
- * MainActivityInsetsTest hit. [mainThreadAndroidComposeRule] keeps every continuation on the main
+ * VadaActivityInsetsTest hit. [mainThreadAndroidComposeRule] keeps every continuation on the main
  * thread, as the app's AndroidUiDispatcher does.
  */
 @RunWith(RobolectricTestRunner::class)

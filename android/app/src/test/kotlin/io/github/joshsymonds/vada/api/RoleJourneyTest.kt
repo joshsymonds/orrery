@@ -26,18 +26,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
 
-private fun journeyEnv(key: String): String? =
-    System.getenv("VADA_TEST_$key") ?: System.getenv("VADA_TEST_$key")
-
 /** Android half of the disposable two-client journey. See android/role-journey.md. */
 class RoleJourneyTest {
-    private val output = File(journeyEnv("ANDROID_OUTPUT") ?: "build/outputs/role-journey")
+    private val output = File(System.getenv("VADA_TEST_ANDROID_OUTPUT") ?: "build/outputs/role-journey")
     private val held = output.resolve("held.json")
     private val lifted = output.resolve("lifted.json")
 
     private fun fixture(): Fixture {
-        val url = journeyEnv("URL")
-        val repository = journeyEnv("REPOSITORY_ID")
+        val url = System.getenv("VADA_TEST_URL")
+        val repository = System.getenv("VADA_TEST_REPOSITORY_ID")
         assumeNotNull(url, repository)
         return Fixture(requireNotNull(url).trimEnd('/'), requireNotNull(repository))
     }
@@ -46,19 +43,19 @@ class RoleJourneyTest {
         val fixture = fixture()
         output.mkdirs()
         lifted.delete()
-        held.writeText(fixture.read(markRead = journeyEnv("EARLY_ID") != null).toString(2))
+        held.writeText(fixture.read(markRead = System.getenv("VADA_TEST_EARLY_ID") != null).toString(2))
     }
 
     @Test fun afterElectron() {
         val fixture = fixture()
         val before = JSONObject(held.readText())
-        val after = fixture.read(expectUnread = journeyEnv("EARLY_ID") != null)
+        val after = fixture.read(expectUnread = System.getenv("VADA_TEST_EARLY_ID") != null)
         verify(before, after)
         assertEquals(fields(after), fields(fixture.read()))
         lifted.writeText(after.toString(2))
 
-        val barrier = journeyEnv("DETACH") ?: return
-        val resumed = fixture().detach(barrier, requireNotNull(journeyEnv("EARLY_ID")))
+        val barrier = System.getenv("VADA_TEST_DETACH") ?: return
+        val resumed = fixture().detach(barrier, requireNotNull(System.getenv("VADA_TEST_EARLY_ID")))
         output.resolve("detached").writeText(resumed)
     }
 
@@ -97,9 +94,9 @@ class RoleJourneyTest {
             assertTrue(delta.reset)
             val detached = joined.applyDelta(delta)
             assertEquals(id, detached.transcript)
-            assertEquals(journeyEnv("REMOTE"), detached.pane?.repositoryId)
+            assertEquals(System.getenv("VADA_TEST_REMOTE"), detached.pane?.repositoryId)
             assertEquals(joined.shownItems().take(2), detached.shownItems())
-            assertEquals(journeyEnv("EARLY_PROMPT"), detached.shownItems().first().promptId)
+            assertEquals(System.getenv("VADA_TEST_EARLY_PROMPT"), detached.shownItems().first().promptId)
             val page = client.sessionOlder(id, detached.oldest)
             assertTrue(page.items.isEmpty() && !page.more)
             detached.transcript

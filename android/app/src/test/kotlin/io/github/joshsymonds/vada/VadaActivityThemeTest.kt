@@ -7,7 +7,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
 import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
@@ -33,7 +32,7 @@ private const val VADA_BASE_ARGB = 0xFF121419.toInt()
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class MainActivityThemeTest {
+class VadaActivityThemeTest {
     @get:Rule
     val composeRule = mainThreadEmptyComposeRule()
 
@@ -41,7 +40,7 @@ class MainActivityThemeTest {
     private lateinit var server: FakeVadaServer
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
-    private val launched = mutableListOf<ActivityController<MainActivity>>()
+    private val launched = mutableListOf<ActivityController<VadaActivity>>()
 
     @Before
     fun pointSettingsAtFakeServer() {
@@ -59,9 +58,9 @@ class MainActivityThemeTest {
         server.close()
     }
 
-    private fun launch(): ActivityController<MainActivity> {
-        val intent = Intent(context, MainActivity::class.java)
-        return Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
+    private fun launch(): ActivityController<VadaActivity> {
+        val intent = Intent(context, VadaActivity::class.java)
+        return Robolectric.buildActivity(VadaActivity::class.java, intent).setup().also { launched += it }
     }
 
     private fun panesProto(vararg panes: Pair<String, String>): PanesListResponse =

@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.DeviceIdentity
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
@@ -52,7 +51,7 @@ class DeviceIdentityDroidTest {
     private lateinit var inbox: FakeInbox
 
     /** Every activity a test started, destroyed after it so no start outlives its test. */
-    private val started = mutableListOf<ActivityController<MainActivity>>()
+    private val started = mutableListOf<ActivityController<VadaActivity>>()
 
     @Before
     fun setUp() {
@@ -73,8 +72,8 @@ class DeviceIdentityDroidTest {
     }
 
     /** Starts the app's main activity, as a launch or a relaunch does: its onCreate registers the device. */
-    private fun start(): ActivityController<MainActivity> =
-        Robolectric.buildActivity(MainActivity::class.java).setup().also { started += it }
+    private fun start(): ActivityController<VadaActivity> =
+        Robolectric.buildActivity(VadaActivity::class.java).setup().also { started += it }
 
     /** Waits until the app has made [count] Devices.Register calls, the work of its starts run on their own threads. */
     private fun awaitRegistrations(count: Int) {

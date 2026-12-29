@@ -158,7 +158,7 @@ class InboxDroidBrokenTest {
                             now = { NOW },
                         )
                     } else {
-                        // The inbox opens a headless conversation with its summary as the reason, as MainActivity does.
+                        // The inbox opens a headless conversation with its summary as the reason, as VadaActivity does.
                         SessionScreen(sessionId = pane.id, client = client, reason = pane.summary, clock = { NOW })
                     }
                 }

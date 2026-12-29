@@ -10,7 +10,7 @@ private val THREAD_STARTS = Regex("""\bThread\s*[({]|\bthread\s*[({]|\bExecutors
 /**
  * Every plain thread the app starts goes through [BackgroundWork], which the tests count as in flight until its work
  * returns. A thread started any other way is invisible to them until it runs app code, so a wait can judge "nothing in
- * flight" before it has started (ReplyReceiverTest's blank reply, before BackgroundWork).
+ * flight" before it has started (VadaReplyReceiverTest's blank reply, before BackgroundWork).
  */
 class AppThreadsTest {
     @Test

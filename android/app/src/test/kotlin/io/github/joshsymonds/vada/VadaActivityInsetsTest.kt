@@ -19,7 +19,6 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
@@ -100,7 +99,7 @@ private const val IME_PX = 400
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
-class MainActivityInsetsTest {
+class VadaActivityInsetsTest {
     @get:Rule
     val composeRule = mainThreadEmptyComposeRule()
 
@@ -108,7 +107,7 @@ class MainActivityInsetsTest {
     private lateinit var server: FakeVadaServer
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
-    private val launched = mutableListOf<ActivityController<MainActivity>>()
+    private val launched = mutableListOf<ActivityController<VadaActivity>>()
 
     @Before
     fun pointSettingsAtFakeServer() {
@@ -165,8 +164,8 @@ class MainActivityInsetsTest {
     /** Launches the activity and dispatches the synthetic insets, returning once the pane list shows. */
     private fun launchWithInsets(keyboardShown: Boolean) {
         val controller = Robolectric.buildActivity(
-            MainActivity::class.java,
-            Intent(context, MainActivity::class.java),
+            VadaActivity::class.java,
+            Intent(context, VadaActivity::class.java),
         ).setup().also { launched += it }
         composeRule.awaitUntil {
             composeRule.onAllNodes(hasTestTag("convo:pane:example-host:%1"), useUnmergedTree = true)
@@ -188,10 +187,10 @@ class MainActivityInsetsTest {
     }
 
     /** Launches the activity, opens the row [rowTag] and returns once its conversation shows its reply. */
-    private fun openRow(rowTag: String): ActivityController<MainActivity> {
+    private fun openRow(rowTag: String): ActivityController<VadaActivity> {
         val controller = Robolectric.buildActivity(
-            MainActivity::class.java,
-            Intent(context, MainActivity::class.java),
+            VadaActivity::class.java,
+            Intent(context, VadaActivity::class.java),
         ).setup().also { launched += it }
         composeRule.awaitUntil {
             composeRule.onAllNodes(hasTestTag(rowTag), useUnmergedTree = true)
@@ -206,7 +205,7 @@ class MainActivityInsetsTest {
     }
 
     /** Launches the activity and opens the Claude pane %1, returning once its conversation shows. */
-    private fun openClaudePane(): ActivityController<MainActivity> {
+    private fun openClaudePane(): ActivityController<VadaActivity> {
         server.respond(CONVERSATION_PATH, CONVERSATION_RESPONSE)
         server.respond(SEEN_PATH, MarkSeenResponse.getDefaultInstance())
         serveHost()
@@ -214,7 +213,7 @@ class MainActivityInsetsTest {
     }
 
     /** Launches the activity and opens the headless session [SESSION_ID], returning once its conversation shows. */
-    private fun openHeadlessSession(): ActivityController<MainActivity> {
+    private fun openHeadlessSession(): ActivityController<VadaActivity> {
         server.respond(
             HEADLESS_LIST_PATH,
             ListHeadlessResponse.newBuilder().addSessions(headlessSession()).build(),
@@ -284,7 +283,7 @@ class MainActivityInsetsTest {
     }
 
     /** The dock's state line, its queue tray and its composer are drawn, and each sits above the keyboard. */
-    private fun assertDockAboveKeyboard(controller: ActivityController<MainActivity>) {
+    private fun assertDockAboveKeyboard(controller: ActivityController<VadaActivity>) {
         assertStatusAboveDraft(controller)
         val keyboardTop = composeRule.onNodeWithTag(ROOT_CONTENT_TAG, useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.bottom
@@ -302,7 +301,7 @@ class MainActivityInsetsTest {
      * Typing folds the header and keeps the dock above the keyboard: with the keyboard down each of [drawn] draws, with it
      * up none of them draws and the dock stays, and with it down again they draw.
      */
-    private fun assertKeyboardFoldsHeader(controller: ActivityController<MainActivity>, drawn: List<String>) {
+    private fun assertKeyboardFoldsHeader(controller: ActivityController<VadaActivity>, drawn: List<String>) {
         dispatchInsets(controller, keyboardShown = false)
         assertDrawn(drawn)
 
@@ -314,18 +313,18 @@ class MainActivityInsetsTest {
         assertDrawn(drawn)
     }
 
-    private fun dispatchInsets(controller: ActivityController<MainActivity>, keyboardShown: Boolean) {
+    private fun dispatchInsets(controller: ActivityController<VadaActivity>, keyboardShown: Boolean) {
         val contentView = controller.get().findViewById<View>(android.R.id.content)
         ViewCompat.dispatchApplyWindowInsets(contentView, syntheticInsets(keyboardShown))
         composeRule.waitForIdle()
     }
 
-    private fun setDraft(controller: ActivityController<MainActivity>, text: String) {
+    private fun setDraft(controller: ActivityController<VadaActivity>, text: String) {
         composeRule.runOnUiThread { editField(controller).setText(text) }
         composeRule.waitForIdle()
     }
 
-    private fun editField(controller: ActivityController<MainActivity>): EditText =
+    private fun editField(controller: ActivityController<VadaActivity>): EditText =
         checkNotNull(findEditText(controller.get().window.decorView)) {
             "DockBox must host an EditText"
         }
@@ -343,7 +342,7 @@ class MainActivityInsetsTest {
     }
 
     /** The dock's state line sits inside the dock's bounds and its bottom is at or above the draft field's top. */
-    private fun assertStatusAboveDraft(controller: ActivityController<MainActivity>) {
+    private fun assertStatusAboveDraft(controller: ActivityController<VadaActivity>) {
         composeRule.onNodeWithTag(STATUS_LINE_TAG, useUnmergedTree = true).assertIsDisplayed()
         val status = composeRule.onNodeWithTag(STATUS_LINE_TAG, useUnmergedTree = true)
             .fetchSemanticsNode().boundsInWindow
@@ -479,7 +478,7 @@ class MainActivityInsetsTest {
     @Test
     fun activityResizesForTheKeyboard() {
         val info = context.packageManager.getActivityInfo(
-            ComponentName(context, MainActivity::class.java),
+            ComponentName(context, VadaActivity::class.java),
             0,
         )
 

@@ -50,7 +50,7 @@ private class TypedReply(val host: String, val kind: String, val conversation: S
  * Handles one notification action per broadcast. The work runs on a plain
  * thread under goAsync, so nothing stays connected once the event is answered.
  */
-abstract class VadaReplyReceiver : BroadcastReceiver() {
+class VadaReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!intent.hasExtra(EXTRA_NOTIFICATION_ID)) return
         val pending = goAsync()

@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.AlertBook
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
@@ -53,7 +52,7 @@ import org.unifiedpush.android.connector.data.PushMessage
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
 class AlertClearedDroidTest {
     private companion object {
-        // Timed far ahead, so the book keeps them on the device clock; see MainActivityNoticesTest.
+        // Timed far ahead, so the book keeps them on the device clock; see VadaActivityNoticesTest.
         const val ALERT_TIME = 4_000_000_000L
         const val CLEARED_SEEN = ALERT_TIME + 60L
         const val HOST = "example-host"
@@ -85,7 +84,7 @@ class AlertClearedDroidTest {
     private lateinit var inbox: FakeInbox
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
-    private val launched = mutableListOf<ActivityController<MainActivity>>()
+    private val launched = mutableListOf<ActivityController<VadaActivity>>()
 
     @Before
     fun setUp() {
@@ -178,9 +177,9 @@ class AlertClearedDroidTest {
         return service
     }
 
-    /** Starts MainActivity, as the launcher does, and keeps it for the tear down. */
-    private fun launch(): ActivityController<MainActivity> =
-        Robolectric.buildActivity(MainActivity::class.java, Intent(application, MainActivity::class.java))
+    /** Starts VadaActivity, as the launcher does, and keeps it for the tear down. */
+    private fun launch(): ActivityController<VadaActivity> =
+        Robolectric.buildActivity(VadaActivity::class.java, Intent(application, VadaActivity::class.java))
             .setup()
             .also { launched += it }
 

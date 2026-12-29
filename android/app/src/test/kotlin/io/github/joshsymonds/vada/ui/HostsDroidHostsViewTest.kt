@@ -125,7 +125,7 @@ class HostsDroidHostsViewTest {
             .addHosts(hostEntry(SILENT, 55.0, 60.0, false))
             .build()
 
-    /** Draws the inbox, whose Hosts action opens the hosts view in its place, as MainActivity shows it. */
+    /** Draws the inbox, whose Hosts action opens the hosts view in its place, as VadaActivity shows it. */
     private fun setInbox(server: FakeVadaServer) {
         server.respond(HOST_STATUS, hostStatus())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())

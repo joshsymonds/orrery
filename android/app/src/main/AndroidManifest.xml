@@ -10,7 +10,7 @@
              them, so the open conversation, its draft and its place in the list stay; a recreated activity would start
              again at the inbox. -->
         <activity
-            android:name="io.github.joshsymonds.vada.MainActivity"
+            android:name="io.github.joshsymonds.vada.VadaActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:launchMode="singleTop"
@@ -21,7 +21,7 @@
             </intent-filter>
         </activity>
         <receiver
-            android:name="io.github.joshsymonds.vada.push.ReplyReceiver"
+            android:name="io.github.joshsymonds.vada.push.VadaReplyReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="io.github.joshsymonds.vada.action.KEY" />
@@ -29,7 +29,7 @@
             </intent-filter>
         </receiver>
         <receiver
-            android:name="io.github.joshsymonds.vada.push.AlertSeenReceiver"
+            android:name="io.github.joshsymonds.vada.push.VadaAlertSeenReceiver"
             android:exported="false" />
         <service
             android:name="io.github.joshsymonds.vada.push.VadaPushService"
