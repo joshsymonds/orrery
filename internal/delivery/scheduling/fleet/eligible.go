@@ -61,9 +61,10 @@ func (s *state) lifetime(h Host, q Request, now time.Time) string {
 		}
 	}
 	if end := deadline.Add(q.Cleanup); !h.ExpiresAt.IsZero() && end.After(h.ExpiresAt) {
+		// The queue stores this reason. A hypothetical launch time changes every round.
 		return fmt.Sprintf(
-			"needs through %s, membership ends %s",
-			end.Format(time.RFC3339),
+			"needs %s from launch plus %s for cleanup, membership ends %s",
+			q.Limit, q.Cleanup,
 			h.ExpiresAt.Format(time.RFC3339),
 		)
 	}

@@ -49,6 +49,45 @@ func TestQueueDecisionSurvivesRestart(t *testing.T) {
 	}
 }
 
+func TestShortLeaseDoesNotRewriteQueue(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	h := hostB()
+	h.ExpiresAt = epoch().Add(5 * time.Minute)
+	y.join(h)
+	long := job("long", size(1, 1, 0), lasting(time.Minute, 10*time.Minute))
+	cleanup := job("cleanup", size(1, 1, 0), lasting(time.Minute, 5*time.Minute))
+	long.Hosts, cleanup.Hosts = []string{h.ID}, []string{h.ID}
+	cleanup.Cleanup = time.Minute
+	y.enqueue(long, cleanup)
+
+	first := y.round()
+	before := y.snapshot()
+	y.clock.advance(time.Second)
+	second := y.round()
+	for _, id := range []string{long.ID, cleanup.ID} {
+		d := decision(t, first, id)
+		if d.Action != fleet.ActionBlocked || !slices.Equal(codes(d.Reasons), []string{"b:lifetime"}) {
+			t.Fatal(d)
+		}
+		if next := decision(t, second, id); next.Action != d.Action || !slices.Equal(next.Reasons, d.Reasons) {
+			t.Errorf("%s changed from %v to %v", id, d, next)
+		}
+	}
+	if after := y.snapshot(); after.Version != before.Version || after.Epoch != before.Epoch {
+		t.Errorf("unchanged lease advanced version %d to %d or epoch %d to %d",
+			before.Version, after.Version, before.Epoch, after.Epoch)
+	}
+
+	h.ExpiresAt = y.clock.now().Add(cleanup.Limit + cleanup.Cleanup)
+	y.must(y.SetHost(t.Context(), h))
+	renewed := y.round()
+	admitted(t, renewed, cleanup.ID)
+	if d := decision(t, renewed, long.ID); d.Action != fleet.ActionBlocked {
+		t.Fatal(d)
+	}
+}
+
 func TestQueueVoidSupersedesEarlierDecision(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

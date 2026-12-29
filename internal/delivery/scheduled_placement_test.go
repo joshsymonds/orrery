@@ -48,8 +48,8 @@ func (f *captureFixture) scheduledHost(t *testing.T, opts fleettest.Options, hos
 		names = append(names, h.Name)
 		p.Hosts = append(p.Hosts, &v1.HostGrant{Host: h.Name})
 	}
-	nodes := fleettest.StartWith(t, opts, names...)
-	f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
+	nodes := fleettest.StartHosts(t, opts, names...)
+	f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes})
 	s := f.state(t)
 	s.Reviews = nil
 	if err := f.configure(t.Context(), s, &v1.ProjectRecipe{Activate: hostTools, Scheduling: p}, ""); err != nil {

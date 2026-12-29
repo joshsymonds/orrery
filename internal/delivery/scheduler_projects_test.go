@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -238,16 +239,11 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	if len(schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Preferred) != 0 {
 		t.Fatal("guessed which checkout")
 	}
-	line, _, _ := strings.Cut(reply, "\n")
-	var qualified string
-	for word := range strings.FieldsSeq(line) {
-		if strings.HasPrefix(word, "common_frame@") {
-			qualified = strings.TrimSuffix(word, ".")
-		}
+	choice := regexp.MustCompile(`(?:^|[^\pL\pN_@-])(common_frame@[\pL\pN_@-]+)`).FindStringSubmatch(reply)
+	if choice == nil {
+		t.Fatal("missing common_frame choice", reply)
 	}
-	if qualified == "" {
-		t.Fatal("missing common_frame choice", line)
-	}
+	qualified := choice[1]
 	clause := "Prefer " + qualified + " on builder"
 	send("qualified", clause, projectAnswer("prefer", qualified, clause), "Prefer "+qualified)
 	want := gitProject(y.host, sourceID(filepath.Join(other, ".git")))

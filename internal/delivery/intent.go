@@ -33,14 +33,17 @@ func instructionWithProject(words, intent, target, project string) (string, bool
 		return "", false
 	}
 	// An isolated quotation of the target supplies no instruction.
-	if quotedTurn(clause) || clause != intent && strings.Trim(strings.TrimPrefix(clause, target), ".,!") == "" {
+	if clause != intent && strings.Trim(strings.TrimPrefix(clause, target), ".,!") == "" {
 		return "", false
 	}
-	// A quoted project can contain a whole reporting phrase. Mask only
-	// the delimited name so the same words in a surrounding report count.
+	// A project name can contain quotation marks or a reporting phrase.
+	// Mask only the delimited name so surrounding quotations and reports count.
 	prose := clause
 	if project != "" {
 		prose = unquoteTarget(replaceQuotedTarget(intent, project, "_"), target)
+	}
+	if quotedTurn(prose) {
+		return "", false
 	}
 	return clause, checkInstruction(prose, target)
 }

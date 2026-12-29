@@ -89,6 +89,9 @@ func checkLegacyProbe(t *testing.T, action string, restore bool) {
 	ctx := t.Context()
 	var probes atomic.Int32
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if action == "pending" && q.Operation == reserveCommand {
+			return nil, errors.New("pending probe tried to reserve a worker spool")
+		}
 		if q.Operation == probeCommand {
 			probes.Add(1)
 		}
@@ -105,13 +108,14 @@ func checkLegacyProbe(t *testing.T, action string, restore bool) {
 	old := f.legacyQueue(t)
 	dir, o, fl, target, snap := grantAuthorityFlight(t, f.Controller, f.flightDir(old.ID))
 	a := o.workerAttempt(fl)
-	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
-	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
-		t.Fatal(r, err)
-	}
 	if action == "pending" {
 		if err := f.ledger.BeginProbe(ctx, fl.Reservation.Ticket); err != nil {
 			t.Fatal(err)
+		}
+	} else {
+		j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+		if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+			t.Fatal(r, err)
 		}
 	}
 	c := f.restarted()
@@ -136,6 +140,11 @@ func checkLegacyProbe(t *testing.T, action string, restore bool) {
 	if action == "pending" {
 		if err := c.ledger.ApplyPolicy(ctx, change); !errors.Is(err, fleet.ErrBusy) {
 			t.Fatalf("exclusion bypassed uncertain start: %v", err)
+		}
+		// An unidentified probe would block even an unrelated exclusion.
+		change.Project, change.Message = "other", "exclude-other"
+		if err := c.ledger.ApplyPolicy(ctx, change); err != nil {
+			t.Fatalf("pending probe blocked an unrelated exclusion: %v", err)
 		}
 		return
 	}

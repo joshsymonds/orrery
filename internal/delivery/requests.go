@@ -66,7 +66,9 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		seconds = defaultSeconds
 	}
 	a.Manifest.TimeoutSeconds = seconds
-	project := projectOf(s.Environment)
+	// Peak and runtime samples were keyed by approved worktree before
+	// placement began grouping linked checkouts into one Git project.
+	source := sourceKey(s.Environment)
 	o.Environment = a.Manifest.Environment
 	o.Repeatable = n.Repeatable
 	o.Schedule = n
@@ -83,11 +85,11 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		Hosts:   o.Request.Hosts,
 		ID:      a.Execution,
 		Design:  s.id,
-		Project: project,
+		Project: projectOf(s.Environment),
 		Title:   s.id + "/" + a.Id,
 		Workload: digestOf(
 			[]any{
-				project,
+				source,
 				o.Argv,
 				o.Source.Tree,
 				o.Source.Comparison,
@@ -114,7 +116,7 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		Cleanup:       cleanupTime,
 		Priority:      int(n.Priority),
 		Submitted:     time.UnixMilli(a.Submitted).UTC(),
-		Budget:        budgetOf(sourceKey(s.Environment), s.id),
+		Budget:        budgetOf(source, s.id),
 		NonRepeatable: !n.Repeatable,
 	}
 	// Session plan IDs are opaque spool keys. Name the caller's operation
