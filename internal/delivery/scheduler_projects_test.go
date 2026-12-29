@@ -163,7 +163,8 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	// Replaying the original turn after a restart must not reinstate its preference.
 	restarted := y.restarted()
 	reply, err := restarted.schedulerTurn(ctx, digestID(schedulerID(), "web", "prefer"), words, "")
-	if err != nil || !strings.Contains(reply, "policy changed") || !strings.Contains(reply, reason) || !strings.Contains(reply, "Only common-frame") ||
+	if err != nil || !strings.Contains(reply, "policy changed") || !strings.Contains(reply, reason) ||
+		!strings.Contains(reply, "Only common-frame") ||
 		!strings.Contains(reply, "decision pending") ||
 		strings.Contains(reply, "Prefer common-frame") {
 		t.Fatal("lost placement reason or replayed preference", reply, err)
