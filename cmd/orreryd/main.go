@@ -1355,7 +1355,7 @@ func (h *sessionHost) wireGoals(ctx context.Context, st *store.Store, stateDir s
 		Manager:      h.manager,
 		StateDir:     stateDir,
 		Wake:         h.cron.Changed,
-		Command:      h.delivery.WakeCommand,
+		Command:      h.delivery.WakeCommandResult,
 		Design:       h.delivery.WakeDesign,
 		DeliverEvent: h.manager.Deliver,
 		WakeCaller:   h.callerEvents.Wake,

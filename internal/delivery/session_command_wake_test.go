@@ -53,7 +53,7 @@ func TestCommandWakeFirstSubmission(t *testing.T) {
 
 func checkWakePhase(ctx context.Context, t *testing.T, c *Controller, actor, op, want string) {
 	t.Helper()
-	phase, err := c.WakeCommand(ctx, actor, op)
+	phase, _, err := c.WakeCommandResult(ctx, actor, op)
 	if err != nil || phase != want {
 		t.Errorf("%s/%s phase %q, want %q: %v", actor, op, phase, want, err)
 	}
@@ -69,7 +69,7 @@ func TestCommandWakeRecovery(t *testing.T) {
 		t.Fatalf("lost registration: %v", err)
 	}
 	checkWakePhase(ctx, t, c, "actor", "lost", pending)
-	if _, err := c.WakeCommand(ctx, "other", "lost"); err == nil {
+	if _, _, err := c.WakeCommandResult(ctx, "other", "lost"); err == nil {
 		t.Fatal("foreign command visible")
 	}
 	var calls []string
