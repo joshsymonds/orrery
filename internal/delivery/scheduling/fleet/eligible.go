@@ -195,32 +195,45 @@ func (s *state) committed(q Request) (inBudget int64, onHost map[string]int64) {
 	return inBudget, onHost
 }
 
+type occupancy struct {
+	count int
+	quiet *Request
+}
+
+func (o *occupancy) add(q *Request) {
+	o.count++
+	if q.Quiet {
+		o.quiet = q
+	}
+}
+
 // crowded lists conflicts with other reservations on the host.
 func (s *state) crowded(m *member, q Request, need Resources) []Reason {
-	var out []Reason
-	add := func(code ReasonCode, detail string) {
-		out = append(out, Reason{Code: code, Host: m.Host.ID, Detail: detail})
-	}
-	free, others := m.open(), 0
-	quietBy := ""
+	free := m.open()
+	var others occupancy
 	for _, r := range s.liveOn(m.Host.ID) {
 		if r.Request.ID == q.ID {
 			continue
 		}
-		others++
+		others.add(&r.Request)
 		free = free.minus(r.takes())
-		if r.Request.Quiet {
-			quietBy = r.Request.ID
-		}
+	}
+	return others.conflicts(m.Host, q, need, free)
+}
+
+func (o occupancy) conflicts(h Host, q Request, need, free Resources) []Reason {
+	var out []Reason
+	add := func(code ReasonCode, detail string) {
+		out = append(out, Reason{Code: code, Host: h.ID, Detail: detail})
 	}
 	switch {
-	case quietBy != "":
-		add(ReasonQuiet, "host is reserved quiet for "+quietBy)
-	case q.Quiet && others > 0:
-		add(ReasonQuiet, fmt.Sprintf("needs the whole host, which holds %d reservations", others))
+	case o.quiet != nil:
+		add(ReasonQuiet, "host is reserved quiet for "+o.quiet.ID)
+	case q.Quiet && o.count > 0:
+		add(ReasonQuiet, fmt.Sprintf("needs the whole host, which holds %d reservations", o.count))
 	}
-	if m.Host.Slots > 0 && others >= m.Host.Slots {
-		add(ReasonSlots, fmt.Sprintf("all %d slots are in use", m.Host.Slots))
+	if h.Slots > 0 && o.count >= h.Slots {
+		add(ReasonSlots, fmt.Sprintf("all %d slots are in use", h.Slots))
 	}
 	if short := need.shortfall(free); short != "" {
 		add(ReasonCapacity, short)
@@ -273,24 +286,4 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 		s.LastTurn[e.Request.Project] = s.Fence
 	}
 	return r
-}
-
-// Relevant reports whether a new availability sample could make this member a candidate for queued work.
-func (s Snapshot) Relevant(h HostStatus) bool {
-	if s.PlacementOff || s.At.Before(h.Owner.ReservedUntil) || h.Draining || len(s.Queue) == 0 {
-		return false
-	}
-	// A sample cannot release a budget commitment, including a dispatch
-	// still awaiting an answer after the host was lost.
-	st := state{
-		Budgets: map[string]*budget{},
-		Spent:   map[string]int64{h.Host.ID: addCost(h.SpentMicros, h.CommittedMicros)},
-	}
-	for _, b := range s.Budgets {
-		st.Budgets[b.ID] = &budget{Limit: b.LimitMicros, Spent: addCost(b.SpentMicros, b.CommittedMicros)}
-	}
-	m := &member{Host: h.Host, Owner: h.Owner}
-	return slices.ContainsFunc(s.Queue, func(q Queued) bool {
-		return len(st.unfit(m, q.Request, st.demand(q.Request, m), s.At)) == 0
-	})
 }

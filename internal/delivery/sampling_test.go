@@ -171,22 +171,42 @@ func TestPinnedProbesIgnoreUnrelatedBudgets(t *testing.T) {
 	c := New(nil, nil, t.TempDir(), "local", nil, nil)
 	now := time.Now()
 	c.now = func() time.Time { return now }
-	snap := fleet.Snapshot{At: now}
-	for i := range 16 {
-		h := schedulerBuilder()
-		h.ID = fmt.Sprintf("worker-%d", i)
-		h.MicrosPerHour = 3600
-		snap.Hosts = append(snap.Hosts, fleet.HostStatus{Host: h, Fresh: true, SeenAt: now, Free: h.Capacity})
-		q := fleet.Request{ID: h.ID, Hosts: []string{h.ID}, Platform: h.Platform, Need: h.Capacity, Limit: time.Minute}
-		snap.Queue = append(snap.Queue, fleet.Queued{Request: q})
+	slow := schedulerBuilder()
+	c.placing.probing[slow.ID] = now
+	wait := fleet.Request{ID: "wait", Hosts: []string{slow.ID}, Platform: slow.Platform, Need: slow.Capacity}
+	snap := fleet.Snapshot{
+		At:      now,
+		Hosts:   []fleet.HostStatus{{Host: slow, SeenAt: now}},
+		Queue:   []fleet.Queued{{Request: wait}},
+		Budgets: []fleet.BudgetStatus{{ID: "active", LimitMicros: 60, CommittedMicros: 1}},
+	}
+	addPins := func(n int) {
+		for range n {
+			h := schedulerBuilder()
+			h.ID = fmt.Sprintf("worker-%d", len(snap.Hosts))
+			h.MicrosPerHour = 3600
+			snap.Hosts = append(snap.Hosts, fleet.HostStatus{Host: h, Fresh: true, SeenAt: now, Free: h.Capacity})
+			q := fleet.Request{
+				ID: h.ID, Hosts: []string{h.ID}, Platform: h.Platform, Need: h.Capacity, Limit: time.Minute, Budget: "active",
+			}
+			snap.Queue = append(snap.Queue, fleet.Queued{Request: q})
+		}
 	}
 	allocs := func() float64 {
 		return testing.AllocsPerRun(2, func() {
 			c.observeHosts(t.Context(), snap)
-			c.awaitAnswers(snap)
+			if got := c.awaitAnswers(snap); got != answerWithin {
+				t.Fatalf("unfunded pin bypassed comparison: %v", got)
+			}
 		})
 	}
+	addPins(8)
+	small := allocs()
+	addPins(24)
 	before := allocs()
+	if before > 6*small {
+		t.Errorf("quadrupling pins and hosts increased allocations from %.0f to %.0f", small, before)
+	}
 	for i := range 256 {
 		snap.Budgets = append(snap.Budgets, fleet.BudgetStatus{ID: fmt.Sprintf("past-%03d", i)})
 	}
