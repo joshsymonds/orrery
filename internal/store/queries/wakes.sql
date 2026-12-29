@@ -28,3 +28,10 @@ SELECT EXISTS (
 SELECT id, end_value, status, done_value, ended, loop_held, loop_limited, loop_round, checks
 FROM steps WHERE caller=sqlc.arg(caller) AND id=ANY(sqlc.arg(ids)::text[])
 ORDER BY ended,id;
+
+-- Only during recovery, and only for sessions with missing step marks.
+-- Command history has no part in step recovery.
+-- name: SettledStepWakes :many
+SELECT data FROM scheduling_records
+WHERE key LIKE sqlc.arg(prefix)::text || '/%'
+AND split_part(key, '/', 4) IN ('wake','digest','recovery');

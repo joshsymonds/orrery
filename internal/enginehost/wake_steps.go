@@ -19,13 +19,25 @@ const digestMinimum = 2
 func (c *Goals) PrepareWakes(ctx context.Context) error {
 	const marker = "caller-wake-upgrade"
 	v, _, err := c.DB.SchedulingRecord(ctx, marker)
-	if err != nil || v != 0 {
+	if err != nil {
 		return errors.Join(err)
 	}
 	rows, err := c.DB.OwedStepEnds(ctx)
 	if err != nil {
 		return fmt.Errorf("upgrade pending steps: %w", err)
 	}
+	if len(rows) > 0 {
+		if e := c.repairMarks(ctx, rows); e != nil {
+			return e
+		}
+	}
+	if v != 0 {
+		return nil
+	}
+	return c.preserveDebt(ctx, marker, rows)
+}
+
+func (c *Goals) preserveDebt(ctx context.Context, marker string, rows []store.OwedStepEnd) error {
 	var ops []store.EngineOp
 	for actor, ids := range groupEnds(rows) {
 		g, e := c.load(ctx, actor)
@@ -105,6 +117,14 @@ func (c *Goals) routeSteps(ctx context.Context, rows []store.OwedStepEnd) ([]sto
 		if e != nil {
 			return nil, e
 		}
+		if !skip {
+			// A single prompt may already have committed before its mark was lost.
+			// Never include it again in a differently keyed digest.
+			skip, e = c.DB.EnginePromptSent(ctx, row.Caller.ID, row.Step.Event)
+			if e != nil {
+				return nil, fmt.Errorf("prior delivery: %w", e)
+			}
+		}
 		if skip {
 			if e = c.DB.MarkCallerEvent(ctx, row.Step.Event, row.Caller.ID, time.Now()); e != nil {
 				return nil, fmt.Errorf("mark step receipt: %w", e)
@@ -137,4 +157,60 @@ func (c *Goals) batchSteps(ctx context.Context, ready []store.OwedStepEnd) ([]st
 		}
 	}
 	return out, nil
+}
+
+// Recover only missing marks for this caller. A receipt can cover a
+// subset of its requested results when an alternative fires early.
+func (c *Goals) repairMarks(ctx context.Context, rows []store.OwedStepEnd) error {
+	active, err := c.openWakes(ctx)
+	if err != nil {
+		return err
+	}
+	for actor, ids := range groupEnds(rows) {
+		prefix := fmt.Sprintf("settled/wake/%x", sha256.Sum256([]byte(actor)))
+		records, e := c.DB.SettledStepWakes(ctx, prefix)
+		if e != nil {
+			return fmt.Errorf("wake recovery: %w", e)
+		}
+		missing := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			missing["step:"+id] = true
+		}
+		for _, w := range active {
+			if w.Actor == actor {
+				w.restore(missing)
+			}
+		}
+		for _, b := range records {
+			w, decodeErr := decodeWake(0, b)
+			if decodeErr != nil {
+				return decodeErr
+			}
+			w.restore(missing)
+		}
+		var marks []string
+		for key, owed := range missing {
+			if !owed {
+				marks = append(marks, key)
+			}
+		}
+		if len(marks) > 0 {
+			op := store.CallerReceipts{Session: actor, Events: marks}
+			if e = c.DB.ApplyEngine(ctx, []store.EngineOp{op}, time.Now()); e != nil {
+				return fmt.Errorf("repair marks: %w", e)
+			}
+		}
+	}
+	return nil
+}
+
+func (w *wakeSchedule) restore(missing map[string]bool) {
+	if w.Status == wakePending || w.Status == wakeCancelled {
+		return
+	}
+	for _, result := range w.Results {
+		if result.Terminal && missing[result.Ref] {
+			missing[result.Ref] = false
+		}
+	}
 }

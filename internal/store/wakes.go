@@ -40,9 +40,7 @@ func (w WakeWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time
 		return ErrSchedulingConflict
 	}
 	if len(w.Results) > 0 {
-		return errors.Join(
-			q.MarkWakeResults(ctx, sqlcgen.MarkWakeResultsParams{Session: w.Session, Refs: w.Results, At: now.Unix()}),
-		)
+		return (CallerReceipts{Session: w.Session, Events: w.Results}).applyEngine(ctx, q, now)
 	}
 	return nil
 }
@@ -90,4 +88,22 @@ func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string) ([]S
 		)
 	}
 	return out, nil
+}
+
+// SettledStepWakes reads aggregate receipts for one caller at restart.
+func (s *Store) SettledStepWakes(ctx context.Context, prefix string) ([][]byte, error) {
+	rows, err := sqlcgen.New(s.read).SettledStepWakes(ctx, prefix)
+	return rows, errors.Join(err)
+}
+
+// CallerReceipts repairs marks from a durable schedule without a new delivery.
+type CallerReceipts struct {
+	Session string
+	Events  []string
+}
+
+func (m CallerReceipts) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
+	return errors.Join(
+		q.MarkWakeResults(ctx, sqlcgen.MarkWakeResultsParams{Session: m.Session, Refs: m.Events, At: now.Unix()}),
+	)
 }

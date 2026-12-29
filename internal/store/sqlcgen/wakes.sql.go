@@ -76,6 +76,37 @@ func (q *Queries) MarkWakeResults(ctx context.Context, arg MarkWakeResultsParams
 	return err
 }
 
+const settledStepWakes = `-- name: SettledStepWakes :many
+SELECT data FROM scheduling_records
+WHERE key LIKE $1::text || '/%'
+AND split_part(key, '/', 4) IN ('wake','digest','recovery')
+`
+
+// Only during recovery, and only for sessions with missing step marks.
+// Command history has no part in step recovery.
+func (q *Queries) SettledStepWakes(ctx context.Context, prefix string) ([][]byte, error) {
+	rows, err := q.db.QueryContext(ctx, settledStepWakes, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		items = append(items, data)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const wakePromptStarted = `-- name: WakePromptStarted :one
 SELECT EXISTS (
  SELECT 1 FROM events p JOIN prompt_states s
