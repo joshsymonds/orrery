@@ -134,6 +134,15 @@ func TestScheduledReuseControls(t *testing.T) {
 	ctx, s := t.Context(), f.state(t)
 	a := s.attempt("first")
 	o, _, r := physicalResult(t, f, a)
+	if !f.shared.Matches(a.Execution, inputsOf(o, o.Closure)) {
+		t.Fatal("pending claim did not match its original profile")
+	}
+	other := *o
+	other.Environment = "another profile with the same activation"
+	if f.shared.Matches(a.Execution, inputsOf(&other, other.Closure)) {
+		t.Fatal("pending claim matched another profile")
+	}
+
 	asked := publishPassed(t, f, a)
 	if err := f.writeReceipt(f.spool(a), r); err != nil {
 		t.Fatal(err)
