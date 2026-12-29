@@ -1,6 +1,9 @@
 -- name: GetGoal :one
 SELECT data FROM goals WHERE session_id = $1;
 
+-- name: GoalSnapshots :many
+SELECT session_id, data FROM goals WHERE session_id = ANY(sqlc.arg(ids)::text[]);
+
 -- name: GoalSessions :many
 SELECT session_id FROM goals WHERE active OR sqlc.arg(include_all)::boolean ORDER BY session_id;
 

@@ -64,6 +64,15 @@ func (s *Store) Goal(ctx context.Context, id string) ([]byte, error) {
 	return b, errors.Join(err)
 }
 
+// GoalSnapshots reads the saved Goals for a set of sessions, omitting missing ones.
+func (s *Store) GoalSnapshots(ctx context.Context, ids []string) ([]sqlcgen.GoalSnapshotsRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := sqlcgen.New(s.read).GoalSnapshots(ctx, ids)
+	return rows, errors.Join(err)
+}
+
 // GoalSessions lists active executions or all retained records.
 func (s *Store) GoalSessions(ctx context.Context, all bool) ([]string, error) {
 	ids, err := sqlcgen.New(s.read).GoalSessions(ctx, all)

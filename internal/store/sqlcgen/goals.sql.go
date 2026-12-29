@@ -156,6 +156,38 @@ func (q *Queries) GoalSessions(ctx context.Context, includeAll bool) ([]string, 
 	return items, nil
 }
 
+const goalSnapshots = `-- name: GoalSnapshots :many
+SELECT session_id, data FROM goals WHERE session_id = ANY($1::text[])
+`
+
+type GoalSnapshotsRow struct {
+	SessionID string
+	Data      []byte
+}
+
+func (q *Queries) GoalSnapshots(ctx context.Context, ids []string) ([]GoalSnapshotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, goalSnapshots, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GoalSnapshotsRow
+	for rows.Next() {
+		var i GoalSnapshotsRow
+		if err := rows.Scan(&i.SessionID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const goalTurnDelta = `-- name: GoalTurnDelta :many
 WITH changes AS (
     SELECT 0::bigint AS seq, unnest($2::text[]) AS write_id,
