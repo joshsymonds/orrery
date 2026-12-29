@@ -134,3 +134,48 @@ func TestGoalDependencyReconsider(t *testing.T) {
 		t.Fatalf("reconsideration %+v err %v", restored, err)
 	}
 }
+
+func TestWakeUpgradeDebt(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, _ := openStore(t)
+	const id = "paused"
+	now := fixedClock()
+	addSessions(t, db, id)
+	c := Goals{DB: db}
+	var g goal.State
+	if err := g.Set(id, goalOwner, goal.Spec{Objective: "paused"}, now); err != nil {
+		t.Fatal(err)
+	}
+	g.Change("paused", "interrupted", now)
+	if err := c.save(ctx, &g, 0); err != nil {
+		t.Fatal(err)
+	}
+	end := func(step string) {
+		endCallerStep(
+			t,
+			db,
+			store.StepAdd{ID: step, Caller: store.Caller{Session: id}, Prompt: "check", Agent: "research"},
+			"result",
+		)
+	}
+	end("stranded")
+	if err := c.PrepareWakes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	end("fresh")
+	restarted := Goals{DB: db}
+	if err := restarted.PrepareWakes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	debt, err := restarted.readWake(ctx, id, wakeRecovery, wakeRecovery)
+	if err != nil || debt == nil || len(debt.Steps) != 1 || debt.Steps[0] != "stranded" {
+		t.Fatalf("recovery %+v %v", debt, err)
+	}
+	if open, e := restarted.openWakes(ctx); e != nil || len(open) > 0 {
+		t.Fatalf("unsolicited delivery %v %v", open, e)
+	}
+	if owed, e := db.OwedStepEnds(ctx); e != nil || len(owed) != 1 || owed[0].Step.ID != "fresh" {
+		t.Fatalf("owed %v %v", owed, e)
+	}
+}

@@ -2738,6 +2738,14 @@ turn without a final structured return while waiting. A valid final return retir
 An owner shell or standalone pane has no managed session to wake. Commissioned Delivery roles
 retain their own handoffs and wait mechanisms, including the existing Review restrictions.
 
+On upgrade, an older Goal may have held unrelated ends for the whole conversation. The first
+startup sets those ends aside in the session's `wake_inspect {}` response under `recovery`.
+Inspect them by step ID. If the owner requests recovery, a new `wake_when` with those step
+IDs and `mode: all` can bring them back together. The upgrade itself neither sends them
+as prompts nor resumes the Goal. Fresh work is independent. An owner interruption still
+keeps the session quiet until the owner returns. Returning to conversation leaves a paused
+Goal paused. Resume it separately when intended.
+
 ### Waiting during a Goal
 
 An active [Goal](#native-goals) continues after productive unfinished turns. To put it in

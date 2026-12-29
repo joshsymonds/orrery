@@ -172,27 +172,9 @@ func (c *Goals) repairMarks(ctx context.Context, rows []store.OwedStepEnd) error
 		if e != nil {
 			return fmt.Errorf("wake recovery: %w", e)
 		}
-		missing := make(map[string]bool, len(ids))
-		for _, id := range ids {
-			missing["step:"+id] = true
-		}
-		for _, w := range active {
-			if w.Actor == actor {
-				w.restore(missing)
-			}
-		}
-		for _, b := range records {
-			w, decodeErr := decodeWake(0, b)
-			if decodeErr != nil {
-				return decodeErr
-			}
-			w.restore(missing)
-		}
-		var marks []string
-		for key, owed := range missing {
-			if !owed {
-				marks = append(marks, key)
-			}
+		marks, readErr := repairableMarks(active, records, actor, ids)
+		if readErr != nil {
+			return readErr
 		}
 		if len(marks) > 0 {
 			op := store.CallerReceipts{Session: actor, Events: marks}
@@ -213,4 +195,30 @@ func (w *wakeSchedule) restore(missing map[string]bool) {
 			missing[result.Ref] = false
 		}
 	}
+}
+
+func repairableMarks(active []*wakeSchedule, records [][]byte, actor string, ids []string) ([]string, error) {
+	missing := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		missing["step:"+id] = true
+	}
+	for _, w := range active {
+		if w.Actor == actor {
+			w.restore(missing)
+		}
+	}
+	for _, b := range records {
+		w, decodeErr := decodeWake(0, b)
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+		w.restore(missing)
+	}
+	var marks []string
+	for key, owed := range missing {
+		if !owed {
+			marks = append(marks, key)
+		}
+	}
+	return marks, nil
 }
