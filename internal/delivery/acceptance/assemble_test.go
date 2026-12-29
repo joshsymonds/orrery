@@ -238,3 +238,17 @@ func TestAssemblyWithoutInterfaceCommand(t *testing.T) {
 	p.accept(p.finish(id), true)
 	p.counts(1, 0)
 }
+
+func TestReapplyAfterRevert(t *testing.T) {
+	t.Parallel()
+	p := newProject(t)
+	a := p.accepted("alpha", p.emitter())
+	b := p.accepted("beta", p.change(p.base, map[string]string{"guide": "new guide\n"}))
+	p.assemble(p.plan("batch-1", a, b))
+	r := p.finish(acceptance.Ref{Candidate: "batch-1"})
+	p.accept(r, true)
+	base := p.change(r.Subject.Revision, map[string]string{"guide": "reverted\n"})
+	if rev, conflict, err := r.Reapply(t.Context(), base); err != nil || rev != "" || conflict == nil {
+		t.Fatalf("must reconcile a target that already contains the resolution: %s %v %v", rev, conflict, err)
+	}
+}

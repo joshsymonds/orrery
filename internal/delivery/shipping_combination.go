@@ -79,6 +79,20 @@ func (s *state) acceptances() (*acceptance.Ledger, error) {
 	return l, nil
 }
 
+// sourceReviews reads the policy pinned at submit, including when an
+// upgrade falls between submission and return. It does not require a
+// current pointer because a superseded Release may still need rollback.
+func (s *state) sourceReviews(k *v1.Candidate) bool {
+	if s.combination() == nil || k == nil || len(k.Sources) == 0 || len(s.Reviews) != 0 {
+		return false
+	}
+	l, err := s.acceptances()
+	return err == nil && slices.ContainsFunc(l.Merges, func(m acceptance.Merge) bool {
+		return m.Plan.ID == k.Submission.Id && m.Subject.Revision == k.Revision &&
+			m.Conflict == nil && !m.Subject.Policy.Bounded
+	})
+}
+
 func (s *state) keepLedger(l *acceptance.Ledger) error {
 	data, err := json.Marshal(l)
 	if err != nil {
@@ -529,6 +543,9 @@ func (c *Controller) explain(ctx context.Context, s *state, cause, detail string
 }
 
 func conflictText(conflict *acceptance.Conflict) string {
+	if len(conflict.Paths) == 0 {
+		return "The target already contains the earlier resolution. Check for reverts and reconcile behavior before shipping."
+	}
 	return fmt.Sprintf("%s/%s does not merge onto %s in %s. Reproduce with git merge.", conflict.Source.Design,
 		conflict.Source.Candidate, conflict.Onto, strings.Join(conflict.Paths, ", "))
 }
@@ -713,6 +730,9 @@ func (c *Controller) authorizeCombination(ctx context.Context, s *state, k *v1.C
 	in, id, r, err := c.report(ctx, s, l, k)
 	if err != nil {
 		return err
+	}
+	if r.Subject.Revision != k.Revision || r.Subject.Base != k.Submission.Base {
+		return stale("the proposed Release differs from the checked merge")
 	}
 	for n, source := range in.Designs {
 		// A Design that closed with its own audience served takes nothing from

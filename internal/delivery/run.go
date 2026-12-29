@@ -491,7 +491,7 @@ func (s *state) engineered(i *v1.Invocation, now time.Time) {
 	// execution without silently substituting them for the submission.
 	ch.Revision = k.Revision
 	s.shareContribution(ch)
-	if s.combination() != nil && len(s.Reviews) == 0 {
+	if s.sourceReviews(k) {
 		// Submit retained the resolved commit and verified every source.
 		// The lane can now run the frozen checks and admit this Release.
 		ch.Phase = accepted

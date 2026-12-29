@@ -65,6 +65,12 @@ func TestOperationsShipACombination(t *testing.T) {
 	if a, b := w.released("list"), w.released(id); a.Released || b.Released || len(a.Attempts) != 1 {
 		t.Fatalf("one of two services counts as everything: %v, %v", a, b)
 	}
+	// A correction supersedes forward work but leaves the first effect standing.
+	corrected := w.state(id)
+	corrected.Changes[0].Candidate = ""
+	if corrected.publishable(corrected.Candidates[0]) || !corrected.undoable(r.Candidate) {
+		t.Fatal("the original Shipper must retain rollback alone")
+	}
 	w.propose(id, w.plan("api", w.change("service", "api", "deploy", "v1", "v2")))
 	w.settle()
 	w.writes(2)

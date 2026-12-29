@@ -619,3 +619,24 @@ func TestMainMovesAfterConflictResolution(t *testing.T) {
 	y.settle()
 	y.wantStates("dissolved first second; released first second")
 }
+
+func TestUpgradeAfterShippingSubmit(t *testing.T) {
+	y := newYard(t)
+	id := y.pair()
+	s := y.state(id)
+	ch := s.change(combinationChange)
+	// Restore the boundary between a pre-upgrade submit and ready return.
+	s.Releases, ch.Phase = nil, "submitted"
+	l, err := s.acceptances()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Merges[0].Subject.Policy.Bounded = true
+	if err := s.keepLedger(l); err != nil {
+		t.Fatal(err)
+	}
+	s.engineered(s.invocation(ch.Engineer), y.Controller.now())
+	if len(s.Reviews) != 1 || s.publishable(s.Candidates[0]) {
+		t.Fatal("lost the outstanding Review on an old integration")
+	}
+}

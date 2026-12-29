@@ -146,6 +146,15 @@ func (r Report) Reapply(ctx context.Context, base string) (string, *Conflict, er
 		return "", nil, errors.Join(err)
 	}
 	src := Source{Ref: Ref{Design: "shipping", Candidate: r.Subject.Candidate}, Revision: r.Subject.Revision}
+	// An ancestor may have been reverted. Git would silently make an
+	// empty merge, so let the Shipper reconcile the actual behavior.
+	included, err := workspace.Contains(ctx, repo, base, src.Revision)
+	if err != nil {
+		return "", nil, fmt.Errorf("check earlier resolution: %w", err)
+	}
+	if included {
+		return "", &Conflict{Onto: base, Source: src.Ref}, nil
+	}
 	revision, paths, err := merge(ctx, repo, base, src)
 	if err != nil {
 		return "", nil, err
