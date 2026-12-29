@@ -752,7 +752,7 @@ func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTa
 }
 
 func (c *Controller) transferPermission(ctx context.Context, j *job) error {
-	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host)
+	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host, projectOf(j.Profile.Public))
 	if errors.Is(err, fleet.ErrFenced) {
 		return errors.Join(err, markOnce(c.spool(j.Attempt), "reserved"))
 	}
