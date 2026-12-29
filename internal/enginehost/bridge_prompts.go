@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -28,7 +29,10 @@ func (live *liveSession) prompt(p store.HolderPrompt) error {
 			return nil
 		}
 	}
-	return live.sess.Prompt(p.WriteID, p.Text)
+	if err := live.sess.Prompt(p.WriteID, p.Text); err != nil {
+		return fmt.Errorf("send prompt: %w", err)
+	}
+	return nil
 }
 
 func advancesBridge(event session.Event) bool {
@@ -53,7 +57,14 @@ func (m *Manager) advanceBridge(ctx context.Context, live *liveSession) {
 				live.sess.DropPrompt(remaining.WriteID)
 			}
 			q.pending = nil
-			m.logger.WarnContext(ctx, "send queued bridge prompt", "session", live.id, "err", m.failSend(ctx, live, err))
+			m.logger.WarnContext(
+				ctx,
+				"send queued bridge prompt",
+				"session",
+				live.id,
+				"err",
+				m.failSend(ctx, live, err),
+			)
 			return
 		}
 	}
@@ -61,7 +72,12 @@ func (m *Manager) advanceBridge(ctx context.Context, live *liveSession) {
 
 // A local prompt will get no cancellation receipt from the provider. Commit
 // its cancellation with the owner's interrupt, or alone for a withdrawal.
-func (m *Manager) cancelBridgePrompts(ctx context.Context, live *liveSession, write string, ops ...store.EngineOp) ([]string, error) {
+func (m *Manager) cancelBridgePrompts(
+	ctx context.Context,
+	live *liveSession,
+	write string,
+	ops ...store.EngineOp,
+) ([]string, error) {
 	q := &live.bridge
 	q.mu.Lock()
 	defer q.mu.Unlock()

@@ -239,7 +239,7 @@ func TestGoalInterruptLegacyBridgeCancel(t *testing.T) {
 		t.Fatalf("interrupt %v, %v", texts, err)
 	}
 	m.recordLine(ctx, live, newRecorder(live.id), end, "")
-	pending, err := c.DB.HolderPrompts(ctx, live.id)
+	pending, err := m.sealPrompts(ctx, &readoption{row: store.EngineRow{ID: live.id}, written: []string{"goal"}})
 	if err != nil || len(pending) != 0 || live.turning || p.writes.Len() != 0 {
 		t.Fatalf("pending %+v, turning %t, writes %s, err %v", pending, live.turning, p.writes.String(), err)
 	}

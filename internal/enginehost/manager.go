@@ -1098,8 +1098,9 @@ func (m *Manager) deliver(ctx context.Context, live *liveSession, req SayRequest
 // as the pump leaves it. A request the session has open is declined first (see declineLocked). The message clears the
 // quiet that his Interrupt set, whether the owner's Say or a resume sends it, so caller events are delivered again (see
 // claimFree). Every message is then written at once as the session's next prompt, recorded with sender, whatever the
-// session is doing: a turn running, whoever started it, a background task listed, or the session idle. Nothing is held
-// and no turn is interrupted. decide returns the send to make once the lock is released, since a send waits on the
+// session is doing: a turn running, whoever started it, a background task listed, or the session idle. A bridge
+// without targeted interrupts takes the recorded message after the current turn (see liveSession.prompt).
+// No turn is interrupted. decide returns the send to make once the lock is released, since a send waits on the
 // holder and the pump needs the lock to record the turn end the send follows. It returns errSessionEnded when live is
 // no longer the session the manager runs.
 func (m *Manager) decide(ctx context.Context, live *liveSession, req SayRequest, sender string) (func() error, error) {
@@ -1898,8 +1899,8 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 // ownerInterrupted. A session that a task that runs a model held working with no turn running is recorded done once the
 // interrupt is sent (see releaseHeld). The interrupt asks Claude to cancel its queue as well (cancel_queued) and waits for Claude's reply,
 // which lists the write ids it cancelled. It returns the texts of the owner's prompts among them, in send order, so the
-// owner can take them back. A caller event's text is never among them. Nothing is stored for the cancellation: Claude's
-// cancelled lifecycle lines make each cancelled prompt answered (see the recorder). When the interrupt fails, it is
+// owner can take them back. A caller event's text is never among them. Claude's cancelled lifecycle lines make
+// each cancelled prompt answered. Locally queued bridge prompts are cancelled with the interrupt record. When the interrupt fails, it is
 // recorded as not turning, the quiet stays, and the error is returned. A failed read of the cancelled prompts returns its
 // error, though the interrupt was sent. It returns an error wrapping ErrNoSession when id is not live. The caller holds no
 // lock, since the reply reaches the wait through the session's reader.
@@ -1916,10 +1917,10 @@ func (m *Manager) OwnerInterrupt(ctx context.Context, id string) ([]string, erro
 	if err != nil {
 		return nil, fmt.Errorf("interrupt session %s: %w", id, err)
 	}
-	var cancelled []string
+	var remote []string
 	err = m.interruptLive(ctx, live, func() error {
 		var sendErr error
-		cancelled, sendErr = live.sess.InterruptCancelQueued(ctx)
+		remote, sendErr = live.sess.InterruptCancelQueued(ctx)
 		if sendErr != nil {
 			return fmt.Errorf("send interrupt: %w", sendErr)
 		}
@@ -1932,7 +1933,7 @@ func (m *Manager) OwnerInterrupt(ctx context.Context, id string) ([]string, erro
 	if err = m.releaseHeld(ctx, live); err != nil {
 		return nil, fmt.Errorf("interrupt session %s: %w", id, err)
 	}
-	return m.ownerTexts(ctx, id, append(cancelled, local...))
+	return m.ownerTexts(ctx, id, slices.Concat(remote, local))
 }
 
 // releaseHeld records live done when a task that runs a model held it working and no turn runs: the owner's interrupt between
@@ -2070,7 +2071,8 @@ func (m *Manager) interruptLive(ctx context.Context, live *liveSession, send fun
 //
 // A live session's Claude cancels the prompt only while it is still queued, so the reply says whether it did: a
 // cancelled prompt's text is returned, and a prompt Claude already took in returns no texts and no error. On this path
-// Withdraw stores nothing. The cancelled state Claude reports for the prompt is what makes the prompt answered, live and
+// Withdraw stores nothing for a provider cancellation. A locally queued bridge prompt is cancelled in the store
+// before it can be sent. The cancelled state Claude reports for the prompt is what makes the prompt answered, live and
 // in a re-adopted session. It holds no lock while it waits for the reply, which reaches it through the session's reader,
 // since the pump takes the session's order lock.
 //

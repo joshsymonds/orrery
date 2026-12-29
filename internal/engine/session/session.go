@@ -249,7 +249,6 @@ func (s *Session) Prompt(writeID, text string) error {
 		if err := s.transport.SendUserMessageWithUUID(writeID, text); err != nil {
 			return fmt.Errorf("session: send prompt: %w", err)
 		}
-		s.unanswered.written(writeID)
 		return nil
 	})
 	if err != nil {
@@ -289,7 +288,7 @@ type unansweredPrompts struct {
 	early             map[string]bool
 	active            map[string]bool // started in this turn, including starts recovered by replay
 	targetedInterrupt bool
-	// expected holds the messages counted before their send began (see expect), until the send has written them.
+	// expected holds the messages counted before their send began (see expect), until sending begins.
 	expected map[string]bool
 	owed     int
 }
@@ -316,16 +315,11 @@ func (u *unansweredPrompts) expect(uuid string) {
 func (u *unansweredPrompts) sending(uuid string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if !u.expected[uuid] {
+	if u.expected[uuid] {
+		delete(u.expected, uuid)
+	} else {
 		u.sentLocked(uuid)
 	}
-}
-
-// written forgets that the user message uuid was expected, once its send has written it.
-func (u *unansweredPrompts) written(uuid string) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	delete(u.expected, uuid)
 }
 
 // drop forgets the user message uuid, counted as sent and never sent.
@@ -362,7 +356,7 @@ func (u *unansweredPrompts) sentLocked(uuid string) {
 // answer records that a turn answered the user messages uuids, and returns how many prompts are unanswered after it, as
 // count does. A message that was not recorded as sent is one of the owed prompts while owed is above 0, which it
 // lowers. Otherwise it is kept in early.
-func (u *unansweredPrompts) answer(uuids []string) int {
+func (u *unansweredPrompts) answer(uuids []string, bridge bool) int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	for _, uuid := range uuids {
@@ -374,6 +368,11 @@ func (u *unansweredPrompts) answer(uuids []string) int {
 		default:
 			u.early[uuid] = true
 		}
+	}
+	// A locally queued bridge prompt can still be withdrawn between this
+	// snapshot and the pump. The pump checks the live count as well.
+	if bridge {
+		return u.atBridge()
 	}
 	return len(u.open) + u.owed
 }
@@ -559,10 +558,10 @@ func (s *Session) answerPrompts(events []Event) {
 		switch ev := event.(type) {
 		case Lifecycle:
 			if ev.State == LifecycleCancelled || ev.State == LifecycleDiscarded {
-				s.unanswered.answer([]string{ev.CommandUUID})
+				s.unanswered.answer([]string{ev.CommandUUID}, s.bridge)
 			}
 		case TurnEnded:
-			ev.Unanswered = s.unanswered.answer(ev.Answered)
+			ev.Unanswered = s.unanswered.answer(ev.Answered, s.bridge)
 			events[i] = ev
 		}
 	}
