@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/wake"
 )
 
@@ -94,8 +95,8 @@ func TestWakeAggregateReplay(t *testing.T) {
 	// A crash with a missing per-result mark must not turn consumed work
 	// back into an ordinary single-step prompt after restart.
 	raw := openStoreDB(t, path)
-	if _, err := raw.ExecContext(
-		ctx,
+	if _, err := pgtest.ExecContext(
+		ctx, raw,
 		"DELETE FROM caller_events WHERE session=$1 AND event=$2",
 		actor,
 		"step:"+req.Steps[0],
