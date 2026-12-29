@@ -17,16 +17,6 @@ INSERT INTO caller_events(event,session,at)
 SELECT unnest(sqlc.arg(refs)::text[]), sqlc.arg(session), sqlc.arg(at)
 ON CONFLICT DO NOTHING;
 
--- name: WakePromptStarted :one
-SELECT EXISTS (
- SELECT 1 FROM events p JOIN prompt_states s
- ON s.session_id=p.session_id AND s.write_id=p.write_id
- WHERE p.session_id=sqlc.arg(session_id) AND p.kind='engine_prompt'
- AND s.state IN ('started','completed')
- AND orrery_internal.project_json(p.payload)->>'promptId'=sqlc.arg(prompt_id)
- AND orrery_internal.project_json(p.payload)->>'sender'='event'
-);
-
 -- Read the checked outcome, never the (possibly very large) step result.
 -- name: WakeSteps :many
 SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks

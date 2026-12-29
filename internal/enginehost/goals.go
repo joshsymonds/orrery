@@ -32,6 +32,7 @@ const goalWaiting = "waiting"
 
 // Goals serializes decisions with dispatch. Prompt IDs survive lost acknowledgments.
 type Goals struct {
+	turnIndex    goalTurnIndex
 	mu           sync.Mutex
 	wakeCache    map[string]wakeSchedule
 	Now          func() time.Time
@@ -63,6 +64,7 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 		ID:      g.Session,
 		Version: g.Revision,
 		Active:  g.Open() || g.Settling,
+		Launch:  version == 0 && !g.Ready,
 		Resumed: g.Resumed,
 		Data:    data,
 	}, errors.Join(
@@ -895,7 +897,7 @@ func (c *Goals) establish(
 	}
 	g.Cursor = cursor
 	g.Ready = true
-	return errors.Join(g.Set(a.Session, goalOwner, a.Spec, now))
+	return c.setOwnerGoal(ctx, g, actor, a, now)
 }
 func (c *Goals) ready(g *goal.State) bool {
 	return g.Status == goalActive && g.Ready && !c.Manager.goalBusy(g.Session) && !c.Manager.waitingAttach(g.Session)

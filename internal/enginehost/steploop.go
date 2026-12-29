@@ -23,6 +23,7 @@ import (
 // client-chosen id of the prompt, and empty when it carries none. Loop, when set, is the step's loop state, stored in
 // the one write that stores the prompt, so a restart never finds the one without the other.
 type StepPrompt struct {
+	After    int64
 	Text     string
 	Sender   string
 	Round    int

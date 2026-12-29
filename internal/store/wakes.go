@@ -72,14 +72,6 @@ func (s *Store) OpenWakes(
 	return rows, errors.Join(err)
 }
 
-// WakePromptStarted distinguishes an accepted event from an unstarted write
-// that a holder can still discard.
-func (s *Store) WakePromptStarted(ctx context.Context, id, prompt string) (bool, error) {
-	started, err := sqlcgen.New(s.read).
-		WakePromptStarted(ctx, sqlcgen.WakePromptStartedParams{SessionID: id, PromptID: prompt})
-	return started, errors.Join(err)
-}
-
 // WakeSteps reads only the caller's outcomes, in end order.
 func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string) ([]StepRow, error) {
 	rows, err := sqlcgen.New(s.read).WakeSteps(ctx, sqlcgen.WakeStepsParams{Caller: caller, Ids: ids})

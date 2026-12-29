@@ -156,29 +156,6 @@ func (q *Queries) SettledStepWakes(ctx context.Context, prefix string) ([][]byte
 	return items, nil
 }
 
-const wakePromptStarted = `-- name: WakePromptStarted :one
-SELECT EXISTS (
- SELECT 1 FROM events p JOIN prompt_states s
- ON s.session_id=p.session_id AND s.write_id=p.write_id
- WHERE p.session_id=$1 AND p.kind='engine_prompt'
- AND s.state IN ('started','completed')
- AND orrery_internal.project_json(p.payload)->>'promptId'=$2
- AND orrery_internal.project_json(p.payload)->>'sender'='event'
-)
-`
-
-type WakePromptStartedParams struct {
-	SessionID string
-	PromptID  string
-}
-
-func (q *Queries) WakePromptStarted(ctx context.Context, arg WakePromptStartedParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, wakePromptStarted, arg.SessionID, arg.PromptID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const wakeSteps = `-- name: WakeSteps :many
 SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks
 FROM steps WHERE caller=$1 AND id=ANY($2::text[])

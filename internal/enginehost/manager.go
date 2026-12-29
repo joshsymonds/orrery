@@ -1696,7 +1696,7 @@ func (m *Manager) continueWithFiles(ctx context.Context, id string, prompt StepP
 	}
 	if prompt.PromptID != "" {
 		key := attemptKey{session: id, sender: prompt.Sender, prompt: prompt.PromptID}
-		sent, err := m.promptRecorded(ctx, key, 0)
+		sent, err := m.promptRecorded(ctx, key, prompt.After)
 		if err != nil {
 			return fmt.Errorf("check prompt %s of step %s: %w", prompt.PromptID, id, err)
 		}

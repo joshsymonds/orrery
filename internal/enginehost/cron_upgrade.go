@@ -70,7 +70,7 @@ func (c *Goals) preserveCron(ctx context.Context, jobs []store.CronJob, now time
 			Session: job.Session, ID: job.ID, Final: final || !now.Before(cronEnd(job, now.Location())),
 		})
 		id := cronPromptID(job.ID, due)
-		sent, err := c.DB.EnginePromptSent(ctx, job.Session, id)
+		_, sent, err := c.DB.PromptWriteBy(ctx, job.Session, id, store.PromptSenderCron)
 		if err != nil {
 			return nil, fmt.Errorf("check prior cron fire: %w", err)
 		}

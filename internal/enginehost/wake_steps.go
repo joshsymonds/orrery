@@ -113,7 +113,7 @@ func (c *Goals) routeSteps(ctx context.Context, rows []store.OwedStepEnd) ([]sto
 		if !skip {
 			// A single prompt may already have committed before its mark was lost.
 			// Never include it again in a differently keyed digest.
-			skip, e = c.DB.EnginePromptSent(ctx, row.Caller.ID, row.Step.Event)
+			skip, _, e = c.DB.WakeReceipt(ctx, row.Caller.ID, row.Step.Event, 0)
 			if e != nil {
 				return nil, fmt.Errorf("prior delivery: %w", e)
 			}

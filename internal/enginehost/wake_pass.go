@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/wake"
 )
@@ -206,19 +208,33 @@ func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time
 		}
 	}
 	results, err := c.wakeResults(ctx, w)
+	if connect.CodeOf(err) == connect.CodePermissionDenied {
+		return time.Time{}, c.withdrawWake(ctx, w, now, "command no longer available")
+	}
 	if err != nil {
 		return time.Time{}, err
 	}
 	updated := priorDesign != w.Design || !slices.Equal(w.Results, results)
 	w.Results = results
 	w.Status, w.Reason = wake.Evaluate(w.Request, now, results, changed && !mandatory)
+	return c.commitDecision(ctx, w, now, kind, mandatory, updated)
+}
+
+func (c *Goals) commitDecision(
+	ctx context.Context,
+	w *wakeSchedule,
+	now time.Time,
+	kind string,
+	mandatory, updated bool,
+) (time.Time, error) {
 	if mandatory && w.Status == wakePending {
 		w.Status = wakeFired
 		// The mandatory notice has no result references. Release the
 		// selected completions to their ordinary routes.
 		w.Reason = "covered by mandatory Design notice"
 		w.Results = nil
-		if err = c.saveWake(ctx, w, now, true); err == nil && c.WakeCaller != nil {
+		err := c.saveWake(ctx, w, now, true)
+		if err == nil && c.WakeCaller != nil {
 			c.WakeCaller()
 		}
 		return time.Time{}, err
@@ -257,21 +273,20 @@ func (w *wakeSchedule) prompt() DeliverRequest {
 			w.ID,
 		)
 	}
-	return DeliverRequest{ID: w.Actor, PromptID: id, Text: store.CallerEventBlock(kind, id, nil, body)}
+	return DeliverRequest{After: w.After, ID: w.Actor, PromptID: id, Text: store.CallerEventBlock(kind, id, nil, body)}
 }
 
 func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) error {
 	r := w.prompt()
-	started, err := c.DB.WakePromptStarted(ctx, w.Actor, r.PromptID)
+	sent, started, err := c.DB.WakeReceipt(ctx, w.Actor, r.PromptID, w.After)
 	if err != nil {
 		return fmt.Errorf("wake receipt: %w", err)
 	}
 	if started {
 		return c.saveWake(ctx, w, now, true)
 	}
-	sent, err := c.DB.EnginePromptSent(ctx, w.Actor, r.PromptID)
-	if err != nil || sent {
-		return errors.Join(err)
+	if sent {
+		return nil
 	}
 	if w.DesignID != "" {
 		_, allowed, _, e := c.Design(ctx, w.Actor, w.DesignID)
@@ -318,7 +333,7 @@ func (c *Goals) awaitingWake(ctx context.Context, actor string) (bool, error) {
 		if w.Status == wakePending {
 			return true, nil
 		}
-		started, e := c.DB.WakePromptStarted(ctx, actor, w.prompt().PromptID)
+		_, started, e := c.DB.WakeReceipt(ctx, actor, w.prompt().PromptID, w.After)
 		if e != nil {
 			return false, fmt.Errorf("read step wake: %w", e)
 		}

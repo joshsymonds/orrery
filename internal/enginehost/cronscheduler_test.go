@@ -662,9 +662,9 @@ type goalDispatchStore struct {
 	prompt string
 }
 
-func (s *goalDispatchStore) EnginePromptSent(_ context.Context, _, prompt string) (bool, error) {
+func (s *goalDispatchStore) PromptWriteBy(_ context.Context, _, prompt, _ string) (store.PromptWrite, bool, error) {
 	s.prompt = prompt
-	return false, errors.New("unexpected Goal dispatch")
+	return store.PromptWrite{}, false, errors.New("unexpected Goal dispatch")
 }
 
 func TestCronGoalExpiresDuringWakeRead(t *testing.T) {
