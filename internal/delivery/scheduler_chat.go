@@ -257,10 +257,11 @@ func (i schedulerIntent) resolve(
 	if i.Action != reserveHost && i.Seconds != 0 || i.Action != "clarify" && i.Question != "" {
 		return nil, invalidDecision
 	}
-	projectAction := false
 	switch i.Action {
 	case preferProject, unpreferProject, onlyProject, unonlyProject, excludeProject, unexcludeProject:
-		projectAction = true
+		if i.Project == "" {
+			return nil, "Which project did you mean? No change was made."
+		}
 	case "status":
 		return nil, ""
 	case "clarify":
@@ -271,34 +272,42 @@ func (i schedulerIntent) resolve(
 	case "decline":
 		return nil, "I can explain scheduled work, edit host preferences and project restrictions or reserve a host temporarily. No change was made."
 	case "light", "clear", "cancel", reserveHost:
+		if i.Project != "" {
+			return nil, invalidDecision
+		}
 	default:
 		return nil, invalidDecision
 	}
-	if !projectAction && i.Project != "" {
-		return nil, invalidDecision
-	}
 	for _, h := range s.Hosts {
-		if h.Host.ID != i.Host {
-			continue
+		if h.Host.ID == i.Host {
+			return i.changeOn(key, h.Owner, s.At, projects)
 		}
-		change := &fleet.PolicyChange{Host: i.Host, Action: i.Action, Revision: h.Owner.Revision, Message: key}
-		if projectAction {
-			project, reply := i.projectChange(projects, h.Owner)
-			if reply != "" {
-				return nil, reply
-			}
-			change.Project = project
-		}
-		if i.Action == reserveHost {
-			const mostReservationSeconds = int64(math.MaxInt64 / time.Second)
-			if i.Seconds <= 0 || i.Seconds > mostReservationSeconds {
-				return nil, "How long should I reserve the host? No change was made."
-			}
-			change.Until = s.At.Add(time.Duration(i.Seconds) * time.Second).UTC()
-		}
-		return change, ""
 	}
 	return nil, "Which enrolled host did you mean? No change was made."
+}
+
+func (i schedulerIntent) changeOn(
+	key string,
+	owner fleet.OwnerPolicy,
+	now time.Time,
+	projects schedulerProjects,
+) (*fleet.PolicyChange, string) {
+	change := &fleet.PolicyChange{Host: i.Host, Action: i.Action, Revision: owner.Revision, Message: key}
+	if i.Project != "" {
+		project, reply := i.projectChange(projects, owner)
+		if reply != "" {
+			return nil, reply
+		}
+		change.Project = project
+	}
+	if i.Action == reserveHost {
+		const mostReservationSeconds = int64(math.MaxInt64 / time.Second)
+		if i.Seconds <= 0 || i.Seconds > mostReservationSeconds {
+			return nil, "How long should I reserve the host? No change was made."
+		}
+		change.Until = now.Add(time.Duration(i.Seconds) * time.Second).UTC()
+	}
+	return change, ""
 }
 
 // Bind the model's interpretation, including the absolute deadline, before

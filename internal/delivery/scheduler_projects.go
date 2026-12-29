@@ -15,7 +15,7 @@ import (
 
 // Only names cross the model boundary. The controller binds an owner's literal
 // to one project identity before recording a decision, never during replay.
-type schedulerProjects map[string]string
+type schedulerProjects map[string]struct{ name, label string }
 
 func (c *Controller) schedulerProjects(ctx context.Context) schedulerProjects {
 	paths, err := c.scheduledProjects()
@@ -40,11 +40,23 @@ func (c *Controller) schedulerProjects(ctx context.Context) schedulerProjects {
 			paths[id] = p.location.dir
 		}
 	}
+	return projectNames(paths)
+}
+
+func projectNames(paths map[string]string) schedulerProjects {
 	names := schedulerProjects{}
+	counts := map[string]int{}
 	for id, path := range paths {
 		name := filepath.Base(path)
 		if name != "." && name != "/" && !strings.ContainsFunc(name, unicode.IsControl) {
-			names[id] = name
+			names[id] = struct{ name, label string }{name, name}
+			counts[familiarName(name)]++
+		}
+	}
+	for id, project := range names {
+		if counts[familiarName(project.name)] > 1 {
+			project.label += "@" + digestID(id)[:8]
+			names[id] = project
 		}
 	}
 	return names
@@ -60,16 +72,10 @@ func familiarName(name string) string {
 }
 
 func (p schedulerProjects) label(id string) string {
-	name := p[id]
-	if name == "" {
-		return id
+	if name := p[id].label; name != "" {
+		return name
 	}
-	for other, alias := range p {
-		if id != other && familiarName(alias) == familiarName(name) {
-			return name + "@" + digestID(id)[:8]
-		}
-	}
-	return name
+	return id
 }
 
 func (p schedulerProjects) choices() []string {
@@ -87,8 +93,8 @@ func (p schedulerProjects) resolve(literal string) (string, string) {
 	}
 	key := familiarName(literal)
 	var matches []string
-	for id, name := range p {
-		if key != "" && (key == familiarName(name) || key == familiarName(p.label(id))) {
+	for id, project := range p {
+		if key != "" && (key == familiarName(project.name) || key == familiarName(project.label)) {
 			matches = append(matches, id)
 		}
 	}
@@ -116,8 +122,8 @@ func (i schedulerIntent) direct(words string) bool {
 		return directInstruction(words, i.Intent, i.Host)
 	}
 	const boundary = `[^\pL\pN_@-]`
-	literal := regexp.MustCompile("(^|" + boundary + ")" + regexp.QuoteMeta(i.Project) + "(" + boundary + "|$)")
-	if strings.TrimSpace(i.Project) != i.Project || !literal.MatchString(i.Intent) {
+	literal, err := regexp.Compile("(^|" + boundary + ")" + regexp.QuoteMeta(i.Project) + "(" + boundary + "|$)")
+	if err != nil || strings.TrimSpace(i.Project) != i.Project || !literal.MatchString(i.Intent) {
 		return false
 	}
 	_, ok := instructionWithProject(words, i.Intent, i.Host, i.Project)
@@ -140,10 +146,10 @@ func (i schedulerIntent) projectChange(p schedulerProjects, owner fleet.OwnerPol
 	}
 	switch {
 	case i.Action == onlyProject && slices.Contains(owner.Excluded, id):
-		return "", "No change. Should I remove the exclusion of " + p.label(id) + " first?"
+		return "", "No change. Please remove the exclusion of " + p.label(id) + " first."
 	case i.Action == onlyProject && owner.Only != "" && owner.Only != id,
 		i.Action == excludeProject && owner.Only == id:
-		return "", "No change. Should I remove the exclusive rule for " + p.label(owner.Only) + " first?"
+		return "", "No change. Please remove the exclusive rule for " + p.label(owner.Only) + " first."
 	case i.Action == unonlyProject && owner.Only != id:
 		return "", "No change. Which exclusive rule did you mean?"
 	}
@@ -191,7 +197,7 @@ func (p schedulerProjects) projectResult(change fleet.PolicyChange, owner fleet.
 }
 
 func (p schedulerProjects) workTitle(r fleet.Request) string {
-	if p[r.Project] == "" {
+	if p[r.Project].name == "" {
 		return r.Title
 	}
 	return r.Title + " (" + p.label(r.Project) + ")"
