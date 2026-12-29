@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -164,7 +165,7 @@ func (w *wakeSchedule) coverage(op *store.WakeWrite) {
 			}
 		}
 	}
-	if w.Status == wakePending || w.Status == wakeCancelled || w.revocable() && !op.Finished {
+	if w.Status == wakePending || w.Status == wakeCancelled || (w.revocable() || w.Kind == wakeCommand) && !op.Finished {
 		return
 	}
 	for _, r := range w.Results {
@@ -241,7 +242,10 @@ func (c *Goals) wakeRPC(
 }
 
 func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Request) (any, error) {
-	if err := c.authorizeWake(ctx, actor, tool == "wake_inspect"); err != nil {
+	// Legacy conversations already own ordinary step delivery. Grouping
+	// those results needs neither a managed Goal nor a new source of work.
+	group := len(r.Steps) > 0 && len(r.Commands) == 0 && r.DesignID == "" && r.At == "" && r.ReconsiderAt == ""
+	if err := c.authorizeWake(ctx, actor, tool != "wake_when" || group); err != nil {
 		return nil, err
 	}
 	now := time.Now()
@@ -342,6 +346,12 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 		}
 		return c.visibleWake(ctx, prior)
 	}
+	// Protect both registration orders while preserving retries of existing IDs.
+	if sum, ok := strings.CutPrefix(r.ID, "steps-"); ok && len(sum) == 2*sha256.Size {
+		if _, e := hex.DecodeString(sum); e == nil && strings.ToLower(sum) == sum {
+			return wakeView{}, errors.New("wake id reserved for a step digest")
+		}
+	}
 	w := &wakeSchedule{Actor: actor, Kind: wakeExplicit, wakeView: wakeView{Request: r, Status: wakePending}}
 	if r.DesignID != "" {
 		fingerprint, allowed, _, e := c.Design(ctx, actor, r.DesignID)
@@ -417,7 +427,7 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 	return nil
 }
 
-func (c *Goals) authorizeWake(ctx context.Context, actor string, inspect bool) error {
+func (c *Goals) authorizeWake(ctx context.Context, actor string, ordinary bool) error {
 	if actor == "" || protocol.DeliverySession(actor) {
 		return errors.New("use a conversation or an ordinary step that can yield")
 	}
@@ -428,7 +438,7 @@ func (c *Goals) authorizeWake(ctx context.Context, actor string, inspect bool) e
 	switch row.Kind {
 	case store.KindEngine:
 		// Prior launches also receive ordinary digests and can read their references.
-		if inspect {
+		if ordinary {
 			return nil
 		}
 		if ok, e := c.DB.ManagedGoals(ctx, actor); e != nil || !ok {

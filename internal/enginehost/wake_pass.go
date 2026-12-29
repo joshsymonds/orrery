@@ -172,10 +172,7 @@ func (c *Goals) advanceWake(ctx context.Context, w *wakeSchedule, now time.Time)
 			return time.Time{}, nil
 		}
 	}
-	if w.Status == wakePending {
-		return c.decideWake(ctx, w, now, row.Kind)
-	}
-	return c.deliverWake(ctx, w, now, row.Kind)
+	return c.decideWake(ctx, w, now, row.Kind)
 }
 
 func (c *Goals) withdrawWake(ctx context.Context, w *wakeSchedule, now time.Time, reason string) error {
@@ -190,6 +187,8 @@ func (c *Goals) withdrawWake(ctx context.Context, w *wakeSchedule, now time.Time
 }
 
 func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
+	// An aggregate may have consumed a decided command while its
+	// individual delivery was refused by a busy session.
 	if w.Kind == wakeCommand {
 		handled, e := c.DB.CallerEventMarked(ctx, "command:"+w.ID, w.Actor)
 		if e != nil {
@@ -199,7 +198,10 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, 
 			return time.Time{}, c.withdrawWake(ctx, w, now, "included in wake")
 		}
 	}
-	return c.evaluateWake(ctx, w, now, kind)
+	if w.Status == wakePending {
+		return c.evaluateWake(ctx, w, now, kind)
+	}
+	return c.deliverWake(ctx, w, now, kind)
 }
 
 type designTrigger struct {
@@ -346,6 +348,10 @@ func (c *Goals) confirmWake(ctx context.Context, w *wakeSchedule, now time.Time,
 	}
 	if err != nil {
 		return time.Time{}, err
+	}
+	if d.mandatory && w.Reason == "Design "+w.DesignID+" changed" {
+		w.Status = wakePending
+		return c.commitDecision(ctx, w, now, kind, d, false)
 	}
 	if d.paused || len(visible) != len(w.Results) {
 		status, reason := wake.Evaluate(w.Request, now, visible, d.changed)

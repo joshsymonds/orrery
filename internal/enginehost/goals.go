@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -62,15 +63,15 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 	g.Revision = version + 1
 	data, err := json.Marshal(g)
 	return store.GoalWrite{
-		ID:      g.Session,
-		Version: g.Revision,
-		Active:  g.Open() || g.Settling,
-		Launch:  version == 0 && !g.Ready,
-		Resumed: g.Resumed,
-		Data:    data,
-	}, errors.Join(
-		err,
-	)
+			ID:      g.Session,
+			Version: g.Revision,
+			Active:  g.Open() || g.Settling,
+			Launch:  version == 0 && !g.Ready,
+			Resumed: g.Resumed,
+			Data:    data,
+		}, errors.Join(
+			err,
+		)
 }
 
 func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
@@ -348,6 +349,9 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 	if err != nil {
 		return err
 	}
+	if g.QueuedWrite != "" {
+		observeContinuation(g, turns, now)
+	}
 	for _, e := range events {
 		g.Cursor = e.Seq
 		switch e.Kind {
@@ -357,7 +361,7 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 			if !turns.owns(e.WriteID) {
 				continue
 			}
-			if e2 := observePrompt(g, e.Payload, now); e2 != nil {
+			if e2 := observePrompt(g, turns, e.WriteID, e.Payload, now); e2 != nil {
 				return e2
 			}
 		case "engine_turn_ended":
@@ -408,8 +412,7 @@ func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error
 			return errors.New("missing Goal wake")
 		}
 		if w.Status != wakePending {
-			g.Wake("wake "+w.ID+" "+w.Status+" "+w.Reason, now)
-			return nil
+			return c.receiveDecision(ctx, g, w, now)
 		}
 		// Only the scheduler may settle an explicit wait at its deadline.
 		// A pending record can be a stale snapshot after a failed read.
@@ -447,8 +450,9 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 		}
 		return time.Time{}, nil
 	}
-	// Explicit waits own their timer alongside their current snapshot.
-	if g.Status == goalWaiting && g.WakeID == "" {
+	// A settled Director decision can still be held for access. Keep its
+	// finite fallback even after it leaves the open schedule list.
+	if g.Status == goalWaiting && (g.WakeID == "" || now.Before(g.ReconsiderAt)) {
 		return soonerOf(g.Until, g.ReconsiderAt), nil
 	}
 	if !c.ready(&g) {
@@ -481,7 +485,7 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	text := g.Prompt(now)
 	var err error
 	if g.Caller == goalOwner {
-		err = c.Manager.DeliverCron(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
+		err = c.Manager.deliverGoal(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
 	} else {
 		err = c.Steps.DeliverChildEnd(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
 	}
@@ -491,7 +495,7 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	if err != nil {
 		g.Change(goalBlocked, err.Error(), now)
 	} else {
-		// The prompt event is the durable receipt, even across a crash before save.
+		// Track the queued write even when its start has yet to arrive.
 		if e := c.observe(ctx, g, now); e != nil {
 			return e
 		}
@@ -901,10 +905,27 @@ func (c *Goals) establish(
 	return c.setOwnerGoal(ctx, g, actor, a, now)
 }
 func (c *Goals) ready(g *goal.State) bool {
-	return g.Status == goalActive && g.Ready && !c.Manager.goalBusy(g.Session) && !c.Manager.waitingAttach(g.Session)
+	return g.Status == goalActive && g.Ready && g.QueuedWrite == "" && !c.Manager.goalBusy(g.Session) && !c.Manager.waitingAttach(g.Session)
 }
 
-func observePrompt(g *goal.State, payload string, now time.Time) error {
+// A queued owner continuation can still be discarded. Retain the write
+// across cursor advances and restarts until a start or answer consumes it.
+func observeContinuation(g *goal.State, turns goalTurns, now time.Time) {
+	id := g.QueuedWrite
+	if turns.owns(id) && turns.pending[id] != 0 && !slices.Contains(turns.running, id) {
+		return
+	}
+	g.QueuedWrite = ""
+	if !turns.owns(id) {
+		g.Revision++
+		return
+	}
+	g.Continuations++
+	g.Ready = false
+	g.Change(g.Status, "continued", now)
+}
+
+func observePrompt(g *goal.State, turns goalTurns, write, payload string, now time.Time) error {
 	var prompt struct {
 		ID     string `json:"promptId"`
 		Sender string `json:"sender"`
@@ -914,8 +935,9 @@ func observePrompt(g *goal.State, payload string, now time.Time) error {
 	}
 	if (prompt.Sender == store.PromptSenderCron || prompt.Sender == store.PromptSenderEvent) &&
 		prompt.ID == nextGoalPrompt(g) {
-		g.Continuations++
-		g.Change(g.Status, "continued", now)
+		g.QueuedWrite = write
+		observeContinuation(g, turns, now)
+		return nil
 	}
 	g.Ready = false
 	return nil

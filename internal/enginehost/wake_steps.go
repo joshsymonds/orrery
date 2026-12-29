@@ -17,6 +17,9 @@ const digestMinimum = 2
 // caller pass. No automatic turn is authorized by this migration. Later
 // starts see the marker even if the owner never explicitly recovers them.
 func (c *Goals) PrepareWakes(ctx context.Context) error {
+	if c.Manager != nil {
+		c.Manager.goals = c
+	}
 	const marker = "caller-wake-upgrade"
 	v, _, err := c.DB.SchedulingRecord(ctx, marker)
 	if err != nil {

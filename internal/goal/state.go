@@ -79,6 +79,7 @@ type State struct {
 	Received      []string          `json:"received,omitempty"`
 	Tokens        int64             `json:"tokens"`
 	Requests      int64             `json:"requests"`
+	QueuedWrite   string            `json:"queuedWrite,omitempty"`
 	Continuations int64             `json:"continuations"`
 	Cursor        int64             `json:"cursor"`
 	Instruction   int64             `json:"instructionSeq"`

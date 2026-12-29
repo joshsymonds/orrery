@@ -348,6 +348,7 @@ type Manager struct {
 	writer           *Writer
 	now              func() time.Time
 	notifier         NoticeSink
+	goals            *Goals
 	store            Store
 	logger           *slog.Logger
 	metrics          *telemetry.Daemon
@@ -2834,6 +2835,13 @@ func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, prompts 
 			if err := m.writer.Commit(ctx, live.id, op); err != nil {
 				return fmt.Errorf("reconcile carried prompt of session %s: %w", live.id, err)
 			}
+			continue
+		}
+		allowed, err := m.allowQueuedWake(ctx, live.id, prompt)
+		if err != nil {
+			return err
+		}
+		if !allowed {
 			continue
 		}
 		live.sess.ExpectPrompt(prompt.WriteID)

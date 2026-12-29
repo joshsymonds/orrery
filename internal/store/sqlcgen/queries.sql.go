@@ -2762,16 +2762,21 @@ func (q *Queries) ListHeadlineDueSessions(ctx context.Context) ([]ListHeadlineDu
 }
 
 const listHolderPrompts = `-- name: ListHolderPrompts :many
-SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text FROM events
+SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
+       CASE WHEN orrery_internal.project_json(events.payload)->>'sender' = 'event'
+            THEN COALESCE(orrery_internal.project_json(events.payload)->>'promptId','') ELSE '' END::text AS event_id FROM events
 WHERE events.session_id = $1 AND events.kind = 'engine_prompt' AND events.write_id <> ''
   AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
        OR events.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = $1)::json) AS item(value)))
+  AND NOT EXISTS (SELECT 1 FROM prompt_states ps WHERE ps.session_id=events.session_id
+                  AND ps.write_id=events.write_id AND ps.state IN ('discarded','canceled'))
 ORDER BY events.seq
 `
 
 type ListHolderPromptsRow struct {
 	WriteID string
 	Text    string
+	EventID string
 }
 
 func (q *Queries) ListHolderPrompts(ctx context.Context, id string) ([]ListHolderPromptsRow, error) {
@@ -2783,7 +2788,7 @@ func (q *Queries) ListHolderPrompts(ctx context.Context, id string) ([]ListHolde
 	var items []ListHolderPromptsRow
 	for rows.Next() {
 		var i ListHolderPromptsRow
-		if err := rows.Scan(&i.WriteID, &i.Text); err != nil {
+		if err := rows.Scan(&i.WriteID, &i.Text, &i.EventID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
