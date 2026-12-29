@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -428,6 +429,12 @@ func TestReservationUnconfirmedProbe(t *testing.T) {
 }
 
 func TestFirstApprovalAfterProbeCheck(t *testing.T) {
+	t.Run("approval first", func(t *testing.T) { checkFirstApproval(t, false) })
+	t.Run("probe first", func(t *testing.T) { checkFirstApproval(t, true) })
+}
+
+func checkFirstApproval(t *testing.T, committed bool) {
+	t.Helper()
 	f := newCaptureFixture(t)
 	var probes atomic.Int32
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
@@ -455,10 +462,32 @@ func TestFirstApprovalAfterProbeCheck(t *testing.T) {
 	if r, err := f.beforeProbe(ctx, dir, a, target, fl); err != nil || r != nil {
 		t.Fatal(r, err)
 	}
+	if committed {
+		if err := f.ledger.BeginProbe(ctx, fl.Reservation.Ticket); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s := f.state(t)
 	s.agreement().Repository = fresh
 	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools, Export: []string{"EXAMPLE_VALUE"}, Bindings: map[string]string{"EXAMPLE_VALUE": "private"}}, ""); err != nil {
 		t.Fatal(err)
+	}
+	if committed {
+		if err := f.save(ctx, s); !errors.Is(err, fleet.ErrBusy) {
+			t.Fatal("approved despite an unanswered probe", err)
+		}
+		if _, err := f.ledger.Acknowledge(ctx, fl.Reservation.Ticket, f.now()); err != nil {
+			t.Fatal(err)
+		}
+		s = f.state(t)
+		s.agreement().Repository = fresh
+		if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.save(ctx, s); err != nil {
+			t.Fatal("confirmed work held up approval", err)
+		}
+		return
 	}
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
