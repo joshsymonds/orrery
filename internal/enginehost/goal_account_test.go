@@ -383,3 +383,56 @@ func TestGoalAccountIncremental(t *testing.T) {
 		t.Fatalf("retained %d answers, running %v, usage %v", len(got.answers), got.running, got.usage)
 	}
 }
+
+// The peer may issue goal_update before the writer commits its started
+// lifecycle line. Its eventual usage and answer still belong to this Goal.
+func TestGoalReportBeforeStartReceipt(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	const id = "delayed"
+	addSessions(t, db, id)
+	m := NewManager(Config{Store: db})
+	live := &liveSession{id: id, turning: true}
+	m.sessions[id] = live
+	c := Goals{DB: db, Manager: m, Wake: func() {}}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EnginePrompt{ID: id, WriteID: "work", Sender: store.PromptSenderOwner},
+		store.EnginePromptState{ID: id, WriteID: "work", State: store.PromptQueued},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	var g goal.State
+	g.Ready = true
+	if err := g.Set(id, goalOwner, goal.Spec{Objective: "check", TokenBudget: 100}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(ctx, &g, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.apply(
+		ctx,
+		id,
+		"goal_update",
+		goal.Command{Session: id, Operation: "progress", Progress: "checked"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EnginePromptState{ID: id, WriteID: "work", State: store.PromptStarted},
+		store.EngineTurnEnded{ID: id, Answered: []string{"work"}},
+		store.EnginePrompt{ID: id, WriteID: "ordinary", Sender: store.PromptSenderOwner},
+		store.EngineTurnEnded{ID: id, Answered: []string{"ordinary"}},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	restart := Goals{DB: db}
+	g, err := restart.load(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns, err := restart.goalTurns(ctx, &g)
+	if err != nil || len(turns.usage) != 1 || turns.usage["work"] != "work" {
+		t.Fatalf("attribution %v, %v", turns.usage, err)
+	}
+}
