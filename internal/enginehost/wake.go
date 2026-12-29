@@ -397,6 +397,11 @@ func (c *Goals) cancelWake(ctx context.Context, actor, id string, now time.Time)
 		return wakeView{}, errors.New("unknown wake id")
 	}
 	if w.Status == wakePending {
+		if len(w.Steps) > 0 {
+			if e := c.refreshPendingSteps(ctx, w); e != nil {
+				return wakeView{}, e
+			}
+		}
 		w.Status, w.Reason = wakeCancelled, "wait cancelled"
 		if saveErr := c.saveWake(ctx, w, now, true); saveErr != nil {
 			return wakeView{}, saveErr

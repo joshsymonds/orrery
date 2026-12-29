@@ -26,7 +26,7 @@ func (m *Manager) deliverGoal(ctx context.Context, req DeliverRequest) error {
 // private outcomes behind wake_inspect even when receipt is authorized.
 func (c *Goals) receiveDecision(ctx context.Context, g *goal.State, w *wakeSchedule, now time.Time) error {
 	reason := "wake " + w.ID + " " + w.Status + " " + w.Reason
-	if w.revocable() {
+	if len(w.Scoped) > 0 || w.designWon() {
 		allowed, err := c.canDisclose(ctx, w)
 		if err != nil {
 			return err
@@ -43,9 +43,13 @@ func (c *Goals) receiveDecision(ctx context.Context, g *goal.State, w *wakeSched
 	return nil
 }
 
+func (w *wakeSchedule) designWon() bool {
+	return w.DesignID != "" && w.Reason == "Design "+w.DesignID+" changed"
+}
+
 func (c *Goals) canDisclose(ctx context.Context, w *wakeSchedule) (bool, error) {
 	d, err := c.designTrigger(ctx, w)
-	if err != nil || d.revoked || d.paused || d.mandatory && w.Reason == "Design "+w.DesignID+" changed" {
+	if err != nil || d.revoked || (d.paused || d.mandatory) && w.designWon() {
 		return false, err
 	}
 	visible, err := c.visibleResults(ctx, w)

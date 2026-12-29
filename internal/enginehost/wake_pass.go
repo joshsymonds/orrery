@@ -349,7 +349,7 @@ func (c *Goals) confirmWake(ctx context.Context, w *wakeSchedule, now time.Time,
 	if err != nil {
 		return time.Time{}, err
 	}
-	if d.mandatory && w.Reason == "Design "+w.DesignID+" changed" {
+	if d.mandatory && w.designWon() {
 		w.Status = wakePending
 		return c.commitDecision(ctx, w, now, kind, d, false)
 	}
