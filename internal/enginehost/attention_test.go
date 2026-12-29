@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -218,7 +219,7 @@ func TestWakeNoticeDeferredOwnerReply(t *testing.T) {
 	db, _ := openStore(t)
 	addSessions(t, db, id)
 	sink := &fakeSink{}
-	m := newNoticeManagerOn(t, db, fakeClaudePath(t), sink)
+	m := &Manager{store: db, notifier: sink, logger: slog.New(slog.DiscardHandler)}
 	working, done := "working", "done"
 	err := db.ApplyEngine(ctx, []store.EngineOp{
 		store.EnginePrompt{ID: id, WriteID: "owner", Sender: store.PromptSenderOwner, Text: "question"},
