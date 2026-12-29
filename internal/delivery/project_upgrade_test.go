@@ -90,6 +90,13 @@ func TestAutomaticHostRecipe(t *testing.T) {
 	y.write("flake.nix", "{}")
 	y.write("flake.lock", "original")
 	y.commitCheckout()
+	if err = os.Remove(filepath.Join(y.repo, projectFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = plan("first"); err == nil {
+		t.Error("selected HEAD ignored a missing recipe before first approval")
+	}
+	y.git("restore", projectFile)
 	configured, err := plan("configured")
 	if err != nil || configured.Environment.Recipe.Activate != flakeTools {
 		t.Fatal("missing flake approval", err)
@@ -255,30 +262,42 @@ func TestLegacyRemoteProject(t *testing.T) {
 	if err := persist(profilePath(y.root, key), env); err != nil {
 		t.Fatal(err)
 	}
-	y.checkOfflineClone()
-	expected := gitProject("desk", id.CommonId)
-	if got, _ := y.schedulerProjects(ctx).resolve(filepath.Base(y.repo)); got != expected {
-		t.Errorf("legacy rule targets %q, want %q", got, expected)
-	}
+	y.checkOfflineClone(gitProject("desk", id.CommonId))
 }
 
-func (y *yard) checkOfflineClone() {
+func (y *yard) checkOfflineClone(remote string) {
 	y.t.Helper()
 	ctx := y.t.Context()
 	online := y.steps
+	y.Controller = y.restarted()
 	y.steps = placementSteps(hostexec.Map{})
-	defer func() { y.steps = online }()
 	name := filepath.Base(y.repo)
 	clone := filepath.Join(y.t.TempDir(), name)
 	y.git("clone", "-q", y.repo, clone)
 	remoteThreadRows(y.t, y, store.EngineAdd{ID: "clone", Kind: store.KindEngine, Host: y.host, Dir: clone})
-	projects := y.schedulerProjects(ctx)
-	if id, reply := projects.resolve(name); id != "" || !strings.Contains(reply, "desk") {
-		y.t.Errorf("offline source allowed an ambiguous exclusion: %q %q", id, reply)
+	if err := y.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
+		y.t.Fatal(err)
+	}
+	words := "Exclude " + name + " from builder"
+	y.Scheduler = scriptedScheduling(projectAnswer("exclude", name, words))
+	reply, err := y.schedulerTurn(ctx, "offline", words, "")
+	local := gitProject(y.host, sourceID(filepath.Join(clone, ".git")))
+	choice := name + "@" + digestID(local)[:8]
+	if err != nil || !strings.Contains(reply, "desk") || !strings.Contains(reply, choice) ||
+		len(schedulerSnapshot(y.t, y.Controller).Hosts[0].Owner.Excluded) != 0 {
+		y.t.Errorf("offline source allowed an ambiguous exclusion: %q %v", reply, err)
+	}
+	if id, _ := y.schedulerProjects(ctx).resolve(choice); id != local {
+		y.t.Error("cannot select qualified local clone", id)
+	}
+	y.steps = online
+	if got, _ := y.schedulerProjects(ctx).resolve(name + "@" + digestID(remote)[:8]); got != remote {
+		y.t.Errorf("legacy rule targets %q, want %q", got, remote)
 	}
 }
 
-func TestLegacyRetainedProject(t *testing.T) {
+func legacyRetainedProject(t *testing.T) (*yard, *state, string) {
+	t.Helper()
 	y := newYard(t)
 	ctx := t.Context()
 	y.write(projectFile, projectTOML)
@@ -297,7 +316,18 @@ func TestLegacyRetainedProject(t *testing.T) {
 	if err := y.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	want := gitProject("desk", projectIdentity(ctx, t, y.repo).CommonId)
+	return y, s, gitProject("desk", projectIdentity(ctx, t, y.repo).CommonId)
+}
+
+func TestLegacyClosedRemote(t *testing.T) {
+	y, s, remote := legacyRetainedProject(t)
+	y.edit(s.id, func(s *state) { s.Delivered = &v1.Fulfillment{Explanation: "done"} })
+	y.checkOfflineClone(remote)
+}
+
+func TestLegacyRetainedProject(t *testing.T) {
+	y, s, want := legacyRetainedProject(t)
+	ctx := t.Context()
 	key := sourceKey(s.Environment)
 	p := y.sourceProfile(key)
 	if p == nil || y.checkScheduledGrant("builder", p) == nil {
@@ -322,6 +352,8 @@ func TestLegacyRetainedProject(t *testing.T) {
 	if got := y.scheduledProject(key); got != want {
 		t.Error("Design still unresolved before Scheduler conversation", got)
 	}
+	y.Controller = y.restarted()
+	y.steps = placementSteps(hostexec.Map{})
 	if got, _ := y.schedulerProjects(ctx).resolve(filepath.Base(y.repo)); got != want {
 		t.Error("recovered the wrong Scheduler name", got)
 	}
@@ -329,6 +361,8 @@ func TestLegacyRetainedProject(t *testing.T) {
 		t.Errorf("legacy Design request resolves to %s, want %s", got, want)
 	}
 	next := y.state("next")
+	y.steps = online
+	a := s.agreement()
 	if err := y.selectCheckout(ctx, next, "talk", a); err != nil {
 		t.Fatal(err)
 	}

@@ -194,7 +194,7 @@ func (c *Controller) sessionEnvironment(
 		return nil, invalid("source node must report the Git checkout identity")
 	}
 	if host == "" || host == c.host {
-		return c.localSessionProfile(ctx, id, dir, "")
+		return c.localSessionProfile(ctx, id, "")
 	}
 	var bound mappedSource
 	err := readPrivate(profilePath(c.root, "mapped-"+checkoutVersion(host, id)), &bound)
@@ -212,7 +212,7 @@ func (c *Controller) sessionEnvironment(
 	if err != nil {
 		return nil, err
 	}
-	return c.localSessionProfile(ctx, local, repo, bound.Source)
+	return c.localSessionProfile(ctx, local, bound.Source)
 }
 
 func (m mappedSource) matches(i *v1.Invocation, host, dir string) bool {
@@ -253,7 +253,7 @@ func (c *Controller) mappedRepository(ctx context.Context, host, dir string, bou
 func (c *Controller) localSessionProfile(
 	ctx context.Context,
 	id *wire.CheckoutIdentity,
-	dir, mapped string,
+	mapped string,
 ) (*v1.ProjectEnvironment, error) {
 	env := &v1.ProjectEnvironment{Host: c.host, Repository: id.Common, Worktree: id.Admin}
 	c.sourceMu.Lock()
@@ -268,7 +268,7 @@ func (c *Controller) localSessionProfile(
 	if p := c.sourceProfile(key); p != nil {
 		// A discovered Design recipe must not mask a new checkout
 		// configuration or authorize its activation in an ordinary session.
-		if mapped == "" && (p.FromCheckout || p.FromHost && exists(dir, projectFile)) {
+		if mapped == "" && (p.FromCheckout || p.FromHost) {
 			return c.hostToolsProfile(c.host, id, "")
 		}
 		return c.publicCommandProfile(p)

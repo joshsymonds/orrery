@@ -234,7 +234,7 @@ func (c *Controller) sessionProject(
 	selection.CommandProject = project
 	if project.Configuration == "" {
 		if standalone {
-			err = c.bareProject(env, project.CheckoutId)
+			env, err = c.bareProject(env, project)
 		}
 		return env, selection, err
 	}
@@ -265,17 +265,26 @@ func (c *Controller) checkoutEnvironment(
 }
 
 // Even a versionless standalone approval requires its configured inputs.
-func (c *Controller) bareProject(env *v1.ProjectEnvironment, checkout string) error {
+func (c *Controller) bareProject(
+	env *v1.ProjectEnvironment, project *wire.CommandProject,
+) (*v1.ProjectEnvironment, error) {
 	c.sourceMu.Lock()
 	defer c.sourceMu.Unlock()
-	if err := c.hostToolsCurrent(env.Version); err != nil {
-		return err
+	key := sourceKey(&v1.ProjectEnvironment{Host: env.Host, CheckoutId: project.CheckoutId})
+	if project.CheckoutId != "" && (c.knownSources[key] != nil || exists(filepath.Join(c.root, "profiles"), key)) {
+		return nil, stale("restore the approved .orrery.toml")
 	}
-	key := sourceKey(&v1.ProjectEnvironment{Host: env.Host, CheckoutId: checkout})
-	if checkout != "" && (c.knownSources[key] != nil || exists(filepath.Join(c.root, "profiles"), key)) {
-		return stale("restore the approved .orrery.toml")
+	// Keep the discovered host profile only for a genuinely bare checkout.
+	if env.Host == c.host {
+		key := sourceWithIDs(env, project.Checkout.CommonId, project.Checkout.AdminId)
+		if p := c.sourceProfile(key); p != nil && p.FromHost {
+			if err := c.checkOrigin(env.Version, "", ""); err != nil {
+				return nil, err
+			}
+			return c.publicCommandProfile(p)
+		}
 	}
-	return nil
+	return env, c.hostToolsCurrent(env.Version)
 }
 
 func (c *Controller) retainedEnvironment(
@@ -295,6 +304,13 @@ func (c *Controller) retainedEnvironment(
 	}
 	if err := c.checkOrigin(fallback.Version, key, retained); err != nil {
 		return nil, err
+	}
+	// The source may have been offline during upgrade. This inspection
+	// already verified the path-bound checkout ID and both Git identities.
+	if fallback.Host != c.host && (missingOrigin(c.knownSources[key]) || missingOrigin(c.knownSources[retained])) {
+		if err := c.saveOrigin(key, fallback.Version); err != nil {
+			return nil, err
+		}
 	}
 	p := c.sourceProfile(retained)
 	if p == nil {
@@ -408,7 +424,7 @@ func (c *Controller) useProject(
 	previous := c.sourceProfile(p.Source)
 	if previous != nil {
 		if withinProject(previous, p) {
-			if previous.Public.OriginVersion == p.Public.OriginVersion &&
+			if c.originVersion(previous.Public) == p.Public.OriginVersion &&
 				proto.Equal(previous.Public.Recipe.Scheduling, p.Public.Recipe.Scheduling) {
 				return previous.Public, nil
 			}

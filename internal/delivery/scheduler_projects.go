@@ -19,20 +19,24 @@ import (
 type schedulerProjects map[string]schedulerProject
 
 type schedulerProject struct {
-	name   string            // stable name for status and policy readback
-	labels map[string]string // familiar name to qualified choice
+	name           string            // stable name for status and policy readback
+	labels         map[string]string // familiar name to qualified choice
+	unverifiedHost string
 }
 
 type projectAlias struct{ id, path string }
 
 func (c *Controller) schedulerProjects(ctx context.Context) schedulerProjects {
-	c.recoverOrigins(ctx)
 	return c.projectLabels(ctx, true)
 }
 
 // Status only needs labels. Revalidate local identities with Git when
 // resolving a conversation that can change policy.
 func (c *Controller) projectLabels(ctx context.Context, forPolicy bool) schedulerProjects {
+	var unresolved map[string]*v1.ProjectCheckout
+	if forPolicy {
+		unresolved = c.recoverOrigins(ctx)
+	}
 	paths, err := c.scheduledProjects()
 	if err != nil {
 		return nil
@@ -62,7 +66,19 @@ func (c *Controller) projectLabels(ctx context.Context, forPolicy bool) schedule
 			aliases = append(aliases, projectAlias{id, p.location.dir})
 		}
 	}
-	return projectNames(paths, aliases...)
+	// Count offline checkouts when qualifying a clone, but never offer
+	// an unverified source key as a policy target.
+	for key, src := range unresolved {
+		paths[key] = src.Directory
+	}
+	names := projectNames(paths, aliases...)
+	for key, src := range unresolved {
+		if p, ok := names[key]; ok {
+			p.unverifiedHost = src.Host
+			names[key] = p
+		}
+	}
+	return names
 }
 
 // Retention copies Git history to the controller. Replace that profile
@@ -150,6 +166,9 @@ func (p schedulerProjects) label(id string) string {
 func (p schedulerProjects) choices() []string {
 	names := make([]string, 0, len(p))
 	for _, project := range p {
+		if project.unverifiedHost != "" {
+			continue
+		}
 		for _, label := range project.labels {
 			names = append(names, label)
 		}
@@ -165,14 +184,29 @@ func (p schedulerProjects) resolve(literal string) (string, string) {
 	key := familiarName(literal)
 	var match string
 	var matches []string
+	var unavailable []string
 	for id, project := range p {
 		for name, label := range project.labels {
 			if key == name || key == familiarName(label) {
+				if project.unverifiedHost != "" {
+					unavailable = append(unavailable, project.unverifiedHost)
+					break
+				}
 				match = id
 				matches = append(matches, label)
 				break
 			}
 		}
+	}
+	if len(unavailable) != 0 {
+		slices.Sort(unavailable)
+		reply := "No change. Reconnect the checkout on " + strings.Join(slices.Compact(unavailable), ", ") +
+			" so I can verify its identity."
+		if len(matches) != 0 {
+			slices.Sort(matches)
+			reply += " For another project, repeat the instruction with " + strings.Join(matches, " or ") + "."
+		}
+		return "", reply
 	}
 	switch len(matches) {
 	case 1:

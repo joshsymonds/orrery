@@ -96,12 +96,13 @@ func (c *Controller) legacyOrigins(ctx context.Context) map[string]*v1.ProjectCh
 	return pending
 }
 
-func (c *Controller) recoverOrigins(ctx context.Context) {
+func (c *Controller) recoverOrigins(ctx context.Context) map[string]*v1.ProjectCheckout {
 	pending := c.legacyOrigins(ctx)
 	ctx, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
 	for key, src := range pending {
 		if c.savedOrigin(key) != "" {
+			delete(pending, key)
 			continue
 		}
 		p, failure := c.readCheckout(ctx, src.Host, src.Directory, checkoutCommand)
@@ -109,22 +110,31 @@ func (c *Controller) recoverOrigins(ctx context.Context) {
 			p.Checkout.GetAdminId() == "" {
 			continue
 		}
-		if err := c.saveOrigin(key, checkoutVersion(src.Host, p.Checkout)); err != nil {
+		c.sourceMu.Lock()
+		err := c.saveOrigin(key, checkoutVersion(src.Host, p.Checkout))
+		c.sourceMu.Unlock()
+		if err != nil {
 			c.log.ErrorContext(ctx, "recover remote checkout identity", "error", err)
+			continue
 		}
+		delete(pending, key)
 	}
+	return pending
+}
+
+func missingOrigin(e *v1.ProjectEnvironment) bool {
+	return e != nil && e.OriginVersion == ""
 }
 
 // Publication can precede reconnection of a legacy source. Keep the
 // approval index in sync when a later inspection establishes its identity.
+// The caller holds sourceMu.
 func (c *Controller) saveOrigin(key, version string) error {
-	c.sourceMu.Lock()
-	defer c.sourceMu.Unlock()
 	if err := persist(profilePath(c.root, "origin-"+key), version); err != nil {
 		return err
 	}
 	for _, k := range []string{key, c.retainedSource(key)} {
-		if e := c.knownSources[k]; e != nil && e.OriginVersion == "" {
+		if e := c.knownSources[k]; missingOrigin(e) {
 			e.OriginVersion = version
 		}
 	}
