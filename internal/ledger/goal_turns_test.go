@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -47,5 +48,49 @@ func TestGoalUsageMixedPriority(t *testing.T) {
 	got, err = l.GoalTurnUsage(ctx, id, 11, owned)
 	if err != nil || got.Tokens != 70 || got.Requests != 0 || !got.Incomplete {
 		t.Fatalf("summary fallback: %+v %v", got, err)
+	}
+}
+
+// Each pass reads the same open Goal, as on a scheduler kick from another session.
+func BenchmarkGoalUsageMixedPriority(b *testing.B) {
+	for _, n := range []int64{64, 256, 1024} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			l := observations(b)
+			ctx := b.Context()
+			const id = "shared"
+			owned := make(map[string]string)
+			batch := []ledger.Execution{{Session: id, Action: "session", At: 1}}
+			for i := range n {
+				event, goal := fmt.Sprintf("event%d", i), fmt.Sprintf("goal%d", i)
+				owned[event], owned[goal] = event, event
+				at := i * 20
+				batch = append(batch,
+					ledger.Execution{Session: id, Action: "prompt", At: at + 2, Ref: event},
+					ledger.Execution{Session: id, Action: "taken", At: at + 3, Ref: event},
+					ledger.Execution{Session: id, Action: "prompt", At: at + 4, Ref: goal},
+					ledger.Execution{Session: id, Action: "taken", At: at + 5, Ref: goal},
+					ledger.Execution{Session: id, Action: "turn_end", At: at + 20, Answered: []string{event, goal}, Outcome: "success"},
+				)
+				start := ledger.Start{Context: id, StartedAt: 1, ObservedMS: at + 10}
+				u := session.Usage{ThreadID: "thread", TurnID: event, InputTokens: (i + 1) * 40, OutputTokens: (i + 1) * 8}
+				if err := l.RecordCodex(ctx, ledger.NativeStart("host", start, u), u); err != nil {
+					b.Fatal(err)
+				}
+				if err := l.RecordClaude(ctx, id, at + 20, &session.Report{
+					Summary: true, WriteID: goal, Input: new(int64(55)), Output: new(int64(15)),
+				}); err != nil {
+					b.Fatal(err)
+				}
+			}
+			if err := l.Observe(ctx, batch); err != nil {
+				b.Fatal(err)
+			}
+			for b.Loop() {
+				got, err := l.GoalTurnUsage(ctx, id, 1, owned)
+				if err != nil || got.Tokens != 48*n || got.Requests != n || got.Incomplete || got.Billed != nil {
+					b.Fatalf("mixed turn native priority: %+v %v", got, err)
+				}
+			}
+		})
 	}
 }
