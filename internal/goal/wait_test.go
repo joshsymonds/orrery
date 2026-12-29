@@ -33,29 +33,55 @@ func restoreGoal(t *testing.T, g goal.State) goal.State {
 
 func TestWaitSnapshot(t *testing.T) {
 	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
-	for name, input := range map[string]string{
-		"step":   `{"status":"waiting","dependency":"child","reconsiderAt":"2026-12-28T10:27:00Z"}`,
-		"timer":  `{"status":"waiting","reconsiderAt":"2026-12-28T10:27:00Z"}`,
-		"wake":   `{"status":"waiting","wakeId":"build","reconsiderAt":"2026-12-28T10:27:00Z"}`,
-		"spaced": `{"status":"waiting","wakeId":"build ","reconsiderAt":"2026-12-28T10:27:00Z"}`,
-		"legacy": `{"status":"waiting","dependency":"child"}`,
+	for name, tc := range map[string]struct {
+		input          string
+		wantDependency string
+		wantWakeID     string
+		wantDelay      time.Duration
+	}{
+		"step": {
+			input:          `{"status":"waiting","dependency":"child","reconsiderAt":"2026-12-28T10:27:00Z"}`,
+			wantDependency: "child",
+			wantDelay:      27 * time.Minute,
+		},
+		"timer": {
+			input:     `{"status":"waiting","reconsiderAt":"2026-12-28T10:27:00Z"}`,
+			wantDelay: 27 * time.Minute,
+		},
+		"wake": {
+			input:      `{"status":"waiting","wakeId":"build","reconsiderAt":"2026-12-28T10:27:00Z"}`,
+			wantWakeID: "build",
+			wantDelay:  27 * time.Minute,
+		},
+		"spaced": {
+			input:      `{"status":"waiting","wakeId":"build ","reconsiderAt":"2026-12-28T10:27:00Z"}`,
+			wantWakeID: "build ",
+			wantDelay:  27 * time.Minute,
+		},
+		"legacy": {
+			input:          `{"status":"waiting","dependency":"child"}`,
+			wantDependency: "child",
+			wantDelay:      time.Hour,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := startGoal(t, now)
 			var c goal.Command
-			if err := json.Unmarshal([]byte(input), &c); err != nil {
+			if err := json.Unmarshal([]byte(tc.input), &c); err != nil {
 				t.Fatal(err)
 			}
 			if err := g.Report(c, now); err != nil {
 				t.Fatal(err)
 			}
 			saved := restoreGoal(t, g)
-			want := now.Add(27 * time.Minute)
-			if name == "legacy" {
-				want = now.Add(time.Hour)
+			if saved.WakeID != tc.wantWakeID {
+				t.Errorf("saved wake ID %q, want %q", saved.WakeID, tc.wantWakeID)
 			}
-			if !saved.ReconsiderAt.Equal(want) || saved.Dependency != c.Dependency || saved.WakeID != c.WakeID {
-				t.Fatalf("saved wait %+v, want reconsideration at %v", saved, want)
+			if saved.Dependency != tc.wantDependency {
+				t.Errorf("saved dependency %q, want %q", saved.Dependency, tc.wantDependency)
+			}
+			if want := now.Add(tc.wantDelay); !saved.ReconsiderAt.Equal(want) {
+				t.Errorf("saved reconsideration at %v, want %v", saved.ReconsiderAt, want)
 			}
 		})
 	}
