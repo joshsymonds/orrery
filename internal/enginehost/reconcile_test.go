@@ -213,6 +213,14 @@ func (f failingStore) PromptWrite(context.Context, string, string) (store.Prompt
 	return store.PromptWrite{}, false, f.err
 }
 
+func (f failingStore) NoticePrompts(context.Context, string) ([]store.NoticePrompt, error) {
+	return nil, f.err
+}
+
+func (f failingStore) DeferredReply(context.Context, string, int64) (string, error) {
+	return "", f.err
+}
+
 func (f failingStore) PromptsOfWrites(context.Context, string, []string) ([]store.WritePrompt, error) {
 	return nil, f.err
 }

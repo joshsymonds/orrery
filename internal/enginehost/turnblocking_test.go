@@ -49,6 +49,10 @@ type blockingStore struct {
 	state store.TurnBlocking
 }
 
+func (st blockingStore) NoticePrompts(context.Context, string) ([]store.NoticePrompt, error) {
+	return nil, nil
+}
+
 func (st blockingStore) StoredBlocking(context.Context, string) (store.TurnBlocking, error) {
 	return st.state, nil
 }

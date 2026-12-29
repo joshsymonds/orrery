@@ -147,6 +147,8 @@ type Store interface {
 	EnginePromptSent(ctx context.Context, sessionID, promptID string) (bool, error)
 	PromptWrite(ctx context.Context, id, promptID string) (store.PromptWrite, bool, error)
 	PromptsOfWrites(ctx context.Context, id string, writeIDs []string) ([]store.WritePrompt, error)
+	NoticePrompts(ctx context.Context, id string) ([]store.NoticePrompt, error)
+	DeferredReply(ctx context.Context, id string, turnSeq int64) (string, error)
 	DeleteSessionCronJobs(ctx context.Context, session string) (int, error)
 	RenameSession(ctx context.Context, id, title string) error
 }
@@ -3071,7 +3073,7 @@ func (m *Manager) settleIdleHeld(ctx context.Context, live *liveSession) {
 		m.logger.WarnContext(ctx, "record idle held session done", "session", live.id, "err", err)
 		return
 	}
-	m.notify(ctx, live.id, live.dir, string(protocol.StateDone), "")
+	m.notifyDone(ctx, live, "")
 }
 
 // busy reports whether live has a turn running, an open request, a background task, or a hand-off the next prompt has
@@ -4088,6 +4090,10 @@ func (m *Manager) tellOwner(ctx context.Context, live *liveSession, rec recorded
 		return
 	}
 	if state, body, notify := eventNotice(rec.event, rec.reply, rec.interrupted); notify {
+		if state == string(protocol.StateDone) {
+			m.notifyDone(ctx, live, body)
+			return
+		}
 		options, request := requestChoices(rec.event)
 		m.notifyNotice(ctx, Notice{
 			Session: live.id, Dir: live.dir, State: state, Body: body, Options: options, Request: request,
