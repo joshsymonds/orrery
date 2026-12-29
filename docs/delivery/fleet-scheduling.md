@@ -14,6 +14,25 @@ waiting commands. A host label describes scheduling policy. A fresh sample alone
 not establish that a particular request has permission or fits. Opening the conversation
 does not sample machines or start a model.
 
+Name a project and an enrolled host in the same instruction. For example, “Prefer
+‘Common Frame’ on builder” favors that project when equally eligible work competes.
+Other projects can use idle capacity. Ask to stop preferring Common Frame on builder
+to remove just that preference. A preference grants no spending authority.
+
+“Make builder Common Frame only” keeps other scheduled work off builder even when idle.
+Common Frame can still run elsewhere. “Replace builder’s exclusive project with Atlas”
+switches the rule in one edit. Other projects remain blocked throughout the switch.
+“Exclude Common Frame from builder” keeps that project off the host. Remove a project's
+exclusion before making it exclusive. End exclusivity before excluding the same project.
+If a worker start is unconfirmed, check the reply and retry once it is resolved.
+
+Use the familiar checkout name. Spaces, hyphens, underscores and case do not distinguish
+projects. Use the exact name for a checkout made up entirely of separators, such as
+`_`. If names overlap, repeat the instruction with the qualified name from the reply.
+If a checkout disappears, use the project ID shown on its rule to remove it.
+Quoting the project name is fine. Reporting someone else's instruction or
+quoting the whole request leaves policy unchanged.
+
 Ask for a standing preference such as “Keep the media server lightly loaded.” The planner
 prefers to place less CPU there when comparable alternatives fit. It can still put work
 there, including when other hosts are busy. This preference imposes no CPU quota. Sampled
@@ -26,12 +45,14 @@ Ask to end the reservation early or remove a standing preference separately. Exp
 automatic across controller restarts, including when no conversation is open. Neither
 cancellation nor expiry lifts an operator drain.
 
-Only commands that request Scheduling participate. The conversation cannot commission a
-capture, authorize access, move a session or change sharing, budgets or a manual host.
+These rules govern scheduled commands, including those pinned to a host. Existing runs
+continue. The conversation cannot commission a capture, authorize access, move a session
+or change sharing, budgets or direct commands.
 A trusted message records one decision and absolute expiry before applying it to the
 observed host policy. Retrying the message cannot extend it or cancel a replacement.
-Status replies use the ledger and the latest placement explanations. A controller that
-has not yet planned the queue can report a request as queued without an explanation.
+Ask “Why is this command waiting?” to see the current rules and the last placement
+decision. Active work keeps the reason recorded at admission across edits and restarts.
+Queued work shows a pending decision until the controller has planned it.
 
 ## Owner controls
 
@@ -65,12 +86,18 @@ boot has actually been lost. It retires the boot and can permit replacement. A m
 failure is insufficient evidence of loss. Watch the account for unresolved cleanup or budget holds.
 Disabling placement or sharing keeps history and existing work.
 
-Enrollment grants no access to a project. For ordinary commands use the
-[checkout configuration](../command-placement.md#schedule-from-a-new-project).
-It permits free placement on the named hosts and carries no private bindings.
-For an explicit Delivery environment, approve the entire project recipe with
-`orrery delivery control` on the owner socket. For example, given an existing locked flake
-and two already enrolled hosts, an approval could be
+### Migrating existing projects
+
+Enrollment makes a compatible host eligible for public scheduled work from every project.
+A saved `scheduling.hosts` list naming only A leaves newly enrolled B eligible. Removing A
+from that list withdraws its scheduling consent for private bindings. To restrict public
+work, ask the Scheduler to exclude a project or dedicate a host to one project. Pause
+placement during migration if you need to establish restrictions before new starts.
+Direct placement and its separate `commandHosts` rules are unchanged.
+
+Use `orrery delivery control` on the owner socket to approve a complete project recipe
+when you need activation, output collection, private bindings or spending authority.
+For example, a locked flake with a report output can use
 
 ```json
 {
@@ -78,7 +105,6 @@ and two already enrolled hosts, an approval could be
   "environment": {
     "activate": "flake", "shell": "ci",
     "scheduling": {
-      "hosts": [{"host": "a"}, {"host": "b"}],
       "budgetMicros": 0,
       "outputs": [{"argv": ["./bench"], "paths": ["report.json"]}]
     }
@@ -86,8 +112,11 @@ and two already enrolled hosts, an approval could be
 }
 ```
 
-A zero Design budget permits only free placement. An additional `bindings:true` on a host
-grant and the existing project binding permission are both necessary for private data.
+A missing or zero budget permits only free placement. Each Design has its own account.
+Ordinary operations on an approved source share one account across sessions and operation IDs.
+A preference supplies no spending authority. To schedule private files or values on a remote
+worker, authorize it in both `bindingHosts` and `scheduling.hosts` with `bindings:true`.
+The source host still needs the scheduling consent for private inputs.
 Retain existing recipe approvals when changing policy. The input version stays stable on
 a scheduling-only edit. Actual binding changes require a different version. Project policy
 is read again during placement and sharing. Same-user access is a trust boundary. Do not
@@ -96,10 +125,22 @@ approve a command or host that cannot be trusted with the inputs.
 ## Request and read
 
 Run these calls through MCP or as JSON on stdin to `orrery tool run_command`.
-A session can use an existing project environment and its scheduling grants without a Design.
-Run from the Git workspace root. A committed `.orrery.toml` identifies a standalone project
-on the source node. Without that file a remote checkout needs a recorded mapping to a
-configured controller project. Ordinary sessions receive no private Delivery bindings.
+Run from a committed Git workspace root. An ordinary local or remote session needs no Design,
+project registration, mapping or host list. The source node reports its Git checkout identity
+with the snapshot. An unconfigured checkout uses host tools. For optional resource defaults
+and activation see [checkout configuration](../command-placement.md#schedule-from-a-new-project).
+A configured checkout or mapped
+workspace uses its approved public inputs. Restore a damaged approval before scheduling.
+Ordinary sessions receive no private Delivery bindings. Linked worktrees share project
+placement rules while their environments and spending accounts remain distinct. A clone
+is a separate project. A remote role workspace must match the checkout recorded at
+placement to use the controller's public approval. If the workspace was replaced or
+predates identity tracking, use a fresh checkout or place the role again. When an
+unstarted host-tools request predates a new approval, cancel it and resubmit with a
+new operation ID to use the approved environment. If a worker start is still unconfirmed,
+retry the first approval once the worker confirms a start or cancellation. An unresolved
+pre-upgrade project with an outstanding start also holds up new hard restrictions on
+that worker. Restore the source approval so the Scheduler can identify the project again.
 Use `quiet` to isolate measurements and request a fresh run for timing or external effects.
 
 ```json

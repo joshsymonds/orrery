@@ -23,9 +23,7 @@ func replayExample(arrivals ...time.Duration) world {
 func TestReplayCleanupAtLoss(t *testing.T) {
 	t.Parallel()
 	w := replayExample(0)
-	for i := range 2 {
-		w.hosts[i].Projects = []string{"other"}
-	}
+	w.tasks[0].request.Hosts = []string{w.hosts[2].ID}
 	w.hosts[2].BytesPerSecond = gib
 	w.joins = 31 * time.Second
 	w.dies = w.joins + 65*time.Second

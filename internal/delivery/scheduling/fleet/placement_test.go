@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,6 +78,69 @@ func TestQuietHostExcludesTheThirdRequestAndSaysWhy(t *testing.T) {
 	}
 }
 
+func TestChosenWaitIsVisibleBeforeNextRound(t *testing.T) {
+	t.Parallel()
+	y := newYard(t, offering)
+	b := hostB()
+	b.MicrosPerHour = 12000
+	y.join(b)
+	y.must(y.SetBudget(t.Context(), "design", 4000))
+	y.enqueue(job("run", b.Capacity, chargeDesign))
+	r := y.round()
+	if r.Offer == nil || decision(t, r, "run").Action != fleet.ActionOffered {
+		t.Fatal("missing paid choice")
+	}
+	wait := optionStarting(t, r.Offer, "run", false)
+	choice := fleet.Choice{Offer: r.Offer.ID, Option: wait.ID, Reason: "save the budget"}
+	_, err := y.Choose(t.Context(), choice)
+	y.must(err)
+
+	check := func(l *fleet.Ledger) {
+		t.Helper()
+		s, err := l.Active(t.Context())
+		y.must(err)
+		if s.Offer != nil || len(s.Live) != 0 || len(s.Queue) != 1 {
+			t.Fatalf("expected one queued request and no open offer, got %+v", s)
+		}
+		q := s.Queue[0]
+		want := []fleet.Reason{{Code: fleet.ReasonDeclined, Host: b.ID, Detail: q.DeclinedWhy}}
+		if !slices.Equal(q.Declined, []string{b.ID}) || !strings.Contains(q.DeclinedWhy, choice.Reason) ||
+			q.LastAction != fleet.ActionWait || !slices.Equal(q.LastReasons, want) {
+			t.Errorf("got %s %+v, want wait for %+v", q.LastAction, q.LastReasons, want)
+		}
+	}
+	check(y.Ledger)
+	check(fleet.New(y.storage, y.policy, y.clock.now))
+}
+
+func TestChosenOrderingExplainsWaitWithoutDecliningHost(t *testing.T) {
+	t.Parallel()
+	y := newYard(t, offering)
+	b := hostB()
+	y.join(b)
+	y.enqueue(
+		job("first", b.Capacity, lasting(10*time.Minute, 10*time.Minute), func(q *fleet.Request) {
+			q.Deadline = epoch().Add(10 * time.Minute)
+		}),
+		job("second", b.Capacity, lasting(3*time.Minute, 3*time.Minute), func(q *fleet.Request) {
+			q.Deadline = epoch().Add(14 * time.Minute)
+		}),
+	)
+	o := y.round().Offer
+	if o == nil {
+		t.Fatal("missing deadline tradeoff")
+	}
+	choice := fleet.Choice{Offer: o.ID, Option: optionStarting(t, o, "first", true).ID, Reason: "meet both deadlines"}
+	_, err := y.Choose(t.Context(), choice)
+	y.must(err)
+	q := y.snapshot().Queue[0]
+	if q.Request.ID != "second" || len(q.Declined) != 0 || q.LastAction != fleet.ActionWait ||
+		len(q.LastReasons) != 1 || q.LastReasons[0].Code != fleet.ReasonHeld ||
+		!strings.Contains(q.LastReasons[0].Detail, choice.Reason) {
+		t.Errorf("second request should wait behind the chosen start, got %+v", q)
+	}
+}
+
 func TestHardConstraintsBlockVisibly(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -85,7 +149,7 @@ func TestHardConstraintsBlockVisibly(t *testing.T) {
 		request func(*fleet.Request)
 	}{
 		{fleet.ReasonPlatform, nil, func(r *fleet.Request) { r.Platform = "darwin/arm64" }},
-		{fleet.ReasonProject, func(h *fleet.Host) { h.Projects = nil }, nil},
+		{fleet.ReasonProject, nil, nil},
 		{fleet.ReasonTrust, nil, func(r *fleet.Request) { r.Trust = []string{"private-bindings"} }},
 		{fleet.ReasonCapability, nil, func(r *fleet.Request) { r.Capabilities = []string{"kvm"} }},
 		{fleet.ReasonIsolation, nil, func(r *fleet.Request) { r.Isolation = "vm" }},
@@ -113,6 +177,9 @@ func TestHardConstraintsBlockVisibly(t *testing.T) {
 				tc.request(&r)
 			}
 			y.join(h)
+			if tc.code == fleet.ReasonProject {
+				y.must(y.ApplyPolicy(t.Context(), y.changeProject(h.ID, "exclude", r.Project)))
+			}
 			y.enqueue(r)
 			got := y.round()
 			d := decision(t, got, "job")
@@ -545,8 +612,11 @@ func TestOnlyRelevantHostsCanDelayPlanning(t *testing.T) {
 		t.Fatal("ignored delayed feasible host")
 	}
 	h.Projects = []string{"elsewhere"}
-	if snap.Relevant(fleet.HostStatus{Host: h}) {
-		t.Fatal("waited for an unrelated project")
+	if !snap.Relevant(fleet.HostStatus{Host: h}) {
+		t.Fatal("old membership blocked probing")
+	}
+	if snap.Relevant(fleet.HostStatus{Host: h, Owner: fleet.OwnerPolicy{Only: "elsewhere"}}) {
+		t.Fatal("waited for an excluded project")
 	}
 	h = hostB()
 	snap.Queue[0].Request.Need = size(6, 12, 1)

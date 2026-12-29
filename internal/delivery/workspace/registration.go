@@ -84,13 +84,29 @@ func gitPath(ctx context.Context, files hostexec.Files, dir, name, prefix string
 	)
 }
 
-func resolveGitPath(dir, prefix string, data []byte, err error, resolve func(string) (string, error)) (string, error) {
+// GitPathTarget reads a Git directory pointer without collapsing symlinks
+// or parents. A checkout monitor needs the exact route Git will traverse.
+func GitPathTarget(file, prefix string) (string, error) {
+	data, err := hostexec.NewLocal().ReadRootedLimit(filepath.Dir(file), filepath.Base(file), gitPathLimit)
+	target, err := gitPathTarget(prefix, data, err)
+	return strings.TrimRight(target, "\r\n"), err
+}
+
+func gitPathTarget(prefix string, data []byte, err error) (string, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", fs.ErrNotExist
 	}
 	target, ok := strings.CutPrefix(strings.TrimSuffix(string(data), "\n"), prefix)
 	if err != nil || !ok || target == "" || len(data) > gitPathLimit {
 		return "", ErrNotWorkspace
+	}
+	return target, nil
+}
+
+func resolveGitPath(dir, prefix string, data []byte, err error, resolve func(string) (string, error)) (string, error) {
+	target, err := gitPathTarget(prefix, data, err)
+	if err != nil {
+		return "", err
 	}
 	if !filepath.IsAbs(target) {
 		target = dir + string(filepath.Separator) + target

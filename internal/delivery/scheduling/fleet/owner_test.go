@@ -33,6 +33,7 @@ func TestOwnerReservationRecovers(t *testing.T) {
 		b := hostB()
 		b.Projects = nil
 		y.join(hostA(), b)
+		y.must(y.ApplyPolicy(ctx, y.changeProject("b", "exclude", "orrery")))
 		y.enqueue(job("existing", size(1, 1, 0)), job("waiting", size(1, 1, 0)))
 		first := y.round()
 		y.launch(admitted(t, first, "existing"))
@@ -118,4 +119,74 @@ func TestOwnerReservationVoidsChooserFallback(t *testing.T) {
 	if len(r.Admitted) != 0 || !slices.Contains(codes(decision(t, r, "contested").Reasons), "paid:reserved") {
 		t.Fatal(r)
 	}
+}
+
+func (y *yard) changeProject(host, action, projectID string) fleet.PolicyChange {
+	y.t.Helper()
+	c := y.policyChange(host, action, time.Time{})
+	c.Project = projectID
+	c.Message += projectID
+	return c
+}
+
+func TestProjectRulesRecoverAndFence(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	y := newYard(t)
+	y.join(hostB())
+	y.must(y.ApplyPolicy(ctx, y.policyChange("b", "light", time.Time{})))
+	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "prefer", "frame")))
+	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "exclude", "third")))
+	y.enqueue(job("active", size(1, 1, 0)), job("pending", size(1, 1, 0)), job("held", size(1, 1, 0), pinnedTo("b")))
+	r := y.round()
+	a := admitted(t, r, "active")
+	pending := admitted(t, r, "pending")
+	_, err := y.Launch(ctx, a.Ticket, a.Boot)
+	y.must(err)
+	_, err = y.Launch(ctx, pending.Ticket, pending.Boot)
+	y.must(err)
+	y.must(y.BeginProbe(ctx, a.Ticket))
+	only := y.changeProject("b", "only", "frame")
+	wantErr(t, "uncertain start", y.ApplyPolicy(ctx, only), fleet.ErrBusy)
+	_, err = y.Started(ctx, a.Ticket)
+	y.must(err)
+	y.must(y.ApplyPolicy(ctx, only))
+	y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
+	y.must(y.ApplyPolicy(ctx, only))
+	wantErr(t, "only excluded", y.ApplyPolicy(ctx, y.changeProject("b", "only", "third")), fleet.ErrInvalid)
+	wantErr(t, "exclude exclusive", y.ApplyPolicy(ctx, y.changeProject("b", "exclude", "frame")), fleet.ErrInvalid)
+	wantErr(t, "clear wrong project", y.ApplyPolicy(ctx, y.changeProject("b", "unonly", "other")), fleet.ErrStale)
+	wantErr(t, "transfer", y.CheckTransfer(ctx, "b", "orrery"), fleet.ErrFenced)
+	y.must(y.CheckTransfer(ctx, "b", "frame"))
+	if y.BeginProbe(ctx, pending.Ticket) == nil || y.CheckStart(ctx, pending.Ticket) == nil {
+		t.Fatal("allowed launch after hard restriction")
+	}
+	live := y.snapshot().Live
+	phases := make(map[fleet.Ticket]fleet.Phase, len(live))
+	for _, reservation := range live {
+		phases[reservation.Ticket] = reservation.Phase
+	}
+	if len(live) != 2 || phases[a.Ticket] != fleet.Running || phases[pending.Ticket] != fleet.Launched {
+		t.Fatalf("got %d live %v, want %v running and %v launched", len(live), phases, a.Ticket, pending.Ticket)
+	}
+	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "only", "other")))
+	wantErr(t, "stale replacement", y.ApplyPolicy(ctx, only), fleet.ErrStale)
+	wantErr(t, "previous exclusive", y.CheckTransfer(ctx, "b", "frame"), fleet.ErrFenced)
+	y.must(y.CheckTransfer(ctx, "b", "other"))
+	d := decision(t, y.round(), "held")
+	if d.Action != fleet.ActionBlocked || !slices.Contains(codes(d.Reasons), "b:project") {
+		t.Fatal(d)
+	}
+	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "unonly", "other")))
+	p := y.snapshot().Hosts[0].Owner
+	if !p.Light || !slices.Equal(p.Preferred, []string{"frame"}) || p.ProjectReason("third") == nil {
+		t.Fatal(p)
+	}
+	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "unprefer", "frame")))
+	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "unexclude", "third")))
+	p = y.snapshot().Hosts[0].Owner
+	if len(p.Preferred)+len(p.Excluded) != 0 || !p.Light {
+		t.Fatal(p)
+	}
+	wantPlaced(t, y.round(), map[string]string{"held": "b"})
 }

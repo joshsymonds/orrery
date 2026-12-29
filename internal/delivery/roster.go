@@ -579,7 +579,7 @@ func (c *Controller) fleetView(ctx context.Context) (*v1.FleetResponse, error) {
 		out.Hosts = append(out.Hosts, h)
 	}
 	for _, q := range snap.Queue {
-		out.Waiting = append(out.Waiting, q.Request.Title+": "+c.reasonFor(q.Request.ID))
+		out.Waiting = append(out.Waiting, q.Request.Title+": "+queuedReason(q))
 	}
 	return out, nil
 }
@@ -599,21 +599,25 @@ func hostState(st fleet.HostStatus) string {
 	return "ready"
 }
 
-// projectOf is the stable identity of an approved source. Grants, budgets and sharing never cross it.
-func projectOf(e *v1.ProjectEnvironment) string { return sourceKey(e) }
-
 // policyOf reads the project's current policy, whichever Design asks. A revoked grant applies at once.
 func (c *Controller) policyOf(project string) (*v1.SchedulingPolicy, error) {
+	if strings.HasPrefix(project, "git-") {
+		return nil, c.checkHostTools(project)
+	}
 	var env v1.ProjectEnvironment
 	if err := readPrivate(profilePath(c.root, project), &env); err != nil {
 		return nil, fmt.Errorf("read project policy: %w", err)
+	}
+	if env.Recipe == nil || env.Version == "" || sourceKey(&env) != project {
+		return nil, errors.New("restore the project scheduling policy")
 	}
 	return env.GetRecipe().GetScheduling(), nil
 }
 
 func bindingTrust(project string) string { return "bindings of " + project }
 
-// syncGrants gives each enrolled host exactly the projects that currently approve it.
+// syncGrants maintains the legacy grant count for older fleet clients.
+// Only private binding trust participates in admission.
 func (c *Controller) syncGrants(ctx context.Context, snap fleet.Snapshot) error {
 	files, err := os.ReadDir(filepath.Join(c.root, "profiles"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -671,4 +675,11 @@ func (g grants) host(project, host string) (*v1.HostGrant, error) {
 		}
 	}
 	return nil, errors.New("the project's scheduling policy does not name this host")
+}
+
+// projectAllowed checks a previously selected host against the current
+// membership and hard project rules, independently of temporary occupancy.
+func (c *Controller) projectAllowed(ctx context.Context, host, project string) bool {
+	st, err := c.hostStatus(ctx, host)
+	return err == nil && st != nil && st.Owner.ProjectReason(project) == nil
 }

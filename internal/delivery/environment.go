@@ -52,6 +52,7 @@ type profile struct {
 	Trusted      map[string]string      `json:"trusted"`
 	Source       string                 `json:"source"`
 	Setup        string                 `json:"setup"`
+	CheckoutName string                 `json:"checkoutName,omitempty"` // Unmapped remote session, for Scheduler display only.
 	automatic    bool                   // Discovery may only install the first source profile.
 }
 
@@ -60,11 +61,18 @@ func sourceKey(e *v1.ProjectEnvironment) string {
 	if e.CheckoutId != "" {
 		return projectPrefix + digestOf([]string{e.Host, e.CheckoutId})
 	}
+	if strings.HasPrefix(e.GetVersion(), "git-") {
+		return e.Version
+	}
+	return sourceWithIDs(e, sourceID(e.Repository), sourceID(e.Worktree))
+}
+
+func sourceWithIDs(e *v1.ProjectEnvironment, common, admin string) string {
 	return fmt.Sprintf(
 		"source-%x",
 		sha256.Sum256(
 			[]byte(
-				e.Host+"\x00"+e.Repository+"\x00"+e.Worktree+"\x00"+sourceID(e.Repository)+"\x00"+sourceID(e.Worktree),
+				e.Host+"\x00"+e.Repository+"\x00"+e.Worktree+"\x00"+common+"\x00"+admin,
 			),
 		),
 	)
@@ -84,7 +92,11 @@ func (c *Controller) source(ctx context.Context, s *state) *v1.ProjectEnvironmen
 	if err != nil {
 		admin = repo
 	}
-	return &v1.ProjectEnvironment{Host: c.host, Repository: common, Worktree: admin}
+	env := &v1.ProjectEnvironment{Host: c.host, Repository: common, Worktree: admin}
+	if src := s.Checkout; src != nil && src.Host != c.host && src.Repository == repo {
+		env.OriginVersion = src.OriginVersion
+	}
+	return env
 }
 
 func (c *Controller) discover(ctx context.Context, s *state) {
@@ -675,6 +687,11 @@ func (c *Controller) stageSource(ctx context.Context, s *state, row store.Delive
 	if err := readPrivate(path, &intent.Previous); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if intent.Previous == nil {
+		if err := c.checkFirstApproval(ctx, p.Public); err != nil {
+			return err
+		}
+	}
 	if err := persist(profilePath(c.root, publicationPrefix+p.Source), intent); err != nil {
 		return err
 	}
@@ -690,6 +707,9 @@ func (c *Controller) stageSource(ctx context.Context, s *state, row store.Delive
 func (c *Controller) finishSource(key string, env *v1.ProjectEnvironment) error {
 	path := profilePath(c.root, key)
 	if env != nil {
+		if c.knownSources != nil {
+			c.noteSource(key, env)
+		}
 		if err := persist(path, env); err != nil {
 			return err
 		}

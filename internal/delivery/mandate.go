@@ -142,8 +142,14 @@ func (c *Controller) deliveryHost(ctx context.Context, s *state, i *v1.Invocatio
 		return denied("restore the approved project environment before delivery")
 	}
 	if cmd.Schedule != nil && cmd.Host != "" {
-		if !p.allows(cmd.Host) || c.checkScheduledGrant(&job{Attempt: cmd}, p) != nil {
-			return denied("restore the scheduling grant for the selected delivery host")
+		// An adopted flight still needs the Shipper's mandate. Let CheckStart
+		// and BeginProbe report a project refusal against its ticket so a
+		// fenced, unacknowledged cancellation can be replanned.
+		adopted := cmd.Started != 0 && cmd.Ended == 0 && cmd.Placement.GetHost() == cmd.Host &&
+			cmd.Placement.GetFence() != 0
+		if c.checkScheduledGrant(cmd.Host, p) != nil ||
+			!adopted && cmd.Placement.GetLaunches() == 0 && !c.projectAllowed(ctx, cmd.Host, projectOf(p.Public)) {
+			return denied("select an eligible delivery host with permission for the required inputs")
 		}
 		return nil
 	}

@@ -323,3 +323,25 @@ func CheckoutID(root string) string {
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
+
+// ProjectCommonDir resolves a local project's Git directory for display.
+// Like ProjectRoot it only reads bounded metadata. Use Source for policy.
+func ProjectCommonDir(root string) string {
+	marker := filepath.Join(root, ".git")
+	info, err := os.Stat(marker)
+	if err != nil {
+		return ""
+	}
+	if info.IsDir() {
+		return marker
+	}
+	admin, err := localGitPath(root, ".git", "gitdir: ")
+	if err != nil {
+		return ""
+	}
+	common, err := localGitPath(admin, "commondir", "")
+	if errors.Is(err, fs.ErrNotExist) {
+		return admin
+	}
+	return common
+}

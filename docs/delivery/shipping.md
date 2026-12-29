@@ -27,7 +27,8 @@ including drafts. Later submissions from the same checkout add their bases to th
 The Shipper associates the original location with that repository's queue when the
 node reports the same Git checkout identity. A replacement at that path gets its own identity.
 
-The agreed base supplies the environment and scheduling hosts. Later Designs refresh that
+The agreed base supplies the environment. [Public scheduling](fleet-scheduling.md) follows the
+original checkout’s project rules on compatible enrolled hosts. Later Designs refresh that
 automatic configuration. An explicit Delivery environment takes precedence and remains under
 owner control. When the policy names a branch under `refs/heads/` or `refs/remotes/`, Orrery
 stages the branch tip on submission and advances the shared ref only upon agreement. A divergent branch requires reconciliation. The optional

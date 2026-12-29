@@ -195,7 +195,7 @@ func TestSchedulerReconcilesAfterRestart(t *testing.T) {
 			if queued {
 				q := schedulerSnapshot(t, f.Controller)
 				if len(q.Queue) != 1 || len(q.Live) != 0 ||
-					!strings.Contains(f.reasonFor(q.Queue[0].Request.ID), "reserved") {
+					!strings.Contains(queuedReason(q.Queue[0]), "reserved") {
 					t.Fatal(q)
 				}
 			}
@@ -496,7 +496,7 @@ func TestSchedulerIntentInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.decideScheduling(t.Context(), "read", "What is waiting?", string(history), s); err != nil {
+	if _, err := c.decideScheduling(t.Context(), "read", "What is waiting?", string(history), s, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(c.schedulingFacts(s), "irrelevant queued command") {

@@ -1099,6 +1099,8 @@ message ExecutionStatus {
 }
 
 message ProjectEnvironment {
+  // Original Git project and worktree identity for scheduling a configured checkout.
+  string origin_version = 11;
   // Authenticated source node's Git identity for standalone projects.
   string checkout_id = 10;
   string host = 1;
@@ -1927,6 +1929,7 @@ message FleetResponse {
 
 // Conversation checkout that supplied the agreed repository.
 message ProjectCheckout {
+  string origin_version = 7;
   string checkout_id = 4;
   string branch = 5;
   string tip = 6;

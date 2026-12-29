@@ -22,11 +22,15 @@ func (p *profile) allows(host string) bool {
 		slices.Contains(p.Public.GetRecipe().GetBindingHosts(), host)
 }
 
+func validExecution(id string) bool {
+	return id != "" && filepath.IsLocal(id) && !strings.ContainsAny(id, "./")
+}
+
 // NodeCommand handles authenticated fleet requests. Only stage installs a
 // request. A lost spool after staging never authorizes another execution.
 func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWork) (*fleet.CommandAnswer, error) {
 	id := q.Execution
-	if id == "" || !filepath.IsLocal(id) || strings.ContainsAny(id, "./") {
+	if !validExecution(id) {
 		return nil, errors.New("invalid command identity")
 	}
 	root := filepath.Join(stateDir, "delivery")
@@ -43,6 +47,10 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 		return answer, err
 	case sampleCommand:
 		return answer, nodeSample(root, answer, q)
+	case fleet.CommandOperation_COMMAND_OPERATION_CHECKOUT:
+		source, err := roleCheckout(ctx, q)
+		answer.Source = source
+		return answer, err
 	case snapshotCommand:
 		return answer, nodeSnapshot(ctx, dir, q, answer)
 	case reserveCommand:

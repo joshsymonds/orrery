@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/portable"
 )
 
@@ -46,7 +48,36 @@ func (c *Controller) removeRemote(ctx context.Context, host, dir, base, retained
 	if _, err = roleCommand(ctx, source, "worktree", "remove", dir); err != nil {
 		return err
 	}
-	return discardSource(ctx, source, base)
+	if failure := discardSource(ctx, source, base); failure != nil {
+		return failure
+	}
+	return c.forgetRole(host, dir)
+}
+
+// Only retire the association after successful removal. A retained tree
+// (including a snapshot with other readers) still needs its identity.
+func (c *Controller) forgetRole(host, dir string) error {
+	path := c.roleRecord(host, dir)
+	var copied copiedRole
+	if err := readPrivate(path, &copied); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	id := &wire.CheckoutIdentity{CommonId: copied.Common, AdminId: copied.Admin}
+	mapping := profilePath(c.root, "mapped-"+checkoutVersion(host, id))
+	var bound mappedSource
+	err := readPrivate(mapping, &bound)
+	if err == nil && bound.Workspace == dir {
+		err = os.Remove(mapping)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove checkout mapping: %w", err)
+	}
+	if err = os.Remove(path); err != nil {
+		return fmt.Errorf("remove checkout record: %w", err)
+	}
+	return nil
 }
 
 func cleanSource(ctx context.Context, source portable.Location, base string) error {

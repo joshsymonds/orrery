@@ -63,7 +63,13 @@ func TestReadReportsFileWriteAndDirectoryEntry(t *testing.T) {
 	if err := os.WriteFile(path, []byte("line\n"), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
+	if ready, err := ino.Pending(); err != nil || !ready {
+		t.Fatalf("missed queued modification: %v", err)
+	}
 	next(t, ino, fileWD, unix.IN_MODIFY)
+	if ready, err := ino.Pending(); err != nil || ready {
+		t.Fatalf("expected an empty queue: %v", err)
+	}
 
 	if err := os.WriteFile(filepath.Join(dir, "entry"), nil, 0o600); err != nil {
 		t.Fatalf("create entry: %v", err)

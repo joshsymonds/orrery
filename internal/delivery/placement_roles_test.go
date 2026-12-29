@@ -16,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/portable"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -179,11 +180,29 @@ func (f *checkFixture) checkPlacedReturn(t *testing.T, s *state, e *v1.Invocatio
 	}
 }
 
+type checkoutNode struct {
+	hostexec.Host
+	failure error
+}
+
+func (n *checkoutNode) RunCommand(ctx context.Context, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+	if n.failure != nil {
+		return nil, n.failure
+	}
+	return NodeCommand(ctx, filepath.Dir(q.Directory), "", q)
+}
+
+func (f *checkFixture) checkoutNode() *checkoutNode {
+	node := &checkoutNode{Host: hostexec.NewLocal()}
+	f.steps = placementSteps(hostexec.Map{"build": node})
+	return node
+}
+
 func TestPlacementPreparedReviewer(t *testing.T) {
 	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
-	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
+	f.checkoutNode()
 	s.Placement = &v1.DesignPlacement{Host: "build"}
 	f.discover(ctx, s)
 	i := s.enqueue(reviewer, closure, s.agreement().Base, subject(candidateKind, "fixed"))
@@ -210,10 +229,13 @@ func TestPlacementPreparedReviewer(t *testing.T) {
 	if err := workspace.Checkout(ctx, dir+"-source", dir, i.Base); err != nil {
 		t.Fatal(err)
 	}
+	// Pre-upgrade preparations have no creation record.
+	roleGit(t, s.agreement().Repository, "tag", "late", i.Base)
 	start := enginehost.StepStart{Host: "build", ReadOnly: true}
 	if err := f.placeRole(ctx, s, i, &start); err != nil || start.PreparedWorktree != dir {
 		t.Fatal(err, start)
 	}
+	f.checkUnmappedHandoff(t, dir)
 	i.State = ended
 	i.Workspace = dir
 	i.Host = "build"
@@ -236,8 +258,7 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
-	host := hostexec.NewLocal()
-	f.steps = placementSteps(hostexec.Map{"build": host})
+	node := f.checkoutNode()
 	s.Placement = &v1.DesignPlacement{Host: "build"}
 	f.discover(ctx, s)
 	repo, base := s.agreement().Repository, s.agreement().Base
@@ -261,8 +282,12 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 		Origin: prepareRole, Execution: "replacement", Host: "build", Actor: i.Id,
 		Manifest: &v1.InputManifest{Environment: i.EnvironmentVersion, Revision: i.Base},
 	}
-	j := &job{Repo: repo, Dir: f.preparedDir(a), Attempt: a, Prepare: true}
-	if err := f.transfer(ctx, j, commandTarget{Host: host}, ""); err != nil {
+	p, err := f.approvedProfile(i.EnvironmentVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &job{Repo: repo, Dir: f.preparedDir(a), Attempt: a, Prepare: true, Profile: p}
+	if err := f.transfer(ctx, j, commandTarget{Host: node}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := j.checkoutProject(ctx, nil, &receipt{Manifest: a.Manifest}); err != nil {
@@ -280,12 +305,24 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := start.Workspace
+	f.checkRoleMapping(t, dir)
 	if roleGit(t, dir, "rev-parse", "HEAD", e.Revision+"^{commit}") != k.Revision+"\n"+e.Revision+"\n" {
 		t.Fatal("lost the reviewed base or the pending return")
 	}
 	if got := roleGit(t, dir, "tag", "--sort=refname"); got != "candidate\nrelease/one\nstable\n" {
 		t.Fatalf("replacement Engineer tags = %q", got)
 	}
+	// A new, clean registration shares the source refs. Reject it before
+	// adding another tag, then restore the prepared one for the conflict case.
+	source := dir + "-source"
+	roleGit(t, source, "worktree", "move", dir, dir+"-old")
+	roleGit(t, source, "worktree", "add", "--detach", dir, i.Base)
+	roleGit(t, repo, "tag", "after-swap", i.Base)
+	if err := f.placeRole(ctx, s, i, &start); err == nil || roleGit(t, source, "tag", "-l", "after-swap") != "" {
+		t.Fatal("accepted or refreshed a new registration", err)
+	}
+	roleGit(t, source, "worktree", "remove", dir)
+	roleGit(t, source, "worktree", "move", dir+"-old", dir)
 	ref := "refs/tags/release/one"
 	if roleGit(t, dir, "rev-parse", ref, "candidate") != roleGit(t, repo, "rev-parse", ref, "candidate") {
 		t.Fatal("changed tag object or lightweight target")
@@ -296,12 +333,62 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 	}
 }
 
+func (f *checkFixture) checkRoleMapping(t *testing.T, dir string) string {
+	t.Helper()
+	id, err := identifyCheckout(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "mapped-" + checkoutVersion("build", id)
+	if !exists(filepath.Join(f.root, "profiles"), name) {
+		t.Fatal("missing checkout mapping after tag handoff")
+	}
+	return name
+}
+
+func (f *checkFixture) checkUnmappedHandoff(t *testing.T, dir string) {
+	t.Helper()
+	id, err := identifyCheckout(t.Context(), dir)
+	if err != nil || exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("build", id)) ||
+		roleGit(t, dir, "tag", "-l", "late") != "late\n" {
+		t.Fatal("legacy handoff should refresh tags without a mapping", err)
+	}
+}
+
+func TestPlacementExistingReview(t *testing.T) {
+	f := newCheckFixture(t, "true")
+	s := f.state(t)
+	ctx := t.Context()
+	node := f.checkoutNode()
+	s.Placement = &v1.DesignPlacement{Host: "build"}
+	f.discover(ctx, s)
+	i := s.enqueue(reviewer, discovery, s.agreement().Base, subject(candidateKind, "fixed"))
+	dir := f.snapshotDir(s, i)
+	repo := s.agreement().Repository
+	if err := portable.Copy(ctx, localSource(repo), localSource(dir), i.Base); err != nil {
+		t.Fatal(err)
+	}
+	roleGit(t, repo, "tag", "late", i.Base)
+	start := enginehost.StepStart{Host: "build", ReadOnly: true}
+	if err := f.placeRole(ctx, s, i, &start); err != nil || start.Workspace != dir {
+		t.Fatal(err, start)
+	}
+	f.checkUnmappedHandoff(t, dir)
+	// A node that predates CHECKOUT must still run the original checks.
+	node.failure = errors.New("node command: unknown command operation")
+	if err := f.placeRole(ctx, s, i, &start); err != nil {
+		t.Fatal(err)
+	}
+	f.checkUnmappedHandoff(t, dir)
+}
+
 func TestPlacementSharedReview(t *testing.T) {
 	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
-	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
+	node := f.checkoutNode()
 	s.Placement = &v1.DesignPlacement{Host: "build"}
+	f.discover(ctx, s)
 	base := s.agreement().Base
 	roleGit(t, s.agreement().Repository, "tag", "v1", base)
 	place := func(stage string) *v1.Invocation {
@@ -328,8 +415,35 @@ func TestPlacementSharedReview(t *testing.T) {
 	if err := os.Remove(scratch); err != nil {
 		t.Fatal(err)
 	}
+	// A clean copy at the same HEAD must not receive tags meant for the tracked reader.
+	dir := first.Workspace
+	if err := os.Rename(dir, dir+"-original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := portable.Copy(ctx, localSource(s.agreement().Repository), localSource(dir), base); err != nil {
+		t.Fatal(err)
+	}
 	roleGit(t, s.agreement().Repository, "tag", "-am", "release", "v2", base)
+	node.failure = errors.New("checkout changed during capture")
+	if err := f.placeRole(ctx, s, first, &enginehost.StepStart{Host: "build", ReadOnly: true}); err == nil {
+		t.Error("ignored checkout failure")
+	}
+	node.failure = nil
+	err := f.placeRole(ctx, s, first, &enginehost.StepStart{Host: "build", ReadOnly: true})
+	if err == nil || !strings.Contains(err.Error(), "identity changed during placement") {
+		t.Fatal("expected rejection of replacement snapshot", err)
+	}
+	if got := roleGit(t, dir, "tag"); got != "v1\n" {
+		t.Fatalf("refreshed a replacement snapshot: %q", got)
+	}
+	if err := discardSource(ctx, localSource(dir), base); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir+"-original", dir); err != nil {
+		t.Fatal(err)
+	}
 	second := place(discovery)
+	mapping := f.checkRoleMapping(t, second.Workspace)
 	if roleGit(t, second.Workspace, "tag", "--merged", "HEAD", "--sort=refname") != "v1\nv2\n" {
 		t.Fatal("reused a snapshot missing a reachable tag")
 	}
@@ -374,6 +488,24 @@ func TestPlacementSharedReview(t *testing.T) {
 	if _, err := os.Stat(second.Workspace); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("last reader left checkout", err)
 	}
+	if exists(filepath.Join(f.root, "profiles"), mapping) ||
+		exists(filepath.Join(f.root, "profiles"), filepath.Base(f.roleRecord("build", dir))) {
+		t.Error("left tracking records after the last reader")
+	}
+
+	// A versionless first reader must still establish the copy identity.
+	env := s.Environment
+	s.Environment = nil
+	first = place(discovery)
+	s.Environment = env
+	var tracked copiedRole
+	if err := readPrivate(f.roleRecord("build", first.Workspace), &tracked); err != nil ||
+		tracked.Common == "" || tracked.Admin != tracked.Common || tracked.Source != "" {
+		t.Fatal("expected copy identity without scheduling authority", tracked, err)
+	}
+	if place(discovery).Workspace != first.Workspace {
+		t.Fatal("did not join versionless reader")
+	}
 }
 
 func TestPlacementTagCleanup(t *testing.T) {
@@ -384,7 +516,7 @@ func TestPlacementTagCleanup(t *testing.T) {
 	roleGit(t, repo, "-c", "user.name=Example", "-c", "user.email=a@example.org", "tag", "-am", "release", "v1", base)
 	dir := filepath.Join(f.root, "writer")
 	src := localSource(dir + "-source")
-	if err := copyRole(ctx, src, repo, dir, base); err != nil {
+	if err := copyRole(ctx, src, repo, dir, base, roleTracking{}); err != nil {
 		t.Fatal(err)
 	}
 	original := strings.TrimSpace(roleGit(t, src.Dir, "rev-parse", "v1"))

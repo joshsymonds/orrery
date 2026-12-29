@@ -8921,6 +8921,8 @@ func (x *ExecutionStatus) GetCondition() *Condition {
 
 type ProjectEnvironment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Original Git project and worktree identity for scheduling a configured checkout.
+	OriginVersion string `protobuf:"bytes,11,opt,name=origin_version,json=originVersion,proto3" json:"origin_version,omitempty"`
 	// Authenticated source node's Git identity for standalone projects.
 	CheckoutId    string           `protobuf:"bytes,10,opt,name=checkout_id,json=checkoutId,proto3" json:"checkout_id,omitempty"`
 	Host          string           `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
@@ -8964,6 +8966,13 @@ func (x *ProjectEnvironment) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ProjectEnvironment.ProtoReflect.Descriptor instead.
 func (*ProjectEnvironment) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *ProjectEnvironment) GetOriginVersion() string {
+	if x != nil {
+		return x.OriginVersion
+	}
+	return ""
 }
 
 func (x *ProjectEnvironment) GetCheckoutId() string {
@@ -15376,6 +15385,7 @@ func (x *FleetResponse) GetCostMicros() int64 {
 // Conversation checkout that supplied the agreed repository.
 type ProjectCheckout struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	OriginVersion string                 `protobuf:"bytes,7,opt,name=origin_version,json=originVersion,proto3" json:"origin_version,omitempty"`
 	CheckoutId    string                 `protobuf:"bytes,4,opt,name=checkout_id,json=checkoutId,proto3" json:"checkout_id,omitempty"`
 	Branch        string                 `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
 	Tip           string                 `protobuf:"bytes,6,opt,name=tip,proto3" json:"tip,omitempty"`
@@ -15414,6 +15424,13 @@ func (x *ProjectCheckout) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ProjectCheckout.ProtoReflect.Descriptor instead.
 func (*ProjectCheckout) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{142}
+}
+
+func (x *ProjectCheckout) GetOriginVersion() string {
+	if x != nil {
+		return x.OriginVersion
+	}
+	return ""
 }
 
 func (x *ProjectCheckout) GetCheckoutId() string {
@@ -16364,8 +16381,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"generation\x12/\n" +
 	"\x13observed_generation\x18\x02 \x01(\x03R\x12observedGeneration\x12\x14\n" +
 	"\x05phase\x18\x03 \x01(\tR\x05phase\x129\n" +
-	"\tcondition\x18\x04 \x01(\v2\x1b.orrery.engine.v1.ConditionR\tcondition\"\xe7\x02\n" +
-	"\x12ProjectEnvironment\x12\x1f\n" +
+	"\tcondition\x18\x04 \x01(\v2\x1b.orrery.engine.v1.ConditionR\tcondition\"\x8e\x03\n" +
+	"\x12ProjectEnvironment\x12%\n" +
+	"\x0eorigin_version\x18\v \x01(\tR\roriginVersion\x12\x1f\n" +
 	"\vcheckout_id\x18\n" +
 	" \x01(\tR\n" +
 	"checkoutId\x12\x12\n" +
@@ -17016,8 +17034,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\awaiting\x18\x04 \x03(\tR\awaiting\x12\x1a\n" +
 	"\blaunches\x18\x05 \x01(\x03R\blaunches\x12\x1f\n" +
 	"\vcost_micros\x18\x06 \x01(\x03R\n" +
-	"costMicros\"\xae\x01\n" +
-	"\x0fProjectCheckout\x12\x1f\n" +
+	"costMicros\"\xd5\x01\n" +
+	"\x0fProjectCheckout\x12%\n" +
+	"\x0eorigin_version\x18\a \x01(\tR\roriginVersion\x12\x1f\n" +
 	"\vcheckout_id\x18\x04 \x01(\tR\n" +
 	"checkoutId\x12\x16\n" +
 	"\x06branch\x18\x05 \x01(\tR\x06branch\x12\x10\n" +

@@ -69,7 +69,7 @@ func (c *Controller) receiveOutputs(ctx context.Context, dir string, o *order, f
 	if r.Result.ExitCode != 0 || len(o.Outputs) == 0 {
 		return nil
 	}
-	policy, err := c.policyOf(o.Request.Project)
+	policy, err := c.policyOf(policyKey(o.Request))
 	if err != nil {
 		return err
 	}

@@ -10,8 +10,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -124,31 +124,40 @@ func (c *Controller) planSession(
 	}
 	original := sessionRequest(q)
 	q = proto.CloneOf(q)
-	env, project, err := c.sessionProject(ctx, actor, source, dir, q)
-	if err != nil {
-		return nil, err
-	}
-	if failure := checkSchedule(q.Schedule); failure != nil {
-		return nil, failure
+	var project *projectSelection
+	if !projectDefaults(q.Schedule) {
+		if err := checkSchedule(q.Schedule); err != nil {
+			return nil, err
+		}
 	}
 	a := &v1.CommandAttempt{Origin: workspaceCapture, Actor: actor, Schedule: q.Schedule, Manifest: &v1.InputManifest{
-		Directory: ".", Environment: env.Version, Argv: displayArgs(q.Argv),
+		Directory: ".", Argv: displayArgs(q.Argv),
 	}}
-	plan := &sessionPlan{Request: original, Attempt: a, Source: source, Directory: dir, Environment: env}
+	plan := &sessionPlan{Request: original, Attempt: a, Source: source, Directory: dir}
 	s := plan.owner(id)
 	i := s.Invocations[0]
 	c.newScheduled(s, i, "command", a)
 	if failure := holder.PrepareDir(spool); failure != nil {
 		return nil, fmt.Errorf("prepare scheduled command: %w", failure)
 	}
-	err = c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
-		src, failure := c.snapshotCheckout(ctx, i, q.Schedule, "", pack, project.CheckoutId)
+	err := c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
+		var checkout *wire.CheckoutIdentity
+		src, failure := c.snapshotCheckout(ctx, i, q.Schedule, "", pack, &checkout)
 		if failure != nil {
 			return packed(src, failure)
+		}
+		var env *v1.ProjectEnvironment
+		env, project, failure = c.sessionProject(ctx, actor, source, dir, q, checkout)
+		if failure != nil {
+			return src, failure
 		}
 		if project.Revision != "" && project.Revision != src.Revision {
 			return src, stale("project revision changed during snapshot")
 		}
+		if invalidSchedule := checkSchedule(q.Schedule); invalidSchedule != nil {
+			return src, invalidSchedule
+		}
+		plan.Environment, s.Environment, a.Manifest.Environment = env, env, env.Version
 		a.Manifest.Revision, a.Manifest.Tree = src.Revision, src.Tree
 		a.Placement.Excluded = src.Excluded
 		return src, nil
@@ -160,50 +169,6 @@ func (c *Controller) planSession(
 		return nil, failure
 	}
 	return s, nil
-}
-
-var errNoSchedulingProfile = errors.New("no configured scheduling profile")
-
-// Resolve the grant on the controller. A remote path by itself cannot
-// identify a local repository, even when the directory names coincide.
-func (c *Controller) sessionEnvironment(ctx context.Context, source, dir, host string) (*v1.ProjectEnvironment, error) {
-	if source != "" && source != c.host {
-		records, err := c.threadSources(ctx)
-		if err != nil {
-			return nil, err
-		}
-		index := threadDirectory{roots: map[projectLocation]projectLocation{}, aliases: map[string]projectLocation{}}
-		for _, record := range records {
-			index.indexWorkspaces(c, record)
-		}
-		loc, ok := index.roots[c.location(source, dir)]
-		if !ok || loc.host != "" {
-			return nil, errNoSchedulingProfile
-		}
-		dir = loc.dir
-	}
-	common, admin, err := workspace.Source(ctx, dir)
-	if err != nil {
-		return nil, invalid("schedule from a project checkout configured on the controller")
-	}
-	key := sourceKey(&v1.ProjectEnvironment{Host: c.host, Repository: common, Worktree: admin})
-	return c.explicitEnvironment(key, host)
-}
-
-func (c *Controller) explicitEnvironment(key, host string) (*v1.ProjectEnvironment, error) {
-	p := c.sourceProfile(key)
-	if p == nil || p.FromCheckout || p.FromHost {
-		return nil, errNoSchedulingProfile
-	}
-	if len(p.Public.Recipe.GetScheduling().GetHosts()) == 0 {
-		return nil, denied("configure scheduling hosts in the explicit Delivery environment")
-	}
-	if host != "" {
-		if _, err := (grants{c}).host(key, host); err != nil {
-			return nil, denied("select a host granted for scheduling")
-		}
-	}
-	return c.publicCommandProfile(p)
 }
 
 // Scheduling an ordinary command must never export Delivery's private bindings.

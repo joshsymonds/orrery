@@ -309,8 +309,14 @@ func TestRemoteProjectShipping(t *testing.T) {
 	if policy, err = readPolicy(ctx, repo, head); err != nil || policy.base() != head {
 		t.Fatalf("stale branch: %v %v", policy, err)
 	}
-	pending := y.sourceProfile(order.Request.Project)
-	worker := &job{Attempt: &v1.CommandAttempt{Host: "builder"}}
+	if order.Request.Project != projectOf(next.Environment) || order.Request.Project == policyKey(order.Request) {
+		t.Fatal("retaining the checkout changed placement policy or merged spending accounts")
+	}
+	if name := y.schedulerProjects(ctx)[order.Request.Project].name; name != filepath.Base(y.repo) {
+		t.Errorf("Scheduler lost the original project name after retention: %q", name)
+	}
+	pending := y.sourceProfile(policyKey(order.Request))
+	const worker = "new-worker"
 	if err = y.checkScheduledGrant(worker, pending); err != nil {
 		t.Fatal(err)
 	}
@@ -326,8 +332,18 @@ func TestRemoteProjectShipping(t *testing.T) {
 	if err = y.checkScheduledGrant(worker, pending); err == nil {
 		t.Fatal("transfer still permitted after revocation")
 	}
-	if _, _, err = y.sessionProject(ctx, "talk", "desk", y.repo, q); err == nil {
-		t.Fatal("explicit empty policy fell back to project file")
+	env, _, err := y.sessionProject(ctx, "talk", "desk", y.repo, q, projectIdentity(ctx, t, y.repo))
+	if err != nil || env.Version != next.Environment.Version || env.CheckoutId != "" {
+		t.Fatalf("explicit empty policy fell back to project file: %v %v", env, err)
+	}
+	if err = os.Remove(profilePath(y.root, sourceKey(next.Environment))); err != nil {
+		t.Fatal(err)
+	}
+	if y.currentProject(order) || y.checkScheduledGrant(worker, pending) == nil {
+		t.Fatal("losing the explicit approval revived a superseded order")
+	}
+	if _, _, err = y.sessionProject(ctx, "", "desk", y.repo, q, projectIdentity(ctx, t, y.repo)); err == nil {
+		t.Fatal("missing retained approval silently reverted to the checkout recipe")
 	}
 }
 
@@ -348,7 +364,14 @@ func TestLocalProjectFlake(t *testing.T) {
 	y.write("flake.lock", "original")
 	commit()
 	use := func(actor string) (*v1.ProjectEnvironment, error) {
-		env, _, err := y.sessionProject(ctx, actor, y.host, y.repo, &v1.RunCommandRequest{Schedule: &v1.Schedule{}})
+		env, _, err := y.sessionProject(
+			ctx,
+			actor,
+			y.host,
+			y.repo,
+			&v1.RunCommandRequest{Schedule: &v1.Schedule{}},
+			projectIdentity(ctx, t, y.repo),
+		)
 		return env, err
 	}
 	plan, err := y.planSession(ctx, "@run-local", "", y.host, y.repo, &v1.RunCommandRequest{
@@ -402,13 +425,14 @@ func TestExistingProjectSchedule(t *testing.T) {
 	)
 	f.shell(t, "echo invalid > .orrery.toml")
 	q := &v1.RunCommandRequest{Host: "existing", Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
-	env, _, err := f.sessionProject(t.Context(), "talk", f.host, f.repo, q)
+	env, _, err := f.sessionProject(t.Context(), "talk", f.host, f.repo, q, projectIdentity(t.Context(), t, f.repo))
 	if err != nil || env.CheckoutId != "" || env.Recipe.Scheduling.GetBudgetMicros() == 0 {
 		t.Fatalf("explicit grant lost: %v %v", env, err)
 	}
 	q.Host = "builder"
-	if _, _, err = f.sessionProject(t.Context(), "talk", f.host, f.repo, q); err == nil {
-		t.Fatal("bypassed explicit project policy")
+	other, _, err := f.sessionProject(t.Context(), "talk", f.host, f.repo, q, projectIdentity(t.Context(), t, f.repo))
+	if err != nil || !proto.Equal(other, env) {
+		t.Fatalf("new public host changed the explicit environment or budget: %v %v", other, err)
 	}
 }
 
@@ -496,5 +520,75 @@ func TestLocalProjectReplacement(t *testing.T) {
 	d, err = y.directory(ctx)
 	if err != nil || d.resolve(localProject(y.repo)) == localProject(old) {
 		t.Fatalf("reused old local Shipper: %v", err)
+	}
+}
+
+func projectIdentity(ctx context.Context, t *testing.T, dir string) *wire.CheckoutIdentity {
+	t.Helper()
+	id, err := identifyCheckout(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestScheduledProjectTransition(t *testing.T) {
+	y := newYard(t)
+	y.git("add", ".")
+	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "initial")
+	ctx := t.Context()
+	plan := func(id string) *state {
+		t.Helper()
+		q := &v1.RunCommandRequest{
+			OperationId: id, Argv: []string{"true"}, Host: "new-worker",
+			Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
+		}
+		s, err := y.planSession(ctx, "@run-"+id, "", y.host, y.repo, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	before := plan("before")
+	old, err := y.approvedProfile(before.Environment.Version)
+	if err != nil || y.checkScheduledGrant("new-worker", old) != nil {
+		t.Fatal("bare checkout was ineligible", err)
+	}
+	y.write(projectFile, strings.Replace(projectTOML, "hosts = [\"builder\"]\n", "", 1))
+	y.git("add", projectFile)
+	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "add project")
+	after := plan("after")
+	if projectOf(before.Environment) != projectOf(after.Environment) || after.Environment.CheckoutId == "" {
+		t.Fatal("adding configuration split the project or ignored its approval")
+	}
+	if y.checkScheduledGrant("new-worker", old) == nil {
+		t.Fatal("pending host tools order survived setup")
+	}
+	y.git("rm", projectFile)
+	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "remove project")
+	if _, _, failure := y.sessionProject(
+		ctx,
+		"",
+		y.host,
+		y.repo,
+		&v1.RunCommandRequest{
+			Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
+		},
+		projectIdentity(ctx, t, y.repo),
+	); failure == nil {
+		t.Fatal("missing configuration fell back to host tools")
+	}
+}
+
+func TestUnconfiguredSeparateGitDirectory(t *testing.T) {
+	y := newYard(t)
+	y.git("add", ".")
+	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "initial")
+	y.git("init", "--separate-git-dir", filepath.Join(t.TempDir(), "project.git"))
+	_, err := y.planSession(t.Context(), "@run-separate", "", y.host, y.repo, &v1.RunCommandRequest{
+		OperationId: "separate", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

@@ -77,6 +77,12 @@ fail() { echo "$*" >&2; exit 1; }
 
 // Copy installs revision in a fresh repository. An empty revision includes HEAD and local edits.
 func Copy(ctx context.Context, from, to Location, revision string) error {
+	return CopyTracked(ctx, from, to, revision, nil)
+}
+
+// CopyTracked records the Git directory ID of a newly verified copy before
+// publishing it. Reusing an existing destination never establishes identity.
+func CopyTracked(ctx context.Context, from, to Location, revision string, record func(string) error) error {
 	if to.Host == nil || !filepath.IsAbs(to.Dir) || filepath.Clean(to.Dir) != to.Dir || to.Dir == "/" {
 		return fmt.Errorf("portable: invalid destination %q", to.Dir)
 	}
@@ -96,10 +102,10 @@ func Copy(ctx context.Context, from, to Location, revision string) error {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("inspect destination: %w", err)
 	}
-	return snap.install(ctx, source, to)
+	return snap.install(ctx, source, to, record)
 }
 
-func (snap snapshot) install(ctx context.Context, source area, to Location) (err error) {
+func (snap snapshot) install(ctx context.Context, source area, to Location, record func(string) error) (err error) {
 	const privateDir = 0700
 	const sha256Length = 64
 	parent := Location{Host: to.Host, Dir: filepath.Dir(to.Dir)}
@@ -111,8 +117,14 @@ func (snap snapshot) install(ctx context.Context, source area, to Location) (err
 	if len(snap.head) == sha256Length {
 		format = "sha256"
 	}
-	if _, err = parent.run(ctx, nil, `mkdir -m 700 -- "$1"
- git init -q --template= --object-format="$2" "$1"`, stage.Dir, format); err != nil {
+	create := `mkdir -m 700 -- "$1"
+ git init -q --template= --object-format="$2" "$1"`
+	if record != nil {
+		create += `
+ stat -c '%d-%i' -- "$1/.git"`
+	}
+	id, err := parent.run(ctx, nil, create, stage.Dir, format)
+	if err != nil {
 		return err
 	}
 	defer func() {
@@ -129,6 +141,11 @@ func (snap snapshot) install(ctx context.Context, source area, to Location) (err
 	}
 	if verifyErr := snap.verify(ctx, stage); verifyErr != nil {
 		return verifyErr
+	}
+	if record != nil {
+		if failure := record(strings.TrimSpace(string(id))); failure != nil {
+			return failure
+		}
 	}
 	_, err = parent.run(ctx, nil, `mv -nT -- "$1" "$2"
  test ! -e "$1" || fail "destination occupied: $2"`, stage.Dir, to.Dir)
@@ -231,4 +248,45 @@ func AdvanceBranch(ctx context.Context, to Location, ref, head string, publish b
  fi
  if test "$3" = true; then git update-ref --no-deref "$1" "$2" "$old"; fi`, ref, head, fmt.Sprint(publish))
 	return err
+}
+
+const addWorktree = `git worktree add -q --detach "$1" "$2"
+ admin=$(git -C "$1" rev-parse --absolute-git-dir)
+ id=$(stat -c '%d-%i' -- "$admin")
+`
+
+// AddWorktree reports the device and inode of the new Git registration.
+func (l Location) AddWorktree(ctx context.Context, dir, revision string) (string, error) {
+	return l.add(ctx, dir, revision, addWorktree)
+}
+
+// StageWorktree leaves the creation-time identity in the private source
+// before replying. A lost reply must not turn a subsequent inspection
+// of a possibly replaced registration into proof of its original identity.
+func (l Location) StageWorktree(ctx context.Context, dir, revision string) (string, error) {
+	return l.add(ctx, dir, revision, `test ! -e .git/orrery-stage || fail "staged registration already recorded"
+`+addWorktree+`set -C
+ printf '%s\n' "${1##*/}" "$id" > .git/orrery-stage
+`)
+}
+
+func (l Location) add(ctx context.Context, dir, revision, script string) (string, error) {
+	out, err := l.run(ctx, nil, script+`printf '%s\n' "$id"`, dir, revision)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// StageIdentity reads the original registration for a controller-selected stage.
+func (l Location) StageIdentity(ctx context.Context, name string) (string, error) {
+	data, err := l.Host.ReadRooted(ctx, l.Dir, ".git/orrery-stage")
+	if err != nil {
+		return "", fmt.Errorf("read staged registration: %w", err)
+	}
+	stage, id, ok := strings.Cut(strings.TrimSuffix(string(data), "\n"), "\n")
+	if !ok || name == "" || stage != name || id == "" || strings.Contains(id, "\n") {
+		return "", errors.New("unexpected staged registration")
+	}
+	return id, nil
 }
