@@ -325,12 +325,12 @@ func TestScheduledProjectNames(t *testing.T) {
 		older, newer = newer, older
 	}
 	id.AdminId = older
-	old, err := f.hostToolsProfile("remote", id)
+	old, err := f.sessionEnvironment(t.Context(), "remote", f.repo, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	id.AdminId, id.Common, id.Admin = newer, "/moved/.git", "/moved/.git"
-	if _, err = f.hostToolsProfile("remote", id); err != nil {
+	if _, err = f.sessionEnvironment(t.Context(), "remote", "/moved", id); err != nil {
 		t.Fatal(err)
 	}
 	check := func() {

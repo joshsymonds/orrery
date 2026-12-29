@@ -48,9 +48,9 @@ func (c *Controller) scheduledProjects() (map[string]string, error) {
 		return nil, fmt.Errorf("list scheduled projects: %w", err)
 	}
 	for _, file := range files {
-		if env := c.namedEnvironment(file.Name()); env != nil {
+		if env, path := c.namedEnvironment(file.Name()); env != nil {
 			if project := projectOf(env); project != "" {
-				out[project] = filepath.Dir(env.Repository)
+				out[project] = path
 			}
 		}
 	}
@@ -58,12 +58,12 @@ func (c *Controller) scheduledProjects() (map[string]string, error) {
 }
 
 // One damaged record should not hide unrelated projects from the owner.
-func (c *Controller) namedEnvironment(name string) *v1.ProjectEnvironment {
+func (c *Controller) namedEnvironment(name string) (*v1.ProjectEnvironment, string) {
 	switch {
 	case strings.HasPrefix(name, "source-"):
 		var env v1.ProjectEnvironment
 		if readPrivate(profilePath(c.root, name), &env) == nil && sourceKey(&env) == name {
-			return &env
+			return &env, filepath.Dir(env.Repository)
 		}
 	case strings.HasPrefix(name, "name-git-"):
 		// One current name per common directory, even if older linked
@@ -71,13 +71,16 @@ func (c *Controller) namedEnvironment(name string) *v1.ProjectEnvironment {
 		var version string
 		if readPrivate(profilePath(c.root, name), &version) != nil || !strings.HasPrefix(version, "git-") ||
 			filepath.Base(version) != version {
-			return nil
+			return nil, ""
 		}
 		if p, err := c.approvedProfile(version); err == nil && name == "name-"+projectOf(p.Public) {
-			return p.Public
+			if p.CheckoutName != "" {
+				return p.Public, p.CheckoutName
+			}
+			return p.Public, filepath.Dir(p.Public.Repository)
 		}
 	}
-	return nil
+	return nil, ""
 }
 
 func identifyCheckout(ctx context.Context, dir string) (*wire.CheckoutIdentity, error) {
@@ -196,7 +199,7 @@ func (c *Controller) sessionEnvironment(
 		return nil, err
 	}
 	if repo == "" {
-		return c.hostToolsProfile(host, id)
+		return c.hostToolsProfile(host, id, filepath.Base(dir))
 	}
 	local, err := identifyCheckout(ctx, repo)
 	if err != nil {
@@ -257,10 +260,10 @@ func (c *Controller) localSessionProfile(
 	if err := c.checkNewSource(key, id); err != nil {
 		return nil, err
 	}
-	return c.hostToolsProfile(c.host, id)
+	return c.hostToolsProfile(c.host, id, "")
 }
 
-func (c *Controller) hostToolsProfile(host string, id *wire.CheckoutIdentity) (*v1.ProjectEnvironment, error) {
+func (c *Controller) hostToolsProfile(host string, id *wire.CheckoutIdentity, name string) (*v1.ProjectEnvironment, error) {
 	if id.GetCommonId() == "" || id.GetAdminId() == "" || !filepath.IsAbs(id.Common) || !filepath.IsAbs(id.Admin) {
 		return nil, invalid("source node must report the Git checkout identity")
 	}
@@ -270,7 +273,8 @@ func (c *Controller) hostToolsProfile(host string, id *wire.CheckoutIdentity) (*
 	if err := holder.PrepareDir(filepath.Join(c.root, "profiles")); err != nil {
 		return nil, fmt.Errorf("prepare public profile: %w", err)
 	}
-	if err := persist(profilePath(c.root, env.Version), &profile{Public: env, Source: env.Version}); err != nil {
+	p := &profile{Public: env, Source: env.Version, CheckoutName: name}
+	if err := persist(profilePath(c.root, env.Version), p); err != nil {
 		return nil, err
 	}
 	if err := persist(profilePath(c.root, "name-"+projectOf(env)), env.Version); err != nil {

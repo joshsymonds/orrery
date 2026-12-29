@@ -41,14 +41,15 @@ func sourceID(dir string) string {
 }
 
 type profile struct {
-	Public    *v1.ProjectEnvironment `json:"public"`
-	Values    map[string]string      `json:"values"`
-	Files     map[string][]byte      `json:"files"`
-	Approved  []map[string]string    `json:"approved"`
-	Trusted   map[string]string      `json:"trusted"`
-	Source    string                 `json:"source"`
-	Setup     string                 `json:"setup"`
-	automatic bool                   // Discovery may only install the first source profile.
+	Public       *v1.ProjectEnvironment `json:"public"`
+	Values       map[string]string      `json:"values"`
+	Files        map[string][]byte      `json:"files"`
+	Approved     []map[string]string    `json:"approved"`
+	Trusted      map[string]string      `json:"trusted"`
+	Source       string                 `json:"source"`
+	Setup        string                 `json:"setup"`
+	CheckoutName string                 `json:"checkoutName,omitempty"` // Unmapped remote session, for Scheduler display only.
+	automatic    bool                   // Discovery may only install the first source profile.
 }
 
 func profilePath(root, version string) string { return filepath.Join(root, "profiles", version) }

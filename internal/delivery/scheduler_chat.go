@@ -41,7 +41,7 @@ func (c *Controller) schedulerStatus(ctx context.Context) (string, []SchedulerHo
 	if slices.ContainsFunc(snap.Hosts, func(h fleet.HostStatus) bool {
 		return h.Owner.Only != "" || len(h.Owner.Excluded)+len(h.Owner.Preferred) > 0
 	}) {
-		projects = c.schedulerProjects(ctx)
+		projects = c.projectLabels(ctx, false)
 	}
 	return schedulingSummary(snap), projects.hosts(snap), nil
 }

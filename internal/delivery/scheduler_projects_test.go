@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -315,5 +317,48 @@ func submitCompetingSessions(t *testing.T, y *yard, common string) {
 		if err != nil || got.Placement.GetOutcome() != ranHere {
 			t.Fatal(got, err)
 		}
+	}
+}
+
+func TestSchedulerProjectStatus(t *testing.T) {
+	y := newSerialYard(t)
+	ctx := t.Context()
+	if err := y.db.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: "local", Dir: y.repo, Host: y.host},
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
+		t.Fatal(err)
+	}
+	h := schedulerSnapshot(t, y.Controller).Hosts[0]
+	local := gitProject(y.host, sourceID(filepath.Join(y.repo, ".git")))
+	if err := y.ledger.ApplyPolicy(ctx, fleet.PolicyChange{
+		Action: "only", Host: h.Host.ID, Project: local, Message: "local", Revision: h.Owner.Revision,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The node's Git directory has a different parent from its workspace.
+	id := &wire.CheckoutIdentity{Common: "/state/metadata", Admin: "/state/metadata", CommonId: "remote", AdminId: "remote"}
+	remote, err := y.sessionEnvironment(ctx, "source", "/work/repo", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := y.restarted()
+	names := c.schedulerProjects(ctx)
+	if got, _ := names.resolve("repo"); got != "" {
+		t.Errorf("resolved ambiguous checkout as %q in %v", got, names)
+	}
+	if got, _ := names.resolve(names.label(projectOf(remote))); got != projectOf(remote) {
+		t.Errorf("qualified remote checkout resolved to %q", got)
+	}
+	trace := y.target("status-git")
+	t.Setenv("GIT_TRACE", trace)
+	_, labels, err := c.schedulerStatus(ctx)
+	if err != nil || len(labels) != 1 || !strings.Contains(labels[0].Status, "Only "+names.label(local)) {
+		t.Fatal(labels, err)
+	}
+	if data, _ := os.ReadFile(trace); len(data) != 0 {
+		t.Errorf("status ran Git: %s", data)
 	}
 }

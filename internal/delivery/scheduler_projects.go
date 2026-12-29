@@ -18,6 +18,12 @@ import (
 type schedulerProjects map[string]struct{ name, label string }
 
 func (c *Controller) schedulerProjects(ctx context.Context) schedulerProjects {
+	return c.projectLabels(ctx, true)
+}
+
+// Status only needs labels. Revalidate local identities with Git when
+// resolving a conversation that can change policy.
+func (c *Controller) projectLabels(ctx context.Context, forPolicy bool) schedulerProjects {
 	paths, err := c.scheduledProjects()
 	if err != nil {
 		return nil
@@ -32,9 +38,14 @@ func (c *Controller) schedulerProjects(ctx context.Context) schedulerProjects {
 		if p.location.host != "" || !filepath.IsAbs(p.location.dir) || workspace.ProjectRoot(p.location.dir) == "" {
 			continue
 		}
-		common, _, failure := workspace.Source(ctx, p.location.dir)
-		if failure != nil {
-			continue
+		var common string
+		if forPolicy {
+			common, _, err = workspace.Source(ctx, p.location.dir)
+			if err != nil {
+				continue
+			}
+		} else {
+			common = workspace.ProjectCommonDir(p.location.dir)
 		}
 		if id := gitProject(c.host, sourceID(common)); id != "" {
 			paths[id] = p.location.dir
