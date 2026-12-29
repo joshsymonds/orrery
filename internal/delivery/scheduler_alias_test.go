@@ -51,6 +51,7 @@ func retainSchedulerCheckout(t *testing.T, y *yard, id, dir string) string {
 }
 
 func TestSchedulerRetainedAliases(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ scenario, name, literal string }{
 		{"closed", "repo", "repo"},
 		{"linked", "common-frame", "Common Frame"},
@@ -98,6 +99,9 @@ func TestSchedulerRetainedAliases(t *testing.T) {
 			if len(names) != 1 || !slices.Equal(names.choices(), aliases) {
 				t.Errorf("want only the original aliases %v for one project, got %v", aliases, names)
 			}
+			if status := y.projectLabels(ctx, false); !slices.Equal(status.choices(), aliases) {
+				t.Errorf("status lost original names: %v", status)
+			}
 			for _, alias := range aliases {
 				if got, reply := names.resolve(alias); got != remote || reply != "" {
 					t.Errorf("%q resolved to %q, want %q: %s", alias, got, remote, reply)
@@ -105,6 +109,31 @@ func TestSchedulerRetainedAliases(t *testing.T) {
 			}
 			checkSchedulerClone(t, y, tc.name, tc.literal, remote)
 		})
+	}
+}
+
+func TestSchedulerAliasChoices(t *testing.T) {
+	t.Parallel()
+	// A second spelling of a linked checkout is still one project. When
+	// another project matches, qualify the alias used in the question.
+	paths := map[string]string{"linked": "/a/main", "clone": "/b/topic"}
+	aliases := []projectAlias{{"linked", "/a/to-pic"}, {"linked", "/a/to_pic"}, {"linked", "/a/main"}}
+	linked := "to-pic@" + digestID("linked")[:8]
+	clone := "topic@" + digestID("clone")[:8]
+	for range 2 {
+		names := projectNames(paths, aliases...)
+		if names.label("linked") != "main" || !slices.Equal(names.choices(), []string{"main", linked, clone}) {
+			t.Fatalf("unstable or duplicate choices: %v", names)
+		}
+		if got, reply := names.resolve("Topic"); got != "" || !strings.Contains(reply, linked+" or "+clone) {
+			t.Fatalf("ambiguous alias resolved to %q: %s", got, reply)
+		}
+		for literal, want := range map[string]string{"main": "linked", linked: "linked", clone: "clone"} {
+			if got, reply := names.resolve(literal); got != want || reply != "" {
+				t.Fatalf("%q resolved to %q, want %q: %s", literal, got, want, reply)
+			}
+		}
+		slices.Reverse(aliases)
 	}
 }
 
