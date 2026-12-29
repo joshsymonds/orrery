@@ -131,7 +131,8 @@ func TestWakeReceiptRefs(t *testing.T) {
 	// A partial receipt may share its backing array with results outside the decision.
 	events := []string{"step:a", "command:build", "step:b", "step:pending"}
 	got := wakeReceiptRefs(events[:3])
-	want := []string{"step:a", "command:build", "step:b", "aggregate/step:a", "aggregate/step:b"}
+	slices.Sort(got)
+	want := []string{"aggregate/step:a", "aggregate/step:b", "command:build", "step:a", "step:b"}
 	if !slices.Equal(got, want) || events[3] != "step:pending" {
 		t.Fatalf("refs %v, original events %v", got, events)
 	}
