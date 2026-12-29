@@ -3,9 +3,11 @@ package delivery
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/fleettest"
@@ -54,12 +56,31 @@ func (f *captureFixture) legacyQueue(t *testing.T) fleet.Request {
 func TestLegacyStagedPolicy(t *testing.T) {
 	for _, action := range []string{"only", "exclude", "pending"} {
 		t.Run(action, func(t *testing.T) {
-			checkLegacyProbe(t, action)
+			checkLegacyProbe(t, action, false)
+		})
+		t.Run("restore-"+action, func(t *testing.T) {
+			checkLegacyProbe(t, action, true)
 		})
 	}
 }
 
-func checkLegacyProbe(t *testing.T, action string) {
+// The fleet must remain usable while one approval is unavailable. Restoring
+// it must repair the existing ledger without another controller restart.
+func restoreLegacyApproval(t *testing.T, c *Controller, key string) {
+	t.Helper()
+	path := profilePath(c.root, key)
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ledger.Active(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkLegacyProbe(t *testing.T, action string, restore bool) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	ctx := t.Context()
@@ -92,6 +113,9 @@ func checkLegacyProbe(t *testing.T, action string) {
 	}
 	c := f.restarted()
 	c.steps = f.steps
+	if restore {
+		restoreLegacyApproval(t, c, old.Project)
+	}
 	change := fleet.PolicyChange{
 		Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "rule",
 		Action: "exclude", Project: projectOf(f.state(t).Environment),
@@ -129,12 +153,17 @@ func checkLegacyProbe(t *testing.T, action string) {
 func TestLegacySessionRecovery(t *testing.T) {
 	for _, phase := range []string{"queued", "reserved", "pending", "running", "settled", "pruned"} {
 		t.Run(phase, func(t *testing.T) {
-			checkLegacyAccount(t, phase)
+			checkLegacyAccount(t, phase, false)
+		})
+	}
+	for _, phase := range []string{"queued", "settled"} {
+		t.Run("restore-"+phase, func(t *testing.T) {
+			checkLegacyAccount(t, phase, true)
 		})
 	}
 }
 
-func checkLegacyAccount(t *testing.T, phase string) {
+func checkLegacyAccount(t *testing.T, phase string, restore bool) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	ctx := t.Context()
@@ -176,9 +205,12 @@ func checkLegacyAccount(t *testing.T, phase string) {
 	want := old
 	want.Project = projectOf(s.Environment)
 	want.Budget = budgetOf(old.Project, old.Design)
-	for range 2 {
+	for i := range 2 {
 		c := f.restarted()
 		c.steps = f.steps
+		if restore && i == 0 {
+			restoreLegacyApproval(t, c, old.Project)
+		}
 		if phase == "queued" || phase == "reserved" {
 			submit(c, "one")
 		}
@@ -278,5 +310,52 @@ func checkRecoveredAccount(t *testing.T, c *Controller, phase string, want fleet
 	}
 	if q.Project != want.Project || q.Budget != want.Budget || q.ID != want.ID {
 		t.Fatal(q)
+	}
+}
+
+func TestLegacyPartialRecovery(t *testing.T) {
+	f := newCaptureFixture(t)
+	ctx := t.Context()
+	s := f.state(t)
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	key := sourceKey(s.Environment)
+	// This second approval still points at the path, but the checkout changed.
+	replaced := sourceWithIDs(s.Environment, "prior", "prior")
+	if err := persist(profilePath(f.root, replaced), s.Environment); err != nil {
+		t.Fatal(err)
+	}
+	old := fleet.New(ledgerStorage{f.db}, fleet.DefaultPolicy(), f.now)
+	for _, project := range []string{key, replaced} {
+		q := fleet.Request{
+			ID: project, Project: project, Platform: "linux/amd64", Limit: time.Minute, Need: resources(1, 512, 0, nil),
+		}
+		if err := old.Enqueue(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c := f.restarted()
+	restoreLegacyApproval(t, c, key)
+	stop := errors.New("lost migration write")
+	f.writes.FailStatement(func(query string) bool { return query == "ReplaceSchedulingRecord" }, stop)
+	if _, err := c.ledger.Active(ctx); !errors.Is(err, stop) {
+		t.Fatalf("migration did not attempt to save the restored project: %v", err)
+	}
+	snap, err := c.ledger.Active(ctx)
+	if err != nil || len(snap.Queue) != 2 || snap.Queue[0].Request.Project != projectOf(s.Environment) ||
+		snap.Queue[1].Request.Project != replaced {
+		t.Fatal(snap.Queue, err)
+	}
+	before := f.writes.Reads("GetFleetParts")
+	if _, err = c.ledger.Active(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reads := f.writes.Reads("GetFleetParts") - before; reads != 1 {
+		t.Fatalf("unresolved checkout caused %d ledger reads, want one", reads)
 	}
 }
