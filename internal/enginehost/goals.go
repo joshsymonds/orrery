@@ -74,6 +74,20 @@ func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
 		return err
 	}
 	ops := []store.EngineOp{op}
+	if g.Status == goalWaiting && g.WakeID != "" {
+		w, e := c.readWake(ctx, g.Session, wakeExplicit, g.WakeID)
+		if e != nil {
+			return e
+		}
+		if w != nil && w.Goal == "" && w.Status == wakePending {
+			w.Goal = g.ID
+			bind, bindErr := w.write(false)
+			if bindErr != nil {
+				return bindErr
+			}
+			ops = append(ops, bind)
+		}
+	}
 	if g.Status == goalLimited && g.Caller != goalOwner {
 		partial, e := c.partialReturn(ctx, g.Session)
 		if e != nil {
@@ -287,14 +301,18 @@ func (c *Goals) Pass(ctx context.Context, now time.Time) time.Time {
 	ids, err := c.DB.GoalSessions(ctx, false)
 	if err != nil {
 		c.Logger.WarnContext(ctx, "list active goals", "err", err)
-		return now.Add(time.Minute)
+		return now.Add(callerEventRetry)
 	}
-	var next time.Time
+	next, wakeErr := c.passWakes(ctx, now)
+	if wakeErr != nil {
+		c.Logger.WarnContext(ctx, "reconcile wakes", "err", wakeErr)
+		next = soonerOf(next, now.Add(callerEventRetry))
+	}
 	for _, id := range ids {
 		due, e := c.reconcile(ctx, id, now)
 		if e != nil {
 			c.Logger.WarnContext(ctx, "reconcile goal", "session", id, "err", e)
-			due = now.Add(time.Minute)
+			due = now.Add(callerEventRetry)
 		}
 		next = soonerOf(next, due)
 	}
@@ -332,17 +350,44 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 }
 
 func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error {
-	if g.Status == goalWaiting {
+	if g.Status != goalWaiting {
+		return nil
+	}
+	state := "timer"
+	if g.Dependency != "" {
 		step, e := c.DB.Step(ctx, g.Dependency)
 		if e != nil {
 			return fmt.Errorf("dependency: %w", e)
 		}
 		if step.End != "" {
 			g.Received = append(g.Received, g.Dependency)
-			g.Change(goalActive, "received step "+g.Dependency+" "+step.End, now)
-			g.Dependency = ""
-			g.Ready = true
+			g.Wake("received step "+g.Dependency+" "+step.End, now)
+			return nil
 		}
+		state = "step " + g.Dependency + " running"
+		if step.LoopHeld {
+			state = "step " + g.Dependency + " held"
+		}
+		if step.LoopLimited {
+			state = "step " + g.Dependency + " limited"
+		}
+	}
+	if g.WakeID != "" {
+		w, e := c.readWake(ctx, g.Session, wakeExplicit, g.WakeID)
+		if e != nil {
+			return e
+		}
+		if w == nil {
+			return errors.New("missing Goal wake")
+		}
+		if w.Status != wakePending {
+			g.Wake("wake "+w.ID+" "+w.Status+" "+w.Reason, now)
+			return nil
+		}
+		state = "wake " + w.ID + " pending " + w.summary()
+	}
+	if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
+		g.Wake("reconsider: "+state, now)
 	}
 	return nil
 }
@@ -371,6 +416,9 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 			c.stopLimited(ctx, &g)
 		}
 		return time.Time{}, nil
+	}
+	if g.Status == goalWaiting {
+		return soonerOf(g.Until, g.ReconsiderAt), nil
 	}
 	if !c.ready(&g) {
 		return g.Until, nil
@@ -469,10 +517,16 @@ func (c *Goals) report(ctx context.Context, g *goal.State, actor string, a goal.
 	if actor != "" && actor != a.Session || a.Spec != (goal.Spec{}) {
 		return errors.New("only report on your own goal")
 	}
-	if a.Status == goalWaiting {
+	if a.Status == goalWaiting && a.Dependency != "" {
 		step, err := c.DB.Step(ctx, a.Dependency)
 		if err != nil || step.Caller != a.Session {
 			return errors.New("name a step you commissioned")
+		}
+	}
+	if a.Status == goalWaiting && a.WakeID != "" {
+		w, e := c.readWake(ctx, g.Session, wakeExplicit, a.WakeID)
+		if e != nil || w == nil || w.Status != wakePending || w.Goal != "" {
+			return errors.New("select a pending wake from this session")
 		}
 	}
 	if err := g.Report(a, now); err != nil {
