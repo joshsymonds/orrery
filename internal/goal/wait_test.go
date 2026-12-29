@@ -173,7 +173,8 @@ func TestResumeUndatedWait(t *testing.T) {
 		if err := g.Control(goal.Command{Action: "resume"}, now); err != nil {
 			t.Fatal(err)
 		}
-		if g.Status != "waiting" || g.Dependency != "child" || !g.ReconsiderAt.Equal(now.Add(30*time.Minute)) || g.Ready {
+		want := now.Add(30 * time.Minute)
+		if g.Status != "waiting" || g.Dependency != "child" || !g.ReconsiderAt.Equal(want) || g.Ready {
 			t.Fatalf("missing bounded fallback for %s: %+v", status, g)
 		}
 	}
@@ -227,5 +228,65 @@ func TestWakeReference(t *testing.T) {
 	}
 	if !g.Wake("build passed", now) || g.WakeID != "" || !g.ReconsiderAt.IsZero() {
 		t.Fatalf("result left a pending wake: %+v", g)
+	}
+}
+
+func TestWaitIsNotRenewed(t *testing.T) {
+	now := time.Unix(100, 0)
+	g := startGoal(t, now)
+	g.Until = now.Add(time.Hour)
+	if err := g.Report(goal.Command{Status: "waiting", Dependency: "child"}, now); err != nil {
+		t.Fatal(err)
+	}
+	g.End(false, false, now)
+	at := now.Add(30 * time.Minute)
+	extend := goal.Command{Action: "extend", Spec: goal.Spec{Duration: "1h"}}
+	if err := g.Control(extend, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Control(goal.Command{Action: "resume"}, now); err == nil {
+		t.Fatal("accepted resume on a dated wait")
+	}
+	if err := g.Control(goal.Command{Action: "pause"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if g.Wake("child done", at) {
+		t.Fatal("completion woke a paused goal")
+	}
+	if err := g.Control(goal.Command{Action: "resume"}, at); err != nil {
+		t.Fatal(err)
+	}
+	if !g.ReconsiderAt.Equal(at) || !g.Wake("child done", at) || g.Wake("time reached", at) {
+		t.Fatalf("expected one wake at original time: %+v", g)
+	}
+}
+
+func TestProgressAfterWake(t *testing.T) {
+	now := time.Unix(100, 0)
+	g := startGoal(t, now)
+	if err := g.Report(goal.Command{Status: "waiting", Dependency: "child"}, now); err != nil {
+		t.Fatal(err)
+	}
+	g.End(false, false, now)
+	if !g.Wake("child passed", now) {
+		t.Fatal("missed completion")
+	}
+	g.Ready = false // continuation delivered
+	if err := g.Report(goal.Command{Progress: "reviewed child result"}, now); err != nil {
+		t.Fatal(err)
+	}
+	g.End(false, false, now)
+	if !g.Ready || g.Status != "active" || g.Empty != 0 {
+		t.Fatalf("productive turn did not continue: %+v", g)
+	}
+	if err := g.Report(goal.Command{Status: "complete"}, now); err == nil {
+		t.Fatal("completed without evidence")
+	}
+	if err := g.Report(goal.Command{Status: "complete", Evidence: "build passed"}, now); err != nil {
+		t.Fatal(err)
+	}
+	g.End(false, false, now)
+	if g.Open() || g.Ready || g.Wake("late timer", now.Add(time.Hour)) {
+		t.Fatal("completion left work ready")
 	}
 }
