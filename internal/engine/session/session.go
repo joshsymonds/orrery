@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/joshsymonds/orrery/internal/engine/transport"
@@ -284,9 +285,10 @@ func (s *Session) UnansweredPrompts() int {
 // that answers it is read after it is counted; the early set still holds an answer to a uuid not counted, so a send of
 // that uuid recorded after it is not counted.
 type unansweredPrompts struct {
-	mu    sync.Mutex
-	open  map[string]bool
-	early map[string]bool
+	mu     sync.Mutex
+	open   map[string]bool
+	early  map[string]bool
+	active map[string]bool // started in this turn, including starts recovered by replay
 	// expected holds the messages counted before their send began (see expect), until the send has written them.
 	expected map[string]bool
 	owed     int
@@ -296,6 +298,7 @@ func newUnansweredPrompts() *unansweredPrompts {
 	return &unansweredPrompts{
 		open:     make(map[string]bool),
 		early:    make(map[string]bool),
+		active:   make(map[string]bool),
 		expected: make(map[string]bool),
 	}
 }
@@ -382,16 +385,66 @@ func (u *unansweredPrompts) count() int {
 	return len(u.open) + u.owed
 }
 
+// observeTurn follows the live and replayed stream independently of the
+// manager's cursor. Replay must not change the stored unanswered count.
+func (u *unansweredPrompts) observeTurn(event Event) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	switch ev := event.(type) {
+	case Lifecycle:
+		switch ev.State {
+		case LifecycleStarted:
+			u.active[ev.CommandUUID] = true
+		case LifecycleCompleted, LifecycleCancelled, LifecycleDiscarded:
+			delete(u.active, ev.CommandUUID)
+		case LifecycleQueued:
+		}
+	case TurnEnded:
+		clear(u.active)
+	}
+}
+
+// Claude and the bridge take an unaddressed interrupt. If a prompt could
+// already be queued behind this turn, the provider may have started it
+// before its output reaches us. Wait for the queue to resolve in that case.
+func (u *unansweredPrompts) interruptible(writes []string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return len(u.active) == len(u.open)+u.owed &&
+		slices.ContainsFunc(writes, func(id string) bool { return u.active[id] })
+}
+
 // Interrupt writes an interrupt request for the turn in progress, under a fresh random id.
 func (s *Session) Interrupt() error {
+	_, err := s.interrupt(nil)
+	return err
+}
+
+// InterruptTurn checks the current turn under the stdin lock, so a new
+// prompt cannot overtake the interrupt after the check.
+func (s *Session) InterruptTurn(writes []string) (bool, error) {
+	if len(writes) == 0 {
+		return false, nil
+	}
+	return s.interrupt(writes)
+}
+
+func (s *Session) interrupt(writes []string) (bool, error) {
 	id, err := newRequestID()
+	sent := false
 	if err == nil {
-		err = s.write(id, func() error { return s.transport.SendInterrupt(id) })
+		err = s.write(id, func() error {
+			if writes != nil && !s.unanswered.interruptible(writes) {
+				return nil
+			}
+			sent = true
+			return s.transport.SendInterrupt(id)
+		})
 	}
 	if err != nil {
-		return fmt.Errorf("session: send interrupt: %w", err)
+		return false, fmt.Errorf("session: send interrupt: %w", err)
 	}
-	return nil
+	return sent, nil
 }
 
 // Stop ends the process, closes its stream and returns once the reader has finished. It does not

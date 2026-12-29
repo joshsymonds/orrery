@@ -84,13 +84,15 @@ func (o *openRequests) claim(requestID string) (openRequest, bool) {
 	return request, ok
 }
 
-// observeLine records the request state of each event of a line that starts at start, in order, before the line is
+// observeLine tracks the active turn and requests on each line before the line is
 // sent. A request is opened before the host sees the line that holds it, so a host that answers on receipt finds it
 // open. Each request takes the write id "event:" with start and its index in the line. Each event is replaced by its
 // observed form.
 func (s *Session) observeLine(start int64, events []Event) {
 	for i, event := range events {
 		switch event := event.(type) {
+		case Lifecycle, TurnEnded:
+			s.unanswered.observeTurn(event)
 		case Request:
 			event.WriteID = fmt.Sprintf("event:%d.%d", start, i)
 			events[i] = s.observeRequest(event)

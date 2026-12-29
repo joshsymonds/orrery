@@ -116,12 +116,23 @@ func TestGoalAccountRestart(t *testing.T) {
 
 type goalInterruptDriver struct {
 	session.Driver
-	sent int
+	sent    int
+	targets []string
 }
 
 func (d *goalInterruptDriver) Interrupt() error {
 	d.sent++
 	return nil
+}
+
+func (d *goalInterruptDriver) InterruptTurn(writes []string) (bool, error) {
+	d.targets = slices.Clone(writes)
+	return true, d.Interrupt()
+}
+
+func (d *retryGoalInterrupt) InterruptTurn(_ []string) (bool, error) {
+	err := d.Interrupt()
+	return err == nil, err
 }
 
 func TestGoalAccountInterrupt(t *testing.T) {
@@ -163,6 +174,9 @@ func TestGoalAccountInterrupt(t *testing.T) {
 	}
 	if err := c.interruptGoal(ctx, &g); err != nil || d.sent != 1 || !live.interrupting || len(m.quiet) != 0 {
 		t.Fatalf("mixed turn limit: interrupts=%d quiet=%v err=%v", d.sent, m.quiet, err)
+	}
+	if !slices.Equal(d.targets, []string{"goal"}) {
+		t.Fatalf("mixed turn targeted writes %v, want only the Goal write", d.targets)
 	}
 }
 

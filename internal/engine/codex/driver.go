@@ -46,6 +46,7 @@ type Driver struct {
 	open             map[string]string // write id to submission method; empty until the send starts
 	owed             int
 	active           string
+	activePrompts    []string // append-only turn prefix published with active under mu
 	interruptPending bool
 	requests         map[string]request
 	turns            map[string]*turn
