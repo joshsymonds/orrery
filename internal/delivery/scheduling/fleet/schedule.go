@@ -154,13 +154,15 @@ func (pl *planner) summarizeReasons(j *job, reasons []Reason) []Reason {
 	type group struct {
 		first, extra []Reason
 	}
-	var suitable, other group
+	var suitable, other, unpinned group
 	var current *group
 	for i, r := range reasons {
 		if i == 0 || reasons[i-1].Host != r.Host {
 			current = &other
 			m := pl.s.Hosts[r.Host]
-			if !j.blocked && len(pl.s.unfit(m, j.e.Request, pl.s.demand(j.e.Request, m), pl.now)) == 0 {
+			if !allowedHost(j.e.Request.Hosts, r.Host) {
+				current = &unpinned
+			} else if !j.blocked && len(pl.s.unfit(m, j.e.Request, pl.s.demand(j.e.Request, m), pl.now)) == 0 {
 				current = &suitable
 			}
 			current.first = append(current.first, r)
@@ -169,7 +171,7 @@ func (pl *planner) summarizeReasons(j *job, reasons []Reason) []Reason {
 		}
 	}
 	out := make([]Reason, 0, reasonsKept)
-	for _, batch := range [][]Reason{suitable.first, suitable.extra, other.first, other.extra} {
+	for _, batch := range [][]Reason{suitable.first, suitable.extra, other.first, other.extra, unpinned.first, unpinned.extra} {
 		out = append(out, batch[:min(len(batch), reasonsKept-1-len(out))]...)
 	}
 	return append(out, Reason{Code: "omitted", Detail: fmt.Sprintf("%d more reasons", len(reasons)-len(out))})

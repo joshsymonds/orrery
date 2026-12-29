@@ -501,24 +501,21 @@ func (pl *planner) open(j *job, st seat) bool {
 	return pl.affords(j, st, pl.protected) && ln.fits(st.use, j.e.Request.Quiet, pl.now, pl.now.Add(j.occupies))
 }
 
-func (pl *planner) take(j *job, st seat) {
-	ln := pl.lanes[st.lane]
-	remaining := ln.headroom(st)
+// cost includes placements already made in this round, both during
+// joint search and when filling the remaining capacity afterwards.
+func (ln *lane) cost(st seat) score {
 	var fresh, preference int64
-	if len(ln.spans) == 0 {
+	if len(ln.spans) == 0 && ln.m.Unmanaged.MilliCPU == 0 && ln.m.Unmanaged.Memory == 0 {
 		fresh = 1
 	}
 	if st.preferred {
 		preference = -1
 	}
-	pl.occupy(j, st)
-	pl.cur.started = append(pl.cur.started, true)
-	pl.cur.starts = append(pl.cur.starts, start{job: j, seat: st, until: pl.backfillUntil(j, st)})
 	late := int64(0)
 	if st.late {
 		late = 1
 	}
-	delta := score{
+	return score{
 		late,
 		st.ceiling,
 		st.risk,
@@ -529,8 +526,15 @@ func (pl *planner) take(j *job, st seat) {
 		st.slower,
 		st.moving,
 		fresh,
-		remaining,
+		ln.headroom(st),
 	}
+}
+
+func (pl *planner) take(j *job, st seat) {
+	delta := pl.lanes[st.lane].cost(st)
+	pl.occupy(j, st)
+	pl.cur.started = append(pl.cur.started, true)
+	pl.cur.starts = append(pl.cur.starts, start{job: j, seat: st, until: pl.backfillUntil(j, st)})
 	for i, n := range delta {
 		pl.cur.score[i] += n
 	}
@@ -642,9 +646,17 @@ func (pl *planner) fill(rest []*job, others []*planner) []start {
 	plans := append([]*planner{pl}, others...)
 	var out []start
 	for _, j := range rest {
-		i := slices.IndexFunc(j.seats, func(st seat) bool {
-			return !slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, st) })
-		})
+		i := -1
+		var best score
+		for k, candidate := range j.seats {
+			if slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, candidate) }) {
+				continue
+			}
+			cost := pl.lanes[candidate.lane].cost(candidate)
+			if i < 0 || slices.Compare(cost[:], best[:]) < 0 {
+				i, best = k, cost
+			}
+		}
 		if i < 0 {
 			for _, p := range plans {
 				p.hold(j)

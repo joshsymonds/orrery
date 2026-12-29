@@ -119,13 +119,20 @@ func reorderable(a, b *job) bool {
 func (pl *planner) alternatives(ranked *variant, first []*job) []*variant {
 	within := func(less func(a, b *job) int) []*job {
 		order := slices.Clone(first)
-		for lo := 0; lo < len(order); {
-			hi := lo + 1
-			for hi < len(order) && reorderable(order[lo], order[hi]) {
-				hi++
+		// Reorder work within the project's own turns, even when other
+		// projects have turns between them. The search window bounds this scan.
+		for i, j := range order {
+			for k := i; k > 0; {
+				k--
+				if !reorderable(order[k], j) {
+					continue
+				}
+				if less(j, order[k]) >= 0 {
+					break
+				}
+				order[i], order[k] = order[k], j
+				i = k
 			}
-			slices.SortStableFunc(order[lo:hi], less)
-			lo = hi
 		}
 		return order
 	}
