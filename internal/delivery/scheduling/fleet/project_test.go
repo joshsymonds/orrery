@@ -379,3 +379,163 @@ func TestPreferenceCannotDisplaceDeadline(t *testing.T) {
 		t.Fatal(r.Decisions)
 	}
 }
+
+func TestPackingInterleavedTurns(t *testing.T) {
+	t.Parallel()
+	y := newYard(t, offering)
+	y.join(hostB())
+	short := lasting(time.Minute, time.Minute)
+	y.enqueue(job("large", size(3, 6, 0), lasting(10*time.Minute, 10*time.Minute)),
+		job("peer", size(2, 4, 0), project("other"), short),
+		job("small", size(2, 4, 0), short))
+	r := y.round()
+	wantPlaced(t, r, map[string]string{"small": "b", "peer": "b"})
+	if d := decision(t, r, "large"); !d.Earliest.Equal(epoch().Add(time.Minute)) {
+		t.Fatal(d)
+	}
+}
+
+func TestPackingAfterJointStarts(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	b, z := hostB(), hostB()
+	b.Capacity = size(11, 22, 0)
+	z.ID, z.Capacity = "z", b.Capacity
+	y.join(b, z)
+	for i := range 10 {
+		y.enqueue(job(fmt.Sprint(i), size(1, 1, 0), pinnedTo("z")))
+	}
+	y.enqueue(job("last", size(1, 1, 0)), job("whole", size(11, 11, 0)))
+	r := y.round()
+	if len(r.Admitted) != 12 || placed(r)["last"] != "z" || placed(r)["whole"] != "b" {
+		t.Fatal(placed(r))
+	}
+}
+
+func TestPackingWithUnmanagedLoad(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	z := hostB()
+	z.ID = "z"
+	y.join(hostB(), z)
+	o := y.seen["z"]
+	o.Unmanaged = size(2, 0, 0)
+	y.report(o)
+	y.enqueue(job("fits", size(1, 4, 0)))
+	y.launch(admitted(t, y.round(), "fits"))
+	y.enqueue(job("whole", z.Capacity))
+	wantPlaced(t, y.round(), map[string]string{"whole": "b"})
+}
+
+func urgentJob(q *fleet.Request) { q.Priority = 1 }
+
+func TestPreferenceStaysOnItsWorker(t *testing.T) {
+	t.Parallel()
+	for _, preferred := range []string{"", "guest", "frame"} {
+		y := newYard(t)
+		z := hostB()
+		z.ID = "z"
+		y.join(hostB(), z)
+		if preferred != "" {
+			y.must(y.ApplyPolicy(t.Context(), y.changeProject("z", "prefer", preferred)))
+		}
+		if preferred == "guest" {
+			y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "prefer", "frame")))
+		}
+		y.enqueue(job("first", z.Capacity, pinnedTo("z"), urgentJob, lasting(time.Minute, time.Minute)),
+			job("guest", z.Capacity, project("guest")),
+			job("frame", z.Capacity, project("frame")))
+		winner := "guest"
+		if preferred == "guest" {
+			winner = "frame"
+		}
+		wantPlaced(t, y.round(), map[string]string{"first": "z", winner: "b"})
+	}
+}
+
+func TestPreferenceRequiresRoomForPeer(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	y.join(hostB())
+	y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "prefer", "frame")))
+	y.enqueue(job("first", size(3, 1, 0), urgentJob), job("guest", size(2, 1, 0), project("guest")),
+		job("frame", size(1, 1, 0), project("frame"), lasting(time.Minute, time.Minute)))
+	r := y.round()
+	wantPlaced(t, r, map[string]string{"first": "b", "frame": "b"})
+	a := admitted(t, r, "frame")
+	d := decision(t, r, "guest")
+	if strings.Contains(a.Why, "prefer") ||
+		slices.ContainsFunc(d.Reasons, func(r fleet.Reason) bool { return strings.Contains(r.Detail, "prefer") }) {
+		t.Fatal(a.Why, d.Reasons)
+	}
+}
+
+func TestPreferenceSurvivesPaidChoice(t *testing.T) {
+	t.Parallel()
+	y := newYard(t, offering)
+	ctx := t.Context()
+	b, z := hostB(), hostB()
+	z.ID = "z"
+	b.MicrosPerHour, z.MicrosPerHour = 12000, 12000
+	y.join(b, z)
+	y.must(y.SetBudget(ctx, "design", 4000))
+	y.must(y.ApplyPolicy(ctx, y.changeProject("z", "prefer", "frame")))
+	y.enqueue(job("run", b.Capacity, project("frame"), chargeDesign))
+	o := y.round().Offer
+	if o == nil {
+		t.Fatal("missing paid choice")
+	}
+	y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
+	got, err := y.Choose(
+		ctx,
+		fleet.Choice{Offer: o.ID, Option: optionStarting(t, o, "run", true).ID, Reason: "start now"},
+	)
+	y.must(err)
+	a := admitted(t, fleet.Round{Admitted: got}, "run")
+	y.launch(a)
+	y.must(y.ApplyPolicy(ctx, y.changeProject("z", "unprefer", "frame")))
+	y.pass(time.Minute)
+	y.finish(a, time.Minute)
+	y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
+	if why := y.snapshot().Settled[0].Why; a.Host != "z" || why != a.Why || !strings.Contains(why, "start now") ||
+		!strings.Contains(why, "preference for project frame") {
+		t.Fatal(a.Host, why)
+	}
+}
+
+func TestPinnedProjectDenialSurvivesSummary(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	for i := range 16 {
+		h := hostB()
+		h.ID = fmt.Sprintf("a%02d", i)
+		y.join(h)
+	}
+	y.join(hostB())
+	y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "exclude", "frame")))
+	y.enqueue(job("frame", size(1, 1, 0), project("frame"), pinnedTo("b")))
+	d := decision(t, y.round(), "frame")
+	if d.Action != fleet.ActionBlocked || !slices.Contains(codes(d.Reasons), "b:project") {
+		t.Fatal(d)
+	}
+}
+
+func TestPreferredTurnAfterJointStarts(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{9, 10} {
+		y := newYard(t)
+		z := hostB()
+		z.ID, z.Capacity = "z", size(10, 10, 0)
+		y.join(hostB(), z)
+		y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "prefer", "frame")))
+		for i := range n {
+			y.enqueue(job(fmt.Sprint(i), size(1, 1, 0), urgentJob, pinnedTo("z")))
+		}
+		y.enqueue(job("guest", size(4, 8, 0)), job("frame", size(4, 8, 0), project("frame")))
+		r := y.round()
+		if len(r.Admitted) != n+1 || placed(r)["frame"] != "b" ||
+			!strings.Contains(admitted(t, r, "frame").Why, "prefer") {
+			t.Errorf("%d prior starts, got %v", n, placed(r))
+		}
+	}
+}

@@ -35,7 +35,7 @@ func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
 			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.seat.need, now)) == 0 {
 				st.job.e.BackfillByHost = nil
 				h := s.admit(l.policy, st.job.e, m, now, why)
-				pl.recordPlacement(st, starts, h)
+				s.recordPlacement(st.placement(), h)
 				h.BackfillUntil = st.until
 				round.Admitted = append(round.Admitted, h.Reservation)
 			}
@@ -155,13 +155,15 @@ func (pl *planner) summarizeReasons(j *job, reasons []Reason) []Reason {
 	type group struct {
 		first, extra []Reason
 	}
-	var suitable, other group
+	var suitable, other, unpinned group
 	var current *group
 	for i, r := range reasons {
 		if i == 0 || reasons[i-1].Host != r.Host {
 			current = &other
 			m := pl.s.Hosts[r.Host]
-			if !j.blocked && len(pl.s.unfit(m, j.e.Request, pl.s.demand(j.e.Request, m), pl.now)) == 0 {
+			if !allowedHost(j.e.Request.Hosts, r.Host) {
+				current = &unpinned
+			} else if !j.blocked && len(pl.s.unfit(m, j.e.Request, pl.s.demand(j.e.Request, m), pl.now)) == 0 {
 				current = &suitable
 			}
 			current.first = append(current.first, r)
@@ -170,7 +172,7 @@ func (pl *planner) summarizeReasons(j *job, reasons []Reason) []Reason {
 		}
 	}
 	out := make([]Reason, 0, reasonsKept)
-	for _, batch := range [][]Reason{suitable.first, suitable.extra, other.first, other.extra} {
+	for _, batch := range [][]Reason{suitable.first, suitable.extra, other.first, other.extra, unpinned.first, unpinned.extra} {
 		out = append(out, batch[:min(len(batch), reasonsKept-1-len(out))]...)
 	}
 	return append(out, Reason{Code: "omitted", Detail: fmt.Sprintf("%d more reasons", len(reasons)-len(out))})
@@ -224,37 +226,45 @@ func (pl *planner) turnsAt(j *job) []time.Time {
 	return times
 }
 
-// recordPlacement stores the deciding rule before policy or visibility changes.
-// A matching preference alone says nothing about whether it decided a placement.
-func (pl *planner) recordPlacement(st start, starts []start, r *holding) {
+// Record the deciding rule before policy or visibility changes. A matching
+// preference alone says nothing about whether it decided a placement.
+func (st *start) placement() Placement {
 	j := st.job
+	p := Placement{Request: j.id(), Host: st.seat.host, Displaced: st.displaced}
 	switch {
-	case st.seat.preferred && pl.displacedPeer(st, starts, r.Ticket):
-		r.Why += fmt.Sprintf(". Owner preference for project %s on %s broke a tie", j.e.Request.Project, r.Host)
+	case st.displaced != "":
+		p.Why = fmt.Sprintf(". Owner preference for project %s on %s broke a tie", j.e.Request.Project, p.Host)
 	case st.alternative:
-		r.Why += fmt.Sprintf(
+		p.Why = fmt.Sprintf(
 			". Owner preference for project %s favored %s among feasible placements",
 			j.e.Request.Project,
-			r.Host,
+			p.Host,
 		)
 	case !slices.ContainsFunc(j.seats, func(s seat) bool { return s.lane != st.seat.lane && s.available }):
-		r.Why += ". " + r.Host + " was the only feasible host"
+		p.Why = ". " + p.Host + " was the only feasible host"
+	}
+	return p
+}
+
+func (s *state) recordPlacement(p Placement, h *holding) {
+	h.Why += p.Why
+	if peer := s.Queue[p.Displaced]; peer != nil {
+		peer.WaitingFor = h.Ticket
 	}
 }
 
-func (pl *planner) displacedPeer(st start, starts []start, t Ticket) bool {
-	j := st.job
-	for _, peer := range pl.jobs {
-		if peer.preferred || !sameTier(j, peer) || j.projectTurn != peer.projectTurn || j.lastTurn != peer.lastTurn {
+// Replay has already charged all earlier starts and holds. Only an actual
+// competitor for this seat can lose a tie here.
+func (pl *planner) displacedPeer(st start, order []*job, chosen *plan) string {
+	for i, peer := range order {
+		if peer == nil || chosen != nil && chosen.started[i] || !sameTurn(st.job, peer) {
 			continue
 		}
-		if slices.ContainsFunc(starts, func(s start) bool { return s.job == peer }) {
-			continue
-		}
-		if slices.ContainsFunc(peer.seats, func(s seat) bool { return s.lane == st.seat.lane && s.available }) {
-			peer.e.WaitingFor = t
-			return true
+		for _, s := range peer.seats {
+			if s.lane == st.seat.lane && !s.preferred && pl.open(peer, s) {
+				return peer.id()
+			}
 		}
 	}
-	return false
+	return ""
 }

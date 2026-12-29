@@ -161,8 +161,13 @@ func TestProjectRulesRecoverAndFence(t *testing.T) {
 	if y.BeginProbe(ctx, pending.Ticket) == nil || y.CheckStart(ctx, pending.Ticket) == nil {
 		t.Fatal("allowed launch after hard restriction")
 	}
-	if live := y.snapshot().Live; len(live) != 2 || live[0].Phase != fleet.Running {
-		t.Fatal(live)
+	live := y.snapshot().Live
+	phases := make(map[fleet.Ticket]fleet.Phase, len(live))
+	for _, reservation := range live {
+		phases[reservation.Ticket] = reservation.Phase
+	}
+	if len(live) != 2 || phases[a.Ticket] != fleet.Running || phases[pending.Ticket] != fleet.Launched {
+		t.Fatalf("got %d live %v, want %v running and %v launched", len(live), phases, a.Ticket, pending.Ticket)
 	}
 	y.must(y.ApplyPolicy(ctx, y.changeProject("b", "only", "other")))
 	wantErr(t, "stale replacement", y.ApplyPolicy(ctx, only), fleet.ErrStale)

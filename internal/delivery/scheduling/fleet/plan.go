@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"cmp"
+	"iter"
 	"maps"
 	"math"
 	"slices"
@@ -122,10 +123,31 @@ func sameTier(a, b *job) bool {
 	return !a.aged && !b.aged && a.excess == b.excess && a.priority == b.priority && a.pressing == b.pressing
 }
 
+// sameTurn allows a host preference to break a tie only after fairness.
+func sameTurn(a, b *job) bool {
+	return sameTier(a, b) && a.projectTurn == b.projectTurn && a.lastTurn == b.lastTurn
+}
+
+func tiedTurns(order []*job) iter.Seq[[]*job] {
+	return func(yield func([]*job) bool) {
+		for len(order) > 0 {
+			n := 1
+			for n < len(order) && sameTurn(order[0], order[n]) {
+				n++
+			}
+			if !yield(order[:n]) {
+				return
+			}
+			order = order[n:]
+		}
+	}
+}
+
 // start is one placement of a plan.
 type start struct {
 	job         *job
 	seat        seat
+	displaced   string    // waiting peer that could have taken this seat
 	alternative bool      // another host could start this work with the same higher-ranked outcomes
 	until       time.Time // protected start this backfill must end by
 }
@@ -133,11 +155,14 @@ type start struct {
 // score ranks plans that start the same requests. Earlier fields decide first and lower is better.
 type score [11]int64
 
+const preference = 5
+
 // plan is one feasible outcome for an ordered set of requests. started has one element per request.
 type plan struct {
-	started []bool
-	starts  []start
-	score   score
+	started   []bool
+	starts    []start
+	score     score
+	protected *start
 }
 
 func (p *plan) hostOf(id string) string {
@@ -335,7 +360,7 @@ func compareRank(a, b *job) int {
 	}
 	return cmp.Or(cmp.Compare(b.excess, a.excess), cmp.Compare(b.priority, a.priority),
 		compareBool(a.pressing, b.pressing), cmp.Compare(a.projectTurn, b.projectTurn),
-		cmp.Compare(a.lastTurn, b.lastTurn), compareBool(a.preferred, b.preferred),
+		cmp.Compare(a.lastTurn, b.lastTurn),
 		cmp.Compare(a.turn, b.turn), arrival)
 }
 
@@ -389,16 +414,29 @@ func (pl *planner) rank() {
 
 // contested returns the first-ranked requests that have somewhere to run, for joint search, and the others.
 func (pl *planner) contested() (first, rest []*job) {
+	var ready []*job
 	for _, j := range pl.jobs {
-		switch {
-		case len(j.seats) == 0:
-		case len(first) < window:
-			first = append(first, j)
-		default:
-			rest = append(rest, j)
+		if len(j.seats) > 0 {
+			ready = append(ready, j)
 		}
 	}
-	return first, rest
+	// Keep a tied turn together when a preference could decide it across
+	// the boundary. Fill sees the capacity left by higher-ranked starts.
+	n := 0
+	for turn := range tiedTurns(ready) {
+		if n+len(turn) <= window {
+			n += len(turn)
+			continue
+		}
+		if !slices.ContainsFunc(turn, func(j *job) bool { return j.preferred }) {
+			n = window
+		} else if n == 0 {
+			slices.SortStableFunc(turn, func(a, b *job) int { return compareBool(a.preferred, b.preferred) })
+			n = window
+		}
+		break
+	}
+	return ready[:n], ready[n:]
 }
 
 // solve finds the best plan for jobs in the given order. An earlier request that can start always does. Among plans
@@ -451,14 +489,14 @@ func (pl *planner) search(i int) {
 // another feasible plan with the same starts, deadlines, spend, risk,
 // protected wait and light-work penalty. Never infer this from policy later.
 func (pl *planner) consider() {
-	const preference = 5
 	best, other := pl.best, &pl.cur
 	if best == nil ||
 		cmp.Or(compareStarted(other.started, best.started), slices.Compare(other.score[:], best.score[:])) < 0 {
 		best, other = &plan{
-			started: slices.Clone(other.started),
-			starts:  slices.Clone(other.starts),
-			score:   other.score,
+			started:   slices.Clone(other.started),
+			starts:    slices.Clone(other.starts),
+			score:     other.score,
+			protected: pl.protected,
 		}, best
 		pl.best = best
 	}
@@ -501,24 +539,21 @@ func (pl *planner) open(j *job, st seat) bool {
 	return pl.affords(j, st, pl.protected) && ln.fits(st.use, j.e.Request.Quiet, pl.now, pl.now.Add(j.occupies))
 }
 
-func (pl *planner) take(j *job, st seat) {
-	ln := pl.lanes[st.lane]
-	remaining := ln.headroom(st)
+// cost includes placements already made in this round, both during
+// joint search and when filling the remaining capacity afterwards.
+func (ln *lane) cost(st seat) score {
 	var fresh, preference int64
-	if len(ln.spans) == 0 {
+	if len(ln.spans) == 0 && ln.m.Unmanaged.MilliCPU == 0 && ln.m.Unmanaged.Memory == 0 {
 		fresh = 1
 	}
 	if st.preferred {
 		preference = -1
 	}
-	pl.occupy(j, st)
-	pl.cur.started = append(pl.cur.started, true)
-	pl.cur.starts = append(pl.cur.starts, start{job: j, seat: st, until: pl.backfillUntil(j, st)})
 	late := int64(0)
 	if st.late {
 		late = 1
 	}
-	delta := score{
+	return score{
 		late,
 		st.ceiling,
 		st.risk,
@@ -529,8 +564,15 @@ func (pl *planner) take(j *job, st seat) {
 		st.slower,
 		st.moving,
 		fresh,
-		remaining,
+		ln.headroom(st),
 	}
+}
+
+func (pl *planner) take(j *job, st seat) {
+	delta := pl.lanes[st.lane].cost(st)
+	pl.occupy(j, st)
+	pl.cur.started = append(pl.cur.started, true)
+	pl.cur.starts = append(pl.cur.starts, start{job: j, seat: st, until: pl.backfillUntil(j, st)})
 	for i, n := range delta {
 		pl.cur.score[i] += n
 	}
@@ -615,7 +657,11 @@ func (pl *planner) replay(order []*job, chosen *plan, free bool) {
 	next := 0
 	for i, j := range order {
 		if chosen.started[i] {
-			pl.occupy(j, chosen.starts[next].seat)
+			st := &chosen.starts[next]
+			if st.seat.preferred {
+				st.displaced = pl.displacedPeer(*st, order, chosen)
+			}
+			pl.occupy(j, st.seat)
 			next++
 			continue
 		}
@@ -641,24 +687,88 @@ func (r *holding) delaysHead(now time.Time) bool {
 func (pl *planner) fill(rest []*job, others []*planner) []start {
 	plans := append([]*planner{pl}, others...)
 	var out []start
-	for _, j := range rest {
-		i := slices.IndexFunc(j.seats, func(st seat) bool {
-			return !slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, st) })
-		})
-		if i < 0 {
+	for turn := range tiedTurns(rest) {
+		begin := len(out)
+		out = pl.fillTurn(out, turn, plans, true)
+		out = pl.fillTurn(out, turn, plans, false)
+		clearStartedPeers(out[begin:])
+	}
+	return out
+}
+
+// The first pass can use only the preferred host. Leave a fallback for
+// the ordinary pass, which rechecks the remaining capacity in rank order.
+func (pl *planner) fillTurn(out []start, turn []*job, plans []*planner, preferred bool) []start {
+	for i, j := range turn {
+		if j == nil || preferred && !j.preferred {
+			continue
+		}
+		st, ok := pl.bestOpen(j, plans)
+		if preferred && !st.seat.preferred && (ok || !pl.preferredWait(j)) {
+			continue
+		}
+		turn[i] = nil
+		if !ok {
 			for _, p := range plans {
 				p.hold(j)
 			}
 			continue
 		}
-		st := start{job: j, seat: j.seats[i]}
-		for _, p := range plans {
-			st.protect(p.backfillUntil(j, st.seat))
-			p.occupy(j, st.seat)
-		}
+		pl.fillSeat(&st, turn, plans)
 		out = append(out, st)
 	}
 	return out
+}
+
+func (pl *planner) preferredWait(j *job) bool {
+	if pl.protected != nil {
+		return false
+	}
+	_, st, ok := pl.earliest(j)
+	return ok && st.preferred
+}
+
+func (pl *planner) fillSeat(st *start, turn []*job, plans []*planner) {
+	if st.seat.preferred {
+		st.displaced = pl.displacedPeer(*st, turn, nil)
+	}
+	for _, p := range plans {
+		st.protect(p.backfillUntil(st.job, st.seat))
+		p.occupy(st.job, st.seat)
+	}
+}
+
+// A peer may still have found a different seat in the same turn.
+func clearStartedPeers(starts []start) {
+	for i, st := range starts {
+		if st.displaced != "" && slices.ContainsFunc(starts, func(s start) bool { return s.job.id() == st.displaced }) {
+			starts[i].displaced = ""
+		}
+	}
+}
+
+func (pl *planner) bestOpen(j *job, plans []*planner) (start, bool) {
+	var best score
+	var st start
+	for _, candidate := range j.seats {
+		if slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, candidate) }) {
+			continue
+		}
+		cost := pl.lanes[candidate.lane].cost(candidate)
+		if st.job == nil || slices.Compare(cost[:], best[:]) < 0 {
+			st, best = start{job: j, seat: candidate}, cost
+		}
+	}
+	if st.seat.preferred {
+		st.alternative = slices.ContainsFunc(j.seats, func(s seat) bool {
+			if s.preferred || slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, s) }) {
+				return false
+			}
+			cost := pl.lanes[s.lane].cost(s)
+			return slices.Equal(cost[:preference], best[:preference])
+		})
+	}
+	return st, st.job != nil
 }
 
 func (st *start) protect(at time.Time) {
@@ -683,6 +793,14 @@ func (pl *planner) fork() *planner {
 // forecast estimates the start of waiting jobs, assuming each takes its expected time. It uses copies of the lanes.
 func (pl *planner) forecast(waiting []*job) map[string]forecast {
 	pl = pl.fork()
+	// The winning order can differ from the original queue. Forecast
+	// the protected waiter first so later work cannot spend its ceiling.
+	if h := pl.protected; h != nil {
+		if i := slices.IndexFunc(waiting, func(j *job) bool { return j.e == h.job.e }); i > 0 {
+			copy(waiting[1:i+1], waiting[:i])
+			waiting[0] = h.job
+		}
+	}
 	pl.protected = nil
 	// Remove the tentative hold before forecasting the queue. The protected job
 	// itself is forecast once and must still fit the remaining budget.
@@ -711,7 +829,7 @@ type forecast struct {
 // heldFrom names the waiter whose budget or capacity prevents a backfill.
 func (pl *planner) heldFrom(j *job, ln *lane, need Resources) (string, time.Time) {
 	h := pl.protected
-	if h == nil || h.job == j {
+	if h == nil || h.job.e == j.e {
 		return "", time.Time{}
 	}
 	if pl.lanes[h.seat.lane] == ln && h.until.Before(pl.now.Add(j.occupies)) &&
