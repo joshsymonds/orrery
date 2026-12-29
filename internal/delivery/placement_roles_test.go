@@ -376,10 +376,31 @@ func TestPlacementExistingReview(t *testing.T) {
 	f.checkUnmappedHandoff(t, dir)
 	// A node that predates CHECKOUT must still run the original checks.
 	node.failure = errors.New("node command: unknown command operation")
-	if err := f.placeRole(ctx, s, i, &start); err != nil {
-		t.Fatal(err)
+	f.checkDirtySnapshot(t, s, i, dir)
+	roleGit(t, repo, "tag", "legacy-retry", i.Base)
+	start = enginehost.StepStart{Host: "build", ReadOnly: true}
+	if err := f.placeRole(ctx, s, i, &start); err != nil || start.Workspace != dir {
+		t.Fatal(err, start)
 	}
 	f.checkUnmappedHandoff(t, dir)
+	if roleGit(t, dir, "rev-parse", "refs/tags/legacy-retry") != i.Base+"\n" {
+		t.Fatal("legacy handoff missed the new tag")
+	}
+}
+
+func (f *checkFixture) checkDirtySnapshot(t *testing.T, s *state, i *v1.Invocation, dir string) {
+	t.Helper()
+	scratch := filepath.Join(dir, "scratch")
+	if err := os.WriteFile(scratch, []byte("local work"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := f.placeRole(t.Context(), s, i, &enginehost.StepStart{Host: "build", ReadOnly: true})
+	if err == nil || !strings.Contains(err.Error(), "changed source checkout") {
+		t.Fatal("expected rejection of dirty snapshot", err)
+	}
+	if err := os.Remove(scratch); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPlacementSharedReview(t *testing.T) {
@@ -405,16 +426,7 @@ func TestPlacementSharedReview(t *testing.T) {
 		return i
 	}
 	first := place(discovery)
-	scratch := filepath.Join(first.Workspace, "scratch")
-	if err := os.WriteFile(scratch, []byte("local work"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.placeRole(ctx, s, first, &enginehost.StepStart{Host: "build", ReadOnly: true}); err == nil {
-		t.Fatal("reused a dirty snapshot")
-	}
-	if err := os.Remove(scratch); err != nil {
-		t.Fatal(err)
-	}
+	f.checkDirtySnapshot(t, s, first, first.Workspace)
 	// A clean copy at the same HEAD must not receive tags meant for the tracked reader.
 	dir := first.Workspace
 	if err := os.Rename(dir, dir+"-original"); err != nil {
