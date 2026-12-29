@@ -108,6 +108,9 @@ func (c *Controller) submit(
 	if err != nil {
 		return err
 	}
+	if failure := c.resolveSubmission(ctx, s, actor, m, a); failure != nil {
+		return failure
+	}
 	switch m.Decision {
 	case draftDecision:
 		if a.Intent == "" {

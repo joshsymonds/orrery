@@ -42,6 +42,7 @@ func TestRunCommandPlacement(t *testing.T) {
 		args []string
 		want *v1.RunCommandRequest
 	}{
+		{[]string{"--schedule", "--", "check"}, &v1.RunCommandRequest{Argv: []string{"check"}, Await: true, Schedule: &v1.Schedule{}}},
 		{[]string{"--", "status"}, &v1.RunCommandRequest{Argv: []string{"status"}, Await: true}},
 		{[]string{"--cpus", "2", "--memory-mib", "512", "--async", "--", "custom"},
 			&v1.RunCommandRequest{Argv: []string{"custom"}, Schedule: &v1.Schedule{Cpus: 2, MemoryMib: 512}}},

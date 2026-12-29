@@ -37,7 +37,7 @@ func (j *job) activate(
 	switch r.Activate {
 	case direnvTools:
 		argv = []string{"sh", shellFlags, `umask 077; direnv export json > "$1"`, "activation", path}
-	case "flake":
+	case flakeTools:
 		argv = append([]string{"nix", "develop", "--no-update-lock-file", ".#" + r.Shell, "--command"}, write...)
 	case devenvTools:
 		argv = append([]string{devenvTools, "shell", "--"}, write...)

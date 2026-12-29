@@ -41,18 +41,22 @@ func sourceID(dir string) string {
 }
 
 type profile struct {
-	Public    *v1.ProjectEnvironment `json:"public"`
-	Values    map[string]string      `json:"values"`
-	Files     map[string][]byte      `json:"files"`
-	Approved  []map[string]string    `json:"approved"`
-	Trusted   map[string]string      `json:"trusted"`
-	Source    string                 `json:"source"`
-	Setup     string                 `json:"setup"`
-	automatic bool                   // Discovery may only install the first source profile.
+	Instructions map[string]int64       `json:"instructions,omitempty"`
+	Public       *v1.ProjectEnvironment `json:"public"`
+	Values       map[string]string      `json:"values"`
+	Files        map[string][]byte      `json:"files"`
+	Approved     []map[string]string    `json:"approved"`
+	Trusted      map[string]string      `json:"trusted"`
+	Source       string                 `json:"source"`
+	Setup        string                 `json:"setup"`
+	automatic    bool                   // Discovery may only install the first source profile.
 }
 
 func profilePath(root, version string) string { return filepath.Join(root, "profiles", version) }
 func sourceKey(e *v1.ProjectEnvironment) string {
+	if e.CheckoutId != "" {
+		return projectPrefix + digestOf([]string{e.Host, e.CheckoutId})
+	}
 	return fmt.Sprintf(
 		"source-%x",
 		sha256.Sum256(
@@ -85,6 +89,12 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 	var saved v1.ProjectEnvironment
 	if readPrivate(profilePath(c.root, sourceKey(env)), &saved) == nil {
 		s.Environment = &saved
+		return
+	}
+	if s.GetCheckout().GetRepository() == repo && s.Checkout != nil {
+		if failure := c.configureCheckout(ctx, s); failure != nil {
+			c.prerequisite(s, failure.Error())
+		}
 		return
 	}
 	if workspace.HostProfile(ctx, repo) {
@@ -250,7 +260,7 @@ func (p *profile) pinInputs(ctx context.Context, repo string, r *v1.ProjectRecip
 	inputs := slices.Clone(r.Inputs)
 	switch r.Activate {
 	case hostTools:
-	case "flake":
+	case flakeTools:
 		inputs = append(inputs, "flake.nix", "flake.lock")
 	case devenvTools:
 		inputs = append(inputs, "devenv.nix", "devenv.yaml", "devenv.lock")
@@ -446,6 +456,7 @@ func closeRoot(root *os.Root) {
 }
 
 const (
+	flakeTools       = "flake"
 	hostTools        = "host"
 	shellFlags       = "-ec"
 	direnvTools      = "direnv"

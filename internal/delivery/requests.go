@@ -384,6 +384,9 @@ func (c *Controller) holdReason(ctx context.Context, s *state, o *order) (string
 	if s.Execution != active {
 		return "the Design is paused", nil
 	}
+	if !c.currentProject(o) {
+		return "project configuration changed; submit a new command", nil
+	}
 	policy, err := c.policyOf(o.Request.Project)
 	if err != nil || len(policy.GetHosts()) == 0 {
 		return "approve a host for this project in the environment's scheduling policy", nil //nolint:nilerr // it is the reason

@@ -186,6 +186,9 @@ func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
 	if p == nil || p.Public == nil {
 		return transport.ErrDenied
 	}
+	if p.Public.CheckoutId != "" && !c.currentBindings(p.Public) {
+		return errors.New("project configuration changed; submit a new command")
+	}
 	grant, err := (grants{c}).host(sourceKey(p.Public), j.Attempt.Host)
 	if err != nil {
 		return err
@@ -427,7 +430,7 @@ func (c *Controller) authorizeProbe(
 	}
 	permissionErr := c.verifyTarget(ctx, target, f.Target, "", true)
 	if permissionErr == nil {
-		permissionErr = c.launchPermission(ctx, f)
+		permissionErr = c.launchPermission(ctx, f, o)
 	}
 	// A member of a joint Release may revoke its mandate during either
 	// remote call. Read demand after both, before committing the probe.
@@ -545,7 +548,7 @@ func (c *Controller) scheduledSpool(ctx context.Context, target commandTarget, f
 	return answer, nil
 }
 
-func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
+func (c *Controller) launchPermission(ctx context.Context, f *flight, o *order) error {
 	if failure := c.observeHost(ctx, f.Target.Host); failure != nil {
 		return failure
 	}
@@ -554,11 +557,10 @@ func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
 	if err != nil {
 		return err
 	}
+	if !c.currentProject(o) {
+		return transport.ErrDenied
+	}
 	if len(q.Trust) > 0 {
-		o, failure := readRecord[order](c.flightDir(q.ID), orderFile)
-		if failure != nil {
-			return failure
-		}
 		p, failure := c.approvedProfile(o.Environment)
 		if failure != nil || !grant.Bindings || !p.allows(f.Target.Host) || p.Source != q.Project ||
 			!c.currentBindings(p.Public) {

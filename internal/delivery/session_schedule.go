@@ -22,6 +22,9 @@ func normalizeCommand(q *v1.RunCommandRequest) error {
 	if len(q.Argv) == 0 && (q.Schedule != nil || q.Host != "" || q.Directory != "") {
 		return invalid("retrieve a command by ID without new placement options")
 	}
+	if q.OwnerInstruction != "" && q.Schedule == nil {
+		return invalid("ownerInstruction is only for ordinary scheduled submissions")
+	}
 	if q.Reuse {
 		if q.Schedule == nil {
 			return invalid("reuse requires a schedule with cpus and memoryMib")
@@ -98,23 +101,25 @@ func (c *Controller) planSession(
 	if exists(spool, "request") {
 		return nil, invalid("command ID already used with different input")
 	}
-	if err := checkSchedule(q.Schedule); err != nil {
-		return nil, err
-	}
 	if q.Schedule.IncludeBase {
 		return nil, invalid("includeBase needs an agreed Design base")
 	}
 	if !filepath.IsAbs(dir) {
 		return nil, invalid("select the project workspace")
 	}
-	env, err := c.sessionEnvironment(ctx, source, dir, q.Host)
+	original := proto.CloneOf(q)
+	q = proto.CloneOf(q)
+	env, project, err := c.sessionProject(ctx, actor, source, dir, q)
 	if err != nil {
 		return nil, err
+	}
+	if failure := checkSchedule(q.Schedule); failure != nil {
+		return nil, failure
 	}
 	a := &v1.CommandAttempt{Origin: workspaceCapture, Actor: actor, Schedule: q.Schedule, Manifest: &v1.InputManifest{
 		Directory: ".", Environment: env.Version, Argv: displayArgs(q.Argv),
 	}}
-	plan := &sessionPlan{Request: proto.CloneOf(q), Attempt: a, Source: source, Directory: dir, Environment: env}
+	plan := &sessionPlan{Request: original, Attempt: a, Source: source, Directory: dir, Environment: env}
 	plan.Request.Await = false
 	s := plan.owner(id)
 	i := s.Invocations[0]
@@ -123,9 +128,12 @@ func (c *Controller) planSession(
 		return nil, fmt.Errorf("prepare scheduled command: %w", failure)
 	}
 	err = c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
-		src, failure := c.snapshotWorkspace(ctx, i, q.Schedule, "", pack)
+		src, failure := c.snapshotCheckout(ctx, i, q.Schedule, "", pack, project.CheckoutId)
 		if failure != nil {
 			return packed(src, failure)
+		}
+		if project.Revision != "" && project.Revision != src.Revision {
+			return src, stale("project revision changed during snapshot")
 		}
 		a.Manifest.Revision, a.Manifest.Tree = src.Revision, src.Tree
 		a.Placement.Excluded = src.Excluded
@@ -155,7 +163,7 @@ func (c *Controller) sessionEnvironment(ctx context.Context, source, dir, host s
 		loc, ok := index.roots[c.location(source, dir)]
 		if !ok || loc.host != "" {
 			return nil, invalid(
-				"use a remote checkout mapped to a configured project or omit schedule for direct placement",
+				"commit .orrery.toml at the checkout root with environment and scheduling.hosts or omit schedule for direct placement",
 			)
 		}
 		dir = loc.dir
@@ -168,7 +176,7 @@ func (c *Controller) sessionEnvironment(ctx context.Context, source, dir, host s
 	p := c.sourceProfile(key)
 	if p == nil || len(p.Public.Recipe.GetScheduling().GetHosts()) == 0 {
 		return nil, invalid(
-			"configure scheduling hosts in the source project environment or omit schedule for direct placement",
+			"commit .orrery.toml with environment and scheduling.hosts or use a configured project environment",
 		)
 	}
 	if host != "" {

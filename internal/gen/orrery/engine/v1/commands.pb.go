@@ -22,24 +22,26 @@ const (
 )
 
 type RunCommandRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	OperationId   string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	Host          string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
-	Argv          []string               `protobuf:"bytes,3,rep,name=argv,proto3" json:"argv,omitempty"`
-	Directory     string                 `protobuf:"bytes,4,opt,name=directory,proto3" json:"directory,omitempty"`
-	Cancel        bool                   `protobuf:"varint,5,opt,name=cancel,proto3" json:"cancel,omitempty"`
-	Await         bool                   `protobuf:"varint,6,opt,name=await,proto3" json:"await,omitempty"`
-	Schedule      *Schedule              `protobuf:"bytes,7,opt,name=schedule,proto3" json:"schedule,omitempty"`
-	Reuse         bool                   `protobuf:"varint,8,opt,name=reuse,proto3" json:"reuse,omitempty"`
-	DesignId      string                 `protobuf:"bytes,9,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
-	Generation    int64                  `protobuf:"varint,10,opt,name=generation,proto3" json:"generation,omitempty"`
-	Revision      string                 `protobuf:"bytes,11,opt,name=revision,proto3" json:"revision,omitempty"`
-	Blueprints    []string               `protobuf:"bytes,12,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
-	Readback      bool                   `protobuf:"varint,13,opt,name=readback,proto3" json:"readback,omitempty"`
-	Release       string                 `protobuf:"bytes,14,opt,name=release,proto3" json:"release,omitempty"`
-	Destination   string                 `protobuf:"bytes,15,opt,name=destination,proto3" json:"destination,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	OperationId string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	Host        string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	Argv        []string               `protobuf:"bytes,3,rep,name=argv,proto3" json:"argv,omitempty"`
+	Directory   string                 `protobuf:"bytes,4,opt,name=directory,proto3" json:"directory,omitempty"`
+	Cancel      bool                   `protobuf:"varint,5,opt,name=cancel,proto3" json:"cancel,omitempty"`
+	Await       bool                   `protobuf:"varint,6,opt,name=await,proto3" json:"await,omitempty"`
+	Schedule    *Schedule              `protobuf:"bytes,7,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	Reuse       bool                   `protobuf:"varint,8,opt,name=reuse,proto3" json:"reuse,omitempty"`
+	DesignId    string                 `protobuf:"bytes,9,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
+	Generation  int64                  `protobuf:"varint,10,opt,name=generation,proto3" json:"generation,omitempty"`
+	Revision    string                 `protobuf:"bytes,11,opt,name=revision,proto3" json:"revision,omitempty"`
+	Blueprints  []string               `protobuf:"bytes,12,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	Readback    bool                   `protobuf:"varint,13,opt,name=readback,proto3" json:"readback,omitempty"`
+	Release     string                 `protobuf:"bytes,14,opt,name=release,proto3" json:"release,omitempty"`
+	Destination string                 `protobuf:"bytes,15,opt,name=destination,proto3" json:"destination,omitempty"`
+	// The conversation cites a verified owner request for project setup.
+	OwnerInstruction string `protobuf:"bytes,16,opt,name=owner_instruction,json=ownerInstruction,proto3" json:"owner_instruction,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RunCommandRequest) Reset() {
@@ -173,6 +175,13 @@ func (x *RunCommandRequest) GetRelease() string {
 func (x *RunCommandRequest) GetDestination() string {
 	if x != nil {
 		return x.Destination
+	}
+	return ""
+}
+
+func (x *RunCommandRequest) GetOwnerInstruction() string {
+	if x != nil {
+		return x.OwnerInstruction
 	}
 	return ""
 }
@@ -442,7 +451,7 @@ var File_orrery_engine_v1_commands_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1forrery/engine/v1/commands.proto\x12\x10orrery.engine.v1\x1a\x1forrery/engine/v1/delivery.proto\"\xc9\x03\n" +
+	"\x1forrery/engine/v1/commands.proto\x12\x10orrery.engine.v1\x1a\x1forrery/engine/v1/delivery.proto\"\xf6\x03\n" +
 	"\x11RunCommandRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
@@ -463,7 +472,8 @@ const file_orrery_engine_v1_commands_proto_rawDesc = "" +
 	"blueprints\x12\x1a\n" +
 	"\breadback\x18\r \x01(\bR\breadback\x12\x18\n" +
 	"\arelease\x18\x0e \x01(\tR\arelease\x12 \n" +
-	"\vdestination\x18\x0f \x01(\tR\vdestination\"\xe0\x03\n" +
+	"\vdestination\x18\x0f \x01(\tR\vdestination\x12+\n" +
+	"\x11owner_instruction\x18\x10 \x01(\tR\x10ownerInstruction\"\xe0\x03\n" +
 	"\x12RunCommandResponse\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x14\n" +

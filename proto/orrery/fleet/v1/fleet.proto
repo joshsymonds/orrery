@@ -1424,10 +1424,13 @@ enum CommandOperation {
   COMMAND_OPERATION_CLEAN = 6;
   COMMAND_OPERATION_SAMPLE = 7;
   COMMAND_OPERATION_SNAPSHOT = 8;
+  COMMAND_OPERATION_PROJECT = 9;
 }
 
 // CommandWork addresses one durable spool. Only stage carries the job.
 message CommandWork {
+  // Bind a snapshot to the project inspected on this node.
+  string checkout_id = 8;
   orrery.engine.v1.Schedule snapshot = 6;
   string comparison = 7;
   string execution = 1;
@@ -1450,6 +1453,7 @@ message CommandJob {
 }
 
 message CommandAnswer {
+  CommandProject project = 8;
   CommandSample sample = 4;
   CommandSource source = 5;
   int64 acknowledged = 6;
@@ -1536,4 +1540,12 @@ message CommandSample {
 message CommandUse {
   int64 cpu_nanos = 1;
   int64 memory = 2;
+}
+
+// Public configuration from the source host. No bindings or execution rights.
+message CommandProject {
+  string checkout_id = 1;
+  string revision = 2;
+  string configuration = 3;
+  map<string, string> inputs = 4;
 }
