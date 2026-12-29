@@ -44,6 +44,8 @@ type entry struct {
 	Queued
 
 	Seq int64 `json:"seq"`
+	// Fence at enqueue distinguishes competing projects from unrelated past work.
+	After int64 `json:"after,omitempty"`
 }
 
 // holding is a live Reservation with what is needed to price it or return it to the queue.
@@ -86,6 +88,8 @@ type state struct {
 	Hosts        map[string]*member  `json:"hosts"`
 	Queue        map[string]*entry   `json:"queue"`
 	Live         map[string]*holding `json:"live"`
+	// LastTurn records the latest admission fence by project while work remains queued.
+	LastTurn map[string]int64 `json:"lastTurn,omitempty"`
 	// Unanswered holds budget, never capacity, until the lost host can account for a dispatch.
 	Unanswered map[string]*holding `json:"unanswered,omitempty"`
 	// Settled holds the encoded accounts. Only recovered start evidence can change a lost account.

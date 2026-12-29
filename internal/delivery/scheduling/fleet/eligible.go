@@ -44,8 +44,22 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	if q.NonRepeatable && h.InterruptPPM > 0 {
 		add(ReasonInterruptible, "work that cannot repeat needs a host that is not interrupted")
 	}
-	if occupied := q.Limit + q.Cleanup; !h.ExpiresAt.IsZero() && now.Add(occupied).After(h.ExpiresAt) {
-		add(ReasonLifetime, "may need %v, membership ends %s", occupied, h.ExpiresAt.Format(time.RFC3339))
+	// The worker enforces an absolute deadline from launch, including transfer.
+	// Rechecking before a probe must neither extend nor restart that limit.
+	deadline := now.Add(q.Limit)
+	if r := s.Live[q.ID]; r != nil && r.Phase == Launched && r.Host == h.ID {
+		deadline = r.LaunchedAt.Add(q.Limit)
+		if !now.Before(deadline) {
+			add(ReasonLifetime, "launch deadline has passed")
+		}
+	}
+	if !h.ExpiresAt.IsZero() && deadline.Add(q.Cleanup).After(h.ExpiresAt) {
+		add(
+			ReasonLifetime,
+			"needs through %s, membership ends %s",
+			deadline.Add(q.Cleanup).Format(time.RFC3339),
+			h.ExpiresAt.Format(time.RFC3339),
+		)
 	}
 	return append(out, s.unaffordable(m, q, need)...)
 }
@@ -246,6 +260,12 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 	r.Entry.Declined, r.Entry.DeclinedUntil, r.Entry.DeclinedWhy = nil, time.Time{}, ""
 	s.Live[e.Request.ID] = r
 	delete(s.Queue, e.Request.ID)
+	if len(s.Queue) == 0 {
+		s.LastTurn = nil
+	} else {
+		fill(&s.LastTurn)
+		s.LastTurn[e.Request.Project] = s.Fence
+	}
 	return r
 }
 

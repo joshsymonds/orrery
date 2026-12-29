@@ -34,7 +34,7 @@ func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
 			// The planner uses the same rules. This check is what makes an overbooked admission impossible.
 			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.seat.need, now)) == 0 {
 				st.job.e.BackfillByHost = nil
-				h := s.admit(l.policy, st.job.e, m, now, why)
+				h := s.admit(l.policy, st.job.e, m, now, pl.placementReason(st, starts, why))
 				h.BackfillUntil = st.until
 				round.Admitted = append(round.Admitted, h.Reservation)
 			}
@@ -217,4 +217,36 @@ func (pl *planner) turnsAt(j *job) []time.Time {
 		times = append(times, q.Deadline.Add(-j.seats[0].est.high-pl.p.AgeStep))
 	}
 	return times
+}
+
+// placementReason records the tradeoff at admission, before policy or visibility changes.
+// A matching preference alone says nothing about whether it decided a placement.
+func (pl *planner) placementReason(st start, starts []start, why string) string {
+	j := st.job
+	if st.alternative {
+		return fmt.Sprintf(
+			"owner preference for project %s favored %s among feasible placements",
+			j.e.Request.Project,
+			st.seat.host,
+		)
+	}
+	if st.seat.preferred {
+		for _, peer := range pl.jobs {
+			if peer.preferred || !sameTier(j, peer) || j.projectTurn != peer.projectTurn ||
+				j.lastTurn != peer.lastTurn {
+				continue
+			}
+			if slices.ContainsFunc(starts, func(s start) bool { return s.job == peer }) {
+				continue
+			}
+			if slices.ContainsFunc(peer.seats, func(s seat) bool { return s.lane == st.seat.lane && s.available }) {
+				return fmt.Sprintf("owner preference for project %s on %s broke a tie with project %s",
+					j.e.Request.Project, st.seat.host, peer.e.Request.Project)
+			}
+		}
+	}
+	if !slices.ContainsFunc(j.seats, func(s seat) bool { return s.lane != st.seat.lane && s.available }) {
+		return why + ". " + st.seat.host + " was the only feasible host"
+	}
+	return why
 }
