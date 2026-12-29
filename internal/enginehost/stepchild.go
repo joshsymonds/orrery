@@ -2,10 +2,14 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// errReceiptRead marks a failed receipt lookup before any prompt was sent.
+var errReceiptRead = errors.New("read prompt receipt")
 
 // DeliverChildEnd delivers the end of a step that the step req.ID started to that step: req.Text, the step_end block,
 // is sent to its session as a prompt stored with the event req.PromptID, so the step's turn answers it. The prompt goes
