@@ -14,6 +14,10 @@ func directInstruction(words, intent, target string) bool {
 }
 
 func instructionClause(words, intent, target string) (string, bool) {
+	return instructionWithProject(words, intent, target, "")
+}
+
+func instructionWithProject(words, intent, target, project string) (string, bool) {
 	intent = strings.TrimSpace(intent)
 	before, after, found := strings.Cut(strings.TrimSpace(words), intent)
 	if intent == "" || !found || !questionPrefix(before) || !questionSuffix(intent, after) {
@@ -24,11 +28,18 @@ func instructionClause(words, intent, target string) (string, bool) {
 	if strings.HasPrefix(after, ".") {
 		intent += "."
 	}
-	clause := unquoteTarget(intent, target)
+	clause := unquoteTarget(unquoteTarget(intent, target), project)
+	if project != "" && strings.Trim(strings.TrimPrefix(clause, project), ".,!") == "" {
+		return "", false
+	}
 	// An isolated quotation of the target supplies no instruction.
 	if quotedTurn(clause) || clause != intent && strings.Trim(strings.TrimPrefix(clause, target), ".,!") == "" {
 		return "", false
 	}
+	return checkInstruction(clause, target)
+}
+
+func checkInstruction(clause, target string) (string, bool) {
 	tokens := strings.Fields(clause)
 	for j, token := range tokens {
 		// An enrolled name can itself be a reporting cue. Mask one
