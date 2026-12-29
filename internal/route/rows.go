@@ -92,10 +92,10 @@ func (r *Router) restoreLocked(ctx context.Context, rows Rows, floor int64, befo
 	stored = slices.DeleteFunc(stored, func(row store.NoticeRow) bool { return row.ID > floor })
 	newest := make(map[notice.Key]int64, len(stored))
 	for _, row := range stored {
-		newest[keyOf(row)] = row.ID
+		newest[pendingKey(keyOf(row), row.AlertID)] = row.ID
 	}
 	for _, row := range stored {
-		key := keyOf(row)
+		key := pendingKey(keyOf(row), row.AlertID)
 		if beforeAttach[key] || newest[key] != row.ID {
 			r.endLocked(&entry{n: Notice{Key: key, State: row.State}, row: row.ID}, None, reasonChanged)
 			continue
@@ -114,7 +114,7 @@ func (r *Router) restoreRowLocked(ctx context.Context, row store.NoticeRow) {
 	}
 	r.seq++
 	ent.seq = r.seq
-	r.pending[ent.n.Key] = ent
+	r.pending[pendingKey(ent.n.Key, ent.alertID)] = ent
 	r.resumeLocked(ctx, ent)
 }
 

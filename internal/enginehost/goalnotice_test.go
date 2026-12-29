@@ -42,7 +42,10 @@ func TestWakeNoticeReadFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			sink := &fakeSink{}
-			db := &noticeReadFailure{failures: tc.failures, prompts: []store.NoticePrompt{{Sender: tc.sender, PromptID: "wake:one"}}}
+			db := &noticeReadFailure{
+				failures: tc.failures,
+				prompts:  []store.NoticePrompt{{Sender: tc.sender, PromptID: "wake:one"}},
+			}
 			m := &Manager{store: db, notifier: sink, logger: slog.New(slog.DiscardHandler)}
 			m.notifyDone(t.Context(), &liveSession{id: "s"}, "reply")
 			if got := sink.got(); len(got) != tc.want || tc.want == 1 && got[0].Body != "reply" {
@@ -80,10 +83,16 @@ func TestWakeNoticeMixedRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	router.Wait()
+	m.changed(ctx, id) // The next turn starts before the viewed notice can route.
 	done := "done"
 	if err := db.ApplyEngine(ctx, []store.EngineOp{
 		store.EnginePrompt{ID: id, WriteID: "internal", Sender: store.PromptSenderEvent, PromptID: "wake:one"},
-		store.EnginePrompt{ID: id, WriteID: "owner", Sender: store.PromptSenderOwner, PromptID: "delivery-user-notice-1"},
+		store.EnginePrompt{
+			ID:       id,
+			WriteID:  "owner",
+			Sender:   store.PromptSenderOwner,
+			PromptID: "delivery-user-notice-1",
+		},
 		store.EngineTurnEnded{ID: id, Answered: []string{"internal", "owner"}},
 		store.EngineSet{ID: id, Changes: store.EngineChanges{State: &done}},
 	}, fixedClock()); err != nil {
@@ -98,10 +107,11 @@ func TestWakeNoticeMixedRestart(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	rig := newRestartRig(t, openRestartStore(t, path))
+	restored := openRestartStore(t, path)
+	rig := newRestartRig(t, restored)
 	rig.router.Wait()
 	rig.inbox.inbox.Wait()
-	var pushes, posts []string
+	pushes, posts := make([]string, 0, 2), make([]string, 0, 2)
 	for _, n := range rig.inbox.pushes() {
 		pushes = append(pushes, n.Summary)
 	}
@@ -109,9 +119,14 @@ func TestWakeNoticeMixedRestart(t *testing.T) {
 		posts = append(posts, n.Body)
 	}
 	for _, got := range [][]string{posts, pushes} {
-		if len(got) != 2 || !slices.Contains(got, "owner reply") || !strings.Contains(strings.Join(got, " "), "passed") {
-			t.Errorf("restored desk %v, pushes %v", posts, pushes)
+		if len(got) != 2 || !slices.Contains(got, "owner reply") ||
+			!strings.Contains(strings.Join(got, " "), "passed") {
+			t.Fatalf("restored desk %v, pushes %v", posts, pushes)
 		}
+	}
+	rig.router.Seen(ctx, notice.Key{Session: id}, fixedClock().Unix())
+	if open, err := restored.OpenAlerts(ctx); err != nil || len(open) != 0 {
+		t.Fatalf("alerts after viewing session %v, err %v", open, err)
 	}
 }
 
@@ -129,10 +144,11 @@ func TestWakeNoticeCommitRestart(t *testing.T) {
 	const id = "crash"
 	db, path := openStore(t)
 	addSessions(t, db, id)
+	desk := &sessionDesk{}
+	inbox := newNotifyInbox(t, db, fixedClock)
 	router := route.New(route.Config{
 		Now: fixedClock, After: storeBoundNeverFires, StoreAfter: storeBoundNeverFires,
-		Desk: &sessionDesk{}, Log: &fakeRouteLog{},
-		Viewing: func(notice.Key) bool { return true },
+		Desk: desk, Log: &fakeRouteLog{}, Inbox: inbox.inbox,
 	})
 	router.Attach(ctx, dropRouterWrites{db})
 	m := &Manager{store: db, notifier: NewNotifier(NotifierConfig{Route: router})}
@@ -149,6 +165,10 @@ func TestWakeNoticeCommitRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	router.Wait()
+	inbox.inbox.Wait()
+	if got := desk.got(); len(got) != 0 || len(inbox.pushes()) != 0 {
+		t.Errorf("sent before durable raise %v, pushes %v", got, inbox.pushes())
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +183,8 @@ func TestWakeNoticeCommitRestart(t *testing.T) {
 	rig.router.Wait()
 	rig.inbox.inbox.Wait()
 	posts, pushes := rig.desk.got(), rig.inbox.pushes()
-	if len(posts) != 1 || len(pushes) != 1 || !strings.Contains(posts[0].Body, cmd.Reason) || posts[0].Body != pushes[0].Summary {
+	if len(posts) != 1 || len(pushes) != 1 || !strings.Contains(posts[0].Body, cmd.Reason) ||
+		posts[0].Body != pushes[0].Summary {
 		t.Fatalf("restored desk %v, pushes %v", posts, pushes)
 	}
 }
