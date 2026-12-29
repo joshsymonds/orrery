@@ -517,3 +517,35 @@ func TestCronFireResumesIdleStopped(t *testing.T) {
 		t.Fatalf("fake claude starts = %q, want a second start resuming session_1", args)
 	}
 }
+
+type slowFireStore struct {
+	CronFireStore
+	read func()
+	err  error
+}
+
+func (s slowFireStore) AllCronJobs(ctx context.Context) ([]store.CronJob, error) {
+	s.read()
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.CronFireStore.AllCronJobs(ctx)
+}
+
+func TestCronRearmAfterSlowOrFailedRead(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	storeFireJob(t, db, fireJob(false, cronFireDaily))
+	due := fireTime(0, 10, 30)
+	fx := newFireTest(db, newFakeFireDeliver(), due.Add(-time.Minute))
+	fx.sched.store = slowFireStore{CronFireStore: db, read: func() { fx.clock.set(due) }}
+	fx.sched.pass(t.Context())
+	if wait := fx.timers.takeArmed(t).d; wait > 0 {
+		t.Errorf("deadline passed during read, armed for %v", wait)
+	}
+	fx.sched.store = slowFireStore{read: func() {}, err: errors.New("transient")}
+	fx.sched.pass(t.Context())
+	if wait := fx.timers.takeArmed(t).d; wait <= 0 {
+		t.Fatalf("read retry %v", wait)
+	}
+}
