@@ -464,7 +464,8 @@ is a rehearsal build. Its Vada endpoints cannot capture or recover a running v0.
 5. Verify registration on every selected host, paired command retrieval, sessions, provider resume,
    new MCP tools and a fresh backup and restore. Replace clients against the new endpoints. The Android
    package ID changed, so verify settings, notifications and access on the new install before retiring
-   its predecessor. Recheck desktop profiles and drafts before retiring old profiles. Complete host
+   its predecessor. [Import each closed desktop workspace](../../scripts/migration/desktop/README.md)
+   before first launch. Check drafts before retiring old profiles. Complete host
    cleanup only after all old processes have exited. Record outstanding destinations separately.
 
 ### Historical v7 to v8 procedure
