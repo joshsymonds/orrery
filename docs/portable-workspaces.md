@@ -32,6 +32,11 @@ commit, fails verification. Leave it alone and reconcile the placement before ch
 a new destination. A caller that already started a new writer must use its own durable
 record of that transition.
 
+For a verified copy that is about to change hands, `RefreshTags` compares the reachable tag names
+and object IDs at the selected revision. It adds missing tags in one Git transaction and records
+the source manifest for cleanup. A name already bound to another object blocks the transaction.
+Other refs, HEAD, the index and files stay in place. A normal `Copy` retry still requires an exact match.
+
 ## Retain work
 
 Pass a full commit ID to `Retain` and an existing target repository. After checking

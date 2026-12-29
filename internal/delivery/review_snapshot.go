@@ -44,8 +44,8 @@ func (c *Controller) lockSnapshot(dir string) func() {
 	}
 }
 
-// The portable repository already has an exact detached checkout. Additional
-// readers need neither a second tree nor another transfer from the controller.
+// Readers share the detached checkout. The commit can stay the same while
+// new tags become reachable from it between handoffs.
 func placeSnapshot(ctx context.Context, to portable.Location, repo, base string) error {
 	info, err := to.Host.Lstat(ctx, to.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -57,7 +57,17 @@ func placeSnapshot(ctx context.Context, to portable.Location, repo, base string)
 	if !info.IsDir() {
 		return fmt.Errorf("review snapshot %s is not a directory", to.Dir)
 	}
-	return cleanSource(ctx, to, base)
+	return refreshSnapshot(ctx, to, repo, base)
+}
+
+func refreshSnapshot(ctx context.Context, to portable.Location, repo, base string) error {
+	if err := cleanSource(ctx, to, base); err != nil {
+		return err
+	}
+	if err := portable.RefreshTags(ctx, localSource(repo), to, base); err != nil {
+		return fmt.Errorf("refresh role tags: %w", err)
+	}
+	return nil
 }
 
 // Open step rows survive controller restarts, including held readers. The

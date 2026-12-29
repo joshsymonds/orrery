@@ -65,26 +65,38 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 		start.Workspace, start.PreparedWorktree = dir, dir
 		return nil
 	}
+	source := portable.Location{Host: h, Dir: dir + "-source"}
 	if a == nil {
-		source := portable.Location{Host: h, Dir: dir + "-source"}
 		if failure := copyRole(ctx, source, s.agreement().Repository, dir, i.Base); failure != nil {
 			return failure
 		}
 	} else if a.Host != start.Host || a.Status.Phase != passed {
 		return errors.New("preparation belongs to another host or did not pass")
 	}
-	head, dirty, err := roleHead(ctx, checkout)
-	if err != nil {
+	if err := checkRoleCheckout(ctx, checkout, i.Base); err != nil {
 		return err
 	}
-	if head != i.Base || dirty {
-		return errors.New("role checkout changed before launch")
+	if a != nil {
+		if err := refreshSnapshot(ctx, source, s.roleRepository(i), i.Base); err != nil {
+			return err
+		}
 	}
 	start.Workspace = dir
 	if start.ReadOnly {
 		start.PreparedWorktree = dir
 	}
 	return c.sendInputs(ctx, s, i, checkout)
+}
+
+func checkRoleCheckout(ctx context.Context, checkout portable.Location, base string) error {
+	head, dirty, err := roleHead(ctx, checkout)
+	if err != nil {
+		return err
+	}
+	if head != base || dirty {
+		return errors.New("role checkout changed before launch")
+	}
+	return nil
 }
 
 func roleHead(ctx context.Context, l portable.Location) (string, bool, error) {
