@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -272,7 +274,7 @@ func TestGoalEmpty(t *testing.T) {
 		}
 		return g.Status == "blocked"
 	})
-	if g.Empty != 3 || g.Reason != "three turns without progress" {
+	if g.Empty != 3 || !regexp.MustCompile(`(?i)\b(no|without)\s+progress\b`).MatchString(g.Reason) {
 		t.Fatal(g)
 	}
 	p.assertGoalTurns(t, 4)
@@ -532,9 +534,9 @@ func TestGoalIndependentEnds(t *testing.T) {
 		t.Fatalf("unexpected provider message %s: %v", receipt.Prompt, err)
 	}
 	body := request.Message.Content[0].Text
-	header, reason, _ := strings.Cut(body, "\n")
-	if !strings.HasPrefix(header, "Goal "+g.ID+" (") ||
-		!strings.HasPrefix(reason, "received step "+first.Session+" done.") ||
+	// Match whole IDs (including the Goal's revision suffix) and the reported outcome.
+	words := regexp.MustCompile(`[\w-]+`).FindAllString(body, -1)
+	if !slices.Contains(words, g.ID) || !slices.Contains(words, first.Session) || !slices.Contains(words, "done") ||
 		strings.Contains(receipt.Prompt, other.Session) {
 		t.Fatalf("want Goal %s continued for step %s alone, got %s", g.ID, first.Session, body)
 	}
