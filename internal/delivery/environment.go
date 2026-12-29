@@ -625,6 +625,9 @@ func (c *Controller) stageSource(ctx context.Context, s *state, row store.Delive
 func (c *Controller) finishSource(key string, env *v1.ProjectEnvironment) error {
 	path := profilePath(c.root, key)
 	if env != nil {
+		if c.knownSources != nil {
+			c.noteSource(key, env)
+		}
 		if err := persist(path, env); err != nil {
 			return err
 		}

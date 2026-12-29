@@ -602,8 +602,7 @@ func hostState(st fleet.HostStatus) string {
 // policyOf reads the project's current policy, whichever Design asks. A revoked grant applies at once.
 func (c *Controller) policyOf(project string) (*v1.SchedulingPolicy, error) {
 	if strings.HasPrefix(project, "git-") {
-		_, err := c.approvedProfile(project)
-		return nil, err
+		return nil, c.checkHostTools(project)
 	}
 	var env v1.ProjectEnvironment
 	if err := readPrivate(profilePath(c.root, project), &env); err != nil {

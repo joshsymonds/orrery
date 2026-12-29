@@ -79,8 +79,9 @@ type Controller struct {
 	root, host    string
 	log           *slog.Logger
 	mu            sync.Mutex
-	sourceMu      sync.Mutex // Serialize source publication and recovery, including discovery.
-	profileMu     sync.Mutex // Serialize owner changes to the source default across Designs.
+	sourceMu      sync.Mutex                        // Serialize source publication and recovery, including discovery.
+	knownSources  map[string]*v1.ProjectEnvironment // public checkout paths under sourceMu
+	profileMu     sync.Mutex                        // Serialize owner changes to the source default across Designs.
 	locks         map[string]*lock
 	snapshots     map[string]chan struct{} // under mu, only during snapshot admission or cleanup
 	directors     sync.Map                 // Open Design ID to owner conversation ID.

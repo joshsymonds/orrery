@@ -52,17 +52,26 @@ func (c *Controller) scheduledProjects() (map[string]string, error) {
 		case strings.HasPrefix(name, "source-"):
 			env = new(v1.ProjectEnvironment)
 			if failure := readPrivate(profilePath(c.root, name), env); failure != nil {
-				return nil, failure
+				continue
 			}
 			if sourceKey(env) != name {
 				continue
 			}
-		case strings.HasPrefix(name, "git-"):
-			p, failure := c.approvedProfile(name)
+		case strings.HasPrefix(name, "name-git-"):
+			// One current name per common directory, even if older linked
+			// worktrees still have outstanding orders under the old path.
+			var version string
+			if readPrivate(profilePath(c.root, name), &version) != nil || !strings.HasPrefix(version, "git-") || !filepath.IsLocal(version) {
+				continue
+			}
+			p, failure := c.approvedProfile(version)
 			if failure != nil {
-				return nil, failure
+				continue
 			}
 			env = p.Public
+			if name != "name-"+projectOf(env) {
+				continue
+			}
 		default:
 			continue
 		}
@@ -212,35 +221,85 @@ func (c *Controller) hostToolsProfile(host string, id *wire.CheckoutIdentity) (*
 	if err := persist(profilePath(c.root, env.Version), &profile{Public: env, Source: env.Version}); err != nil {
 		return nil, err
 	}
+	if err := persist(profilePath(c.root, "name-"+projectOf(env)), env.Version); err != nil {
+		return nil, err
+	}
 	return env, nil
 }
 
 // A missing pointer, or a move of the approved checkout, must not turn
 // a known environment into an unconfigured checkout.
 func (c *Controller) checkNewSource(key string, id *wire.CheckoutIdentity) error {
-	files, err := os.ReadDir(filepath.Join(c.root, "profiles"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	if c.knownSources == nil {
+		if err := c.indexSources(); err != nil {
+			return err
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("check existing environments: %w", err)
-	}
-	for _, file := range files {
-		if strings.Contains(file.Name(), "-") {
-			continue
-		}
-		var p struct {
-			Source string
-			Public *v1.ProjectEnvironment
-		}
-		if readPrivate(profilePath(c.root, file.Name()), &p) != nil || p.Public.GetHost() != c.host {
-			continue
-		}
-		if p.Source == key || p.Source == sourceWithIDs(p.Public, id.CommonId, id.AdminId) {
+	for source, env := range c.knownSources {
+		if source == key || source == sourceWithIDs(env, id.CommonId, id.AdminId) {
 			return stale("restore or reapprove this checkout's environment before scheduling")
 		}
 	}
 	return nil
+}
+
+// Index the paths in legacy approvals once per controller. Either the public
+// pointer or a surviving version identifies a damaged approval. Never use
+// this index to grant access. New publications update it under sourceMu.
+func (c *Controller) indexSources() error {
+	files, err := os.ReadDir(filepath.Join(c.root, "profiles"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("check existing environments: %w", err)
+	}
+	c.knownSources = make(map[string]*v1.ProjectEnvironment)
+	for _, file := range files {
+		name := file.Name()
+		switch {
+		case strings.HasPrefix(name, "source-"):
+			var env v1.ProjectEnvironment
+			if readPrivate(profilePath(c.root, name), &env) == nil {
+				c.noteSource(name, &env)
+			}
+		case !strings.Contains(name, "-"):
+			var p struct {
+				Source string
+				Public *v1.ProjectEnvironment
+			}
+			if readPrivate(profilePath(c.root, name), &p) == nil {
+				c.noteSource(p.Source, p.Public)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Controller) noteSource(key string, env *v1.ProjectEnvironment) {
+	if env.GetHost() == c.host && env.Repository != "" && env.Worktree != "" {
+		c.knownSources[key] = &v1.ProjectEnvironment{Host: c.host, Repository: env.Repository, Worktree: env.Worktree}
+	}
+}
+
+// An ordinary request pinned before the first approval must be held
+// instead of running with a now obsolete host-tools manifest.
+func (c *Controller) checkHostTools(version string) error {
+	p, err := c.approvedProfile(version)
+	if err != nil || p.Public.Host != c.host {
+		return err
+	}
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	e := p.Public
+	id := &wire.CheckoutIdentity{CommonId: sourceID(e.Repository), AdminId: sourceID(e.Worktree)}
+	if id.CommonId == "" || id.AdminId == "" || checkoutVersion(c.host, id) != version {
+		return stale("restore the source checkout")
+	}
+	key := sourceWithIDs(e, id.CommonId, id.AdminId)
+	for _, name := range []string{key, publicationPrefix + key} {
+		if _, err := os.Lstat(profilePath(c.root, name)); !errors.Is(err, os.ErrNotExist) {
+			return stale("resubmit with the approved project environment")
+		}
+	}
+	return c.checkNewSource(key, id)
 }
 
 func (p *profile) matchesSource(host string, scheduled bool) bool {
