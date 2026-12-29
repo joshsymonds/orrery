@@ -35,6 +35,7 @@ func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
 			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.seat.need, now)) == 0 {
 				st.job.e.BackfillByHost = nil
 				h := s.admit(l.policy, st.job.e, m, now, why)
+				pl.recordPlacement(st, starts, h)
 				h.BackfillUntil = st.until
 				round.Admitted = append(round.Admitted, h.Reservation)
 			}
@@ -130,6 +131,9 @@ func (pl *planner) reasons(j *job) []Reason {
 		h := ln.m.Host.ID
 		need := pl.s.demand(j.e.Request, ln.m)
 		out = append(out, pl.s.refusals(pl.p, ln.m, j.e.Request, need, pl.now)...)
+		if r := pl.s.Live[j.e.WaitingFor.Request]; r != nil && r.Ticket == j.e.WaitingFor && r.Host == h {
+			out = append(out, Reason{Code: ReasonHeld, Host: h, Detail: r.Why})
+		}
 		if j.e.declines(h, pl.now) {
 			out = append(out, Reason{Code: ReasonDeclined, Host: h, Detail: j.e.DeclinedWhy})
 		}
@@ -217,4 +221,39 @@ func (pl *planner) turnsAt(j *job) []time.Time {
 		times = append(times, q.Deadline.Add(-j.seats[0].est.high-pl.p.AgeStep))
 	}
 	return times
+}
+
+// recordPlacement stores the deciding rule before policy or visibility changes.
+// A matching preference alone says nothing about whether it decided a placement.
+func (pl *planner) recordPlacement(st start, starts []start, r *holding) {
+	j := st.job
+	switch {
+	case st.seat.preferred && pl.displacedPeer(st, starts, r.Ticket):
+		r.Why += fmt.Sprintf(". Owner preference for project %s on %s broke a tie", j.e.Request.Project, r.Host)
+	case st.alternative:
+		r.Why += fmt.Sprintf(
+			". Owner preference for project %s favored %s among feasible placements",
+			j.e.Request.Project,
+			r.Host,
+		)
+	case !slices.ContainsFunc(j.seats, func(s seat) bool { return s.lane != st.seat.lane && s.available }):
+		r.Why += ". " + r.Host + " was the only feasible host"
+	}
+}
+
+func (pl *planner) displacedPeer(st start, starts []start, t Ticket) bool {
+	j := st.job
+	for _, peer := range pl.jobs {
+		if peer.preferred || !sameTier(j, peer) || j.projectTurn != peer.projectTurn || j.lastTurn != peer.lastTurn {
+			continue
+		}
+		if slices.ContainsFunc(starts, func(s start) bool { return s.job == peer }) {
+			continue
+		}
+		if slices.ContainsFunc(peer.seats, func(s seat) bool { return s.lane == st.seat.lane && s.available }) {
+			peer.e.WaitingFor = t
+			return true
+		}
+	}
+	return false
 }

@@ -93,21 +93,26 @@ type seat struct {
 	slower    int64 // whole seconds behind the job's fastest seat, so a smaller difference does not decide
 	moving    int64
 	headroom  int64
+	preferred bool
+	available bool
 	lightLoad int64 // CPU placed on a host the owner prefers to keep lightly loaded
 }
 
 // job is a queued request prepared for planning.
 type job struct {
-	e        *entry
-	occupies time.Duration
-	waited   time.Duration
-	aged     bool
-	pressing bool
-	priority int
-	excess   int64 // aging above the largest priority representable in a Contender
-	turn     int
-	seats    []seat // best first
-	blocked  bool   // no enrolled host could run it as things stand
+	e           *entry
+	occupies    time.Duration
+	waited      time.Duration
+	aged        bool
+	pressing    bool
+	priority    int
+	excess      int64 // aging above the largest priority representable in a Contender
+	turn        int
+	projectTurn int
+	lastTurn    int64
+	preferred   bool
+	seats       []seat // best first
+	blocked     bool   // no enrolled host could run it as things stand
 }
 
 func (j *job) id() string { return j.e.Request.ID }
@@ -119,13 +124,14 @@ func sameTier(a, b *job) bool {
 
 // start is one placement of a plan.
 type start struct {
-	job   *job
-	seat  seat
-	until time.Time // protected start this backfill must end by
+	job         *job
+	seat        seat
+	alternative bool      // another host could start this work with the same higher-ranked outcomes
+	until       time.Time // protected start this backfill must end by
 }
 
 // score ranks plans that start the same requests. Earlier fields decide first and lower is better.
-type score [8]int64
+type score [11]int64
 
 // plan is one feasible outcome for an ordered set of requests. started has one element per request.
 type plan struct {
@@ -243,18 +249,7 @@ func (pl *planner) prepare(e *entry) *job {
 		}
 		j.seats = append(j.seats, pl.seat(j, i, need))
 	}
-	fastest := q.Limit // no estimate exceeds it
-	for _, st := range j.seats {
-		fastest = min(fastest, st.est.expected)
-	}
-	for i := range j.seats {
-		j.seats[i].slower = int64((j.seats[i].est.expected - fastest) / time.Second)
-	}
-	slices.SortStableFunc(j.seats, func(a, b seat) int {
-		return cmp.Or(compareBool(b.late, a.late), cmp.Compare(a.ceiling, b.ceiling), cmp.Compare(a.risk, b.risk),
-			cmp.Compare(a.lightLoad, b.lightLoad), cmp.Compare(a.scarce, b.scarce), cmp.Compare(a.slower, b.slower),
-			cmp.Compare(a.moving, b.moving), cmp.Compare(a.headroom, b.headroom))
-	})
+	j.sortSeats()
 	// Pressing work misses its deadline unless it starts soon.
 	if len(j.seats) > 0 && !q.Deadline.IsZero() {
 		latest := q.Deadline.Add(-j.seats[0].est.high)
@@ -263,18 +258,48 @@ func (pl *planner) prepare(e *entry) *job {
 	return j
 }
 
+func (j *job) sortSeats() {
+	// A preferred waiter can claim the usual backfill protection even while
+	// the host is occupied. A start elsewhere gets no such advantage.
+	ready := slices.ContainsFunc(j.seats, func(st seat) bool { return st.available })
+	fastest := j.e.Request.Limit // no estimate exceeds it
+	for _, st := range j.seats {
+		fastest = min(fastest, st.est.expected)
+		j.preferred = j.preferred || st.preferred && (st.available || !ready)
+	}
+	for i := range j.seats {
+		j.seats[i].slower = int64((j.seats[i].est.expected - fastest) / time.Second)
+	}
+	slices.SortStableFunc(j.seats, func(a, b seat) int {
+		return cmp.Or(
+			compareBool(b.late, a.late),
+			cmp.Compare(a.ceiling, b.ceiling),
+			cmp.Compare(a.risk, b.risk),
+			cmp.Compare(a.lightLoad, b.lightLoad),
+			compareBool(a.preferred, b.preferred),
+			cmp.Compare(a.scarce, b.scarce),
+			cmp.Compare(a.slower, b.slower),
+			cmp.Compare(a.moving, b.moving),
+			cmp.Compare(a.headroom, b.headroom),
+		)
+	})
+}
+
 func (e *entry) declines(host string, now time.Time) bool {
 	return now.Before(e.DeclinedUntil) && slices.Contains(e.Declined, host)
 }
 
 func (pl *planner) seat(j *job, i int, need Resources) seat {
-	h, q := pl.lanes[i].m.Host, j.e.Request
+	ln := pl.lanes[i]
+	h, q := ln.m.Host, j.e.Request
 	st := seat{
 		need: need, use: pl.vector(need),
-		lane: i, host: h.ID, est: pl.s.predict(q, pl.lanes[i].m), ceiling: ceiling(h, q, need),
-		moving: pl.lanes[i].m.missing(q), headroom: h.Capacity.MilliCPU - need.MilliCPU,
+		lane: i, host: h.ID, est: pl.s.predict(q, ln.m), ceiling: ceiling(h, q, need),
+		moving: ln.m.missing(q), preferred: slices.Contains(ln.m.Owner.Preferred, q.Project),
 	}
-	if pl.lanes[i].m.Owner.Light {
+	st.available = ln.fits(st.use, q.Quiet, pl.now, pl.now.Add(j.occupies))
+	st.headroom = ln.headroom(st)
+	if ln.m.Owner.Light {
 		st.lightLoad = need.MilliCPU
 	}
 	st.risk = ceilDiv(h.InterruptPPM*int64(st.est.expected/time.Second), secondsPerHour)
@@ -287,40 +312,79 @@ func (pl *planner) seat(j *job, i int, need Resources) seat {
 	return st
 }
 
-// rank orders the queue: aged work by age, then priority raised by waiting, then work about to miss its deadline, then
-// Designs in turn, then arrival.
+// headroom breaks placement ties by filling the busiest host first. Include
+// reservations already made by this plan, ignoring future backfill holds.
+func (ln *lane) headroom(st seat) int64 {
+	free := Resources{MilliCPU: ln.base[0], Memory: ln.base[1]}
+	for _, sp := range ln.spans {
+		if !sp.held {
+			free.MilliCPU -= sp.use[0]
+			free.Memory -= sp.use[1]
+		}
+	}
+	return ppm - (Resources{MilliCPU: st.need.MilliCPU, Memory: st.need.Memory}).share(free)
+}
+
+func compareRank(a, b *job) int {
+	if c := compareBool(a.aged, b.aged); c != 0 {
+		return c
+	}
+	arrival := cmp.Or(a.e.Request.Submitted.Compare(b.e.Request.Submitted), cmp.Compare(a.e.Seq, b.e.Seq))
+	if a.aged {
+		return arrival
+	}
+	return cmp.Or(cmp.Compare(b.excess, a.excess), cmp.Compare(b.priority, a.priority),
+		compareBool(a.pressing, b.pressing), cmp.Compare(a.projectTurn, b.projectTurn),
+		cmp.Compare(a.lastTurn, b.lastTurn), compareBool(a.preferred, b.preferred),
+		cmp.Compare(a.turn, b.turn), arrival)
+}
+
+// rank rotates Designs within projects, then projects within each priority tier.
+// A project already served while a peer waited yields even after a restart or
+// a change of operation ID. Aged jobs retain strict arrival order.
 func (pl *planner) rank() {
-	base := func(a, b *job) int {
-		if c := compareBool(a.aged, b.aged); c != 0 {
-			return c
-		}
-		arrival := cmp.Or(a.e.Request.Submitted.Compare(b.e.Request.Submitted), cmp.Compare(a.e.Seq, b.e.Seq))
-		if a.aged {
-			return arrival
-		}
-		return cmp.Or(
-			cmp.Compare(b.excess, a.excess),
-			cmp.Compare(b.priority, a.priority),
-			compareBool(a.pressing, b.pressing),
-			cmp.Compare(a.turn, b.turn),
-			arrival,
-		)
-	}
-	running := map[string]int{}
+	type design struct{ project, id string }
+	running := map[design]int{}
+	projects := map[string]int{}
 	for _, r := range pl.s.Live {
-		running[r.Request.Design]++
+		running[design{r.Request.Project, r.Request.Design}]++
+		projects[r.Request.Project]++
 	}
-	slices.SortFunc(pl.jobs, base)
-	turns := map[string]int{}
-	for i, j := range pl.jobs {
-		if i > 0 && !sameTier(pl.jobs[i-1], j) {
-			clear(turns)
+	slices.SortFunc(pl.jobs, compareRank)
+	for lo := 0; lo < len(pl.jobs); {
+		hi := lo + 1
+		for hi < len(pl.jobs) && sameTier(pl.jobs[lo], pl.jobs[hi]) {
+			hi++
 		}
-		design := j.e.Request.Design
-		j.turn = running[design] + turns[design]
-		turns[design]++
+		tier := pl.jobs[lo:hi]
+		turns := map[design]int{}
+		since := pl.s.Fence
+		for _, j := range tier {
+			if len(j.seats) == 0 {
+				continue
+			}
+			since = min(since, j.e.After)
+			q := j.e.Request
+			d := design{q.Project, q.Design}
+			j.turn = running[d] + turns[d]
+			turns[d]++
+		}
+		slices.SortFunc(tier, compareRank)
+		next := map[string]int{}
+		for _, j := range tier {
+			if len(j.seats) == 0 {
+				continue
+			}
+			id := j.e.Request.Project
+			j.projectTurn = projects[id] + next[id]
+			next[id]++
+			if last := pl.s.LastTurn[id]; last > since {
+				j.lastTurn = last
+			}
+		}
+		slices.SortFunc(tier, compareRank)
+		lo = hi
 	}
-	slices.SortFunc(pl.jobs, base)
 }
 
 // contested returns the first-ranked requests that have somewhere to run, for joint search, and the others.
@@ -355,14 +419,7 @@ func (pl *planner) search(i int) {
 		return
 	}
 	if i == len(pl.order) {
-		if pl.best == nil || cmp.Or(compareStarted(pl.cur.started, pl.best.started),
-			slices.Compare(pl.cur.score[:], pl.best.score[:])) < 0 {
-			pl.best = &plan{
-				started: slices.Clone(pl.cur.started),
-				starts:  slices.Clone(pl.cur.starts),
-				score:   pl.cur.score,
-			}
-		}
+		pl.consider()
 		return
 	}
 	j, before := pl.order[i], pl.cur.score
@@ -387,6 +444,34 @@ func (pl *planner) search(i int) {
 			ln.pop()
 		}
 		pl.cur.score = before
+	}
+}
+
+// consider remembers whether project preference distinguished a host from
+// another feasible plan with the same starts, deadlines, spend, risk,
+// protected wait and light-work penalty. Never infer this from policy later.
+func (pl *planner) consider() {
+	const preference = 5
+	best, other := pl.best, &pl.cur
+	if best == nil ||
+		cmp.Or(compareStarted(other.started, best.started), slices.Compare(other.score[:], best.score[:])) < 0 {
+		best, other = &plan{
+			started: slices.Clone(other.started),
+			starts:  slices.Clone(other.starts),
+			score:   other.score,
+		}, best
+		pl.best = best
+	}
+	if other == nil || !slices.Equal(best.started, other.started) ||
+		!slices.Equal(best.score[:preference], other.score[:preference]) {
+		return
+	}
+	for i, st := range best.starts {
+		alt := other.starts[i]
+		distinguished := !alt.seat.preferred && best.score[preference] < other.score[preference]
+		if st.seat.preferred && (distinguished || alt.alternative) {
+			best.starts[i].alternative = true
+		}
 	}
 }
 
@@ -417,6 +502,15 @@ func (pl *planner) open(j *job, st seat) bool {
 }
 
 func (pl *planner) take(j *job, st seat) {
+	ln := pl.lanes[st.lane]
+	remaining := ln.headroom(st)
+	var fresh, preference int64
+	if len(ln.spans) == 0 {
+		fresh = 1
+	}
+	if st.preferred {
+		preference = -1
+	}
 	pl.occupy(j, st)
 	pl.cur.started = append(pl.cur.started, true)
 	pl.cur.starts = append(pl.cur.starts, start{job: j, seat: st, until: pl.backfillUntil(j, st)})
@@ -424,7 +518,20 @@ func (pl *planner) take(j *job, st seat) {
 	if st.late {
 		late = 1
 	}
-	for i, n := range []int64{late, st.ceiling, st.risk, 0, st.lightLoad, st.scarce, st.slower, st.moving} {
+	delta := score{
+		late,
+		st.ceiling,
+		st.risk,
+		0,
+		st.lightLoad,
+		preference,
+		st.scarce,
+		st.slower,
+		st.moving,
+		fresh,
+		remaining,
+	}
+	for i, n := range delta {
 		pl.cur.score[i] += n
 	}
 }

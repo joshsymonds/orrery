@@ -65,7 +65,7 @@ func (l *Ledger) Enqueue(ctx context.Context, q Request) error {
 		}
 		s.Seq++
 		s.Epoch++
-		s.Queue[q.ID] = &entry{Queued: Queued{Request: added}, Seq: s.Seq}
+		s.Queue[q.ID] = &entry{Queued: Queued{Request: added}, Seq: s.Seq, After: s.Fence}
 		return nil
 	})
 }
