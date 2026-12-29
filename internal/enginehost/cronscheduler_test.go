@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -547,5 +548,153 @@ func TestCronRearmAfterSlowOrFailedRead(t *testing.T) {
 	fx.sched.pass(t.Context())
 	if wait := fx.timers.takeArmed(t).d; wait <= 0 {
 		t.Fatalf("read retry %v", wait)
+	}
+}
+
+func newGoalFireTest(t *testing.T) (*fireTest, *Goals) {
+	t.Helper()
+	db, _ := openStore(t)
+	addSessions(t, db, cronFireSession)
+	fx := newFireTest(db, newFakeFireDeliver(), cronTestNow())
+	c := &Goals{
+		DB: db, Manager: NewManager(Config{Store: db}), Logger: fx.sched.logger,
+		Wake: fx.sched.Changed, DeliverEvent: fx.deliver.Deliver,
+	}
+	fx.sched.Goals = c
+	return fx, c
+}
+
+func storeWaitingGoal(t *testing.T, c *Goals, now, reconsider time.Time, dependency string) {
+	t.Helper()
+	var g goal.State
+	if err := g.Set(cronFireSession, goalOwner, goal.Spec{Objective: "check"}, now); err != nil {
+		t.Fatal(err)
+	}
+	g.Change(goalWaiting, "waiting", now)
+	g.ReconsiderAt, g.Dependency = reconsider, dependency
+	if err := c.save(t.Context(), &g, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCronReadRetryAndGoalDeadline(t *testing.T) {
+	t.Parallel()
+	fx, c := newGoalFireTest(t)
+	ctx, now := t.Context(), fx.clock.read()
+	reconsider := now.Add(2 * callerEventRetry)
+	storeWaitingGoal(t, c, now, reconsider, "")
+	fx.sched.store = slowFireStore{read: func() {}, err: errors.New("transient")}
+	fx.sched.pass(ctx)
+	if wait := fx.timers.takeArmed(t).d; wait != callerEventRetry {
+		t.Fatalf("cron retry armed for %v, want %v before Goal reconsideration", wait, callerEventRetry)
+	}
+	fx.clock.set(reconsider.Add(-time.Second))
+	fx.sched.pass(ctx)
+	if wait := fx.timers.takeArmed(t).d; wait != time.Second {
+		t.Fatalf("timer armed for %v, want one second to Goal reconsideration", wait)
+	}
+}
+
+func TestCronGoalRetryAfterDependencyReadFailure(t *testing.T) {
+	t.Parallel()
+	fx, c := newGoalFireTest(t)
+	ctx, now := t.Context(), fx.clock.read()
+	reconsider := now.Add(time.Minute)
+	storeWaitingGoal(t, c, now, reconsider, "child")
+	// The cron read takes longer than a retry interval. The Goal then fails to read its child.
+	failedAt := now.Add(2 * callerEventRetry)
+	fx.sched.store = slowFireStore{CronFireStore: c.DB, read: func() { fx.clock.set(failedAt) }}
+	fx.sched.pass(ctx)
+	if wait := fx.timers.takeArmed(t).d; wait != callerEventRetry {
+		t.Errorf("retry armed for %v, want %v from the failed dependency read", wait, callerEventRetry)
+	}
+
+	child := store.StepAdd{
+		ID:     "child",
+		Agent:  "research",
+		Prompt: "work",
+		Caller: store.Caller{Session: cronFireSession},
+	}
+	if err := c.DB.ApplyEngine(ctx, []store.EngineOp{child}, failedAt); err != nil {
+		t.Fatal(err)
+	}
+	fx.sched.store = c.DB
+	fx.clock.set(failedAt.Add(callerEventRetry))
+	fx.sched.pass(ctx)
+	if wait, want := fx.timers.takeArmed(t).d, reconsider.Sub(fx.clock.read()); wait != want {
+		t.Fatalf("after recovery timer armed for %v, want %v to the original reconsideration", wait, want)
+	}
+}
+
+func TestCronGoalRetryAfterSlowWakeRead(t *testing.T) {
+	t.Parallel()
+	fx, c := newGoalFireTest(t)
+	ctx := t.Context()
+	if err := c.CommandPending(ctx, cronFireSession, "build"); err != nil {
+		t.Fatal(err)
+	}
+	c.Command = func(context.Context, string, string) (string, error) {
+		fx.clock.set(fx.clock.read().Add(2 * callerEventRetry))
+		return "", errors.New("transient")
+	}
+	fx.sched.pass(ctx)
+	if wait := fx.timers.takeArmed(t).d; wait != callerEventRetry {
+		t.Errorf("retry armed for %v, want %v from the failed read", wait, callerEventRetry)
+	}
+	if calls := fx.deliver.taken(); len(calls) != 0 {
+		t.Fatalf("delivered after failed lookup: %+v", calls)
+	}
+	fx.clock.set(fx.clock.read().Add(callerEventRetry))
+	c.Command = func(context.Context, string, string) (string, error) { return "passed", nil }
+	fx.sched.pass(ctx)
+	if calls := fx.deliver.taken(); len(calls) != 1 || calls[0].ID != cronFireSession ||
+		calls[0].PromptID != "command:build" {
+		t.Fatalf("deliveries on retry = %+v, want the build completion once", calls)
+	}
+	fx.timers.requireNoneArmed(t)
+}
+
+// Record a Goal dispatch at the manager's prompt check, before it can start a session.
+type goalDispatchStore struct {
+	Store
+	prompt string
+}
+
+func (s *goalDispatchStore) EnginePromptSent(_ context.Context, _, prompt string) (bool, error) {
+	s.prompt = prompt
+	return false, errors.New("unexpected Goal dispatch")
+}
+
+func TestCronGoalExpiresDuringWakeRead(t *testing.T) {
+	t.Parallel()
+	fx, c := newGoalFireTest(t)
+	ctx, now := t.Context(), fx.clock.read()
+	dispatch := &goalDispatchStore{Store: c.DB}
+	c.Manager = NewManager(Config{Store: dispatch})
+	g := goal.State{Ready: true}
+	if err := g.Set(cronFireSession, goalOwner, goal.Spec{Objective: "check", Duration: "1m"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(ctx, &g, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CommandPending(ctx, cronFireSession, "build"); err != nil {
+		t.Fatal(err)
+	}
+	c.Command = func(context.Context, string, string) (string, error) {
+		fx.clock.set(g.Until)
+		return "running", nil
+	}
+	fx.sched.pass(ctx)
+	if dispatch.prompt != "" {
+		t.Errorf("attempted %q at the Goal deadline", dispatch.prompt)
+	}
+	got, err := c.load(ctx, g.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != goalLimited || !got.Updated.Equal(g.Until) || got.Continuations != 0 {
+		t.Fatalf("Goal %s at %v with %d continuations, want limited at %v with none",
+			got.Status, got.Updated, got.Continuations, g.Until)
 	}
 }
