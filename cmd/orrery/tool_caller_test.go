@@ -89,7 +89,7 @@ func TestCallerHeadersEverywhereStepStartRefusedFromNoSession(t *testing.T) {
 		t.Fatalf("orrery tool step_start = exit %d stdout %q, want exit %d and no stdout; stderr %q",
 			got.code, got.stdout, exitFailure, got.stderr)
 	}
-	for _, want := range []string{"an Orrery session, a pane or a headless session", "where the step's end can return"} {
+	for _, want := range []string{"a Vada session, a pane or a headless session", "where the step's end can return"} {
 		if !strings.Contains(got.stderr, want) {
 			t.Errorf("stderr = %q, want it to name %q", got.stderr, want)
 		}

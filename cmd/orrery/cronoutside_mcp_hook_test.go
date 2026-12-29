@@ -23,7 +23,7 @@ func TestCronOutsideMCPHookCreateStillStored(t *testing.T) {
 		t.Fatalf("reason = %q, want it to start with the scheduled job %s", reason, id)
 	}
 	want := fmt.Sprintf(
-		"Cancel it with the orrery MCP tool cron_delete and id %s, or with `orrery tool cron_delete` and {\"id\":%q} "+
+		"Cancel it with the orrery MCP tool cron_delete and id %s, or with `vada tool cron_delete` and {\"id\":%q} "+
 			"on stdin.", id, id,
 	)
 	if !strings.Contains(reason, want) {
