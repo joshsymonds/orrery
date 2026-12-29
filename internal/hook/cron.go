@@ -9,7 +9,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/vada/internal/cron"
 	"github.com/joshsymonds/vada/internal/engine/wire"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
