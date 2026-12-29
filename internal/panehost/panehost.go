@@ -38,7 +38,7 @@ const viewTimeout = 2 * time.Second
 
 // Config configures a Host.
 type Config struct {
-	// Name is the orrery name of the host. Handler names it as the host of each pane it serves.
+	// Name is the Vada name of the host. Handler names it as the host of each pane it serves.
 	Name string
 	// Dir is the session registry directory, ~/.claude/sessions.
 	Dir string
@@ -330,7 +330,7 @@ func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 	}
 }
 
-// serverOf returns the tmux server an update's pane is on, as orreryd resolves it: the server the host is configured with,
+// serverOf returns the tmux server an update's pane is on, as vadad resolves it: the server the host is configured with,
 // or else the server that the update's $TMUX names. A configured server is the one the host's listing covers, so the
 // update's snapshot and the listing name a pane's server alike.
 func (h *Host) serverOf(tmuxEnv string) tmuxctl.Server {

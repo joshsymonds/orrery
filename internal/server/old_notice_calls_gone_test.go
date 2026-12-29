@@ -9,7 +9,7 @@ import (
 )
 
 // TestOldNoticeCallsGoneServe checks that serve no longer serves the orrery.v1.Notices calls. It builds the handler the
-// way serve mounts it, over a fake orreryd Engine, and POSTs each call to its path. Each answers what a POST to a path
+// way serve mounts it, over a fake vadad Engine, and POSTs each call to its path. Each answers what a POST to a path
 // serve never served answers: the same status and the same body.
 func TestOldNoticeCallsGoneServe(t *testing.T) {
 	t.Parallel()
@@ -17,7 +17,7 @@ func TestOldNoticeCallsGoneServe(t *testing.T) {
 		Logins: []string{allowedLogin},
 		Tmux:   newTmuxClient(t),
 		Push:   newPushStore(t),
-		Engine: newFakeOrreryd(t, &fakeEngine{}),
+		Engine: newFakeDaemon(t, &fakeEngine{}),
 		Web:    fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}},
 	})
 	if err != nil {

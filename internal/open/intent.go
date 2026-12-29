@@ -157,7 +157,7 @@ func childDirs(parents []string) []string {
 }
 
 // intentPanes returns the panes Intent may name: those with a state whose @orrery_context is set to "", the
-// default context. An unset @orrery_context is a pane summarized before orreryd recorded contexts, so it is not
+// default context. An unset @orrery_context is a pane summarized before vadad recorded contexts, so it is not
 // eligible. With no tmux server there are none.
 func intentPanes(ctx context.Context, cfg Config) ([]protocol.Pane, error) {
 	all, err := cfg.Tmux.ListPanes(ctx)
@@ -312,7 +312,7 @@ func runClaude(ctx context.Context, claude, stdin string, timeout time.Duration)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	// The run dies with its orrery however orrery dies, as a picker does with its popup, so no intent run outlives it.
+	// The intent run ends when the Vada process exits, just as a picker ends with its popup.
 	if err = childproc.Run(cmd); err != nil {
 		return "", fmt.Errorf("intent: claude run: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}

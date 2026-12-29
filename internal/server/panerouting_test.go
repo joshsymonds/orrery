@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	// routingController is the controller's orrery name, which its own host is served on, and routingHost is the orrery
+	// routingController is the controller's Vada name, which its own host is served on, and routingHost is the Vada
 	// name of the host whose agent the routing tests reach.
 	routingController = "a"
 	routingHost       = "b"

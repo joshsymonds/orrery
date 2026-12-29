@@ -25,7 +25,7 @@ func TestEngineRowsReadEngineRowsOnly(t *testing.T) {
 	}, now); err != nil {
 		t.Fatalf("ApplyEngine: %v", err)
 	}
-	pane := Pane{ID: "orrery-a", Pane: "%1", Fields: Fields{State: "working", Label: "api"}}
+	pane := Pane{ID: "vada-a", Pane: "%1", Fields: Fields{State: "working", Label: "api"}}
 	if err := s.SyncPane(ctx, "-L demo", pane, now); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestEngineRowsReadEngineRowsOnly(t *testing.T) {
 		}
 	}
 
-	if _, err := s.EngineSession(ctx, "orrery-a"); !errors.Is(err, ErrNoEngineSession) {
+	if _, err := s.EngineSession(ctx, "vada-a"); !errors.Is(err, ErrNoEngineSession) {
 		t.Fatalf("EngineSession of a pane row: got %v, want ErrNoEngineSession", err)
 	}
 	if _, err := s.EngineSession(ctx, "nope"); !errors.Is(err, ErrNoEngineSession) {

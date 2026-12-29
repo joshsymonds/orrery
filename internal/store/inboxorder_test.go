@@ -26,11 +26,11 @@ func TestInboxOrderHoldsPaneStart(t *testing.T) {
 	s := openWriterAt(t, path)
 	t1 := time.Unix(1_700_000_000, 0)
 
-	pane := Pane{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}}
+	pane := Pane{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}}
 	if err := s.SyncPane(ctx, "-L a", pane, t1); err != nil {
 		t.Fatalf("SyncPane first: %v", err)
 	}
-	if got := servedPaneStarted(t, path, "orrery-1"); got != t1.Unix() {
+	if got := servedPaneStarted(t, path, "vada-1"); got != t1.Unix() {
 		t.Fatalf("started after the first sync: got %d, want %d", got, t1.Unix())
 	}
 
@@ -43,7 +43,7 @@ func TestInboxOrderHoldsPaneStart(t *testing.T) {
 	if err := s.SyncPane(ctx, "-L a", pane, t1.Add(2*time.Hour)); err != nil {
 		t.Fatalf("SyncPane idle: %v", err)
 	}
-	if got := servedPaneStarted(t, path, "orrery-1"); got != t1.Unix() {
+	if got := servedPaneStarted(t, path, "vada-1"); got != t1.Unix() {
 		t.Fatalf("started after later changes: got %d, want %d", got, t1.Unix())
 	}
 
@@ -53,7 +53,7 @@ func TestInboxOrderHoldsPaneStart(t *testing.T) {
 	if err := other.SyncPane(ctx, "-L a", pane, t1.Add(3*time.Hour)); err != nil {
 		t.Fatalf("second store SyncPane: %v", err)
 	}
-	if got := servedPaneStarted(t, path, "orrery-1"); got != t1.Unix() {
+	if got := servedPaneStarted(t, path, "vada-1"); got != t1.Unix() {
 		t.Fatalf("started after a second store synced: got %d, want %d", got, t1.Unix())
 	}
 }
@@ -67,11 +67,11 @@ func TestInboxOrderHoldsNewClaudeSessionStarts(t *testing.T) {
 	t2 := t1.Add(time.Hour)
 	t3 := t1.Add(2 * time.Hour)
 
-	pane := Pane{ID: "orrery-2", Pane: "%2", Fields: Fields{State: "working", ClaudeSession: "claude-1"}}
+	pane := Pane{ID: "vada-2", Pane: "%2", Fields: Fields{State: "working", ClaudeSession: "claude-1"}}
 	if err := s.SyncPane(ctx, "-L a", pane, t1); err != nil {
 		t.Fatalf("SyncPane first: %v", err)
 	}
-	if got := servedPaneStarted(t, path, "orrery-2"); got != t1.Unix() {
+	if got := servedPaneStarted(t, path, "vada-2"); got != t1.Unix() {
 		t.Fatalf("started after the first sync: got %d, want %d", got, t1.Unix())
 	}
 
@@ -80,7 +80,7 @@ func TestInboxOrderHoldsNewClaudeSessionStarts(t *testing.T) {
 	if err := s.SyncPane(ctx, "-L a", pane, t2); err != nil {
 		t.Fatalf("SyncPane new claude session: %v", err)
 	}
-	if got := servedPaneStarted(t, path, "orrery-2"); got != t2.Unix() {
+	if got := servedPaneStarted(t, path, "vada-2"); got != t2.Unix() {
 		t.Fatalf("started after the Claude session changed: got %d, want %d", got, t2.Unix())
 	}
 
@@ -89,7 +89,7 @@ func TestInboxOrderHoldsNewClaudeSessionStarts(t *testing.T) {
 	if err := s.SyncPane(ctx, "-L a", pane, t3); err != nil {
 		t.Fatalf("SyncPane same claude session: %v", err)
 	}
-	if got := servedPaneStarted(t, path, "orrery-2"); got != t2.Unix() {
+	if got := servedPaneStarted(t, path, "vada-2"); got != t2.Unix() {
 		t.Fatalf("started after the same Claude session synced: got %d, want %d", got, t2.Unix())
 	}
 }

@@ -22,7 +22,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// testHost is the orrery name of the host the tests report for, and testBuild is the build it reports.
+// testHost is the Vada name of the host the tests report for, and testBuild is the build it reports.
 const (
 	testHost  = "node-a"
 	testBuild = "0123456789abcdef0123456789abcdef01234567"

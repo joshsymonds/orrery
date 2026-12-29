@@ -27,18 +27,18 @@ import (
 	"github.com/joshsymonds/vada/internal/server"
 )
 
-// fakeStartedID is the session id the fake orreryd returns from Start.
+// fakeStartedID is the session id the fake vadad returns from Start.
 const fakeStartedID = "synthetic-started-id"
 
 // synthSessionID is a session id of the 32-digit hex form, named by Start, Say and the other Control calls.
 const synthSessionID = "0123456789abcdef0123456789abcdef"
 
-// fakeWithdrawnTexts returns the texts the fake orreryd takes back on each Withdraw, oldest first.
+// fakeWithdrawnTexts returns the texts the fake vadad takes back on each Withdraw, oldest first.
 func fakeWithdrawnTexts() []string {
 	return []string{"synthetic held first", "synthetic held second"}
 }
 
-// fakeInterruptedTexts returns the texts the fake orreryd cancels from the queue on each Interrupt, in send order.
+// fakeInterruptedTexts returns the texts the fake vadad cancels from the queue on each Interrupt, in send order.
 func fakeInterruptedTexts() []string {
 	return []string{"synthetic queued first", "synthetic queued second"}
 }
@@ -49,7 +49,7 @@ const shortControlTimeout = 50 * time.Millisecond
 // controlSayPath is the Control path of Say, used by the body-limit test.
 const controlSayPath = "/" + orreryv1connect.ControlName + "/Say"
 
-// fakeEngine is a recording orreryd Engine. Each call records its request. It then blocks until block closes or the
+// fakeEngine is a recording vadad Engine. Each call records its request. It then blocks until block closes or the
 // call's context ends, when block is set, and returns err when err is set.
 type fakeEngine struct {
 	mu    sync.Mutex
@@ -220,8 +220,8 @@ func (f *fakeEngine) UnarchiveRow(
 	return connect.NewResponse(&enginev1.UnarchiveRowResponse{}), nil
 }
 
-// newFakeOrreryd serves fake as orreryd's Engine on a loopback test server and returns a client for it.
-func newFakeOrreryd(t *testing.T, fake *fakeEngine) enginev1connect.EngineClient {
+// newFakeDaemon serves fake as vadad's Engine on a loopback test server and returns a client for it.
+func newFakeDaemon(t *testing.T, fake *fakeEngine) enginev1connect.EngineClient {
 	t.Helper()
 	_, handler := enginev1connect.NewEngineHandler(fake)
 	srv := httptest.NewServer(handler)
@@ -430,7 +430,7 @@ func TestControlForwardsEveryCall(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &fakeEngine{}
-			control := controlClient(t, newHomedControlHandler(t, home, newFakeOrreryd(t, fake), 0))
+			control := controlClient(t, newHomedControlHandler(t, home, newFakeDaemon(t, fake), 0))
 
 			got, err := tc.call(t.Context(), control)
 			if err != nil {
@@ -447,7 +447,7 @@ func TestControlForwardsEveryCall(t *testing.T) {
 	}
 }
 
-func TestControlAnswersOrreryErrors(t *testing.T) {
+func TestControlAnswersDaemonErrors(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name    string
@@ -475,7 +475,7 @@ func TestControlAnswersOrreryErrors(t *testing.T) {
 		},
 		{
 			name:    "unavailable",
-			err:     connect.NewError(connect.CodeUnavailable, errors.New("synthetic orreryd detail")),
+			err:     connect.NewError(connect.CodeUnavailable, errors.New("synthetic vadad detail")),
 			code:    connect.CodeUnavailable,
 			message: "session service unavailable",
 		},
@@ -496,17 +496,17 @@ func TestControlAnswersOrreryErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &fakeEngine{err: tc.err}
-			control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+			control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 			_, err := control.Stop(t.Context(), connect.NewRequest(&orreryv1.StopRequest{Id: synthSessionID}))
 			assertConnectError(t, err, tc.code, tc.message)
 		})
 	}
-	// Resume answers with orreryd's refusal, so the phone can show why a session was not resumed.
+	// Resume answers with vadad's refusal, so the phone can show why a session was not resumed.
 	t.Run("Resume failed_precondition", func(t *testing.T) {
 		refusal := connect.NewError(connect.CodeFailedPrecondition, errors.New("synthetic not interrupted"))
 		fake := &fakeEngine{err: refusal}
-		control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+		control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 		_, err := control.Resume(t.Context(), connect.NewRequest(&orreryv1.ResumeRequest{Id: synthSessionID}))
 		assertConnectError(t, err, connect.CodeFailedPrecondition, "synthetic not interrupted")
@@ -524,11 +524,11 @@ func TestControlUnavailableWithoutEngine(t *testing.T) {
 	}
 }
 
-// TestControlUnavailableWhenOrreryClosed calls Control while orreryd is away, reached over its unix socket as serve
+// TestControlUnavailableWhenDaemonClosed calls Control while vadad is away, reached over its unix socket as serve
 // reaches it (cli.SessionHTTPClient): stopped, with its socket file removed, or crashed, with its socket file left and
-// nothing listening. The socket is under the test's own temp dir, so no other test's fake orreryd can answer at its
+// nothing listening. The socket is under the test's own temp dir, so no other test's fake vadad can answer at its
 // address, as one could at a closed httptest server's TCP port once the kernel hands the port out again.
-func TestControlUnavailableWhenOrreryClosed(t *testing.T) {
+func TestControlUnavailableWhenDaemonClosed(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string
@@ -546,7 +546,7 @@ func TestControlUnavailableWhenOrreryClosed(t *testing.T) {
 			}
 			ln.SetUnlinkOnClose(tc.unlink)
 			if err = ln.Close(); err != nil {
-				t.Fatalf("close orreryd's listener: %v", err)
+				t.Fatalf("close vadad's listener: %v", err)
 			}
 			_, statErr := os.Stat(socket)
 			if removed := errors.Is(statErr, os.ErrNotExist); removed != tc.unlink {
@@ -568,7 +568,7 @@ func TestControlUnavailableWhenOrreryClosed(t *testing.T) {
 func TestControlDeadlineExceeded(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{block: make(chan struct{})}
-	engine := newFakeOrreryd(t, fake)
+	engine := newFakeDaemon(t, fake)
 	t.Cleanup(func() { close(fake.block) })
 	control := controlClient(t, newControlHandler(t, engine, shortControlTimeout))
 
@@ -579,7 +579,7 @@ func TestControlDeadlineExceeded(t *testing.T) {
 func TestControlRefusesBodiesOverOneMiB(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
-	handler := newControlHandler(t, newFakeOrreryd(t, fake), 0)
+	handler := newControlHandler(t, newFakeDaemon(t, fake), 0)
 	body, err := proto.Marshal(&orreryv1.SayRequest{Id: synthSessionID, Text: strings.Repeat("x", 2<<20)})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -603,7 +603,7 @@ func TestControlRefusesBodiesOverOneMiB(t *testing.T) {
 
 func TestControlRequiresLoginAndClientHeaderOnEveryPath(t *testing.T) {
 	t.Parallel()
-	handler := newControlHandler(t, newFakeOrreryd(t, &fakeEngine{}), 0)
+	handler := newControlHandler(t, newFakeDaemon(t, &fakeEngine{}), 0)
 	probes := []struct {
 		name   string
 		method string
@@ -664,7 +664,7 @@ func startAt(
 func assertStartForwarded(t *testing.T, home, dir, resolved string) {
 	t.Helper()
 	fake := &fakeEngine{}
-	control := controlClient(t, newHomedControlHandler(t, home, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newHomedControlHandler(t, home, newFakeDaemon(t, fake), 0))
 
 	resp, err := startAt(t, control, dir)
 	if err != nil {
@@ -716,7 +716,7 @@ func TestControlRefusesStartsOutsideHome(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &fakeEngine{}
-			control := controlClient(t, newHomedControlHandler(t, home, newFakeOrreryd(t, fake), 0))
+			control := controlClient(t, newHomedControlHandler(t, home, newFakeDaemon(t, fake), 0))
 
 			_, err := startAt(t, control, tc.dir)
 			assertConnectError(t, err, connect.CodeInvalidArgument, startRefusedMessage)
@@ -804,7 +804,7 @@ func TestControlRefusesStartsWithoutUsableHome(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &fakeEngine{}
-			control := controlClient(t, newHomedControlHandler(t, tc.home, newFakeOrreryd(t, fake), 0))
+			control := controlClient(t, newHomedControlHandler(t, tc.home, newFakeDaemon(t, fake), 0))
 
 			_, err := startAt(t, control, existing)
 			assertConnectError(t, err, connect.CodeInvalidArgument, startRefusedMessage)

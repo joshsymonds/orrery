@@ -11,7 +11,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// SessionTotals answers the totals of the requests one orrery session made, for each account, model and agent type, the
+// SessionTotals answers the totals of the requests one Vada session made, for each account, model and agent type, the
 // account being the one each request ran on. The session, of any kind, joins the ledger through its Claude session: a
 // session id no row holds answers not found, and a session with no Claude session answers no totals. A nil ledger or
 // sessions reader answers unavailable.

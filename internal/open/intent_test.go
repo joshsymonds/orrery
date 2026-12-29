@@ -108,7 +108,7 @@ func startLabelledPane(t *testing.T, client *tmuxctl.Client, name, state, label,
 	return id
 }
 
-// startDefaultPane starts session name as orreryd records a default-context pane: the pane options a Pane reads
+// startDefaultPane starts session name as vadad records a default-context pane: the pane options a Pane reads
 // are set, and @orrery_context is set to "". It returns the pane ID.
 func startDefaultPane(t *testing.T, client *tmuxctl.Client, name, state, label, summary string) string {
 	t.Helper()

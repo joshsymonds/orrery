@@ -34,7 +34,7 @@ func TestCallerSessionResolvesToItsRow(t *testing.T) {
 	s, _ := openCallerStore(t)
 	// The engine row has an empty server and pane, so a caller naming neither must not resolve to it.
 	addCallerEngines(t, s, "engine-1")
-	if err := s.SyncPane(ctx, "-L orrery", store.Pane{ID: "orrery-1", Pane: "%1"}, callerStart()); err != nil {
+	if err := s.SyncPane(ctx, "-L vada", store.Pane{ID: "vada-1", Pane: "%1"}, callerStart()); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 
@@ -43,11 +43,11 @@ func TestCallerSessionResolvesToItsRow(t *testing.T) {
 		want   string
 	}{
 		"a session id":                {store.Caller{Session: "engine-1"}, "engine-1"},
-		"a pane":                      {store.Caller{Server: "-L orrery", Pane: "%1"}, "orrery-1"},
-		"a pane with no row":          {store.Caller{Server: "-L orrery", Pane: "%9"}, ""},
+		"a pane":                      {store.Caller{Server: "-L vada", Pane: "%1"}, "vada-1"},
+		"a pane with no row":          {store.Caller{Server: "-L vada", Pane: "%9"}, ""},
 		"a pane on another tmux":      {store.Caller{Server: "-L other", Pane: "%1"}, ""},
 		"no session, server, or pane": {store.Caller{}, ""},
-		"a session id with no row":    {store.Caller{Session: "orrery-9"}, ""},
+		"a session id with no row":    {store.Caller{Session: "vada-9"}, ""},
 	} {
 		got, found, err := s.CallerSession(ctx, tc.caller)
 		if err != nil {

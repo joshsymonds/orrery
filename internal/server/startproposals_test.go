@@ -20,7 +20,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// proposeUnreachable is the orrery name of the host whose address nothing listens on.
+// proposeUnreachable is the Vada name of the host whose address nothing listens on.
 const proposeUnreachable = "c"
 
 // proposeControllerLoad returns the load of the controller, and proposeHostLoad the load of host b. They differ, so a
@@ -191,7 +191,7 @@ func TestStartProposalsTypedFolderOnChosenHost(t *testing.T) {
 	startRootedHost(t, rig, bRoot)
 	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeDaemon(t, fake), rig))
 
 	resp, err := startOnHost(t, control, routingHost, deep)
 	if err != nil {

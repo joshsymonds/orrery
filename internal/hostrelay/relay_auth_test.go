@@ -52,7 +52,7 @@ func (f fakeWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse
 
 // ownAnswer is the WhoIs answer for the relay's own address: its own node, signed in as the owner.
 func ownAnswer() whoIsAnswer {
-	return peerAnswer(testLogin, &tailcfg.Node{ComputedName: "orreryd-box"})
+	return peerAnswer(testLogin, &tailcfg.Node{ComputedName: "vadad-box"})
 }
 
 // peerAnswer is the WhoIs answer for a peer whose node is peer, signed in as login.
@@ -393,13 +393,13 @@ func TestRelayAuthRefusesOwnAddressWithoutLogin(t *testing.T) {
 			UserProfile: &tailcfg.UserProfile{LoginName: testLogin},
 		}}},
 		{"own address names no user profile", whoIsAnswer{resp: &apitype.WhoIsResponse{
-			Node: &tailcfg.Node{ComputedName: "orreryd-box"},
+			Node: &tailcfg.Node{ComputedName: "vadad-box"},
 		}}},
 		{"own address names a tagged node", peerAnswer(testLogin, &tailcfg.Node{
-			ComputedName: "orreryd-box",
+			ComputedName: "vadad-box",
 			Tags:         []string{"tag:server"},
 		})},
-		{"own address names no login", peerAnswer("", &tailcfg.Node{ComputedName: "orreryd-box"})},
+		{"own address names no login", peerAnswer("", &tailcfg.Node{ComputedName: "vadad-box"})},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

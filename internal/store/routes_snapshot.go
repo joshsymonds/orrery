@@ -30,7 +30,7 @@ type RoutesSnapshot struct {
 	// answer names runs on the answer's choice, or stays on its account when the choice is waiting.
 	LimitAnswers []LimitAnswer
 
-	// Directories maps the Claude session of each stored orrery session to the directory the session works in: the
+	// Directories maps the Claude session of each stored Vada session to the directory the session works in: the
 	// stored dir of a pane or headless session, and the workspace of a step session, never its worktree. A session with
 	// no directory is left out. A Claude session that several rows carry takes the first row in id order.
 	Directories map[string]string
@@ -39,7 +39,7 @@ type RoutesSnapshot struct {
 	// step's worktree works in that step's workspace.
 	StepWorkspaces map[string]string
 
-	// SessionDirectory reads, at the call, the directory of the stored orrery session that carries claudeSession. It is
+	// SessionDirectory reads, at the call, the directory of the stored Vada session that carries claudeSession. It is
 	// the lookup for a session Directories does not map. It reports false when no stored session carries claudeSession
 	// with a directory.
 	SessionDirectory func(ctx context.Context, claudeSession string) (string, bool, error)
@@ -159,7 +159,7 @@ func readRoutesSnapshot(ctx context.Context, queries *sqlcgen.Queries) (RoutesSn
 	}, nil
 }
 
-// claudeSessionDirectory reads the directory of the stored orrery session that carries claude, in one read transaction
+// claudeSessionDirectory reads the directory of the stored Vada session that carries claude, in one read transaction
 // that uses the sessions_claude_session index. It reports false when no stored session carries claude with a directory.
 func (r *Reader) claudeSessionDirectory(ctx context.Context, claude string) (string, bool, error) {
 	var dir string

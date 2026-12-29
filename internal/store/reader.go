@@ -37,7 +37,7 @@ type Snapshot struct {
 // Reader opens a read-only PostgreSQL pool per call or shares it until Close.
 // Serve's reader holds connections to the store.
 // Stop serve before restoring PostgreSQL.
-// Stop orreryd before replacing the database.
+// Stop orreryd before replacing the database. This service runs vadad.
 // Start both after verifying the restored controller.
 type Reader struct {
 	path   string

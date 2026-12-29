@@ -97,12 +97,12 @@ func TestDirsOmitsWorktreesPaneSessionsAndEmptyDirs(t *testing.T) {
 		stepWorkspaceOf("s2", ""),
 	)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "idle"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "idle"}},
 	}, time.Unix(engineNowAt().Unix()-100, 0)); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
 	// Pane sessions never get a dir from the writer; set one so the kind filter is what excludes this row.
-	if _, err := s.fixtureExec(ctx, `UPDATE sessions SET dir = '/pane' WHERE id = 'orrery-1'`); err != nil {
+	if _, err := s.fixtureExec(ctx, `UPDATE sessions SET dir = '/pane' WHERE id = 'vada-1'`); err != nil {
 		t.Fatalf("set pane dir: %v", err)
 	}
 

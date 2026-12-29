@@ -19,7 +19,7 @@ import (
 // clientInboxUnavailable is the fixed message for a client inbox call when serve has no device or inbox client.
 const clientInboxUnavailable = "client inbox service unavailable"
 
-// clientInboxForward forwards the client inbox's calls to orreryd's Devices and Inbox clients on its private socket.
+// clientInboxForward forwards the client inbox's calls to vadad's Devices and Inbox clients on its private socket.
 // Register attaches a push subscription to its device through push. Register, List, Send and Ack run under timeout, and
 // Take runs as long as its stream. A nil client answers unavailable.
 type clientInboxForward struct {

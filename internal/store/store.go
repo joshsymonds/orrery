@@ -1,4 +1,4 @@
-// Package store owns Orrery's PostgreSQL controller database.
+// Package store owns Vada's PostgreSQL controller database.
 package store
 
 import (

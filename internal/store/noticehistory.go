@@ -8,7 +8,7 @@ import (
 )
 
 // NoticeHistoryKey names what a notice in the history is about. Exactly one of Pane, Session, Alert and Account
-// is set, as the notice's key is. Host is the orrery name of the pane's host, set with Pane and only with Pane. Account
+// is set, as the notice's key is. Host is the Vada name of the pane's host, set with Pane and only with Pane. Account
 // is the limit question's account key, <account id>@<reset>.
 type NoticeHistoryKey struct {
 	Pane    string

@@ -52,7 +52,7 @@ func TestPanesStampsHostAndVadaOptions(t *testing.T) {
 		t.Fatalf("list-panes: %v", err)
 	}
 	pane := strings.TrimSpace(out)
-	if err := client.SetPaneOption(t.Context(), pane, protocol.OptionID, "example-orrery-id"); err != nil {
+	if err := client.SetPaneOption(t.Context(), pane, protocol.OptionID, "example-vada-id"); err != nil {
 		t.Fatalf("set %s: %v", protocol.OptionID, err)
 	}
 	if err := client.SetPaneOption(t.Context(), pane, protocol.OptionTranscript,
@@ -81,8 +81,8 @@ func TestPanesStampsHostAndVadaOptions(t *testing.T) {
 	if got.Host != host {
 		t.Errorf("pane host = %q, want os.Hostname() %q", got.Host, host)
 	}
-	if got.OrreryID != "example-orrery-id" {
-		t.Errorf("OrreryID = %q, want %q", got.OrreryID, "example-orrery-id")
+	if got.VadaID != "example-vada-id" {
+		t.Errorf("VadaID = %q, want %q", got.VadaID, "example-vada-id")
 	}
 	if got.Transcript != "/home/user/project/example.jsonl" {
 		t.Errorf("Transcript = %q, want %q", got.Transcript, "/home/user/project/example.jsonl")

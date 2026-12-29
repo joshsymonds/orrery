@@ -261,7 +261,7 @@ func TestPaneWatchPushEndsWatchWhenClientGoes(t *testing.T) {
 
 // TestPaneWatchPushNewServeLeavesNoWatch stops the serve that holds a watch. The watch item is settled, and once a
 // transcript line is appended the host's watch pushes its delta, which is refused, so the host ends its watch. A new
-// serve over the same orreryd then holds the only watch on the host.
+// serve over the same vadad then holds the only watch on the host.
 func TestPaneWatchPushNewServeLeavesNoWatch(t *testing.T) {
 	t.Parallel()
 

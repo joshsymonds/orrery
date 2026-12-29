@@ -13,19 +13,19 @@ import (
 // Synthetic @orrery_id values of the turn-end fixtures. turnDoneSession went done at turnEndUnix and later went
 // working again; turnOpenSession only went working.
 const (
-	turnDoneSession = "orrery-turn-done"
-	turnOpenSession = "orrery-turn-open"
+	turnDoneSession = "vada-turn-done"
+	turnOpenSession = "vada-turn-open"
 	turnEndUnix     = int64(1794301200)
 )
 
-// startTurnPane starts a session named session on a pane running longCommand, sets its @orrery_id to orreryID
-// when orreryID is not empty, and returns the pane ID.
-func startTurnPane(t *testing.T, tmux *tmuxctl.Client, session, orreryID string) string {
+// startTurnPane starts a session named session on a pane running longCommand, sets its @orrery_id to vadaID
+// when vadaID is not empty, and returns the pane ID.
+func startTurnPane(t *testing.T, tmux *tmuxctl.Client, session, vadaID string) string {
 	t.Helper()
 	startSession(t, tmux, session, longCommand)
 	pane := paneID(t, tmux, session)
-	if orreryID != "" {
-		if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, orreryID); err != nil {
+	if vadaID != "" {
+		if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, vadaID); err != nil {
 			t.Fatalf("SetPaneOption(%s, %s): %v", pane, protocol.OptionID, err)
 		}
 	}

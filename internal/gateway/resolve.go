@@ -23,10 +23,10 @@ const contextPrefix = "/ctx"
 // anthropicBaseURLEnv is the environment variable that names the base URL a Claude process sends its requests to.
 const anthropicBaseURLEnv = "ANTHROPIC_BASE_URL"
 
-// directoryScheme is the scheme of the base URL an orrery call names its directory in.
+// directoryScheme is the scheme of the base URL a Vada call names its directory in.
 const directoryScheme = "http"
 
-// directoryPrefix is how an orrery call names the directory of its conversation: /dir/<escaped directory> leads a
+// directoryPrefix is how a Vada call names the directory of its conversation: /dir/<escaped directory> leads a
 // request path, before any /ctx/<name>.
 const directoryPrefix = "/dir/"
 
@@ -90,7 +90,7 @@ func SplitDirectory(requestPath string) (escaped, rest string, ok bool) {
 	return segment, "/" + tail, true
 }
 
-// DirectoryBaseURL returns the base URL an orrery call about a conversation in dir sends its requests to: baseURL with
+// DirectoryBaseURL returns the base URL a Vada call about a conversation in dir sends its requests to: baseURL with
 // the /dir/<escaped dir> segment ahead of its own path, so that the gateway resolves the call by dir. The segment is
 // added only to an http base URL on a loopback host, since the gateway honors it only from a loopback peer, and only
 // for an absolute dir. Any other base URL, and any other dir, is returned as it is, as is an empty base URL.
@@ -110,7 +110,7 @@ func DirectoryBaseURL(baseURL, dir string) string {
 	return directed
 }
 
-// NameDirectory returns the base URL and the env an orrery call about a conversation in dir runs with: baseURL with its
+// NameDirectory returns the base URL and the env a Vada call about a conversation in dir runs with: baseURL with its
 // directory named as DirectoryBaseURL names it, and env with its ANTHROPIC_BASE_URL set to that same URL, so that the
 // call's settings and its process name one base URL. Both are returned unchanged when DirectoryBaseURL leaves baseURL as
 // it is.

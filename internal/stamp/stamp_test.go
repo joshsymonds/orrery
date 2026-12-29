@@ -675,11 +675,11 @@ func TestBaseURLOfZeroStampIsEmpty(t *testing.T) {
 
 func TestCronTakeoverSettingsHookShape(t *testing.T) {
 	t.Parallel()
-	// The orrery path has a space and a single quote, so the command must quote it for a POSIX shell.
-	const orrery = `/opt/my tools/orr'ery`
+	// The Vada path has a space and a single quote, so the command must quote it for a POSIX shell.
+	const executable = `/opt/my tools/va'da`
 	// The hook's command in JSON: the quote written as '\'' is a backslash, which JSON escapes as \\.
 	const hooks = `"hooks":{"PreToolUse":[{"matcher":"CronCreate|CronDelete|CronList","hooks":[` +
-		`{"type":"command","command":"'/opt/my tools/orr'\\''ery' hook cron","timeout":10,"onFailure":"block"}]}]}`
+		`{"type":"command","command":"'/opt/my tools/va'\\''da' hook cron","timeout":10,"onFailure":"block"}]}]}`
 	cases := []struct {
 		name string
 		env  map[string]string
@@ -696,8 +696,8 @@ func TestCronTakeoverSettingsHookShape(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := HeadlessSettings(tc.env, orrery); got != tc.want {
-				t.Fatalf("HeadlessSettings(%v, %q) = %s, want %s", tc.env, orrery, got, tc.want)
+			if got := HeadlessSettings(tc.env, executable); got != tc.want {
+				t.Fatalf("HeadlessSettings(%v, %q) = %s, want %s", tc.env, executable, got, tc.want)
 			}
 		})
 	}

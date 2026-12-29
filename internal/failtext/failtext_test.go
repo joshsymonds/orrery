@@ -28,7 +28,7 @@ func TestNormalizeReadsTheSameFailureTheSame(t *testing.T) {
 		},
 		{"spacing", "  box\tgone \n", "box gone"},
 		{"an address", "goroutine 7 [running]: main.f(0xc0001a2b40)", "goroutine 112 [running]: main.f(0xc000ff0010)"},
-		{"a host with its address", "lost orrery@ip-10-0-12-123 (exit 75)", "lost orrery@ip-172-31-5-9 (exit 75)"},
+		{"a host with its address", "lost vada@ip-10-0-12-123 (exit 75)", "lost vada@ip-172-31-5-9 (exit 75)"},
 	}
 	for _, tc := range cases {
 		if a, b := Normalize(tc.a), Normalize(tc.b); a != b {

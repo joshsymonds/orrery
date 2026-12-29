@@ -30,10 +30,10 @@ const whoIsTimeout = 10 * time.Second
 // servers of this repository bound theirs.
 const headerTimeout = 5 * time.Second
 
-// hostKey is the context key under which an admitted connection's context carries the orrery name of its host.
+// hostKey is the context key under which an admitted connection's context carries the Vada name of its host.
 type hostKey struct{}
 
-// SessionHosts names the host that runs each session. SessionHost returns the orrery name of the host that runs session
+// SessionHosts names the host that runs each session. SessionHost returns the Vada name of the host that runs session
 // id, and false when no host runs it.
 type SessionHosts interface {
 	SessionHost(ctx context.Context, id string) (string, bool, error)
@@ -173,7 +173,7 @@ func (r *Relay) Serve(ctx context.Context) error {
 	return nil
 }
 
-// admit asks WhoIs, within whoIsTimeout, about conn's remote address. It returns the orrery name of the host that
+// admit asks WhoIs, within whoIsTimeout, about conn's remote address. It returns the Vada name of the host that
 // conn's peer is, when the peer is an untagged node of the relay's login that matches an agent of hosts.toml. Otherwise
 // it returns the reason the peer is refused.
 func (r *Relay) admit(ctx context.Context, conn net.Conn) (string, error) {
@@ -313,7 +313,7 @@ func (r *Relay) refuse(w http.ResponseWriter, req *http.Request, err error) {
 	}
 }
 
-// peerConn is an admitted connection, and the orrery name of the host it was admitted as.
+// peerConn is an admitted connection, and the Vada name of the host it was admitted as.
 type peerConn struct {
 	net.Conn
 	host string

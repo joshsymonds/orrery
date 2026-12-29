@@ -97,7 +97,7 @@ type Relay interface {
 	PublishClearTo(ctx context.Context, sub push.Subscription, c push.Clear) error
 }
 
-// Config is what an Inbox is built from. Host is orreryd's orrery name, which a push names for a key without a host.
+// Config is what an Inbox is built from. Host is the controller's host name, used for push keys without a host.
 // Registry, Queue and Users are the client inbox's devices, queue and users. Store and Relay are where the alerts are
 // kept and the pushes are sent. Now and After are the clock and the timers, and Logger logs what the inbox does.
 type Config struct {

@@ -80,7 +80,7 @@ func (n *speakNotices) Seen(_ context.Context, _ string, _ time.Time) {}
 // stream labels the pending event speak after the interrupt, and free again after the owner's Say.
 //
 // The test's only waits are the first turn's done notice and the stream's messages. Only a Manager with a live session
-// under orrery holder reaches the production Manager.Say, so the test costs one orrery build per package run, shared
+// under vada holder reaches the production Manager.Say, so the test costs one Vada build per package run, shared
 // through TestMain, and one fake-Claude session.
 func TestSpeakLabelOwnerSayEndsWaitsSpeak(t *testing.T) {
 	r := startWaitsRun(t, "start")

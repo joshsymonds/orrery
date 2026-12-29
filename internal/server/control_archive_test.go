@@ -47,7 +47,7 @@ func TestControlArchiveForwardsKindAndIDUnchanged(t *testing.T) {
 			t.Run(tc.name+" "+row.kind, func(t *testing.T) {
 				t.Parallel()
 				fake := &fakeEngine{}
-				control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+				control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 				got, err := tc.call(t.Context(), control)
 				if err != nil {
@@ -72,7 +72,7 @@ func TestControlArchivePassesRefusal(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			refusal := connect.NewError(connect.CodeFailedPrecondition, errors.New("synthetic row still working"))
-			control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, &fakeEngine{err: refusal}), 0))
+			control := controlClient(t, newControlHandler(t, newFakeDaemon(t, &fakeEngine{err: refusal}), 0))
 
 			_, err := tc.call(t.Context(), control)
 			assertConnectError(t, err, connect.CodeFailedPrecondition, "synthetic row still working")

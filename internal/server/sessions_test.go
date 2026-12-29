@@ -99,15 +99,15 @@ func writeStore(t *testing.T, path string) int64 {
 	}
 	now := time.Unix(1_700_000_000, 0)
 	if err = s.SyncServer(ctx, "", "-L a", []store.Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: rowFields("orrery-1")},
-		{ID: "orrery-2", Pane: "%1", Fields: rowFields("orrery-2")},
+		{ID: "vada-1", Pane: "%1", Fields: rowFields("vada-1")},
+		{ID: "vada-2", Pane: "%1", Fields: rowFields("vada-2")},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
 	if err = s.SyncPane(
 		ctx,
 		"-L b",
-		store.Pane{ID: "orrery-3", Pane: "%7", Fields: rowFields("orrery-3")},
+		store.Pane{ID: "vada-3", Pane: "%7", Fields: rowFields("vada-3")},
 		now,
 	); err != nil {
 		t.Fatalf("SyncPane: %v", err)
@@ -148,9 +148,9 @@ func TestListAnswersEveryRowAndSeqFromStore(t *testing.T) {
 	}
 	want := &orreryv1.ListResponse{
 		Sessions: []*orreryv1.Session{
-			wantSession("orrery-1", "-L a", "%1"),
-			wantSession("orrery-2", "-L a", "%1"),
-			wantSession("orrery-3", "-L b", "%7"),
+			wantSession("vada-1", "-L a", "%1"),
+			wantSession("vada-2", "-L a", "%1"),
+			wantSession("vada-3", "-L b", "%7"),
 		},
 		Seq: seq,
 	}

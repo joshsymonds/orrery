@@ -30,7 +30,7 @@ func TestStartFolderCheckedQueuesOneCheckAndForwardsResolved(t *testing.T) {
 	startRootedHost(t, rig, root)
 	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeDaemon(t, fake), rig))
 
 	before := rig.inboxKinds(t, routingHost)
 	resp, err := startOnHost(t, control, routingHost, link)
@@ -60,7 +60,7 @@ func TestStartFolderCheckedRefusesDirOutsideRoots(t *testing.T) {
 	startRootedHost(t, rig, t.TempDir())
 	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, home, newFakeOrreryd(t, fake), rig))
+	control := controlClient(t, rigStartHandler(t, home, newFakeDaemon(t, fake), rig))
 
 	before := rig.inboxKinds(t, routingHost)
 	_, err := startOnHost(t, control, routingHost, outside)
@@ -89,7 +89,7 @@ func TestStartFolderCheckedOfflineHostWaitsForCaller(t *testing.T) {
 	rig := newPaneWorkRig(t)
 	rig.reportHeard(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeDaemon(t, fake), rig))
 
 	startCtx, leave := context.WithCancel(t.Context())
 	answers := make(chan error, 1)

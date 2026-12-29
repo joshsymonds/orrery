@@ -10,7 +10,7 @@ import (
 
 // titleStore writes a store with the sessions the title tests read: an engine session e-a with two prompts, the first
 // "first prompt"; an engine session e-b with no prompt; an engine session e-c with one prompt and the stored title "Gamma
-// work"; a step session step-a with a prompt; and a pane session orrery-1. Every event is stamped at engineNowAt. It
+// work"; a step session step-a with a prompt; and a pane session vada-1. Every event is stamped at engineNowAt. It
 // returns the store, which stays open for the test, and the path of its file.
 func titleStore(t *testing.T) (*Store, string) {
 	t.Helper()
@@ -19,7 +19,7 @@ func titleStore(t *testing.T) (*Store, string) {
 	s := openWriterAt(t, path)
 	at := engineNowAt()
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "idle"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "idle"}},
 	}, at); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
@@ -85,9 +85,9 @@ func TestSessionTitleUntitledSessionReadsOneUntitledSession(t *testing.T) {
 	if !ok || got != want {
 		t.Fatalf("UntitledSession e-a = %+v, %t; want %+v, true", got, ok, want)
 	}
-	// e-b has no prompt, e-c has a stored title, step-a is a step session, orrery-1 is a pane, and no-such-session is
+	// e-b has no prompt, e-c has a stored title, step-a is a step session, vada-1 is a pane, and no-such-session is
 	// unknown: none of them is untitled.
-	for _, id := range []string{"e-b", "e-c", "step-a", "orrery-1", "no-such-session"} {
+	for _, id := range []string{"e-b", "e-c", "step-a", "vada-1", "no-such-session"} {
 		if _, ok, err := s.UntitledSession(context.Background(), id); err != nil || ok {
 			t.Fatalf("UntitledSession %s = %t, %v; want false and no error", id, ok, err)
 		}
@@ -126,12 +126,12 @@ func TestSessionTitleSetIgnoresStepPaneAndUnknownSessions(t *testing.T) {
 	ctx := context.Background()
 	s, _ := titleStore(t)
 
-	for _, id := range []string{"step-a", "orrery-1", "no-such-session"} {
+	for _, id := range []string{"step-a", "vada-1", "no-such-session"} {
 		if err := s.SetSessionTitle(ctx, id, "Not a title"); err != nil {
 			t.Fatalf("SetSessionTitle %s: %v", id, err)
 		}
 	}
-	for _, id := range []string{"step-a", "orrery-1"} {
+	for _, id := range []string{"step-a", "vada-1"} {
 		row, err := s.fixtureQueries().GetSession(ctx, id)
 		if err != nil {
 			t.Fatalf("GetSession %s: %v", id, err)

@@ -1,6 +1,6 @@
 // Package accountroute holds the rules that choose the LLM account a request uses: the pin that holds its directory, the
 // longest holding pin first, and otherwise the default account. Its functions read no store and no clock, so the
-// gateway, orreryd and orrery serve answer from one set of rules.
+// gateway, vadad and vada serve answer from one set of rules.
 package accountroute
 
 import (

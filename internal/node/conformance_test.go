@@ -385,12 +385,12 @@ func caseGitSuccess(t *testing.T, env conformanceEnv) {
 	ident, err := env.host.Git(ctx, hostexec.GitCall{
 		Dir:  repo,
 		Args: []string{"var", "GIT_AUTHOR_IDENT"},
-		Env:  []string{"GIT_AUTHOR_NAME=orrery-test", "GIT_AUTHOR_EMAIL=orrery-test@example.invalid"},
+		Env:  []string{"GIT_AUTHOR_NAME=vada-test", "GIT_AUTHOR_EMAIL=vada-test@example.invalid"},
 	})
 	if err != nil {
 		t.Fatalf("git var with env: %v", err)
 	}
-	if !strings.HasPrefix(string(ident), "orrery-test <orrery-test@example.invalid> ") {
+	if !strings.HasPrefix(string(ident), "vada-test <vada-test@example.invalid> ") {
 		t.Fatalf("git var GIT_AUTHOR_IDENT = %q, want the identity the env names", ident)
 	}
 	sum, err := env.host.Git(ctx, hostexec.GitCall{

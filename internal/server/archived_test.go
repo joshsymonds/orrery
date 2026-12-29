@@ -146,20 +146,20 @@ func TestArchiveRowsMarkedRowsStayListedAndReadArchived(t *testing.T) {
 		store.EngineAdd{ID: archiveMarkedID, Dir: "/work/marked", State: "waiting"})
 	sessions := sessionsClientAt(t, store.NewReader(storePath), inboxNow)
 
-	archiveRowAt(t, storePath, archiveKindSession, "orrery-1", now)
+	archiveRowAt(t, storePath, archiveKindSession, "vada-1", now)
 	archiveRowAt(t, storePath, archiveKindHeadless, archiveMarkedID, now)
 	expectArchived(t, "Sessions.List", archivedByID(listSessionRows(t, sessions)), map[string]bool{
-		"orrery-1": true,
-		"orrery-2": false,
-		"orrery-3": false,
+		"vada-1": true,
+		"vada-2": false,
+		"vada-3": false,
 	})
 	expectArchived(t, "ListHeadless", archivedByID(listHeadlessRows(t, sessions)),
 		map[string]bool{archiveMarkedID: true})
 
-	unarchiveRowAt(t, storePath, archiveKindSession, "orrery-1", now)
+	unarchiveRowAt(t, storePath, archiveKindSession, "vada-1", now)
 	unarchiveRowAt(t, storePath, archiveKindHeadless, archiveMarkedID, now)
 	expectArchived(t, "Sessions.List after the unarchive", archivedByID(listSessionRows(t, sessions)),
-		map[string]bool{"orrery-1": false, "orrery-2": false, "orrery-3": false})
+		map[string]bool{"vada-1": false, "vada-2": false, "vada-3": false})
 	expectArchived(t, "ListHeadless after the unarchive", archivedByID(listHeadlessRows(t, sessions)),
 		map[string]bool{archiveMarkedID: false})
 }

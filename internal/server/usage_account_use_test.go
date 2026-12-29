@@ -45,7 +45,7 @@ const (
 
 // The invented Claude sessions. The engine ones belong to an engine session, and the pane ones to a pane. The late
 // engine session has its requests only outside the span or in flight. The stray session made one request before the
-// span, for accountUseSubB. The no-session one made a request for accountUseCaller, and no orrery session carries it.
+// span, for accountUseSubB. The no-session one made a request for accountUseCaller, and no Vada session carries it.
 const (
 	accountUseClaudeEngineOne   = "synthetic-claude-engine-one"
 	accountUseClaudePaneTwo     = "synthetic-claude-pane-two"
@@ -129,7 +129,7 @@ func seedAccountUseLedger(t *testing.T, storePath string) string {
 	return path
 }
 
-// seedAccountUseStore writes the stored accounts and the orrery sessions the account use test reads into the store at
+// seedAccountUseStore writes the stored accounts and the Vada sessions the account use test reads into the store at
 // storePath. Subscription accounts A and B hold a token, and the billed
 // account names accountUseSeatMetered and holds none.
 func seedAccountUseStore(t *testing.T, storePath string) {

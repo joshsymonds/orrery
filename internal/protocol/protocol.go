@@ -1,5 +1,5 @@
-// Package protocol defines the names and wire types shared by the orrery CLI,
-// the orreryd daemon, and the Claude Code hook.
+// Package protocol defines the names and wire types shared by the Vada CLI,
+// the vadad daemon, and the Claude Code hook.
 package protocol
 
 import (
@@ -80,7 +80,7 @@ const claudeSessionKey = "claude_session"
 // conversationSummaryKey is the wire key of Pane.ConversationSummary, read and written as claudeSessionKey is.
 const conversationSummaryKey = "conversation_summary"
 
-// Pane is one element of the `orrery list --json` array.
+// Pane is one element of the `vada list --json` array.
 type Pane struct {
 	ID            string `json:"id"`
 	Host          string `json:"host"`
@@ -182,7 +182,7 @@ const (
 	SummarizerValue = "1"
 )
 
-// EnvSession is the marker that names an orrery-started headless session.
+// EnvSession is the marker that names a Vada-started headless session.
 const EnvSession = "ORRERY_SESSION"
 
 // EnvGeneration and HeaderGeneration identify the placement that sent a tool call.
@@ -213,10 +213,10 @@ const (
 )
 
 // HeaderPage marks a call that serve forwards for the web page. The page may start conversations only in the folders that
-// Control.Start admits, and orreryd holds what such a call schedules to them.
+// Control.Start admits, and vadad holds what such a call schedules to them.
 const HeaderPage = "Orrery-Page"
 
-// HeaderHost is the orrery name of the host that a session-service call comes from. The listener that serves the call
+// HeaderHost is the Vada name of the host that a session-service call comes from. The listener that serves the call
 // sets it over any value the caller sent, so the name it carries is the one the listener admitted.
 const HeaderHost = "Orrery-Host"
 
@@ -250,7 +250,7 @@ func SocketPath(flagValue string, getenv func(string) string) (string, error) {
 }
 
 // SessionSocketPath names the session control socket: sessions.sock beside the daemon socket,
-// so orreryd and `orrery session` derive the same path from the daemon socket each resolves.
+// so vadad and `vada session` derive the same path from the daemon socket each resolves.
 func SessionSocketPath(daemonSocket string) string {
 	return filepath.Join(filepath.Dir(daemonSocket), "sessions.sock")
 }
@@ -315,7 +315,7 @@ func (v ViewKey) fields() int {
 	return count
 }
 
-// HookFrame is the single frame a sender writes to orreryd per connection. A seen report carries Seen. A read report
+// HookFrame is the single frame a sender writes to vadad per connection. A seen report carries Seen. A read report
 // carries Read and not Seen. An input report carries Input and neither Seen nor Read, and carries View when the web
 // view views a key. A sessions question carries Ask and none of Seen, Read, Input or View.
 type HookFrame struct {
@@ -331,11 +331,11 @@ type HookFrame struct {
 	// View is the key the web view views, as its input report carries it. Only an input report carries a View, and a
 	// zero View is omitted.
 	View ViewKey `json:"view,omitzero"`
-	// Ask names a question the sender puts to orreryd. A question carries Ask and none of Seen, Read, Input or View.
+	// Ask names a question the sender puts to vadad. A question carries Ask and none of Seen, Read, Input or View.
 	Ask string `json:"ask,omitempty"`
 }
 
-// SessionsAsk is the Ask of the question that asks orreryd whether sessions are on.
+// SessionsAsk is the Ask of the question that asks vadad whether sessions are on.
 const SessionsAsk = "sessions"
 
 // WriteFrame writes frame to w as one JSON object terminated by a newline.

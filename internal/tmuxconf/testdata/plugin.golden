@@ -1,13 +1,18 @@
-bind-key Space run-shell -b "tmux display-popup -c #{q:client_tty} -E \"/synthetic/bin/orrery tree --client #{q:client_tty}\""
-bind-key s run-shell -b "/synthetic/bin/orrery shell --dir #{q:pane_current_path} --client #{q:client_tty}"
-%if "#{?#{m:* orrery *,#{status-right}},0,1}"
-set -ga status-right " orrery #[fg=#ff925c]#{n:#{S:#{?#{m:_orrery-shell-*,#{session_name}},,#{W:#{P:#{?#{==:#{@orrery_state},waiting},w,}}}}}}#[default] waiting #[fg=#b59aff]#{n:#{S:#{?#{m:_orrery-shell-*,#{session_name}},,#{W:#{P:#{?#{==:#{@orrery_state},waiting},,#{?#{@orrery_state},#{?#{e|>|:#{@orrery_changed},#{@orrery_seen}},n,},}}}}}}}#[default] new "
+bind-key Space run-shell -b "tmux display-popup -c #{q:client_tty} -E \"/synthetic/bin/vada tree --client #{q:client_tty}\""
+bind-key s run-shell -b "/synthetic/bin/vada shell --dir #{q:pane_current_path} --client #{q:client_tty}"
+%if "#{?#{m/r: Vada (#[[]fg=.*@orrery_state.* waiting ),#{status-right}},0,1}"
+%if "#{m/r: orrery (#[[]fg=.*@orrery_state.* waiting ),#{status-right}}"
+set -gF status-right '#{s| orrery (#[[]fg=.*@orrery_state.* waiting )| Vada \1|:status-right}'
+%else
+set -ga status-right " Vada #[fg=#ff925c]#{n:#{S:#{?#{m:_orrery-shell-*,#{session_name}},,#{W:#{P:#{?#{==:#{@orrery_state},waiting},w,}}}}}}#[default] waiting #[fg=#b59aff]#{n:#{S:#{?#{m:_orrery-shell-*,#{session_name}},,#{W:#{P:#{?#{==:#{@orrery_state},waiting},,#{?#{@orrery_state},#{?#{e|>|:#{@orrery_changed},#{@orrery_seen}},n,},}}}}}}}#[default] new "
+%endif
+set -ga status-right "#{?0, orrery ,}"
 %endif
 set -g pane-border-status top
 set -g pane-border-format "#{?#{@orrery_state},#{?#{==:#{@orrery_state},working},#[fg=#ffca52],}#{?#{==:#{@orrery_state},waiting},#[fg=#ff925c],}#{?#{==:#{@orrery_state},done},#[fg=#63e6a6],}#{@orrery_state}#[default] #[fg=#faf8ef]#{@orrery_label}#[default] #[fg=#747c8c]#{@orrery_summary}#[default],}"
 set -g popup-border-lines rounded
 set -g popup-border-style "fg=#c1b5ff"
 set -g popup-style "bg=#121419"
-set-hook -g "window-pane-changed[47]" "if-shell -F '#{session_attached}' 'run-shell -b \"/synthetic/bin/orrery seen --pane #{pane_id} --focus\"'"
-set-hook -g "session-window-changed[47]" "if-shell -F '#{session_attached}' 'run-shell -b \"/synthetic/bin/orrery seen --pane #{pane_id} --focus\"'"
-set-hook -g "client-session-changed[47]" "if-shell -F '#{session_attached}' 'run-shell -b \"/synthetic/bin/orrery seen --pane #{pane_id} --focus\"'"
+set-hook -g "window-pane-changed[47]" "if-shell -F '#{session_attached}' 'run-shell -b \"/synthetic/bin/vada seen --pane #{pane_id} --focus\"'"
+set-hook -g "session-window-changed[47]" "if-shell -F '#{session_attached}' 'run-shell -b \"/synthetic/bin/vada seen --pane #{pane_id} --focus\"'"
+set-hook -g "client-session-changed[47]" "if-shell -F '#{session_attached}' 'run-shell -b \"/synthetic/bin/vada seen --pane #{pane_id} --focus\"'"

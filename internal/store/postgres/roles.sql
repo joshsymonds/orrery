@@ -1,4 +1,4 @@
--- Run with psql as the owner on a dedicated, offline Orrery database.
+-- Run with psql as the owner on a dedicated, offline Vada database.
 -- Both login roles must already exist. Neither role owns controller objects.
 \set ON_ERROR_STOP on
 BEGIN;

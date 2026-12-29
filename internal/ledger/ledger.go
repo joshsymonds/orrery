@@ -1,4 +1,4 @@
-// Package ledger owns orrery's LLM ledger, the file beside orreryd's store that keeps one record for each LLM request:
+// Package ledger owns Vada's LLM ledger, the file beside vadad's store that keeps one record for each LLM request:
 // its account, seat and models, its tokens and its cost, with the usage limit claims the request reported. Ledger
 // writes the records, and Reader reads them without writing, for the Usage API.
 package ledger
@@ -35,7 +35,7 @@ var ErrTooNew = errors.New("ledger schema is newer than this binary")
 // store's BusyTimeout, for the same writer: Litestream holds the write lock for its checkpoints.
 const busyTimeout = 5 * time.Second
 
-// Path returns the ledger file's path: ledger.db in the directory of storePath, beside orreryd's store.
+// Path returns the ledger file's path: ledger.db in the directory of storePath, beside vadad's store.
 func Path(storePath string) string {
 	return filepath.Join(filepath.Dir(storePath), "ledger.db")
 }

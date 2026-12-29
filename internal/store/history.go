@@ -25,7 +25,7 @@ type EngineEvent struct {
 
 // EngineHistory is a headless engine session's row, the events after a cursor in seq order, and the session's
 // unfinished text in ListEngineText order. Kind is KindEngine or KindStep. ClaudeSession is the Claude session id the
-// row holds, empty when it has none. Host is the orrery name of the host the session runs on, or "" when none is
+// row holds, empty when it has none. Host is the Vada name of the host the session runs on, or "" when none is
 // named. Unfinished is empty when the session has no unfinished block.
 type EngineHistory struct {
 	GoalData        []byte

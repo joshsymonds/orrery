@@ -21,7 +21,7 @@ const (
 func TestDeclinePaneControlForwards(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	if _, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
 		Kind: "pane", Id: synthPaneID, QuestionHash: synthPaneHash, Host: "vermissian",
@@ -41,7 +41,7 @@ func TestDeclinePaneControlSkipsStepCheck(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
 	steps := &fakeSteps{known: synthStepID}
-	control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
+	control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
 	if _, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
 		Kind: "pane", Id: synthStepID, QuestionHash: synthPaneHash,

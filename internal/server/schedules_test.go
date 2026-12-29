@@ -16,7 +16,7 @@ import (
 	"github.com/joshsymonds/vada/internal/server"
 )
 
-// fakeSchedules stands in for orreryd's Schedules. It records each write it is sent and whether it came as the page's.
+// fakeSchedules stands in for vadad's Schedules. It records each write it is sent and whether it came as the page's.
 type fakeSchedules struct {
 	orreryv1connect.SchedulesClient
 	sent []proto.Message
@@ -42,7 +42,7 @@ func (f *fakeSchedules) Update(
 }
 
 // schedulesPage returns the page's Schedules client over a serve that forwards to schedules. It has no fleet, since
-// orreryd does the asking.
+// vadad does the asking.
 func schedulesPage(t *testing.T, schedules orreryv1connect.SchedulesClient) orreryv1connect.SchedulesClient {
 	t.Helper()
 	handler, err := server.New(server.Config{
@@ -55,7 +55,7 @@ func schedulesPage(t *testing.T, schedules orreryv1connect.SchedulesClient) orre
 	return orreryv1connect.NewSchedulesClient(client, base)
 }
 
-// The page's writes reach orreryd whole and marked as the page's, which is what holds them to the page's folders.
+// The page's writes reach vadad whole and marked as the page's, which is what holds them to the page's folders.
 func TestSchedulesForwardsWritesAsThePages(t *testing.T) {
 	t.Parallel()
 	fake := &fakeSchedules{}
@@ -80,7 +80,7 @@ func TestSchedulesForwardsWritesAsThePages(t *testing.T) {
 	}
 }
 
-// A refusal of orreryd's reaches the page with its reason, and a serve with no orreryd says so.
+// A refusal of vadad's reaches the page with its reason, and a serve with no vadad says so.
 func TestSchedulesAnswersWithTheReason(t *testing.T) {
 	t.Parallel()
 	const reason = "the schedule changed since it was read"

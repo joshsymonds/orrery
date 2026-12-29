@@ -135,7 +135,7 @@ func TestPublicHostsStartOnHost(t *testing.T) {
 	startRootedHost(t, rig, root)
 	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeDaemon(t, fake), rig))
 
 	resp, err := startOnHost(t, control, routingHost, link)
 	if err != nil {
@@ -160,7 +160,7 @@ func TestPublicHostsStartWithoutHost(t *testing.T) {
 				Logins:      []string{allowedLogin},
 				Tmux:        newTmuxClient(t),
 				Push:        newPushStore(t),
-				Engine:      newFakeOrreryd(t, fake),
+				Engine:      newFakeDaemon(t, fake),
 				Home:        home,
 				HostName:    routingController,
 				Hosts:       []string{routingHost},
@@ -193,7 +193,7 @@ func TestPublicHostsStartFolderOnlyOnHost(t *testing.T) {
 	startRootedHost(t, rig, root)
 	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeDaemon(t, fake), rig))
 
 	resp, err := startOnHost(t, control, routingHost, project)
 	if err != nil {
@@ -212,7 +212,7 @@ func TestPublicHostsStartRefusesFolderAbsentOnHost(t *testing.T) {
 	startRootedHost(t, rig, root)
 	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeDaemon(t, fake), rig))
 
 	_, err := startOnHost(t, control, routingHost, missing)
 	assertConnectError(t, err, connect.CodeInvalidArgument,
@@ -230,7 +230,7 @@ func TestPublicHostsStartUnknownHost(t *testing.T) {
 	project := filepath.Join(root, "project")
 	makeHostFolder(t, project)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), newPaneWorkRig(t)))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeDaemon(t, fake), newPaneWorkRig(t)))
 
 	_, err := startOnHost(t, control, "c", project)
 	assertConnectError(t, err, connect.CodeInvalidArgument, "unknown host c")
@@ -248,7 +248,7 @@ func TestPublicHostsStartUnreachableHost(t *testing.T) {
 	makeHostFolder(t, dir)
 	fake := &fakeEngine{}
 	rig := newPaneWorkRig(t)
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeDaemon(t, fake), rig))
 
 	startCtx, leave := context.WithCancel(t.Context())
 	answers := make(chan error, 1)

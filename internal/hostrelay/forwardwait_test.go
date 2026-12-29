@@ -168,7 +168,7 @@ func forwardWaitsForController(t *testing.T, chunked bool) {
 		Logger:  slog.New(logs),
 	})
 
-	payload := strings.Repeat("orrery ", 64<<10)
+	payload := strings.Repeat("Vada v1", 64<<10)
 	client := unixClient(t, sock)
 	answered := make(chan answer, 1)
 	go func() { answered <- post(t.Context(), client, payload, chunked) }()

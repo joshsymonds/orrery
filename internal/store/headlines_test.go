@@ -13,7 +13,7 @@ import (
 // An engine session e-headlined has a turn end 300 seconds before and a headline written 200 seconds before, after
 // that turn end. An engine session e-resumed has the same headline and a turn end 100 seconds before, after that
 // headline. An engine session e-idle has a prompt and no turn end. A step session step-a has a turn end, and a pane
-// session orrery-1 exists. It returns the store, which stays open for the test, and the path of its file.
+// session vada-1 exists. It returns the store, which stays open for the test, and the path of its file.
 func headlineStore(t *testing.T) (*Store, string) {
 	t.Helper()
 	ctx := context.Background()
@@ -23,7 +23,7 @@ func headlineStore(t *testing.T) (*Store, string) {
 	at := func(offset int64) time.Time { return time.Unix(t0+offset, 0) }
 
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "idle"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "idle"}},
 	}, at(0)); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
@@ -104,9 +104,9 @@ func TestSessionHeadlineDueSessionReadsOneDueSession(t *testing.T) {
 	if !ok || got != want {
 		t.Fatalf("HeadlineDueSession e-resumed = %+v, %t; want %+v, true", got, ok, want)
 	}
-	// e-headlined was headlined after its last turn end, e-idle has no turn end, step-a is a step session, orrery-1 is a
+	// e-headlined was headlined after its last turn end, e-idle has no turn end, step-a is a step session, vada-1 is a
 	// pane, and no-such-session is unknown: none of them is due.
-	for _, id := range []string{"e-headlined", "e-idle", "step-a", "orrery-1", "no-such-session"} {
+	for _, id := range []string{"e-headlined", "e-idle", "step-a", "vada-1", "no-such-session"} {
 		if _, ok, err := s.HeadlineDueSession(ctx, id); err != nil || ok {
 			t.Fatalf("HeadlineDueSession %s = %t, %v; want false and no error", id, ok, err)
 		}
@@ -187,12 +187,12 @@ func TestSessionHeadlineSetStoresHeadlineAndTimeOfEngineSessionsOnly(t *testing.
 			row.Headline, row.HeadlineAt, at.Unix()+10)
 	}
 
-	for _, id := range []string{"step-a", "orrery-1", "no-such-session"} {
+	for _, id := range []string{"step-a", "vada-1", "no-such-session"} {
 		if err := s.SetSessionHeadline(ctx, id, "Not a headline", "", at); err != nil {
 			t.Fatalf("SetSessionHeadline %s: %v", id, err)
 		}
 	}
-	for _, id := range []string{"step-a", "orrery-1"} {
+	for _, id := range []string{"step-a", "vada-1"} {
 		row, err := s.fixtureQueries().GetSession(ctx, id)
 		if err != nil {
 			t.Fatalf("GetSession %s: %v", id, err)

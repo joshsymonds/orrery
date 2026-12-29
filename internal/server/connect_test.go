@@ -127,8 +127,8 @@ func seedSessionStore(t *testing.T, path string) int64 {
 	}
 	now := time.Unix(1_700_000_000, 0)
 	if err = s.SyncServer(ctx, "", "-L a", []store.Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: sessionFields("orrery-1")},
-		{ID: "orrery-2", Pane: "%2", Fields: sessionFields("orrery-2")},
+		{ID: "vada-1", Pane: "%1", Fields: sessionFields("vada-1")},
+		{ID: "vada-2", Pane: "%2", Fields: sessionFields("vada-2")},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
@@ -249,8 +249,8 @@ func TestConnectListThroughGeneratedClient(t *testing.T) {
 	}
 	want := &orreryv1.ListResponse{
 		Sessions: []*orreryv1.Session{
-			wantSessionMessage("orrery-1", "-L a", "%1"),
-			wantSessionMessage("orrery-2", "-L a", "%2"),
+			wantSessionMessage("vada-1", "-L a", "%1"),
+			wantSessionMessage("vada-2", "-L a", "%2"),
 		},
 		Seq: seq,
 	}

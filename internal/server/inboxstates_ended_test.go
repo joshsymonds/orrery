@@ -14,9 +14,9 @@ const (
 	endedWaitingID = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
 	endedDoneID    = "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c"
 	endedFailedID  = "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d"
-	endedPaneWork  = "orrery-ended-working"
-	endedPaneWait  = "orrery-ended-waiting"
-	endedPaneDone  = "orrery-ended-done"
+	endedPaneWork  = "vada-ended-working"
+	endedPaneWait  = "vada-ended-waiting"
+	endedPaneDone  = "vada-ended-done"
 )
 
 // endableRow is a list row with an id and an ended flag and time.

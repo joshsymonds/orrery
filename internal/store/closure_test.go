@@ -17,7 +17,7 @@ func TestInboxClosureVerdictStoredReadsBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openArchiveStore(t, path)
 	want := store.ClosureVerdict{
-		Session: "orrery-41", Changed: 1700000100, Closed: true, Why: "the owner closed the book",
+		Session: "vada-41", Changed: 1700000100, Closed: true, Why: "the owner closed the book",
 	}
 
 	if err := s.SetClosureVerdict(ctx, want, time.Unix(1700000200, 0)); err != nil {
@@ -37,8 +37,8 @@ func TestInboxClosureVerdictSecondReplacesFirst(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openArchiveStore(t, path)
-	first := store.ClosureVerdict{Session: "orrery-42", Changed: 1700000100, Closed: false, Why: "still open"}
-	second := store.ClosureVerdict{Session: "orrery-42", Changed: 1700000400, Closed: true, Why: "closed since"}
+	first := store.ClosureVerdict{Session: "vada-42", Changed: 1700000100, Closed: false, Why: "still open"}
+	second := store.ClosureVerdict{Session: "vada-42", Changed: 1700000400, Closed: true, Why: "closed since"}
 
 	if err := s.SetClosureVerdict(ctx, first, time.Unix(1700000200, 0)); err != nil {
 		t.Fatalf("SetClosureVerdict first: %v", err)

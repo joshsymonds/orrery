@@ -14,12 +14,12 @@ import (
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
-// schedulesUnavailable is the fixed message for a Schedules call when serve has no client of orreryd's Schedules.
+// schedulesUnavailable is the fixed message for a Schedules call when serve has no client of vadad's Schedules.
 const schedulesUnavailable = "schedule service unavailable"
 
-// schedulesServer answers orrery.v1.Schedules by forwarding each call to orreryd, which keeps the schedules. Each call says
-// that it is the page's. orreryd knows where a run executes, so it is the one to refuse a folder in which the page could
-// not start a conversation by hand. A read is retried across an orreryd restart. A write is retried only while it was
+// schedulesServer answers orrery.v1.Schedules by forwarding each call to vadad, which keeps the schedules. Each call says
+// that it is the page's. vadad knows where a run executes, so it is the one to refuse a folder in which the page could
+// not start a conversation by hand. A read is retried across a vadad restart. A write is retried only while it was
 // never sent.
 type schedulesServer struct {
 	schedules orreryv1connect.SchedulesClient
@@ -36,7 +36,7 @@ func newSchedulesHandler(cfg Config) (string, http.Handler) {
 	}, options...)
 }
 
-// forwardSchedule sends msg to orreryd with call, a method of the client, retried while retryable accepts the error.
+// forwardSchedule sends msg to vadad with call, a method of the client, retried while retryable accepts the error.
 func forwardSchedule[Req, Resp any](
 	ctx context.Context, s schedulesServer, retryable func(error) bool, msg *Req,
 	call func(orreryv1connect.SchedulesClient, context.Context, *connect.Request[Req]) (*connect.Response[Resp], error),

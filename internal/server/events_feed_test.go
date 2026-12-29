@@ -25,7 +25,7 @@ import (
 
 const (
 	// eventsFeedPane is the row id of the pane the feed tests write.
-	eventsFeedPane = "orrery-1"
+	eventsFeedPane = "vada-1"
 	// eventsFeedAt is the unix second the feed tests' events are stored at.
 	eventsFeedAt = 1_700_000_000
 	// eventsFeedBuffer is the capacity of the feed tests' channels that record each read, call and timer.
@@ -48,7 +48,7 @@ func (r *eventsFeedReader) Events(ctx context.Context, after int64, limit int) (
 	return page, err
 }
 
-// eventsFeedChanges is the Changes service the feed tests serve in place of orreryd's. It counts each Watch call and
+// eventsFeedChanges is the Changes service the feed tests serve in place of vadad's. It counts each Watch call and
 // announces each one on calls. A call delivers the messages the test sends on it, and ends when the test closes its end
 // or when its context ends.
 type eventsFeedChanges struct {

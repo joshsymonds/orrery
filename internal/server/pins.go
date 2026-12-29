@@ -35,9 +35,9 @@ const pinsHomeMessage = "read home directory"
 // serving host, with accountroute.Resolve; a nil reader answers it unavailable. Resolve reads the same snapshot and
 // answers each directory it names with accountroute.Resolve, the function the gateway chooses an account with, and with
 // the failover its account has now, judged from the ledger the gateway writes. Put and
-// Remove forward to commands with no caller headers, so orreryd records the owner as the one who made each change; a
+// Remove forward to commands with no caller headers, so vadad records the owner as the one who made each change; a
 // nil commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
-// rpcretry.NeverConnected accepts its error. Put answers the pin as orreryd stored it, with its conversations counted
+// rpcretry.NeverConnected accepts its error. Put answers the pin as vadad stored it, with its conversations counted
 // from the store after the write.
 type pinsServer struct {
 	orreryv1connect.UnimplementedPinsHandler
@@ -76,7 +76,7 @@ func (p pinsServer) List(
 	}), nil
 }
 
-// Put forwards the pin to orreryd, and answers the pin as orreryd stored it, with the conversations the store holds
+// Put forwards the pin to vadad, and answers the pin as vadad stored it, with the conversations the store holds
 // for it now.
 func (p pinsServer) Put(
 	ctx context.Context,
@@ -111,7 +111,7 @@ func (p pinsServer) Put(
 	}), nil
 }
 
-// Remove forwards the removal of the pin on the directory to orreryd.
+// Remove forwards the removal of the pin on the directory to vadad.
 func (p pinsServer) Remove(
 	ctx context.Context,
 	req *connect.Request[orreryv1.PinsRemoveRequest],

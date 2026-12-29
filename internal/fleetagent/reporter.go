@@ -101,7 +101,7 @@ type reporter struct {
 	panes    orreryv1connect.PanesClient
 	mu       sync.Mutex
 	revision uint64
-	// snapshots holds the latest snapshot of each pane the watch delivered, by its orrery id. The watch's listing carries
+	// snapshots holds the latest snapshot of each pane the watch delivered, by its Vada ID. The watch's listing carries
 	// the tmux server and transcript of each pane, which the heartbeat adds to the pane's Panes.List answer.
 	snapshots   map[string]node.PaneSnapshot
 	hints       checkoutHints
@@ -168,7 +168,7 @@ func (r *reporter) watchEvent(ctx context.Context, event node.PaneEvent) error {
 	return nil
 }
 
-// remember keeps snap as the latest snapshot of its pane. A snapshot with no orrery id has no key, so it is not kept.
+// remember keeps snap as the latest snapshot of its pane. A snapshot with no Vada ID has no key, so it is not kept.
 func (r *reporter) remember(snap node.PaneSnapshot) {
 	if snap.ID == "" {
 		return
@@ -421,8 +421,8 @@ func (r *reporter) send(ctx context.Context, kind string, req *fleetv1.ReportReq
 	return resp.Msg
 }
 
-// paneOf returns the orrery Pane of snap, with the fields the controller stores for a pane: its tmux pane id, its orrery
-// id, its session and window, and the options orrery mirrors onto a pane. It fails when a stamp is not a unix second
+// paneOf returns the Vada Pane of snap, with the fields the controller stores for a pane: its tmux pane id, its Vada
+// ID, its session and window, and the options Vada mirrors onto a pane. It fails when a stamp is not a unix second
 // count.
 func (r *reporter) paneOf(snap node.PaneSnapshot) (*orreryv1.Pane, error) {
 	changed, err := unixOf(snap.Fields.Changed)

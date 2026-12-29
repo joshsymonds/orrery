@@ -134,13 +134,13 @@ func openEventsStore(t *testing.T, path string) *store.Store {
 	return s
 }
 
-// seedEvents writes three events: session_added for orrery-1 and orrery-2 (seqs 1 and 2), then a state change of
-// orrery-1 (seq 3).
+// seedEvents writes three events: session_added for vada-1 and vada-2 (seqs 1 and 2), then a state change of
+// vada-1 (seq 3).
 func seedEvents(t *testing.T, s *store.Store) {
 	t.Helper()
 	panes := []store.Pane{
-		{ID: "orrery-1", Pane: "%1"},
-		{ID: "orrery-2", Pane: "%2"},
+		{ID: "vada-1", Pane: "%1"},
+		{ID: "vada-2", Pane: "%2"},
 	}
 	if err := s.SyncServer(t.Context(), "", eventsServer, panes, time.Unix(eventsAt, 0)); err != nil {
 		t.Fatalf("SyncServer: %v", err)
@@ -148,10 +148,10 @@ func seedEvents(t *testing.T, s *store.Store) {
 	writeEventsState(t, s, "state-1")
 }
 
-// writeEventsState sets the state of orrery-1 to state, which appends one session_changed event when it differs.
+// writeEventsState sets the state of vada-1 to state, which appends one session_changed event when it differs.
 func writeEventsState(t *testing.T, s *store.Store, state string) {
 	t.Helper()
-	pane := store.Pane{ID: "orrery-1", Pane: "%1", Fields: store.Fields{State: state}}
+	pane := store.Pane{ID: "vada-1", Pane: "%1", Fields: store.Fields{State: state}}
 	if err := s.SyncPane(t.Context(), eventsServer, pane, time.Unix(eventsAt, 0)); err != nil {
 		t.Fatalf("SyncPane %s: %v", state, err)
 	}

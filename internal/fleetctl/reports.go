@@ -109,11 +109,11 @@ func (k *Keeper) heartbeat(ctx context.Context, host string, hb *fleetv1.Heartbe
 // paneReport records one pane of host after a change. The pane is stored in the host's heartbeat and as its pane row.
 // Its transition, when it has one, goes to Config.Transitions whether or not the row was stored, since a node does not
 // retry a failed report and the transition would otherwise be lost; the next heartbeat rewrites the row. A store error
-// is returned after that. A pane with no orrery id is refused, since its row would have no key.
+// is returned after that. A pane with no Vada ID is refused, since its row would have no key.
 func (k *Keeper) paneReport(ctx context.Context, host string, report *fleetv1.PaneReport) error {
 	snapshot := snapshotOf(report.GetPane())
 	if snapshot.ID == "" {
-		return fmt.Errorf("report of %s: pane %s has no orrery id", host, snapshot.Pane)
+		return fmt.Errorf("report of %s: pane %s has no Vada ID", host, snapshot.Pane)
 	}
 	storeErr := k.storePane(ctx, host, report.GetPane(), snapshot, k.cfg.Now())
 	if transition := report.GetTransition(); transition != nil && k.cfg.Transitions != nil {
@@ -210,9 +210,9 @@ func (k *Keeper) storedBehind(ctx context.Context, host string) (uint32, bool, e
 	return hb.GetProtocol(), hb.GetProtocol() != ProtocolVersion, nil
 }
 
-// replacePane returns panes with pane in place of every entry it supersedes: each entry whose orrery id is id, and each
-// entry with no orrery id whose tmux pane id is pane's. A heartbeat lists every pane of the host's tmux server, so it
-// can list a pane before the node has minted the pane's orrery id, with no id and no server; the pane's first update
+// replacePane returns panes with pane in place of every entry it supersedes: each entry whose Vada ID is id, and each
+// entry with no Vada ID whose tmux pane id is pane's. A heartbeat lists every pane of the host's tmux server, so it
+// can list a pane before the node has minted the pane's Vada ID, with no id and no server; the pane's first update
 // mints the id, and its report then names that same pane. pane takes the place of the first entry it supersedes, and
 // is added at the end when it supersedes none.
 func replacePane(panes []*fleetv1.HostPane, id string, pane *fleetv1.HostPane) []*fleetv1.HostPane {
@@ -236,7 +236,7 @@ func replacePane(panes []*fleetv1.HostPane, id string, pane *fleetv1.HostPane) [
 }
 
 // listingServers returns the panes of listing that host's rows are synced to, keyed by the tmux server each runs on. A
-// server the listing names is a key even when none of its panes has an orrery id: a pane with no orrery id is logged and
+// server the listing names is a key even when none of its panes has a Vada ID: a pane with no Vada ID is logged and
 // left out, so its server is named with no panes, and its rows are removed by the sync.
 func (k *Keeper) listingServers(ctx context.Context, host string, listing []*fleetv1.HostPane) map[string][]store.Pane {
 	servers := make(map[string][]store.Pane)
@@ -255,7 +255,7 @@ func (k *Keeper) listingServers(ctx context.Context, host string, listing []*fle
 	return servers
 }
 
-// snapshotOf returns the node.PaneSnapshot of one HostPane: its tmux server and pane id, its orrery id, its session and
+// snapshotOf returns the node.PaneSnapshot of one HostPane: its tmux server and pane id, its Vada ID, its session and
 // window, and the options the store mirrors, its working directory among them. A stamp of zero is the empty string, as an
 // unset option is.
 func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {

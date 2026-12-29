@@ -88,7 +88,7 @@ type AttachWaitFeed interface {
 	AttachWait() (hostexec.AttachWait, <-chan struct{})
 }
 
-// Config is what a Host works with. Name is the orrery name of the host, as hosts.toml names it. Keeper queues the host's
+// Config is what a Host works with. Name is the Vada name of the host, as hosts.toml names it. Keeper queues the host's
 // Work and reports its reachability and heartbeat. Clock supplies the timers the holder operations wait on. Logger
 // receives what the Host logs.
 type Config struct {
@@ -156,7 +156,7 @@ func newestReadings(ctx context.Context, host *Host) (*fleetv1.HostReadings, err
 	return readings, nil
 }
 
-// Name returns the orrery name of the host, as Config names it.
+// Name returns the Vada name of the host, as Config names it.
 func (h *Host) Name() string {
 	return h.cfg.Name
 }

@@ -68,7 +68,7 @@ func seedWaitingRequest(t *testing.T, s *store.Store) {
 	askRequest(t, s, "req-1")
 }
 
-// notNowHost is the controller's orrery name in the not-now tests, the host each of its own panes names.
+// notNowHost is the controller's Vada name in the not-now tests, the host each of its own panes names.
 const notNowHost = "box"
 
 // notNowPut marks the question of kind in session on host as put off at eventAt.

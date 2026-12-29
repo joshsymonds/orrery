@@ -21,7 +21,7 @@ func newRunHost(
 	t.Helper()
 	host, err := panehost.New(panehost.Config{
 		Name:          "unused",
-		DefaultServer: tmuxctl.Server{Name: "orrery-panehost-unused"},
+		DefaultServer: tmuxctl.Server{Name: "vada-panehost-unused"},
 		Ticks:         ticks,
 		Now:           fixedNow,
 		Watch:         watch,

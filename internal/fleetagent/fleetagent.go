@@ -14,10 +14,10 @@ import (
 	"github.com/joshsymonds/vada/internal/node"
 )
 
-// Config is what the host's agent works with. Host is the orrery name of the host, which the agent names on each call
+// Config is what the host's agent works with. Host is the Vada name of the host, which the agent names on each call
 // through the Orrery-Host header, and Fleet is the client of the controller's Fleet service. Panes lists the host's
 // panes. Roots gives the allowed session roots. Folders lists folders for heartbeats and defaults to node.FoldersUnder.
-// Build is the running orrery's full commit, or empty when unknown. StateDir holds the agent's state.
+// Build is the running Vada's full commit, or empty when unknown. StateDir holds the agent's state.
 // Clock supplies the timers the agent waits on, and Logger receives what the agent logs. HostWork answers the host-work
 // Works the controller queues for the host: the kinds other than follow, which Answer answers; and follow, which Follow
 // runs, with each push of the holder's stdout sent as an Output report.

@@ -3,7 +3,7 @@ package server_test
 import "testing"
 
 // archiveTaggedSession is the synthetic @orrery_id value of the pane the archive fixture tags.
-const archiveTaggedSession = "orrery-archive-tagged"
+const archiveTaggedSession = "vada-archive-tagged"
 
 func TestServePanesArchivePaneRow(t *testing.T) {
 	t.Parallel()

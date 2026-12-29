@@ -41,7 +41,7 @@ func TestPruneBatchedEventsInSeveralWrites(t *testing.T) {
 	t0 := time.Unix(1_700_000_000, 0)
 	panes := make([]store.Pane, 0, 5)
 	for i := 1; i <= 5; i++ {
-		panes = append(panes, store.Pane{ID: fmt.Sprintf("orrery-%d", i), Pane: fmt.Sprintf("%%%d", i)})
+		panes = append(panes, store.Pane{ID: fmt.Sprintf("vada-%d", i), Pane: fmt.Sprintf("%%%d", i)})
 	}
 	if err := s.SyncServer(ctx, "", "-L a", panes, t0); err != nil {
 		t.Fatalf("SyncServer at T: %v", err)

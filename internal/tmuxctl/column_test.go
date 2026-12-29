@@ -16,7 +16,7 @@ func TestPaneWakeColumnRoundTripsEachServerKind(t *testing.T) {
 		server tmuxctl.Server
 		column string
 	}{
-		{"named", tmuxctl.Server{Name: "orrery"}, "-L orrery"},
+		{"named", tmuxctl.Server{Name: "vada"}, "-L vada"},
 		{"socket", tmuxctl.Server{Socket: "/tmp/tmux-1000/work"}, "-S /tmp/tmux-1000/work"},
 		{"default", tmuxctl.Server{}, ""},
 	}
@@ -41,14 +41,14 @@ func TestPaneWakeColumnRoundTripsEachServerKind(t *testing.T) {
 func TestPaneWakeColumnRejectsMalformedColumns(t *testing.T) {
 	malformed := []string{
 		"default",
-		"orrery",
+		"vada",
 		"-L",
 		"-S",
 		"-L ",
 		"-S ",
-		"-x orrery",
-		"--L orrery",
-		"-Lorrery",
+		"-x vada",
+		"--L vada",
+		"-Lvada",
 		"-Sx",
 	}
 	for _, column := range malformed {

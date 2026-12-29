@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	testTopic      = "orrery-synthetic-topic"
+	testTopic      = "vada-synthetic-topic"
 	testAuthLength = 16
 )
 

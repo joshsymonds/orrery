@@ -58,7 +58,7 @@ func TestPaneWakeCallerRefusesMalformedColumn(t *testing.T) {
 	client, pane, file, _ := paneWakeCallerPane(t, sendBoxScreen())
 	sendSetState(t, client, pane, string(protocol.StateDone))
 
-	sent, err := cli.WakePaneWithClock(t.Context(), &instantClock{}, "orrery", pane, "synthetic text")
+	sent, err := cli.WakePaneWithClock(t.Context(), &instantClock{}, "vada", pane, "synthetic text")
 	if err == nil || sent {
 		t.Fatalf("WakePane = %v, %v; want false with an error", sent, err)
 	}

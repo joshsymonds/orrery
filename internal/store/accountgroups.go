@@ -17,7 +17,7 @@ var ErrNoGroup = errors.New("no account group")
 // was.
 var ErrGroupOrder = errors.New("account group order names other groups")
 
-// AccountGroup is an account group as orrery lists it: a set its owner named, with a colour.
+// AccountGroup is an account group as Vada lists it: a set its owner named, with a colour.
 type AccountGroup struct {
 	ID, Name, Colour string
 }

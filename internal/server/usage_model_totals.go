@@ -17,18 +17,18 @@ import (
 const usageModelWindow = "model window ends before it starts"
 
 // usageKindPane is the session kind ModelTotals answers for a pane session. A step or engine session is named by its
-// sessions.kind, but a pane session's kind is empty in the store, and an empty kind in the answer means no orrery
+// sessions.kind, but a pane session's kind is empty in the store, and an empty kind in the answer means no Vada
 // session.
 const usageKindPane = "pane"
 
-// modelUse is what a model total is grouped by: the model, the kind of orrery session and, for a step, its role.
+// modelUse is what a model total is grouped by: the model, the kind of Vada session and, for a step, its role.
 type modelUse struct {
 	model, kind, role string
 }
 
 // ModelTotals answers, for each model, session kind and step role, what the finalized requests that started in a span
 // did: their number, their tokens by kind and their costs. The ledger totals the requests for each model and Claude
-// session, and the store says what orrery session, if any, carries each Claude session, so the two are read apart and
+// session, and the store says what Vada session, if any, carries each Claude session, so the two are read apart and
 // merged here. A nil ledger or sessions reader answers unavailable, and a window that ends before it starts answers
 // invalid argument.
 func (u usageServer) ModelTotals(
@@ -96,7 +96,7 @@ func mergeModelTotals(
 	return answered
 }
 
-// modelUseOf returns the use of model's requests from claudeSession: no session kind when no orrery session carries the
+// modelUseOf returns the use of model's requests from claudeSession: no session kind when no Vada session carries the
 // Claude session or it is empty, else the session's kind, with the agent as the role for a step.
 func modelUseOf(model, claudeSession string, uses map[string]store.SessionUse) modelUse {
 	use, ok := uses[claudeSession]

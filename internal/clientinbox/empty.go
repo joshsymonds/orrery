@@ -6,7 +6,7 @@ import (
 	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
 )
 
-// EmptyRegistry is the Registry of an orreryd with no client inbox. It knows no device.
+// EmptyRegistry is the Registry of a vadad with no client inbox. It knows no device.
 type EmptyRegistry struct{}
 
 var _ Registry = EmptyRegistry{}
@@ -31,7 +31,7 @@ func (EmptyRegistry) Listen(func(RegistryEvent)) func() {
 	return func() {}
 }
 
-// EmptyQueue is the Queue of an orreryd with no client inbox. It knows no device and keeps no item.
+// EmptyQueue is the Queue of a vadad with no client inbox. It knows no device and keeps no item.
 type EmptyQueue struct{}
 
 var _ Queue = EmptyQueue{}
@@ -61,7 +61,7 @@ func (EmptyQueue) Listen(func(Acked)) func() {
 	return func() {}
 }
 
-// EmptyUsers is the Users of an orreryd with no client inbox. It knows no user.
+// EmptyUsers is the Users of a vadad with no client inbox. It knows no user.
 type EmptyUsers struct{}
 
 var _ Users = EmptyUsers{}

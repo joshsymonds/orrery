@@ -17,7 +17,7 @@ import (
 func TestWithdrawQueuedControlForwardsAndReturnsTheTexts(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	resp, err := control.Withdraw(t.Context(), connect.NewRequest(&orreryv1.WithdrawRequest{
 		Id: synthSessionID, PromptId: "p-held",
@@ -40,7 +40,7 @@ func TestWithdrawQueuedControlPassesFailedPreconditionThrough(t *testing.T) {
 	t.Parallel()
 	refusal := connect.NewError(connect.CodeFailedPrecondition, errors.New("synthetic no held message"))
 	fake := &fakeEngine{err: refusal}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	_, err := control.Withdraw(t.Context(), connect.NewRequest(&orreryv1.WithdrawRequest{
 		Id: synthSessionID, PromptId: "p-gone",
@@ -54,7 +54,7 @@ func TestWithdrawQueuedControlRefusesAStepWithoutForward(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
 	steps := &fakeSteps{known: synthStepID}
-	control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
+	control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
 	_, err := control.Withdraw(t.Context(), connect.NewRequest(&orreryv1.WithdrawRequest{Id: synthStepID}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition, stepRefusedMessage)

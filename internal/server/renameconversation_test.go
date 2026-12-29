@@ -19,8 +19,8 @@ const (
 	renameStored  = "Fix the login flow"
 )
 
-// renameOrreryID is the @orrery_id a pane of the rename tests carries, so the pane is an orrery pane.
-const renameOrreryID = "synthetic-orrery-id"
+// renameVadaID is the @orrery_id a pane of the rename tests carries, so the pane is a Vada pane.
+const renameVadaID = "synthetic-vada-id"
 
 func TestRenameConversationPane(t *testing.T) {
 	t.Parallel()
@@ -28,7 +28,7 @@ func TestRenameConversationPane(t *testing.T) {
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, panesFixtureSession, longCommand)
 	pane := paneID(t, tmux, panesFixtureSession)
-	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameOrreryID); err != nil {
+	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameVadaID); err != nil {
 		t.Fatalf("SetPaneOption(%s): %v", protocol.OptionID, err)
 	}
 	handler := hostPanesHandler(tmux)
@@ -54,7 +54,7 @@ func TestRenameConversationPane(t *testing.T) {
 	t.Fatalf("pane %s is not in Panes.List", pane)
 }
 
-func TestRenameConversationPaneNoOrreryID(t *testing.T) {
+func TestRenameConversationPaneNoVadaID(t *testing.T) {
 	t.Parallel()
 
 	tmux := newTmuxServer(t)
@@ -82,7 +82,7 @@ func TestRenameConversationBlankTitle(t *testing.T) {
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, panesFixtureSession, longCommand)
 	pane := paneID(t, tmux, panesFixtureSession)
-	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameOrreryID); err != nil {
+	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameVadaID); err != nil {
 		t.Fatalf("SetPaneOption(%s): %v", protocol.OptionID, err)
 	}
 	client := hostPanesClient(t, tmux, "synthetic-host")
@@ -108,7 +108,7 @@ func TestRenameConversationTitleBounds(t *testing.T) {
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, panesFixtureSession, longCommand)
 	pane := paneID(t, tmux, panesFixtureSession)
-	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameOrreryID); err != nil {
+	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameVadaID); err != nil {
 		t.Fatalf("SetPaneOption(%s): %v", protocol.OptionID, err)
 	}
 	client := hostPanesClient(t, tmux, "synthetic-host")
@@ -138,7 +138,7 @@ func TestRenameConversationControlForwards(t *testing.T) {
 	t.Parallel()
 
 	fake := &fakeEngine{}
-	control := controlClient(t, newHomedControlHandler(t, t.TempDir(), newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newHomedControlHandler(t, t.TempDir(), newFakeDaemon(t, fake), 0))
 	if _, err := control.Rename(t.Context(),
 		connect.NewRequest(&orreryv1.RenameRequest{Id: synthSessionID, Title: renameSpelled})); err != nil {
 		t.Fatalf("Control.Rename: %v", err)

@@ -10,7 +10,7 @@ type Surface string
 const (
 	// Tree is the keys the tree reads while it is open.
 	Tree Surface = "tree"
-	// Tmux is the prefix keys tmux binds to orrery.
+	// Tmux is the prefix keys tmux binds to Vada.
 	Tmux Surface = "tmux"
 )
 

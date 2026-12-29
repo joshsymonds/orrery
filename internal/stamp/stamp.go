@@ -135,9 +135,9 @@ func Settings(disableAllHooks bool, env map[string]string, claudeMdExcludes []st
 }
 
 // HeadlessSettings returns the settings document, as JSON, of a headless session: env, omitted when empty, and a
-// PreToolUse hook on the cron tools, CronCreate, CronDelete and CronList. The hook runs orrery hook cron, with orrery
-// quoted for a POSIX shell, and blocks the tool call when the hook fails.
-func HeadlessSettings(env map[string]string, orrery string) string {
+// PreToolUse hook on the cron tools, CronCreate, CronDelete and CronList. The hook runs `vada hook cron`, with the
+// executable quoted for a POSIX shell, and blocks the tool call when the hook fails.
+func HeadlessSettings(env map[string]string, executable string) string {
 	type command struct {
 		Type      string `json:"type"`
 		Command   string `json:"command"`
@@ -155,7 +155,7 @@ func HeadlessSettings(env map[string]string, orrery string) string {
 		Matcher: "CronCreate|CronDelete|CronList",
 		Hooks: []command{{
 			Type:      hookCommand,
-			Command:   shellQuote(orrery) + " hook cron",
+			Command:   shellQuote(executable) + " hook cron",
 			Timeout:   10,
 			OnFailure: "block",
 		}},

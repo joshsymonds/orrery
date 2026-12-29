@@ -42,14 +42,14 @@ func TestInboxOrderHoldsServedStarts(t *testing.T) {
 
 	s := openHeadlessStore(t, path)
 	if err := s.SyncPane(ctx, "-L a", store.Pane{
-		ID: "orrery-1", Pane: "%1", Fields: store.Fields{State: "working"},
+		ID: "vada-1", Pane: "%1", Fields: store.Fields{State: "working"},
 	}, paneAt); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	applyHeadless(t, s, engineAt, store.EngineAdd{ID: headlessAlphaID, Dir: "/work/alpha", State: "working"})
 	closeStore(t, s)
 
-	want := map[string]int64{"orrery-1": paneAt.Unix(), headlessAlphaID: engineAt.Unix()}
+	want := map[string]int64{"vada-1": paneAt.Unix(), headlessAlphaID: engineAt.Unix()}
 	client := sessionsClientAt(t, store.NewReader(path), serveClock)
 	if got := servedStarts(t, client); !reflect.DeepEqual(got, want) {
 		t.Fatalf("served starts: got %v, want %v", got, want)
@@ -59,7 +59,7 @@ func TestInboxOrderHoldsServedStarts(t *testing.T) {
 	changeAt := paneAt.Add(2 * time.Hour)
 	s = openHeadlessStore(t, path)
 	if err := s.SyncPane(ctx, "-L a", store.Pane{
-		ID: "orrery-1", Pane: "%1", Fields: store.Fields{State: "waiting"},
+		ID: "vada-1", Pane: "%1", Fields: store.Fields{State: "waiting"},
 	}, changeAt); err != nil {
 		t.Fatalf("SyncPane waiting: %v", err)
 	}

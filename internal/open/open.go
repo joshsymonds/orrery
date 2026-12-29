@@ -1,4 +1,4 @@
-// Package open resolves `orrery open` arguments to tmux sessions and executes the chosen action.
+// Package open resolves `vada open` arguments to tmux sessions and executes the chosen action.
 package open
 
 import (
@@ -27,17 +27,17 @@ type Config struct {
 	Archive string        // path of the archive file of closed Claude panes
 	Home    string        // the user's home directory; intent names directories strictly inside it relative to it
 	Roots   []Root        // directory trees the intent lookup lists after the history and Root's children, in order
-	Store   *store.Reader // reader of orreryd's store, whose engine and step directories are history; nil reads none
+	Store   *store.Reader // reader of vadad's store, whose engine and step directories are history; nil reads none
 }
 
-// Request is one `orrery open` invocation.
+// Request is one `vada open` invocation.
 type Request struct {
 	Args   []string // words after `open`
 	Cwd    string   // working directory of the invoking process
 	Remote bool     // open runs through a remote host, so the current directory is not the user's
 }
 
-// Plan is what `orrery open` will do. Resolve creates nothing; the caller acts on the Plan.
+// Plan is what `vada open` will do. Resolve creates nothing; the caller acts on the Plan.
 type Plan struct {
 	Session string   // session to attach; with Dir set, the name of the session to create
 	Dir     string   // directory of the session to create; "" when Session exists

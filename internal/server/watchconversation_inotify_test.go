@@ -88,7 +88,7 @@ func TestConversationInotifyAppendDelivers(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
 	path := paneFeedTranscript(t)
-	p := paneFeedPane(t, rig.tmux, "inotify-p", path, paneFeedOrreryP)
+	p := paneFeedPane(t, rig.tmux, "inotify-p", path, paneFeedSessionP)
 	st := paneFeedOpen(t, rig, p)
 	inotifyNext(t, st)
 
@@ -111,7 +111,7 @@ func TestConversationInotifyAppendDelivers(t *testing.T) {
 func TestConversationInotifyPathChangeRearms(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
-	p := paneFeedPane(t, rig.tmux, "inotify-p", paneFeedTranscript(t), paneFeedOrreryP)
+	p := paneFeedPane(t, rig.tmux, "inotify-p", paneFeedTranscript(t), paneFeedSessionP)
 	st := paneFeedOpen(t, rig, p)
 	inotifyNext(t, st)
 	call := <-rig.changes.calls
@@ -120,7 +120,7 @@ func TestConversationInotifyPathChangeRearms(t *testing.T) {
 	if err := rig.tmux.SetPaneOption(t.Context(), p, protocol.OptionTranscript, second); err != nil {
 		t.Fatalf("SetPaneOption(%s, %s): %v", p, protocol.OptionTranscript, err)
 	}
-	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedOrreryP}}
+	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedSessionP}}
 	inotifyWantReset(t, inotifyNext(t, st), "second.jsonl", "synthetic prompt", "synthetic reply 5")
 
 	paneFeedAppend(t, second, paneFeedReply(6))
@@ -139,7 +139,7 @@ func TestConversationInotifyRenameReplaces(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
 	path := paneFeedTranscript(t)
-	p := paneFeedPane(t, rig.tmux, "inotify-p", path, paneFeedOrreryP)
+	p := paneFeedPane(t, rig.tmux, "inotify-p", path, paneFeedSessionP)
 	st := paneFeedOpen(t, rig, p)
 	inotifyNext(t, st)
 
@@ -162,7 +162,7 @@ func TestConversationInotifyClosesWatchOnEnd(t *testing.T) {
 	t.Parallel()
 	opens := &inotifyOpens{}
 	rig := paneFeedSetupWith(t, opens.open)
-	p := paneFeedPane(t, rig.tmux, "inotify-p", paneFeedTranscript(t), paneFeedOrreryP)
+	p := paneFeedPane(t, rig.tmux, "inotify-p", paneFeedTranscript(t), paneFeedSessionP)
 	st := paneFeedOpen(t, rig, p)
 	inotifyNext(t, st)
 	call := <-rig.changes.calls
@@ -171,7 +171,7 @@ func TestConversationInotifyClosesWatchOnEnd(t *testing.T) {
 	if err := rig.tmux.SetPaneOption(t.Context(), p, protocol.OptionTranscript, second); err != nil {
 		t.Fatalf("SetPaneOption(%s, %s): %v", p, protocol.OptionTranscript, err)
 	}
-	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedOrreryP}}
+	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedSessionP}}
 	inotifyWantReset(t, inotifyNext(t, st), "second.jsonl", "synthetic prompt", "synthetic reply 5")
 
 	paneFeedStop(st)
@@ -192,7 +192,7 @@ func TestConversationInotifyDownFallsBack(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetupWith(t, func() (*inotify.Inotify, error) { return nil, unix.EMFILE })
 	path := paneFeedTranscript(t)
-	p := paneFeedPane(t, rig.tmux, "inotify-p", path, paneFeedOrreryP)
+	p := paneFeedPane(t, rig.tmux, "inotify-p", path, paneFeedSessionP)
 	st := paneFeedOpen(t, rig, p)
 	inotifyNext(t, st)
 	keepalive := <-rig.keeps.armed
@@ -203,6 +203,6 @@ func TestConversationInotifyDownFallsBack(t *testing.T) {
 	paneFeedWantItems(t, inotifyNext(t, st), "synthetic reply 2")
 
 	paneFeedAppend(t, path, paneFeedReply(3))
-	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedOrreryP}}
+	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedSessionP}}
 	paneFeedWantItems(t, inotifyNext(t, st), "synthetic reply 3")
 }

@@ -84,8 +84,8 @@ const listFormat = "#{pane_id}" + listFieldSeparator +
 // Listed is one pane from List: its Pane, plus the per-pane options serve reads with it.
 type Listed struct {
 	protocol.Pane
-	// OrreryID is the pane's @orrery_id, or "" when unset.
-	OrreryID string
+	// VadaID is the pane's @orrery_id, or "" when unset.
+	VadaID string
 	// Transcript is the pane's @orrery_transcript, or "" when unset.
 	Transcript string
 	// TurnStart is the unix seconds in the pane's @orrery_turn_start, or 0 when unset.
@@ -362,7 +362,7 @@ func parseListed(line string) (Listed, error) {
 			Held:                fields[16] != "",
 			ConversationSummary: fields[17],
 		},
-		OrreryID:   fields[18],
+		VadaID:     fields[18],
 		Transcript: fields[19],
 		TurnStart:  turnStart,
 	}, nil

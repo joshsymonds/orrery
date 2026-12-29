@@ -29,7 +29,7 @@ type HeadlessRow struct {
 	NewestReply int64
 	// RequestID is the request_id of the session's newest unrefused engine_request, or "" when there is none.
 	RequestID string
-	// Host is the orrery name of the host the session runs on, or "" when none is named.
+	// Host is the Vada name of the host the session runs on, or "" when none is named.
 	Host            string
 	PlacementReason string
 	// Started is the unix seconds the session started, or 0 when none is stored.

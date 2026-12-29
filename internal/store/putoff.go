@@ -38,7 +38,7 @@ type PutOffMark struct {
 }
 
 // PutOffQuestion marks the question of kind in session on host as put off at at, replacing the time an earlier
-// PutOffQuestion stored for it. host is the orrery name of a pane's host, and "" for a headless session. A kind other
+// PutOffQuestion stored for it. host is the Vada name of a pane's host, and "" for a headless session. A kind other
 // than headless or pane is ErrBadPutOffKind, and an empty session or question is ErrEmptyPutOffID; a refused call
 // writes nothing. It does not judge whether the question is open: a mark on a closed question is inert.
 func (s *Store) PutOffQuestion(ctx context.Context, kind, host, session, question string, at time.Time) error {

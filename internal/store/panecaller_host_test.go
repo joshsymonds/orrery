@@ -8,7 +8,7 @@ import (
 )
 
 // paneCallerServer is the tmux server column the pane caller tests sync their rows under.
-const paneCallerServer = "-L orrery"
+const paneCallerServer = "-L vada"
 
 func TestPaneCallerStoreResolvesByHost(t *testing.T) {
 	t.Parallel()

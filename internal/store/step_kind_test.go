@@ -83,7 +83,7 @@ func TestStepKindReaderSnapshotListsNoStepRow(t *testing.T) {
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 
-	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "orrery-1", Pane: "%1"}}, now); err != nil {
+	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "vada-1", Pane: "%1"}}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
 	if err := s.ApplyEngine(ctx, []EngineOp{
@@ -97,7 +97,7 @@ func TestStepKindReaderSnapshotListsNoStepRow(t *testing.T) {
 	for _, sess := range snap.Sessions {
 		ids = append(ids, sess.ID)
 	}
-	if want := []string{"orrery-1"}; !reflect.DeepEqual(ids, want) {
+	if want := []string{"vada-1"}; !reflect.DeepEqual(ids, want) {
 		t.Fatalf("Snapshot session ids: got %v, want %v (step row must not be listed)", ids, want)
 	}
 }
@@ -107,7 +107,7 @@ func TestStepKindRowSurvivesPruneWhileStaleEngineRowIsRemoved(t *testing.T) {
 	ctx := context.Background()
 	s := openSyncStore(t)
 	t0 := time.Unix(1_700_000_000, 0)
-	panes := []Pane{{ID: "orrery-1", Pane: "%1"}}
+	panes := []Pane{{ID: "vada-1", Pane: "%1"}}
 
 	if err := s.SyncServer(ctx, "", "-L a", panes, t0); err != nil {
 		t.Fatalf("SyncServer at T: %v", err)

@@ -220,7 +220,7 @@ func TestEngineReadoptOpsFailOnMissingRow(t *testing.T) {
 	ctx := context.Background()
 	s := openSyncStore(t)
 
-	if err := s.SyncPane(ctx, "", Pane{ID: "orrery-a", Pane: "%1"}, engineNowAt()); err != nil {
+	if err := s.SyncPane(ctx, "", Pane{ID: "vada-a", Pane: "%1"}, engineNowAt()); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 
@@ -230,8 +230,8 @@ func TestEngineReadoptOpsFailOnMissingRow(t *testing.T) {
 	}{
 		{name: "consumed of unknown id", op: EngineConsumed{ID: "nope", Consumed: 1}},
 		{name: "launch of unknown id", op: EngineLaunch{ID: "nope"}},
-		{name: "consumed of pane row", op: EngineConsumed{ID: "orrery-a", Consumed: 1}},
-		{name: "launch of pane row", op: EngineLaunch{ID: "orrery-a"}},
+		{name: "consumed of pane row", op: EngineConsumed{ID: "vada-a", Consumed: 1}},
+		{name: "launch of pane row", op: EngineLaunch{ID: "vada-a"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

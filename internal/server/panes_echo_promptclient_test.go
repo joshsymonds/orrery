@@ -28,9 +28,9 @@ const (
 	sendClient = "orrery-android"
 	// echoPhoneText is the text the phone sends in the echo tests, and the text a desk prompt repeats.
 	echoPhoneText = "synthetic phone prompt"
-	// echoWebClient is the X-Orrery-Client of the orrery web sends of the echo tests, which is no phone client.
+	// echoWebClient is the X-Orrery-Client of the Vada web sends of the echo tests, which is no phone client.
 	echoWebClient = "orrery web"
-	// echoWebText is the text orrery web sends in the echo tests.
+	// echoWebText is the text Vada web sends in the echo tests.
 	echoWebText = "synthetic web prompt"
 	// echoHost is the host the echo tests' panes are on: the phone's sends are routed to it, and its node reads them.
 	echoHost = "synthetic-host"
@@ -110,7 +110,7 @@ func (e echoEnv) pane(t *testing.T, path string) string {
 	return pane
 }
 
-// echoSend records a send of text to pane on echoHost by client at the unix second at, in writer's store, as orreryd's
+// echoSend records a send of text to pane on echoHost by client at the unix second at, in writer's store, as vadad's
 // PaneSends service records it. serve refuses a send, so the echo tests record each send in the store directly.
 func echoSend(t *testing.T, writer *store.Store, pane, client, text string, at int64) {
 	t.Helper()
@@ -279,7 +279,7 @@ func TestPromptClientQueuedSendEchoedLaterIsMarked(t *testing.T) {
 }
 
 // TestPromptClientDeskTextOutsideBoundAndWebSendAreNotPhone checks that a desk prompt with the phone's text, written
-// after the echo bound, carries no client, and that a send from orrery web marks its echo orrery web, not the phone
+// after the echo bound, carries no client, and that a send from Vada web marks its echo "orrery web", not the phone
 // client.
 func TestPromptClientDeskTextOutsideBoundAndWebSendAreNotPhone(t *testing.T) {
 	t.Parallel()

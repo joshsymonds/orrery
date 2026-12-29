@@ -59,7 +59,7 @@ func modelBilled(v int64) *int64 {
 
 // modelRequests returns the invented requests. Two steps share the helper role and the third is the writer; the
 // writer's model A request has no list cost and its model B request no billed cost. The request from a Claude session no
-// orrery session carries and the one that carries none fall in one total with no session kind. Three of step one's
+// Vada session carries and the one that carries none fall in one total with no session kind. Three of step one's
 // requests are not counted: one before the span, one at its end, and one in flight.
 func modelRequests() []modelRequest {
 	return []modelRequest{
@@ -125,7 +125,7 @@ func seedModelLedger(t *testing.T, storePath string) string {
 	return path
 }
 
-// seedModelStore writes the orrery sessions the model totals test reads into the store at storePath: three step
+// seedModelStore writes the Vada sessions the model totals test reads into the store at storePath: three step
 // sessions, two of them in the helper role, an engine session and a pane session.
 func seedModelStore(t *testing.T, storePath string) {
 	t.Helper()
@@ -169,7 +169,7 @@ func seedModelStore(t *testing.T, storePath string) {
 func wantModelTotals() []*orreryv1.UsageModelTotal {
 	return []*orreryv1.UsageModelTotal{
 		{
-			// The Claude session no orrery session carries and the request that carries none.
+			// The Claude session no Vada session carries and the request that carries none.
 			Model: modelA, Requests: 2, InputTokens: 150, OutputTokens: 15, CacheReadTokens: 1500,
 			CacheWriteTokens: 15000, ListCostNanoUsd: 7, ListInputNanoUsd: 2, ListOutputNanoUsd: 2,
 			ListCacheReadNanoUsd: 1, ListCacheWriteNanoUsd: 2,

@@ -37,7 +37,7 @@ func TestPruneOnlyFromTidyHeartbeatMakesNoPrune(t *testing.T) {
 	})
 
 	stale := time.Unix(keeperStart, 0).Add(-store.EventRetention - time.Hour)
-	if err := st.SyncPane(ctx, "-L other", store.Pane{ID: "orrery-old", Pane: "%9"}, stale); err != nil {
+	if err := st.SyncPane(ctx, "-L other", store.Pane{ID: "vada-old", Pane: "%9"}, stale); err != nil {
 		t.Fatalf("SyncPane at the stale time: %v", err)
 	}
 	item, err := st.QueueWork(
@@ -60,7 +60,7 @@ func TestPruneOnlyFromTidyHeartbeatMakesNoPrune(t *testing.T) {
 	timers := &reachTimers{}
 	keeper := fleetctl.New(fleetctl.Config{Store: st, Now: clock.Now, After: timers.After})
 	// The heartbeat lists a pane, so the sync of its server runs, as it does on every heartbeat that has panes.
-	mustReport(t, keeper, heartbeatReport(hostPane("-L orrery", "%1", "pane-1", "idle")))
+	mustReport(t, keeper, heartbeatReport(hostPane("-L vada", "%1", "pane-1", "idle")))
 
 	writes := counter.Writes()[before:]
 	if len(writes) == 0 {
@@ -81,8 +81,8 @@ func TestPruneOnlyFromTidyHeartbeatMakesNoPrune(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Events: %v", err)
 	}
-	if !slices.ContainsFunc(page.Events, func(e store.Event) bool { return e.SessionID == "orrery-old" }) {
-		t.Fatalf("the stale event of orrery-old was deleted by a heartbeat, got events %+v", page.Events)
+	if !slices.ContainsFunc(page.Events, func(e store.Event) bool { return e.SessionID == "vada-old" }) {
+		t.Fatalf("the stale event of vada-old was deleted by a heartbeat, got events %+v", page.Events)
 	}
 	if _, ok, err := st.WorkItem(ctx, keeperHost, item); err != nil || !ok {
 		t.Fatalf("the settled inbox item %d after a heartbeat = %v, %v, want it kept", item, ok, err)

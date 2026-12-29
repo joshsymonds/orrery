@@ -17,7 +17,7 @@ import (
 func TestDeclineControlForwards(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	resp, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
 		Id: synthSessionID, RequestId: "synthetic-request",
@@ -40,7 +40,7 @@ func TestDeclineControlRefusesStep(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
 	steps := &fakeSteps{known: synthStepID}
-	control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
+	control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
 	_, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
 		Id: synthStepID, RequestId: "synthetic-request",
@@ -57,7 +57,7 @@ func TestDeclineControlPassesRefusal(t *testing.T) {
 	t.Parallel()
 	refusal := connect.NewError(connect.CodeFailedPrecondition, errors.New("synthetic question not open"))
 	fake := &fakeEngine{err: refusal}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	_, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
 		Id: synthSessionID, RequestId: "synthetic-request",

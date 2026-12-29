@@ -50,7 +50,7 @@ func insertUsageStep(t *testing.T, raw *sql.DB, id string) {
 		1700000000, '[]', '{}', 'passed', '', '', 1700000600)`, id)
 }
 
-// TestStoreSessionUses reads what each orrery session that carries a Claude session was: a step with its agent, an
+// TestStoreSessionUses reads what each Vada session that carries a Claude session was: a step with its agent, an
 // engine and a pane session. A Claude session no session carries has no entry, and an empty or repeated id is read
 // once at most.
 func TestStoreSessionUses(t *testing.T) {

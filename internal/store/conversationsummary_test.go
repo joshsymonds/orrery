@@ -13,18 +13,18 @@ func TestConversationSummaryMirroredToStore(t *testing.T) {
 	s := openSyncStore(t)
 	now := time.Unix(1_700_000_000, 0)
 
-	pane := Pane{ID: "orrery-c", Pane: "%1", Fields: Fields{ConversationSummary: "first summary"}}
+	pane := Pane{ID: "vada-c", Pane: "%1", Fields: Fields{ConversationSummary: "first summary"}}
 	if err := s.SyncPane(ctx, "-L demo", pane, now); err != nil {
 		t.Fatalf("SyncPane new summary: %v", err)
 	}
-	added := sqlcgen.Event{Seq: 1, SessionID: "orrery-c", Kind: EventSessionAdded, At: now.Unix(),
+	added := sqlcgen.Event{Seq: 1, SessionID: "vada-c", Kind: EventSessionAdded, At: now.Unix(),
 		Payload: `{"server":"-L demo","pane":"%1"}`}
-	first := sqlcgen.Event{Seq: 2, SessionID: "orrery-c", Kind: EventSessionChanged, At: now.Unix(),
+	first := sqlcgen.Event{Seq: 2, SessionID: "vada-c", Kind: EventSessionChanged, At: now.Unix(),
 		Payload: `{"fields":{"conversation_summary":"first summary"}}`}
 	assertEvents(t, s, []sqlcgen.Event{added, first})
 	assertSessions(t, s, []sqlcgen.Session{
 		{
-			ID:                  "orrery-c",
+			ID:                  "vada-c",
 			Server:              "-L demo",
 			Pane:                "%1",
 			ConversationSummary: "first summary",
@@ -43,12 +43,12 @@ func TestConversationSummaryMirroredToStore(t *testing.T) {
 		t.Fatalf("SyncPane changed summary: %v", err)
 	}
 	assertEvents(t, s, []sqlcgen.Event{added, first, {
-		Seq: 3, SessionID: "orrery-c", Kind: EventSessionChanged, At: now.Add(2 * time.Second).Unix(),
+		Seq: 3, SessionID: "vada-c", Kind: EventSessionChanged, At: now.Add(2 * time.Second).Unix(),
 		Payload: `{"fields":{"conversation_summary":"second summary"}}`,
 	}})
 	assertSessions(t, s, []sqlcgen.Session{
 		{
-			ID:                  "orrery-c",
+			ID:                  "vada-c",
 			Server:              "-L demo",
 			Pane:                "%1",
 			ConversationSummary: "second summary",

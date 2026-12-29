@@ -22,7 +22,7 @@ type Load struct {
 
 // PaneSnapshot is one pane of a host's tmux servers, as a controller lists it. Server is the tmux socket, as
 // tmuxctl.Server.Column gives it. Pane is the tmux pane id, and ID is the pane's @orrery_id. Session and Window
-// locate the pane in tmux, and Fields holds the ten options that orrery mirrors onto the pane.
+// locate the pane in tmux, and Fields holds the ten options that Vada mirrors onto the pane.
 type PaneSnapshot struct {
 	Server  string       `json:"server"`
 	Pane    string       `json:"pane"`

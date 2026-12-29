@@ -26,7 +26,7 @@ import (
 	"github.com/joshsymonds/vada/internal/node"
 )
 
-// hostName is the orrery name of the host the tests run against.
+// hostName is the Vada name of the host the tests run against.
 const hostName = "host-a"
 
 // fakeClaudeScript stands in for claude. It writes the path it runs as and then its arguments, one to a line, to a file

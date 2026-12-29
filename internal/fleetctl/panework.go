@@ -23,7 +23,7 @@ import (
 const CallTimeout = 15 * time.Second
 
 // UnavailableError is the error a host-work wait answers with when its caller's ctx ends before the host answers. Host is the
-// host's orrery name, and Heard is when the host was last heard from, or the zero time when it has never been heard.
+// host's Vada name, and Heard is when the host was last heard from, or the zero time when it has never been heard.
 type UnavailableError struct {
 	Host  string
 	Heard time.Time

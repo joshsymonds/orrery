@@ -22,7 +22,7 @@ import (
 	"github.com/joshsymonds/vada/internal/storetest"
 )
 
-// pinsTestHost is the orrery name of the controller the pin and default tests serve. A session the tests add on this
+// pinsTestHost is the Vada name of the controller the pin and default tests serve. A session the tests add on this
 // host counts toward the pins; a session that names another host counts toward none.
 const pinsTestHost = "ada-controller"
 

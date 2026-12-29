@@ -30,7 +30,7 @@ const (
 	registeredDevice = "synthetic-device-b"
 )
 
-// fakeDevicesEngine is a recording orreryd Devices. Register answers the device its request names, for the login it
+// fakeDevicesEngine is a recording vadad Devices. Register answers the device its request names, for the login it
 // was called for. Report answers nothing. Each call is recorded.
 type fakeDevicesEngine struct {
 	enginev1connect.UnimplementedDevicesHandler
@@ -77,7 +77,7 @@ func (f *fakeDevicesEngine) reported() []*enginev1.DevicesReportRequest {
 	return slices.Clone(f.reports)
 }
 
-// fakeInboxEngine is a recording orreryd Inbox. Take records its request, sends its items in order and ends. List
+// fakeInboxEngine is a recording vadad Inbox. Take records its request, sends its items in order and ends. List
 // records its request and answers syntheticAlerts. Ack records its request. Send records its request and answers what
 // answerSend set. Each call is recorded.
 type fakeInboxEngine struct {
@@ -188,7 +188,7 @@ func (f *fakeInboxEngine) sent() []*enginev1.InboxSendRequest {
 	return slices.Clone(f.sends)
 }
 
-// forwardRig is a guarded orreryd serve whose Devices and Inbox forward to fake engine services on loopback, with a
+// forwardRig is a guarded vada serve whose Devices and Inbox forward to fake engine services on loopback, with a
 // push store of its own. client carries allowedLogin, and url is the serve's address.
 type forwardRig struct {
 	url     string

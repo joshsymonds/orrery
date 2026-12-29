@@ -42,7 +42,7 @@ type pickerServer struct {
 }
 
 // newPickerHandler returns the path and handler that serve Picker over the configuration, token store, tmux client,
-// Hosts client, store reader and clock it is given. The controller is named name, and hosts are the orrery names of the
+// Hosts client, store reader and clock it is given. The controller is named name, and hosts are the Vada names of the
 // other hosts a proposal may place a session on, whose health and heartbeats reader holds.
 func newPickerHandler(
 	picker func() (open.Config, error),

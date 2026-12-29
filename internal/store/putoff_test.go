@@ -32,11 +32,11 @@ func TestNotNowStorePutOffAndBringBack(t *testing.T) {
 	if err := s.PutOffQuestion(ctx, PutOffHeadless, "", "e-1", "r-7", headlessAt); err != nil {
 		t.Fatalf("PutOffQuestion headless: %v", err)
 	}
-	if err := s.PutOffQuestion(ctx, PutOffPane, "box", "orrery-1", paneKey, paneAt); err != nil {
+	if err := s.PutOffQuestion(ctx, PutOffPane, "box", "vada-1", paneKey, paneAt); err != nil {
 		t.Fatalf("PutOffQuestion pane: %v", err)
 	}
 	headless := PutOffMark{Kind: PutOffHeadless, Session: "e-1", Question: "r-7", At: headlessAt}
-	pane := PutOffMark{Kind: PutOffPane, Host: "box", Session: "orrery-1", Question: "abc@1700000000", At: paneAt}
+	pane := PutOffMark{Kind: PutOffPane, Host: "box", Session: "vada-1", Question: "abc@1700000000", At: paneAt}
 	assertPutOffMarks(t, path, []PutOffMark{headless, pane})
 
 	if err := s.BringBackQuestion(ctx, PutOffHeadless, "", "e-1", "r-7"); err != nil {
@@ -82,9 +82,9 @@ func TestNotNowStoreRefusesBadKindOrEmptyID(t *testing.T) {
 		name, kind, session, question string
 		want                          error
 	}{
-		{"bad kind", "session", "orrery-1", "r-1", ErrBadPutOffKind},
+		{"bad kind", "session", "vada-1", "r-1", ErrBadPutOffKind},
 		{"empty session", PutOffHeadless, "", "r-1", ErrEmptyPutOffID},
-		{"empty question", PutOffPane, "orrery-1", "", ErrEmptyPutOffID},
+		{"empty question", PutOffPane, "vada-1", "", ErrEmptyPutOffID},
 	} {
 		if err := s.PutOffQuestion(ctx, tc.kind, "box", tc.session, tc.question, at); !errors.Is(err, tc.want) {
 			t.Errorf("PutOffQuestion with %s: got %v, want %v", tc.name, err, tc.want)

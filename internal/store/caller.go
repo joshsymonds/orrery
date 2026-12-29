@@ -10,7 +10,7 @@ import (
 )
 
 // Caller names the session that made a call. A non-empty Session names the sessions row with that id. Otherwise the
-// caller is a tmux pane, and Server and Pane name its row under Host, the orrery name of the host the pane is on. A pane
+// caller is a tmux pane, and Server and Pane name its row under Host, the Vada name of the host the pane is on. A pane
 // caller with an empty Host names only rows stored with an empty host.
 type Caller struct{ Session, Server, Pane, Host string }
 

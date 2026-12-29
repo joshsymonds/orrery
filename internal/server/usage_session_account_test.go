@@ -31,7 +31,7 @@ type accountTotalRequest struct {
 	done                                bool
 }
 
-// sessionAccountRequests returns the invented requests of usageClaudeA, which is orrery-1. Its requests ran on a billed
+// sessionAccountRequests returns the invented requests of usageClaudeA, which is vada-1. Its requests ran on a billed
 // account, on a subscription account, and on none, so its session moved accounts. A request the billed seat carries
 // counts for the billed account whatever account its row names. The in-flight request must not count.
 func sessionAccountRequests() []accountTotalRequest {
@@ -107,7 +107,7 @@ func seedSessionAccountLedger(t *testing.T, storePath string, requests []account
 	return path
 }
 
-// wantSessionAccountTotals returns the totals of orrery-1, in account, model then agent type order. The billed account
+// wantSessionAccountTotals returns the totals of vada-1, in account, model then agent type order. The billed account
 // holds the two requests on its seat, whatever their rows name. The subscription account holds one request for each
 // model, and none holds the two requests on the forward seat that name no billed account and no stored one. The
 // in-flight request is not counted.
@@ -144,7 +144,7 @@ func TestUsageSessionAccount(t *testing.T) {
 
 	t.Run("SessionTotals answers each request's account, and a session that moved accounts a row for each",
 		func(t *testing.T) {
-			requireTotals(t, sessionTotals(t, sessionClient, "orrery-1"), wantSessionAccountTotals())
+			requireTotals(t, sessionTotals(t, sessionClient, "vada-1"), wantSessionAccountTotals())
 		})
 	t.Run("query plan of SessionTotals searches requests through the session index", func(t *testing.T) {
 		requireIndexedPlan(t, queryPlanOf(t, sessionLedger, usageClaudeA))

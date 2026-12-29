@@ -27,10 +27,10 @@ const defaultControlTimeout = 10 * time.Second
 // maxControlBody is the largest Control request body the handler reads.
 const maxControlBody = 1 << 20
 
-// controlUnavailable is the fixed message for an orreryd that is away or has no store.
+// controlUnavailable is the fixed message for a vadad that is away or has no store.
 const controlUnavailable = "session service unavailable"
 
-// controlFailed is the fixed message for an orreryd internal or unknown failure.
+// controlFailed is the fixed message for a vadad internal or unknown failure.
 const controlFailed = "session command failed"
 
 // controlTimedOut is the fixed message for a forward that outlives the control timeout.
@@ -43,8 +43,8 @@ const controlStartRefused = "session directory must be an existing directory und
 const controlStartRefusedOnHost = "session directory must be an existing directory under the host's root"
 
 // controlServer answers orrery.v1.Control by forwarding each call to engine. A nil engine answers unavailable.
-// controller is the controller's orrery name, fleet
-// is orreryd's Hosts client, which a start on a hosts.toml host goes through, or nil, and hosts holds the name of each
+// controller is the controller's Vada name, fleet
+// is vadad's Hosts client, which a start on a hosts.toml host goes through, or nil, and hosts holds the name of each
 // hosts.toml host. steps is the client that tells whether a session command names a step (see refuseStep), or nil.
 type controlServer struct {
 	engine      enginev1connect.EngineClient
@@ -284,7 +284,7 @@ func (c controlServer) Seen(
 	return connect.NewResponse(&orreryv1.SeenResponse{}), nil
 }
 
-// Resume forwards a resume to the engine, unless its id names a step. orreryd sends the session its resume prompt, or
+// Resume forwards a resume to the engine, unless its id names a step. vadad sends the session its resume prompt, or
 // refuses one that is not interrupted or has no Claude session, and the refusal's message passes through.
 func (c controlServer) Resume(
 	ctx context.Context,
@@ -514,8 +514,8 @@ func wrapEngine(op string, err error) error {
 
 // translateError returns the error a Control call answers with for err from the engine. A deadline_exceeded answers
 // with the timeout message whichever side's deadline ended the call: the forward's own timer, or the deadline the
-// client sent orreryd, which can reach the client first. unavailable, internal and unknown answer fixed messages,
-// so orreryd's text never reaches the client. Other codes pass through with their messages.
+// client sent vadad, which can reach the client first. unavailable, internal and unknown answer fixed messages,
+// so vadad's text never reaches the client. Other codes pass through with their messages.
 func translateError(err error) error {
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
@@ -553,7 +553,7 @@ func newControlHandler(
 }
 
 // newControlServer returns the Control service over engine and steps for home, each forward bounded by timeout, or by
-// defaultControlTimeout when timeout is zero. controller is the controller's orrery name. fleet is orreryd's Hosts
+// defaultControlTimeout when timeout is zero. controller is the controller's Vada name. fleet is vadad's Hosts
 // client, which a start on one of hosts goes through, or nil, and hosts names each hosts.toml host.
 func newControlServer(
 	engine enginev1connect.EngineClient,

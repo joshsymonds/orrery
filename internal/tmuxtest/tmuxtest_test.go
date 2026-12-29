@@ -128,7 +128,7 @@ func TestStopWaitsForPaneProcesses(t *testing.T) {
 	}
 }
 
-// heldJobScript is a run-shell job that outlives its server, as a fake orrery a hook ran can still be writing its
+// heldJobScript is a run-shell job that outlives its server, as a fake Vada a hook ran can still be writing its
 // files when kill-server returns. Its %[1]s is a directory and %[2]s the server's name. It ignores the SIGTERM tmux
 // sends a job's shell as the server exits, writes its pid to ready, and waits on wait-for, which returns once the
 // server is gone. It then writes orphaned and exits only once release exists.

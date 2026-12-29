@@ -54,7 +54,7 @@ type Fields struct {
 	Dir string `json:"dir"`
 }
 
-// Pane is one tmux pane's snapshot. Host is the orrery name of the host the pane runs on, and ID is the row id (the
+// Pane is one tmux pane's snapshot. Host is the Vada name of the host the pane runs on, and ID is the row id (the
 // pane's @orrery_id) and Pane is the tmux pane id. Session and Window locate the pane in tmux; the store keeps neither,
 // and a host reports them with the pane.
 type Pane struct {
@@ -169,7 +169,7 @@ func syncServer(ctx context.Context, queries *sqlcgen.Queries, host, server stri
 	return nil
 }
 
-// Prune is the retention prune, which orreryd's tidy runs on its timer. It deletes events older than EventRetention,
+// Prune is the retention prune, which vadad's tidy runs on its timer. It deletes events older than EventRetention,
 // except the newest event, service prompts and blocks, and the latest placement of each extant session.
 // It deletes inbox items settled before the same cutoff and removes each engine session with no event
 // at or after the cutoff unless live or the origin of an open Design. It also removes the deleted sessions'

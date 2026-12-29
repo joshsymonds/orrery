@@ -7,7 +7,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
-// NoticeRow is one pending notice. Exactly one of Pane and Session names what it is about. Host is the orrery name of the pane's host, set with Pane and only with Pane. Time is the unix second the notice was recorded. Due is the
+// NoticeRow is one pending notice. Exactly one of Pane and Session names what it is about. Host is the Vada name of the pane's host, set with Pane and only with Pane. Time is the unix second the notice was recorded. Due is the
 // unix millisecond its phase timer runs out, 0 for none. Phase and SourceKind are stored as given; the store does not
 // interpret them. AlertID is the id of the alert the notice is about, empty for none.
 type NoticeRow struct {

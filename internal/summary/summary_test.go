@@ -697,7 +697,7 @@ type onWriteCall struct {
 }
 
 // TestSummarizerCallsOnWriteOnceTheOptionsAreWritten checks that a run that writes the options calls OnWrite once with
-// the pane, after the options are on the pane, and that a run that fails calls it not at all. orreryd's OnWrite syncs
+// the pane, after the options are on the pane, and that a run that fails calls it not at all. vadad's OnWrite syncs
 // the pane into the store, so the sync reads the options the run wrote.
 func TestSummarizerCallsOnWriteOnceTheOptionsAreWritten(t *testing.T) {
 	var r rig

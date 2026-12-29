@@ -43,10 +43,10 @@ func TestLastTurnEndsAnswersTheNewestDoneAfterAFlip(t *testing.T) {
 		sec  int64
 		pane Pane
 	}{
-		{0, turnPane("orrery-1", Fields{State: "done"})},
-		{10, turnPane("orrery-1", Fields{State: "working"})},
-		{20, turnPane("orrery-1", Fields{State: "done"})},
-		{30, turnPane("orrery-1", Fields{State: "done", Label: "renamed"})},
+		{0, turnPane("vada-1", Fields{State: "done"})},
+		{10, turnPane("vada-1", Fields{State: "working"})},
+		{20, turnPane("vada-1", Fields{State: "done"})},
+		{30, turnPane("vada-1", Fields{State: "done", Label: "renamed"})},
 	}
 	for _, step := range steps {
 		if err := s.SyncPane(ctx, "-L a", step.pane, turnTime(step.sec)); err != nil {
@@ -54,7 +54,7 @@ func TestLastTurnEndsAnswersTheNewestDoneAfterAFlip(t *testing.T) {
 		}
 	}
 
-	want := map[string]int64{"orrery-1": turnTime(20).Unix()}
+	want := map[string]int64{"vada-1": turnTime(20).Unix()}
 	if got := lastTurnEndsOf(t, path); !reflect.DeepEqual(got, want) {
 		t.Fatalf("turn ends: got %v, want %v", got, want)
 	}
@@ -66,13 +66,13 @@ func TestLastTurnEndsOmitsSessionsThatNeverWentDone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
 
-	if err := s.SyncPane(ctx, "-L a", turnPane("orrery-1", Fields{State: "working"}), turnTime(0)); err != nil {
+	if err := s.SyncPane(ctx, "-L a", turnPane("vada-1", Fields{State: "working"}), turnTime(0)); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	if err := s.SyncPane(
 		ctx,
 		"-L a",
-		turnPane("orrery-1", Fields{State: "idle", Label: "x"}),
+		turnPane("vada-1", Fields{State: "idle", Label: "x"}),
 		turnTime(5),
 	); err != nil {
 		t.Fatalf("SyncPane: %v", err)
@@ -93,10 +93,10 @@ func TestLastTurnEndsAnswersEachSessionIndependently(t *testing.T) {
 		sec  int64
 		pane Pane
 	}{
-		{0, turnPane("orrery-1", Fields{State: "done"})},
-		{2, turnPane("orrery-2", Fields{State: "working"})},
-		{5, turnPane("orrery-2", Fields{State: "done"})},
-		{8, turnPane("orrery-2", Fields{State: "working"})},
+		{0, turnPane("vada-1", Fields{State: "done"})},
+		{2, turnPane("vada-2", Fields{State: "working"})},
+		{5, turnPane("vada-2", Fields{State: "done"})},
+		{8, turnPane("vada-2", Fields{State: "working"})},
 	}
 	for _, step := range steps {
 		if err := s.SyncPane(ctx, "-L a", step.pane, turnTime(step.sec)); err != nil {
@@ -105,8 +105,8 @@ func TestLastTurnEndsAnswersEachSessionIndependently(t *testing.T) {
 	}
 
 	want := map[string]int64{
-		"orrery-1": turnTime(0).Unix(),
-		"orrery-2": turnTime(5).Unix(),
+		"vada-1": turnTime(0).Unix(),
+		"vada-2": turnTime(5).Unix(),
 	}
 	if got := lastTurnEndsOf(t, path); !reflect.DeepEqual(got, want) {
 		t.Fatalf("turn ends: got %v, want %v", got, want)
@@ -136,19 +136,19 @@ func TestLastTurnEndsReadsThroughTurnEndIndex(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
 
-	// orrery-1 is done at 0 and 20, and its label change at 30 leaves state at done, so its newest done is 20.
-	// orrery-2 is done at 5 and working at 8. orrery-3 never goes done.
+	// vada-1 is done at 0 and 20, and its label change at 30 leaves state at done, so its newest done is 20.
+	// vada-2 is done at 5 and working at 8. vada-3 never goes done.
 	steps := []struct {
 		sec  int64
 		pane Pane
 	}{
-		{0, turnPane("orrery-1", Fields{State: "done"})},
-		{5, turnPane("orrery-2", Fields{State: "done"})},
-		{8, turnPane("orrery-2", Fields{State: "working"})},
-		{10, turnPane("orrery-1", Fields{State: "working"})},
-		{12, turnPane("orrery-3", Fields{State: "working"})},
-		{20, turnPane("orrery-1", Fields{State: "done"})},
-		{30, turnPane("orrery-1", Fields{State: "done", Label: "renamed"})},
+		{0, turnPane("vada-1", Fields{State: "done"})},
+		{5, turnPane("vada-2", Fields{State: "done"})},
+		{8, turnPane("vada-2", Fields{State: "working"})},
+		{10, turnPane("vada-1", Fields{State: "working"})},
+		{12, turnPane("vada-3", Fields{State: "working"})},
+		{20, turnPane("vada-1", Fields{State: "done"})},
+		{30, turnPane("vada-1", Fields{State: "done", Label: "renamed"})},
 	}
 	for _, step := range steps {
 		if err := s.SyncPane(ctx, "-L a", step.pane, turnTime(step.sec)); err != nil {
@@ -163,8 +163,8 @@ func TestLastTurnEndsReadsThroughTurnEndIndex(t *testing.T) {
 	}
 
 	want := map[string]int64{
-		"orrery-1": turnTime(20).Unix(),
-		"orrery-2": turnTime(5).Unix(),
+		"vada-1": turnTime(20).Unix(),
+		"vada-2": turnTime(5).Unix(),
 	}
 	if got := lastTurnEndsOf(t, path); !reflect.DeepEqual(got, want) {
 		t.Fatalf("turn ends: got %v, want %v", got, want)

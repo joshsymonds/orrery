@@ -1,6 +1,6 @@
 package protocol
 
-// OptionCommand holds the pane's foreground command, #{pane_current_command}, as tmux read it when orreryd applied the
+// OptionCommand holds the pane's foreground command, #{pane_current_command}, as tmux read it when vadad applied the
 // pane's last session registry update. The registry binds a pane only while its Claude lives, and Claude holds its
 // pane's foreground, so the value is the name Claude runs under, whatever its install calls it. It is a per-pane option
 // like the others, and an unbound update unsets it.

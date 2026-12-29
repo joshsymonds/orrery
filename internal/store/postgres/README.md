@@ -60,7 +60,7 @@ Run it from the checkout of the new release, with PostgreSQL 18, as the account
 that runs the controller. The filesystem needs room for a copy of the source,
 its dump and the new cluster. `cp` shares the copy's blocks where it can.
 
-1. Stop `orrery serve` and `orreryd`. Sessions and steps under a holder scope
+1. Stop `vada serve` and `vadad`. Sessions and steps under a holder scope
    keep running, and the new controller adopts them again.
 2. Stop PostgreSQL with a fast shutdown. The script refuses a running or
    crashed source.
@@ -69,8 +69,8 @@ its dump and the new cluster. `cp` shares the copy's blocks where it can.
 4. Continue only when `$NEW_DIRECTORY/verified` exists. `copied` beside it
    lists each table with its row count and a digest of its rows.
 5. Start PostgreSQL on `$NEW_DIRECTORY/pgdata` with the same socket directory,
-   so the location file still applies. Start the new release's `orreryd`, then
-   `orrery serve`.
+   so the location file still applies. Start the new release's `vadad`, then
+   `vada serve`.
 
 The script copies every table, the stream cursors and the commit receipts. It
 compares every row with the source before it marks the new cluster verified. It

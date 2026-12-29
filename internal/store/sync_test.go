@@ -172,21 +172,21 @@ func TestSyncPaneAddsRowAndEventsOnlyForChanges(t *testing.T) {
 	s := openSyncStore(t)
 	now := time.Unix(1_700_000_000, 0)
 
-	pane := Pane{ID: "orrery-a", Pane: "%1", Fields: Fields{State: "working", Label: "api"}}
+	pane := Pane{ID: "vada-a", Pane: "%1", Fields: Fields{State: "working", Label: "api"}}
 	if err := s.SyncPane(ctx, "-L demo", pane, now); err != nil {
 		t.Fatalf("SyncPane new pane: %v", err)
 	}
 	firstEvents := make([]sqlcgen.Event, 0, 3)
 	firstEvents = append(firstEvents,
-		sqlcgen.Event{Seq: 1, SessionID: "orrery-a", Kind: EventSessionAdded, At: now.Unix(),
+		sqlcgen.Event{Seq: 1, SessionID: "vada-a", Kind: EventSessionAdded, At: now.Unix(),
 			Payload: `{"server":"-L demo","pane":"%1"}`},
-		sqlcgen.Event{Seq: 2, SessionID: "orrery-a", Kind: EventSessionChanged, At: now.Unix(),
+		sqlcgen.Event{Seq: 2, SessionID: "vada-a", Kind: EventSessionChanged, At: now.Unix(),
 			Payload: `{"fields":{"label":"api","state":"working"}}`},
 	)
 	assertEvents(t, s, firstEvents)
 	assertSessions(t, s, []sqlcgen.Session{
 		{
-			ID:      "orrery-a",
+			ID:      "vada-a",
 			Server:  "-L demo",
 			Pane:    "%1",
 			State:   "working",
@@ -206,12 +206,12 @@ func TestSyncPaneAddsRowAndEventsOnlyForChanges(t *testing.T) {
 		t.Fatalf("SyncPane changed snapshot: %v", err)
 	}
 	assertEvents(t, s, append(firstEvents, sqlcgen.Event{
-		Seq: 3, SessionID: "orrery-a", Kind: EventSessionChanged, At: now.Add(2 * time.Second).Unix(),
+		Seq: 3, SessionID: "vada-a", Kind: EventSessionChanged, At: now.Add(2 * time.Second).Unix(),
 		Payload: `{"fields":{"label":"","question":"deploy?","state":"waiting"}}`,
 	}))
 	assertSessions(t, s, []sqlcgen.Session{
 		{
-			ID:       "orrery-a",
+			ID:       "vada-a",
 			Server:   "-L demo",
 			Pane:     "%1",
 			State:    "waiting",
@@ -228,11 +228,11 @@ func TestSyncPaneNewRowWithNoFieldsAppendsOnlyAdded(t *testing.T) {
 	s := openSyncStore(t)
 	now := time.Unix(1_700_000_000, 0)
 
-	if err := s.SyncPane(ctx, "", Pane{ID: "orrery-e", Pane: "%7"}, now); err != nil {
+	if err := s.SyncPane(ctx, "", Pane{ID: "vada-e", Pane: "%7"}, now); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	assertEvents(t, s, []sqlcgen.Event{
-		{Seq: 1, SessionID: "orrery-e", Kind: EventSessionAdded, At: now.Unix(), Payload: `{"server":"","pane":"%7"}`},
+		{Seq: 1, SessionID: "vada-e", Kind: EventSessionAdded, At: now.Unix(), Payload: `{"server":"","pane":"%7"}`},
 	})
 }
 
@@ -243,34 +243,34 @@ func TestReplayRebuildsSessionsAfterMixedSequence(t *testing.T) {
 	t0 := time.Unix(1_700_000_000, 0)
 
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}},
-		{ID: "orrery-2", Pane: "%2", Fields: Fields{Label: "web", Seen: "yes"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}},
+		{ID: "vada-2", Pane: "%2", Fields: Fields{Label: "web", Seen: "yes"}},
 	}, t0); err != nil {
 		t.Fatalf("SyncServer -L a: %v", err)
 	}
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-1", Pane: "%1",
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-1", Pane: "%1",
 		Fields: Fields{State: "waiting", Summary: "done"}}, t0.Add(time.Second)); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	if err := s.SyncServer(ctx, "", "-L b", []Pane{
-		{ID: "orrery-9", Pane: "%9", Fields: Fields{Tool: "bash", ClaudeSession: "abc", Transcript: "/t"}},
+		{ID: "vada-9", Pane: "%9", Fields: Fields{Tool: "bash", ClaudeSession: "abc", Transcript: "/t"}},
 	}, t0.Add(2*time.Second)); err != nil {
 		t.Fatalf("SyncServer -L b: %v", err)
 	}
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "waiting", Context: "ctx"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "waiting", Context: "ctx"}},
 	}, t0.Add(3*time.Second)); err != nil {
-		t.Fatalf("SyncServer -L a removing orrery-2: %v", err)
+		t.Fatalf("SyncServer -L a removing vada-2: %v", err)
 	}
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-3", Pane: "%3"}, t0.Add(4*time.Second)); err != nil {
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-3", Pane: "%3"}, t0.Add(4*time.Second)); err != nil {
 		t.Fatalf("SyncPane empty: %v", err)
 	}
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-3", Pane: "%3",
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-3", Pane: "%3",
 		Fields: Fields{Label: "x"}}, t0.Add(5*time.Second)); err != nil {
 		t.Fatalf("SyncPane label: %v", err)
 	}
 	if err := s.SyncServer(ctx, "", "-L b", nil, t0.Add(6*time.Second)); err != nil {
-		t.Fatalf("SyncServer -L b removing orrery-9: %v", err)
+		t.Fatalf("SyncServer -L b removing vada-9: %v", err)
 	}
 
 	rows := sessionsOf(t, s)
@@ -295,32 +295,32 @@ func TestSyncServerRemovesOnlyAbsentRowsOfItsServer(t *testing.T) {
 	t0 := time.Unix(1_700_000_000, 0)
 
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}},
-		{ID: "orrery-2", Pane: "%2"},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}},
+		{ID: "vada-2", Pane: "%2"},
 	}, t0); err != nil {
 		t.Fatalf("SyncServer -L a: %v", err)
 	}
 	if err := s.SyncServer(ctx, "", "-L b", []Pane{
-		{ID: "orrery-9", Pane: "%9", Fields: Fields{Label: "q"}},
+		{ID: "vada-9", Pane: "%9", Fields: Fields{Label: "q"}},
 	}, t0.Add(time.Second)); err != nil {
 		t.Fatalf("SyncServer -L b: %v", err)
 	}
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}},
 	}, t0.Add(2*time.Second)); err != nil {
-		t.Fatalf("SyncServer -L a without orrery-2: %v", err)
+		t.Fatalf("SyncServer -L a without vada-2: %v", err)
 	}
 
 	assertSessions(t, s, []sqlcgen.Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", State: "working", Started: t0.Unix(), Carried: "[]"},
-		{ID: "orrery-9", Server: "-L b", Pane: "%9", Label: "q", Started: t0.Add(time.Second).Unix(), Carried: "[]"},
+		{ID: "vada-1", Server: "-L a", Pane: "%1", State: "working", Started: t0.Unix(), Carried: "[]"},
+		{ID: "vada-9", Server: "-L b", Pane: "%9", Label: "q", Started: t0.Add(time.Second).Unix(), Carried: "[]"},
 	})
 	events := eventsOf(t, s)
 	if len(events) != 6 {
 		t.Fatalf("events: got %d, want 6: %+v", len(events), events)
 	}
 	last := events[len(events)-1]
-	want := sqlcgen.Event{Seq: 6, SessionID: "orrery-2", Kind: EventSessionRemoved,
+	want := sqlcgen.Event{Seq: 6, SessionID: "vada-2", Kind: EventSessionRemoved,
 		At: t0.Add(2 * time.Second).Unix(), Payload: "{}"}
 	if last != want {
 		t.Fatalf("last event: got %+v, want %+v", last, want)
@@ -348,7 +348,7 @@ func TestSyncServerLeavesEngineRowsOfTheDefaultServer(t *testing.T) {
 		t.Fatalf("SyncServer with no panes: %v", err)
 	}
 	if err := s.SyncServer(ctx, "", "", []Pane{
-		{ID: "orrery-9", Pane: "%9"},
+		{ID: "vada-9", Pane: "%9"},
 	}, t0.Add(2*time.Second)); err != nil {
 		t.Fatalf("SyncServer with an unrelated pane: %v", err)
 	}
@@ -384,21 +384,21 @@ func TestPruneRemovesEventsOlderThanRetention(t *testing.T) {
 	edge := now.Add(-EventRetention)
 	recent := now.Add(-13 * 24 * time.Hour)
 
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-old", Pane: "%1",
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-old", Pane: "%1",
 		Fields: Fields{State: "working"}}, old); err != nil {
 		t.Fatalf("SyncPane old: %v", err)
 	}
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-edge", Pane: "%2",
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-edge", Pane: "%2",
 		Fields: Fields{State: "working"}}, edge); err != nil {
 		t.Fatalf("SyncPane edge: %v", err)
 	}
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-new", Pane: "%3",
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-new", Pane: "%3",
 		Fields: Fields{State: "working"}}, recent); err != nil {
 		t.Fatalf("SyncPane recent: %v", err)
 	}
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-edge", Pane: "%2", Fields: Fields{State: "working"}},
-		{ID: "orrery-new", Pane: "%3", Fields: Fields{State: "working"}},
+		{ID: "vada-edge", Pane: "%2", Fields: Fields{State: "working"}},
+		{ID: "vada-new", Pane: "%3", Fields: Fields{State: "working"}},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
@@ -416,8 +416,8 @@ func TestPruneRemovesEventsOlderThanRetention(t *testing.T) {
 			t.Fatalf("event %d at %d, want %d: %+v", i, events[i].At, at, events[i])
 		}
 	}
-	if events[len(events)-1].Kind != EventSessionRemoved || events[len(events)-1].SessionID != "orrery-old" {
-		t.Fatalf("last event: got %+v, want session_removed for orrery-old", events[len(events)-1])
+	if events[len(events)-1].Kind != EventSessionRemoved || events[len(events)-1].SessionID != "vada-old" {
+		t.Fatalf("last event: got %+v, want session_removed for vada-old", events[len(events)-1])
 	}
 }
 
@@ -450,7 +450,7 @@ func TestSyncPaneReturnsErrorWhileStoreIsWriteLocked(t *testing.T) {
 		t.Fatalf("take write lock: %v", err)
 	}
 
-	err = s.SyncPane(ctx, "-L a", Pane{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}}, time.Unix(1, 0))
+	err = s.SyncPane(ctx, "-L a", Pane{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}}, time.Unix(1, 0))
 	if err == nil {
 		t.Fatal("SyncPane while write-locked: want error, got nil")
 	}
@@ -470,13 +470,13 @@ func TestSyncPaneReturnsErrorWhileStoreIsWriteLocked(t *testing.T) {
 	if err := conn.Close(); err != nil {
 		t.Fatalf("close second connection: %v", err)
 	}
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}},
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}},
 		time.Unix(1, 0)); err != nil {
 		t.Fatalf("SyncPane after lock released: %v", err)
 	}
 	assertSessions(
 		t,
 		s,
-		[]sqlcgen.Session{{ID: "orrery-1", Server: "-L a", Pane: "%1", State: "working", Started: 1, Carried: "[]"}},
+		[]sqlcgen.Session{{ID: "vada-1", Server: "-L a", Pane: "%1", State: "working", Started: 1, Carried: "[]"}},
 	)
 }

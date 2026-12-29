@@ -45,7 +45,7 @@ func openCountingKeeperStore(t *testing.T) (*store.Store, string, *storetest.Cou
 	return st, path, counter
 }
 
-// oneWriteRows returns the pane rows stored under keeperHost, by orrery id, read from the store file at path.
+// oneWriteRows returns the pane rows stored under keeperHost, by Vada ID, read from the store file at path.
 func oneWriteRows(t *testing.T, path string) map[string]oneWriteRow {
 	t.Helper()
 	rows := make(map[string]oneWriteRow)

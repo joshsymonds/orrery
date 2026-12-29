@@ -213,7 +213,7 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 	noTokenCheckAnswer(t, "serve Remove", removed.Msg)
 }
 
-// noTokenEngine sends the marker through every Accounts RPC of orreryd's socket, accepted and refused, and checks every
+// noTokenEngine sends the marker through every Accounts RPC of vadad's socket, accepted and refused, and checks every
 // answer and error for it. It runs on the store noTokenServe left.
 func noTokenEngine(t *testing.T, engine enginev1connect.AccountsClient) {
 	t.Helper()
@@ -285,7 +285,7 @@ func noTokenEngine(t *testing.T, engine enginev1connect.AccountsClient) {
 }
 
 // TestAccountsNoTokenAnywhere sends a marker token through every Accounts and Routes call on serve, and every Accounts
-// RPC on orreryd's socket, accepted and refused. It fails on any answer, error or captured log line that holds the
+// RPC on vadad's socket, accepted and refused. It fails on any answer, error or captured log line that holds the
 // marker, and checks that the fingerprint is the short hash of the marker.
 func TestAccountsNoTokenAnywhere(t *testing.T) {
 	t.Parallel()

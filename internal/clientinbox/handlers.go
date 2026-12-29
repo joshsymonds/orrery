@@ -144,7 +144,7 @@ func (h *Handlers) current() parts {
 	return h.p
 }
 
-// ServeSide is the Devices and Inbox handlers that orrery serve mounts. Each request's login comes from the Tailscale
+// ServeSide is the Devices and Inbox handlers that vada serve mounts. Each request's login comes from the Tailscale
 // login header and its device from HeaderDevice.
 type ServeSide struct {
 	h *Handlers
@@ -155,7 +155,7 @@ var (
 	_ orreryv1connect.InboxHandler   = (*ServeSide)(nil)
 )
 
-// Serve returns the handlers that orrery serve mounts.
+// Serve returns the handlers that vada serve mounts.
 func (h *Handlers) Serve() *ServeSide {
 	return &ServeSide{h: h}
 }
@@ -232,7 +232,7 @@ func (s *ServeSide) List(
 	return connect.NewResponse(resp), nil
 }
 
-// SessionsSide is the Devices and Inbox handlers that orreryd's sessions.sock serves. The socket carries no login, so
+// SessionsSide is the Devices and Inbox handlers that vadad's sessions.sock serves. The socket carries no login, so
 // each request names the login and the device it is for, and the handlers take them from those fields.
 type SessionsSide struct {
 	h *Handlers

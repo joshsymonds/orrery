@@ -1,4 +1,4 @@
-// Package llmroutes holds the route registry the gateway serves, which orrery stores. Its seats are the upstreams a
+// Package llmroutes holds the route registry the gateway serves, which Vada stores. Its seats are the upstreams a
 // request may go through, and its contexts choose among the seats. Which account a forward seat sends is not part of
 // the registry: the default account and the directory pins choose it.
 package llmroutes

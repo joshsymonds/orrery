@@ -35,7 +35,7 @@ const (
 	// replayCount is more events than one page holds (eventPageSize is 100), so a replay reads several pages.
 	replayCount = 250
 	// eventPane is the row id of the pane every test event is about.
-	eventPane = "orrery-1"
+	eventPane = "vada-1"
 	// eventEngine is the row id of the engine session the engine-event tests write.
 	eventEngine = "engine-1"
 )

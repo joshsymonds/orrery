@@ -29,7 +29,7 @@ func TestSeedFilledFillsOnceAndSeedsEveryPath(t *testing.T) {
 	var fills atomic.Int32
 	fill := func(ctx context.Context, s *store.Store) error {
 		fills.Add(1)
-		return s.SyncServer(ctx, "", "-L a", []store.Pane{{ID: "orrery-1", Pane: "%1"}}, time.Unix(1_700_000_000, 0))
+		return s.SyncServer(ctx, "", "-L a", []store.Pane{{ID: "vada-1", Pane: "%1"}}, time.Unix(1_700_000_000, 0))
 	}
 	for _, name := range []string{"first", "second"} {
 		path := filepath.Join(t.TempDir(), name, "orrery.db")
@@ -38,7 +38,7 @@ func TestSeedFilledFillsOnceAndSeedsEveryPath(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Snapshot of the %s seeded store: %v", name, err)
 		}
-		if len(snap.Sessions) != 1 || snap.Sessions[0].ID != "orrery-1" {
+		if len(snap.Sessions) != 1 || snap.Sessions[0].ID != "vada-1" {
 			t.Fatalf("%s seeded store holds %+v, want the one pane the fill wrote", name, snap.Sessions)
 		}
 	}

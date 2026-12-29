@@ -16,7 +16,7 @@ func inboxStatesListing(t *testing.T, command, claudeSession string) map[string]
 		questionHashKey:  "synthetic-question-hash",
 		newestReplyKey:   int64(0),
 		lastTurnEndKey:   int64(0),
-		orreryIDKey:      "synthetic-orrery-id",
+		vadaIDKey:        "synthetic-vada-id",
 	}
 	fields := make(map[string]json.RawMessage, len(values))
 	for key, value := range values {

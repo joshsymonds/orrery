@@ -278,7 +278,7 @@ func TestUsageSourcesMigrationOrders(t *testing.T) {
 			if _, err := openWithMigrations(ctx, path, older); !errors.Is(err, ErrTooNew) {
 				t.Fatalf("downgrade: got %v, want ErrTooNew", err)
 			}
-			requireOrreryUnchanged(t, path, before, "refused downgrade")
+			requireStoreUnchanged(t, path, before, "refused downgrade")
 			versions := base + tc.first + tc.last
 			l = openSourcesVersion(t, path, all, versions)
 			if tc.missing == seven {

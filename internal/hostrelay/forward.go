@@ -45,7 +45,7 @@ const flushImmediately = -1
 // client as they are sent. Each request carries cfg.Secret as protocol.HeaderSecret, which replaces any value the
 // client sent.
 //
-// A request whose controller cannot be dialed waits for the controller to come back, as a restart of orreryd takes it
+// A request whose controller cannot be dialed waits for the controller to come back, as a restart of vadad takes it
 // away for some seconds. The dial is made again after each wait on cfg.After, which is firstRedial at first and doubles
 // up to maxRedial. No count of tries and no limit of the forwarder's ends the wait: it lasts as long as the request's
 // context, so the caller's deadline or cancellation decides. A dial that failed delivered nothing, so the request is

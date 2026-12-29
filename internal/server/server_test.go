@@ -641,7 +641,7 @@ func typedLinesOf(letter string) string {
 	return strings.Repeat(line+"\n", typedLines-1) + line
 }
 
-// startTypingPane starts a pane whose screen is an idle input box typingWidth columns wide, sets its orrery
+// startTypingPane starts a pane whose screen is an idle input box typingWidth columns wide, sets its Vada
 // state to done, and returns its pane ID and input file.
 func startTypingPane(t *testing.T, tmux *tmuxctl.Client, session string) (string, string) {
 	t.Helper()
@@ -873,7 +873,7 @@ func queueLine(operation, text, at, reason string) string {
 	return line + "}\n"
 }
 
-// connectPaneObject returns the object `orrery list --json` writes for pane, decoded as cli.List's output is, so a
+// connectPaneObject returns the object `vada list --json` writes for pane, decoded as cli.List's output is, so a
 // Panes.List answer compares to cli.List field for field.
 func connectPaneObject(t *testing.T, pane *orreryv1.Pane) map[string]any {
 	t.Helper()
@@ -1307,7 +1307,7 @@ func TestServePaneSeenRejectsBadReadUpTo(t *testing.T) {
 }
 
 // TestServePaneSeenUnsetZeroReportsNothing marks a pane that holds no seen time with read_up_to 0. The pane still holds
-// none, since orreryd refuses a seen of 0, so the mark sets nothing.
+// none, since vadad refuses a seen of 0, so the mark sets nothing.
 func TestServePaneSeenUnsetZeroReportsNothing(t *testing.T) {
 	t.Parallel()
 

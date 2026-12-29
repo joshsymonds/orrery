@@ -35,7 +35,7 @@ const (
 // billingMetered is the billing class a billed account's inject seat must have, as the route registry stores it.
 const billingMetered = "metered"
 
-// Account is an LLM account as orrery lists it. Fingerprint identifies the account's token without showing it, and for
+// Account is an LLM account as Vada lists it. Fingerprint identifies the account's token without showing it, and for
 // a billed account is empty as stored: the fingerprint of its seat's key is read from the ledger. Kind is
 // KindSubscription or KindBilled, and Seat is the seat a billed account names, empty on a subscription account. GroupID
 // is the id of the group the account is in, or the empty string for none.
@@ -45,7 +45,7 @@ type Account struct {
 	GroupID                                           string
 }
 
-// NewAccount is an LLM account to store. Token is the account's token, which orrery keeps in plain text and never
+// NewAccount is an LLM account to store. Token is the account's token, which Vada keeps in plain text and never
 // returns. Seat, when set, makes the account a billed account that names that seat and holds no token.
 type NewAccount struct {
 	ID, Name, Provider, Plan, Token, Seat string

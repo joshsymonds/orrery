@@ -31,12 +31,12 @@ type panesRouter struct {
 	// reader holds the stored reports that List lists the hosts' panes from, and the put offs of the panes.
 	reader *store.Reader
 	now    func() time.Time
-	// listed holds the orrery name of each host that List lists, the controller's first, then each hosts.toml host in
+	// listed holds the Vada name of each host that List lists, the controller's first, then each hosts.toml host in
 	// file order.
 	listed []string
 	// names holds the name of each host that a call may name: the controller's, and each hosts.toml host.
 	names map[string]bool
-	// fleet is orreryd's Hosts client, which every call goes through, or nil, which answers them unavailable.
+	// fleet is vadad's Hosts client, which every call goes through, or nil, which answers them unavailable.
 	fleet fleetv1connect.HostsClient
 	// sendTimeout bounds each relayed send of a WatchConversation stream, and shutdown ends the streams when it closes.
 	sendTimeout time.Duration

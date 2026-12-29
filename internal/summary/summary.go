@@ -415,7 +415,7 @@ func (s *Summarizer) run(ctx context.Context, job Job) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	// The run dies with orreryd however orreryd dies, so a killed orreryd leaves no summary run behind.
+	// The run dies with vadad however vadad dies, so a killed vadad leaves no summary run behind.
 	if err = childproc.Run(cmd); err != nil {
 		return "", fmt.Errorf("claude run: %w: %s", err, failureDetail(runCtx, err, stdout.String(), stderr.String()))
 	}

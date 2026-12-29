@@ -13,7 +13,7 @@ import (
 // headlessStore writes a store that holds an engine session e-recent with a stale reply, a newer reply, a thinking
 // block, a tool block, a sub-agent text block, an unrefused request and a refused request; an engine session e-old
 // whose events all predate the cutoff; an engine session e-neither with only a refused request; a step session
-// step-a; and a pane session orrery-1. Every event that matters is timed relative to engineNowAt, and the cutoff
+// step-a; and a pane session vada-1. Every event that matters is timed relative to engineNowAt, and the cutoff
 // the tests pass is headlessCutoff. It returns the store path; the writer stays open for the test.
 func headlessStore(t *testing.T) string {
 	t.Helper()
@@ -24,7 +24,7 @@ func headlessStore(t *testing.T) string {
 	at := func(offset int64) time.Time { return time.Unix(t0+offset, 0) }
 
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "idle"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "idle"}},
 	}, at(0)); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestHeadlessSessionsOmitsRowsWithoutRecentEvents(t *testing.T) {
 		if row.ID == "e-old" {
 			t.Fatalf("HeadlessSessions lists e-old, whose events all predate the cutoff: %+v", got)
 		}
-		if row.ID == "step-a" || row.ID == "orrery-1" {
+		if row.ID == "step-a" || row.ID == "vada-1" {
 			t.Fatalf("HeadlessSessions lists %s, which is not a headless engine session: %+v", row.ID, got)
 		}
 	}

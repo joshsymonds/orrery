@@ -1,4 +1,4 @@
-// Package startctx marks the context of orreryd's start. Begin marks a context as the start's and returns the Start that
+// Package startctx marks the context of vadad's start. Begin marks a context as the start's and returns the Start that
 // ends the mark; Starting reports whether a context is still marked, and Leave unmarks one for work the start spawns that
 // must wait for its host as it does outside the start. Ready ends the start for every context that carries it, so a
 // context derived before Ready is not Starting after it. The package imports only the standard library.
@@ -12,12 +12,12 @@ import (
 // startKey is the context key Begin marks a context with, and Leave unmarks it with.
 type startKey struct{}
 
-// Start is the orreryd start that Begin marked a context with. It is Starting until Ready is called on it.
+// Start is the vadad start that Begin marked a context with. It is Starting until Ready is called on it.
 type Start struct {
 	ready atomic.Bool
 }
 
-// Begin returns ctx marked as orreryd's start, and the Start that ends the mark. Contexts derived from the returned context,
+// Begin returns ctx marked as vadad's start, and the Start that ends the mark. Contexts derived from the returned context,
 // including those made with context.WithoutCancel, carry the mark and its Start.
 func Begin(ctx context.Context) (context.Context, *Start) {
 	s := &Start{}

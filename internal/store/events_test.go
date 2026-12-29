@@ -16,9 +16,9 @@ func strPtr(value string) *string {
 	return &value
 }
 
-// eventPageStore writes a store whose events, in seq order, are: 1 session_added for orrery-1, 2 session_changed
-// for orrery-1 (state, label), 3 session_added for orrery-2, 4 session_changed for orrery-2 (state), 5
-// session_changed for orrery-1 (state, and label cleared to ""), 6 session_removed for orrery-1. It returns the
+// eventPageStore writes a store whose events, in seq order, are: 1 session_added for vada-1, 2 session_changed
+// for vada-1 (state, label), 3 session_added for vada-2, 4 session_changed for vada-2 (state), 5
+// session_changed for vada-1 (state, and label cleared to ""), 6 session_removed for vada-1. It returns the
 // writer, which stays open for the test, and the store path.
 func eventPageStore(t *testing.T) (*Store, string) {
 	t.Helper()
@@ -27,23 +27,23 @@ func eventPageStore(t *testing.T) (*Store, string) {
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working", Label: "one"}},
-		{ID: "orrery-2", Pane: "%2", Fields: Fields{State: "idle"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working", Label: "one"}},
+		{ID: "vada-2", Pane: "%2", Fields: Fields{State: "idle"}},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
 	if err := s.SyncPane(
 		ctx,
 		"-L a",
-		Pane{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "idle"}},
+		Pane{ID: "vada-1", Pane: "%1", Fields: Fields{State: "idle"}},
 		now,
 	); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-2", Pane: "%2", Fields: Fields{State: "idle"}},
+		{ID: "vada-2", Pane: "%2", Fields: Fields{State: "idle"}},
 	}, now); err != nil {
-		t.Fatalf("SyncServer removing orrery-1: %v", err)
+		t.Fatalf("SyncServer removing vada-1: %v", err)
 	}
 	return s, path
 }
@@ -135,15 +135,15 @@ func TestEventsDecodesEachKind(t *testing.T) {
 		t.Fatalf("Events: %v", err)
 	}
 	want := []Event{
-		{Seq: 1, SessionID: "orrery-1", Kind: EventSessionAdded, At: now, Server: "-L a", Pane: "%1"},
-		{Seq: 2, SessionID: "orrery-1", Kind: EventSessionChanged, At: now,
+		{Seq: 1, SessionID: "vada-1", Kind: EventSessionAdded, At: now, Server: "-L a", Pane: "%1"},
+		{Seq: 2, SessionID: "vada-1", Kind: EventSessionChanged, At: now,
 			Changes: FieldChanges{State: strPtr("working"), Label: strPtr("one")}},
-		{Seq: 3, SessionID: "orrery-2", Kind: EventSessionAdded, At: now, Server: "-L a", Pane: "%2"},
-		{Seq: 4, SessionID: "orrery-2", Kind: EventSessionChanged, At: now,
+		{Seq: 3, SessionID: "vada-2", Kind: EventSessionAdded, At: now, Server: "-L a", Pane: "%2"},
+		{Seq: 4, SessionID: "vada-2", Kind: EventSessionChanged, At: now,
 			Changes: FieldChanges{State: strPtr("idle")}},
-		{Seq: 5, SessionID: "orrery-1", Kind: EventSessionChanged, At: now,
+		{Seq: 5, SessionID: "vada-1", Kind: EventSessionChanged, At: now,
 			Changes: FieldChanges{State: strPtr("idle"), Label: strPtr("")}},
-		{Seq: 6, SessionID: "orrery-1", Kind: EventSessionRemoved, At: now},
+		{Seq: 6, SessionID: "vada-1", Kind: EventSessionRemoved, At: now},
 	}
 	if !reflect.DeepEqual(page.Events, want) {
 		t.Fatalf("events:\n got %+v\nwant %+v", page.Events, want)
@@ -157,7 +157,7 @@ func TestEventsReturnsEngineKindsWithTheirStoredPayloads(t *testing.T) {
 	s := openWriterAt(t, path)
 	now := engineNowAt()
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestEventsReturnsEngineKindsWithTheirStoredPayloads(t *testing.T) {
 	if err := s.SyncPane(
 		ctx,
 		"-L a",
-		Pane{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "idle"}},
+		Pane{ID: "vada-1", Pane: "%1", Fields: Fields{State: "idle"}},
 		now,
 	); err != nil {
 		t.Fatalf("SyncPane: %v", err)
@@ -185,12 +185,12 @@ func TestEventsReturnsEngineKindsWithTheirStoredPayloads(t *testing.T) {
 	}
 	at := now.Unix()
 	want := []Event{
-		{Seq: 1, SessionID: "orrery-1", Kind: EventSessionAdded, At: at, Server: "-L a", Pane: "%1"},
-		{Seq: 2, SessionID: "orrery-1", Kind: EventSessionChanged, At: at,
+		{Seq: 1, SessionID: "vada-1", Kind: EventSessionAdded, At: at, Server: "-L a", Pane: "%1"},
+		{Seq: 2, SessionID: "vada-1", Kind: EventSessionChanged, At: at,
 			Changes: FieldChanges{State: strPtr("working")}},
 		{Seq: 3, SessionID: "e1", Kind: EventEngineAdded, At: at, Payload: `{"dir":"/a","state":"working"}`},
 		{Seq: 4, SessionID: "e1", Kind: EventEnginePrompt, At: at, Payload: `{"text":"hi"}`},
-		{Seq: 5, SessionID: "orrery-1", Kind: EventSessionChanged, At: at,
+		{Seq: 5, SessionID: "vada-1", Kind: EventSessionChanged, At: at,
 			Changes: FieldChanges{State: strPtr("idle")}},
 		{Seq: 6, SessionID: "e1", Kind: EventEngineTurnEnded, At: at,
 			Payload: `{"subtype":"success","isError":false,"terminalReason":"","result":"","origin":""}`},
@@ -242,11 +242,11 @@ func TestEventsOldestRisesAfterPrune(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 
 	// Every event of eventPageStore is older than the retention cutoff of this sync, so the prune after it removes them
-	// all and keeps only the event the sync appends for orrery-3.
+	// all and keeps only the event the sync appends for vada-3.
 	later := now.Add(EventRetention + time.Hour)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-2", Pane: "%2", Fields: Fields{State: "idle"}},
-		{ID: "orrery-3", Pane: "%3"},
+		{ID: "vada-2", Pane: "%2", Fields: Fields{State: "idle"}},
+		{ID: "vada-3", Pane: "%3"},
 	}, later); err != nil {
 		t.Fatalf("SyncServer after retention: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestEventsRejectsRowsThatDoNotDecode(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "orrery.db")
 			s := openWriterAt(t, path)
 			if err := s.fixtureQueries().InsertEvent(ctx, sqlcgen.InsertEventParams{
-				SessionID: "orrery-1", Kind: tc.kind, At: 1, Payload: tc.payload,
+				SessionID: "vada-1", Kind: tc.kind, At: 1, Payload: tc.payload,
 			}); err != nil {
 				t.Fatalf("InsertEvent: %v", err)
 			}

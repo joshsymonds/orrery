@@ -217,7 +217,7 @@ func TestPinsResolveParentsAnswerUpToHome(t *testing.T) {
 	)
 }
 
-func TestPinsResolveKnownAnswersEveryDirectoryOrreryKnows(t *testing.T) {
+func TestPinsResolveKnownAnswersEveryDirectoryVadaKnows(t *testing.T) {
 	h, accounts := newPinsResolveHarness(t)
 	seedPinsResolvePins(t, h, accounts)
 	seedPinsResolveConversations(t, h)

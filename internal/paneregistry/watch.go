@@ -261,7 +261,7 @@ func (w *watcher) unreadable(name, path string, err error) {
 
 // bindingOf returns the binding that the entry at path, parsed as entry, makes, and whether it binds at all. The entry
 // binds when its process is alive, the entry is a cli session that names a pane, and the process is neither a session
-// orrery started headless nor a summarizer. It fails when the environment of the process cannot be read.
+// Vada started headless nor a summarizer. It fails when the environment of the process cannot be read.
 func (w *watcher) bindingOf(path string, entry Entry) (Binding, bool, error) {
 	if entry.Entrypoint != EntrypointCLI || !w.cfg.Proc.Alive(entry.PID) {
 		return Binding{}, false, nil

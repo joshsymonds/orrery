@@ -36,12 +36,12 @@ func TestPanesWakeAndDecline(t *testing.T) {
 	keeper.reply = replying(&fleetv1.Result{Ok: true, Answer: &fleetv1.Result_WakePane{
 		WakePane: &fleetv1.WakePaneAnswer{Woke: true},
 	}}, nil)
-	woke, err := h.WakePane(ctx, "orrery", "%3", "keep going")
+	woke, err := h.WakePane(ctx, "vada", "%3", "keep going")
 	if err != nil || !woke {
 		t.Fatalf("WakePane = %t, %v; want the pane woken", woke, err)
 	}
 	works := keeper.works()
-	if wake := works[len(works)-1].GetWakePane(); wake.GetServer() != "orrery" || wake.GetPane() != "%3" ||
+	if wake := works[len(works)-1].GetWakePane(); wake.GetServer() != "vada" || wake.GetPane() != "%3" ||
 		wake.GetText() != "keep going" {
 		t.Fatalf("the wake_pane Work names %q, %q, %q", wake.GetServer(), wake.GetPane(), wake.GetText())
 	}
@@ -50,18 +50,18 @@ func TestPanesWakeAndDecline(t *testing.T) {
 		&fleetv1.Result{Detail: "pane is gone", ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED},
 		nil,
 	)
-	if _, err = h.WakePane(ctx, "orrery", "%3", "keep going"); !errors.Is(err, node.ErrRefused) {
+	if _, err = h.WakePane(ctx, "vada", "%3", "keep going"); !errors.Is(err, node.ErrRefused) {
 		t.Fatalf("WakePane refused = %v, want node.ErrRefused", err)
 	}
 	keeper.reply = replying(&fleetv1.Result{
 		Detail:     "the host's take ended",
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE,
 	}, nil)
-	if _, err = h.WakePane(ctx, "orrery", "%3", "keep going"); !errors.Is(err, holderhost.ErrUnreachable) {
+	if _, err = h.WakePane(ctx, "vada", "%3", "keep going"); !errors.Is(err, holderhost.ErrUnreachable) {
 		t.Fatalf("WakePane withdrawn = %v, want holderhost.ErrUnreachable", err)
 	}
 	keeper.reply = replying(nil, errors.New("the host has no take"))
-	if _, err = h.WakePane(ctx, "orrery", "%3", "keep going"); !errors.Is(err, holderhost.ErrUnreachable) {
+	if _, err = h.WakePane(ctx, "vada", "%3", "keep going"); !errors.Is(err, holderhost.ErrUnreachable) {
 		t.Fatalf("WakePane with no answer = %v, want holderhost.ErrUnreachable", err)
 	}
 

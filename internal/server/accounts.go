@@ -35,10 +35,10 @@ const accountsReadMessage = "read accounts"
 // accountsServer answers orrery.v1.Accounts. List reads the store reader, and a nil reader answers it unavailable. A
 // billed account's fingerprint is the key fingerprint the ledger reader holds for its seat, so List reads the ledger
 // too, and a nil ledger answers a listing of billed accounts unavailable. Add, Rename, Remove, SetDefault and the group
-// rpcs forward to commands with no caller headers, so orreryd records the owner as the one who made each change. A nil
+// rpcs forward to commands with no caller headers, so vadad records the owner as the one who made each change. A nil
 // commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
 // rpcretry.NeverConnected accepts its error. LimitQuestions judges the questions the host's
-// conversations raise, from the store, the ledger's readings and the same rules orreryd raises them by, and AnswerLimit
+// conversations raise, from the store, the ledger's readings and the same rules vadad raises them by, and AnswerLimit
 // forwards the answer to commands. host is the serving host, whose conversations the questions are judged for.
 type accountsServer struct {
 	orreryv1connect.UnimplementedAccountsHandler
@@ -132,7 +132,7 @@ func isBilled(account *orreryv1.Account) bool {
 	return account.GetKind() == store.KindBilled
 }
 
-// Add forwards the new account's name, provider, plan, token and seat to orreryd, and answers the account as orreryd
+// Add forwards the new account's name, provider, plan, token and seat to vadad, and answers the account as vadad
 // stored it, which holds no token.
 func (a accountsServer) Add(
 	ctx context.Context,
@@ -160,7 +160,7 @@ func (a accountsServer) Add(
 	return connect.NewResponse(&orreryv1.AccountsAddResponse{Account: reply.Msg.GetAccount()}), nil
 }
 
-// Rename forwards the rename of the named account to orreryd, and answers the account as orreryd stored it.
+// Rename forwards the rename of the named account to vadad, and answers the account as vadad stored it.
 func (a accountsServer) Rename(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsRenameRequest],
@@ -183,7 +183,7 @@ func (a accountsServer) Rename(
 	return connect.NewResponse(&orreryv1.AccountsRenameResponse{Account: reply.Msg.GetAccount()}), nil
 }
 
-// Remove forwards the removal of the named account to orreryd.
+// Remove forwards the removal of the named account to vadad.
 func (a accountsServer) Remove(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsRemoveRequest],
@@ -204,7 +204,7 @@ func (a accountsServer) Remove(
 	return connect.NewResponse(&orreryv1.AccountsRemoveResponse{}), nil
 }
 
-// AddGroup forwards the new group's name and colour to orreryd, and answers the group as orreryd stored it.
+// AddGroup forwards the new group's name and colour to vadad, and answers the group as vadad stored it.
 func (a accountsServer) AddGroup(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsAddGroupRequest],
@@ -227,7 +227,7 @@ func (a accountsServer) AddGroup(
 	return connect.NewResponse(&orreryv1.AccountsAddGroupResponse{Group: reply.Msg.GetGroup()}), nil
 }
 
-// RenameGroup forwards the rename of the named group to orreryd, and answers the group as orreryd stored it.
+// RenameGroup forwards the rename of the named group to vadad, and answers the group as vadad stored it.
 func (a accountsServer) RenameGroup(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsRenameGroupRequest],
@@ -250,7 +250,7 @@ func (a accountsServer) RenameGroup(
 	return connect.NewResponse(&orreryv1.AccountsRenameGroupResponse{Group: reply.Msg.GetGroup()}), nil
 }
 
-// RecolourGroup forwards the recolour of the named group to orreryd, and answers the group as orreryd stored it.
+// RecolourGroup forwards the recolour of the named group to vadad, and answers the group as vadad stored it.
 func (a accountsServer) RecolourGroup(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsRecolourGroupRequest],
@@ -273,7 +273,7 @@ func (a accountsServer) RecolourGroup(
 	return connect.NewResponse(&orreryv1.AccountsRecolourGroupResponse{Group: reply.Msg.GetGroup()}), nil
 }
 
-// OrderGroups forwards the order of the groups to orreryd, and answers the groups in the order orreryd stored them.
+// OrderGroups forwards the order of the groups to vadad, and answers the groups in the order vadad stored them.
 func (a accountsServer) OrderGroups(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsOrderGroupsRequest],
@@ -294,7 +294,7 @@ func (a accountsServer) OrderGroups(
 	return connect.NewResponse(&orreryv1.AccountsOrderGroupsResponse{Groups: reply.Msg.GetGroups()}), nil
 }
 
-// RemoveGroup forwards the removal of the named group to orreryd.
+// RemoveGroup forwards the removal of the named group to vadad.
 func (a accountsServer) RemoveGroup(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsRemoveGroupRequest],
@@ -315,7 +315,7 @@ func (a accountsServer) RemoveGroup(
 	return connect.NewResponse(&orreryv1.AccountsRemoveGroupResponse{}), nil
 }
 
-// SetGroup forwards the move of the named account into the named group to orreryd, and answers the account as orreryd
+// SetGroup forwards the move of the named account into the named group to vadad, and answers the account as vadad
 // stored it.
 func (a accountsServer) SetGroup(
 	ctx context.Context,
@@ -339,7 +339,7 @@ func (a accountsServer) SetGroup(
 	return connect.NewResponse(&orreryv1.AccountsSetGroupResponse{Account: reply.Msg.GetAccount()}), nil
 }
 
-// SetDefault forwards the default account to orreryd, which stores it or, for an empty account, unsets the default.
+// SetDefault forwards the default account to vadad, which stores it or, for an empty account, unsets the default.
 func (a accountsServer) SetDefault(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsSetDefaultRequest],
@@ -366,7 +366,7 @@ const limitQuestionsReadMessage = "read limit questions"
 // limitQuestionsLedgerMessage is the message of a limit question read whose readings the ledger fails to read.
 const limitQuestionsLedgerMessage = "read the ledger"
 
-// LimitQuestions answers the open limit questions of the host's conversations, each with its choices, by the rules orreryd
+// LimitQuestions answers the open limit questions of the host's conversations, each with its choices, by the rules vadad
 // raises them by.
 func (a accountsServer) LimitQuestions(
 	ctx context.Context,
@@ -435,7 +435,7 @@ func limitQuestionMessage(question accountroute.Question) *orreryv1.LimitQuestio
 	}
 }
 
-// AnswerLimit forwards the answer to a limit question to orreryd, which stores it or refuses it, and answers as orreryd does.
+// AnswerLimit forwards the answer to a limit question to vadad, which stores it or refuses it, and answers as vadad does.
 func (a accountsServer) AnswerLimit(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsAnswerLimitRequest],
@@ -458,7 +458,7 @@ func (a accountsServer) AnswerLimit(
 	return connect.NewResponse(&orreryv1.AccountsAnswerLimitResponse{}), nil
 }
 
-// forwardAccount runs call against the accounts command client and returns orreryd's reply. A nil client answers
+// forwardAccount runs call against the accounts command client and returns vadad's reply. A nil client answers
 // unavailable. A call whose connection was never made is retried under timeout while rpcretry.NeverConnected accepts
 // its error, on clock. A failed call's error is named op and translated as translateError does.
 func forwardAccount[Resp any](

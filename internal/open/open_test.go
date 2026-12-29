@@ -64,7 +64,7 @@ func startSession(t *testing.T, client *tmuxctl.Client, name, dir string) {
 	mustRun(t, client, "-f", noConfig, "new-session", "-d", "-s", name, "-c", dir, testCommand)
 }
 
-// setDir sets @orrery_dir on session name, as the session-scoped option orrery open reads.
+// setDir sets @orrery_dir on session name, as the session-scoped option vada open reads.
 func setDir(t *testing.T, client *tmuxctl.Client, name, dir string) {
 	t.Helper()
 	mustRun(t, client, "set-option", "-t", name, protocol.OptionDir, dir)

@@ -62,15 +62,15 @@ func TestSnapshotReturnsWrittenRowsAndNewestSeq(t *testing.T) {
 
 	// Two rows share the pane pair ("-L a", "%1"), as they can for ten seconds after a tmux restart.
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working", Label: "one"}},
-		{ID: "orrery-2", Pane: "%1", Fields: Fields{State: "idle", Transcript: "t2"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working", Label: "one"}},
+		{ID: "vada-2", Pane: "%1", Fields: Fields{State: "idle", Transcript: "t2"}},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
 	if err := s.SyncPane(
 		ctx,
 		"-L b",
-		Pane{ID: "orrery-3", Pane: "%7", Fields: Fields{Question: "q3"}},
+		Pane{ID: "vada-3", Pane: "%7", Fields: Fields{Question: "q3"}},
 		now,
 	); err != nil {
 		t.Fatalf("SyncPane: %v", err)
@@ -80,14 +80,14 @@ func TestSnapshotReturnsWrittenRowsAndNewestSeq(t *testing.T) {
 	snap := snapshotOf(t, NewReader(path))
 	assertSnapshot(t, snap, []Session{
 		{
-			ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working", Label: "one"},
+			ID: "vada-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working", Label: "one"},
 			Started: now.Unix(),
 		},
 		{
-			ID: "orrery-2", Server: "-L a", Pane: "%1", Fields: Fields{State: "idle", Transcript: "t2"},
+			ID: "vada-2", Server: "-L a", Pane: "%1", Fields: Fields{State: "idle", Transcript: "t2"},
 			Started: now.Unix(),
 		},
-		{ID: "orrery-3", Server: "-L b", Pane: "%7", Fields: Fields{Question: "q3"}, Started: now.Unix()},
+		{ID: "vada-3", Server: "-L b", Pane: "%7", Fields: Fields{Question: "q3"}, Started: now.Unix()},
 	}, events[len(events)-1].Seq)
 }
 
@@ -106,7 +106,7 @@ func TestSnapshotOmitsEngineRows(t *testing.T) {
 	if err := s.SyncPane(
 		ctx,
 		"-L a",
-		Pane{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "idle"}},
+		Pane{ID: "vada-1", Pane: "%1", Fields: Fields{State: "idle"}},
 		now,
 	); err != nil {
 		t.Fatalf("SyncPane: %v", err)
@@ -114,7 +114,7 @@ func TestSnapshotOmitsEngineRows(t *testing.T) {
 	events := eventsOf(t, s)
 
 	assertSnapshot(t, snapshotOf(t, NewReader(path)), []Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "idle"}, Started: now.Unix()},
+		{ID: "vada-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "idle"}, Started: now.Unix()},
 	}, events[len(events)-1].Seq)
 }
 
@@ -139,7 +139,7 @@ func TestSnapshotIsConsistentWhileWriterWrites(t *testing.T) {
 	go func() {
 		for i := range panes {
 			// A new empty pane appends exactly one session_added event, so the sessions and events stay in step.
-			pane := Pane{ID: "orrery-" + strconv.Itoa(i), Pane: "%" + strconv.Itoa(i)}
+			pane := Pane{ID: "vada-" + strconv.Itoa(i), Pane: "%" + strconv.Itoa(i)}
 			if err := s.SyncPane(ctx, "-L a", pane, now); err != nil {
 				writerErr <- err
 				return
@@ -202,7 +202,7 @@ func TestSnapshotIgnoresUncommittedWrites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if err = s.SyncPane(ctx, "-L a", Pane{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}},
+	if err = s.SyncPane(ctx, "-L a", Pane{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}},
 		time.Unix(1, 0)); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestSnapshotIgnoresUncommittedWrites(t *testing.T) {
 			return readErr
 		}
 		assertSnapshot(t, snap, []Session{
-			{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working"}, Started: 1},
+			{ID: "vada-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working"}, Started: 1},
 		}, seq)
 		return rollback
 	})
@@ -242,7 +242,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open old: %v", err)
 	}
-	if err = old.SyncPane(ctx, "-L a", Pane{ID: "orrery-old", Pane: "%1"}, now); err != nil {
+	if err = old.SyncPane(ctx, "-L a", Pane{ID: "vada-old", Pane: "%1"}, now); err != nil {
 		t.Fatalf("SyncPane old: %v", err)
 	}
 	// The daemon stops before the reader first reads.
@@ -251,7 +251,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 	}
 	r := NewReader(path)
 	assertSnapshot(t, snapshotOf(t, r), []Session{
-		{ID: "orrery-old", Server: "-L a", Pane: "%1", Started: now.Unix()},
+		{ID: "vada-old", Server: "-L a", Pane: "%1", Started: now.Unix()},
 	}, 1)
 
 	// A second store is built elsewhere, closed, then renamed over the first.
@@ -261,7 +261,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open replacement: %v", err)
 	}
-	if err = replacement.SyncServer(ctx, "", "-L b", []Pane{{ID: "orrery-new", Pane: "%9"}}, now); err != nil {
+	if err = replacement.SyncServer(ctx, "", "-L b", []Pane{{ID: "vada-new", Pane: "%9"}}, now); err != nil {
 		t.Fatalf("SyncServer replacement: %v", err)
 	}
 	newest := eventsOf(t, replacement)
@@ -272,7 +272,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 		t.Fatalf("rename replacement over store: %v", err)
 	}
 
-	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "orrery-new", Server: "-L b", Pane: "%9", Started: now.Unix()}},
+	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "vada-new", Server: "-L b", Pane: "%9", Started: now.Unix()}},
 		newest[len(newest)-1].Seq)
 }
 
@@ -290,12 +290,12 @@ func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open old: %v", err)
 	}
-	if err = old.SyncPane(ctx, "-L a", Pane{ID: "orrery-old", Pane: "%1"}, now); err != nil {
+	if err = old.SyncPane(ctx, "-L a", Pane{ID: "vada-old", Pane: "%1"}, now); err != nil {
 		t.Fatalf("SyncPane old: %v", err)
 	}
 	r := NewReader(path)
 	assertSnapshot(t, snapshotOf(t, r), []Session{
-		{ID: "orrery-old", Server: "-L a", Pane: "%1", Started: now.Unix()},
+		{ID: "vada-old", Server: "-L a", Pane: "%1", Started: now.Unix()},
 	}, 1)
 
 	replacementPath := filepath.Join(t.TempDir(), "replacement.db")
@@ -304,7 +304,7 @@ func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open replacement: %v", err)
 	}
-	if err = replacement.SyncServer(ctx, "", "-L b", []Pane{{ID: "orrery-new", Pane: "%9"}}, now); err != nil {
+	if err = replacement.SyncServer(ctx, "", "-L b", []Pane{{ID: "vada-new", Pane: "%9"}}, now); err != nil {
 		t.Fatalf("SyncServer replacement: %v", err)
 	}
 	newest := eventsOf(t, replacement)
@@ -319,7 +319,7 @@ func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 		t.Fatalf("rename replacement over store: %v", err)
 	}
 
-	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "orrery-new", Server: "-L b", Pane: "%9", Started: now.Unix()}},
+	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "vada-new", Server: "-L b", Pane: "%9", Started: now.Unix()}},
 		newest[len(newest)-1].Seq)
 }
 
@@ -330,7 +330,7 @@ func TestReaderOpenRejectsWrites(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-1", Pane: "%1"}, time.Unix(1, 0)); err != nil {
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-1", Pane: "%1"}, time.Unix(1, 0)); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	eventsBefore := eventsOf(t, s)
@@ -363,13 +363,13 @@ func TestSnapshotReopensStoreCreatedAfterMissingRead(t *testing.T) {
 	}
 
 	s := openWriterAt(t, path)
-	if err := s.SyncPane(ctx, "-L a", Pane{ID: "orrery-1", Pane: "%1", Fields: Fields{Tool: "bash"}},
+	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-1", Pane: "%1", Fields: Fields{Tool: "bash"}},
 		time.Unix(1, 0)); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	events := eventsOf(t, s)
 	assertSnapshot(t, snapshotOf(t, r), []Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{Tool: "bash"}, Started: 1},
+		{ID: "vada-1", Server: "-L a", Pane: "%1", Fields: Fields{Tool: "bash"}, Started: 1},
 	}, events[len(events)-1].Seq)
 }
 
@@ -380,8 +380,8 @@ func TestSnapshotLeavesRowsAndEventsUnchanged(t *testing.T) {
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "working"}},
-		{ID: "orrery-2", Pane: "%2", Fields: Fields{State: "idle"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "working"}},
+		{ID: "vada-2", Pane: "%2", Fields: Fields{State: "idle"}},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}

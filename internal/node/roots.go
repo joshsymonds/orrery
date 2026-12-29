@@ -60,7 +60,7 @@ func (a *Agent) checkPaths(paths ...string) error {
 }
 
 // checkRead returns nil when the read-only op may name path. It may name what checkPaths allows, and also the places
-// Claude Code and orrery read settings from to find the stamp for a process in an allowed directory:
+// Claude Code and Vada read settings from to find the stamp for a process in an allowed directory:
 //
 //   - the config directory, Claude's directory and the .claude of each folder above an allowed
 //     directory, with anything under them. These hold the owner's settings, which a dotfile manager such as

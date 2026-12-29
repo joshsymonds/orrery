@@ -26,7 +26,7 @@ import (
 // panesServer answers orrery.v1.Panes with the tmux client, conversation state, locks, seen and read reporters, and
 // clock it holds, the store reader its turn ends come from, and the change feed and keepalive timers its
 // WatchConversation streams run on. It also holds the sends reader that marks the echoes of a conversation, or nil when
-// it marks none. host is the orrery name each pane it lists names as its host.
+// it marks none. host is the Vada name each pane it lists names as its host.
 type panesServer struct {
 	host                  string
 	tmux                  *tmuxctl.Client
@@ -157,7 +157,7 @@ func (s panesServer) List(
 }
 
 // Rename answers Panes.Rename. The title is cleaned as store.CleanTitle cleans it, and a title that is blank or
-// over-long is invalid. The pane is checked as SendText checks it, and a pane with no @orrery_id is not an orrery pane,
+// over-long is invalid. The pane is checked as SendText checks it, and a pane with no @orrery_id is not a Vada pane,
 // so it is a failed precondition. The title is then the pane's @orrery_label.
 func (s panesServer) Rename(
 	ctx context.Context,
@@ -176,7 +176,7 @@ func (s panesServer) Rename(
 		return nil, connectError(internalError(err))
 	}
 	if ids[0] == "" {
-		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, errors.New("pane has no orrery id")))
+		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, errors.New("pane has no Vada ID")))
 	}
 	if err = s.tmux.SetPaneOption(ctx, pane.ID, protocol.OptionLabel, title); err != nil {
 		return nil, connectError(internalError(err))
@@ -349,7 +349,7 @@ func paneMessages(panes []map[string]json.RawMessage) ([]*v1.Pane, error) {
 		if err = json.Unmarshal(data, &pane); err != nil {
 			return nil, fmt.Errorf("server: decode pane: %w", err)
 		}
-		claudeSession, questionHash, newestReply, lastTurnEnd, orreryID, err := paneExtras(fields)
+		claudeSession, questionHash, newestReply, lastTurnEnd, vadaID, err := paneExtras(fields)
 		if err != nil {
 			return nil, err
 		}
@@ -379,7 +379,7 @@ func paneMessages(panes []map[string]json.RawMessage) ([]*v1.Pane, error) {
 			QuestionHash:        questionHash,
 			NewestReply:         newestReply,
 			LastTurnEnd:         lastTurnEnd,
-			OrreryId:            orreryID,
+			OrreryId:            vadaID,
 			Unbound:             pane.Command == "claude" && claudeSession == "",
 			ConversationSummary: summary,
 		})
@@ -390,7 +390,7 @@ func paneMessages(panes []map[string]json.RawMessage) ([]*v1.Pane, error) {
 // paneExtras returns the claude_session, question_hash, newest_reply, last_turn_end and orrery_id of one pane object of
 // a listing, which paneJSON does not tag.
 func paneExtras(fields map[string]json.RawMessage) (string, string, int64, int64, string, error) {
-	var claudeSession, questionHash, orreryID string
+	var claudeSession, questionHash, vadaID string
 	var newestReply, lastTurnEnd int64
 	if err := paneField(fields, claudeSessionKey, &claudeSession); err != nil {
 		return "", "", 0, 0, "", err
@@ -404,10 +404,10 @@ func paneExtras(fields map[string]json.RawMessage) (string, string, int64, int64
 	if err := paneField(fields, lastTurnEndKey, &lastTurnEnd); err != nil {
 		return "", "", 0, 0, "", err
 	}
-	if err := paneField(fields, orreryIDKey, &orreryID); err != nil {
+	if err := paneField(fields, vadaIDKey, &vadaID); err != nil {
 		return "", "", 0, 0, "", err
 	}
-	return claudeSession, questionHash, newestReply, lastTurnEnd, orreryID, nil
+	return claudeSession, questionHash, newestReply, lastTurnEnd, vadaID, nil
 }
 
 // paneSummary returns the conversation_summary of one pane object of a listing, or "" when the object lacks the key. A

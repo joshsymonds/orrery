@@ -24,7 +24,7 @@ import (
 )
 
 // TestMain points git at no global or system config for the whole package, so the owner's git config never applies to the
-// repositories the tests make. It then runs the tests under holdertest.Main, which builds orrery for the holders they launch.
+// repositories the tests make. It then runs the tests under holdertest.Main, which builds Vada for the holders they launch.
 func TestMain(m *testing.M) {
 	for _, kv := range [][2]string{{"GIT_CONFIG_GLOBAL", "/dev/null"}, {"GIT_CONFIG_NOSYSTEM", "1"}} {
 		if err := os.Setenv(kv[0], kv[1]); err != nil {
@@ -339,7 +339,7 @@ func TestExecGit(t *testing.T) {
 		{"git dir", hostexec.GitCall{Dir: repo, Args: []string{"rev-parse", "--git-dir"}}},
 		{"stdin", hostexec.GitCall{Dir: repo, Args: []string{"hash-object", "--stdin"}, Stdin: []byte("hello\n")}},
 		{"env", hostexec.GitCall{Dir: repo, Args: []string{"config", "--get", "user.name"}, Env: []string{
-			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=orrery",
+			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=Vada",
 		}}},
 	}
 	for _, tc := range cases {

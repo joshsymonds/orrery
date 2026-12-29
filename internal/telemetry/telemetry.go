@@ -1,5 +1,5 @@
 // Package telemetry gives each process one OpenTelemetry meter provider that exports to a private Prometheus
-// registry, the connect metrics option, the /metrics server, and the orreryd series. Nothing here exports traces,
+// registry, the connect metrics option, the /metrics server, and the vadad series. Nothing here exports traces,
 // remote-writes or pushes to a collector: a scraper reads /metrics.
 package telemetry
 
@@ -144,7 +144,7 @@ func (p *Provider) serve(ctx context.Context, ln net.Listener, alerts http.Handl
 	return nil
 }
 
-// Daemon records the orreryd series. Every method on a nil Daemon does nothing.
+// Daemon records the vadad series. Every method on a nil Daemon does nothing.
 type Daemon struct {
 	sessionPersistence metric.Float64Histogram
 	ready              metric.Float64Gauge
@@ -176,7 +176,7 @@ func WithInbox(reader *store.Reader, now func() time.Time) DaemonOption {
 	}
 }
 
-// NewDaemon registers the orreryd series on p and records start as the start timestamp. The prompt and session
+// NewDaemon registers the vadad series on p and records start as the start timestamp. The prompt and session
 // persistence series appear on their first observations. The options add the series they name.
 func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...DaemonOption) (*Daemon, error) {
 	var cfg daemonConfig

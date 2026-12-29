@@ -12,13 +12,13 @@ import (
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
-// HostPanesConfig configures HostPanesHandler: the tmux client of this machine, the orrery name that each listed pane
+// HostPanesConfig configures HostPanesHandler: the tmux client of this machine, the Vada name that each listed pane
 // names as its host, the clock, the timer that its streams run on, the sends that mark each echo, and the reporters of
 // each seen mark and read.
 type HostPanesConfig struct {
 	// Tmux runs tmux against this machine's own servers.
 	Tmux *tmuxctl.Client
-	// Host is the orrery name written into each listed Pane's host.
+	// Host is the Vada name written into each listed Pane's host.
 	Host string
 	// Now is the clock the handler reads. Nil takes time.Now.
 	Now func() time.Time

@@ -12,11 +12,11 @@ import (
 // Session ids of the unarchive tests, with invented values: a pane and a headless session for each case. The cases
 // share one store, and each has ids of its own. The headless ids are 32 hex digits each.
 const (
-	undoEndedPane  = "orrery-undo-ended"
+	undoEndedPane  = "vada-undo-ended"
 	undoEndedHead  = "3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a"
-	undoMarkedPane = "orrery-undo-marked"
+	undoMarkedPane = "vada-undo-marked"
 	undoMarkedHead = "3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b"
-	undoAgedPane   = "orrery-undo-aged"
+	undoAgedPane   = "vada-undo-aged"
 	undoAgedHead   = "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c"
 )
 

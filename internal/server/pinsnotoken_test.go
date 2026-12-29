@@ -44,7 +44,7 @@ const (
 )
 
 // The invented host, instants, seats, directories and names of the test. The limit resets lie far in the future, since
-// serve judges limit questions by the system clock and orreryd by pinsNoTokenNow.
+// serve judges limit questions by the system clock and vadad by pinsNoTokenNow.
 const (
 	pinsNoTokenHost          = "example-host"
 	pinsNoTokenNow     int64 = 1_700_000_000
@@ -105,7 +105,7 @@ type pinsNoTokenSurface struct {
 	usage    orreryv1connect.UsageClient
 }
 
-// pinsNoTokenFixture is the world every call is sent into: one store and the ledger beside it, orreryd's Accounts
+// pinsNoTokenFixture is the world every call is sent into: one store and the ledger beside it, vadad's Accounts
 // service on its socket, serve with its store and ledger, a bare serve with neither, and the gateway that reads the
 // inject seat's key file. The fields after the clients are the ids the calls name, set as the calls create them.
 type pinsNoTokenFixture struct {
@@ -308,7 +308,7 @@ func pinsNoTokenSurfaceOf(t *testing.T, cfg server.Config) pinsNoTokenSurface {
 }
 
 // pinsNoTokenRegistry returns the route registry the test stores: a forward seat, two inject seats on upstream, one for
-// the billed account serve adds and one for the billed account orreryd's socket adds, and the context ctx-pins, which
+// the billed account serve adds and one for the billed account vadad's socket adds, and the context ctx-pins, which
 // sends the requested model through the serve seat and every other request through the forward seat. Every seat is
 // invented.
 func pinsNoTokenRegistry(upstream string) llmroutes.Registry {
@@ -429,7 +429,7 @@ func (fx *pinsNoTokenFixture) reading(account, dir, status string, utilization f
 }
 
 // TestPinsNoTokenAnywhere sends a marker token and the marker key an inject seat reads through every account, group,
-// pin, default, limit, usage and removal call, on serve and on orreryd's socket, accepted and refused. It fails on any
+// pin, default, limit, usage and removal call, on serve and on vadad's socket, accepted and refused. It fails on any
 // answer, error or captured log line that holds the token or the key, on any ledger file that holds the token, and on
 // any store or ledger file that holds the key. It also checks that the key shows only as the fingerprint the gateway
 // recorded.
@@ -452,7 +452,7 @@ func TestPinsNoTokenAnywhere(t *testing.T) {
 }
 
 // addRoutesAndWork stores the route registry, the subscription account work through serve, and the subscription account
-// other through orreryd's socket, each with the marker token. The refusals of the engine's Add are sent too.
+// other through vadad's socket, each with the marker token. The refusals of the engine's Add are sent too.
 func (fx *pinsNoTokenFixture) addRoutesAndWork() {
 	fx.t.Helper()
 	ctx := fx.t.Context()
@@ -478,7 +478,7 @@ func (fx *pinsNoTokenFixture) addRoutesAndWork() {
 		connect.CodeInvalidArgument, pinsNoTokenTokenSpace)
 }
 
-// addBilled stores the billed account on each inject seat, one through orreryd's socket and one through serve, with the
+// addBilled stores the billed account on each inject seat, one through vadad's socket and one through serve, with the
 // refusals of each Add. The seats name no token and the second Add on a named seat is refused.
 func (fx *pinsNoTokenFixture) addBilled() {
 	fx.t.Helper()
@@ -622,7 +622,7 @@ func (fx *pinsNoTokenFixture) groupsServeMembers() {
 	fx.refuse("serve RemoveGroup of a group already removed", err, connect.CodeNotFound, pinsNoTokenGroupUnknown)
 }
 
-// groupsEngine creates a group through orreryd's socket, renames and recolours it, and orders the groups, each call
+// groupsEngine creates a group through vadad's socket, renames and recolours it, and orders the groups, each call
 // sent accepted and refused.
 func (fx *pinsNoTokenFixture) groupsEngine() {
 	fx.t.Helper()
@@ -663,7 +663,7 @@ func (fx *pinsNoTokenFixture) groupsEngine() {
 	fx.refuse("engine OrderGroups missing a group", err, connect.CodeInvalidArgument, groupOrderRefusal)
 }
 
-// groupsEngineMembers puts the other account in its group, and removes the engine's group, through orreryd's socket,
+// groupsEngineMembers puts the other account in its group, and removes the engine's group, through vadad's socket,
 // each call sent accepted and refused.
 func (fx *pinsNoTokenFixture) groupsEngineMembers() {
 	fx.t.Helper()
@@ -693,7 +693,7 @@ func (fx *pinsNoTokenFixture) groupsEngineMembers() {
 }
 
 // pins pins the work directory to the work account through serve, and the other directory to the other account through
-// orreryd's socket, and pins the scratch directory to the other account through serve, each call sent accepted and
+// vadad's socket, and pins the scratch directory to the other account through serve, each call sent accepted and
 // refused.
 func (fx *pinsNoTokenFixture) pins() {
 	fx.t.Helper()
@@ -731,7 +731,7 @@ func (fx *pinsNoTokenFixture) pins() {
 	pinsNoTokenAccepted(fx, "serve Pins.Put scratch", scratch, err)
 }
 
-// defaults sets the default account through serve and then through orreryd's socket, the work account last, each call
+// defaults sets the default account through serve and then through vadad's socket, the work account last, each call
 // sent accepted and refused.
 func (fx *pinsNoTokenFixture) defaults() {
 	fx.t.Helper()
@@ -754,9 +754,9 @@ func (fx *pinsNoTokenFixture) defaults() {
 	fx.refuse("engine SetDefault to an unknown account", err, connect.CodeNotFound, pinsNoTokenAccountUnknown)
 }
 
-// limits judges the work account's limit: the first question is listed through serve, answered through orreryd's socket
+// limits judges the work account's limit: the first question is listed through serve, answered through vadad's socket
 // with the other account, and the second, at a later reset, is answered through serve with the wait and refused a
-// second time through orreryd's socket. Each call is sent accepted and refused.
+// second time through vadad's socket. Each call is sent accepted and refused.
 func (fx *pinsNoTokenFixture) limits() {
 	fx.t.Helper()
 	ctx := fx.t.Context()
@@ -912,7 +912,7 @@ func (fx *pinsNoTokenFixture) removals() {
 
 // reads lists the accounts and the pins through serve, and resolves the work directory, each call sent accepted and
 // refused, and the bare serve refuses each read. The billed account of the serve seat holds the fingerprint of the
-// key the gateway read, and the billed account of orreryd's seat holds none.
+// key the gateway read, and the billed account of vadad's seat holds none.
 func (fx *pinsNoTokenFixture) reads() {
 	fx.t.Helper()
 	ctx := fx.t.Context()

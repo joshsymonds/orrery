@@ -14,10 +14,10 @@ func TestStoreSessionHostReadsStoredHost(t *testing.T) {
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 
-	if err := s.SyncPane(ctx, "-L orrery", Pane{Host: "b", ID: "b-1", Pane: "%1"}, now); err != nil {
+	if err := s.SyncPane(ctx, "-L vada", Pane{Host: "b", ID: "b-1", Pane: "%1"}, now); err != nil {
 		t.Fatalf("SyncPane b: %v", err)
 	}
-	if err := s.SyncPane(ctx, "-L orrery", Pane{Host: "ctl", ID: "ctl-1", Pane: "%1"}, now); err != nil {
+	if err := s.SyncPane(ctx, "-L vada", Pane{Host: "ctl", ID: "ctl-1", Pane: "%1"}, now); err != nil {
 		t.Fatalf("SyncPane ctl: %v", err)
 	}
 
@@ -55,7 +55,7 @@ func TestStoreSessionPlaceReadsDirAndHostOfAnyKind(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 
 	pane := Pane{Host: "b", ID: "b-1", Pane: "%1", Fields: Fields{Dir: "/home/user/project"}}
-	if err := s.SyncPane(ctx, "-L orrery", pane, now); err != nil {
+	if err := s.SyncPane(ctx, "-L vada", pane, now); err != nil {
 		t.Fatalf("SyncPane b: %v", err)
 	}
 	engine := EngineAdd{ID: "engine-1", Dir: "/home/user/project/worktree", Host: "ctl", Kind: KindEngine}

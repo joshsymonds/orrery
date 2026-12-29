@@ -10,7 +10,7 @@ import (
 // newWord is the first word of `new NAME`, which Choices sends to the intent lookup as text.
 const newWord = "new"
 
-// Choices returns the actions `orrery open TEXT` would offer for text, and executes none of them. It serves a caller
+// Choices returns the actions `vada open TEXT` would offer for text, and executes none of them. It serves a caller
 // with no current directory, so "." and "new NAME" are plain text for the intent lookup and no folder or session is
 // created. One word that is a path, containing "/" or equal to "..", resolves as Resolve does with no current
 // directory: an absolute existing directory gives the actions for that directory, and a relative or missing path is

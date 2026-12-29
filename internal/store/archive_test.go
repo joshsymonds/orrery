@@ -54,16 +54,16 @@ func TestArchiveRowsListsArchivedRows(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 
 	for _, row := range []struct{ kind, id string }{
-		{"session", "orrery-1"},
-		{"headless", "orrery-2"},
+		{"session", "vada-1"},
+		{"headless", "vada-2"},
 	} {
 		if err := s.ArchiveRow(ctx, row.kind, row.id, at); err != nil {
 			t.Fatalf("ArchiveRow %s %s: %v", row.kind, row.id, err)
 		}
 	}
 	assertMarks(t, path, []store.ArchiveMark{
-		{Kind: "headless", ID: "orrery-2", ArchivedAt: at},
-		{Kind: "session", ID: "orrery-1", ArchivedAt: at},
+		{Kind: "headless", ID: "vada-2", ArchivedAt: at},
+		{Kind: "session", ID: "vada-1", ArchivedAt: at},
 	})
 }
 
@@ -72,7 +72,7 @@ func TestArchiveRowsUnarchiveClearsMarkAndRecordsTime(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openArchiveStore(t, path)
-	const id = "orrery-unarchived"
+	const id = "vada-unarchived"
 	archived := time.Unix(1700000000, 0)
 	unarchived := time.Unix(1700000500, 0)
 
@@ -102,7 +102,7 @@ func TestArchiveRowsMarkSurvivesReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if err := s.ArchiveRow(ctx, "session", "orrery-1", at); err != nil {
+	if err := s.ArchiveRow(ctx, "session", "vada-1", at); err != nil {
 		t.Fatalf("ArchiveRow: %v", err)
 	}
 	if err := s.Close(); err != nil {
@@ -116,7 +116,7 @@ func TestArchiveRowsMarkSurvivesReopen(t *testing.T) {
 	if err := reopened.Close(); err != nil {
 		t.Fatalf("Close after reopen: %v", err)
 	}
-	assertMarks(t, path, []store.ArchiveMark{{Kind: "session", ID: "orrery-1", ArchivedAt: at}})
+	assertMarks(t, path, []store.ArchiveMark{{Kind: "session", ID: "vada-1", ArchivedAt: at}})
 }
 
 func TestArchiveRowsRefusesUnknownKindAndEmptyID(t *testing.T) {
@@ -130,9 +130,9 @@ func TestArchiveRowsRefusesUnknownKindAndEmptyID(t *testing.T) {
 		kind, id string
 		want     error
 	}{
-		{"record", "orrery-1", store.ErrBadRowKind},
+		{"record", "vada-1", store.ErrBadRowKind},
 		{"pane", "%1", store.ErrBadRowKind},
-		{"", "orrery-1", store.ErrBadRowKind},
+		{"", "vada-1", store.ErrBadRowKind},
 		{"headless", "", store.ErrEmptyRowID},
 		{"session", "", store.ErrEmptyRowID},
 	} {

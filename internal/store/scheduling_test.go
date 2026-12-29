@@ -103,7 +103,7 @@ func TestSchedulingLedgerTransfer(t *testing.T) {
 	q := fleet.Request{
 		ID:       "waiting",
 		Design:   "design",
-		Project:  "orrery",
+		Project:  "vada",
 		Platform: "linux/amd64",
 		Need:     fleet.Resources{MilliCPU: 1000, Memory: 1 << 30},
 		Expected: time.Minute,

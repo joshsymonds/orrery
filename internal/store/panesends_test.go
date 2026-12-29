@@ -34,7 +34,7 @@ func TestPromptClientPaneSendsReadBackByPaneAndRangeInOrder(t *testing.T) {
 	s := openWriterAt(t, path)
 	record := func(text, client string, at int64) {
 		t.Helper()
-		if err := s.RecordPaneSend(ctx, paneSendHost, "orrery-1", text, client, time.Unix(at, 0)); err != nil {
+		if err := s.RecordPaneSend(ctx, paneSendHost, "vada-1", text, client, time.Unix(at, 0)); err != nil {
 			t.Fatalf("RecordPaneSend %q: %v", text, err)
 		}
 	}
@@ -43,7 +43,7 @@ func TestPromptClientPaneSendsReadBackByPaneAndRangeInOrder(t *testing.T) {
 	record("second", "phone", 100)
 	record("middle", "web", 200)
 
-	assertPaneSends(t, path, paneSendHost, "orrery-1", 0, 1000, []PaneSend{
+	assertPaneSends(t, path, paneSendHost, "vada-1", 0, 1000, []PaneSend{
 		{Text: "first", Client: "web", At: 100},
 		{Text: "second", Client: "phone", At: 100},
 		{Text: "middle", Client: "web", At: 200},
@@ -60,18 +60,18 @@ func TestPromptClientPaneSendsLeaveOtherPanesAndOutsideRangeAbsent(t *testing.T)
 		pane, text string
 		at         int64
 	}{
-		{"orrery-1", "before", 99},
-		{"orrery-1", "from", 100},
-		{"orrery-1", "to", 200},
-		{"orrery-1", "after", 201},
-		{"orrery-2", "other pane", 150},
+		{"vada-1", "before", 99},
+		{"vada-1", "from", 100},
+		{"vada-1", "to", 200},
+		{"vada-1", "after", 201},
+		{"vada-2", "other pane", 150},
 	} {
 		if err := s.RecordPaneSend(ctx, paneSendHost, send.pane, send.text, "web", time.Unix(send.at, 0)); err != nil {
 			t.Fatalf("RecordPaneSend %q: %v", send.text, err)
 		}
 	}
 
-	assertPaneSends(t, path, paneSendHost, "orrery-1", 100, 200, []PaneSend{
+	assertPaneSends(t, path, paneSendHost, "vada-1", 100, 200, []PaneSend{
 		{Text: "from", Client: "web", At: 100},
 		{Text: "to", Client: "web", At: 200},
 	})
@@ -116,8 +116,8 @@ func TestPromptClientPaneSendsRefuseEmptyPaneTextOrClient(t *testing.T) {
 		name, pane, text, client string
 	}{
 		{"empty pane", "", "hello", "web"},
-		{"empty text", "orrery-1", "", "web"},
-		{"empty client", "orrery-1", "hello", ""},
+		{"empty text", "vada-1", "", "web"},
+		{"empty client", "vada-1", "hello", ""},
 	} {
 		err := s.RecordPaneSend(ctx, paneSendHost, tc.pane, tc.text, tc.client, at)
 		if !errors.Is(err, ErrEmptyPaneSend) {
@@ -139,7 +139,7 @@ func TestPromptClientPaneSendsMissingStoreIsUnavailable(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "missing")
 	path := filepath.Join(dir, "orrery.db")
 
-	_, err := NewReader(path).PaneSends(context.Background(), paneSendHost, "orrery-1", 0, 100)
+	_, err := NewReader(path).PaneSends(context.Background(), paneSendHost, "vada-1", 0, 100)
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("PaneSends of missing store: got %v, want ErrUnavailable", err)
 	}

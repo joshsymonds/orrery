@@ -12,7 +12,7 @@ import (
 )
 
 // TestClientInboxUnservedPaths proves the client inbox's orrery.v1 calls past the login check. Without an allowed login
-// each path answers 403. With the allowed login, Send and List answer unavailable: serve forwards each to orreryd,
+// each path answers 403. With the allowed login, Send and List answer unavailable: serve forwards each to vadad,
 // and this handler has no session socket to forward to.
 func TestClientInboxUnservedPaths(t *testing.T) {
 	t.Parallel()

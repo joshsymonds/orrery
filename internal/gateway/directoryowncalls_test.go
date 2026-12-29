@@ -9,10 +9,10 @@ import (
 	"github.com/joshsymonds/vada/internal/gateway"
 )
 
-// The directory an orrery call names in its base URL is the directory of its conversation: a pane in dirAcctAcme, which
+// The directory a Vada call names in its base URL is the directory of its conversation: a pane in dirAcctAcme, which
 // the /home/ada/Work pin holds, or a directory under the billed pin on dirAcctClients.
 
-// directedTarget returns the request target an orrery call about dir makes through base: the messages path under the
+// directedTarget returns the request target a Vada call about dir makes through base: the messages path under the
 // base URL gateway.DirectoryBaseURL gives for dir, as the call's own request line carries it.
 func directedTarget(t *testing.T, base, dir string) string {
 	t.Helper()

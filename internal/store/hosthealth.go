@@ -10,7 +10,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
-// HostHealth is one health message a host sent. ID numbers it in the order the controller stored it, Host is the orrery
+// HostHealth is one health message a host sent. ID numbers it in the order the controller stored it, Host is the Vada
 // name of the host, HostTime the host's own clock when it built the message, and Received the controller's clock when
 // it stored it. Health is the marshaled orrery.fleet.v1.Health the host sent.
 type HostHealth struct {

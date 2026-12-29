@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// engineHistoryStore writes a store with a pane session orrery-1 and two engine sessions whose events interleave.
+// engineHistoryStore writes a store with a pane session vada-1 and two engine sessions whose events interleave.
 // The engine events, in seq order, are: e1 engine_added, e2 engine_added, e1 engine_prompt, e2 engine_changed (state
 // waiting), e1 engine_block, e1 engine_changed (state idle). It returns the store path; the writer stays open for the
 // test.
@@ -21,7 +21,7 @@ func engineHistoryStore(t *testing.T) string {
 	s := openWriterAt(t, path)
 	now := engineNowAt()
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: Fields{State: "idle"}},
+		{ID: "vada-1", Pane: "%1", Fields: Fields{State: "idle"}},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestEngineHistoryRejectsUnknownAndPaneIDs(t *testing.T) {
 	ctx := context.Background()
 	r := NewReader(engineHistoryStore(t))
 
-	for _, id := range []string{"nope", "orrery-1"} {
+	for _, id := range []string{"nope", "vada-1"} {
 		_, err := r.EngineHistory(ctx, id, 0, 10)
 		if !errors.Is(err, ErrNoEngineSession) {
 			t.Fatalf("EngineHistory(%s): got %v, want ErrNoEngineSession", id, err)
@@ -358,7 +358,7 @@ func TestEngineEventsBeforeOlderErrors(t *testing.T) {
 	ctx := context.Background()
 	r := NewReader(engineHistoryStore(t))
 
-	for _, id := range []string{"nope", "orrery-1"} {
+	for _, id := range []string{"nope", "vada-1"} {
 		if _, err := r.EngineEventsBefore(ctx, id, 100, 10); !errors.Is(err, ErrNoEngineSession) {
 			t.Fatalf("EngineEventsBefore(%s): got %v, want ErrNoEngineSession", id, err)
 		}

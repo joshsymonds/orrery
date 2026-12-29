@@ -47,7 +47,7 @@ func TestPruneRemovesEngineSessionWithNoEventInRetention(t *testing.T) {
 	s := openSyncStore(t)
 	t0 := time.Unix(1_700_000_000, 0)
 	later := t0.Add(13 * 24 * time.Hour)
-	panes := []Pane{{ID: "orrery-1", Pane: "%1"}}
+	panes := []Pane{{ID: "vada-1", Pane: "%1"}}
 
 	// The pane row is written first so its session_added is older than the engine events.
 	if err := s.SyncServer(ctx, "", "-L a", panes, t0); err != nil {
@@ -79,7 +79,7 @@ func TestPruneRemovesEngineSessionWithNoEventInRetention(t *testing.T) {
 	if got := engineTextCountOf(t, s, "eng-a"); got != 0 {
 		t.Fatalf("engine_text rows of removed eng-a: got %d, want 0", got)
 	}
-	if got, want := paneIDsOf(t, s), []string{"orrery-1"}; !reflect.DeepEqual(got, want) {
+	if got, want := paneIDsOf(t, s), []string{"vada-1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("pane sessions: got %v, want %v", got, want)
 	}
 	// The removal appends no event: the only surviving event is eng-b's engine_added.
@@ -93,7 +93,7 @@ func TestPruneKeepsEngineSessionsWithEventInRetention(t *testing.T) {
 	ctx := context.Background()
 	s := openSyncStore(t)
 	t0 := time.Unix(1_700_000_000, 0)
-	panes := []Pane{{ID: "orrery-1", Pane: "%1"}}
+	panes := []Pane{{ID: "vada-1", Pane: "%1"}}
 
 	if err := s.SyncServer(ctx, "", "-L a", panes, t0); err != nil {
 		t.Fatalf("SyncServer at T: %v", err)
@@ -120,7 +120,7 @@ func TestPruneKeepsEngineSessionsWithEventInRetention(t *testing.T) {
 	if got := engineTextCountOf(t, s, "eng-a"); got != 1 {
 		t.Fatalf("engine_text rows of kept eng-a: got %d, want 1", got)
 	}
-	if got, want := paneIDsOf(t, s), []string{"orrery-1"}; !reflect.DeepEqual(got, want) {
+	if got, want := paneIDsOf(t, s), []string{"vada-1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("pane sessions: got %v, want %v", got, want)
 	}
 }
@@ -161,7 +161,7 @@ func TestPruneEngineCutoffIncludesEventAtCutoff(t *testing.T) {
 func seedStaleEngine(t *testing.T, s *Store, t0 time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "orrery-1", Pane: "%1"}}, t0); err != nil {
+	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "vada-1", Pane: "%1"}}, t0); err != nil {
 		t.Fatalf("SyncServer at T: %v", err)
 	}
 	if err := s.ApplyEngine(ctx, []EngineOp{
@@ -183,7 +183,7 @@ func TestPruneKeepsLiveEngineSessionPastRetention(t *testing.T) {
 	s.SetEngineLive(func() []string { return []string{"eng-a"} })
 
 	now := t0.Add(EventRetention + time.Hour)
-	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "orrery-1", Pane: "%1"}}, now); err != nil {
+	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "vada-1", Pane: "%1"}}, now); err != nil {
 		t.Fatalf("SyncServer at T plus 14 days and one hour: %v", err)
 	}
 	if err := s.Prune(ctx, now); err != nil {
@@ -217,7 +217,7 @@ func TestPruneEmptyLiveListStillRemovesStaleEngineSession(t *testing.T) {
 			s.SetEngineLive(live)
 
 			now := t0.Add(EventRetention + time.Hour)
-			if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "orrery-1", Pane: "%1"}}, now); err != nil {
+			if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "vada-1", Pane: "%1"}}, now); err != nil {
 				t.Fatalf("SyncServer at T plus 14 days and one hour: %v", err)
 			}
 			if err := s.Prune(ctx, now); err != nil {

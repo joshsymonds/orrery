@@ -11,7 +11,7 @@ import (
 // Session ids of the closure tests: a headless session and a pane, with invented values.
 const (
 	closureHeadlessID = "1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c"
-	closurePaneID     = "orrery-closed"
+	closurePaneID     = "vada-closed"
 )
 
 // closureClock is the fixed clock of the closure tests. A test moves now between list calls.

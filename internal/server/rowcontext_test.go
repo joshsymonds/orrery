@@ -28,7 +28,7 @@ const (
 	rowContextAt = 1_700_000_000
 	// rowContextWindow is the token window a figure is measured against.
 	rowContextWindow = 1_000_000
-	rowContextPaneID = "orrery-ctx"
+	rowContextPaneID = "vada-ctx"
 	// rowContextHeadless is the id of the headless session of rowContextStore, in rowContextDir under rowContextClaude.
 	rowContextHeadless = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
 	rowContextDir      = "/work/ctx"

@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// historyDirs returns the directories orrery's history names, in order: the @orrery_dir of each non-shell session in
+// historyDirs returns the directories Vada's history names, in order: the @orrery_dir of each non-shell session in
 // sessions, the archive's record directories newest first, then the store's engine and step directories. Each is
 // cleaned and listed once, and kept only when os.Stat reports a directory. An empty cfg.Archive names none, and a
 // store the reader cannot reach names none; any other store error fails the lookup.

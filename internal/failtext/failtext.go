@@ -17,7 +17,7 @@ var (
 	// it: a test's scratch directory is new on every run, whatever its name holds.
 	tempPath = regexp.MustCompile(`(?:/private)?(?:/tmp|/var/folders|/var/tmp)/[^\s:'"()\[\]{},;]*`)
 	// word matches a word as Normalize reads it: a run of anything but white space, brackets, quotes, colons, slashes
-	// and the separators that set a value off. An address such as 0xc0001a2b40, a host such as orrery@ip-10-0-12-123
+	// and the separators that set a value off. An address such as 0xc0001a2b40, a host such as vada@ip-10-0-12-123
 	// and a duration such as 1m2.5s are each one word, while a file position such as main.go:12:3, a subtest such as
 	// TestParse/case_2 and a module path such as example.com/x/v2 keep the words that hold no digit, which name what
 	// failed.

@@ -57,7 +57,7 @@ const exitLimit = 2 * time.Second
 // returns while the panes' processes are still ending on their hangup, and one still running, such as a held fake
 // claude, can write into the test's TempDir while it is removed. The server's group holds its run-shell and hook jobs
 // and their children: tmux sends a job's shell SIGTERM as it exits, but the job's children run on, so a job such as a
-// fake orrery can also write into the TempDir after kill-server. A group still alive after exitLimit is SIGKILLed;
+// fake Vada can also write into the TempDir after kill-server. A group still alive after exitLimit is SIGKILLed;
 // the wait for a killed group has no deadline of its own. A missing socket file is not an error, and any other removal
 // failure fails t. Stop returns kill-server's error, so the caller decides whether a server that was already gone is a
 // failure. A Server naming neither Name nor Socket is refused before any tmux command runs, because the zero Server

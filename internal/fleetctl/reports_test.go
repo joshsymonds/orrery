@@ -55,7 +55,7 @@ func openKeeperStore(t *testing.T) (*store.Store, string) {
 	return st, path
 }
 
-// hostPane returns the HostPane of tmux pane on server, with orrery id id and state state. The pane is in session
+// hostPane returns the HostPane of tmux pane on server, with Vada ID id and state state. The pane is in session
 // synthetic-session.
 func hostPane(server, pane, id, state string) *fleetv1.HostPane {
 	return &fleetv1.HostPane{
@@ -143,7 +143,7 @@ func TestHostReportsKeeperStoresHeardOnItsClock(t *testing.T) {
 	}
 }
 
-// TestHostReportsPaneReportUpdatesListing checks that a pane report replaces that pane, by orrery id, in the stored
+// TestHostReportsPaneReportUpdatesListing checks that a pane report replaces that pane, by Vada ID, in the stored
 // heartbeat's listing and leaves the other panes as they were, renews heard, stores the pane's row, and passes a
 // transition to Config.Transitions once. A pane the listing does not hold is added to it.
 func TestHostReportsPaneReportUpdatesListing(t *testing.T) {
@@ -202,8 +202,8 @@ func TestHostReportsPaneReportUpdatesListing(t *testing.T) {
 }
 
 // TestHostReportsPaneReportSupersedesUnmintedEntry checks that a pane report replaces the entry of its tmux pane that a
-// heartbeat listed before the node minted the pane's orrery id, so PaneSnapshot reads the reported pane. A node's
-// heartbeat lists every pane of its tmux server, a new pane with no orrery id and no server among them, and the pane's
+// heartbeat listed before the node minted the pane's Vada ID, so PaneSnapshot reads the reported pane. A node's
+// heartbeat lists every pane of its tmux server, a new pane with no Vada ID and no server among them, and the pane's
 // first update then mints its id. The pane's waiting notice reads its question through PaneSnapshot, which an unminted
 // entry left first in the listing would answer with no state and no question.
 func TestHostReportsPaneReportSupersedesUnmintedEntry(t *testing.T) {

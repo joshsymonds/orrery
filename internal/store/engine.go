@@ -49,7 +49,7 @@ type EngineOp interface {
 }
 
 // EngineAdd inserts a session row of Kind and appends engine_added. Kind is KindEngine or KindStep; empty is KindEngine.
-// Host is the orrery name of the host the session runs on, stored in the row's host column; empty stores "".
+// Host is the Vada name of the host the session runs on, stored in the row's host column; empty stores "".
 // PlacementReason explains the actual launch host. An empty reason means it is unknown.
 // Harness, Model and Effort record the launch choice with the session. An empty Harness means Claude.
 type EngineAdd struct {

@@ -369,7 +369,7 @@ func TestListPanesRejectsNonNumericTimestamps(t *testing.T) {
 	}
 }
 
-func TestListCarriesOrreryOptions(t *testing.T) {
+func TestListCarriesVadaOptions(t *testing.T) {
 	t.Parallel()
 	client := newServer(t)
 	dir := t.TempDir()
@@ -380,7 +380,7 @@ func TestListCarriesOrreryOptions(t *testing.T) {
 	if len(panes) != 2 {
 		t.Fatalf("pane IDs %v, want 2", panes)
 	}
-	setPaneOption(t, client, panes[0], protocol.OptionID, "example-orrery-id")
+	setPaneOption(t, client, panes[0], protocol.OptionID, "example-vada-id")
 	setPaneOption(t, client, panes[0], protocol.OptionTranscript, "/example/transcript.jsonl")
 	setPaneOption(t, client, panes[0], protocol.OptionTurnStart, "1700000200")
 	for _, pane := range panes {
@@ -417,16 +417,16 @@ func TestListCarriesOrreryOptions(t *testing.T) {
 	}
 
 	tagged := byID[panes[0]]
-	if tagged.OrreryID != "example-orrery-id" || tagged.Transcript != "/example/transcript.jsonl" ||
+	if tagged.VadaID != "example-vada-id" || tagged.Transcript != "/example/transcript.jsonl" ||
 		tagged.TurnStart != 1700000200 {
 		t.Errorf("pane %s options = (%q, %q, %d), want (%q, %q, %d)", panes[0],
-			tagged.OrreryID, tagged.Transcript, tagged.TurnStart,
-			"example-orrery-id", "/example/transcript.jsonl", 1700000200)
+			tagged.VadaID, tagged.Transcript, tagged.TurnStart,
+			"example-vada-id", "/example/transcript.jsonl", 1700000200)
 	}
 	untagged := byID[panes[1]]
-	if untagged.OrreryID != "" || untagged.Transcript != "" || untagged.TurnStart != 0 {
+	if untagged.VadaID != "" || untagged.Transcript != "" || untagged.TurnStart != 0 {
 		t.Errorf("pane %s options = (%q, %q, %d), want (\"\", \"\", 0)", panes[1],
-			untagged.OrreryID, untagged.Transcript, untagged.TurnStart)
+			untagged.VadaID, untagged.Transcript, untagged.TurnStart)
 	}
 }
 

@@ -34,7 +34,7 @@ func TestPromptClientControlForwardsHeaderToStartAndSay(t *testing.T) {
 	home := t.TempDir()
 	dir, _ := sessionUnder(t, home)
 	fake := &fakeEngine{}
-	handler := newHomedControlHandler(t, home, newFakeOrreryd(t, fake), 0)
+	handler := newHomedControlHandler(t, home, newFakeDaemon(t, fake), 0)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: promptClientTransport{base: http.DefaultTransport, client: "orrery-android"}}

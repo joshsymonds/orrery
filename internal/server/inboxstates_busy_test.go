@@ -21,15 +21,15 @@ import (
 // Row and step ids of the busy tests, with invented values. The cases of TestInboxStatesBusy share one store, so each
 // case has a pane and a headless session of its own. The headless ids are 32 hex digits each, as session ids are.
 const (
-	busyRunPane      = "orrery-busy-running"
+	busyRunPane      = "vada-busy-running"
 	busyRunHead      = "4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b"
-	busyOncePane     = "orrery-busy-once"
+	busyOncePane     = "vada-busy-once"
 	busyOnceHead     = "4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c"
-	busyDonePane     = "orrery-busy-done"
+	busyDonePane     = "vada-busy-done"
 	busyDoneHead     = "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d"
-	busyWaitPane     = "orrery-busy-waiting"
+	busyWaitPane     = "vada-busy-waiting"
 	busyWaitHead     = "4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e"
-	busyNilPane      = "orrery-busy-nil"
+	busyNilPane      = "vada-busy-nil"
 	busyNilHead      = "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f"
 	busyStepPane     = "busy-step-pane"
 	busyStepHeadless = "busy-step-headless"

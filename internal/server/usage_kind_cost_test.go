@@ -80,7 +80,7 @@ func seedKindLedger(t *testing.T, storePath string) string {
 	return path
 }
 
-// wantKindSessionA are the totals of orrery-1. The first sums each kind of its two requests of usageModelOne and
+// wantKindSessionA are the totals of vada-1. The first sums each kind of its two requests of usageModelOne and
 // usageAgentOne. The second is the request of usageModelTwo and usageAgentTwo, which has no kind costs, so its kinds are
 // unset.
 func wantKindSessionA() []*orreryv1.UsageSessionTotal {
@@ -95,7 +95,7 @@ func wantKindSessionA() []*orreryv1.UsageSessionTotal {
 	}
 }
 
-// wantKindSessionB is the total of orrery-2. It counts both its requests, and its list cost sum counts the one with a
+// wantKindSessionB is the total of vada-2. It counts both its requests, and its list cost sum counts the one with a
 // cost, but its kinds are unset, since one of its requests has none.
 func wantKindSessionB() []*orreryv1.UsageSessionTotal {
 	return []*orreryv1.UsageSessionTotal{
@@ -115,9 +115,9 @@ func TestUsageLedgerKindCost(t *testing.T) {
 	})
 
 	t.Run("SessionTotals answers the four summed kinds as set fields", func(t *testing.T) {
-		requireTotals(t, sessionTotals(t, client, "orrery-1"), wantKindSessionA())
+		requireTotals(t, sessionTotals(t, client, "vada-1"), wantKindSessionA())
 	})
 	t.Run("SessionTotals leaves the kinds of a mixed total unset", func(t *testing.T) {
-		requireTotals(t, sessionTotals(t, client, "orrery-2"), wantKindSessionB())
+		requireTotals(t, sessionTotals(t, client, "vada-2"), wantKindSessionB())
 	})
 }

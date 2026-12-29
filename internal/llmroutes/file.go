@@ -39,7 +39,7 @@ const (
 // ParseFile parses a routes file, the registry JSON document patchbay reads, into a Registry. Its seats and contexts
 // come out in id order. ParseFile checks the document's shape and no rule of the registry: Validate holds the result to
 // those when it is stored. It refuses a document that repeats a member name within one object, that has data after
-// the document, that lacks a required member, that gives a member the wrong type, or that names a member orrery does
+// the document, that lacks a required member, that gives a member the wrong type, or that names a member Vada does
 // not store, such as extra_body, max_output_tokens, capture_bodies or a context's account. Each refusal names the member
 // at fault.
 func ParseFile(data []byte) (Registry, error) {
@@ -259,11 +259,11 @@ func object(raw json.RawMessage, name string) (map[string]json.RawMessage, error
 }
 
 // checkMembers refuses a member of fields that allowed does not name, and a required member that fields lacks. The
-// refusal of an unknown member names it and says orrery does not store it.
+// refusal of an unknown member names it and says Vada does not store it.
 func checkMembers(fields map[string]json.RawMessage, allowed, required []string) error {
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		if !slices.Contains(allowed, name) {
-			return fmt.Errorf("field %q is not one orrery stores", name)
+			return fmt.Errorf("field %q is not one Vada stores", name)
 		}
 	}
 	for _, name := range required {

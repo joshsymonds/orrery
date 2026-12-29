@@ -33,7 +33,7 @@ func vanishReads() []vanishRead {
 // handle exists, once the read transaction has begun, and once its first query has returned. Each read that fails
 // must match ErrUnavailable, because a lost store is reported the same way whether the file is gone before the read
 // or disappears during it. Removed before the read, the read must fail. The writer keeps the file open throughout, as
-// orreryd does while a reader races its removal.
+// vadad does while a reader races its removal.
 func TestReadsOfARemovedStoreAnswerUnavailable(t *testing.T) {
 	t.Parallel()
 	for _, read := range vanishReads() {
@@ -59,7 +59,7 @@ func TestReadsOfARemovedStoreAnswerUnavailable(t *testing.T) {
 				if err = s.SyncPane(
 					ctx,
 					"-L a",
-					Pane{ID: "orrery-1", Pane: "%1"},
+					Pane{ID: "vada-1", Pane: "%1"},
 					time.Unix(1_700_000_000, 0),
 				); err != nil {
 					t.Fatalf("SyncPane: %v", err)

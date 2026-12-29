@@ -161,7 +161,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 	t.Parallel()
 	inbox := orreryv1.File_orrery_v1_inbox_proto
 	engine := enginev1.File_orrery_engine_v1_inbox_proto
-	orrery := orreryv1.File_orrery_v1_orrery_proto
+	api := orreryv1.File_orrery_v1_orrery_proto
 
 	calls := []call{
 		{"orrery.v1 Devices.Register is a unary call", inbox, "Devices", "Register",
@@ -311,10 +311,10 @@ func TestClientInboxProtoSurface(t *testing.T) {
 	})
 
 	bodies := []body{
-		{"say", "SayRequest", orrery, "Control", "Say"},
-		{"answer", "AnswerRequest", orrery, "Control", "Answer"},
-		{"send_text", "SendTextRequest", orrery, "Panes", "SendText"},
-		{"send_keys", "SendKeysRequest", orrery, "Panes", "SendKeys"},
+		{"say", "SayRequest", api, "Control", "Say"},
+		{"answer", "AnswerRequest", api, "Control", "Answer"},
+		{"send_text", "SendTextRequest", api, "Panes", "SendText"},
+		{"send_keys", "SendKeysRequest", api, "Panes", "SendKeys"},
 	}
 	for _, b := range bodies {
 		t.Run("orrery.v1 ClientMessage body "+string(b.field)+" is the request its call takes", func(t *testing.T) {
@@ -388,13 +388,13 @@ func TestClientInboxProtoSurface(t *testing.T) {
 
 	t.Run("orrery.v1 ConversationItem keeps sender as field 11", func(t *testing.T) {
 		t.Parallel()
-		checkFields(t, findMessage(t, orrery, "ConversationItem"), map[protoreflect.Name]protoreflect.FieldNumber{
+		checkFields(t, findMessage(t, api, "ConversationItem"), map[protoreflect.Name]protoreflect.FieldNumber{
 			"sender": 11,
 		})
 	})
 	t.Run("orrery.v1 ConversationItem message is a string at field 22", func(t *testing.T) {
 		t.Parallel()
-		msg := findMessage(t, orrery, "ConversationItem")
+		msg := findMessage(t, api, "ConversationItem")
 		checkFields(t, msg, map[protoreflect.Name]protoreflect.FieldNumber{"message": 22})
 		if kind := findField(t, msg, "message").Kind(); kind != protoreflect.StringKind {
 			t.Errorf("ConversationItem.message is %v, want a string", kind)
@@ -402,7 +402,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 	})
 	t.Run("orrery.v1 PresenceReportRequest foreground is a bool at field 5", func(t *testing.T) {
 		t.Parallel()
-		msg := findMessage(t, orrery, "PresenceReportRequest")
+		msg := findMessage(t, api, "PresenceReportRequest")
 		checkFields(t, msg, map[protoreflect.Name]protoreflect.FieldNumber{"foreground": 5})
 		if kind := findField(t, msg, "foreground").Kind(); kind != protoreflect.BoolKind {
 			t.Errorf("PresenceReportRequest.foreground is %v, want a bool", kind)

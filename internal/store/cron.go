@@ -8,7 +8,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
-// CronJob is a cron job of a headless session, which orreryd keeps so the session can sleep between fires. ID is the
+// CronJob is a cron job of a headless session, which vadad keeps so the session can sleep between fires. ID is the
 // job's id and Session the headless session's id. ToolUseID is the id of the tool call that created the job, and a
 // session has at most one job per ToolUseID. Recurring is false for a one-shot job. Created is when the job was made,
 // and LastFire is when it last fired, zero when it never has. Times are stored to the second.

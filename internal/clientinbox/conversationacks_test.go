@@ -84,9 +84,9 @@ func TestConversationAckCoalesced(t *testing.T) {
 
 		_, err := inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&orreryv1.InboxAckRequest{
 			Conversations: []*orreryv1.ConversationAck{
-				{Session: "orrery-1", Transcript: "transcript-1", Seq: 4},
+				{Session: "vada-1", Transcript: "transcript-1", Seq: 4},
 				{Pane: "%3", Host: "host-a", Transcript: "transcript-2", Seq: 9},
-				{Session: "orrery-2", Transcript: "transcript-3", Seq: 2},
+				{Session: "vada-2", Transcript: "transcript-3", Seq: 2},
 			},
 		})))
 		if err != nil {
@@ -96,9 +96,9 @@ func TestConversationAckCoalesced(t *testing.T) {
 			device: testDevice,
 			at:     time.Unix(ackUnix, 0),
 			acks: []store.ConversationAck{
-				{Conversation: "session:orrery-1", Transcript: "transcript-1", Seq: 4},
+				{Conversation: "session:vada-1", Transcript: "transcript-1", Seq: 4},
 				{Conversation: "pane:host-a/%3", Transcript: "transcript-2", Seq: 9},
-				{Conversation: "session:orrery-2", Transcript: "transcript-3", Seq: 2},
+				{Conversation: "session:vada-2", Transcript: "transcript-3", Seq: 2},
 			},
 		}}
 		if got := st.written(); !reflect.DeepEqual(got, want) {
@@ -137,7 +137,7 @@ func TestConversationAckCoalesced(t *testing.T) {
 		// An Ack after the stream makes its one write, so the store is wired and the empty count above is not a
 		// store that never counts.
 		_, err = inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&orreryv1.InboxAckRequest{
-			Conversations: []*orreryv1.ConversationAck{{Session: "orrery-1", Transcript: "transcript-1", Seq: frames}},
+			Conversations: []*orreryv1.ConversationAck{{Session: "vada-1", Transcript: "transcript-1", Seq: frames}},
 		})))
 		if err != nil {
 			t.Fatalf("Inbox.Ack = %v, want nil", err)
@@ -161,7 +161,7 @@ func TestConversationAckRefusesWholeCall(t *testing.T) {
 		{
 			name: "names both a session and a pane",
 			bad: &orreryv1.ConversationAck{
-				Session: "orrery-1", Pane: "%3", Host: "host-a", Transcript: "transcript-1", Seq: 4,
+				Session: "vada-1", Pane: "%3", Host: "host-a", Transcript: "transcript-1", Seq: 4,
 			},
 		},
 		{
@@ -174,7 +174,7 @@ func TestConversationAckRefusesWholeCall(t *testing.T) {
 		},
 		{
 			name: "has an empty transcript",
-			bad:  &orreryv1.ConversationAck{Session: "orrery-1", Seq: 4},
+			bad:  &orreryv1.ConversationAck{Session: "vada-1", Seq: 4},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,7 +182,7 @@ func TestConversationAckRefusesWholeCall(t *testing.T) {
 			st := &countingStore{}
 			_, inbox := serveClients(t, newAckHandlers(st))
 
-			valid := &orreryv1.ConversationAck{Session: "orrery-2", Transcript: "transcript-2", Seq: 4}
+			valid := &orreryv1.ConversationAck{Session: "vada-2", Transcript: "transcript-2", Seq: 4}
 			_, err := inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&orreryv1.InboxAckRequest{
 				Conversations: []*orreryv1.ConversationAck{valid, tc.bad},
 			})))

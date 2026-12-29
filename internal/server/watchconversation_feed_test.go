@@ -34,9 +34,9 @@ const (
 	paneFeedAt = 1_700_000_000
 	// paneFeedKeepalive is the keepalive interval the feed tests inject. Their fake timers never wait for it.
 	paneFeedKeepalive = 5 * time.Second
-	// paneFeedOrreryP and paneFeedOrreryQ are the @orrery_id of the two panes the feed tests stream, P and Q.
-	paneFeedOrreryP = "orrery-feed-p"
-	paneFeedOrreryQ = "orrery-feed-q"
+	// paneFeedSessionP and paneFeedSessionQ are the @orrery_id of the two panes the feed tests stream, P and Q.
+	paneFeedSessionP = "vada-feed-p"
+	paneFeedSessionQ = "vada-feed-q"
 	// paneFeedCommand and paneFeedSeconds keep a pane's session alive until its test server is killed at cleanup. They
 	// are passed to tmux as separate arguments, so tmux execs the command with no shell between: the pane's command goes
 	// from tmux's own forked child to paneFeedCommand once, and never changes again.
@@ -361,8 +361,8 @@ func paneFeedWantPanes(t *testing.T, got []string, want ...string) {
 func TestPaneWatchStreamFeedIdleReadsNothing(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
-	p := paneFeedPane(t, rig.tmux, "feed-p", paneFeedTranscript(t), paneFeedOrreryP)
-	q := paneFeedPane(t, rig.tmux, "feed-q", paneFeedTranscript(t), paneFeedOrreryQ)
+	p := paneFeedPane(t, rig.tmux, "feed-p", paneFeedTranscript(t), paneFeedSessionP)
+	q := paneFeedPane(t, rig.tmux, "feed-q", paneFeedTranscript(t), paneFeedSessionQ)
 	sp := paneFeedOpen(t, rig, p)
 	sq := paneFeedOpen(t, rig, q)
 	paneFeedWantPanes(t, paneFeedAwaitSteps(rig, 2), p, q)
@@ -384,8 +384,8 @@ func TestPaneWatchStreamFeedIdleReadsNothing(t *testing.T) {
 func TestPaneWatchStreamFeedWakesOnlyItsSession(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
-	p := paneFeedPane(t, rig.tmux, "feed-p", paneFeedTranscript(t), paneFeedOrreryP)
-	q := paneFeedPane(t, rig.tmux, "feed-q", paneFeedTranscript(t), paneFeedOrreryQ)
+	p := paneFeedPane(t, rig.tmux, "feed-p", paneFeedTranscript(t), paneFeedSessionP)
+	q := paneFeedPane(t, rig.tmux, "feed-q", paneFeedTranscript(t), paneFeedSessionQ)
 	sp := paneFeedOpen(t, rig, p)
 	sq := paneFeedOpen(t, rig, q)
 	paneFeedWantPanes(t, paneFeedAwaitSteps(rig, 2), p, q)
@@ -398,7 +398,7 @@ func TestPaneWatchStreamFeedWakesOnlyItsSession(t *testing.T) {
 	if err := rig.tmux.SetPaneOption(t.Context(), p, protocol.OptionState, string(protocol.StateDone)); err != nil {
 		t.Fatalf("SetPaneOption(%s, %s): %v", p, protocol.OptionState, err)
 	}
-	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedOrreryP}}
+	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedSessionP}}
 	msg := paneFeedNext(t, sp)
 	if got := msg.GetState().GetPane().GetState(); got != string(protocol.StateDone) || len(msg.GetItems()) != 0 {
 		t.Fatalf("pane delta state=%q items=%d, want state %q and no items", got, len(msg.GetItems()),
@@ -415,14 +415,14 @@ func TestPaneWatchStreamFeedWakesOnlyItsSession(t *testing.T) {
 func TestPaneWatchStreamFeedUnchangedPaneSendsNothing(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
-	p := paneFeedPane(t, rig.tmux, "feed-p", paneFeedTranscript(t), paneFeedOrreryP)
+	p := paneFeedPane(t, rig.tmux, "feed-p", paneFeedTranscript(t), paneFeedSessionP)
 	st := paneFeedOpen(t, rig, p)
 	paneFeedWantPanes(t, paneFeedAwaitSteps(rig, 1), p)
 	paneFeedNext(t, st)
 	keepalive := <-rig.keeps.armed
 
 	call := <-rig.changes.calls
-	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedOrreryP}}
+	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 1, Sessions: []string{paneFeedSessionP}}
 	paneFeedWantPanes(t, paneFeedAwaitSteps(rig, 1), p)
 	keepalive.fire <- time.Time{}
 	if msg := paneFeedNext(t, st); !paneFeedIsKeepalive(msg) {
@@ -438,8 +438,8 @@ func TestPaneWatchStreamFeedReopenReadsOnce(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
 	pathP := paneFeedTranscript(t)
-	p := paneFeedPane(t, rig.tmux, "feed-p", pathP, paneFeedOrreryP)
-	q := paneFeedPane(t, rig.tmux, "feed-q", paneFeedTranscript(t), paneFeedOrreryQ)
+	p := paneFeedPane(t, rig.tmux, "feed-p", pathP, paneFeedSessionP)
+	q := paneFeedPane(t, rig.tmux, "feed-q", paneFeedTranscript(t), paneFeedSessionQ)
 	sp := paneFeedOpen(t, rig, p)
 	sq := paneFeedOpen(t, rig, q)
 	paneFeedWantPanes(t, paneFeedAwaitSteps(rig, 2), p, q)
@@ -475,7 +475,7 @@ func TestPaneWatchStreamFeedKeepaliveDeadline(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
 	path := paneFeedTranscript(t)
-	p := paneFeedPane(t, rig.tmux, "feed-p", path, paneFeedOrreryP)
+	p := paneFeedPane(t, rig.tmux, "feed-p", path, paneFeedSessionP)
 	st := paneFeedOpen(t, rig, p)
 	paneFeedWantPanes(t, paneFeedAwaitSteps(rig, 1), p)
 	first := paneFeedNext(t, st)
@@ -508,8 +508,8 @@ func TestPaneWatchStreamFeedKeepaliveDeadline(t *testing.T) {
 func TestPaneWatchStreamFeedOneSubscription(t *testing.T) {
 	t.Parallel()
 	rig := paneFeedSetup(t)
-	p := paneFeedPane(t, rig.tmux, "feed-p", paneFeedTranscript(t), paneFeedOrreryP)
-	q := paneFeedPane(t, rig.tmux, "feed-q", paneFeedTranscript(t), paneFeedOrreryQ)
+	p := paneFeedPane(t, rig.tmux, "feed-p", paneFeedTranscript(t), paneFeedSessionP)
+	q := paneFeedPane(t, rig.tmux, "feed-q", paneFeedTranscript(t), paneFeedSessionQ)
 	paneFeedOpen(t, rig, p)
 	paneFeedOpen(t, rig, q)
 	eventsFeedOpen(t, &eventsFeedRig{url: rig.eventsURL}, 0)

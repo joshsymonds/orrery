@@ -86,15 +86,15 @@ func (r *Reader) readClaudeSessionChunks(
 	})
 }
 
-// SessionUse is what an orrery session that made requests was: its kind, as sessions.kind holds it (KindStep,
+// SessionUse is what a Vada session that made requests was: its kind, as sessions.kind holds it (KindStep,
 // KindEngine, or "" for a pane session), and, for a step session, Agent, the agent the step ran as.
 type SessionUse struct {
 	Kind  string
 	Agent string
 }
 
-// SessionUses returns, for each ledger key in claudeSessions that an orrery session carries, what that session
-// was. When several sessions carry one key, the one with the least id answers. A ledger key no orrery
+// SessionUses returns, for each ledger key in claudeSessions that a Vada session carries, what that session
+// was. When several sessions carry one key, the one with the least id answers. A ledger key no Vada
 // session carries has no entry. An empty id is skipped, and a duplicate is read once. It runs no query when no id is
 // left. It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It never
 // creates the file and never writes the database.

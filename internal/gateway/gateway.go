@@ -1,4 +1,4 @@
-// Package gateway is the Claude traffic gateway orrery runs. It reads the route registry orrery stores, resolves each
+// Package gateway is the Claude traffic gateway Vada runs. It reads the route registry Vada stores, resolves each
 // request to the seat it goes through, forwards the request upstream, and records the request in the ledger.
 package gateway
 

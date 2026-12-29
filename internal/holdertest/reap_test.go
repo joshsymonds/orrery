@@ -17,7 +17,7 @@ func TestReapKillsOnlyTheHoldersOfTestBinariesThatAreGone(t *testing.T) {
 	// The gone binary 300's holder is an orphan, and so is the gone binary 400's.
 	writeProc(t, root, 202, "/tmp/orrery-holder-bin-300-22/orrery", "holder", "--session", "b")
 	writeProc(t, root, 203, "/tmp/orrery-holder-bin-400-333/orrery", "holder")
-	// Neither a hook run from a gone build, nor the owner's own orrery, nor a build outside the temporary directory,
+	// Neither a hook run from a gone build, nor the owner's own Vada binary, nor a build outside the temporary directory,
 	// nor one named without a pid, is a test's holder.
 	writeProc(t, root, 204, "/tmp/orrery-holder-bin-300-22/orrery", "hook", "cron")
 	writeProc(t, root, 205, "/nix/store/x-orrery/bin/orrery", "holder", "--session", "c")

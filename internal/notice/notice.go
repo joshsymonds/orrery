@@ -2,7 +2,7 @@
 package notice
 
 // Key names the pane, session, alert or limit question's account a notice belongs to. Exactly one of Pane, Session,
-// Alert and Account is set. Host is the orrery name of the pane's host, set with Pane and only with Pane. Account is
+// Alert and Account is set. Host is the Vada name of the pane's host, set with Pane and only with Pane. Account is
 // the account key, <account id>@<reset>.
 type Key struct {
 	Pane    string

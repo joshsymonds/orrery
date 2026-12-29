@@ -20,7 +20,7 @@ import (
 const routesReadMessage = "read routes"
 
 // routesServer answers orrery.v1.Routes. Get reads the store reader, and a nil reader answers it unavailable. Replace
-// forwards to commands with no caller headers, so orreryd records the owner as the one who made each change. A nil
+// forwards to commands with no caller headers, so vadad records the owner as the one who made each change. A nil
 // commands answers it unavailable. Each forwarded call runs under timeout and is retried only while
 // rpcretry.NeverConnected accepts its error.
 type routesServer struct {
@@ -45,7 +45,7 @@ func (r routesServer) Get(
 	return connect.NewResponse(&orreryv1.RoutesGetResponse{Registry: llmroutes.ToProto(reg)}), nil
 }
 
-// Replace forwards the route registry to orreryd, and answers the registry as orreryd stored it.
+// Replace forwards the route registry to vadad, and answers the registry as vadad stored it.
 func (r routesServer) Replace(
 	ctx context.Context,
 	req *connect.Request[orreryv1.RoutesReplaceRequest],

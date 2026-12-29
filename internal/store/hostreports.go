@@ -10,7 +10,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
-// HostReport is the last heartbeat a host reported. Host is the orrery name of the host, Heard the time the controller
+// HostReport is the last heartbeat a host reported. Host is the Vada name of the host, Heard the time the controller
 // last heard from it, and Heartbeat the marshaled orrery.fleet.v1.Heartbeat it sent.
 type HostReport struct {
 	Host      string

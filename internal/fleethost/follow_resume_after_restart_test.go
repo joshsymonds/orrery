@@ -137,13 +137,13 @@ func requireBytesFrom(t *testing.T, r io.Reader, want []byte) {
 	}
 }
 
-// TestFollowResumeAfterRestartOrreryd checks that after a restart of the controller, a process reattached at the consumed offset
+// TestFollowResumeAfterRestartVadad checks that after a restart of the controller, a process reattached at the consumed offset
 // the store last held reads every byte from that offset on, once and in order. The reader read past the offset before the
 // restart, and those bytes are read again, since the store did not hold them.
-func TestFollowResumeAfterRestartOrreryd(t *testing.T) {
+func TestFollowResumeAfterRestartVadad(t *testing.T) {
 	t.Parallel()
 	fleet := followFleet(t)
-	const id = "resume-orreryd"
+	const id = "resume-vadad"
 	sess := launchFollowed(t, fleet, id)
 	for n := 1; n <= resumePrompts; n++ {
 		prompt(t, sess, n)

@@ -11,15 +11,15 @@ import (
 	"time"
 )
 
-// orreryState is the bytes and modification time of an orrery.db.
-type orreryState struct {
+// storeState is the bytes and modification time of an orrery.db.
+type storeState struct {
 	data  []byte
 	mtime time.Time
 }
 
-// writeOrrery writes an invented orrery.db into a new temp dir, gives it a fixed modification time, so a write to it
+// writeStoreFile writes an invented orrery.db into a new temp dir, gives it a fixed modification time, so a write to it
 // shows as a new time, and returns its path.
-func writeOrrery(t *testing.T) string {
+func writeStoreFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	mtime := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
@@ -33,7 +33,7 @@ func writeOrrery(t *testing.T) string {
 }
 
 // stateOf returns the bytes and modification time of the file at path.
-func stateOf(t *testing.T, path string) orreryState {
+func stateOf(t *testing.T, path string) storeState {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -43,11 +43,11 @@ func stateOf(t *testing.T, path string) orreryState {
 	if err != nil {
 		t.Fatalf("stat %s: %v", path, err)
 	}
-	return orreryState{data: data, mtime: info.ModTime()}
+	return storeState{data: data, mtime: info.ModTime()}
 }
 
-// requireOrreryUnchanged fails the test when the orrery.db at path no longer matches want, naming the step.
-func requireOrreryUnchanged(t *testing.T, path string, want orreryState, step string) {
+// requireStoreUnchanged fails the test when the orrery.db at path no longer matches want, naming the step.
+func requireStoreUnchanged(t *testing.T, path string, want storeState, step string) {
 	t.Helper()
 	got := stateOf(t, path)
 	if !bytes.Equal(got.data, want.data) {
@@ -106,15 +106,15 @@ func writeNewerLedger(t *testing.T, path string) {
 func TestLedgerOpen(t *testing.T) {
 	t.Run("creates and migrates ledger.db beside orrery.db", func(t *testing.T) {
 		ctx := context.Background()
-		orreryDB := writeOrrery(t)
-		want := stateOf(t, orreryDB)
-		ledgerPath := Path(orreryDB)
+		storePath := writeStoreFile(t)
+		want := stateOf(t, storePath)
+		ledgerPath := Path(storePath)
 
 		l, err := Open(ctx, ledgerPath)
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
-		requireOrreryUnchanged(t, orreryDB, want, "Open")
+		requireStoreUnchanged(t, storePath, want, "Open")
 
 		tables := tableNames(t, l.db)
 		for _, name := range []string{
@@ -141,14 +141,14 @@ func TestLedgerOpen(t *testing.T) {
 		if err := l.Close(); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
-		requireOrreryUnchanged(t, orreryDB, want, "Close")
+		requireStoreUnchanged(t, storePath, want, "Close")
 	})
 
 	t.Run("refuses a ledger with a newer migration without migrating it", func(t *testing.T) {
 		ctx := context.Background()
-		orreryDB := writeOrrery(t)
-		want := stateOf(t, orreryDB)
-		ledgerPath := Path(orreryDB)
+		storePath := writeStoreFile(t)
+		want := stateOf(t, storePath)
+		ledgerPath := Path(storePath)
 		writeNewerLedger(t, ledgerPath)
 		before, err := os.ReadFile(ledgerPath)
 		if err != nil {
@@ -163,7 +163,7 @@ func TestLedgerOpen(t *testing.T) {
 		if !errors.Is(err, ErrTooNew) {
 			t.Fatalf("Open error = %v, want ErrTooNew", err)
 		}
-		requireOrreryUnchanged(t, orreryDB, want, "refused Open")
+		requireStoreUnchanged(t, storePath, want, "refused Open")
 
 		after, err := os.ReadFile(ledgerPath)
 		if err != nil {
@@ -184,28 +184,28 @@ func TestLedgerOpen(t *testing.T) {
 
 	t.Run("reads empty when ledger.db is absent", func(t *testing.T) {
 		ctx := context.Background()
-		orreryDB := writeOrrery(t)
-		dir := filepath.Dir(orreryDB)
-		want := stateOf(t, orreryDB)
-		r := NewReader(Path(orreryDB))
+		storePath := writeStoreFile(t)
+		dir := filepath.Dir(storePath)
+		want := stateOf(t, storePath)
+		r := NewReader(Path(storePath))
 
 		readings, err := r.Readings(ctx)
 		if err != nil || len(readings) != 0 {
 			t.Fatalf("Readings = %v, %v; want empty, nil", readings, err)
 		}
-		requireOrreryUnchanged(t, orreryDB, want, "Readings")
+		requireStoreUnchanged(t, storePath, want, "Readings")
 
 		totals, err := r.SessionTotals(ctx, "session")
 		if err != nil || len(totals) != 0 {
 			t.Fatalf("SessionTotals = %v, %v; want empty, nil", totals, err)
 		}
-		requireOrreryUnchanged(t, orreryDB, want, "SessionTotals")
+		requireStoreUnchanged(t, storePath, want, "SessionTotals")
 
 		spend, err := r.Spend(ctx, 0, 1)
 		if err != nil || len(spend) != 0 {
 			t.Fatalf("Spend = %v, %v; want empty, nil", spend, err)
 		}
-		requireOrreryUnchanged(t, orreryDB, want, "Spend")
+		requireStoreUnchanged(t, storePath, want, "Spend")
 
 		entries, err := os.ReadDir(dir)
 		if err != nil {

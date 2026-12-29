@@ -119,7 +119,7 @@ func requestSession(r *http.Request, body []byte) string {
 	return session
 }
 
-// sessionDirectory returns the directory of the stored orrery session that carries claude, and whether one does. The
+// sessionDirectory returns the directory of the stored Vada session that carries claude, and whether one does. The
 // snapshot's map answers first. A session it does not map is read from the store once, through the snapshot's
 // SessionDirectory, and the answer is served from the cache until a newer snapshot replaces it. A session the store does
 // not carry is not cached, so a session stored after one request resolves by its row on the next. A snapshot with no

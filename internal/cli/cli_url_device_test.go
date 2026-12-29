@@ -27,7 +27,7 @@ import (
 // The login the test's serve admits, and the session the store holds. The session is stopped, so a watch of it ends.
 const (
 	cliURLLogin   = "user@example.test"
-	cliURLSession = "orrery-url-device"
+	cliURLSession = "vada-url-device"
 )
 
 // noDevices is a DeviceLookup that holds no device: every device a call names is unregistered.
@@ -112,7 +112,7 @@ func runCLIURLCalls(t *testing.T, devices server.DeviceLookup) cliURLResult {
 	engineSrv := httptest.NewServer(engineMux)
 	t.Cleanup(engineSrv.Close)
 
-	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "orrery-cli-url-unstarted"})
+	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "vada-cli-url-unstarted"})
 	if err != nil {
 		t.Fatalf("tmuxctl.New: %v", err)
 	}

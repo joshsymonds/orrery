@@ -403,7 +403,7 @@ func TestPaneRegistryBindSdkAndDeadEntriesBindNothing(t *testing.T) {
 }
 
 // TestPaneRegistryBindHeadlessAndSummarizerEntriesBindNothing checks that a process whose environment carries the
-// marker of an orrery-started headless session, or the summarizer marker, binds nothing.
+// marker of a Vada-started headless session, or the summarizer marker, binds nothing.
 func TestPaneRegistryBindHeadlessAndSummarizerEntriesBindNothing(t *testing.T) {
 	t.Parallel()
 	dir, proc := readyRegistry(t)

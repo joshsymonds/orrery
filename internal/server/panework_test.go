@@ -30,7 +30,7 @@ type paneWorkSide struct {
 	transcript string
 }
 
-// startPaneWorkSide starts routingPane on tmux as a live Claude session with an orrery ID, and returns it as a
+// startPaneWorkSide starts routingPane on tmux as a live Claude session with a Vada ID, and returns it as a
 // paneWorkSide. Its screen is the same whichever server it is on, so a local and a remote call read the same answer.
 func startPaneWorkSide(t *testing.T, tmux *tmuxctl.Client) paneWorkSide {
 	t.Helper()

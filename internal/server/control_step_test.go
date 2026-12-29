@@ -174,7 +174,7 @@ func TestControlRefusesStepIDs(t *testing.T) {
 			t.Parallel()
 			fake := &fakeEngine{}
 			steps := &fakeSteps{known: synthStepID}
-			control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
+			control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
 			_, err := tc.call(t.Context(), control)
 			assertConnectError(t, err, connect.CodeFailedPrecondition, stepRefusedMessage)
@@ -192,7 +192,7 @@ func TestControlForwardsSessionIDsStepsDoNotFind(t *testing.T) {
 			t.Parallel()
 			fake := &fakeEngine{}
 			steps := &fakeSteps{known: synthStepID}
-			control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
+			control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
 			got, err := tc.call(t.Context(), control)
 			if err != nil {
@@ -233,7 +233,7 @@ func TestControlAnswersStepLookupFailures(t *testing.T) {
 				t.Parallel()
 				fake := &fakeEngine{}
 				steps := &fakeSteps{known: synthStepID, err: lookup.err}
-				control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
+				control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
 				_, err := tc.call(t.Context(), control)
 				assertConnectError(t, err, connect.CodeInternal, "session command failed")
@@ -253,7 +253,7 @@ func TestControlForwardsSeenOnStepID(t *testing.T) {
 		}
 		fake := &fakeEngine{}
 		steps := &fakeSteps{known: synthStepID}
-		control := controlClient(t, newStepControlHandler(t, newFakeOrreryd(t, fake), steps))
+		control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
 		got, err := tc.call(t.Context(), control)
 		if err != nil {

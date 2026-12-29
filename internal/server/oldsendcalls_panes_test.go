@@ -73,12 +73,12 @@ func TestOldSendCallsGonePaneSendsRefused(t *testing.T) {
 }
 
 // TestOldSendCallsGoneControlSayAndAnswer makes Control.Say and Control.Answer through serve with the requests that
-// `orrery session --url` sends for say and answer, which name no prompt id. The engine receives each request, and each
+// `vada session --url` sends for say and answer, which name no prompt id. The engine receives each request, and each
 // call answers as it did: with an empty Say and an empty Answer.
 func TestOldSendCallsGoneControlSayAndAnswer(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	say, err := control.Say(t.Context(), connect.NewRequest(&orreryv1.SayRequest{Id: "s1", Text: "hello there"}))
 	if err != nil {

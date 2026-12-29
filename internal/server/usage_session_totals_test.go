@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	// usageClaudeA is the Claude session orrery-1 runs. Its finalized requests are the ones orrery-1's totals count.
+	// usageClaudeA is the Claude session vada-1 runs. Its finalized requests are the ones vada-1's totals count.
 	usageClaudeA = "synthetic-claude-session-a"
-	// usageClaudeB is the Claude session orrery-2 runs. Its requests must never reach orrery-1's totals.
+	// usageClaudeB is the Claude session vada-2 runs. Its requests must never reach vada-1's totals.
 	usageClaudeB = "synthetic-claude-session-b"
 
 	usageModelOne = "synthetic-model-one"
@@ -40,8 +40,8 @@ const (
 	usageDone    = 1_700_000_005
 )
 
-// seedUsageSessions writes the orrery sessions the usage tests read into the store at storePath. orrery-1 runs
-// usageClaudeA, orrery-2 runs usageClaudeB, and orrery-3 has no Claude session.
+// seedUsageSessions writes the Vada sessions the usage tests read into the store at storePath. vada-1 runs
+// usageClaudeA, vada-2 runs usageClaudeB, and vada-3 has no Claude session.
 func seedUsageSessions(t *testing.T, storePath string) {
 	t.Helper()
 	storetest.Seed(t, storePath)
@@ -55,9 +55,9 @@ func seedUsageSessions(t *testing.T, storePath string) {
 		}
 	})
 	panes := []store.Pane{
-		{ID: "orrery-1", Pane: "%1", Fields: store.Fields{ClaudeSession: usageClaudeA}},
-		{ID: "orrery-2", Pane: "%2", Fields: store.Fields{ClaudeSession: usageClaudeB}},
-		{ID: "orrery-3", Pane: "%3"},
+		{ID: "vada-1", Pane: "%1", Fields: store.Fields{ClaudeSession: usageClaudeA}},
+		{ID: "vada-2", Pane: "%2", Fields: store.Fields{ClaudeSession: usageClaudeB}},
+		{ID: "vada-3", Pane: "%3"},
 	}
 	for _, pane := range panes {
 		if err := s.SyncPane(t.Context(), "-L usage", pane, time.Unix(usageStarted, 0)); err != nil {
@@ -165,7 +165,7 @@ func usageClient(t *testing.T, cfg server.Config) orreryv1connect.UsageClient {
 	return orreryv1connect.NewUsageClient(guardedHTTPClient(), srv.URL)
 }
 
-// sessionTotals returns the totals the Usage API answers for the orrery session id. It fails the test on any error.
+// sessionTotals returns the totals the Usage API answers for the Vada session id. It fails the test on any error.
 func sessionTotals(t *testing.T, client orreryv1connect.UsageClient, id string) []*orreryv1.UsageSessionTotal {
 	t.Helper()
 	req := connect.NewRequest(&orreryv1.UsageSessionTotalsRequest{Session: id})
@@ -176,7 +176,7 @@ func sessionTotals(t *testing.T, client orreryv1connect.UsageClient, id string) 
 	return resp.Msg.GetTotals()
 }
 
-// expectSessionTotalsCode fails the test unless the Usage API fails the totals of the orrery session id with want.
+// expectSessionTotalsCode fails the test unless the Usage API fails the totals of the Vada session id with want.
 func expectSessionTotalsCode(t *testing.T, client orreryv1connect.UsageClient, id string, want connect.Code) {
 	t.Helper()
 	req := connect.NewRequest(&orreryv1.UsageSessionTotalsRequest{Session: id})
@@ -202,7 +202,7 @@ func requireTotals(t *testing.T, got, want []*orreryv1.UsageSessionTotal) {
 	}
 }
 
-// wantTotalsOfA are the totals of orrery-1, in model then agent type order. They count the three finalized groups of
+// wantTotalsOfA are the totals of vada-1, in model then agent type order. They count the three finalized groups of
 // usageClaudeA. The in-flight request and the requests of the other sessions are not among them.
 func wantTotalsOfA() []*orreryv1.UsageSessionTotal {
 	return []*orreryv1.UsageSessionTotal{
@@ -226,7 +226,7 @@ func wantTotalsOfA() []*orreryv1.UsageSessionTotal {
 	}
 }
 
-// wantTotalsOfB are the totals of orrery-2, the one request of usageClaudeB.
+// wantTotalsOfB are the totals of vada-2, the one request of usageClaudeB.
 func wantTotalsOfB() []*orreryv1.UsageSessionTotal {
 	return []*orreryv1.UsageSessionTotal{
 		{
@@ -299,22 +299,22 @@ func TestUsageSessionTotals(t *testing.T) {
 	})
 
 	t.Run("totals count each finalized request once by model and agent type", func(t *testing.T) {
-		requireTotals(t, sessionTotals(t, client, "orrery-1"), wantTotalsOfA())
+		requireTotals(t, sessionTotals(t, client, "vada-1"), wantTotalsOfA())
 	})
 	t.Run("another session's totals hold only its own requests", func(t *testing.T) {
-		requireTotals(t, sessionTotals(t, client, "orrery-2"), wantTotalsOfB())
+		requireTotals(t, sessionTotals(t, client, "vada-2"), wantTotalsOfB())
 	})
 	t.Run("a session with no Claude session answers no totals", func(t *testing.T) {
-		requireTotals(t, sessionTotals(t, client, "orrery-3"), nil)
+		requireTotals(t, sessionTotals(t, client, "vada-3"), nil)
 	})
 	t.Run("a session id no row holds answers not found", func(t *testing.T) {
-		expectSessionTotalsCode(t, client, "orrery-9", connect.CodeNotFound)
+		expectSessionTotalsCode(t, client, "vada-9", connect.CodeNotFound)
 	})
 	t.Run("a nil ledger or sessions reader answers unavailable", func(t *testing.T) {
 		noLedger := usageClient(t, server.Config{Sessions: store.NewReader(storePath)})
-		expectSessionTotalsCode(t, noLedger, "orrery-1", connect.CodeUnavailable)
+		expectSessionTotalsCode(t, noLedger, "vada-1", connect.CodeUnavailable)
 		noSessions := usageClient(t, server.Config{Ledger: ledger.NewReader(ledgerPath)})
-		expectSessionTotalsCode(t, noSessions, "orrery-1", connect.CodeUnavailable)
+		expectSessionTotalsCode(t, noSessions, "vada-1", connect.CodeUnavailable)
 	})
 	t.Run("query plan searches requests through the session index", func(t *testing.T) {
 		requireIndexedPlan(t, queryPlanOf(t, ledgerPath, usageClaudeA))

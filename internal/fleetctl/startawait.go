@@ -7,7 +7,7 @@ import (
 	"github.com/joshsymonds/vada/internal/holderhost"
 )
 
-// StartAwaitError is the error a Keeper answers an await with when the await runs under orreryd's start context: the start
+// StartAwaitError is the error a Keeper answers an await with when the await runs under vadad's start context: the start
 // awaits no host before READY, so the Keeper refuses to wait on one. Host is the host the await was for, and Kind is the
 // kind of the Work it would have waited on.
 type StartAwaitError struct {
@@ -15,9 +15,9 @@ type StartAwaitError struct {
 	Kind string
 }
 
-// Error names the host and the Work's kind, and says that orreryd's start awaits no host before READY.
+// Error names the host and the Work's kind, and says that vadad's start awaits no host before READY.
 func (e *StartAwaitError) Error() string {
-	return fmt.Sprintf("host %s was awaited for %s work, but orreryd's start awaits no host before READY",
+	return fmt.Sprintf("host %s was awaited for %s work, but vadad's start awaits no host before READY",
 		e.Host, e.Kind)
 }
 

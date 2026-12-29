@@ -16,7 +16,7 @@ import (
 func TestControlNotNowForwardsHeadlessAndPane(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	headless := &orreryv1.NotNowRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
 	pane := &orreryv1.NotNowRequest{
@@ -50,7 +50,7 @@ func TestControlNotNowForwardsHeadlessAndPane(t *testing.T) {
 func TestControlNotNowBringBackForwardsHeadlessAndPane(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	headless := &orreryv1.BringBackRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
 	pane := &orreryv1.BringBackRequest{
@@ -85,7 +85,7 @@ func TestControlNotNowRefusalPassesThrough(t *testing.T) {
 	t.Parallel()
 	refusal := connect.NewError(connect.CodeFailedPrecondition, errors.New("synthetic question not open"))
 	fake := &fakeEngine{err: refusal}
-	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
+	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
 	_, err := control.NotNow(t.Context(), connect.NewRequest(&orreryv1.NotNowRequest{
 		Kind: "pane", Id: "%3", QuestionHash: "synthetic-hash", Changed: 1700000000,

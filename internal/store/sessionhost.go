@@ -22,7 +22,7 @@ func (s *Store) SessionHost(ctx context.Context, id string) (string, bool, error
 	return row.Host, true, nil
 }
 
-// SessionPlace is where a sessions row says its session works: its working directory and the orrery name of its host,
+// SessionPlace is where a sessions row says its session works: its working directory and the Vada name of its host,
 // each "" when the row records none.
 type SessionPlace struct {
 	Dir, Host string

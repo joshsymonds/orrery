@@ -1,4 +1,4 @@
-// Package server serves orreryd's HTTP surface on a loopback listener: the Connect services and the web page, behind a
+// Package server serves vadad's HTTP surface on a loopback listener: the Connect services and the web page, behind a
 // login check that admits only the Tailscale logins it is given, and a guard that refuses a Connect call lacking the
 // client header or, for a POST, a Connect content type.
 package server
@@ -44,7 +44,7 @@ import (
 // HeaderLogin names the header Tailscale serve sets to the signed-in login of a request.
 const HeaderLogin = "Tailscale-User-Login"
 
-// HeaderClient names the header a write must carry to show it came from an orrery client.
+// HeaderClient names the header a write must carry to show it came from a Vada client.
 const HeaderClient = "X-Orrery-Client"
 
 // questionHashKey is the key listPanes adds to each pane, holding protocol.QuestionHash of its question.
@@ -58,8 +58,8 @@ const newestReplyKey = "newest_reply"
 // done according to the store, or 0 when it is unknown.
 const lastTurnEndKey = "last_turn_end"
 
-// orreryIDKey is the key listPanes adds to each pane, holding its @orrery_id option, or "" when it is unset.
-const orreryIDKey = "orrery_id"
+// vadaIDKey is the key listPanes adds to each pane, holding its @orrery_id option, or "" when it is unset.
+const vadaIDKey = "orrery_id"
 
 // Query keys screenFlags reads, and the largest history value it accepts, in lines.
 const (
@@ -94,7 +94,7 @@ var errMalformedPaneID = errors.New("malformed pane id")
 // errPaneNotFound reports a well-formed pane ID that tmux does not list.
 var errPaneNotFound = errors.New("pane not found")
 
-// StepClient is the part of orreryd's Steps service serve uses. It has no StartStep, so serve cannot start a step.
+// StepClient is the part of vadad's Steps service serve uses. It has no StartStep, so serve cannot start a step.
 type StepClient interface {
 	StepStatus(
 		context.Context,
@@ -139,15 +139,15 @@ type Config struct {
 	TabDir string
 	// Logins lists the Tailscale logins admitted by the guard, matched exactly.
 	Logins []string
-	// HostName is the controller's orrery name. Each pane call that names it is served by this controller's own panes,
+	// HostName is the controller's Vada name. Each pane call that names it is served by this controller's own panes,
 	// and each pane it lists names it as its host. Empty takes os.Hostname.
 	HostName string
 	// DefaultHost names the configured session default, even while offline.
 	DefaultHost string
-	// Hosts holds the orrery name of each hosts.toml host, in file order. A pane call that names one of them goes to that
+	// Hosts holds the Vada name of each hosts.toml host, in file order. A pane call that names one of them goes to that
 	// host through Fleet. While Hosts is empty, a pane call that names no host is served by this controller's own panes.
 	Hosts []string
-	// Fleet is orreryd's Hosts client on sessions.sock, which remote pane calls and remote starts go through, or nil,
+	// Fleet is vadad's Hosts client on sessions.sock, which remote pane calls and remote starts go through, or nil,
 	// which answers them unavailable.
 	Fleet fleetv1connect.HostsClient
 	// Tmux runs the tmux commands behind the phone services.
@@ -158,7 +158,7 @@ type Config struct {
 	// each hosts.toml host that Panes.List, Host.Status and Picker.Propose answer from, or is nil when there is no store
 	// reader: Sessions and Events answer unavailable, Panes report no turn ends, and no host has reported.
 	Sessions *store.Reader
-	// Changes is orreryd's change feed, which wakes each Events.Watch, Panes.WatchConversation and
+	// Changes is vadad's change feed, which wakes each Events.Watch, Panes.WatchConversation and
 	// Sessions.WatchConversation stream that follows a session it names, and every stream when it opens. It is nil,
 	// which wakes none: a stream then reads only when it opens and when its own timers fire.
 	Changes enginev1connect.ChangesClient
@@ -176,27 +176,27 @@ type Config struct {
 	// Shutdown ends every open Events.Watch, Inbox.Take and WatchConversation stream when it
 	// closes, or is nil to leave streams open.
 	Shutdown <-chan struct{}
-	// Engine forwards the Control API to orreryd's engine socket, or is nil, which answers unavailable.
+	// Engine forwards the Control API to vadad's engine socket, or is nil, which answers unavailable.
 	Engine  enginev1connect.EngineClient
 	Threads enginev1connect.ServiceThreadsClient
-	// ControlTimeout bounds each forward to orreryd, or is zero for the default.
+	// ControlTimeout bounds each forward to vadad, or is zero for the default.
 	ControlTimeout time.Duration
-	// Steps is orreryd's Steps client. The Steps API forwards to it, Control asks it before it forwards a session
+	// Steps is vadad's Steps client. The Steps API forwards to it, Control asks it before it forwards a session
 	// command, a step's conversation is admitted through it, and the session lists read the callers of its running
 	// steps. It is nil for no steps: the Steps API answers unavailable, Control forwards every session command, and no
 	// step's conversation is found.
 	Steps StepClient
-	// Schedules is orreryd's Schedules client, which the Schedules API forwards to, or nil, which answers unavailable.
+	// Schedules is vadad's Schedules client, which the Schedules API forwards to, or nil, which answers unavailable.
 	Schedules orreryv1connect.SchedulesClient
-	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
+	// AccountCommands is vadad's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
 	// Devices looks up the device each client inbox call names, or is nil, which checks no device.
 	Devices DeviceLookup
-	// DeviceCommands is orreryd's Devices client on its private socket, which the client inbox's device calls forward
+	// DeviceCommands is vadad's Devices client on its private socket, which the client inbox's device calls forward
 	// to, or nil, which answers unavailable.
 	DeviceCommands enginev1connect.DevicesClient
-	// InboxCommands is orreryd's Inbox client on its private socket, which the client inbox's inbox calls forward to,
+	// InboxCommands is vadad's Inbox client on its private socket, which the client inbox's inbox calls forward to,
 	// or nil, which answers unavailable.
 	InboxCommands enginev1connect.InboxClient
 	// Ledger is the reader of the LLM ledger the Usage API answers from, or nil, which answers every Usage read
@@ -574,7 +574,7 @@ func endInterruptedTurns(
 	return ended, nil
 }
 
-// addPaneFields sets the questionHashKey, newestReplyKey, lastTurnEndKey and orreryIDKey fields of the JSON object of
+// addPaneFields sets the questionHashKey, newestReplyKey, lastTurnEndKey and vadaIDKey fields of the JSON object of
 // pane, from the values its listing read. ends holds the turn ends turnEnds reads for the listing.
 func addPaneFields(newest *conversation.Newest, ends map[string]int64, pane listedPane) error {
 	hash, err := json.Marshal(protocol.QuestionHash(pane.listed.Question))
@@ -589,28 +589,28 @@ func addPaneFields(newest *conversation.Newest, ends map[string]int64, pane list
 	if err != nil {
 		return fmt.Errorf("server: encode newest reply: %w", err)
 	}
-	turnEndJSON, err := json.Marshal(paneTurnEnd(ends, pane.listed.OrreryID))
+	turnEndJSON, err := json.Marshal(paneTurnEnd(ends, pane.listed.VadaID))
 	if err != nil {
 		return fmt.Errorf("server: encode last turn end: %w", err)
 	}
-	orreryIDJSON, err := json.Marshal(pane.listed.OrreryID)
+	vadaIDJSON, err := json.Marshal(pane.listed.VadaID)
 	if err != nil {
-		return fmt.Errorf("server: encode orrery id: %w", err)
+		return fmt.Errorf("server: encode Vada ID: %w", err)
 	}
 	pane.fields[questionHashKey] = hash
 	pane.fields[newestReplyKey] = newestJSON
 	pane.fields[lastTurnEndKey] = turnEndJSON
-	pane.fields[orreryIDKey] = orreryIDJSON
+	pane.fields[vadaIDKey] = vadaIDJSON
 	return nil
 }
 
-// paneTurnEnd returns the turn end of the session that orreryID names: its entry in ends, or 0 when orreryID is empty,
+// paneTurnEnd returns the turn end of the session that vadaID names: its entry in ends, or 0 when vadaID is empty,
 // which is a pane with no @orrery_id option, or ends has no entry for it.
-func paneTurnEnd(ends map[string]int64, orreryID string) int64 {
-	if orreryID == "" {
+func paneTurnEnd(ends map[string]int64, vadaID string) int64 {
+	if vadaID == "" {
 		return 0
 	}
-	return ends[orreryID]
+	return ends[vadaID]
 }
 
 // paneNewestReply returns the unix seconds of the newest reply or question in the transcript of the pane listed, as
@@ -744,7 +744,7 @@ func (p *paneLocks) lock(id string) *sync.Mutex {
 	return mu
 }
 
-// sendText sends text to pane id as `orrery send --text` does: typed into a Claude pane showing its input box, else
+// sendText sends text to pane id as `vada send --text` does: typed into a Claude pane showing its input box, else
 // pasted, then Enter. The send holds the pane's lock, so two texts to one pane never interleave. A pane whose Claude no
 // longer runs is 409 and is sent nothing, and a tmux failure is internalError. The caller has checked that the pane
 // exists.
@@ -824,7 +824,7 @@ func markPaneSeen(
 }
 
 // markSeen sets pane id's seen time and returns the time the pane holds afterwards. Without a readUpTo it is now, as
-// `orrery seen` sets it. With one, it is the later of the stored time and that one, so the stored time never moves
+// `vada seen` sets it. With one, it is the later of the stored time and that one, so the stored time never moves
 // back. An unset stored time counts as 0. The caller holds the pane's lock.
 func markSeen(ctx context.Context, tmux *tmuxctl.Client, id string, readUpTo *int64) (int64, error) {
 	if readUpTo == nil {
@@ -999,7 +999,7 @@ func guardAdmits(r *http.Request, connectPaths []string) bool {
 	return true
 }
 
-// cliClient is the HeaderClient value the orrery CLI sends with its calls to serve (internal/cli/events.go). A call
+// cliClient is the HeaderClient value the Vada CLI sends with its calls to serve (internal/cli/events.go). A call
 // the CLI makes names no device, so the device check admits it on the Sessions, Events, Control and Usage services.
 const cliClient = "orrery events"
 

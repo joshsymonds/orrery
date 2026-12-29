@@ -26,7 +26,7 @@ const (
 
 // tmuxCallsFixture holds the IDs of the three panes of the tmux call fixture, the tmux server they run on, and a
 // handler that lists them from the report the controller's node stored. The working pane has a transcript with no
-// interruption, the done pane has a transcript and a turn end, and the plain pane has no orrery options.
+// interruption, the done pane has a transcript and a turn end, and the plain pane has no Vada options.
 type tmuxCallsFixture struct {
 	tmux    *tmuxctl.Client
 	working string
