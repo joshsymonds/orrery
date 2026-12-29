@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
@@ -168,33 +169,34 @@ func TestScheduledRemoteSession(t *testing.T) {
 		Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
 	}
 	s := f.state(t)
-	fresh := t.TempDir()
-	f.shell(t, "git clone -q . "+fresh)
-	i := s.invocation(engineer)
-	i.Host = "builder"
-	i.Workspace = t.TempDir()
-	f.shell(t, "git worktree add --detach "+i.Workspace+" HEAD")
+	main := s.Environment
+	linked := t.TempDir()
+	f.shell(t, "git worktree add --detach "+linked+" HEAD")
+	s.agreement().Repository = linked
 	recipe := s.Environment.Recipe
 	recipe.Export = []string{"EXAMPLE_VALUE"}
 	recipe.Bindings = map[string]string{"EXAMPLE_VALUE": "private"}
 	if err := f.configure(ctx, s, recipe, ""); err != nil {
 		t.Fatal(err)
 	}
+	i := s.invocation(engineer)
+	start := enginehost.StepStart{Host: "builder"}
+	if err := f.placeRole(ctx, s, i, &start); err != nil {
+		t.Fatal(err)
+	}
+	i.Host, i.Workspace = start.Host, start.Workspace
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	worker, stop := context.WithCancel(ctx)
-	f.Start(worker)
-	t.Cleanup(func() { stop(); f.Wait() })
-	q.Await = true
-	q.Argv = []string{"git", "rev-parse", "HEAD"}
+	// The public integration journey waits for a worker. Inspect the actual
+	// order here before admission, including the worktree-specific payer.
 	q.Host = "builder"
-	got, err := f.runCommand(ctx, "actor", "builder", fresh, q)
-	if err != nil || got.Phase != passed || got.Output != f.base+"\n" {
-		t.Fatalf("unmapped remote checkout %v: %v", got, err)
+	got, err := f.runCommand(ctx, "actor", "builder", f.repo, q)
+	if err != nil {
+		t.Fatal(err)
 	}
 	remote, err := readRecord[order](f.flightDir(got.Execution), orderFile)
-	if err != nil || remote.Request.Project == projectOf(s.Environment) || remote.Environment == s.Environment.Version {
+	if err != nil || remote.Request.Project == projectOf(main) || remote.Environment == main.Version {
 		t.Fatal(remote, err)
 	}
 	q.OperationId = "mapped"
@@ -207,8 +209,24 @@ func TestScheduledRemoteSession(t *testing.T) {
 		t.Fatal(o, err)
 	}
 	p, err := f.approvedProfile(o.Environment)
-	if err != nil || len(p.Values) != 0 || len(p.Files) != 0 {
-		t.Fatal("ordinary job needs a public profile", err)
+	if err != nil || len(p.Values) != 0 || len(p.Files) != 0 || p.Source != sourceKey(s.Environment) ||
+		p.Source == sourceKey(main) || policyKey(o.Request) != p.Source {
+		t.Error("ordinary job needs the linked public profile and its own account", err)
+	}
+	before := snapshotPacks(t, f.root)
+	if err := os.Rename(i.Workspace, i.Workspace+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	f.shell(t, "git clone -q . "+i.Workspace)
+	q.OperationId = "replacement"
+	replacement, err := f.runCommand(ctx, "actor", "builder", i.Workspace, q)
+	if err == nil {
+		orderB, failure := readRecord[order](f.flightDir(replacement.Execution), orderFile)
+		if failure != nil || orderB.Request.Project == projectOf(main) || policyKey(orderB.Request) == policyKey(o.Request) {
+			t.Error("replacement inherited the mapped source", failure)
+		}
+	} else if after := snapshotPacks(t, f.root); len(after) != len(before) {
+		t.Error("rejected snapshot retained packs", after)
 	}
 }
 
@@ -217,7 +235,7 @@ func TestScheduledGitIdentity(t *testing.T) {
 	root := t.TempDir()
 	clone, moved, linked := filepath.Join(root, "repo"), filepath.Join(root, "moved"), filepath.Join(root, "linked")
 	f.shell(t, "git clone -q . "+clone)
-	project := func(dir string) string {
+	project := func(dir string) *order {
 		t.Helper()
 		q := &v1.RunCommandRequest{
 			OperationId: dir,
@@ -232,14 +250,17 @@ func TestScheduledGitIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return o.Request.Project
+		return o
 	}
 	first := project(clone)
 	if err := os.Rename(clone, moved); err != nil {
 		t.Fatal(err)
 	}
 	f.shell(t, "git -C "+moved+" worktree add -q --detach "+linked+" HEAD")
-	if first == "" || first != project(moved) || first != project(linked) || first == project(f.repo) {
+	movedOrder, linkedOrder, pending := project(moved), project(linked), project(f.repo)
+	if first.Request.Project == "" || first.Request.Project != movedOrder.Request.Project ||
+		first.Request.Project != linkedOrder.Request.Project || first.Request.Project == pending.Request.Project ||
+		first.Environment != movedOrder.Environment || first.Environment == linkedOrder.Environment {
 		t.Fatal("lost project identity across move, linked checkout or clone")
 	}
 	s := f.state(t)
@@ -250,10 +271,13 @@ func TestScheduledGitIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	names, err := f.scheduledProjects()
-	if err != nil || names[first] != moved || names[projectOf(s.Environment)] != f.repo {
+	if err != nil || names[first.Request.Project] != moved || names[projectOf(s.Environment)] != f.repo {
 		t.Fatal(names, err)
 	}
 	env := s.Environment
+	if _, err := f.restarted().policyOf(pending.Environment); err == nil {
+		t.Error("old host tools order remained eligible after approval")
+	}
 	if err := os.Remove(profilePath(f.root, env.Version)); err != nil {
 		t.Fatal(err)
 	}
@@ -265,4 +289,45 @@ func TestScheduledGitIdentity(t *testing.T) {
 	if _, err := f.runCommand(t.Context(), "actor", f.host, f.repo, q); err == nil {
 		t.Fatal("lost binding replaced with public host tools")
 	}
+	repo := f.repo + "-moved"
+	if err := os.Rename(f.repo, repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.restarted().runCommand(t.Context(), "actor", f.host, repo, q); err == nil {
+		t.Fatal("moving a damaged approval silently dropped the environment")
+	}
+}
+
+func TestScheduledProjectNames(t *testing.T) {
+	f := newCaptureFixture(t)
+	id, err := identifyCheckout(t.Context(), f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Make the stale linked worktree sort last, independent of inode allocation.
+	older, newer := "left", "right"
+	if digestOf(older) < digestOf(newer) {
+		older, newer = newer, older
+	}
+	id.AdminId = older
+	old, err := f.hostToolsProfile("remote", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id.AdminId, id.Common, id.Admin = newer, "/moved/.git", "/moved/.git"
+	if _, err = f.hostToolsProfile("remote", id); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		names := f.restarted().schedulerProjects(t.Context())
+		if names.label(projectOf(old)) != "moved" {
+			t.Errorf("lost latest remote project name: %v", names)
+		}
+	}
+	check()
+	if err := os.WriteFile(profilePath(f.root, "source-damaged"), []byte("{"), privateMode); err != nil {
+		t.Fatal(err)
+	}
+	check()
 }
