@@ -54,8 +54,11 @@ func newSerialCheckFixture(t *testing.T, script string, intervals clock.Clock) *
 	git("init", "-q", "-b", "main")
 	git("config", "--local", "orrery.environment", "host")
 	git("commit", "-q", "--allow-empty", "-m", "Example")
-	revision := git("rev-parse", "HEAD")
+	return seedCheckFixture(t, dir, git("rev-parse", "HEAD"), script, intervals)
+}
 
+func seedCheckFixture(t *testing.T, dir, revision, script string, intervals clock.Clock) *checkFixture {
+	t.Helper()
 	file := filepath.Join(dir, "private")
 	storetest.Seed(t, file)
 	option, counter := storetest.Counting()
@@ -79,7 +82,7 @@ func newSerialCheckFixture(t *testing.T, script string, intervals clock.Clock) *
 	s.Agreements = []*v1.AgreeRequest{
 		{
 			DesignId:            s.id,
-			Repository:          repo,
+			Repository:          filepath.Join(dir, "repo"),
 			Base:                revision,
 			CheckTimeoutSeconds: 120,
 			Checks:              []string{"echo run >>'" + f.runs + "'\n" + script},

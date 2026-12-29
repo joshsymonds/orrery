@@ -6,8 +6,15 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
+// WakeDesign reads the stored revision without running the Candidate's check.
+func newWakeDesignFixture(t *testing.T) *checkFixture {
+	t.Helper()
+	t.Parallel()
+	return seedCheckFixture(t, t.TempDir(), "fixed-revision", "", nil)
+}
+
 func TestWakeDesign(t *testing.T) {
-	f := newCheckFixture(t, "")
+	f := newWakeDesignFixture(t)
 	ctx := t.Context()
 	s := f.state(t)
 	s.record.Conversation, s.DirectorSession = "origin", "origin"
@@ -74,7 +81,7 @@ func TestWakeDesign(t *testing.T) {
 }
 
 func TestWakeDesignAuthority(t *testing.T) {
-	f := newCheckFixture(t, "")
+	f := newWakeDesignFixture(t)
 	s := f.state(t)
 	ctx := t.Context()
 	deniedRead := func(actor, design string) {
@@ -111,7 +118,7 @@ func TestWakeDesignAuthority(t *testing.T) {
 }
 
 func TestWakeDesignCommit(t *testing.T) {
-	f := newCheckFixture(t, "")
+	f := newWakeDesignFixture(t)
 	ctx := t.Context()
 	s := f.state(t)
 	s.DirectorSession = "origin"
