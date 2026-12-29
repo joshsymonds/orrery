@@ -214,15 +214,11 @@ func checkLegacyAccount(t *testing.T, phase string, restore bool) {
 	if err := f.observeHost(ctx, "builder"); err != nil {
 		t.Fatal(err)
 	}
-	spent := f.advanceLegacyAccount(t, phase)
+	seed := f.advanceLegacyAccount(t, phase)
 	var pending *flight
 	if phase == "pending" {
-		r, ok, err := f.ledger.Lookup(ctx, old.ID)
-		if err != nil || !ok {
-			t.Fatal(r, err)
-		}
-		pending = &flight{Reservation: r}
-		pending.Target.Host = r.Host
+		pending = &flight{Reservation: seed}
+		pending.Target.Host = seed.Host
 	}
 	want := old
 	want.Project = projectOf(s.Environment)
@@ -248,7 +244,7 @@ func checkLegacyAccount(t *testing.T, phase string, restore bool) {
 				t.Fatal(err)
 			}
 		}
-		checkRecoveredAccount(t, c, phase, want, spent)
+		checkRecoveredAccount(t, c, phase, want, seed)
 		if phase == "settled" || phase == "pruned" {
 			submit(c, "two")
 			round, err := c.ledger.Schedule(ctx)
@@ -260,10 +256,10 @@ func checkLegacyAccount(t *testing.T, phase string, restore bool) {
 	}
 }
 
-func (f *captureFixture) advanceLegacyAccount(t *testing.T, phase string) int64 {
+func (f *captureFixture) advanceLegacyAccount(t *testing.T, phase string) fleet.Reservation {
 	t.Helper()
 	if phase == "queued" {
-		return 0
+		return fleet.Reservation{}
 	}
 	ctx := t.Context()
 	round, err := f.ledger.Schedule(ctx)
@@ -272,19 +268,21 @@ func (f *captureFixture) advanceLegacyAccount(t *testing.T, phase string) int64 
 	}
 	r := choosePaidStart(ctx, t, f.Controller, round)
 	if phase == "reserved" {
-		return 0
+		return r
 	}
-	if _, err = f.ledger.Launch(ctx, r.Ticket, r.Boot); err != nil {
+	grant, err := f.ledger.Launch(ctx, r.Ticket, r.Boot)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if phase == "pending" {
-		return 0
+		return grant.Reservation
 	}
-	if _, err = f.ledger.Started(ctx, r.Ticket); err != nil {
+	started, err := f.ledger.Started(ctx, r.Ticket)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if phase == "running" {
-		return 0
+		return started
 	}
 	end := fleet.Receipt{Ticket: r.Ticket, Boot: r.Boot, At: f.now(), Outcome: fleet.OutcomeSucceeded}
 	if _, err = f.ledger.Finish(ctx, end); err != nil {
@@ -299,12 +297,16 @@ func (f *captureFixture) advanceLegacyAccount(t *testing.T, phase string) int64 
 			t.Fatal(n, failure)
 		}
 	}
-	return done.CostMicros
+	return done
 }
 
-func checkRecoveredAccount(t *testing.T, c *Controller, phase string, want fleet.Request, spent int64) {
+func checkRecoveredAccount(t *testing.T, c *Controller, phase string, want fleet.Request, seed fleet.Reservation) {
 	t.Helper()
 	const limit = 120
+	var spent int64
+	if phase == "settled" || phase == "pruned" {
+		spent = seed.CostMicros
+	}
 	ctx := t.Context()
 	snap, err := c.ledger.Snapshot(ctx)
 	if err != nil || len(snap.Budgets) != 1 || snap.Totals.CostMicros != spent {
@@ -328,7 +330,15 @@ func checkRecoveredAccount(t *testing.T, c *Controller, phase string, want fleet
 	case "settled":
 		q = snap.Settled[0].Request
 	default:
-		q = snap.Live[0].Request
+		if len(snap.Live) != 1 {
+			t.Fatalf("got %d live reservations, want 1", len(snap.Live))
+		}
+		got := snap.Live[0]
+		if got.Phase != seed.Phase || got.Ticket != seed.Ticket || !got.StartedAt.Equal(seed.StartedAt) {
+			t.Fatalf("recovered %s ticket %+v started at %v, want %s ticket %+v started at %v",
+				got.Phase, got.Ticket, got.StartedAt, seed.Phase, seed.Ticket, seed.StartedAt)
+		}
+		q = got.Request
 	}
 	if q.Project != want.Project || q.Budget != want.Budget || q.ID != want.ID {
 		t.Fatal(q)
