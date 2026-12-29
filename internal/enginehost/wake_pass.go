@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/wake"
 )
 
-func (c *Goals) wakeResults(ctx context.Context, w *schedule) ([]wake.Result, error) {
+func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
 	out := make([]wake.Result, 0, len(w.Steps)+len(w.Commands))
 	if len(w.Steps) > 0 {
 		rows, err := c.DB.WakeSteps(ctx, w.Actor, w.Steps)
@@ -48,7 +48,7 @@ func (c *Goals) wakeResults(ctx context.Context, w *schedule) ([]wake.Result, er
 
 // Coverage ends with the decision. An explicit wait that fires covers only
 // terminal results in that snapshot, never a later finish of another child.
-func covered(ws []*schedule, actor, step, command string) bool {
+func covered(ws []*wakeSchedule, actor, step, command string) bool {
 	for _, w := range ws {
 		if w.Actor != actor || w.Kind != wakeExplicit || w.Status != wakePending {
 			continue
@@ -89,7 +89,7 @@ func (c *Goals) passWakes(ctx context.Context, now time.Time) (time.Time, error)
 	return next, errors.Join(errs...)
 }
 
-func (c *Goals) advanceWake(ctx context.Context, w *schedule, now time.Time) (time.Time, error) {
+func (c *Goals) advanceWake(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
 	row, err := c.DB.EngineSession(ctx, w.Actor)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("wake actor: %w", err)
@@ -124,7 +124,7 @@ func (c *Goals) advanceWake(ctx context.Context, w *schedule, now time.Time) (ti
 	return time.Time{}, c.deliverWake(ctx, w, now, row.Kind)
 }
 
-func (c *Goals) withdrawWake(ctx context.Context, w *schedule, now time.Time, reason string) error {
+func (c *Goals) withdrawWake(ctx context.Context, w *wakeSchedule, now time.Time, reason string) error {
 	w.Status, w.Reason = wakeCancelled, reason
 	if err := c.saveWake(ctx, w, now, true); err != nil {
 		return err
@@ -135,7 +135,7 @@ func (c *Goals) withdrawWake(ctx context.Context, w *schedule, now time.Time, re
 	return nil
 }
 
-func (c *Goals) decideWake(ctx context.Context, w *schedule, now time.Time) (time.Time, error) {
+func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
 	if w.Kind == wakeCommand {
 		handled, e := c.DB.CallerEventMarked(ctx, "command:"+w.ID, w.Actor)
 		if e != nil {
@@ -190,7 +190,7 @@ func (c *Goals) decideWake(ctx context.Context, w *schedule, now time.Time) (tim
 	return time.Time{}, c.saveWake(ctx, w, now, w.Goal != "")
 }
 
-func (w *schedule) prompt() DeliverRequest {
+func (w *wakeSchedule) prompt() DeliverRequest {
 	id, kind := "wake:"+w.ID, "wake"
 	body := fmt.Sprintf("%s %s (%d results). Inspect with wake_inspect id %s.", w.Status, w.Reason, len(w.Results), w.ID)
 	switch w.Kind {
@@ -204,7 +204,7 @@ func (w *schedule) prompt() DeliverRequest {
 	return DeliverRequest{ID: w.Actor, PromptID: id, Text: store.CallerEventBlock(kind, id, nil, body)}
 }
 
-func (c *Goals) deliverWake(ctx context.Context, w *schedule, now time.Time, kind string) error {
+func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) error {
 	r := w.prompt()
 	started, err := c.DB.WakePromptStarted(ctx, w.Actor, r.PromptID)
 	if err != nil {
@@ -231,7 +231,7 @@ func (c *Goals) deliverWake(ctx context.Context, w *schedule, now time.Time, kin
 	return err
 }
 
-func (w *schedule) summary() string {
+func (w *wakeSchedule) summary() string {
 	var states []string
 	for _, r := range w.Results {
 		states = append(states, r.Ref+" "+r.Phase)

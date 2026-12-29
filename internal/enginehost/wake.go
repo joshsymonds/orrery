@@ -30,7 +30,7 @@ const (
 	wakeRecovery  = "recovery"
 )
 
-// A schedule owns a stable prompt ID. Keep it live through enqueue: a holder
+// A wakeSchedule owns a stable prompt ID. Keep it live through enqueue: a holder
 // can discard a queued write. After start, only inspection and retries read it.
 type wakeView struct {
 	wake.Request
@@ -38,7 +38,7 @@ type wakeView struct {
 	Reason  string        `json:"reason,omitempty"`
 	Results []wake.Result `json:"results,omitempty"`
 }
-type schedule struct {
+type wakeSchedule struct {
 	wakeView
 	Actor, Kind, Goal, Design string
 	version                   int64
@@ -48,7 +48,7 @@ func wakeKey(actor, kind, id string) string {
 	return fmt.Sprintf("wake/%x/%s/%x", sha256.Sum256([]byte(actor)), kind, sha256.Sum256([]byte(id)))
 }
 
-func (c *Goals) readWake(ctx context.Context, actor, kind, id string) (*schedule, error) {
+func (c *Goals) readWake(ctx context.Context, actor, kind, id string) (*wakeSchedule, error) {
 	key := wakeKey(actor, kind, id)
 	v, b, err := c.DB.SchedulingRecord(ctx, key)
 	if err == nil && v == 0 {
@@ -60,20 +60,20 @@ func (c *Goals) readWake(ctx context.Context, actor, kind, id string) (*schedule
 	return decodeWake(v, b)
 }
 
-func decodeWake(version int64, b []byte) (*schedule, error) {
-	w := &schedule{version: version}
+func decodeWake(version int64, b []byte) (*wakeSchedule, error) {
+	w := &wakeSchedule{version: version}
 	if err := json.Unmarshal(b, w); err != nil {
 		return nil, fmt.Errorf("read wake: %w", err)
 	}
 	return w, nil
 }
 
-func (c *Goals) openWakes(ctx context.Context) ([]*schedule, error) {
+func (c *Goals) openWakes(ctx context.Context) ([]*wakeSchedule, error) {
 	rows, err := c.DB.OpenWakes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("open wakes: %w", err)
 	}
-	out := make([]*schedule, 0, len(rows))
+	out := make([]*wakeSchedule, 0, len(rows))
 	for _, row := range rows {
 		w, e := decodeWake(row.Version, row.Data)
 		if e != nil {
@@ -84,7 +84,7 @@ func (c *Goals) openWakes(ctx context.Context) ([]*schedule, error) {
 	return out, nil
 }
 
-func (w *schedule) write(finish bool) (store.WakeWrite, error) {
+func (w *wakeSchedule) write(finish bool) (store.WakeWrite, error) {
 	b, err := json.Marshal(w)
 	if err != nil {
 		return store.WakeWrite{}, fmt.Errorf("encode wake: %w", err)
@@ -100,7 +100,7 @@ func (w *schedule) write(finish bool) (store.WakeWrite, error) {
 	return op, nil
 }
 
-func (c *Goals) saveWake(ctx context.Context, w *schedule, now time.Time, finish bool, extra ...store.EngineOp) error {
+func (c *Goals) saveWake(ctx context.Context, w *wakeSchedule, now time.Time, finish bool, extra ...store.EngineOp) error {
 	op, err := w.write(finish)
 	if err != nil {
 		return err
@@ -197,7 +197,7 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 		}
 		return prior.wakeView, nil
 	}
-	w := &schedule{Actor: actor, Kind: wakeExplicit, wakeView: wakeView{Request: r, Status: wakePending}}
+	w := &wakeSchedule{Actor: actor, Kind: wakeExplicit, wakeView: wakeView{Request: r, Status: wakePending}}
 	if r.DesignID != "" {
 		fingerprint, allowed, _, e := c.Design(ctx, actor, r.DesignID)
 		if e != nil || !allowed {
@@ -270,7 +270,7 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 	if prior != nil || err != nil {
 		return err
 	}
-	w := &schedule{Actor: actor, Kind: wakeCommand, wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending}}
+	w := &wakeSchedule{Actor: actor, Kind: wakeCommand, wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending}}
 	if err = c.saveWake(ctx, w, time.Now(), false); err != nil {
 		return err
 	}
