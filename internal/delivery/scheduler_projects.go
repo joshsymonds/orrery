@@ -15,7 +15,14 @@ import (
 
 // Only names cross the model boundary. The controller binds an owner's literal
 // to one project identity before recording a decision, never during replay.
-type schedulerProjects map[string]struct{ name, label string }
+type schedulerProjects map[string]schedulerProject
+
+type schedulerProject struct {
+	name   string            // stable name for status and policy readback
+	labels map[string]string // familiar name to qualified choice
+}
+
+type projectAlias struct{ id, path string }
 
 func (c *Controller) schedulerProjects(ctx context.Context) schedulerProjects {
 	c.recoverOrigins(ctx)
@@ -33,13 +40,12 @@ func (c *Controller) projectLabels(ctx context.Context, forPolicy bool) schedule
 	if err != nil {
 		return nil
 	}
+	aliases := d.originalAliases(paths)
 	// A local conversation can precede the first scheduled command. A remote
 	// directory alone cannot identify a source on the controller.
 	for _, p := range d.projects {
-		if originalCheckout(paths, p) {
-			continue
-		}
-		if p.location.host != "" || !filepath.IsAbs(p.location.dir) || workspace.ProjectRoot(p.location.dir) == "" {
+		if p.location.host != "" || d.originals[p.repository] != nil ||
+			!filepath.IsAbs(p.location.dir) || workspace.ProjectRoot(p.location.dir) == "" {
 			continue
 		}
 		var common string
@@ -52,40 +58,64 @@ func (c *Controller) projectLabels(ctx context.Context, forPolicy bool) schedule
 			common = workspace.ProjectCommonDir(p.location.dir)
 		}
 		if id := gitProject(c.host, sourceID(common)); id != "" {
-			paths[id] = p.location.dir
+			aliases = append(aliases, projectAlias{id, p.location.dir})
 		}
 	}
-	return projectNames(paths)
+	return projectNames(paths, aliases...)
 }
 
-// Retention creates a controller copy for shipping. Keep the original
-// checkout address for Scheduler names and avoid a second project.
-func originalCheckout(paths map[string]string, p *projectView) bool {
-	for _, s := range p.designs {
-		src := s.Checkout
-		if src != nil && src.Repository == p.repository && src.OriginVersion != "" {
-			project, _, _ := strings.Cut(src.OriginVersion, ".")
-			paths[project] = src.Directory
-			return true
+// Retention copies Git history to the controller. Replace that profile
+// path with the checkout names, even after the last Design closes.
+func (d *threadDirectory) originalAliases(paths map[string]string) []projectAlias {
+	var aliases []projectAlias
+	for repo, sources := range d.originals {
+		for _, src := range sources {
+			id, _, _ := strings.Cut(src.OriginVersion, ".")
+			if id == "" {
+				continue
+			}
+			if paths[id] == repo {
+				delete(paths, id)
+			}
+			aliases = append(aliases, projectAlias{id, src.Directory})
 		}
 	}
-	return false
+	return aliases
 }
 
-func projectNames(paths map[string]string) schedulerProjects {
+// Count distinct projects per familiar name. Linked checkouts may have
+// different names or repeat the same one, in any discovery order.
+func projectNames(paths map[string]string, aliases ...projectAlias) schedulerProjects {
 	names := schedulerProjects{}
 	counts := map[string]int{}
 	for id, path := range paths {
-		name := filepath.Base(path)
-		if name != "." && name != "/" && !strings.ContainsFunc(name, unicode.IsControl) {
-			names[id] = struct{ name, label string }{name, name}
-			counts[familiarName(name)]++
+		aliases = append(aliases, projectAlias{id, path})
+	}
+	for _, a := range aliases {
+		name := filepath.Base(a.path)
+		if name == "." || name == "/" || strings.ContainsFunc(name, unicode.IsControl) {
+			continue
 		}
+		p := names[a.id]
+		if p.labels == nil {
+			p.labels = map[string]string{}
+			p.name = name
+		}
+		key := familiarName(name)
+		if prior := p.labels[key]; prior == "" {
+			counts[key]++
+		} else {
+			name = min(name, prior)
+		}
+		p.labels[key] = name
+		p.name = min(p.name, name)
+		names[a.id] = p
 	}
 	for id, project := range names {
-		if counts[familiarName(project.name)] > 1 {
-			project.label += "@" + digestID(id)[:8]
-			names[id] = project
+		for key := range project.labels {
+			if counts[key] > 1 {
+				project.labels[key] += "@" + digestID(id)[:8]
+			}
 		}
 	}
 	return names
@@ -106,16 +136,18 @@ func familiarName(name string) string {
 }
 
 func (p schedulerProjects) label(id string) string {
-	if name := p[id].label; name != "" {
-		return name
+	if project, ok := p[id]; ok {
+		return project.labels[familiarName(project.name)]
 	}
 	return id
 }
 
 func (p schedulerProjects) choices() []string {
 	names := make([]string, 0, len(p))
-	for id := range p {
-		names = append(names, p.label(id))
+	for _, project := range p {
+		for _, label := range project.labels {
+			names = append(names, label)
+		}
 	}
 	slices.Sort(names)
 	return names
@@ -126,21 +158,23 @@ func (p schedulerProjects) resolve(literal string) (string, string) {
 		return "", "I couldn’t read the project list. No change was made."
 	}
 	key := familiarName(literal)
+	var match string
 	var matches []string
 	for id, project := range p {
-		if key != "" && (key == familiarName(project.name) || key == familiarName(project.label)) {
-			matches = append(matches, id)
+		for name, label := range project.labels {
+			if key == name || key == familiarName(label) {
+				match = id
+				matches = append(matches, label)
+				break
+			}
 		}
 	}
 	switch len(matches) {
 	case 1:
-		return matches[0], ""
+		return match, ""
 	case 0:
 		return "", "No change. Which known project did you mean? " + strings.Join(p.choices(), ", ")
 	default:
-		for j, id := range matches {
-			matches[j] = p.label(id)
-		}
 		slices.Sort(matches)
 		return "", "No change. Which project did you mean? Repeat the instruction with " + strings.Join(
 			matches,
