@@ -85,16 +85,41 @@ func (s *Store) AllCronJobs(ctx context.Context) ([]CronJob, error) {
 	return cronJobsOf(rows), nil
 }
 
+// AdvanceCron moves a due job past the upgrade cutoff in the same transaction
+// that preserves its outstanding fire for inspection.
+type AdvanceCron struct {
+	Session, ID string
+	Final       bool
+}
+
+func (a AdvanceCron) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
+	if a.Final {
+		n, err := q.DeleteCronJob(ctx, sqlcgen.DeleteCronJobParams{Session: a.Session, JobID: a.ID})
+		if err != nil {
+			return fmt.Errorf("remove held cron job %s: %w", a.ID, err)
+		}
+		if n != 1 {
+			return ErrSchedulingConflict
+		}
+		return nil
+	}
+	return setCronFired(ctx, q, a.ID, now)
+}
+
 // SetCronFired sets the last fire of job id to at.
 func (s *Store) SetCronFired(ctx context.Context, id string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := queries.SetCronJobFired(ctx, sqlcgen.SetCronJobFiredParams{
-			LastFireAt: unixOrZero(at), JobID: id,
-		}); err != nil {
-			return fmt.Errorf("set cron job %s fired: %w", id, err)
-		}
-		return nil
+		return setCronFired(ctx, queries, id, at)
 	})
+}
+
+func setCronFired(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) error {
+	if err := q.SetCronJobFired(ctx, sqlcgen.SetCronJobFiredParams{
+		LastFireAt: unixOrZero(at), JobID: id,
+	}); err != nil {
+		return fmt.Errorf("set cron job %s fired: %w", id, err)
+	}
+	return nil
 }
 
 // DeleteSessionCronJobs deletes every cron job of session and returns how many it deleted.
