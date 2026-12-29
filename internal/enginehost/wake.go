@@ -41,14 +41,15 @@ type wakeView struct {
 }
 type wakeSchedule struct {
 	wakeView
-	Actor   string          `json:"actor"`
-	Kind    string          `json:"kind"`
-	Goal    string          `json:"goal,omitempty"`
-	Design  string          `json:"design,omitempty"`
-	After   int64           `json:"after,omitempty"`
-	Scoped  map[string]bool `json:"scopedCommands,omitempty"`
-	version int64
-	held    []string
+	Actor    string          `json:"actor"`
+	Kind     string          `json:"kind"`
+	Goal     string          `json:"goal,omitempty"`
+	Design   string          `json:"design,omitempty"`
+	After    int64           `json:"after,omitempty"`
+	Scoped   map[string]bool `json:"scopedCommands,omitempty"`
+	progress *wakeProgress
+	version  int64
+	held     []string
 }
 
 func wakeKey(actor, kind, id string) string {
@@ -385,6 +386,7 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 	if saveErr := c.saveWake(ctx, w, now, false, ops...); saveErr != nil {
 		return wakeView{}, saveErr
 	}
+	c.rememberProgress(w)
 	c.Wake()
 	return w.wakeView, nil
 }

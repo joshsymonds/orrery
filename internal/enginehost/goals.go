@@ -41,6 +41,7 @@ type Goals struct {
 	mu           sync.Mutex
 	wakeCache    map[string]wakeSchedule
 	Now          func() time.Time
+	CommandPass  func() WakeCommandRead
 	CommandScope func(context.Context, string, string) (bool, error)
 	Command      func(context.Context, string, string) (string, time.Time, error)
 	Design       func(context.Context, string, string) (string, bool, bool, error)

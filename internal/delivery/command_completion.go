@@ -219,6 +219,10 @@ func (c *Controller) directorCommandResult(
 	if err != nil {
 		return "", time.Time{}, err
 	}
+	return s.directorCommandResult(j, actor, op)
+}
+
+func (s *state) directorCommandResult(j *job, actor, op string) (string, time.Time, error) {
 	if s.DirectorSession != actor || s.Generation != j.Attempt.Agreement || j.directorAttempt(s) == nil ||
 		!s.canWakeDirector() && !s.directorWakePaused() {
 		return "", time.Time{}, denied("use the active Director conversation")

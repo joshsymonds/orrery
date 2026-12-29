@@ -407,7 +407,7 @@ func (s *Store) ApplyEngine(ctx context.Context, ops []EngineOp, now time.Time) 
 			}
 		}
 		return nil
-	})
+	}, ops...)
 }
 
 func (op EngineAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {

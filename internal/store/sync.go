@@ -458,7 +458,12 @@ func (q *writerQueue) gate() *semaphore.Weighted {
 // Each independent scope has a reserved connection. All other operations
 // take both transaction locks in database order. Notify after release
 // so callbacks can safely open another transaction on the same pool.
-func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(sqlcgen.DBTX) error) error {
+func (s *Store) writeScoped(
+	ctx context.Context,
+	scope postgres.Scope,
+	fn func(sqlcgen.DBTX) error,
+	ops ...EngineOp,
+) error {
 	p := s.db
 	switch scope {
 	case postgres.Receipt:
@@ -490,6 +495,7 @@ func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(s
 		}
 		return nil
 	})
+	s.wakeChanges.record(ops)
 	gate.Release(1)
 	if err == nil {
 		timer.ran("COMMIT")
