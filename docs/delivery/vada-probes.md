@@ -290,15 +290,16 @@ These journeys use a stand-in that enforces the supervisor's contract. `TestRoll
 so they report the same machine name, and `sh` stands in for `ssh`. A run between real machines is still owed before the
 first unattended rollout. `just check-changed` runs these journeys when the probe changed.
 
-## Paired v7 and v8 probe
+## Paired v8 and v9 probe
 
 The [coordinated library](../../scripts/delivery/probes/coordinated.py) uses separate records for each selected
-worker. It snapshots the v7 pair and retrieves its command before shutdown. After the [serving endpoint check](vada-fleet.md#coordinated-protocol-and-schema-change)
-it requires v8 registration, the selected processes and revision, a fresh typed command, and retrieval of both
+worker. It checks a v8 snapshot and retrieves its command before shutdown. After the [serving endpoint check](vada-fleet.md#coordinated-protocol-and-schema-change)
+it requires v9 registration, the selected processes and revision, a fresh typed command, and retrieval of both
 original results. It compares releases, sessions, holders and outstanding commands with the original snapshot.
 The standing executor must run the follow phase independently for outstanding results. A coordinated record
-cannot satisfy an ordinary supervised promotion. Only a simulated v7 and v8 pair was exercised. It did
-not test a change of service names, sockets or state paths.
+cannot satisfy an ordinary supervised promotion. The current simulation uses Vada endpoints on both
+sides. It cannot observe a v0.107.0 controller in place. The [fleet transition](vada-fleet.md#moving-from-v01070-to-protocol-9)
+requires separate proof across service names, sockets and state paths.
 
 New command evidence retains the full first terminal CLI response. Replay and retrieval must agree with it.
 An older record containing only selected fields cannot establish that comparison. Keep the original evidence
