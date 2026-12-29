@@ -167,7 +167,7 @@ func TestRemoteSnapshotLease(t *testing.T) {
 // Redirect the gitfile or commondir through an external symlink without
 // touching either checkout. Both identity reads see the original clone.
 func TestSnapshotGitRedirect(t *testing.T) {
-	for _, marker := range []string{".git", "commondir"} {
+	for _, marker := range []string{".git", "parent", "commondir"} {
 		t.Run(marker, func(t *testing.T) {
 			root := t.TempDir()
 			repo := replacementRepos(t, root, true)
@@ -190,9 +190,16 @@ func TestSnapshotGitRedirect(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if marker == ".git" {
+			switch marker {
+			case ".git":
 				write(admin, "gitdir: ../current/.git\n")
-			} else {
+			case "parent":
+				// Git discovers the marker above its configured worktree.
+				for _, clone := range []string{repo, repo + "-new"} {
+					roleGit(t, clone, "config", "core.worktree", dir)
+				}
+				write(filepath.Join(root, ".git"), "gitdir: "+root+"/current/.git\n")
+			case "commondir":
 				if err := os.Mkdir(admin, 0700); err != nil {
 					t.Fatal(err)
 				}
