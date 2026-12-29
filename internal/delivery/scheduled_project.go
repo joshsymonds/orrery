@@ -46,41 +46,36 @@ func (c *Controller) scheduledProjects() (map[string]string, error) {
 		return nil, fmt.Errorf("list scheduled projects: %w", err)
 	}
 	for _, file := range files {
-		name := file.Name()
-		var env *v1.ProjectEnvironment
-		switch {
-		case strings.HasPrefix(name, "source-"):
-			env = new(v1.ProjectEnvironment)
-			if failure := readPrivate(profilePath(c.root, name), env); failure != nil {
-				continue
+		if env := c.namedEnvironment(file.Name()); env != nil {
+			if project := projectOf(env); project != "" {
+				out[project] = filepath.Dir(env.Repository)
 			}
-			if sourceKey(env) != name {
-				continue
-			}
-		case strings.HasPrefix(name, "name-git-"):
-			// One current name per common directory, even if older linked
-			// worktrees still have outstanding orders under the old path.
-			var version string
-			if readPrivate(profilePath(c.root, name), &version) != nil || !strings.HasPrefix(version, "git-") ||
-				!filepath.IsLocal(version) {
-				continue
-			}
-			p, failure := c.approvedProfile(version)
-			if failure != nil {
-				continue
-			}
-			env = p.Public
-			if name != "name-"+projectOf(env) {
-				continue
-			}
-		default:
-			continue
-		}
-		if project := projectOf(env); project != "" {
-			out[project] = filepath.Dir(env.Repository)
 		}
 	}
 	return out, nil
+}
+
+// One damaged record should not hide unrelated projects from the owner.
+func (c *Controller) namedEnvironment(name string) *v1.ProjectEnvironment {
+	switch {
+	case strings.HasPrefix(name, "source-"):
+		var env v1.ProjectEnvironment
+		if readPrivate(profilePath(c.root, name), &env) == nil && sourceKey(&env) == name {
+			return &env
+		}
+	case strings.HasPrefix(name, "name-git-"):
+		// One current name per common directory, even if older linked
+		// worktrees still have outstanding orders under the old path.
+		var version string
+		if readPrivate(profilePath(c.root, name), &version) != nil || !strings.HasPrefix(version, "git-") ||
+			filepath.Base(version) != version {
+			return nil
+		}
+		if p, err := c.approvedProfile(version); err == nil && name == "name-"+projectOf(p.Public) {
+			return p.Public
+		}
+	}
+	return nil
 }
 
 func identifyCheckout(ctx context.Context, dir string) (*wire.CheckoutIdentity, error) {
@@ -304,7 +299,7 @@ func (c *Controller) checkHostTools(version string) error {
 	}
 	key := sourceWithIDs(e, id.CommonId, id.AdminId)
 	for _, name := range []string{key, publicationPrefix + key} {
-		if _, err := os.Lstat(profilePath(c.root, name)); !errors.Is(err, os.ErrNotExist) {
+		if _, failure := os.Lstat(profilePath(c.root, name)); !errors.Is(failure, os.ErrNotExist) {
 			return stale("resubmit with the approved project environment")
 		}
 	}

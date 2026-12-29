@@ -221,7 +221,7 @@ func (s *state) crowded(m *member, q Request, need Resources) []Reason {
 	return others.conflicts(m.Host, q, need, free)
 }
 
-func (o occupancy) conflicts(h Host, q Request, need, free Resources) []Reason {
+func (o *occupancy) conflicts(h Host, q Request, need, free Resources) []Reason {
 	var out []Reason
 	add := func(code ReasonCode, detail string) {
 		out = append(out, Reason{Code: code, Host: h.ID, Detail: detail})
