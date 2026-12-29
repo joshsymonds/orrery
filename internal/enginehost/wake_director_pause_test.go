@@ -135,7 +135,6 @@ func startWakePrompt(ctx context.Context, db *store.Store, r DeliverRequest, now
 }
 
 func TestWakeMixedPause(t *testing.T) {
-	t.Parallel()
 	db, _ := openStore(t)
 	now := fixedClock()
 	due := now.Add(time.Hour)
@@ -150,7 +149,6 @@ func TestWakeMixedPause(t *testing.T) {
 		{name: "unsent-all", mode: "all", busy: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			ctx, actor := t.Context(), tc.name
 			addSessions(t, db, actor)
 			var paused, busy bool
