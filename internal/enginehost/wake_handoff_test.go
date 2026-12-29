@@ -24,7 +24,9 @@ func TestWakeBusyCoverage(t *testing.T) {
 	addSessions(t, db, actor)
 	busy, mandatory, stamp := true, false, "base"
 	var sent []string
-	c := Goals{DB: db, Wake: func() {},
+	c := Goals{
+		DB:      db,
+		Wake:    func() {},
 		Command: func(context.Context, string, string) (string, time.Time, error) { return "passed", now, nil },
 		Design:  func(context.Context, string, string) (string, bool, bool, error) { return stamp, true, mandatory, nil },
 		DeliverEvent: func(ctx context.Context, r DeliverRequest) error {
@@ -33,7 +35,8 @@ func TestWakeBusyCoverage(t *testing.T) {
 			}
 			sent = append(sent, r.PromptID)
 			return startWakePrompt(ctx, db, r, now)
-		}}
+		},
+	}
 	if err := c.CommandPending(ctx, actor, "hit"); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +70,13 @@ func TestWakeLegacyAndDigest(t *testing.T) {
 	addSessions(t, db, actor)
 	ids := []string{"a", "b"}
 	for _, id := range ids {
-		if err := db.ApplyEngine(ctx, []store.EngineOp{store.StepAdd{ID: id, Agent: "research", Prompt: "check", Caller: store.Caller{Session: actor}}}, now); err != nil {
+		if err := db.ApplyEngine(
+			ctx,
+			[]store.EngineOp{
+				store.StepAdd{ID: id, Agent: "research", Prompt: "check", Caller: store.Caller{Session: actor}},
+			},
+			now,
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +88,11 @@ func TestWakeLegacyAndDigest(t *testing.T) {
 		t.Error(err)
 	}
 	for _, id := range ids {
-		if err := db.ApplyEngine(ctx, []store.EngineOp{store.StepEnd{ID: id, End: "done", Status: "passed"}}, now); err != nil {
+		if err := db.ApplyEngine(
+			ctx,
+			[]store.EngineOp{store.StepEnd{ID: id, End: "done", Status: "passed"}},
+			now,
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,7 +103,12 @@ func TestWakeLegacyAndDigest(t *testing.T) {
 	if err = c.saveWake(ctx, digest, now, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.registerWake(ctx, actor, wake.Request{ID: digest.ID, At: now.Add(time.Hour).Format(time.RFC3339)}, now); err == nil {
+	if _, err = c.registerWake(
+		ctx,
+		actor,
+		wake.Request{ID: digest.ID, At: now.Add(time.Hour).Format(time.RFC3339)},
+		now,
+	); err == nil {
 		t.Error("explicit wait shadowed digest")
 	}
 	view, err := c.inspectWake(ctx, actor, digest.ID)
@@ -106,8 +124,12 @@ func TestWakeGoalReceiptAccess(t *testing.T) {
 	const actor = "director"
 	addSessions(t, db, actor)
 	var access error
-	c := Goals{DB: db, Wake: func() {}, CommandScope: func(context.Context, string, string) (bool, error) { return true, nil },
-		Command: func(context.Context, string, string) (string, time.Time, error) { return "passed", now, access }}
+	c := Goals{
+		DB:           db,
+		Wake:         func() {},
+		CommandScope: func(context.Context, string, string) (bool, error) { return true, nil },
+		Command:      func(context.Context, string, string) (string, time.Time, error) { return "passed", now, access },
+	}
 	var g goal.State
 	if err := g.Set(actor, goalOwner, goal.Spec{Objective: "observe"}, now); err != nil {
 		t.Fatal(err)
@@ -176,7 +198,10 @@ func TestGoalDiscardReceipt(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		apply(store.EnginePrompt{ID: id, Sender: store.PromptSenderCron, PromptID: key, WriteID: "lost"}, store.EnginePromptState{ID: id, WriteID: "lost", State: store.PromptQueued})
+		apply(
+			store.EnginePrompt{ID: id, Sender: store.PromptSenderCron, PromptID: key, WriteID: "lost"},
+			store.EnginePromptState{ID: id, WriteID: "lost", State: store.PromptQueued},
+		)
 		if id == "after" {
 			observe()
 		}
@@ -191,7 +216,10 @@ func TestGoalDiscardReceipt(t *testing.T) {
 		if !g.Ready || g.Continuations != 0 {
 			t.Errorf("%s lost continuation %+v", id, g)
 		}
-		apply(store.EnginePrompt{ID: id, Sender: store.PromptSenderEvent, PromptID: key, WriteID: "retry"}, store.EnginePromptState{ID: id, WriteID: "retry", State: store.PromptStarted})
+		apply(
+			store.EnginePrompt{ID: id, Sender: store.PromptSenderEvent, PromptID: key, WriteID: "retry"},
+			store.EnginePromptState{ID: id, WriteID: "retry", State: store.PromptStarted},
+		)
 		observe()
 		if g.Ready || g.Continuations != 1 {
 			t.Errorf("%s started %+v", id, g)
@@ -218,7 +246,11 @@ func TestWakeQueuedAccess(t *testing.T) {
 	startRun(t, writer)
 	m := NewManager(Config{Store: db, Writer: writer, Now: fixedClock})
 	var paused bool
-	c := Goals{DB: db, Manager: m, Wake: func() {}, CommandScope: func(context.Context, string, string) (bool, error) { return true, nil },
+	c := Goals{
+		DB:           db,
+		Manager:      m,
+		Wake:         func() {},
+		CommandScope: func(context.Context, string, string) (bool, error) { return true, nil },
 		Command: func(context.Context, string, string) (string, time.Time, error) {
 			if paused {
 				return "", time.Time{}, connect.NewError(connect.CodeFailedPrecondition, errors.New("paused"))
@@ -226,9 +258,22 @@ func TestWakeQueuedAccess(t *testing.T) {
 			return "passed", now, nil
 		},
 		DeliverEvent: func(ctx context.Context, r DeliverRequest) error {
-			return db.ApplyEngine(ctx, []store.EngineOp{store.EnginePrompt{ID: actor, Sender: store.PromptSenderEvent, Text: r.Text, PromptID: r.PromptID, WriteID: "sensitive"},
-				store.EnginePromptState{ID: actor, WriteID: "sensitive", State: store.PromptQueued}}, now)
-		}}
+			return db.ApplyEngine(
+				ctx,
+				[]store.EngineOp{
+					store.EnginePrompt{
+						ID:       actor,
+						Sender:   store.PromptSenderEvent,
+						Text:     r.Text,
+						PromptID: r.PromptID,
+						WriteID:  "sensitive",
+					},
+					store.EnginePromptState{ID: actor, WriteID: "sensitive", State: store.PromptQueued},
+				},
+				now,
+			)
+		},
+	}
 	if err := c.PrepareWakes(ctx); err != nil {
 		t.Fatal(err)
 	}

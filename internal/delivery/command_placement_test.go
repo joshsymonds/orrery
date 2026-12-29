@@ -115,7 +115,16 @@ func TestRemoteBindingGrant(t *testing.T) {
 }
 
 func TestCommandIdentity(t *testing.T) {
-	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	root := t.TempDir()
+	controller := func() *Controller {
+		c := New(nil, nil, root, "local", nil, nil)
+		c.CommandPending = func(_ context.Context, actor, op string) error {
+			t.Errorf("synchronous submission registered %s/%s", actor, op)
+			return nil
+		}
+		return c
+	}
+	c := controller()
 	dir := t.TempDir()
 	req := &v1.RunCommandRequest{
 		OperationId: "one",
@@ -129,6 +138,21 @@ func TestCommandIdentity(t *testing.T) {
 			t.Fatalf("result %v %v", got, err)
 		}
 	}
+	// Reconnect with a different await preference. The original submission
+	// determines whether this consumer is owed a wake.
+	c = controller()
+	req.Await = false
+	if replay, err := c.runCommand(
+		t.Context(),
+		"actor",
+		"local",
+		dir,
+		req,
+	); err != nil || replay.Phase != passed ||
+		replay.Output != "x\n" {
+		t.Fatal(replay, err)
+	}
+	c = controller()
 	req.Host = "other"
 	if _, err := c.runCommand(t.Context(), "actor", "local", dir, req); err == nil {
 		t.Fatal("changed host accepted")

@@ -39,13 +39,6 @@ func TestCommandWakeFirstSubmission(t *testing.T) {
 		t.Fatalf("await %s, changed %d", phase, changed)
 	}
 	run(q)
-	q = &v1.RunCommandRequest{OperationId: "sync", Argv: []string{"true"}, Await: true}
-	if phase := run(q); phase != passed {
-		t.Fatal(phase)
-	}
-	q.Await = false
-	run(q)
-	run(&v1.RunCommandRequest{OperationId: "sync"})
 	if !slices.Equal(pending, []string{"actor/async"}) {
 		t.Fatalf("replay changed obligations %v", pending)
 	}

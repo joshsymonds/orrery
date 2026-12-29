@@ -63,15 +63,15 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 	g.Revision = version + 1
 	data, err := json.Marshal(g)
 	return store.GoalWrite{
-			ID:      g.Session,
-			Version: g.Revision,
-			Active:  g.Open() || g.Settling,
-			Launch:  version == 0 && !g.Ready,
-			Resumed: g.Resumed,
-			Data:    data,
-		}, errors.Join(
-			err,
-		)
+		ID:      g.Session,
+		Version: g.Revision,
+		Active:  g.Open() || g.Settling,
+		Launch:  version == 0 && !g.Ready,
+		Resumed: g.Resumed,
+		Data:    data,
+	}, errors.Join(
+		err,
+	)
 }
 
 func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
@@ -905,7 +905,8 @@ func (c *Goals) establish(
 	return c.setOwnerGoal(ctx, g, actor, a, now)
 }
 func (c *Goals) ready(g *goal.State) bool {
-	return g.Status == goalActive && g.Ready && g.QueuedWrite == "" && !c.Manager.goalBusy(g.Session) && !c.Manager.waitingAttach(g.Session)
+	return g.Status == goalActive && g.Ready && g.QueuedWrite == "" && !c.Manager.goalBusy(g.Session) &&
+		!c.Manager.waitingAttach(g.Session)
 }
 
 // A queued owner continuation can still be discarded. Retain the write

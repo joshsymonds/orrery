@@ -165,7 +165,8 @@ func (w *wakeSchedule) coverage(op *store.WakeWrite) {
 			}
 		}
 	}
-	if w.Status == wakePending || w.Status == wakeCancelled || (w.revocable() || w.Kind == wakeCommand) && !op.Finished {
+	if w.Status == wakePending || w.Status == wakeCancelled ||
+		(w.revocable() || w.Kind == wakeCommand) && !op.Finished {
 		return
 	}
 	for _, r := range w.Results {
