@@ -250,16 +250,32 @@ func TestGoalEmpty(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
 	wantExit(t, p.orrery(t, "goal", "set", d.Session, "objective"), 0)
-	for range 2 {
+	// The owner set this Goal during an ordinary turn. Only the following
+	// three Goal turns count towards the empty-turn limit.
+	var g struct {
+		Status, Reason string
+		Empty          int
+	}
+	for empty := range 3 {
 		d.send(t, fields{"prose": ""})
-		d = p.goalPeer(t)
+		d = p.startedConversation(t, d.Session)
+		view := d.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+		if err := json.Unmarshal([]byte(view), &g); err != nil || g.Status != "active" || g.Empty != empty {
+			t.Fatalf("want active Goal after %d empty Goal turns, got %s: %v", empty, view, err)
+		}
 	}
 	d.send(t, fields{"prose": ""})
 	waittest.Until(t, nil, "goal stops on repeated empty turns", func() bool {
 		out := p.orrery(t, "goal", "get", d.Session)
-		return strings.Contains(out.stdout, "blocked")
+		if err := json.Unmarshal([]byte(out.stdout), &g); err != nil {
+			t.Fatal(err)
+		}
+		return g.Status == "blocked"
 	})
-	p.assertGoalTurns(t, 3)
+	if g.Empty != 3 || g.Reason != "three turns without progress" {
+		t.Fatal(g)
+	}
+	p.assertGoalTurns(t, 4)
 }
 
 func TestGoalLimit(t *testing.T) {
