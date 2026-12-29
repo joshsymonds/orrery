@@ -681,14 +681,6 @@ func (g grants) host(project, host string) (*v1.HostGrant, error) {
 // projectAllowed checks a previously selected host against the current
 // membership and hard project rules, independently of temporary occupancy.
 func (c *Controller) projectAllowed(ctx context.Context, host, project string) bool {
-	snap, err := c.ledger.Active(ctx)
-	if err != nil {
-		return false
-	}
-	for _, st := range snap.Hosts {
-		if st.Host.ID == host {
-			return st.Owner.ProjectReason(project) == nil
-		}
-	}
-	return false
+	st, err := c.hostStatus(ctx, host)
+	return err == nil && st != nil && st.Owner.ProjectReason(project) == nil
 }
