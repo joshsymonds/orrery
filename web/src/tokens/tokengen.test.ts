@@ -64,7 +64,7 @@ const chOf = (line: string): number => {
 };
 const numeric = (a: number, b: number): number => a - b;
 
-test("TokenGen: --check on the repository exits 0, so the four committed outputs equal what gen-tokens.mjs writes from tokens.json", () => {
+test("TokenGen: --check on the repository exits 0, so the five committed outputs equal what gen-tokens.mjs writes from tokens.json", () => {
   const result = run(["--check"]);
   assert.equal(result.status, 0, result.stderr);
 });
@@ -117,6 +117,8 @@ test("TokenGen: web/visual/system/tokens.css follows meta.css: ink.1 is --o-ink-
 
 test("Shared tab colors on Android match the desktop swatches", () => {
   const accents = JSON.parse(read("web/src/desktop/accents.json"));
+  // Existing Android installations refer to the first six swatches by index.
+  assert.deepEqual(Object.keys(accents).slice(0, 6), ["Rose", "Amber", "Mint", "Sky", "Iris", "Pink"]);
   for (const [name, hex] of Object.entries(accents)) {
     assert.equal(tokens.palette["tab" + name], hex);
   }

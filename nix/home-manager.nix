@@ -95,7 +95,7 @@ let
           laptop = "100.64.0.2";
         };
         description = ''
-          Remote form only, which requires it. Tailnet address of each host of the fleet, keyed by orrery name. The
+          Remote form only, which requires it. Tailnet address of each host of the fleet, keyed by Vada name. The
           controller's address is included, and the node dials its relay there.
         '';
       };
@@ -156,7 +156,7 @@ let
         example = "/run/current-system/sw/bin/tmux-status";
         description = ''
           Absolute path of the host's status command (`tmux-status --json`), which the agent runs for the stats of its
-          health. Passed to the agent as `--host-status-cmd`, as `orrery serve`'s `--host-status-cmd` takes it. Unset,
+          health. Passed to the agent as `--host-status-cmd`, as `vada serve`'s `--host-status-cmd` takes it. Unset,
           the agent sends its health with no stats.
         '';
       };
@@ -204,7 +204,7 @@ let
 
         systemd.user.services.orrery-node = {
           Unit = {
-            Description = "orrery node: agent of the fleet controller";
+            Description = "Vada fleet node";
             StartLimitIntervalSec = 0;
           };
 
@@ -261,13 +261,13 @@ in
   imports = [ fleet ];
 
   options.programs.orrery = {
-    enable = lib.mkEnableOption "orrery, tmux pane state for Claude Code sessions";
+    enable = lib.mkEnableOption "Vada coding agent workspace";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
       defaultText = lib.literalExpression "orrery's packages.<system>.default";
-      description = "The orrery package to install and run.";
+      description = "The Vada package to install and run.";
     };
 
     remoteHost = lib.mkOption {
@@ -307,11 +307,11 @@ in
       ];
       description = ''
         Directory trees the intent picker lists. For each root, `p` lists its
-        subdirectories down to `depth` levels, after the directories `orrery`
+        subdirectories down to `depth` levels, after the directories Vada
         already knows from its sessions, archive and store, and the children
         of `~/Personal`, capped at 300 entries. Written to
         `$XDG_CONFIG_HOME/orrery/roots` (or `~/.config/orrery/roots`), which
-        `orrery open` and the tree's `N` read. Empty writes no roots file.
+        `vada open` and the tree's `N` read. Empty writes no roots file.
       '';
     };
 

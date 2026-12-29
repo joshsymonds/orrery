@@ -179,7 +179,7 @@ web-check:
     # machine. The run as a whole has no budget.
     node --test --test-timeout=120000 $(find web/build -name '*.test.mjs' | sort)
 
-# Write the design tokens from tokens.json: tokens.css, web/src/tokens.css, web/src/tokens/rules.ts and OrreryTokens.kt.
+# Write the design tokens from tokens.json: tokens.css, web/src/tokens.css, web/src/tokens/rules.ts, accents.json and OrreryTokens.kt.
 tokens:
     node web/visual/system/gen-tokens.mjs
 
