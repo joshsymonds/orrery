@@ -202,7 +202,7 @@ func checkCheckoutReplacement(t *testing.T, restore bool) {
 set -e
 "$REAL_GIT" "$@"
 case " $* " in
-  *" --git-common-dir "*)
+  *" --is-inside-work-tree "*)
     if [ "$SWAP_BACK" = yes ] && [ -d "$REPO-new" ]; then
       mv "$REPO" "$REPO-away"; mv "$REPO-new" "$REPO"
     fi;;
