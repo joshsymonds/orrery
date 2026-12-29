@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -706,6 +707,11 @@ func TestScheduledShipperHost(t *testing.T) {
 	if by := o.workerAttempt(&flight{}).GetGuard().GetStartBy(); by != until {
 		t.Errorf("worker permit ends at %d, want %d", by, until)
 	}
+	h := schedulerBuilder()
+	h.ID = "worker"
+	if err = y.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
 	y.edit("list", func(s *state) { s.attempt(a.Id).Host = "worker" })
 	if ok, failure := y.Controller.wanted(ctx, o); failure != nil || !ok {
 		t.Error("scheduled host lost demand after adoption", failure)
@@ -714,7 +720,34 @@ func TestScheduledShipperHost(t *testing.T) {
 	adopted := s.attempt(a.Id)
 	adopted.Host = "other"
 	if y.authorizeDelivery(ctx, s, adopted, "") == nil {
-		t.Error("unapproved host accepted")
+		t.Error("unenrolled host accepted")
+	}
+	h.ID = "other"
+	if err = y.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if err = y.authorizeDelivery(ctx, s, adopted, ""); err != nil {
+		t.Fatal("legacy worker list blocked new public host", err)
+	}
+	snap := schedulerSnapshot(t, y.Controller)
+	for _, st := range snap.Hosts {
+		if st.Host.ID == h.ID {
+			if err = y.ledger.ApplyPolicy(
+				ctx,
+				fleet.PolicyChange{
+					Host:     h.ID,
+					Project:  o.Request.Project,
+					Revision: st.Owner.Revision,
+					Message:  "restrict",
+					Action:   "exclude",
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if y.authorizeDelivery(ctx, s, adopted, "") == nil {
+		t.Error("excluded host accepted")
 	}
 	adopted.Host = "worker"
 	r := &receipt{Execution: a.Execution, Ended: y.Controller.now().UnixMilli()}

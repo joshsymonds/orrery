@@ -81,6 +81,7 @@ type projectView struct {
 
 type threadDirectory struct {
 	retained     map[projectLocation]map[string]string
+	originals    map[string][]*v1.ProjectCheckout // original checkouts by retained repository, including closed Designs
 	projects     map[string]*projectView
 	aliases      map[string]projectLocation
 	roots        map[projectLocation]projectLocation
@@ -186,6 +187,7 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 	}
 	d := &threadDirectory{
 		retained:     map[projectLocation]map[string]string{},
+		originals:    map[string][]*v1.ProjectCheckout{},
 		projects:     map[string]*projectView{},
 		aliases:      map[string]projectLocation{},
 		roots:        map[projectLocation]projectLocation{},
@@ -480,6 +482,7 @@ func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadR
 
 func (d *threadDirectory) indexRetainedSource(c *Controller, design *v1.Design) {
 	if loc, repo, ok := c.checkoutLocation(design); ok {
+		d.originals[repo] = append(d.originals[repo], design.Checkout)
 		if loc.host == "" {
 			if workspace.CheckoutID(loc.dir) == design.Checkout.CheckoutId {
 				d.mapWorkspace(loc, localProject(repo))

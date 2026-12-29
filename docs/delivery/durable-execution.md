@@ -78,7 +78,8 @@ each get their own inputs. A dependency command runs when its declared outputs a
 outputs, HEAD and cleanliness before handing off the tree. Installation must leave only ignored
 outputs. Keep credentials out of derivations and the store. An authorized process can disclose what it
 reads. Same-user processes share access to the account. This is no sandbox. Remote commands require [placement authority](placement.md).
-[Scheduling](fleet-scheduling.md) also requires a project grant and explicit binding permission.
+[Scheduling](fleet-scheduling.md) uses enrolled hosts by default for public inputs.
+Private bindings require the project binding permission and separate scheduling consent.
 
 ## Reuse a trusted Release
 

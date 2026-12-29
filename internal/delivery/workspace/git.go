@@ -134,6 +134,12 @@ func HostProfile(ctx context.Context, repo string) bool {
 	return err == nil && strings.TrimSpace(text) == "host"
 }
 
+// HasEntry distinguishes an absent entry from failure to read the tree.
+func HasEntry(ctx context.Context, repo, revision, name string) (bool, error) {
+	out, err := git(ctx, repo, nil, "ls-tree", "-z", revision, "--", name)
+	return out != "", err
+}
+
 // Object resolves a tracked input without reading it from a different checkout.
 func Object(ctx context.Context, repo, revision, name string) string {
 	out, err := git(ctx, repo, nil, "rev-parse", "--verify", "--end-of-options", revision+":"+name)

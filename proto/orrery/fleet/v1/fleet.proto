@@ -1427,6 +1427,8 @@ enum CommandOperation {
   COMMAND_OPERATION_SAMPLE = 7;
   COMMAND_OPERATION_SNAPSHOT = 8;
   COMMAND_OPERATION_PROJECT = 9;
+  // Resolve checkout identity at role placement without creating a pack.
+  COMMAND_OPERATION_CHECKOUT = 10;
 }
 
 // CommandWork addresses one durable spool. Only stage carries the job.
@@ -1505,6 +1507,8 @@ message CommandArtifact {
 }
 
 message CommandSource {
+  // Identifies the checkout on the source node, independent of the destination.
+  CheckoutIdentity checkout = 11;
   string revision = 1;
   string base = 2;
   string tree = 3;
@@ -1515,6 +1519,13 @@ message CommandSource {
   int64 size = 8;
   string comparison = 9;
   int64 excluded = 10;
+}
+
+message CheckoutIdentity {
+  string common = 1;
+  string admin = 2;
+  string common_id = 3;
+  string admin_id = 4;
 }
 
 message CommandEdit {
@@ -1546,6 +1557,7 @@ message CommandUse {
 
 // Public configuration from the source host. No bindings or execution rights.
 message CommandProject {
+  CheckoutIdentity checkout = 5;
   string checkout_id = 1;
   string revision = 2;
   string configuration = 3;

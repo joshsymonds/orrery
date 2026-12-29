@@ -39,19 +39,11 @@ func (v *variant) assignment() string {
 // decide returns what to start now. When feasible plans differ in ways policy does not settle, it starts what they
 // agree on and records an Offer for the rest.
 func (pl *planner) decide() ([]start, string) {
-	first, rest := pl.contested()
-	if len(first) == 0 {
-		return nil, ""
+	options, rest, why := pl.choices()
+	if len(options) == 0 {
+		return pl.fill(rest, nil), why
 	}
-	chosen := pl.variant(first, false)
-	options := []*variant{chosen}
-	why := "ranked first among work that fits"
-	if slices.Contains(chosen.plan.started, false) || chosen.metrics.CeilingMicros > 0 {
-		options = pl.alternatives(chosen, first)
-	}
-	if options[0] != chosen {
-		chosen, why = options[0], "starts more waiting work than strict arrival order"
-	}
+	chosen := options[0]
 	starts := chosen.plan.starts
 	var others []*planner
 	if len(options) > 1 {
@@ -72,12 +64,93 @@ func (pl *planner) decide() ([]start, string) {
 	return append(slices.Clone(starts), pl.fill(rest, others)...), why
 }
 
+// A preference can bring a job into the search window ahead of an
+// earlier peer. If it would start or hold a different host, return it
+// to the ordinary queue before offering any plan. Each retry shrinks
+// the window, and fill still considers every deferred job.
+func (pl *planner) choices() ([]*variant, []*job, string) {
+	const ranked = "ranked first among work that fits"
+	first, rest := pl.contested()
+	pl.peers = solePeers(first, rest, []*planner{pl})
+	for len(first) > 0 {
+		chosen := pl.variant(first, false)
+		options := []*variant{chosen}
+		if slices.Contains(chosen.plan.started, false) || chosen.metrics.CeilingMicros > 0 {
+			options = pl.alternatives(chosen, first)
+		}
+		if j := crossedFallback(options, first, rest); j != nil {
+			first = slices.DeleteFunc(first, func(candidate *job) bool { return candidate == j })
+			i, _ := slices.BinarySearchFunc(rest, j, compareRank)
+			rest = slices.Insert(rest, i, j)
+			continue
+		}
+		if options[0] != chosen {
+			return options, rest, "starts more waiting work than strict arrival order"
+		}
+		return options, rest, ranked
+	}
+	pl.free = false
+	return nil, rest, ranked
+}
+
+func crossedFallback(options []*variant, first, rest []*job) *job {
+	if len(rest) == 0 || compareRank(first[len(first)-1], rest[0]) <= 0 {
+		return nil
+	}
+	// Only the oversized first turn can straddle the cut out of rank
+	// order. All its contenders are from distinct projects.
+	crossed := func(j *job) bool { return compareRank(j, rest[0]) > 0 }
+	for _, v := range options {
+		if j := v.plan.fallback(crossed); j != nil {
+			return j
+		}
+	}
+	return nil
+}
+
 func (pl *planner) variant(order []*job, free bool) *variant {
-	v := &variant{order: order, free: free, plan: pl.solve(order, free)}
+	v := pl.prefer(order, free)
 	trial := pl.fork()
-	trial.replay(order, v.plan, free)
+	trial.replay(v.order, v.plan, free)
 	v.metrics = trial.metrics(v)
 	return v
+}
+
+// Try preferred work first within a tied turn. A preference belongs to
+// the seat. If the joint plan sends a contender elsewhere, restore its
+// ordinary turn and resolve. Every retry drops at least one promotion
+// from the bounded search window.
+func (pl *planner) prefer(order []*job, free bool) *variant {
+	promote := make(map[*job]bool)
+	for _, j := range order {
+		promote[j] = j.preferred
+	}
+	for {
+		ranked := slices.Clone(order)
+		for turn := range tiedTurns(ranked) {
+			slices.SortStableFunc(turn, func(a, b *job) int { return compareBool(promote[a], promote[b]) })
+		}
+		p := pl.solve(ranked, free)
+		if j := p.fallback(func(j *job) bool { return promote[j] }); j != nil {
+			promote[j] = false
+			continue
+		}
+		return &variant{order: ranked, free: free, plan: p}
+	}
+}
+
+// Restore only the first misplaced turn. An earlier fallback can be the
+// very reason another contender lost access to its preferred host.
+func (p *plan) fallback(promoted func(*job) bool) *job {
+	for _, st := range p.starts {
+		if !st.seat.preferred && promoted(st.job) {
+			return st.job
+		}
+	}
+	if h := p.protected; h != nil && !h.seat.preferred && promoted(h.job) {
+		return h.job
+	}
+	return nil
 }
 
 func (pl *planner) metrics(v *variant) Metrics {
@@ -108,21 +181,42 @@ func (pl *planner) metrics(v *variant) Metrics {
 	return out
 }
 
+// Alternative tradeoffs must preserve a waiting project's turn and the
+// protection of a preferred waiter even if a smaller backfill fits now.
+func reorderable(a, b *job) bool {
+	return sameTier(a, b) && a.preferred == b.preferred && a.e.Request.Project == b.e.Request.Project
+}
+
+func withinTurns(first []*job, less func(a, b *job) int) []*job {
+	order := slices.Clone(first)
+	// Reorder work within the project's own turns, even when other
+	// projects have turns between them. The search window bounds this scan.
+	for i, j := range order {
+		for k := i; k > 0; {
+			k--
+			if !reorderable(order[k], j) {
+				continue
+			}
+			if less(j, order[k]) >= 0 {
+				break
+			}
+			order[i], order[k] = order[k], j
+			i = k
+		}
+	}
+	for i, j := range order {
+		if j != first[i] {
+			moved := *j
+			moved.projectTurn = first[i].projectTurn
+			order[i] = &moved
+		}
+	}
+	return order
+}
+
 // alternatives returns the plans worth considering, default first. A plan no worse in any respect and better in one
 // becomes the default. The others each improve on it in some respect and give something up.
 func (pl *planner) alternatives(ranked *variant, first []*job) []*variant {
-	within := func(less func(a, b *job) int) []*job {
-		order := slices.Clone(first)
-		for lo := 0; lo < len(order); {
-			hi := lo + 1
-			for hi < len(order) && sameTier(order[lo], order[hi]) {
-				hi++
-			}
-			slices.SortStableFunc(order[lo:hi], less)
-			lo = hi
-		}
-		return order
-	}
 	work := func(j *job) float64 {
 		st := j.seats[0]
 		return float64(st.need.share(pl.lanes[st.lane].m.Host.Capacity)) * st.est.expected.Seconds()
@@ -130,9 +224,9 @@ func (pl *planner) alternatives(ranked *variant, first []*job) []*variant {
 	found := []*variant{
 		ranked,
 		// Smallest work first starts more of it.
-		pl.variant(within(func(a, b *job) int { return cmp.Compare(work(a), work(b)) }), false),
+		pl.variant(withinTurns(first, func(a, b *job) int { return cmp.Compare(work(a), work(b)) }), false),
 		// Scarce devices first keeps them from idling behind ordinary work.
-		pl.variant(within(func(a, b *job) int {
+		pl.variant(withinTurns(first, func(a, b *job) int {
 			return cmp.Compare(len(b.e.Request.Need.Devices), len(a.e.Request.Need.Devices))
 		}), false),
 		// Unpriced hosts only spends nothing.
@@ -238,7 +332,7 @@ func (st *start) rememberBoundary(common []start) {
 		return
 	}
 	for k := range common {
-		if common[k].job == st.job {
+		if common[k].job.e == st.job.e {
 			common[k].protect(st.until)
 			return
 		}
@@ -281,9 +375,9 @@ func (pl *planner) option(id string, v *variant, differs func(*job) bool) Option
 		switch {
 		case !differs(j):
 		case started:
-			host := v.plan.starts[next-1].seat.host
-			out.Start = append(out.Start, Placement{Request: j.id(), Host: host})
-			does = append(does, fmt.Sprintf("start %s on %s", j.id(), host))
+			p := v.plan.starts[next-1].placement()
+			out.Start = append(out.Start, p)
+			does = append(does, fmt.Sprintf("start %s on %s", j.id(), p.Host))
 		default:
 			out.Wait = append(out.Wait, j.id())
 			does = append(does, "keep "+j.id()+" waiting")
@@ -353,6 +447,7 @@ func (s *state) chooseStart(policy Policy, p Placement, now time.Time, why strin
 	}
 	e.BackfillByHost = nil
 	h := s.admit(policy, e, m, now, why)
+	s.recordPlacement(p, h)
 	h.BackfillUntil = until
 	return h.Reservation, nil
 }
@@ -386,6 +481,7 @@ func (s *state) decline(o *Offer, chosen Option, p Policy, now time.Time, why st
 		}
 		e.BackfillByHost = nil
 		e.Declined, e.DeclinedUntil, e.DeclinedWhy = nil, time.Time{}, ""
+		e.LastAction, e.LastReasons = ActionWait, nil
 		for _, other := range o.Options {
 			for _, st := range other.Start {
 				// Where the chosen starts already occupy the host, the choice
@@ -394,8 +490,12 @@ func (s *state) decline(o *Offer, chosen Option, p Policy, now time.Time, why st
 					len(s.crowded(s.Hosts[st.Host], e.Request, s.demand(e.Request, s.Hosts[st.Host]))) == 0 {
 					e.DeclinedUntil, e.DeclinedWhy = until, why
 					e.Declined = append(e.Declined, st.Host)
+					e.LastReasons = append(e.LastReasons, Reason{Code: ReasonDeclined, Host: st.Host, Detail: why})
 				}
 			}
+		}
+		if len(e.Declined) == 0 {
+			e.LastReasons = []Reason{{Code: ReasonHeld, Detail: why}}
 		}
 	}
 }

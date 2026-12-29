@@ -194,6 +194,60 @@ func TestReleaseTagsOnSeededCopy(t *testing.T) {
 	}
 }
 
+func TestCopyTrackedStageFailure(t *testing.T) {
+	src := portable.Location{Host: hostexec.NewLocal(), Dir: t.TempDir()}
+	base := repo(t, src.Dir)
+	worker := func(t *testing.T, command, script string) portable.Location {
+		t.Helper()
+		bin := t.TempDir()
+		must(t, os.WriteFile(filepath.Join(bin, command), []byte("#!/bin/sh -e\n"+script), 0700))
+		h := hostexec.NewLocal()
+		path := os.Getenv("PATH")
+		h.Environ = append(os.Environ(), "PATH="+bin+":"+path, "REAL_PATH="+path)
+		return portable.Location{Host: h, Dir: filepath.Join(t.TempDir(), "review")}
+	}
+	afterFailure := func(t *testing.T, dst portable.Location, want string) []os.DirEntry {
+		t.Helper()
+		err := portable.CopyTracked(t.Context(), src, dst, base, func(id string) error {
+			t.Fatalf("recorded identity after failed setup: %q", id)
+			return nil
+		})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected %q, got %v", want, err)
+		}
+		entries, err := os.ReadDir(filepath.Dir(dst.Dir))
+		must(t, err)
+		return entries
+	}
+
+	t.Run("identity read", func(t *testing.T) {
+		dst := worker(t, "stat", `
+test -f "$4/HEAD"
+echo "identity read failed" >&2
+exit 1
+`)
+		for attempt := range 2 {
+			entries := afterFailure(t, dst, "identity read failed")
+			if len(entries) != 0 {
+				t.Errorf("attempt %d left %v", attempt+1, entries)
+			}
+		}
+	})
+
+	t.Run("stage already exists", func(t *testing.T) {
+		dst := worker(t, "mkdir", `
+PATH=$REAL_PATH
+mkdir "$@"
+echo "stage collision" >&2
+exec mkdir "$@"
+`)
+		entries := afterFailure(t, dst, "stage collision")
+		if len(entries) != 1 || !entries[0].IsDir() || !strings.HasPrefix(entries[0].Name(), ".orrery-") {
+			t.Fatalf("expected existing stage to survive, got %v", entries)
+		}
+	})
+}
+
 func TestRevisionAndRefusals(t *testing.T) {
 	ctx := t.Context()
 	h := hostexec.NewLocal()

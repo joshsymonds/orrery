@@ -39,7 +39,7 @@ func TestLocalSnapshotRejectsFilterWithoutRunningIt(t *testing.T) {
 	roleGit(t, dir, "config", "filter.marker.clean", "tee .git/ran")
 	write("tracked", "edited\n")
 	n := &v1.Schedule{Selected: true, Edits: []string{"tracked"}}
-	_, err := localSnapshot(t.Context(), dir, n, "", filepath.Join(t.TempDir(), "pack"), false)
+	_, _, err := captureCheckout(t.Context(), dir, n, "", filepath.Join(t.TempDir(), "pack"), false)
 	if !errors.Is(err, transport.ErrNonportable) {
 		t.Errorf("filtered capture: %v", err)
 	}

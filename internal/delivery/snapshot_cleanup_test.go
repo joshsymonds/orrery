@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -22,7 +24,7 @@ func snapshotPacks(t *testing.T, root string) []string {
 	t.Helper()
 	var packs []string
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err == nil && entry.Name() == packFile {
+		if err == nil && !entry.IsDir() && entry.Name() == packFile {
 			packs = append(packs, path)
 		}
 		return err
@@ -160,4 +162,219 @@ func TestRemoteSnapshotLease(t *testing.T) {
 			t.Fatalf("abandoned snapshot survived expiry: %v", err)
 		}
 	})
+}
+
+// Redirect the gitfile or commondir through an external symlink without
+// touching either checkout. Both identity reads see the original clone.
+func TestSnapshotGitRedirect(t *testing.T) {
+	for _, marker := range []string{".git", "parent", "commondir"} {
+		t.Run(marker, func(t *testing.T) {
+			root := t.TempDir()
+			repo := replacementRepos(t, root, true)
+			want := strings.TrimSpace(roleGit(t, repo, "rev-parse", "HEAD"))
+			dir := filepath.Join(root, "work")
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(root, "target")
+			if err := os.Symlink("target", filepath.Join(root, "current")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(repo, link); err != nil {
+				t.Fatal(err)
+			}
+			admin := filepath.Join(dir, ".git")
+			write := func(name, data string) {
+				t.Helper()
+				if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch marker {
+			case ".git":
+				write(admin, "gitdir: ../current/.git\n")
+			case "parent":
+				// Git discovers the marker above its configured worktree.
+				for _, clone := range []string{repo, repo + "-new"} {
+					roleGit(t, clone, "config", "core.worktree", dir)
+				}
+				write(filepath.Join(root, ".git"), "gitdir: "+root+"/current/.git\n")
+			case "commondir":
+				if err := os.Mkdir(admin, 0700); err != nil {
+					t.Fatal(err)
+				}
+				write(filepath.Join(admin, "HEAD"), "ref: "+roleGit(t, repo, "symbolic-ref", "HEAD"))
+				write(filepath.Join(admin, marker), root+"/current/.git\n")
+			}
+			q := &wire.CommandWork{
+				Operation: snapshotCommand, Execution: "redirect", Directory: dir, Snapshot: &v1.Schedule{},
+			}
+			path := os.Getenv("PATH")
+			installGitRedirect(t, root, repo, link)
+			answer, err := NodeCommand(t.Context(), root, "", q)
+			if err == nil || !exists(root, "restored") || len(snapshotPacks(t, root)) != 0 {
+				t.Fatalf("accepted redirected snapshot or retained pack: %v, %v", answer.GetSource(), err)
+			}
+
+			// The same layout must work when the external link stays put.
+			t.Setenv("PATH", path)
+			answer, err = NodeCommand(t.Context(), root, "", q)
+			src := answer.GetSource()
+			if err != nil || src.GetRevision() != want ||
+				src.GetCheckout().GetCommonId() != sourceID(filepath.Join(repo, ".git")) {
+				t.Fatalf("stable snapshot: want %s from original clone, got %v, %v", want, src, err)
+			}
+		})
+	}
+}
+
+func installGitRedirect(t *testing.T, root, repo, link string) {
+	t.Helper()
+	t.Setenv("LINK", link)
+	installSnapshotGit(t, root, repo, `
+case " $* " in
+  *" --is-inside-work-tree "*) ln -sfn "$REPO-new" "$LINK";;
+esac
+"$REAL_GIT" "$@"
+case " $* " in
+  *" pack-objects "*)
+    test "$(readlink "$LINK")" = "$REPO-new"
+    ln -sfn "$REPO" "$LINK"
+    touch "$REPO/../restored";;
+esac
+`)
+}
+
+func installSnapshotGit(t *testing.T, root, repo, script string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("REPO", repo)
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(root, "git"), []byte("#!/bin/sh\nset -e\n"+script), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// If HEAD disappears, Git discovery can fall through a .git directory
+// to another repository configured for the very same worktree.
+func TestSnapshotGitFallback(t *testing.T) {
+	root := t.TempDir()
+	repo := replacementRepos(t, root, true)
+	roleGit(t, repo+"-new", "config", "core.worktree", repo)
+	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: repo-new/.git\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	installSnapshotGit(t, root, repo, `
+case " $* " in
+  *" --is-inside-work-tree "*) mv "$REPO/.git/HEAD" "$REPO/.git/hidden";;
+esac
+"$REAL_GIT" "$@"
+case " $* " in
+  *" pack-objects "*) mv "$REPO/.git/hidden" "$REPO/.git/HEAD";;
+esac
+`)
+	answer, err := NodeCommand(t.Context(), root, "", &wire.CommandWork{
+		Operation: snapshotCommand, Execution: "fallback", Directory: repo, Snapshot: &v1.Schedule{},
+	})
+	if err == nil || !exists(repo, ".git/hidden") || len(snapshotPacks(t, root)) != 0 {
+		t.Fatalf("snapshot fell through to another repository: %v, %v", answer.GetSource(), err)
+	}
+}
+
+// Replace the checkout after Git writes the last bytes of the pack.
+func TestSnapshotCheckoutReplacement(t *testing.T) {
+	t.Run("one way", func(t *testing.T) { checkCheckoutReplacement(t, false, false) })
+	t.Run("restored", func(t *testing.T) { checkCheckoutReplacement(t, true, false) })
+	t.Run("nested", func(t *testing.T) { checkCheckoutReplacement(t, true, true) })
+}
+
+func replacementRepos(t *testing.T, root string, distinct bool) string {
+	t.Helper()
+	repo := filepath.Join(root, "repo")
+	roleGit(t, root, "init", "-q", repo)
+	roleGit(
+		t,
+		repo,
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.test",
+		"commit",
+		"--allow-empty",
+		"-qm",
+		"base",
+	)
+	roleGit(t, root, "clone", "-q", repo, repo+"-new")
+	if distinct {
+		roleGit(
+			t,
+			repo+"-new",
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.test",
+			"commit",
+			"--allow-empty",
+			"-qm",
+			"other",
+		)
+	}
+	return repo
+}
+
+func checkCheckoutReplacement(t *testing.T, restore, nested bool) {
+	t.Helper()
+	root := t.TempDir()
+	repo := replacementRepos(t, root, restore)
+	if restore {
+		t.Setenv("SWAP_BACK", "yes")
+	}
+	dir := repo
+	if nested {
+		dir = filepath.Join(repo, "sub")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("NESTED", "yes")
+	}
+	installSnapshotGit(t, root, repo, `
+if [ "$NESTED" = yes ]; then
+  case " $* " in
+    *" --is-inside-work-tree "*) mv "$REPO-new/.git" "$REPO/sub/.git";;
+  esac
+  "$REAL_GIT" "$@"
+  case " $* " in
+    *" pack-objects "*) mv "$REPO/sub/.git" "$REPO-new/.git"; touch "$REPO-old";;
+  esac
+  exit 0
+fi
+"$REAL_GIT" "$@"
+case " $* " in
+  *" --is-inside-work-tree "*)
+    if [ "$SWAP_BACK" = yes ] && [ -d "$REPO-new" ]; then
+      mv "$REPO" "$REPO-away"; mv "$REPO-new" "$REPO"
+    fi;;
+  *" pack-objects "*)
+    mv "$REPO" "$REPO-old"
+    if [ "$SWAP_BACK" = yes ]; then mv "$REPO-away" "$REPO"; else mv "$REPO-new" "$REPO"; fi;;
+esac
+`)
+	_, err := NodeCommand(
+		t.Context(),
+		root,
+		"",
+		&wire.CommandWork{
+			Operation: snapshotCommand,
+			Execution: "replacement",
+			Directory: dir,
+			Snapshot:  &v1.Schedule{},
+		},
+	)
+	if err == nil || !exists(root, "repo-old") || len(snapshotPacks(t, root)) != 0 {
+		t.Fatalf("snapshot crossed checkouts or retained pack: %v", err)
+	}
 }

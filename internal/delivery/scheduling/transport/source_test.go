@@ -320,7 +320,7 @@ func TestWorkspaceHeadChecksWorktreeRoot(t *testing.T) {
 	f := newFixture(t)
 	linked := filepath.Join(t.TempDir(), "linked")
 	f.git("worktree", "add", "-q", "--detach", linked, "HEAD")
-	head, err := transport.WorkspaceHead(t.Context(), linked)
+	head, err := (transport.Workspace{Root: linked}).Head(t.Context())
 	if err != nil || head != f.head() {
 		t.Fatalf("linked worktree: %q %v", head, err)
 	}
@@ -334,7 +334,7 @@ func TestWorkspaceHeadChecksWorktreeRoot(t *testing.T) {
 	}
 	f.write("nested/file", "content")
 	for _, dir := range []string{copied, filepath.Join(f.repo, "nested"), "."} {
-		_, err := transport.WorkspaceHead(t.Context(), dir)
+		_, err := (transport.Workspace{Root: dir}).Head(t.Context())
 		wantError(t, dir, err, transport.ErrInvalid)
 	}
 }

@@ -309,6 +309,11 @@ func CheckoutID(root string) string {
 			return ""
 		}
 	}
+	return RegistrationID(common, admin)
+}
+
+// RegistrationID rechecks a saved checkout against its original Git directories.
+func RegistrationID(common, admin string) string {
 	h := sha256.New()
 	for _, path := range []string{common, admin} {
 		st, failure := os.Stat(path)
@@ -322,4 +327,26 @@ func CheckoutID(root string) string {
 		fmt.Fprintf(h, "%s\x00%d-%d\x00", path, stat.Dev, stat.Ino)
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// ProjectCommonDir resolves a local project's Git directory for display.
+// Like ProjectRoot it only reads bounded metadata. Use Source for policy.
+func ProjectCommonDir(root string) string {
+	marker := filepath.Join(root, ".git")
+	info, err := os.Stat(marker)
+	if err != nil {
+		return ""
+	}
+	if info.IsDir() {
+		return marker
+	}
+	admin, err := localGitPath(root, ".git", "gitdir: ")
+	if err != nil {
+		return ""
+	}
+	common, err := localGitPath(admin, "commondir", "")
+	if errors.Is(err, fs.ErrNotExist) {
+		return admin
+	}
+	return common
 }

@@ -1,11 +1,14 @@
 package delivery
 
 import (
+	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
+	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -160,4 +163,88 @@ func TestScheduledAccountAfterReplacement(t *testing.T) {
 	if p := out.Attempt.Placement; p.Launches != 0 || p.CostMicros != 0 {
 		t.Fatal("independent retry inherited charges", p)
 	}
+}
+
+func TestScheduledSessionSpending(t *testing.T) {
+	f := newCaptureFixture(t)
+	ctx := t.Context()
+	f.scheduledHost(
+		t,
+		fleettest.Options{RunCommand: idleNode},
+		&v1.FleetHost{Name: "priced", Cpus: 1, MemoryMib: 2048, HourlyMicros: 3600},
+	)
+	s := f.state(t)
+	// The first request fits exactly, counting the minute of cleanup.
+	recipe := &v1.ProjectRecipe{Activate: hostTools, Scheduling: &v1.SchedulingPolicy{BudgetMicros: new(int64(120))}}
+	if err := f.configure(ctx, s, recipe, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	submit := func(id string) fleet.Round {
+		t.Helper()
+		q := &v1.RunCommandRequest{
+			OperationId: id,
+			Argv:        []string{"true"},
+			Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 256, Seconds: 60},
+		}
+		got, err := f.runCommand(ctx, "actor", f.host, f.repo, q)
+		if err != nil || got.Placement.GetOutcome() != ranHere {
+			t.Fatal(got, err)
+		}
+		if err = f.observeHost(ctx, "priced"); err != nil {
+			t.Fatal(err)
+		}
+		round, err := f.ledger.Schedule(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return round
+	}
+	r := choosePaidStart(ctx, t, f.Controller, submit("one"))
+	if _, err := f.ledger.Launch(ctx, r.Ticket, r.Boot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ledger.Started(ctx, r.Ticket); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ledger.Finish(
+		ctx,
+		fleet.Receipt{Ticket: r.Ticket, Boot: r.Boot, At: f.now(), Outcome: fleet.OutcomeSucceeded},
+	); err != nil {
+		t.Fatal(err)
+	}
+	done, err := f.ledger.Release(ctx, r.Ticket)
+	if err != nil || done.CostMicros <= 0 {
+		t.Fatal(done, err)
+	}
+	next := submit("new-id")
+	if len(next.Admitted) != 0 || len(next.Decisions) != 1 ||
+		!slices.ContainsFunc(
+			next.Decisions[0].Reasons,
+			func(r fleet.Reason) bool { return r.Code == fleet.ReasonBudget },
+		) {
+		t.Fatal(next)
+	}
+}
+
+func choosePaidStart(ctx context.Context, t *testing.T, c *Controller, round fleet.Round) fleet.Reservation {
+	t.Helper()
+	if round.Offer != nil {
+		for _, option := range round.Offer.Options {
+			if len(option.Start) == 1 {
+				admitted, err := c.ledger.Choose(ctx, fleet.Choice{Offer: round.Offer.ID, Option: option.ID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				round.Admitted = admitted
+				break
+			}
+		}
+	}
+	if len(round.Admitted) != 1 {
+		t.Fatal(round)
+	}
+	return round.Admitted[0]
 }

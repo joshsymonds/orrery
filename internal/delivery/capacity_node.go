@@ -141,7 +141,14 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 		return fmt.Errorf("lock snapshot: %w", err)
 	}
 	defer lock.Close()
-	src, err := localSnapshot(ctx, q.Directory, q.Snapshot, q.Comparison, filepath.Join(dir, packFile), true)
+	src, checkout, err := captureCheckout(
+		ctx,
+		q.Directory,
+		q.Snapshot,
+		q.Comparison,
+		filepath.Join(dir, packFile),
+		true,
+	)
 	if err != nil {
 		return err
 	}
@@ -152,24 +159,49 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 		return leaseErr
 	}
 	out.Source = encodeSource(src)
+	out.Source.Checkout = checkout
 	return nil
 }
 
-func localSnapshot(
+// Bind the selected bytes to one checkout. A rename or replacement during
+// capture must not substitute another project's policy after packing.
+func captureCheckout(
 	ctx context.Context,
 	dir string,
 	n *v1.Schedule,
 	comparison, pack string,
 	remote bool,
+) (transport.Source, *wire.CheckoutIdentity, error) {
+	var src transport.Source
+	id, err := withCheckout(ctx, dir, func(checkout transport.Workspace) error {
+		var failure error
+		src, failure = localSnapshot(ctx, checkout, n, comparison, pack, remote)
+		if failure != nil {
+			return failure
+		}
+		if !remote && src.Pack == "" {
+			return errors.Join(workspace.Pin(ctx, checkout.Root, src.Revision))
+		}
+		return nil
+	})
+	return src, id, err
+}
+
+func localSnapshot(
+	ctx context.Context,
+	checkout transport.Workspace,
+	n *v1.Schedule,
+	comparison, pack string,
+	remote bool,
 ) (transport.Source, error) {
-	head, err := transport.WorkspaceHead(ctx, dir)
+	head, err := checkout.Head(ctx)
 	if err != nil {
 		return transport.Source{}, invalid("schedule needs a committed workspace")
 	}
 	if !remote && len(n.Edits) == 0 {
 		pack = ""
 	}
-	src, failure := transport.Select(ctx, dir, head, n.Edits, pack, n.Selected, comparison)
+	src, failure := checkout.Select(ctx, head, n.Edits, pack, n.Selected, comparison)
 	return src, errors.Join(failure)
 }
 
@@ -179,7 +211,7 @@ func (c *Controller) snapshotWorkspace(
 	n *v1.Schedule,
 	comparison, pack string,
 ) (transport.Source, error) {
-	return c.snapshotCheckout(ctx, i, n, comparison, pack, "")
+	return c.snapshotCheckout(ctx, i, n, comparison, pack, nil)
 }
 
 func verifyCheckout(ctx context.Context, dir, key string) error {
@@ -196,26 +228,40 @@ func (c *Controller) snapshotCheckout(
 	ctx context.Context,
 	i *v1.Invocation,
 	n *v1.Schedule,
-	comparison, pack, key string,
+	comparison, pack string,
+	checkout **wire.CheckoutIdentity,
 ) (transport.Source, error) {
+	var (
+		src transport.Source
+		id  *wire.CheckoutIdentity
+		err error
+	)
 	if i.Host == "" || i.Host == c.host {
-		src, err := localSnapshot(ctx, i.Workspace, n, comparison, pack, false)
-		if err == nil {
-			err = verifyCheckout(ctx, i.Workspace, key)
-		}
-		if err == nil && src.Pack == "" {
-			err = workspace.Pin(ctx, i.Workspace, src.Revision)
-		}
-		return src, errors.Join(err)
+		src, id, err = captureCheckout(ctx, i.Workspace, n, comparison, pack, false)
+	} else {
+		src, id, err = c.snapshotRemote(ctx, i, n, comparison, pack, nil)
 	}
+	if checkout != nil {
+		*checkout = id
+	}
+	return src, errors.Join(err)
+}
+
+func (c *Controller) snapshotRemote(
+	ctx context.Context,
+	i *v1.Invocation,
+	n *v1.Schedule,
+	comparison, pack string,
+	placed *copiedRole,
+) (transport.Source, *wire.CheckoutIdentity, error) {
 	var src transport.Source
 	target, err := c.target(i.Host)
 	if err != nil {
-		return src, err
+		return src, nil, err
 	}
 	q := &wire.CommandWork{
-		Execution: rand.Text(),
-		Operation: snapshotCommand, CheckoutId: key,
+		Execution:  rand.Text(),
+		Operation:  snapshotCommand,
 		Snapshot:   n,
 		Directory:  i.Workspace,
 		Comparison: comparison,
@@ -225,27 +271,34 @@ func (c *Controller) snapshotCheckout(
 	select {
 	case packTransfer <- struct{}{}:
 	case <-ctx.Done():
-		return src, errors.Join(ctx.Err())
+		return src, nil, errors.Join(ctx.Err())
 	}
 	answer, err := target.send(ctx, q)
 	if err != nil {
 		<-packTransfer
-		return src, errors.Join(fmt.Errorf("remote source: %w", err), removeSnapshot(ctx, target, q.Execution, ""))
+		return src, nil, errors.Join(fmt.Errorf("remote source: %w", err), removeSnapshot(ctx, target, q.Execution, ""))
 	}
 	dir := filepath.Join(answer.Root, "commands", q.Execution)
 	snapshot := decodeSource(answer.Source)
-	err = receiveSnapshot(ctx, target, dir, pack, snapshot)
+	// Check the identity bound to these bytes before downloading the pack.
+	// A separate lookup of the workspace path could see a different checkout.
+	id := answer.Source.GetCheckout()
+	if placed != nil && (id.GetCommonId() != placed.Common || id.GetAdminId() != placed.Admin) {
+		err = stale("remote workspace identity changed or missing; place the role again")
+	} else {
+		err = receiveSnapshot(ctx, target, dir, pack, snapshot)
+	}
 	<-packTransfer
 	if failure := removeSnapshot(ctx, target, q.Execution, answer.Root); failure != nil {
 		if err == nil {
-			return src, errors.Join(failure, os.Remove(pack))
+			return src, nil, errors.Join(failure, os.Remove(pack))
 		}
-		return src, errors.Join(err, failure)
+		return src, nil, errors.Join(err, failure)
 	}
 	if err != nil {
-		return src, err
+		return src, nil, err
 	}
-	return *snapshot, nil
+	return *snapshot, id, nil
 }
 
 // Remote snapshots precede admission and can arrive from many Designs at

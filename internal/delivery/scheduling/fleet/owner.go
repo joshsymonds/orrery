@@ -7,10 +7,16 @@ import (
 	"time"
 )
 
+// ErrTransferring means an input send prevents this policy change.
+var ErrTransferring = fmt.Errorf("%w: transfer in progress", ErrBusy)
+
 // OwnerPolicy applies only to new scheduled work. An operator drain, protected
-// capacity and project grants remain independent. Revision changes on a new
+// capacity and private input permissions remain independent. Revision changes on a new
 // membership or owner edit, never on unrelated observations or placements.
 type OwnerPolicy struct {
+	Preferred []string `json:"preferred,omitempty"`
+	Excluded  []string `json:"excluded,omitempty"`
+	Only      string   `json:"only,omitempty"`
 	// Probes names attempts that may have reached a worker. Only a matching,
 	// still unacknowledged grant can hold up an owner reservation.
 	Probes        []Ticket  `json:"probes,omitempty"`
@@ -23,6 +29,7 @@ type OwnerPolicy struct {
 // PolicyChange is the immutable decision for one trusted message. Binding the
 // prior revision prevents a delayed cancellation from affecting a later booking.
 type PolicyChange struct {
+	Project  string    `json:"project,omitempty"`
 	Host     string    `json:"host"`
 	Revision int64     `json:"revision"`
 	Message  string    `json:"message"`
@@ -46,6 +53,13 @@ func (l *Ledger) ApplyPolicy(ctx context.Context, change PolicyChange) error {
 		}
 		if m.Owner.Revision != change.Revision {
 			return fmt.Errorf("%w: policy changed on %s", ErrStale, change.Host)
+		}
+		if change.Action == excludeProject || change.Action == onlyProject {
+			for _, t := range s.pendingProbes(m) {
+				if l.unresolved(s.Live[t.Request].Request.Project) {
+					return fmt.Errorf("%w: unconfirmed project on %s", ErrBusy, change.Host)
+				}
+			}
 		}
 		return s.editPolicy(m, change, now)
 	})
@@ -72,12 +86,17 @@ func (s *state) editPolicy(m *member, change PolicyChange, now time.Time) error 
 		m.Owner.Probes = nil
 		m.Owner.ReservedUntil = change.Until
 		for _, r := range s.liveOn(change.Host) {
+			if r.Phase == Launched && r.TransferProject != "" {
+				return ErrTransferring
+			}
 			if r.Phase == Reserved {
 				s.void(r, m.reservedReason())
 			}
 		}
 	default:
-		return fmt.Errorf("%w: unknown host policy", ErrInvalid)
+		if err := s.editProject(m, change); err != nil {
+			return err
+		}
 	}
 	s.Epoch++
 	m.Owner.Message, m.Owner.Revision = change.Message, s.Epoch
@@ -115,16 +134,57 @@ func (s *state) expirePolicies(now time.Time) bool {
 	return changed
 }
 
-// CheckTransfer checks owner availability before sending a pack or staging
-// private bindings. A grant may predate the owner's reservation.
-func (l *Ledger) CheckTransfer(ctx context.Context, host string) error {
+// CheckTransfer checks availability before preparing the destination.
+// Only BeginTransfer orders an actual send against owner policy changes.
+func (l *Ledger) CheckTransfer(ctx context.Context, host, project string) error {
 	return l.apply(ctx, func(s *state, now time.Time) error {
-		m := s.Hosts[host]
-		if m == nil {
-			return fmt.Errorf("%w: host %s", ErrUnknown, host)
+		return s.checkTransfer(host, project, now)
+	})
+}
+
+func (s *state) checkTransfer(host, project string, now time.Time) error {
+	m := s.Hosts[host]
+	if m == nil {
+		return fmt.Errorf("%w: host %s", ErrUnknown, host)
+	}
+	if project == "" {
+		return fmt.Errorf("%w: project required for transfer to %s", ErrFenced, host)
+	}
+	if reason := m.Owner.ProjectReason(project); reason != nil {
+		return fmt.Errorf("%w: %s %s", ErrFenced, host, reason.Detail)
+	}
+	if now.Before(m.Owner.ReservedUntil) {
+		return fmt.Errorf("%w: %s reserved %s", ErrFenced, host, m.reservedReason().Detail)
+	}
+	return nil
+}
+
+// BeginTransfer commits permission for one send. The caller holds the
+// exclusive spool transfer lock through EndTransfer, including on replay.
+// Sending inputs cannot start a worker, so it never creates a probe.
+func (l *Ledger) BeginTransfer(ctx context.Context, t Ticket, host, project string) error {
+	return l.apply(ctx, func(s *state, now time.Time) error {
+		r, err := s.find(t)
+		if err != nil {
+			return err
 		}
-		if now.Before(m.Owner.ReservedUntil) {
-			return fmt.Errorf("%w: %s reserved %s", ErrFenced, host, m.reservedReason().Detail)
+		if r.Phase != Launched || r.Host != host {
+			return ErrFenced
+		}
+		if failure := s.checkTransfer(host, project, now); failure != nil {
+			return failure
+		}
+		r.TransferProject = project
+		return nil
+	})
+}
+
+// EndTransfer also clears a crashed sender's marker when the next holder
+// takes the spool lock. Settlement or replacement already ended the hold.
+func (l *Ledger) EndTransfer(ctx context.Context, t Ticket) error {
+	return l.apply(ctx, func(s *state, _ time.Time) error {
+		if r, err := s.find(t); err == nil {
+			r.TransferProject = ""
 		}
 		return nil
 	})
@@ -139,6 +199,14 @@ func (s *state) pendingProbes(m *member) []Ticket {
 	})
 }
 
+// A storage upgrade can leave some identities unresolved while the
+// rest of the fleet continues to operate. An unknown project cannot
+// establish that a new exclusion and a worker start are disjoint.
+func (l *Ledger) unresolved(project string) bool {
+	u, ok := l.storage.(interface{ UnresolvedProject(string) bool })
+	return ok && u.UnresolvedProject(project)
+}
+
 // BeginProbe orders a potentially starting RPC against owner reservations.
 // Unlike CheckStart, this commits the decision before sending. If the reply
 // is lost, a reservation must wait for acknowledgment or a fenced stop.
@@ -149,7 +217,7 @@ func (l *Ledger) BeginProbe(ctx context.Context, t Ticket) error {
 			return err
 		}
 		m := s.Hosts[r.Host]
-		if r.Phase != Launched || m == nil || m.Boot != r.Boot {
+		if r.Phase != Launched || m == nil || m.Boot != r.Boot || l.unresolved(r.Request.Project) {
 			return ErrFenced
 		}
 		if reasons := s.refusals(l.policy, m, r.Request, r.Held, now); len(reasons) > 0 {
@@ -161,4 +229,83 @@ func (l *Ledger) BeginProbe(ctx context.Context, t Ticket) error {
 		}
 		return nil
 	})
+}
+
+// ProjectReason reports an explicit scheduling restriction. A preference never excludes work.
+func (p OwnerPolicy) ProjectReason(project string) *Reason {
+	switch {
+	case slices.Contains(p.Excluded, project):
+		return &Reason{Code: ReasonProject, Detail: "owner excluded project " + project}
+	case p.Only != "" && p.Only != project:
+		return &Reason{Code: ReasonProject, Detail: "owner permits only project " + p.Only}
+	}
+	return nil
+}
+
+const (
+	excludeProject = "exclude"
+	onlyProject    = "only"
+)
+
+func (s *state) editProject(m *member, c PolicyChange) error {
+	p, id := &m.Owner, c.Project
+	if id == "" {
+		return fmt.Errorf("%w: project required", ErrInvalid)
+	}
+	switch c.Action {
+	case "prefer", "unprefer":
+		p.Preferred = membership(p.Preferred, id, c.Action == "prefer")
+	case excludeProject, "unexclude":
+		p.Excluded = membership(p.Excluded, id, c.Action == excludeProject)
+	case onlyProject:
+		p.Only = id
+	case "unonly":
+		if p.Only != id {
+			return fmt.Errorf("%w: %s is not exclusive to %s", ErrStale, c.Host, id)
+		}
+		p.Only = ""
+	default:
+		return fmt.Errorf("%w: unknown host policy", ErrInvalid)
+	}
+	if p.Only != "" && slices.Contains(p.Excluded, p.Only) {
+		return fmt.Errorf("%w: exclusive project %s is excluded", ErrInvalid, p.Only)
+	}
+	if c.Action != onlyProject && c.Action != excludeProject {
+		return nil
+	}
+	return s.enforceProjects(m)
+}
+
+func (s *state) enforceProjects(m *member) error {
+	p := &m.Owner
+	p.Probes = s.pendingProbes(m)
+	for _, r := range s.liveOn(m.Host.ID) {
+		if r.Phase == Launched && r.TransferProject != "" && p.ProjectReason(r.TransferProject) != nil {
+			return ErrTransferring
+		}
+		reason := p.ProjectReason(r.Request.Project)
+		if reason == nil {
+			continue
+		}
+		if slices.Contains(p.Probes, r.Ticket) {
+			return fmt.Errorf("%w: waiting for %s to confirm worker start or cancellation", ErrBusy, m.Host.ID)
+		}
+		if r.Phase == Reserved {
+			reason.Host = m.Host.ID
+			s.void(r, *reason)
+		}
+	}
+	return nil
+}
+
+func membership(ids []string, id string, include bool) []string {
+	i, found := slices.BinarySearch(ids, id)
+	switch {
+	case found && !include:
+		return slices.Delete(ids, i, i+1)
+	case !found && include:
+		return slices.Insert(ids, i, id)
+	default:
+		return ids
+	}
 }

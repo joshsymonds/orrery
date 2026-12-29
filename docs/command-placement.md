@@ -25,7 +25,7 @@ state and commands with effects fresh. A new measurement needs a new operation I
 
 Use positive CPU and memory amounts together. For the full schedule use MCP or send the same JSON
 to `orrery tool run_command` on stdin. For example, `quiet` reserves a host for an isolated measurement.
-See [scheduling](delivery/fleet-scheduling.md) for resources, grants and source selectors.
+See [scheduling](delivery/fleet-scheduling.md) for resources, project rules and source selectors.
 
 ```sh
 orrery run -- git status --short
@@ -74,8 +74,12 @@ a reduced environment. Ordinary commands receive no Delivery bindings.
 
 ### Schedule from a new project
 
-Commit `.orrery.toml` at the Git root and open the conversation there. On an enrolled fleet,
-even a remote checkout can schedule directly without a Design or a controller checkout.
+At the root of a committed Git checkout, supply CPU and memory to run with host tools.
+Even a remote checkout can schedule directly without registration, a Design, a host list
+or a controller checkout. For example, use `orrery run --cpus 2 --memory-mib 2048 -- ./test`.
+
+To set resource defaults or activate a specific environment, commit `.orrery.toml` at the
+Git root and open the conversation there.
 
 ```toml
 [environment]
@@ -83,7 +87,6 @@ activate = "flake"
 shell = "default"
 
 [scheduling]
-hosts = ["vermissian"]
 cpus = 4
 memory_mib = 8192
 ```
@@ -104,11 +107,15 @@ The equivalent CLI flag inside the conversation is
 `--owner-instruction 'Schedule the tests for this project.'`. A message can establish a grant
 for one checkout. If setup fails before the command is recorded, retry with the same message.
 Subsequent commands can omit `ownerInstruction` or use `orrery run --schedule -- ./test`.
-The owner's own command on the controller also authorizes first use. A new checkout, added
-hosts or changed activation settings or inputs need a fresh request. Changing resource defaults
-or narrowing the host list needs no conversation. Explicit resource amounts override the defaults.
-An existing explicit scheduling policy takes precedence. A plain command still runs directly. See [fleet scheduling](delivery/fleet-scheduling.md) for
-source selection and the limits on placement.
+The owner's own command on the controller also authorizes first use. A new configured checkout
+or changed activation settings or inputs need a fresh request. Explicit resource amounts
+override the defaults. An existing explicit Delivery environment takes precedence.
+
+Existing `scheduling.hosts` entries in the file remain part of setup approval. Adding entries
+still needs a fresh request. Changing resource defaults or removing entries needs none.
+Compatible enrolled hosts can run public work even when absent from that list. To restrict
+placement, use the [Scheduler conversation](delivery/fleet-scheduling.md#talk-to-the-scheduler).
+A plain command still runs directly.
 
 ## Delivery
 
@@ -138,7 +145,8 @@ Mandatory checks and project preparation retain their Design placement. Installe
 verification stays on the confirmed publication machine. Inspect the attempt by ID through Delivery.
 An owner can select a host on a retry batch. Joining an existing retry keeps its original placement.
 
-In the owner's environment control, `commandHosts` lists additional destinations roles may select.
+In the owner's environment control, `commandHosts` lists additional direct destinations roles may select.
+Scheduled public inputs can use any compatible enrolled host subject to Scheduler restrictions.
 `bindingHosts` separately authorizes sending this profile's private files and values to specific
 remote hosts. Both lists default to empty and must come from the owner. A tracked recipe cannot add
 either grant. Placement alone cannot export private bindings. Keep the complete approved recipe when
