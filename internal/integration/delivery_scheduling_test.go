@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -613,11 +614,44 @@ func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
 	}
 }
 
+// The two processes share a filesystem. Keep the clone's Git directory
+// outside its worktree and let only the destination's Git find it.
+func (p *deliveryProject) destinationCheckout(t *testing.T) (string, string) {
+	t.Helper()
+	dir := filepath.Join(filepath.Dir(p.repo), "remote")
+	p.git(t, "clone", "-q", "--no-local", p.repo, dir)
+	writeFile(t, filepath.Join(dir, "origin"), "destination\n", 0o600)
+	p.git(t, "-C", dir, "add", "origin")
+	p.git(t, "-C", dir, "commit", "-qm", "Only on the destination")
+	head := p.git(t, "-C", dir, "rev-parse", "HEAD")
+	admin := filepath.Join(p.root, "remote.git")
+	if err := os.Rename(filepath.Join(dir, ".git"), admin); err != nil {
+		t.Fatal(err)
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// portableNode puts this directory first on the node's PATH.
+	bin := filepath.Join(p.root, "destination", "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!%s
+if [ "$1" = -C ] && [ "$2" = %s ]; then
+    export GIT_DIR=%s GIT_WORK_TREE="$2"
+fi
+exec %s "$@"
+`, p.shell, shellQuote(dir), shellQuote(admin), shellQuote(git)), 0o700)
+	return dir, head
+}
+
 // A conversation on either node can schedule its first command without
 // registering the project, creating a Design or mapping a controller path.
 func TestSchedulingOrdinaryCheckouts(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.git(t, "config", "--local", "--unset", "orrery.environment")
+	remote, head := p.destinationCheckout(t)
 	p.capacity(t, 0)
 	secret := p.destination(t)
 	start, addr := portableController(t, p, secret)
@@ -634,8 +668,11 @@ func TestSchedulingOrdinaryCheckouts(t *testing.T) {
 		return false
 	})
 	p.fleet(t, fields{"operationId": "enroll", "enroll": fields{"name": testHost, "cpus": 4, "memoryMib": 8192}})
-	for _, host := range []string{testHost, "destination"} {
-		out := p.orrery(t, "session", "start", "--host", host, p.repo, "Check the workspace")
+	for _, source := range []struct{ host, dir, head string }{
+		{testHost, p.repo, p.base},
+		{"destination", remote, head},
+	} {
+		out := p.orrery(t, "session", "start", "--host", source.host, source.dir, "Check the workspace")
 		wantExit(t, out, 0)
 		peer := p.startedConversation(t, strings.TrimSpace(out.stdout))
 		got := peer.runMCPCommand(
@@ -647,9 +684,9 @@ func TestSchedulingOrdinaryCheckouts(t *testing.T) {
 				"await":       true,
 			},
 		)
-		if got.ExitCode == nil || got.GetExitCode() != 0 || got.Output != p.base+"\n" || got.Host != testHost ||
+		if got.ExitCode == nil || got.GetExitCode() != 0 || got.Output != source.head+"\n" || got.Host != testHost ||
 			got.Placement.GetLaunches() != 1 {
-			t.Fatalf("source %s: %v", host, got)
+			t.Fatalf("source %s, want HEAD %s: %v", source.host, source.head, got)
 		}
 		peer.send(t, fields{"prose": "Checked"})
 	}
