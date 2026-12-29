@@ -338,9 +338,8 @@ func (p *profile) matchesSource(host string, scheduled bool) bool {
 func (c *Controller) checkFirstApproval(ctx context.Context, env *v1.ProjectEnvironment) error {
 	id := &wire.CheckoutIdentity{CommonId: sourceID(env.Repository), AdminId: sourceID(env.Worktree)}
 	version := checkoutVersion(c.host, id)
-	if _, err := os.Lstat(profilePath(c.root, version)); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	// A staged worker already has its manifest. Losing the local fallback
+	// profile tells us nothing about a probe in flight.
 	snap, err := c.ledger.Active(ctx)
 	if err != nil {
 		return fmt.Errorf("check outstanding host tools probes: %w", err)

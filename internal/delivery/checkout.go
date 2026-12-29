@@ -39,6 +39,9 @@ func withCheckout(
 	if problem := watchCheckoutPath(w, before.Common); problem != nil {
 		return nil, problem
 	}
+	if problem := watchCheckoutChildren(w, before.Admin); problem != nil {
+		return nil, problem
+	}
 	if before.Admin != before.Common {
 		if problem := watchCheckoutPath(w, filepath.Join(before.Admin, "commondir")); problem != nil {
 			return nil, problem
@@ -48,7 +51,7 @@ func withCheckout(
 		return nil, problem
 	}
 	after, err := identifyCheckout(ctx, dir)
-	changed, queryErr := w.Pending()
+	changed, queryErr := checkoutChanged(w)
 	if queryErr != nil || changed || err != nil || !proto.Equal(before, after) {
 		return nil, errors.Join(stale("source checkout changed during capture"), queryErr)
 	}
@@ -61,11 +64,43 @@ func watchWorktree(w *inotify.Inotify, root string) error {
 	if err := watchCheckoutPath(w, root); err != nil {
 		return err
 	}
+	if err := watchCheckoutChildren(w, root); err != nil {
+		return err
+	}
 	dot := filepath.Join(root, ".git")
 	if _, err := os.Lstat(dot); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	return watchCheckoutEntry(w, dot)
+}
+
+// Watch the directory entry even when it starts absent. A nested .git
+// can temporarily change discovery without moving either watched root.
+func watchCheckoutChildren(w *inotify.Inotify, dir string) error {
+	const changes = unix.IN_CREATE | unix.IN_DELETE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO
+	if _, err := w.Add(dir, changes|unix.IN_MASK_ADD|unix.IN_ONLYDIR); err != nil {
+		return fmt.Errorf("monitor Git directory entries: %w", err)
+	}
+	return nil
+}
+
+func checkoutChanged(w *inotify.Inotify) (bool, error) {
+	for {
+		if ready, err := w.Pending(); err != nil || !ready {
+			return false, err
+		}
+		events, err := w.Read()
+		if err != nil {
+			return false, err
+		}
+		for _, e := range events {
+			// Self events and queue overflow have no entry name. Ignore
+			// unrelated edits and Git's own transient lock files.
+			if e.Name == "" || e.Name == ".git" || e.Name == "commondir" {
+				return true, nil
+			}
+		}
+	}
 }
 
 func watchCheckoutPath(w *inotify.Inotify, path string) error {
