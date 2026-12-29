@@ -612,3 +612,45 @@ func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// A conversation on either node can schedule its first command without
+// registering the project, creating a Design or mapping a controller path.
+func TestSchedulingOrdinaryCheckouts(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.git(t, "config", "--local", "--unset", "orrery.environment")
+	p.capacity(t, 0)
+	secret := p.destination(t)
+	start, addr := portableController(t, p, secret)
+	daemon := start()
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	node := portableNode(t, p, addr, secret)
+	defer func() { wantExit(t, node.stop(t), 0) }()
+	waittest.Until(t, node.done, "destination heartbeat", func() bool {
+		for _, r := range p.hostReports(t) {
+			if r.Host == "destination" {
+				return true
+			}
+		}
+		return false
+	})
+	p.fleet(t, fields{"operationId": "enroll", "enroll": fields{"name": testHost, "cpus": 4, "memoryMib": 8192}})
+	for _, host := range []string{testHost, "destination"} {
+		out := p.orrery(t, "session", "start", "--host", host, p.repo, "Check the workspace")
+		wantExit(t, out, 0)
+		peer := p.startedConversation(t, strings.TrimSpace(out.stdout))
+		got := peer.runMCPCommand(
+			t,
+			fields{
+				"operationId": "first",
+				"argv":        []string{"git", "rev-parse", "HEAD"},
+				"schedule":    fields{"cpus": 1, "memoryMib": 512},
+				"await":       true,
+			},
+		)
+		if got.ExitCode == nil || got.GetExitCode() != 0 || got.Output != p.base+"\n" || got.Host != testHost ||
+			got.Placement.GetLaunches() != 1 {
+			t.Fatalf("source %s: %v", host, got)
+		}
+		peer.send(t, fields{"prose": "Checked"})
+	}
+}
