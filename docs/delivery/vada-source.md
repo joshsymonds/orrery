@@ -186,9 +186,9 @@ A new integration needs checks on the resulting commit. Its source Reviews stand
 remotes that count pushes. It covers a single Candidate, a moving main, refused permits, a replaced helper, interruption
 around each push, drift, and a reversal followed by an ordinary switch.
 
-On 25 December 2026 it was also compared with the real v0.96.0 pin, in disposable clones with a test signer. Its commit had
-the same tree as the operator's `d93ee93c`, and its reversal had the tree from before. That comparison was made after the
-helper was written, and is not a test.
+On 25 December 2026 a comparison in disposable clones used a test signer and the real v0.96.0 pin.
+The helper's commit matched the tree of the operator's `d93ee93c`, and its reversal restored the prior tree.
+That one-time comparison predates the `vada` flake input.
 
 - A switch in those tests evaluates the configuration and reads the revision it would install. No NixOS system is built.
 - `internal/integration/delivery_release_test.go` runs `vada-release` through a private daemon: a signed combination, its

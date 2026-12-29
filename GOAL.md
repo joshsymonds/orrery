@@ -37,7 +37,7 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
 ## Implementation log
 
 - Verified native goal active and starting HEAD dc7b904ef. TestDeliveryJ1 reached the private
-  controller (then `vadad`) over sessions.sock with storetest PostgreSQL and a real Git CLI project.
+  controller over sessions.sock with storetest PostgreSQL and a real Git CLI project.
   Authorized Agree returned HTTP 404.
   TestDeliveryJ10Replay also stopped on absent Agree. TestDeliveryJ10NoSelfCommission got 404 instead of
   403 for an unattributed Act. These are entry failures only. Remaining journey assertions still need exercise.
@@ -58,7 +58,7 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   Added TestDeliveryJ10Authority. The incomplete controller lacked pending packages, so verified its
   HTTP 404 separately at 7ddebfb60. Brief inspection example omitted required part; all five roles
   failed TestPromptOffersOperationsTheControllerDecodes with the stronger assertion. Fixed, brief tests pass.
-- Private gate checkout on gnomon at ~/Personal/vada.worktrees/delivery-v1-gate/source initialized
+- Private gate checkout on gnomon under `delivery-v1-gate/source` initialized
   from a local bundle with tags and base, HEAD 96844231b. No broad gate run yet.
 - e8d63b400 integrated knowledge. 38e504ab3 adds explicit integration scope after red
   TestCommissionedIntegrationCanRetrieveTheOtherRevision. e6c4db667 projects conditions after red
@@ -109,8 +109,8 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   contributions last. Eight returned blocked after my directory scope spelling error, one
   passed first round. All nine contributed usable code after manual review. The subsequent
   publication hardening step passed all five checks in 581 seconds, 1,007 prompt bytes.
-  These engineering handoffs used the existing Vada harness, then called Vada. They did
-  not exercise the new controller with live models. Scripted journeys establish tool behavior.
+  These engineering handoffs used the harness running at the time. The new controller
+  saw only scripted journeys in these checks.
   The step API reports no token, cache or subscription measurements here. No owner intervention,
   no production release.
 - At ae12386ef flake check passed for x86_64-linux. Android failed one of 1,743 tests on
@@ -160,7 +160,7 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   usage holds. 2321994a1 wired committed authority checks and targeted Design wakes.
   dc0456865 had exposed two reads for one modified Design. At 2321994a1 gnomon
   race-enabled delivery, enginehost and all delivery integration tests passed (38.541s
-  integration). cmd/vadad had no tests matching the focused regex.
+  integration). The controller package had no tests matching the focused regex.
 - 7a64ea8ff J6Specialist and J3ArtifactReference both red at the model tool boundary.
   f3b4aa4ec supported both and c8fe98b6f fixed a role-list refactor compile error.
   b8204bf59 stronger checks found notices with neither question, answer nor summary.
@@ -385,7 +385,7 @@ results and subscription usage. They are not estimates of tokens or cost.
   exact commit independently and repeat mandatory checks against dc7b904ef.
 - 7dc70a31f preflight passed. Nix and check-changed caught missing
   retryCheck coverage in the CLI operation inventory. 053c2aa74 added
-  its CLI and MCP round trip. cmd/vada delivery tests and Nix passed.
+  its CLI and MCP round trip. Client delivery tests and Nix passed.
   check-changed also caught TestDeliveryContinuityOldWait. Transfer open
   questions on revisions within one agreement. A fresh commission after
   amendment leaves prior waits historical unless explicitly retained.

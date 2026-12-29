@@ -388,8 +388,8 @@ with an ID for a particular result or omit the ID for history.
 
 First authorization requires an explicit [project environment](durable-execution.md).
 A plain source can use `git config --local vada.environment host`. Declare dependencies in
-the project recipe. Delivery ignores the old `vada.checkSetup` setting. Describe acceptance
-in Blueprints. New agreements reject `checks` and `checkTimeoutSeconds`.
+the project recipe and describe acceptance in Blueprints. New agreements reject `checks` and
+`checkTimeoutSeconds`.
 
 Engineers use targeted captures. Discovery inspects source independently. Materiality consolidates
 reports, examines existing receipts and can request a focused source trace. When a runtime

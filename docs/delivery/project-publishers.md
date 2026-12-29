@@ -259,7 +259,8 @@ establish a fact, including an attributable owner report for behavior only the o
 
 For v0.96.0, the operator published signed merge `e6cd82b9f` and its tag, advanced `nix-config`
 to `d93ee93c`, distributed one package and switched two different systems. The following two-host
-example describes that request. For current releases follow the [delivery guide](../../.vada/delivery.md).
+example uses that request with Vada's command and input names. For current releases follow the
+[delivery guide](../../.vada/delivery.md).
 Ultraviolet has the project's signing access. The first online workstation in rollout order takes the builder,
 canary and watch roles that Vermissian fills in this example.
 

@@ -424,13 +424,13 @@ wrong package revision. This tests planning and host authority only. It never di
   without a login session was not tested. `on HOST observe` shows it. The same is true of `attic push`.
 - **Who is the owner.** The supervisor is only as separate as the host makes it. On these hosts the controller's user may
   use `sudo` without a password, so a process below the controller could start a supervisor itself or change its records.
-- **An unintended upload.** The first build of this helper ran without the hook option. Vermissian's build hook put that
-  one path, `bpyd235xlngmb66sf3s0qvr4gl1a31dp-vada-fleet`, into the household Attic cache. It holds the helper and the
-  inventory and no credentials. It is not an approved version. Do not install it.
-- **Real activation.** On Vermissian, `observe`, `package` and `prepare` ran against the live Nix, Attic and v0.96.0
+- **An unintended upload.** The first build of this helper ran without the hook option. Vermissian's build hook
+  uploaded one store path to the household Attic cache. Its store path hash is `bpyd235xlngmb66sf3s0qvr4gl1a31dp`.
+  That build contains the helper and inventory and no credentials. It is not an approved version. Do not install it.
+- **Historical checks.** On Vermissian, `observe`, `package` and `prepare` ran against the live Nix, Attic and v0.96.0
   configuration with a temporary state directory. They found everything in place and built nothing. Ultraviolet's
   processes and schema digest were read by hand with the configured commands. That exercise did not test
-  `dry-activate`, `systemd-run`, switching, Attic push or fetch.
+  `dry-activate`, `systemd-run`, switching, Attic push or fetch. It predates the Vada service and state paths.
 - **What the diff shows.** `nix store diff-closures` misses a change that alters neither a version nor a size.
   The changed units come from `dry-activate`, which does not see units of the user's manager.
 - **An activation can hang.** Nothing ends it. The watch reports it at its deadline.
@@ -438,9 +438,11 @@ wrong package revision. This tests planning and host authority only. It never di
 
 ## Coordinated protocol and schema change
 
-**Hold publication until the installed route is proven.** The ordinary canary exchanges work with the
-previous controller. It cannot promote a v8 node against v7. The [standing pair](../../.vada/helpers/fleet/joint.md)
-coordinates selected node services with Ultraviolet. Vermissian remains the independent watch.
+**Hold publication until the installed route is proven.** The following procedure covers the v7 to v8
+protocol change. It does not establish continuity across a change of service names, sockets or state paths.
+The ordinary canary exchanges work with the previous controller. It cannot promote a v8 node against v7.
+The [standing pair](../../.vada/helpers/fleet/joint.md) coordinates selected node services with Ultraviolet.
+Vermissian remains the independent watch.
 Include any other selected node between Vermissian and Ultraviolet, with the same verified installation,
 guard and recovery prerequisites. This does not select additional destinations or replace a desktop.
 Verify the exact approved audience, accepted assembly, permits, holds, installed helpers and independent

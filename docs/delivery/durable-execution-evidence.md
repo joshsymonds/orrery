@@ -62,11 +62,13 @@ The activation tests exercise shell protocol and trust decisions with disposable
 not provision an external builder or authorize real direnv files. TestDeliveryUpgrade additionally ran a real
 v0.88.2 daemon built from the baseline against a disposable fixture. The new daemon recovered
 a held old check as uncertain, preserved Review, and executed exactly one authorized retry.
-Run it with the delivery_upgrade Go build tag and DELIVERY_PREVIOUS_DAEMON set to the absolute
-path of the v0.88.2 controller (`vadad`). The fault tests cover process
-loss and missing records on a local filesystem. They cannot establish power-loss behavior on other
-storage or isolation from malicious programs running as the same user. No live Design, account,
-publication destination or credential is a fixture.
+That run used the `delivery_upgrade` Go build tag and `DELIVERY_PREVIOUS_DAEMON` pointing to
+the v0.88.2 controller. It predates the Vada namespace change and provides no evidence of
+session continuity across that change.
+
+The fault tests cover process loss and missing records on a local filesystem. They cannot establish
+power-loss behavior on other storage or isolation from malicious programs running as the same user.
+No live Design, account, publication destination or credential is a fixture.
 
 TestDeliveryLostBinding originally launched an Engineer after an export-only profile disappeared.
 The repaired path holds the commission for the missing version and resumes on owner rebind.

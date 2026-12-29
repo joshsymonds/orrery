@@ -224,7 +224,8 @@ and is gone is a loss. A Candidate may change batches or reopen publication for 
 }
 ```
 
-- The `vada` field names the client executable. Use the path to `vada` or its `vada` alias on older hosts.
+- `vada` is the path to the client executable.
+- `store` is the base path. The probe reads the connection settings from `<store>.postgres`.
 - Host names are Vada's own. List every host that holds sessions, or the holders there read as gone.
 - `shell` runs one command string on the host, as `ssh` does. Without it the command runs locally.
 - `package` is the real store path, since `/proc` reports real paths. `revision` is what its `share/vada/commit` holds.
@@ -296,7 +297,8 @@ worker. It snapshots the v7 pair and retrieves its command before shutdown. Afte
 it requires v8 registration, the selected processes and revision, a fresh typed command, and retrieval of both
 original results. It compares releases, sessions, holders and outstanding commands with the original snapshot.
 The standing executor must run the follow phase independently for outstanding results. A coordinated record
-cannot satisfy an ordinary supervised promotion. These checks have only been exercised with a simulated pair.
+cannot satisfy an ordinary supervised promotion. Only a simulated v7 and v8 pair was exercised. It did
+not test a change of service names, sockets or state paths.
 
 New command evidence retains the full first terminal CLI response. Replay and retrieval must agree with it.
 An older record containing only selected fields cannot establish that comparison. Keep the original evidence

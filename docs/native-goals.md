@@ -48,9 +48,9 @@ from the scripted restart and cancellation evidence.
 
 A disposable PostgreSQL 18 controller provisioned from v0.89.1 passed the repository cutover comparison of all
 41 existing tables. Only public.goals was added. This was a newly provisioned test source. No live data was copied.
-The schema digest changes. During a separate maintenance window, follow the
-[stopped-controller cutover](../internal/store/postgres/README.md#cut-over-to-a-new-schema), verify the copy,
-keep the source intact for rollback, and activate the new configuration and matching binaries together.
+That comparison covered the Goals schema change alone. It predates the Vada namespace change.
+For a schema change, plan a separate [stopped-controller cutover](../internal/store/postgres/README.md#cut-over-to-a-new-schema),
+verify the copy, preserve the source and activate the matching configuration and binaries together.
 Upgrade participating hosts before enabling Goals there. Publication alone does not perform activation.
 
 ## Independent review and correction

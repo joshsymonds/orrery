@@ -7,9 +7,8 @@ opens in a browser.
 
 ## Install into a separate profile
 
-The `vada-desktop` command uses the existing desktop ID and configuration directory.
-The example keeps the same Nix profile path across upgrades. From a trusted
-checkout at the release you want, run
+From a trusted checkout at the release you want, install `vada-desktop`
+into a dedicated Nix profile.
 
 ```sh
 profile="${XDG_STATE_HOME:-$HOME/.local/state}/vada-desktop/profile"
@@ -19,7 +18,7 @@ nix profile add --profile "$profile" .#vada-desktop
 ```
 
 The package includes an icon and a desktop entry under
-`$profile/share/applications/io.github.joshsymonds.Vada.desktop`.
+`$profile/share/applications/io.github.joshsymonds.vada.desktop`.
 Launch the binary directly, or make `$profile/share` available on your
 session's XDG_DATA_DIRS for desktop discovery. The entry runs the absolute
 store executable. Nothing changes your default browser, autostart or compositor.
@@ -33,16 +32,15 @@ registration and access checks still apply. Never put a token, login,
 path or query in this file. Plain HTTP is limited to loopback for local use.
 
 ```sh
-config="${XDG_CONFIG_HOME:-$HOME/.config}/io.github.joshsymonds.Vada"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/io.github.joshsymonds.vada"
 mkdir -p -m 700 "$config"
 printf '%s\n' https://vada.example.ts.net > "$config/service"
 "$profile/bin/vada-desktop"
 ```
 
 For a single launch, set `VADA_URL` to override the file and `VADA_PROFILE`
-to choose a separate local profile (default `default`). If either variable
-is unset, Vada checks its older name, `VADA_URL` or `VADA_PROFILE`,
-respectively. Use a distinct profile per login even on the same service.
+to choose a separate local profile (default `default`). Use a distinct
+profile per login even on the same service.
 The app isolates storage by origin and profile under that config directory.
 If the server is unreachable, Vada checks again every second and opens
 your workspace as soon as the inbox responds. **Reconnect** retries immediately.
@@ -65,13 +63,13 @@ the app is closed before changing versions.
 
 ## Optional niri rule
 
-The Wayland app-id is `io.github.joshsymonds.Vada`. On Gnomon, if you want
+The Wayland app-id is `io.github.joshsymonds.vada`. On Gnomon, if you want
 the desktop visible behind transparent panes even in fullscreen, add this
 window rule yourself to a niri build supporting the option.
 
 ```kdl
 window-rule {
-    match app-id=r#"^io\.github\.joshsymonds\.Vada$"#
+    match app-id=r#"^io\.github\.joshsymonds\.vada$"#
     clip-fullscreen-backdrop-to-window true
 }
 ```

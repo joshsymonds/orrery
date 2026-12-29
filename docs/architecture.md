@@ -161,7 +161,7 @@ The store is a dedicated PostgreSQL 18 database on a private local Unix socket (
 
 - The hosts' reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. It does not prune. No pane row is read from tmux by `vadad`. Once its start has succeeded, `vadad`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest, and the settled inbox rows and stale engine sessions past the same cutoff, in batches.
 - The engine writer. [`enginehost.Writer`](../internal/enginehost/writer.go) is the one goroutine that stores headless session ops. It stores every queued op each tick, in one call, so sessions never hold the store's locks.
-- Readers. `vada serve` uses a read-only PostgreSQL pool through [`store.NewPooledReader`](../internal/store/reader.go). Serve's reader holds connections to the store. Stop serve before restoring PostgreSQL. Stop vadad before replacing the database. This is the controller service that runs `vadad`. Start both after verifying the restored controller.
+- Readers. `vada serve` uses a read-only PostgreSQL pool through [`store.NewPooledReader`](../internal/store/reader.go). Serve's reader holds connections to the store. Stop serve before restoring PostgreSQL. Stop vadad before replacing the database. Start both after verifying the restored controller.
 
 ## tmux panes
 
@@ -190,9 +190,10 @@ preserves Git inputs independently of the source checkout. An ordinary move incl
 Delivery starts a successor from its retained revision. Existing command attempts keep their original
 hosts. A new placement never authorizes a second copy of a running command.
 
-During rollout, upgrade the participating nodes before the controller and verify their running revisions
-before using the new operations. A node must understand both the command operation and the launch
-generation. Previously running work keeps its original identity.
+Verify the running revisions of the client, controller and participating nodes before using the
+new operations. A node must understand both the command operation and the launch generation.
+A node can go first only if it can still register and work with the running controller. Otherwise
+coordinate the upgrade and verify that existing work keeps its original identity.
 
 ## Headless sessions
 
@@ -385,7 +386,7 @@ Paths follow the XDG base directories, with the fallbacks that [`store.Path`](..
 | `…/vada/step-worktrees/` | `vadad` | Git worktrees for steps. |
 | `$XDG_CONFIG_HOME/vada/role-definitions.toml` | the Nix module | Each role's harness, model, effort, prompt and tools. |
 
-`…` stands for the state directory, the directory that holds `vada.db.postgres`.
+`…` stands for `$XDG_STATE_HOME` or, when unset, `$HOME/.local/state`. The controller's `vada/` directory holds `vada.db.postgres`. Each node keeps its own `vada/holders/` directory.
 
 ## Design decisions
 

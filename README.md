@@ -26,7 +26,7 @@ included. The node binds the local daemon socket and `notices.sock` and runs the
 machine's sessions and steps. `vadad` stores its state in PostgreSQL 18 and
 serves sessions over `sessions.sock`. `vada serve` reads the store and forwards
 control calls to `vadad`, and the web page and the Android app reach it over
-Connect. The package keeps `vada` and `vadad` as compatibility aliases.
+Connect.
 
 The controller connects over a private local Unix socket. Provision the database
 before starting sessions. The [PostgreSQL README](internal/store/postgres/README.md)
@@ -106,8 +106,7 @@ the node writes the state; plain `vada hook` no longer reports pane events.
 ## Install
 
 Add `inputs.vada.url = "github:joshsymonds/vada";` to your flake. Pass that input
-to Home Manager as `vada`. The example uses `programs.vada`, an alias for
-`programs.vada`. Existing configurations can keep their input and option names.
+to Home Manager as `vada` and configure `programs.vada`.
 
 ```nix
 { vada, ... }:
@@ -200,10 +199,9 @@ the `X-Vada-Client` header that the server requires. Notices reach the phone as
 encrypted Web Push messages. [section 12 of docs/reference.md](docs/reference.md#12-http-api)
 documents the routes, the guard headers, push registration and the Web Push payload.
 
-The Android app lives under `android/`. It is a Kotlin and Jetpack Compose app that
-shows the pane list and each pane, headless sessions with their conversations,
-and settings. The server address is a setting the app keeps, and push
-uses UnifiedPush.
+The Android app (`io.github.joshsymonds.vada`) lives under `android/`.
+It uses Kotlin and Jetpack Compose to show panes, headless conversations
+and settings. The app saves the server address and uses UnifiedPush for notices.
 
 Only debug builds are produced. The tree has no release variant and no signing key
 or keystore.
@@ -217,9 +215,8 @@ Both recipes enter the Android dev shell themselves. `just android-install` need
 the phone paired and connected with adb first.
 
 Set `VADA_DEFAULT_SERVER` before running `just android-install` to supply a default
-address for fresh installs. The recipe passes it to Gradle as `vada.defaultServer`.
-The recipe still accepts `VADA_DEFAULT_SERVER` if `VADA_DEFAULT_SERVER` is unset.
-Direct Gradle builds also accept the older `vada.defaultServer` property.
+address for fresh installs. The recipe passes it to Gradle as `-Pvada.defaultServer`.
+For a direct Gradle build, use `-Pvada.defaultServer=https://host:8490` with your server address.
 An address saved in Settings takes precedence over the build default. If neither
 is set, the app asks for the server.
 

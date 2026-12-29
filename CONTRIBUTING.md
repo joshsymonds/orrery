@@ -4,7 +4,6 @@ This file explains how to work on Vada as the tree stands: the dev shell, the `j
 
 The `vada` client builds from `cmd/vada` and the `vadad` controller from `cmd/vadad`.
 Go uses the directory names for binaries built without an explicit output name.
-The package keeps `vada` and `vadad` as compatibility aliases.
 
 ## Documenting software delivery
 
@@ -86,7 +85,7 @@ Reuse applicable results, explain remaining gaps and run the full check only whe
 
 - The web and Android conversation readers share `ActivityPresentation.kt`. After changing it run `scripts/in-devenv -c scripts/activity-js.sh` to regenerate `web/src/activity.gen.mjs` and its declarations. Commit both files. The web tests check their source hash and exercise the compiled code. Android compiles the same source directly.
 - `just android-test` assembles the debug APK, then runs Android lint and the JVM unit tests in `android/`. CI runs the same tasks when `android/`, `proto/`, `flake.nix` or `flake.lock` changed. `just check` does not run it.
-- `just android-install` builds the debug APK and installs it on a connected device with `adb install -r`. The phone must be paired and connected first. The recipe passes `VADA_DEFAULT_SERVER` as `-Pvada.defaultServer` and the latest Git tag as `-Pvada.version`. Builds using `VADA_DEFAULT_SERVER`, `vada.defaultServer` or `vada.version` remain supported.
+- `just android-install` builds the debug APK and installs it on a connected device with `adb install -r`. The phone must be paired and connected first. The recipe passes `VADA_DEFAULT_SERVER` as `-Pvada.defaultServer` and the tag from `git describe --tags --abbrev=0` as `-Pvada.version`.
 - `just android-font` regenerates the Vada Mono font files (Regular, Bold and Italic) at `android/app/src/main/res/font/vada_mono_*.ttf`. It subsets Maple Mono NF from the flake's pinned nixpkgs and renames it, because the OFL reserves the Maple Mono name.
 
 ### Engine and screenshots
