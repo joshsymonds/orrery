@@ -52,7 +52,10 @@ type entry struct {
 
 // holding is a live Reservation with what is needed to price it or return it to the queue.
 type holding struct {
-	BackfillUntil time.Time `json:"backfillUntil,omitzero"`
+	// TransferProject identifies the source being sent under the spool's
+	// transfer lock. A legacy grant may still name a worktree instead.
+	TransferProject string    `json:"transferProject,omitempty"`
+	BackfillUntil   time.Time `json:"backfillUntil,omitzero"`
 	Reservation
 
 	// Rate is this reservation's part of the host's price, in micros per hour.

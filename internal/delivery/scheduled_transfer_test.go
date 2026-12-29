@@ -9,7 +9,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -17,6 +19,101 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
+
+type checkedWriter struct {
+	hostexec.Host
+	beforeWrite func()
+}
+
+func (w checkedWriter) WriteFile(ctx context.Context, name string, data []byte, mode fs.FileMode) error {
+	w.beforeWrite()
+	return errors.Join(w.Host.WriteFile(ctx, name, data, mode))
+}
+
+// Interpose at the last possible instant, after the grant recheck or job
+// encoding but before the transport receives the pack or private bindings.
+func TestScheduledTransferExclusion(t *testing.T) {
+	for _, send := range []string{"pack", "stage"} {
+		t.Run(send, func(t *testing.T) {
+			checkTransferExclusion(t, send)
+		})
+	}
+}
+
+func checkTransferExclusion(t *testing.T, send string) {
+	t.Helper()
+	ctx := t.Context()
+	f := newCaptureFixture(t)
+	f.scheduledHost(
+		t,
+		fleettest.Options{RunCommand: idleNode},
+		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
+	)
+	s := f.state(t)
+	recipe := s.Environment.Recipe
+	recipe.BindingHosts = []string{"builder"}
+	recipe.Scheduling.Hosts[0].Bindings = true
+	recipe.Export = []string{"EXAMPLE_VALUE"}
+	recipe.Bindings = map[string]string{"EXAMPLE_VALUE": "private"}
+	if err := f.configure(ctx, s, recipe, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	q := &v1.Capture{Host: "builder", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+	if _, err := f.capture(ctx, f.Controller, engineer, "run", q); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.advance(ctx, f.state(t)); err != nil {
+		t.Fatal(err)
+	}
+	dir, o, fl, target, snap := grantAuthorityFlight(t, f.Controller, f.spool(f.state(t).attempt("run")))
+	edit := fleet.PolicyChange{
+		Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "deny",
+		Action: "exclude", Project: projectOf(s.Environment),
+	}
+	owner := fleet.New(ledgerStorage{f.db}, fleet.DefaultPolicy(), f.now)
+	var attempted bool
+	exclude := func() {
+		attempted = true
+		if err := owner.ApplyPolicy(ctx, edit); !errors.Is(err, fleet.ErrBusy) {
+			t.Errorf("exclusion just before %s send = %v, want busy", send, err)
+		}
+	}
+	if send == "pack" {
+		target.Host = checkedWriter{target.Host, exclude}
+	} else {
+		next := target.send
+		target.send = func(ctx context.Context, req *wire.CommandWork) (*wire.CommandAnswer, error) {
+			if req.Operation == stageCommand {
+				if req.Request.Profile.Values["EXAMPLE_VALUE"] != "private" {
+					t.Fatal("missing private value")
+				}
+				exclude()
+			}
+			return next(ctx, req)
+		}
+	}
+	j := &job{
+		Root:       f.root,
+		RootID:     fl.Target.Root,
+		Attempt:    o.workerAttempt(fl),
+		Source:     &o.Source,
+		Argv:       o.Argv,
+		Disposable: true,
+	}
+	r, err := f.stageRemote(ctx, dir, j, target)
+	if !attempted || err != nil || r != nil || !exists(dir, "staged") {
+		t.Fatal("attempted", attempted, r, err)
+	}
+	if err = owner.ApplyPolicy(ctx, edit); err != nil {
+		t.Fatal("completed send held up exclusion", err)
+	}
+	if err = f.ledger.BeginProbe(ctx, fl.Reservation.Ticket); err == nil {
+		t.Fatal("stage authorized a launch after exclusion")
+	}
+}
 
 type stalledWriter struct {
 	hostexec.Host
@@ -51,6 +148,24 @@ func TestScheduledIndependentTransfers(t *testing.T) {
 		j.Attempt.Execution = name
 		j.Attempt.Manifest.Platform = answer.Sample.Platform
 		j.Attempt.Placement.Boot = answer.Sample.Boot
+		if err = f.observeHost(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+		if err = f.ledger.Enqueue(ctx, fleet.Request{
+			ID: name, Hosts: []string{name}, Project: projectOf(j.Profile.Public), Platform: answer.Sample.Platform,
+			Need: fleet.Resources{MilliCPU: 1000, Memory: mebibyte}, Limit: time.Minute,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		round, err := f.ledger.Schedule(ctx)
+		if err != nil || len(round.Admitted) != 1 {
+			t.Fatal(round, err)
+		}
+		ticket := round.Admitted[0].Ticket
+		if _, err = f.ledger.Launch(ctx, ticket, answer.Sample.Boot); err != nil {
+			t.Fatal(err)
+		}
+		j.Attempt.Placement.Fence = ticket.Fence
 		data := []byte("pack")
 		j.Source.Pack = digestBytes(data)
 		j.Source.Size = int64(len(data))
@@ -94,6 +209,17 @@ func TestScheduledIndependentTransfers(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+	for _, h := range schedulerSnapshot(t, f.Controller).Hosts {
+		if err := f.ledger.ApplyPolicy(t.Context(), fleet.PolicyChange{
+			Host:     h.Host.ID,
+			Revision: h.Owner.Revision,
+			Message:  "deny",
+			Action:   "exclude",
+			Project:  projectOf(slow.Profile.Public),
+		}); err != nil {
+			t.Errorf("transfer to %s left policy blocked: %v", h.Host.ID, err)
+		}
 	}
 }
 
@@ -263,9 +389,27 @@ func TestScheduledLostStageReply(t *testing.T) {
 	if deadline.Load() != r.LaunchedAt.Add(r.Request.Limit).UnixMilli() {
 		t.Fatal("wrong worker deadline", deadline.Load(), r)
 	}
+	// Simulate a crash before the controller could drop the stage hold.
+	if err = f.ledger.BeginTransfer(ctx, r.Ticket, r.Host, r.Request.Project); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.reserveBuilder(ctx); !errors.Is(err, fleet.ErrBusy) {
+		t.Fatal("missing hold before recovery", err)
+	}
 	wrongFence.Store(true)
 	if err = f.drive(ctx, r, nil); err == nil || exists(dir, "staged") || dispatched(dir) {
 		t.Fatal("adopted a different fence", err)
+	}
+	// Retaking the spool lock ended the old send even though the node
+	// could not yet confirm staging. The ticket still has no probe.
+	if err = f.reserveBuilder(ctx); err != nil {
+		t.Fatal("recovery left a transfer hold", err)
+	}
+	if err = f.ledger.ApplyPolicy(ctx, fleet.PolicyChange{
+		Host: r.Host, Revision: schedulerSnapshot(t, f.Controller).Hosts[0].Owner.Revision,
+		Message: "release", Action: "cancel",
+	}); err != nil {
+		t.Fatal(err)
 	}
 	wrongFence.Store(false)
 	release, err := beginPackWrite(ctx, "other", packWindow, nil)

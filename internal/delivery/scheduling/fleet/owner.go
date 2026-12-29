@@ -83,6 +83,9 @@ func (s *state) editPolicy(m *member, change PolicyChange, now time.Time) error 
 		m.Owner.Probes = nil
 		m.Owner.ReservedUntil = change.Until
 		for _, r := range s.liveOn(change.Host) {
+			if r.Phase == Launched && r.TransferProject != "" {
+				return fmt.Errorf("%w: transfer to %s in progress", ErrBusy, change.Host)
+			}
 			if r.Phase == Reserved {
 				s.void(r, m.reservedReason())
 			}
@@ -128,22 +131,57 @@ func (s *state) expirePolicies(now time.Time) bool {
 	return changed
 }
 
-// CheckTransfer checks owner availability before sending a pack or staging
-// private bindings. A grant may predate the owner's reservation.
+// CheckTransfer checks availability before preparing the destination.
+// Only BeginTransfer orders an actual send against owner policy changes.
 func (l *Ledger) CheckTransfer(ctx context.Context, host, project string) error {
 	return l.apply(ctx, func(s *state, now time.Time) error {
-		m := s.Hosts[host]
-		if m == nil {
-			return fmt.Errorf("%w: host %s", ErrUnknown, host)
+		return s.checkTransfer(host, project, now)
+	})
+}
+
+func (s *state) checkTransfer(host, project string, now time.Time) error {
+	m := s.Hosts[host]
+	if m == nil {
+		return fmt.Errorf("%w: host %s", ErrUnknown, host)
+	}
+	if project == "" {
+		return fmt.Errorf("%w: project required for transfer to %s", ErrFenced, host)
+	}
+	if reason := m.Owner.ProjectReason(project); reason != nil {
+		return fmt.Errorf("%w: %s %s", ErrFenced, host, reason.Detail)
+	}
+	if now.Before(m.Owner.ReservedUntil) {
+		return fmt.Errorf("%w: %s reserved %s", ErrFenced, host, m.reservedReason().Detail)
+	}
+	return nil
+}
+
+// BeginTransfer commits permission for one send. The caller holds the
+// exclusive spool transfer lock through EndTransfer, including on replay.
+// Sending inputs cannot start a worker, so it never creates a probe.
+func (l *Ledger) BeginTransfer(ctx context.Context, t Ticket, host, project string) error {
+	return l.apply(ctx, func(s *state, now time.Time) error {
+		r, err := s.find(t)
+		if err != nil {
+			return err
 		}
-		if project == "" {
-			return fmt.Errorf("%w: project required for transfer to %s", ErrFenced, host)
+		if r.Phase != Launched || r.Host != host {
+			return ErrFenced
 		}
-		if reason := m.Owner.ProjectReason(project); reason != nil {
-			return fmt.Errorf("%w: %s %s", ErrFenced, host, reason.Detail)
+		if failure := s.checkTransfer(host, project, now); failure != nil {
+			return failure
 		}
-		if now.Before(m.Owner.ReservedUntil) {
-			return fmt.Errorf("%w: %s reserved %s", ErrFenced, host, m.reservedReason().Detail)
+		r.TransferProject = project
+		return nil
+	})
+}
+
+// EndTransfer also clears a crashed sender's marker when the next holder
+// takes the spool lock. Settlement or replacement already ended the hold.
+func (l *Ledger) EndTransfer(ctx context.Context, t Ticket) error {
+	return l.apply(ctx, func(s *state, _ time.Time) error {
+		if r, err := s.find(t); err == nil {
+			r.TransferProject = ""
 		}
 		return nil
 	})
@@ -239,6 +277,9 @@ func (s *state) enforceProjects(m *member) error {
 	p := &m.Owner
 	p.Probes = s.pendingProbes(m)
 	for _, r := range s.liveOn(m.Host.ID) {
+		if r.Phase == Launched && r.TransferProject != "" && p.ProjectReason(r.TransferProject) != nil {
+			return fmt.Errorf("%w: transfer to %s in progress", ErrBusy, m.Host.ID)
+		}
 		reason := p.ProjectReason(r.Request.Project)
 		if reason == nil {
 			continue
