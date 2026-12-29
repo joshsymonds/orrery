@@ -211,7 +211,7 @@ func readSurvivors(t *testing.T, c stagedCluster) survivors {
 	got.Open, errs[1] = s.OpenSteps(ctx)
 	got.Ended, errs[2] = s.Step(ctx, "ended")
 	got.Pending, errs[3] = reader.PendingCallerEvents(ctx, "conversation")
-	got.Unanswered, errs[4] = s.HolderPromptsUnanswered(ctx, "conversation")
+	got.Unanswered, errs[4] = s.HolderPromptsUnanswered(ctx, "conversation", nil)
 	got.Cron, errs[5] = s.AllCronJobs(ctx)
 	got.Messages, errs[6] = s.PendingClientMessages(ctx)
 	got.Device, errs[7] = s.DeviceItems(ctx, "phone", 0, 10)

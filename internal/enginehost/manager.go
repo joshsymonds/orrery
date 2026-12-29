@@ -140,7 +140,7 @@ type Store interface {
 	QuietSessions(ctx context.Context) ([]string, error)
 	EngineSession(ctx context.Context, id string) (store.EngineRow, error)
 	HolderPrompts(ctx context.Context, id string) ([]store.HolderPrompt, error)
-	HolderPromptsUnanswered(ctx context.Context, id string) (int, error)
+	HolderPromptsUnanswered(ctx context.Context, id string, written []string) (int, error)
 	OwedPrompts(ctx context.Context, id string) ([]store.OwedPrompt, error)
 	StoredBlocking(ctx context.Context, id string) (store.TurnBlocking, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)

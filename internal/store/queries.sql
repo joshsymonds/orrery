@@ -353,6 +353,7 @@ ORDER BY prompts.seq;
 -- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND (sqlc.arg(written)::text[] IS NULL OR prompts.write_id = ANY(sqlc.arg(written)::text[]))
   AND (prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
        OR prompts.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id))::json) AS item(value)))
   AND NOT EXISTS (

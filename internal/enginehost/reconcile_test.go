@@ -229,7 +229,7 @@ func (f failingStore) HolderPrompts(context.Context, string) ([]store.HolderProm
 	return nil, f.err
 }
 
-func (f failingStore) HolderPromptsUnanswered(context.Context, string) (int, error) {
+func (f failingStore) HolderPromptsUnanswered(context.Context, string, []string) (int, error) {
 	return 0, f.err
 }
 

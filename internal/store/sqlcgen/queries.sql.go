@@ -119,6 +119,7 @@ func (q *Queries) CountEnginePrompts(ctx context.Context, arg CountEnginePrompts
 const countHolderPromptsUnanswered = `-- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND ($2::text[] IS NULL OR prompts.write_id = ANY($2::text[]))
   AND (prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
        OR prompts.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = $1)::json) AS item(value)))
   AND NOT EXISTS (
@@ -136,8 +137,13 @@ WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.wri
   )
 `
 
-func (q *Queries) CountHolderPromptsUnanswered(ctx context.Context, id string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countHolderPromptsUnanswered, id)
+type CountHolderPromptsUnansweredParams struct {
+	ID      string
+	Written []string
+}
+
+func (q *Queries) CountHolderPromptsUnanswered(ctx context.Context, arg CountHolderPromptsUnansweredParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countHolderPromptsUnanswered, arg.ID, pq.Array(arg.Written))
 	var count int64
 	err := row.Scan(&count)
 	return count, err

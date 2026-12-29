@@ -9,7 +9,7 @@ import (
 
 func holderPromptsUnanswered(t *testing.T, s *Store, id string) int {
 	t.Helper()
-	n, err := s.HolderPromptsUnanswered(context.Background(), id)
+	n, err := s.HolderPromptsUnanswered(context.Background(), id, nil)
 	if err != nil {
 		t.Fatalf("HolderPromptsUnanswered %s: %v", id, err)
 	}

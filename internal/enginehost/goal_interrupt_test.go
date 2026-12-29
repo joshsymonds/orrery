@@ -257,8 +257,8 @@ type sayAfterCount struct {
 	say func() error
 }
 
-func (s sayAfterCount) HolderPromptsUnanswered(ctx context.Context, id string) (int, error) {
-	n, err := s.Store.HolderPromptsUnanswered(ctx, id)
+func (s sayAfterCount) HolderPromptsUnanswered(ctx context.Context, id string, written []string) (int, error) {
+	n, err := s.Store.HolderPromptsUnanswered(ctx, id, written)
 	if err != nil {
 		return 0, err
 	}
