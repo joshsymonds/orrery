@@ -143,7 +143,14 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 		return fmt.Errorf("lock snapshot: %w", err)
 	}
 	defer lock.Close()
-	src, checkout, err := captureCheckout(ctx, q.Directory, q.Snapshot, q.Comparison, filepath.Join(dir, packFile), true)
+	src, checkout, err := captureCheckout(
+		ctx,
+		q.Directory,
+		q.Snapshot,
+		q.Comparison,
+		filepath.Join(dir, packFile),
+		true,
+	)
 	if err != nil {
 		return err
 	}
@@ -157,7 +164,13 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 
 // Bind the selected bytes to one checkout. A rename or replacement during
 // capture must not substitute another project's policy after packing.
-func captureCheckout(ctx context.Context, dir string, n *v1.Schedule, comparison, pack string, remote bool) (transport.Source, *wire.CheckoutIdentity, error) {
+func captureCheckout(
+	ctx context.Context,
+	dir string,
+	n *v1.Schedule,
+	comparison, pack string,
+	remote bool,
+) (transport.Source, *wire.CheckoutIdentity, error) {
 	before, err := identifyCheckout(ctx, dir)
 	if err != nil {
 		return transport.Source{}, nil, err

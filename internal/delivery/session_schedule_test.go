@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -223,13 +224,17 @@ func TestScheduledRemoteSession(t *testing.T) {
 	}
 	f.shell(t, "git clone -q . "+i.Workspace)
 	q.OperationId = "replacement"
-	replacement, err := f.runCommand(ctx, "actor", "builder", i.Workspace, q)
-	if err == nil {
-		orderB, failure := readRecord[order](f.flightDir(replacement.Execution), orderFile)
-		if failure != nil || orderB.Request.Project == projectOf(main) || policyKey(orderB.Request) == policyKey(o.Request) {
-			t.Error("replacement inherited the mapped source", failure)
-		}
-	} else if after := snapshotPacks(t, f.root); len(after) != len(before) {
+	if _, err = f.runCommand(
+		ctx,
+		"actor",
+		"builder",
+		i.Workspace,
+		q,
+	); err == nil ||
+		!strings.Contains(err.Error(), "remote workspace identity") {
+		t.Fatal("expected a stale mapping, got", err)
+	}
+	if after := snapshotPacks(t, f.root); len(after) != len(before) {
 		t.Error("rejected snapshot retained packs", after)
 	}
 }
@@ -279,8 +284,13 @@ func TestScheduledGitIdentity(t *testing.T) {
 		t.Fatal(names, err)
 	}
 	env := s.Environment
-	if _, err := f.restarted().policyOf(pending.Environment); err == nil {
-		t.Error("old host tools order remained eligible after approval")
+	restarted := f.restarted()
+	old, err := restarted.approvedProfile(pending.Environment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = restarted.checkScheduledGrant("builder", old); err == nil {
+		t.Error("old host tools order remained eligible for transfer after approval")
 	}
 	if err := os.Remove(profilePath(f.root, env.Version)); err != nil {
 		t.Fatal(err)
@@ -325,7 +335,7 @@ func TestScheduledProjectNames(t *testing.T) {
 	check := func() {
 		t.Helper()
 		names := f.restarted().schedulerProjects(t.Context())
-		if names.label(projectOf(old)) != "moved" {
+		if resolved, _ := names.resolve("moved"); resolved != projectOf(old) || names.label(projectOf(old)) != "moved" {
 			t.Errorf("lost latest remote project name: %v", names)
 		}
 	}

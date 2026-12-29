@@ -62,8 +62,6 @@ func (p *Probes) ReadyPin(h HostStatus) bool {
 		return false
 	}
 	m := member{Host: h.Host, Unmanaged: h.Unmanaged}
-	free := m.open().minus(h.Held)
-	free.MilliCPU -= h.OverrunMilliCPU
 	others := p.live[h.Host.ID]
 	for _, queued := range pins {
 		e := entry{Queued: *queued}
@@ -71,7 +69,7 @@ func (p *Probes) ReadyPin(h HostStatus) bool {
 			continue
 		}
 		need, ok := p.snap.probeFit(h, e.Request)
-		if ok && len(others.conflicts(h.Host, e.Request, need, free)) == 0 {
+		if ok && len(others.conflicts(h.Host, e.Request, need, h.Free)) == 0 {
 			return true
 		}
 	}
@@ -102,7 +100,9 @@ func (s Snapshot) probeFit(h HostStatus, q Request) (Resources, bool) {
 		})
 		if found {
 			b := s.Budgets[i]
-			st.Budgets = map[string]*budget{b.ID: {Limit: b.LimitMicros, Spent: addCost(b.SpentMicros, b.CommittedMicros)}}
+			st.Budgets = map[string]*budget{
+				b.ID: {Limit: b.LimitMicros, Spent: addCost(b.SpentMicros, b.CommittedMicros)},
+			}
 		}
 	}
 	m := &member{Host: h.Host, Owner: h.Owner}

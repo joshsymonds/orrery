@@ -61,7 +61,8 @@ func (c *Controller) scheduledProjects() (map[string]string, error) {
 			// One current name per common directory, even if older linked
 			// worktrees still have outstanding orders under the old path.
 			var version string
-			if readPrivate(profilePath(c.root, name), &version) != nil || !strings.HasPrefix(version, "git-") || !filepath.IsLocal(version) {
+			if readPrivate(profilePath(c.root, name), &version) != nil || !strings.HasPrefix(version, "git-") ||
+				!filepath.IsLocal(version) {
 				continue
 			}
 			p, failure := c.approvedProfile(version)
@@ -106,7 +107,12 @@ func checkoutVersion(host string, id *wire.CheckoutIdentity) string {
 	return gitProject(host, id.CommonId) + "." + digestOf(id.AdminId)
 }
 
-func (c *Controller) rememberCheckout(ctx context.Context, h hostexec.Host, host, dir string, env *v1.ProjectEnvironment) {
+func (c *Controller) rememberCheckout(
+	ctx context.Context,
+	h hostexec.Host,
+	host, dir string,
+	env *v1.ProjectEnvironment,
+) {
 	node, ok := h.(commandNode)
 	if !ok || env.GetVersion() == "" {
 		return
@@ -116,7 +122,10 @@ func (c *Controller) rememberCheckout(ctx context.Context, h hostexec.Host, host
 	})
 	id := answer.GetSource().GetCheckout()
 	if err == nil && id.GetCommonId() != "" && id.GetAdminId() != "" {
-		err = persist(profilePath(c.root, "mapped-"+checkoutVersion(host, id)), mappedSource{Workspace: dir, Source: sourceKey(env)})
+		err = persist(
+			profilePath(c.root, "mapped-"+checkoutVersion(host, id)),
+			mappedSource{Workspace: dir, Source: sourceKey(env)},
+		)
 	}
 	if err != nil {
 		c.log.WarnContext(ctx, "could not bind remote checkout for ordinary scheduling", "error", err)

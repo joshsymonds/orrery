@@ -130,7 +130,12 @@ project registration, mapping or host list. The source node reports its Git chec
 with the snapshot. An unconfigured checkout uses host tools. A configured checkout or mapped
 workspace uses its approved public inputs. Restore a damaged approval before scheduling.
 Ordinary sessions receive no private Delivery bindings. Linked worktrees share project
-placement rules while their environments remain distinct. A clone is a separate project.
+placement rules while their environments and spending accounts remain distinct. A clone
+is a separate project. A remote role workspace must match the checkout recorded at
+placement to use the controller's public approval. If the workspace was replaced or
+predates identity tracking, use a fresh checkout or place the role again. When an
+unstarted host-tools request predates a new approval, cancel it and resubmit with a
+new operation ID to use the approved environment.
 Use `quiet` to isolate measurements and request a fresh run for timing or external effects.
 
 ```json

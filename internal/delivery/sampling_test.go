@@ -88,7 +88,7 @@ func TestOnlyAdmissibleProbesDelayPlanning(t *testing.T) {
 		At: now,
 		Hosts: []fleet.HostStatus{
 			{Host: h, Owner: fleet.OwnerPolicy{ReservedUntil: now.Add(time.Second)}},
-			{Host: ready, Fresh: true},
+			{Host: ready, Fresh: true, Free: ready.Capacity},
 		},
 		Queue: []fleet.Queued{{Request: q}},
 	}
@@ -188,7 +188,12 @@ func TestPinnedProbesIgnoreUnrelatedBudgets(t *testing.T) {
 			h.MicrosPerHour = 3600
 			snap.Hosts = append(snap.Hosts, fleet.HostStatus{Host: h, Fresh: true, SeenAt: now, Free: h.Capacity})
 			q := fleet.Request{
-				ID: h.ID, Hosts: []string{h.ID}, Platform: h.Platform, Need: h.Capacity, Limit: time.Minute, Budget: "active",
+				ID:       h.ID,
+				Hosts:    []string{h.ID},
+				Platform: h.Platform,
+				Need:     h.Capacity,
+				Limit:    time.Minute,
+				Budget:   "active",
 			}
 			snap.Queue = append(snap.Queue, fleet.Queued{Request: q})
 		}

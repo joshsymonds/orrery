@@ -168,7 +168,18 @@ func TestSnapshotCheckoutReplacement(t *testing.T) {
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	roleGit(t, root, "init", "-q", repo)
-	roleGit(t, repo, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-qm", "base")
+	roleGit(
+		t,
+		repo,
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.test",
+		"commit",
+		"--allow-empty",
+		"-qm",
+		"base",
+	)
 	roleGit(t, root, "clone", "-q", repo, repo+"-new")
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -186,7 +197,17 @@ esac
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
-	_, err = NodeCommand(t.Context(), root, "", &wire.CommandWork{Operation: snapshotCommand, Execution: "replacement", Directory: repo, Snapshot: &v1.Schedule{}})
+	_, err = NodeCommand(
+		t.Context(),
+		root,
+		"",
+		&wire.CommandWork{
+			Operation: snapshotCommand,
+			Execution: "replacement",
+			Directory: repo,
+			Snapshot:  &v1.Schedule{},
+		},
+	)
 	if err == nil || !exists(root, "repo-old") || len(snapshotPacks(t, root)) != 0 {
 		t.Fatalf("snapshot crossed checkouts or retained pack: %v", err)
 	}
