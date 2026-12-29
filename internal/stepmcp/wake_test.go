@@ -45,8 +45,11 @@ func TestWakeTools(t *testing.T) {
 			t.Errorf("%s requires %v", name, s.Required)
 		}
 		if name == "wake_when" {
-			if !slices.Equal(s.Properties["mode"].Enum, []string{"any", "all"}) ||
-				!slices.Equal(s.Properties["outcome"].Enum, []string{"ended", "success", "blocked"}) {
+			modes, outcomes := s.Properties["mode"].Enum, s.Properties["outcome"].Enum
+			slices.Sort(modes)
+			slices.Sort(outcomes)
+			if !slices.Equal(modes, []string{"all", "any"}) ||
+				!slices.Equal(outcomes, []string{"blocked", "ended", "success"}) {
 				t.Errorf("unexpected choices %s", tool.InputSchema)
 			}
 		} else if len(s.Properties) != 1 {
