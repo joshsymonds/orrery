@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -367,7 +368,7 @@ func (c *Controller) sendScheduled(
 	case f.Launch != "":
 		op = waitCommand
 	default:
-		if err := c.ledger.BeginProbe(ctx, f.Reservation.Ticket); err != nil {
+		if err := c.beginScheduledProbe(ctx, f.Reservation); err != nil {
 			return c.withdrawDispatch(ctx, dir, a, target, f, err)
 		}
 	}
@@ -376,6 +377,17 @@ func (c *Controller) sendScheduled(
 		return nil, fmt.Errorf("observe scheduled command: %w", err)
 	}
 	return c.observeScheduled(ctx, dir, f, a, answer)
+}
+
+func (c *Controller) beginScheduledProbe(ctx context.Context, r fleet.Reservation) error {
+	if version := policyKey(r.Request); strings.HasPrefix(version, "git-") {
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if err := c.hostToolsCurrent(version); err != nil {
+			return err
+		}
+	}
+	return errors.Join(c.ledger.BeginProbe(ctx, r.Ticket))
 }
 
 // An interrupted dispatch might have reached the worker. Read its durable

@@ -610,6 +610,11 @@ func (c *Controller) stageSource(ctx context.Context, s *state, row store.Delive
 	if err := readPrivate(path, &intent.Previous); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if intent.Previous == nil {
+		if err := c.checkFirstApproval(ctx, p.Public); err != nil {
+			return err
+		}
+	}
 	if err := persist(profilePath(c.root, publicationPrefix+p.Source), intent); err != nil {
 		return err
 	}

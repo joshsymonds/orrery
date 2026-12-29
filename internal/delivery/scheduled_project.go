@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -286,12 +288,17 @@ func (c *Controller) noteSource(key string, env *v1.ProjectEnvironment) {
 // An ordinary request pinned before the first approval must be held
 // instead of running with a now obsolete host-tools manifest.
 func (c *Controller) checkHostTools(version string) error {
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	return c.hostToolsCurrent(version)
+}
+
+// The caller holds sourceMu until the ledger has committed the probe.
+func (c *Controller) hostToolsCurrent(version string) error {
 	p, err := c.approvedProfile(version)
 	if err != nil || p.Public.Host != c.host {
 		return err
 	}
-	c.sourceMu.Lock()
-	defer c.sourceMu.Unlock()
 	e := p.Public
 	id := &wire.CheckoutIdentity{CommonId: sourceID(e.Repository), AdminId: sourceID(e.Worktree)}
 	if id.CommonId == "" || id.AdminId == "" || checkoutVersion(c.host, id) != version {
@@ -312,4 +319,30 @@ func (p *profile) matchesSource(host string, scheduled bool) bool {
 			p.Public.Recipe.GetActivate() == hostTools
 	}
 	return p.Public.GetHost() == host && p.Source == sourceKey(p.Public)
+}
+
+// Publication and the durable start decision share sourceMu. An unanswered
+// probe can still start the old manifest, even across controller restart.
+// Only the exact unconfigured checkout can delay its first approval.
+func (c *Controller) checkFirstApproval(ctx context.Context, env *v1.ProjectEnvironment) error {
+	id := &wire.CheckoutIdentity{CommonId: sourceID(env.Repository), AdminId: sourceID(env.Worktree)}
+	version := checkoutVersion(c.host, id)
+	if _, err := os.Lstat(profilePath(c.root, version)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	snap, err := c.ledger.Active(ctx)
+	if err != nil {
+		return fmt.Errorf("check outstanding host tools probes: %w", err)
+	}
+	for _, r := range snap.Live {
+		if r.Phase != fleet.Launched || policyKey(r.Request) != version {
+			continue
+		}
+		for _, h := range snap.Hosts {
+			if h.Host.ID == r.Host && slices.Contains(h.Owner.Probes, r.Ticket) {
+				return fmt.Errorf("%w: waiting for %s to confirm host tools start or cancellation", fleet.ErrBusy, r.Host)
+			}
+		}
+	}
+	return nil
 }
