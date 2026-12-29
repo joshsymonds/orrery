@@ -385,6 +385,13 @@ func TestCallerEventStepMixedPassKeepsSessionCoverage(t *testing.T) {
 		return "running", time.Time{}, nil
 	}
 	registerDuringDelivery := func(ctx context.Context) {
+		// This callback can block on a remote holder. A scheduler pass
+		// must still be able to acquire the decision lock.
+		if goals.mu.TryLock() {
+			goals.mu.Unlock()
+		} else {
+			t.Error("session send blocks unrelated Goal deadlines")
+		}
 		started := make(chan struct{})
 		go func() {
 			close(started)

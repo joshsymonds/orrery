@@ -8,6 +8,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // invented names of the work and the sessions of the pending-work pass tests.
@@ -266,5 +267,33 @@ func TestPendingWorkRecordPassRendersStepEnd(t *testing.T) {
 	}
 	if !rows.marks[passOwedKey{session: passStepCaller, event: "step:" + passStepWork}] {
 		t.Errorf("step end %s is not marked under %s after its send", "step:"+passStepWork, passStepCaller)
+	}
+}
+
+func TestPendingWorkQuietSession(t *testing.T) {
+	t.Parallel()
+	opt, count := storetest.Counting()
+	db, _ := openStore(t, opt)
+	addSessions(t, db, passSession)
+	addEndedCallerStep(t, db, store.Caller{Session: passSession}, "green")
+	m := NewManager(Config{Store: db})
+	m.quiet[passSession] = struct{}{}
+	c := &Goals{DB: db, Manager: m}
+	var sent passDeliveries
+	sender := newPassSender(t, &sent, db)
+	sender.deliver = m.Deliver
+	pass := stepEndPass(sender, db)
+	pass.Goals = func() *Goals { return c }
+	for range 2 {
+		passStep(t, pass)
+	}
+	if batch, single := count.Reads("PriorStepWrites"), count.Reads("WakeReceipt"); batch != 0 || single != 0 || eventMarked(t, db, passSession) {
+		t.Fatalf("quiet session scanned receipts %d/%d or consumed its end", batch, single)
+	}
+	m.allowGoal(passSession)
+	pass.Sender = newPassSender(t, &sent, db)
+	passStep(t, pass)
+	if len(sent.deliver) != 1 || !eventMarked(t, db, passSession) {
+		t.Fatalf("after owner returned: %v", sent.deliver)
 	}
 }
