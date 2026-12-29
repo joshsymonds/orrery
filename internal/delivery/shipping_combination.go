@@ -343,8 +343,8 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 		return err
 	}
 	if conflict != nil {
-		if err := c.carryEvidence(ctx, s, earlier); err != nil {
-			return err
+		if failure := c.carryEvidence(ctx, s, earlier); failure != nil {
+			return failure
 		}
 		return c.conflicted(ctx, s, ch, earlier, conflictText(conflict))
 	}
