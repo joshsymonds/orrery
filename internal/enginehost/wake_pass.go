@@ -318,6 +318,11 @@ func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time,
 			return fmt.Errorf("confirm command access: %w", e)
 		}
 	}
+	return c.sendWake(ctx, w, r, now, kind)
+}
+
+func (c *Goals) sendWake(ctx context.Context, w *wakeSchedule, r DeliverRequest, now time.Time, kind string) error {
+	var err error
 	if kind == store.KindStep {
 		err = c.Steps.DeliverChildEnd(ctx, r)
 	} else {

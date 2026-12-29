@@ -22,8 +22,8 @@ func (c *Goals) PrepareWakes(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(err)
 	}
-	if err := c.repairMarks(ctx); err != nil {
-		return err
+	if repairErr := c.repairMarks(ctx); repairErr != nil {
+		return repairErr
 	}
 	if v != 0 {
 		return nil

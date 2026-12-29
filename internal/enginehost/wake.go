@@ -325,8 +325,8 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 		}
 		w.Design = fingerprint
 	}
-	if err := c.commandScopes(ctx, w); err != nil {
-		return wakeView{}, err
+	if scopeErr := c.commandScopes(ctx, w); scopeErr != nil {
+		return wakeView{}, scopeErr
 	}
 	results, err := c.wakeResults(ctx, w)
 	if err != nil {
@@ -382,8 +382,8 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 		Kind:     wakeCommand,
 		wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending},
 	}
-	if err := c.commandScopes(ctx, w); err != nil {
-		return err
+	if scopeErr := c.commandScopes(ctx, w); scopeErr != nil {
+		return scopeErr
 	}
 	if saveErr := c.saveWake(ctx, w, time.Now(), false); saveErr != nil {
 		return saveErr
