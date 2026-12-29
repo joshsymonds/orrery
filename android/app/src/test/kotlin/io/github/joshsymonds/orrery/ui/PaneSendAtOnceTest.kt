@@ -12,9 +12,9 @@ import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.MessageReceipt
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
@@ -63,7 +63,7 @@ class PaneSendAtOnceTest {
 
     @Test
     fun theEntryIsHeldOnceThePromptItemCarriesItsMessageId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val released = CountDownLatch(1)
             inbox.answerSends { message ->
@@ -72,7 +72,7 @@ class PaneSendAtOnceTest {
             }
             try {
                 servePane(server)
-                setScreen(OrreryClient(server.baseUrl, device = PhoneDevice()))
+                setScreen(VadaClient(server.baseUrl, device = PhoneDevice()))
                 composeRule.awaitExactlyOne(hasText(REPLY))
                 send(DRAFT)
                 composeRule.awaitExactlyOne(hasText(SENDING))
@@ -92,7 +92,7 @@ class PaneSendAtOnceTest {
 
     @Test
     fun aPromptWithTheSameTextButAnotherIdDoesNotHoldTheEntry() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val released = CountDownLatch(1)
             inbox.answerSends { message ->
@@ -101,7 +101,7 @@ class PaneSendAtOnceTest {
             }
             try {
                 servePane(server)
-                setScreen(OrreryClient(server.baseUrl, device = PhoneDevice()))
+                setScreen(VadaClient(server.baseUrl, device = PhoneDevice()))
                 composeRule.awaitExactlyOne(hasText(REPLY))
                 send(DRAFT)
                 composeRule.awaitExactlyOne(hasText(SENDING))
@@ -122,9 +122,9 @@ class PaneSendAtOnceTest {
 
     @Test
     fun aLaterFailedReceiptTakesTheEntryBackOutAndPutsTheDraftBack() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
-            val client = OrreryClient(server.baseUrl, device = PhoneDevice())
+            val client = VadaClient(server.baseUrl, device = PhoneDevice())
             servePane(server)
             setScreen(client)
             composeRule.awaitExactlyOne(hasText(REPLY))
@@ -145,8 +145,8 @@ class PaneSendAtOnceTest {
     private fun sentReceipt(id: String): MessageReceiptProto =
         MessageReceiptProto.newBuilder().setId(id).setState(ReceiptStateProto.RECEIPT_STATE_SENT).build()
 
-    private fun servePane(server: FakeOrreryServer) {
-        // The stream is answered as orreryd answers a pane it does not stream, so the screen polls the conversation.
+    private fun servePane(server: FakeVadaServer) {
+        // The stream is answered as vadad answers a pane it does not stream, so the screen polls the conversation.
         server.route(STREAM_PATH) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
@@ -178,7 +178,7 @@ class PaneSendAtOnceTest {
     private fun item(kind: String, text: String, message: String = ""): ConversationItemProto =
         ConversationItemProto.newBuilder().setKind(kind).setTime(0).setText(text).setMessage(message).build()
 
-    private fun setScreen(client: OrreryClient) {
+    private fun setScreen(client: VadaClient) {
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }

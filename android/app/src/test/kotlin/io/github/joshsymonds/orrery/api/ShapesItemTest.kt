@@ -23,12 +23,12 @@ class ShapesItemTest {
                     .setPromptId("prompt-1"),
             )
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) { Reply.Stream(listOf(delta), StreamEnd.Clean) }
             val received = mutableListOf<ConversationItem>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.addAll(it.items) }
+                VadaClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.addAll(it.items) }
             }
 
             val item = received.single()
@@ -48,12 +48,12 @@ class ShapesItemTest {
             .addItems(ConversationItemProto.newBuilder().setKind("tool").setTool("Agent").setId("toolu_parent"))
             .addItems(ConversationItemProto.newBuilder().setKind("tool").setTool("Grep").setId("toolu_child").setParent("toolu_parent"))
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) { Reply.Stream(listOf(delta), StreamEnd.Clean) }
             val received = mutableListOf<ConversationItem>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.addAll(it.items) }
+                VadaClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.addAll(it.items) }
             }
 
             assertEquals(listOf("", "toolu_parent"), received.map { it.parent })
@@ -72,10 +72,10 @@ class ShapesItemTest {
                     .setPromptId("prompt-2"),
             )
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val item = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items.single()
+            val item = requireNotNull(VadaClient(server.baseUrl).conversation("%3", "example-host")).items.single()
 
             assertEquals("owner", item.sender)
             assertEquals("prompt-2", item.promptId)

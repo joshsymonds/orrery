@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-object OrreryTokens {
+object VadaTokens {
     object Palette {
         val crust: Color = Color(0xFF0C0E13)
         val mantle: Color = Color(0xFF15181F)
@@ -205,7 +205,7 @@ object OrreryTokens {
     }
 
     object Font {
-        val mono: String = "\"Orrery Mono\", ui-monospace, \"JetBrains Mono\", Menlo, monospace"
+        val mono: String = "\"Vada Mono\", ui-monospace, \"JetBrains Mono\", Menlo, monospace"
         val inter: String = "\"Inter\", system-ui, sans-serif"
         object Weight {
             val regular: FontWeight = FontWeight(400)
@@ -214,17 +214,17 @@ object OrreryTokens {
     }
 
     object Type {
-        val label: TextStyle = TextStyle(fontFamily = OrreryMono, fontWeight = Font.Weight.bold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.06f.em)
+        val label: TextStyle = TextStyle(fontFamily = VadaMono, fontWeight = Font.Weight.bold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.06f.em)
         const val labelCaps: Boolean = true
-        val small: TextStyle = TextStyle(fontFamily = OrreryInter, fontWeight = Font.Weight.regular, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0f.em)
+        val small: TextStyle = TextStyle(fontFamily = VadaInter, fontWeight = Font.Weight.regular, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0f.em)
         const val smallCaps: Boolean = false
-        val body: TextStyle = TextStyle(fontFamily = OrreryInter, fontWeight = Font.Weight.regular, fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0f.em)
+        val body: TextStyle = TextStyle(fontFamily = VadaInter, fontWeight = Font.Weight.regular, fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0f.em)
         const val bodyCaps: Boolean = false
-        val title: TextStyle = TextStyle(fontFamily = OrreryInter, fontWeight = Font.Weight.bold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0f.em)
+        val title: TextStyle = TextStyle(fontFamily = VadaInter, fontWeight = Font.Weight.bold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0f.em)
         const val titleCaps: Boolean = false
-        val display: TextStyle = TextStyle(fontFamily = OrreryInter, fontWeight = Font.Weight.bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = 0f.em)
+        val display: TextStyle = TextStyle(fontFamily = VadaInter, fontWeight = Font.Weight.bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = 0f.em)
         const val displayCaps: Boolean = false
-        val code: TextStyle = TextStyle(fontFamily = OrreryMono, fontWeight = Font.Weight.regular, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0f.em)
+        val code: TextStyle = TextStyle(fontFamily = VadaMono, fontWeight = Font.Weight.regular, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0f.em)
         const val codeCaps: Boolean = false
     }
 

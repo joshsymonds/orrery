@@ -19,10 +19,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-class OrreryClientAccountsTest {
+class VadaClientAccountsTest {
     @Test
     fun llmAccountsMapsTheAccountsThenTheRouteRegistry() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 ACCOUNTS_LIST,
                 AccountsListResponse.newBuilder()
@@ -33,7 +33,7 @@ class OrreryClientAccountsTest {
             )
             server.respond(ROUTES_GET, RoutesGetResponse.newBuilder().setRegistry(MAIN_REGISTRY).build())
 
-            val view = OrreryClient(server.baseUrl).llmAccounts()
+            val view = VadaClient(server.baseUrl).llmAccounts()
 
             assertEquals(
                 LlmAccounts(
@@ -51,10 +51,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun llmRoutesReadsTheRegistryAloneAndMapsIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(ROUTES_GET, RoutesGetResponse.newBuilder().setRegistry(OWN_LOGIN_REGISTRY).build())
 
-            val routes = OrreryClient(server.baseUrl).llmRoutes()
+            val routes = VadaClient(server.baseUrl).llmRoutes()
 
             assertEquals(OWN_LOGIN_LLM_ROUTES, routes)
             assertEquals(listOf(ROUTES_GET), server.requests.map { it.rawPath })
@@ -64,11 +64,11 @@ class OrreryClientAccountsTest {
 
     @Test
     fun llmAccountsThrowsWhenTheAccountListFailsAndDoesNotReadTheRoutes() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(ACCOUNTS_LIST, Code.UNAVAILABLE, "accounts are unavailable")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).llmAccounts()
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).llmAccounts()
             }
 
             assertEquals(Code.UNAVAILABLE, error.code)
@@ -78,10 +78,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun addAccountSendsTheFieldsWithTheAnthropicProviderAndAnswersTheAccount() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(ACCOUNTS_ADD, AccountsAddResponse.newBuilder().setAccount(WORK_ACCOUNT).build())
 
-            val result = OrreryClient(server.baseUrl).addAccount(name = "Example Work", plan = "max", token = EXAMPLE_TOKEN)
+            val result = VadaClient(server.baseUrl).addAccount(name = "Example Work", plan = "max", token = EXAMPLE_TOKEN)
 
             assertEquals(LlmWrite.Done(WORK_LLM_ACCOUNT), result)
             val request = server.requests.single()
@@ -101,10 +101,10 @@ class OrreryClientAccountsTest {
     @Test
     fun renameAccountSendsTheIdAndNewNameAndAnswersTheAccount() {
         val renamed = WORK_ACCOUNT.toBuilder().setName("Example Renamed").build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(ACCOUNTS_RENAME, AccountsRenameResponse.newBuilder().setAccount(renamed).build())
 
-            val result = OrreryClient(server.baseUrl).renameAccount(id = "acct-example-1", name = "Example Renamed")
+            val result = VadaClient(server.baseUrl).renameAccount(id = "acct-example-1", name = "Example Renamed")
 
             assertEquals(LlmWrite.Done(WORK_LLM_ACCOUNT.copy(name = "Example Renamed")), result)
             val request = server.requests.single()
@@ -118,10 +118,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun removeAccountSendsTheIdAndAnswersDone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(ACCOUNTS_REMOVE, AccountsRemoveResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).removeAccount("acct-example-2")
+            val result = VadaClient(server.baseUrl).removeAccount("acct-example-2")
 
             assertEquals(LlmWrite.Done(Unit), result)
             val request = server.requests.single()
@@ -135,10 +135,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun setDefaultAccountSendsTheAccountIdAndAnswersDone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(ACCOUNTS_SET_DEFAULT, AccountsSetDefaultResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).setDefaultAccount("acct-example-2")
+            val result = VadaClient(server.baseUrl).setDefaultAccount("acct-example-2")
 
             assertEquals(LlmWrite.Done(Unit), result)
             val request = server.requests.single()
@@ -152,10 +152,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun addAccountInvalidArgumentIsRefusedWithTheServersReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(ACCOUNTS_ADD, Code.INVALID_ARGUMENT, "name is already taken")
 
-            val result = OrreryClient(server.baseUrl).addAccount(name = "Example Work", plan = "", token = EXAMPLE_TOKEN)
+            val result = VadaClient(server.baseUrl).addAccount(name = "Example Work", plan = "", token = EXAMPLE_TOKEN)
 
             assertEquals(LlmWrite.Refused(Code.INVALID_ARGUMENT, "name is already taken"), result)
         }
@@ -163,10 +163,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun renameAccountNotFoundIsRefusedWithTheServersReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(ACCOUNTS_RENAME, Code.NOT_FOUND, "no account acct-example-9")
 
-            val result = OrreryClient(server.baseUrl).renameAccount(id = "acct-example-9", name = "Example")
+            val result = VadaClient(server.baseUrl).renameAccount(id = "acct-example-9", name = "Example")
 
             assertEquals(LlmWrite.Refused(Code.NOT_FOUND, "no account acct-example-9"), result)
         }
@@ -174,10 +174,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun removeAccountFailedPreconditionIsRefusedWithTheServersReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(ACCOUNTS_REMOVE, Code.FAILED_PRECONDITION, "account is a context's account")
 
-            val result = OrreryClient(server.baseUrl).removeAccount("acct-example-1")
+            val result = VadaClient(server.baseUrl).removeAccount("acct-example-1")
 
             assertEquals(LlmWrite.Refused(Code.FAILED_PRECONDITION, "account is a context's account"), result)
         }
@@ -185,10 +185,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun renameAccountUnavailableIsNoAnswer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(ACCOUNTS_RENAME, Code.UNAVAILABLE, "try again later")
 
-            val result = OrreryClient(server.baseUrl).renameAccount(id = "acct-example-1", name = "Example")
+            val result = VadaClient(server.baseUrl).renameAccount(id = "acct-example-1", name = "Example")
 
             assertEquals(LlmWrite.NoAnswer, result)
         }
@@ -196,10 +196,10 @@ class OrreryClientAccountsTest {
 
     @Test
     fun addAccountDroppedIsNoAnswer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.drop(ACCOUNTS_ADD)
 
-            val result = OrreryClient(server.baseUrl).addAccount(name = "Example Work", plan = "max", token = EXAMPLE_TOKEN)
+            val result = VadaClient(server.baseUrl).addAccount(name = "Example Work", plan = "max", token = EXAMPLE_TOKEN)
 
             assertEquals(LlmWrite.NoAnswer, result)
             assertEquals(listOf(ACCOUNTS_ADD), server.requests.map { it.rawPath })

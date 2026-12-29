@@ -25,7 +25,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 private const val PLACEHOLDER = "Find in this conversation"
 
@@ -92,9 +92,9 @@ fun findHighlight(text: String, entry: Int, matches: List<FindMatch>, current: I
         for (run in markedRuns(text, entry, matches, current)) {
             when (run.mark) {
                 FindMark.Plain -> append(run.text)
-                FindMark.Match -> withStyle(SpanStyle(background = OrreryTokens.Role.markLine)) { append(run.text) }
+                FindMark.Match -> withStyle(SpanStyle(background = VadaTokens.Role.markLine)) { append(run.text) }
                 FindMark.Current -> withStyle(
-                    SpanStyle(color = OrreryTokens.Ink.onAccent, background = OrreryTokens.Role.mark),
+                    SpanStyle(color = VadaTokens.Ink.onAccent, background = VadaTokens.Role.mark),
                 ) { append(run.text) }
             }
         }
@@ -119,24 +119,24 @@ fun FindBar(
         modifier = modifier
             .fillMaxWidth()
             .testTag("find-bar")
-            .background(OrreryTokens.Surface.raised, RoundedCornerShape(OrreryTokens.Radius.two))
-            .padding(start = OrreryTokens.Space.twelve, end = OrreryTokens.Space.four),
+            .background(VadaTokens.Surface.raised, RoundedCornerShape(VadaTokens.Radius.two))
+            .padding(start = VadaTokens.Space.twelve, end = VadaTokens.Space.four),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         BasicTextField(
             value = query,
             onValueChange = onQuery,
             modifier = Modifier.weight(1f).semantics { contentDescription = PLACEHOLDER },
-            textStyle = OrreryTokens.Type.body.copy(color = OrreryTokens.Ink.one),
-            cursorBrush = SolidColor(OrreryTokens.Role.focus),
+            textStyle = VadaTokens.Type.body.copy(color = VadaTokens.Ink.one),
+            cursorBrush = SolidColor(VadaTokens.Role.focus),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onNext() }),
             decorationBox = { inner ->
                 Box {
                     if (query.isEmpty()) {
-                        Text(PLACEHOLDER, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.body)
+                        Text(PLACEHOLDER, color = VadaTokens.Ink.three, style = VadaTokens.Type.body)
                     }
                     inner()
                 }
@@ -145,8 +145,8 @@ fun FindBar(
         Text(
             text = findCountWords(query, count, current),
             modifier = Modifier.testTag("find-count"),
-            color = OrreryTokens.Ink.two,
-            style = OrreryTokens.Type.small,
+            color = VadaTokens.Ink.two,
+            style = VadaTokens.Type.small,
         )
         FindButton(glyph = "↑", description = "Previous match", tag = "find-previous", onClick = onPrevious)
         FindButton(glyph = "↓", description = "Next match", tag = "find-next", onClick = onNext)
@@ -158,12 +158,12 @@ fun FindBar(
 private fun FindButton(glyph: String, description: String, tag: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(OrreryTokens.Size.controlTouch)
+            .size(VadaTokens.Size.controlTouch)
             .testTag(tag)
             .semantics { contentDescription = description }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(glyph, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.title)
+        Text(glyph, color = VadaTokens.Ink.two, style = VadaTokens.Type.title)
     }
 }

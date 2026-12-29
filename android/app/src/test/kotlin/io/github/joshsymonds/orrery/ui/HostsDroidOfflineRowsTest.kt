@@ -10,8 +10,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
@@ -23,7 +23,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -124,8 +124,8 @@ class HostsDroidOfflineRowsTest {
         HostStatProto.newBuilder().setLabel("cpu").setValue("12%").setPercent(12.0).setLevel("ok").build()
 
     /** Mounts the hosts view on a client of [server], on the fixed clock. */
-    private fun setHosts(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setHosts(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 HostsView(client = client, onBack = {}, now = { NOW })
@@ -135,7 +135,7 @@ class HostsDroidOfflineRowsTest {
 
     @Test
     fun theHostsViewDrawsAHostHeardThreeMinutesAgoAsOfflineWithNoMeters() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(HOST_STATUS, hostStatus())
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$WAITING")) == 1 }
@@ -148,7 +148,7 @@ class HostsDroidOfflineRowsTest {
 
     @Test
     fun theHostsViewDrawsAHostHeardThirtySecondsAgoAsLiveWithNoWordsAndItsMeters() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(HOST_STATUS, hostStatus())
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$WAITING")) == 1 }
@@ -162,7 +162,7 @@ class HostsDroidOfflineRowsTest {
 
     @Test
     fun theHostsViewDrawsAWaitingHostsInboxWords() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(HOST_STATUS, hostStatus())
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$WAITING")) == 1 }
@@ -192,7 +192,7 @@ class HostsDroidOfflineRowsTest {
             .build()
 
     /** Draw the row before its host status arrives, then deliver the hosts on the next refresh. */
-    private fun showInboxRow(server: FakeOrreryServer, tag: String, host: String = OFFLINE_HOST) {
+    private fun showInboxRow(server: FakeVadaServer, tag: String, host: String = OFFLINE_HOST) {
         val pane = offlinePane().toBuilder().setHost(host)
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(SERVING).build())
         server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane).build())
@@ -201,7 +201,7 @@ class HostsDroidOfflineRowsTest {
         server.respond(NOTICES_LIST, NoticesListResponse.getDefaultInstance())
 
         val state = PaneListState()
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 PaneListScreen(
@@ -227,7 +227,7 @@ class HostsDroidOfflineRowsTest {
 
     @Test
     fun aBusyHostsQueueDoesNotCrowdOutTheDirectory() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             showInboxRow(server, "card-host:$WAITING|/home/user/lighthouse", WAITING)
             assertEquals(1, countNodes(hasText("lighthouse")))
             assertEquals(1, countNodes(hasText(WAITING)))
@@ -237,7 +237,7 @@ class HostsDroidOfflineRowsTest {
 
     @Test
     fun aCardHeadOnAnOfflineHostDrawsTheOfflineLastHeardWords() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             showInboxRow(server, CARD_HEAD)
             under(CARD_HEAD, hasTestTag(HOST_OFFLINE)).assertCountEquals(1)
             under(CARD_HEAD, hasText(OFFLINE_LAST_HEARD)).assertCountEquals(1)
@@ -246,9 +246,9 @@ class HostsDroidOfflineRowsTest {
 
     @Test
     fun aConversationRowOnAnOfflineHostDrawsOfflineAndTheLastHeardLine() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             showInboxRow(server, CONVO_ROW)
-            assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(CONVO_ROW, OFFLINE_GLYPH))
+            assertEquals(listOf(VadaTokens.Ink.three), glyphColours(CONVO_ROW, OFFLINE_GLYPH))
             under(CONVO_ROW, hasContentDescription("stopped")).assertCountEquals(0)
             under(CONVO_ROW, hasText(OFFLINE_LAST_HEARD)).assertCountEquals(1)
         }

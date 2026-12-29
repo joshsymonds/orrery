@@ -7,8 +7,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
@@ -89,7 +89,7 @@ class RowTitleTest {
         questionHash = "",
         newestReply = NOW - 60,
         headless = headless,
-        orreryId = if (headless) HEADLESS else TMUX_SESSION,
+        vadaId = if (headless) HEADLESS else TMUX_SESSION,
     )
 
     private fun convo(pane: Pane) = Convo(key = "row:${pane.id}", pane = pane)
@@ -190,7 +190,7 @@ class RowTitleTest {
     }
 
     /** The host, the empty lists and the seen writes a page or the inbox reads while it is open. */
-    private fun serveDefaults(server: FakeOrreryServer) {
+    private fun serveDefaults(server: FakeVadaServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(MARK_SEEN, MarkSeenResponse.getDefaultInstance())
@@ -198,7 +198,7 @@ class RowTitleTest {
     }
 
     /** The pane's stream: its first delta, then a later one that carries [later]'s summary. */
-    private fun servePane(server: FakeOrreryServer, first: PaneProto, later: PaneProto) {
+    private fun servePane(server: FakeVadaServer, first: PaneProto, later: PaneProto) {
         serveDefaults(server)
         server.respond(PANE_CONVERSATION, ConversationResponse.newBuilder().setOrigin("synthetic origin").build())
         server.route(PANE_WATCH) { Reply.Stream(listOf(paneDelta(first), paneDelta(later)), StreamEnd.Open) }
@@ -207,7 +207,7 @@ class RowTitleTest {
     }
 
     /** The headless session's stream: its first delta, then a later one whose summary is [later]. */
-    private fun serveSession(server: FakeOrreryServer, first: String, later: String) {
+    private fun serveSession(server: FakeVadaServer, first: String, later: String) {
         serveDefaults(server)
         server.route(SESSION_WATCH) { Reply.Stream(listOf(sessionDelta(first), sessionDelta(later)), StreamEnd.Open) }
         server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
@@ -249,7 +249,7 @@ class RowTitleTest {
 
     /** The sheet a long press opens for [label] and [summary], rendered as the inbox renders it. */
     private fun setSheet(label: String, summary: MutableState<String>, headless: Boolean = false) {
-        val client = OrreryClient("http://localhost")
+        val client = VadaClient("http://localhost")
         composeRule.setContent {
             InboxSheet(
                 pane = rowPane(label, summary.value, headless),
@@ -294,13 +294,13 @@ class RowTitleTest {
 
     @Test
     fun thePaneHeadIsNamedByTheStoredTitleWhateverItsSummary() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 first = pagePane(label = TITLE, summary = SUMMARY),
                 later = pagePane(label = TITLE, summary = LATER_SUMMARY),
             )
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             composeRule.setContent { PaneScreen(TMUX_PANE, host = "", client = client, clock = { NOW }) }
 
             composeRule.awaitUntil { countNodes("head-text") > 0 }
@@ -310,9 +310,9 @@ class RowTitleTest {
 
     @Test
     fun theSessionHeadIsNamedByTheStoredTitleWhateverItsSummary() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, first = SUMMARY, later = LATER_SUMMARY)
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             composeRule.setContent { SessionScreen(HEADLESS, client, clock = { NOW }) }
 
             composeRule.awaitUntil { countNodes("head-text") > 0 }
@@ -322,7 +322,7 @@ class RowTitleTest {
 
     @Test
     fun theArchiveToastOnAPaneIsNamedByTheStoredTitleWhateverItsSummary() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val stale = { summary: String ->
                 pagePane(
                     label = TITLE,
@@ -333,7 +333,7 @@ class RowTitleTest {
                 )
             }
             servePane(server, first = stale(SUMMARY), later = stale(LATER_SUMMARY))
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             composeRule.setContent { PaneScreen(TMUX_PANE, host = "", client = client, clock = { NOW }) }
 
             composeRule.awaitUntil { countNodes("ask-archive") > 0 }
@@ -346,7 +346,7 @@ class RowTitleTest {
 
     @Test
     fun theArchiveToastOnASessionIsNamedByTheStoredTitleWhateverItsSummary() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.route(SESSION_WATCH) {
                 Reply.Stream(
@@ -356,7 +356,7 @@ class RowTitleTest {
             }
             server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
             server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             composeRule.setContent { SessionScreen(HEADLESS, client, clock = { NOW }) }
 
             composeRule.awaitUntil { countNodes("ask-archive") > 0 }

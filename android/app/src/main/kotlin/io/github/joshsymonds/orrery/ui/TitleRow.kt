@@ -16,13 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** Back's width: a touch target for its one glyph, not a button's 58 dp minimum. */
-private val BACK_WIDTH = OrreryTokens.Size.controlTouch
+private val BACK_WIDTH = VadaTokens.Size.controlTouch
 
 /** A tappable crumb's padding: a button's height, with little beside the text so the crumbs keep the row's width. */
-private val CRUMB_PADDING = PaddingValues(horizontal = OrreryTokens.Space.four, vertical = OrreryTokens.Space.eight)
+private val CRUMB_PADDING = PaddingValues(horizontal = VadaTokens.Space.four, vertical = VadaTokens.Space.eight)
 
 /** One crumb of a title row: its [label], and the [onGo] that tapping it calls. */
 data class Crumb(val label: String, val onGo: (() -> Unit)? = null)
@@ -50,7 +50,7 @@ fun TitleRow(
         modifier = Modifier
             .fillMaxWidth()
             .stationEdge()
-            .padding(horizontal = OrreryTokens.Space.eight, vertical = OrreryTokens.Space.four),
+            .padding(horizontal = VadaTokens.Space.eight, vertical = VadaTokens.Space.four),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
@@ -64,13 +64,13 @@ fun TitleRow(
             }
             FlowRow(
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 crumbs.forEachIndexed { index, crumb ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (index > 0) {
-                            Text("›", modifier = Modifier.padding(end = OrreryTokens.Space.four))
+                            Text("›", modifier = Modifier.padding(end = VadaTokens.Space.four))
                         }
                         // The separator keeps its width; a crumb wider than the row gives way and ends in an ellipsis.
                         val room = Modifier.weight(1f, fill = false).testTag("crumb:$index")
@@ -92,7 +92,7 @@ fun TitleRow(
         }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             actions()

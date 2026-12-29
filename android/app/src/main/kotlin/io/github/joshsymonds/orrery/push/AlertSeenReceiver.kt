@@ -7,7 +7,7 @@ import io.github.joshsymonds.orrery.BackgroundWork
 import io.github.joshsymonds.orrery.ServerSettings
 import io.github.joshsymonds.orrery.api.AlertAckState
 import io.github.joshsymonds.orrery.api.AlertBook
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.sendPendingAcks
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ALERT_ID
 
@@ -36,7 +36,7 @@ class AlertSeenReceiver : BroadcastReceiver() {
  */
 internal fun ackAlertSeen(context: Context, id: String) {
     val settings = ServerSettings(context)
-    val client = OrreryClient(settings.serverUrl, device = settings.device)
+    val client = VadaClient(settings.serverUrl, device = settings.device)
     val book = AlertBook(context)
     book.ack(id, AlertAckState.SEEN)
     sendPendingAcks(client, settings.device.takeCursor, book)

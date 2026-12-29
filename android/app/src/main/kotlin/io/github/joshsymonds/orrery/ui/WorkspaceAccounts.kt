@@ -28,8 +28,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import io.github.joshsymonds.orrery.api.LlmAccount
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens as T
 import io.github.joshsymonds.orrery.ui.theme.UsageColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,7 +39,7 @@ internal val LlmAccount.accessRefused get() = accessStatus == "expired" || acces
 
 @Composable
 internal fun WorkspaceAccounts(
-    client: OrreryClient,
+    client: VadaClient,
     usage: UsageReads,
     quota: QuotaPresentation?,
     legacy: List<UsageRow>,

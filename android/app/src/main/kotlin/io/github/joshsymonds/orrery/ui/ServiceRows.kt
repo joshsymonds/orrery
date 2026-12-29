@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SchedulerHost
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens as T
 
 internal fun Pane.placement() = listOf(host, placementReason).filter(String::isNotBlank).joinToString(" · ")
 

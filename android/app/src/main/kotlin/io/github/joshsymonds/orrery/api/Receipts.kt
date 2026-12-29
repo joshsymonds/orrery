@@ -48,10 +48,10 @@ private class KeptSend(val id: String, val deviceSeq: Long)
 private data class Held(val receipts: Map<String, List<MessageReceipt>> = emptyMap(), val liveTakeOpen: Boolean = false)
 
 /**
- * The client-message receipts of one [OrreryClient], which holds it as [OrreryClient.receipts]: sends, the wait for a
+ * The client-message receipts of one [VadaClient], which holds it as [VadaClient.receipts]: sends, the wait for a
  * message's final receipt, and the receipts a message gets after it is sent.
  */
-class Receipts internal constructor(private val client: OrreryClient) {
+class Receipts internal constructor(private val client: VadaClient) {
     /** Every receipt so far and whether a live Take is open. The waits and the later flows watch it. */
     private val held = MutableStateFlow(Held())
 
@@ -74,7 +74,7 @@ class Receipts internal constructor(private val client: OrreryClient) {
         } catch (e: NoAnswerException) {
             synchronized(keptByBody) { keptByBody[body] = KeptSend(messageId, sent.deviceSeq) }
             throw e
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             forget(body)
             throw e
         }
@@ -114,7 +114,7 @@ class Receipts internal constructor(private val client: OrreryClient) {
     /**
      * The final receipt of message [id], delivered or failed. A send's own receipt that is final counts, else the wait
      * takes the receipt a live Take hands over, or while no live Take is open, one a Take of its own takes from the stored
-     * cursor. A failed message throws [OrreryCallException] with the Connect code it names and its reason as the message.
+     * cursor. A failed message throws [VadaCallException] with the Connect code it names and its reason as the message.
      * [timeout] is the read timeout of the tier the send went on. Throws [NoAnswerException] when no final receipt comes
      * within it.
      */
@@ -196,7 +196,7 @@ private fun Map<String, List<MessageReceipt>>.appended(receipt: MessageReceipt):
 }
 
 /** The error a failed message's final receipt surfaces as: the Connect code it names, with its reason as the message. */
-internal fun failure(receipt: MessageReceipt): OrreryCallException {
+internal fun failure(receipt: MessageReceipt): VadaCallException {
     val code = Code.entries.firstOrNull { it.codeName == receipt.code } ?: Code.UNKNOWN
-    return OrreryCallException(code, receipt.reason.ifEmpty { code.codeName })
+    return VadaCallException(code, receipt.reason.ifEmpty { code.codeName })
 }

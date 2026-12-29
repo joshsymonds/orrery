@@ -51,7 +51,7 @@ class AskStatesTest {
         question: String = "",
         changed: Long = NOW - 60,
         putOff: Boolean = false,
-        orreryId: String = "",
+        vadaId: String = "",
     ) = Pane(
         id = PANE_ID,
         host = "example-host",
@@ -67,7 +67,7 @@ class AskStatesTest {
         seen = 0L,
         question = question,
         questionHash = "hash-1",
-        orreryId = orreryId,
+        vadaId = vadaId,
         putOff = putOff,
     )
 
@@ -263,7 +263,7 @@ class AskStatesTest {
     @Test
     fun staleQuestionDrawsItsAgeAndArchivesThisSession() {
         val model = sessionAsk(
-            pane(changed = NOW - 5 * DAY, orreryId = "orrery-1"),
+            pane(changed = NOW - 5 * DAY, vadaId = "vada-1"),
             SessionRequest(SESSION_ID, "question", SESSION_QUESTION, listOf("Kotlin", "Swift")),
         )
         setAsk(model)
@@ -278,7 +278,7 @@ class AskStatesTest {
     @Test
     fun putOffQuestionDrawsNoStaleNote() {
         val model = sessionAsk(
-            pane(changed = NOW - 5 * DAY, putOff = true, orreryId = "orrery-1"),
+            pane(changed = NOW - 5 * DAY, putOff = true, vadaId = "vada-1"),
             SessionRequest(SESSION_ID, "question", SESSION_QUESTION, listOf("Kotlin", "Swift")),
         )
         setAsk(model)

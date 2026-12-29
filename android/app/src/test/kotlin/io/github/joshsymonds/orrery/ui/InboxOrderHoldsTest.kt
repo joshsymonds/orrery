@@ -19,7 +19,7 @@ class InboxOrderHoldsTest {
 
     private fun tmux(
         paneId: String,
-        orreryId: String,
+        vadaId: String,
         cwd: String,
         started: Long = 0L,
         state: String = "idle",
@@ -45,7 +45,7 @@ class InboxOrderHoldsTest {
         question = "",
         questionHash = "",
         newestReply = newestReply,
-        orreryId = orreryId,
+        vadaId = vadaId,
         ended = ended,
         endedAt = endedAt,
         started = started,

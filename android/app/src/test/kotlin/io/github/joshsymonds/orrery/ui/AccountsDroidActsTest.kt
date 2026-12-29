@@ -11,8 +11,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -109,19 +109,19 @@ class AccountsDroidActsTest {
     @get:Rule
     val composeRule = mainThreadComposeRule()
 
-    private fun serveAccounts(server: FakeOrreryServer) {
+    private fun serveAccounts(server: FakeVadaServer) {
         server.respond(
             ACCOUNTS_LIST,
             AccountsListResponse.newBuilder().addAccounts(FIRST_ACCOUNT).addAccounts(SECOND_ACCOUNT).build(),
         )
     }
 
-    private fun serveRoutes(server: FakeOrreryServer, registry: RouteRegistryProto) {
+    private fun serveRoutes(server: FakeVadaServer, registry: RouteRegistryProto) {
         server.respond(ROUTES_GET, RoutesGetResponse.newBuilder().setRegistry(registry).build())
     }
 
-    private fun setScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent { AccountsScreen(client = client, onBack = {}) }
     }
 
@@ -143,7 +143,7 @@ class AccountsDroidActsTest {
             .config[SemanticsProperties.Text].joinToString(" ") { it.text }
 
     /** The requests the server has had for [path], in order. */
-    private fun sent(server: FakeOrreryServer, path: String): List<RecordedRequest> =
+    private fun sent(server: FakeVadaServer, path: String): List<RecordedRequest> =
         server.requests.filter { it.rawPath == path }
 
     /** Opens the ⋯ of [FIRST] and then its Rename, with the rename field waiting. */
@@ -155,7 +155,7 @@ class AccountsDroidActsTest {
 
     @Test
     fun theMenuRenamesAnAccountAndTheListShowsTheNameTheServerAnswers() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAccounts(server)
             serveRoutes(server, registryOf())
             server.respond(
@@ -180,10 +180,10 @@ class AccountsDroidActsTest {
 
     @Test
     fun aRenameTheServerRefusesKeepsTheNameItHadAndSaysSo() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAccounts(server)
             serveRoutes(server, registryOf())
-            server.fail(ACCOUNTS_RENAME, Code.INVALID_ARGUMENT, "example refusal from orreryd")
+            server.fail(ACCOUNTS_RENAME, Code.INVALID_ARGUMENT, "example refusal from vadad")
             setScreen(server)
             awaitAccounts()
 
@@ -193,7 +193,7 @@ class AccountsDroidActsTest {
             composeRule.awaitUntil("the refusal's note") { nodeExists("act-note") }
 
             composeRule.onNodeWithTag("act-note")
-                .assertTextEquals("Not renamed: example refusal from orreryd Nothing changed.")
+                .assertTextEquals("Not renamed: example refusal from vadad Nothing changed.")
             composeRule.onAllNodesWithTag("act-rename").assertCountEquals(1)
             assertEquals(1, composeRule.onAllNodesWithText(FIRST_NAME).fetchSemanticsNodes().size)
         }
@@ -201,7 +201,7 @@ class AccountsDroidActsTest {
 
     @Test
     fun theMenuRemovesAnAccountOnlyAfterItsAskIsConfirmed() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAccounts(server)
             serveRoutes(server, registryOf())
             server.respond(ACCOUNTS_REMOVE, AccountsRemoveResponse.getDefaultInstance())
@@ -227,7 +227,7 @@ class AccountsDroidActsTest {
 
     @Test
     fun keepSendsNothingAndTheAccountStays() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAccounts(server)
             serveRoutes(server, registryOf())
             setScreen(server)
@@ -249,7 +249,7 @@ class AccountsDroidActsTest {
 
     @Test
     fun aRemovalRefusedAsInUseSaysWhyAndKeepsTheAccount() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAccounts(server)
             serveRoutes(server, registryOf())
             server.fail(ACCOUNTS_REMOVE, Code.FAILED_PRECONDITION, "account is in use.")
@@ -270,7 +270,7 @@ class AccountsDroidActsTest {
 
     @Test
     fun aWriteWithNoAnswerReadsTheAccountsAgainAndSaysWhatStands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAccounts(server)
             serveRoutes(server, registryOf())
             server.drop(ACCOUNTS_RENAME)
@@ -297,7 +297,7 @@ class AccountsDroidActsTest {
 
     @Test
     fun theSeatsChevronListsEverySeat() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAccounts(server)
             serveRoutes(server, registryOf())
             setScreen(server)

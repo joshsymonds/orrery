@@ -45,7 +45,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.push.PushNotifier
 import io.github.joshsymonds.orrery.push.PushSetup
@@ -66,7 +66,7 @@ import io.github.joshsymonds.orrery.ui.SessionScreen
 import io.github.joshsymonds.orrery.ui.SettingsScreen
 import io.github.joshsymonds.orrery.ui.WelcomeScreen
 import io.github.joshsymonds.orrery.ui.theme.Move
-import io.github.joshsymonds.orrery.ui.theme.OrreryTheme
+import io.github.joshsymonds.orrery.ui.theme.VadaTheme
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
 import io.github.joshsymonds.orrery.ui.theme.spec
 import java.io.IOException
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
             screen = tabScreen(initialBook.selected)
         }
         setContent {
-            OrreryTheme {
+            VadaTheme {
                 val ground = MaterialTheme.colorScheme.background
                 Surface(
                     modifier = Modifier
@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
                         .semantics { set(RootColourKey, ground) },
                     color = ground,
                 ) {
-                    var client by remember { mutableStateOf(OrreryClient(settings.serverUrl, device = settings.device, cacheDir = cacheDir)) }
+                    var client by remember { mutableStateOf(VadaClient(settings.serverUrl, device = settings.device, cacheDir = cacheDir)) }
                     val book = remember(client) {
                         if (client.controllerKey == initialController) initialBook else WorkspaceBook(this, client.controllerKey)
                     }
@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
                                                 onBack = { screen = Screen.Panes },
                                                 onOpenAccounts = { screen = Screen.Accounts },
                                                 onSaved = {
-                                                    client = OrreryClient(settings.serverUrl, device = settings.device, cacheDir = cacheDir)
+                                                    client = VadaClient(settings.serverUrl, device = settings.device, cacheDir = cacheDir)
                                                     screen = Screen.Panes
                                                 },
                                                 startPushSetup = pushSetup::start,
@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
                                 if (!hasServer) {
                                     WelcomeScreen(
                                         onConnected = {
-                                            client = OrreryClient(settings.serverUrl, device = settings.device, cacheDir = cacheDir)
+                                            client = VadaClient(settings.serverUrl, device = settings.device, cacheDir = cacheDir)
                                             hasServer = true
                                         },
                                         settings = settings,
@@ -295,7 +295,7 @@ class MainActivity : ComponentActivity() {
     private fun registerDevice(settings: ServerSettings) {
         BackgroundWork.run("device registration") {
             try {
-                OrreryClient(settings.serverUrl, device = settings.device).registerDevice(settings.device.push)
+                VadaClient(settings.serverUrl, device = settings.device).registerDevice(settings.device.push)
             } catch (e: IOException) {
                 // Shows nothing: the next call the server refuses as unregistered registers the device again.
             }

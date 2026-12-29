@@ -11,10 +11,10 @@ import org.junit.Test
 class RenameConversationClientTest {
     @Test
     fun renamePaneSendsPanesRenameWithThePaneHostAndTitleAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_RENAME, PanesRenameResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).renamePane(host = HOST, pane = PANE_ID, title = TITLE)
+            val result = VadaClient(server.baseUrl).renamePane(host = HOST, pane = PANE_ID, title = TITLE)
 
             assertEquals(CallResult.Landed, result)
             val request = server.requests.single()
@@ -28,10 +28,10 @@ class RenameConversationClientTest {
 
     @Test
     fun renameSessionSendsControlRenameWithTheIdAndTitleAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_RENAME, RenameResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).renameSession(id = SESSION_ID, title = TITLE)
+            val result = VadaClient(server.baseUrl).renameSession(id = SESSION_ID, title = TITLE)
 
             assertEquals(CallResult.Landed, result)
             val request = server.requests.single()
@@ -44,10 +44,10 @@ class RenameConversationClientTest {
 
     @Test
     fun aPaneRenameAnsweredWithAnErrorComesBackAsARefusalWithItsReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(PANES_RENAME, Code.FAILED_PRECONDITION, "pane is gone")
 
-            val result = OrreryClient(server.baseUrl).renamePane(host = HOST, pane = PANE_ID, title = TITLE)
+            val result = VadaClient(server.baseUrl).renamePane(host = HOST, pane = PANE_ID, title = TITLE)
 
             assertEquals(CallResult.Refused("pane is gone"), result)
         }
@@ -55,10 +55,10 @@ class RenameConversationClientTest {
 
     @Test
     fun aSessionRenameAnsweredWithAnErrorComesBackAsARefusalWithItsReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(CONTROL_RENAME, Code.NOT_FOUND, "no such session")
 
-            val result = OrreryClient(server.baseUrl).renameSession(id = SESSION_ID, title = TITLE)
+            val result = VadaClient(server.baseUrl).renameSession(id = SESSION_ID, title = TITLE)
 
             assertEquals(CallResult.Refused("no such session"), result)
         }

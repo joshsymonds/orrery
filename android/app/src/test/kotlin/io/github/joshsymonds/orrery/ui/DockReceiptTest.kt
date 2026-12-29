@@ -13,9 +13,9 @@ import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.MessageReceipt
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
@@ -46,9 +46,9 @@ class DockReceiptTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
     private val inbox = FakeInbox(server)
-    private val client = OrreryClient(server.baseUrl, device = ExampleDevice())
+    private val client = VadaClient(server.baseUrl, device = ExampleDevice())
 
     @After
     fun tearDown() {

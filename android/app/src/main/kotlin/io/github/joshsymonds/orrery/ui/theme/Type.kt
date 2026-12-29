@@ -12,38 +12,38 @@ internal val VadaSans = FontFamily(
     Font(R.font.vada_bold, FontWeight.Bold),
 )
 
-val OrreryMono = FontFamily(
-    Font(R.font.orrery_mono_regular, FontWeight.Normal, FontStyle.Normal),
-    Font(R.font.orrery_mono_bold, FontWeight.Bold, FontStyle.Normal),
-    Font(R.font.orrery_mono_italic, FontWeight.Normal, FontStyle.Italic),
+val VadaMono = FontFamily(
+    Font(R.font.vada_mono_regular, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.vada_mono_bold, FontWeight.Bold, FontStyle.Normal),
+    Font(R.font.vada_mono_italic, FontWeight.Normal, FontStyle.Italic),
 )
 
-val OrreryInter = FontFamily(
+val VadaInter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal, FontStyle.Normal),
     Font(R.font.inter_bold, FontWeight.Bold, FontStyle.Normal),
     Font(R.font.inter_italic, FontWeight.Normal, FontStyle.Italic),
 )
 
-// Lazy because OrreryTokens.Type reads OrreryMono and OrreryInter from this file: built eagerly, the typography could read Type before Type has finished initialising.
-val OrreryTypography: Typography by lazy {
+// Lazy because VadaTokens.Type reads VadaMono and VadaInter from this file: built eagerly, the typography could read Type before Type has finished initialising.
+val VadaTypography: Typography by lazy {
     Typography(
-        displayLarge = OrreryTokens.Type.display,
-        displayMedium = OrreryTokens.Type.display,
-        displaySmall = OrreryTokens.Type.display,
-        headlineLarge = OrreryTokens.Type.title,
-        headlineMedium = OrreryTokens.Type.title,
-        headlineSmall = OrreryTokens.Type.title,
-        titleLarge = OrreryTokens.Type.title,
-        titleMedium = OrreryTokens.Type.title,
-        titleSmall = OrreryTokens.Type.body,
-        bodyLarge = OrreryTokens.Type.body,
-        bodyMedium = OrreryTokens.Type.body,
-        bodySmall = OrreryTokens.Type.small,
-        labelLarge = OrreryTokens.Type.small,
-        labelMedium = OrreryTokens.Type.small,
-        labelSmall = OrreryTokens.Type.small,
+        displayLarge = VadaTokens.Type.display,
+        displayMedium = VadaTokens.Type.display,
+        displaySmall = VadaTokens.Type.display,
+        headlineLarge = VadaTokens.Type.title,
+        headlineMedium = VadaTokens.Type.title,
+        headlineSmall = VadaTokens.Type.title,
+        titleLarge = VadaTokens.Type.title,
+        titleMedium = VadaTokens.Type.title,
+        titleSmall = VadaTokens.Type.body,
+        bodyLarge = VadaTokens.Type.body,
+        bodyMedium = VadaTokens.Type.body,
+        bodySmall = VadaTokens.Type.small,
+        labelLarge = VadaTokens.Type.small,
+        labelMedium = VadaTokens.Type.small,
+        labelSmall = VadaTokens.Type.small,
     )
 }
 
 // Compose's TextStyle has no caps, so text drawn in type.label is cased here.
-fun String.inLabelCase(): String = if (OrreryTokens.Type.labelCaps) uppercase() else this
+fun String.inLabelCase(): String = if (VadaTokens.Type.labelCaps) uppercase() else this

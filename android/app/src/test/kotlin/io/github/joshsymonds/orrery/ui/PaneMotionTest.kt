@@ -12,8 +12,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
@@ -24,7 +24,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import io.github.joshsymonds.orrery.ui.theme.Move
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,15 +67,15 @@ class PaneMotionTest {
         Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
     }
 
-    private fun setPane(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setPane(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { NOW }) }
         }
     }
 
     /** Serves the pane [PANE_ID], streaming a conversation with [tasks] running. */
-    private fun servePane(server: FakeOrreryServer, vararg tasks: BackgroundTaskProto = arrayOf(runningTask())) {
+    private fun servePane(server: FakeVadaServer, vararg tasks: BackgroundTaskProto = arrayOf(runningTask())) {
         val pane = PaneProto.newBuilder()
             .setId(PANE_ID)
             .setHost("example-host")
@@ -123,7 +123,7 @@ class PaneMotionTest {
 
     /** Advances the clock past the sheet's rise, its delay included, so a rise that began at the last tap has ended. */
     private fun settleSheet() {
-        composeRule.mainClock.advanceTimeBy((OrreryTokens.Motion.Delay.rise + Move.RISE.millis).toLong() * 2)
+        composeRule.mainClock.advanceTimeBy((VadaTokens.Motion.Delay.rise + Move.RISE.millis).toLong() * 2)
     }
 
     /** The node tagged [tag] in the unmerged tree, as it is drawn now. */
@@ -159,7 +159,7 @@ class PaneMotionTest {
      * that frame. Each frame before it holds the sheet at [SheetPose.FOLDED], transparent, and it must show by the end of its rise.
      */
     private fun stepUntilSheetShows(opened: Long): Long {
-        val deadline = opened + OrreryTokens.Motion.Delay.rise + Move.RISE.millis
+        val deadline = opened + VadaTokens.Motion.Delay.rise + Move.RISE.millis
         var shown = -1L
         while (shown < 0) {
             composeRule.mainClock.advanceTimeByFrame()
@@ -177,12 +177,12 @@ class PaneMotionTest {
     @Test
     fun paneMotionUnfoldsTheSheetDownFromTheBandAndRestsAtFullHeight() {
         setAnimatorDurationScale(1f)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
             openSheetFromItsLine()
 
-            composeRule.mainClock.advanceTimeBy(OrreryTokens.Motion.Delay.rise + Move.RISE.millis.toLong() / 2)
+            composeRule.mainClock.advanceTimeBy(VadaTokens.Motion.Delay.rise + Move.RISE.millis.toLong() / 2)
 
             val midway = sheetPose()
             assertTrue("the sheet is part way down its unfold", midway.scaleY > 0.5f && midway.scaleY < 1f)
@@ -195,7 +195,7 @@ class PaneMotionTest {
                 node(PHONE_SHEET_TAG).boundsInRoot.top >= node(SHEET_BAND_TAG).boundsInRoot.bottom,
             )
 
-            composeRule.mainClock.advanceTimeBy(Move.RISE.millis.toLong() + OrreryTokens.Motion.Delay.rise)
+            composeRule.mainClock.advanceTimeBy(Move.RISE.millis.toLong() + VadaTokens.Motion.Delay.rise)
 
             assertEquals("the sheet rests at full height", SheetPose.REST, sheetPose())
             assertEquals("the band is opaque at rest", 1f, sheetFade(SHEET_BAND_TAG), 0f)
@@ -205,7 +205,7 @@ class PaneMotionTest {
     @Test
     fun paneMotionFoldsTheSheetUpIntoTheBandOnClose() {
         setAnimatorDurationScale(1f)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
             openSheetFromItsLine()
@@ -229,7 +229,7 @@ class PaneMotionTest {
     @Test
     fun paneMotionSwitchFadesOneBodyIntoAnotherWhileTheSheetStays() {
         setAnimatorDurationScale(1f)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, runningTask(), runningTask(OTHER_TASK_ID))
             setPane(server)
             awaitTag(LINE_TAG)
@@ -261,7 +261,7 @@ class PaneMotionTest {
     @Test
     fun paneMotionReducedMotionSwapsTheSheetWithNoIntermediateFrame() {
         setAnimatorDurationScale(0f)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
             openSheetFromItsLine()
@@ -281,26 +281,26 @@ class PaneMotionTest {
     @Test
     fun paneMotionRiseBolderSheetHoldsFoldedThroughTheRiseDelay() {
         setAnimatorDurationScale(1f)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
             openSheetFromItsLine()
             val opened = clockNow()
 
             assertEquals("the folded sheet is 0.15 of its height", 0.15f, SheetPose.FOLDED.scaleY, 0f)
-            assertEquals("the folded sheet is one rise up", -OrreryTokens.Motion.Distance.rise, SheetPose.FOLDED.offsetY)
+            assertEquals("the folded sheet is one rise up", -VadaTokens.Motion.Distance.rise, SheetPose.FOLDED.offsetY)
             assertEquals("the folded sheet is transparent", 0f, SheetPose.FOLDED.alpha, 0f)
 
             // Every frame from the tap is held folded and transparent until the sheet shows, which is past the rise delay.
             val shown = stepUntilSheetShows(opened)
-            assertTrue("the sheet shows only once the rise delay has passed", shown - opened > OrreryTokens.Motion.Delay.rise)
+            assertTrue("the sheet shows only once the rise delay has passed", shown - opened > VadaTokens.Motion.Delay.rise)
         }
     }
 
     @Test
     fun paneMotionRiseBolderSheetUnfoldsOverTheRiseAndIsSolidBy30PercentOfIt() {
         setAnimatorDurationScale(1f)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
             openSheetFromItsLine()
@@ -326,7 +326,7 @@ class PaneMotionTest {
     @Test
     fun paneMotionRiseBolderSheetFoldsOverTheFoldAndStaysSolidUntil70PercentOfIt() {
         setAnimatorDurationScale(1f)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
             openSheetFromItsLine()
@@ -360,14 +360,14 @@ class PaneMotionTest {
     @Test
     fun paneMotionRiseBolderReducedMotionHasNoIntermediateFrameAtEitherEnd() {
         setAnimatorDurationScale(0f)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
             openSheetFromItsLine()
             val opened = clockNow()
 
             // Through the window the rise would take, the sheet is at rest and opaque in every frame: the open is one step.
-            stepFramesUntil(opened + OrreryTokens.Motion.Delay.rise + Move.RISE.millis) {
+            stepFramesUntil(opened + VadaTokens.Motion.Delay.rise + Move.RISE.millis) {
                 assertEquals("the sheet is at rest ${it - opened} ms after the tap", SheetPose.REST, sheetPose())
             }
 

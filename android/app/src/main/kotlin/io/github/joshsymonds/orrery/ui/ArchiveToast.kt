@@ -21,8 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import io.github.joshsymonds.orrery.api.CallResult
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,7 +93,7 @@ fun rememberArchiveToast(): ArchiveToastState = remember { ArchiveToastState() }
 @Composable
 internal fun ArchiveToast(
     state: ArchiveToastState,
-    client: OrreryClient,
+    client: VadaClient,
     onUndone: () -> Unit,
     modifier: Modifier = Modifier,
     onRowsBack: (keys: List<String>) -> Unit = {},
@@ -110,7 +110,7 @@ private fun ArchiveLine(
     shown: ArchivedRow,
     failure: String?,
     state: ArchiveToastState,
-    client: OrreryClient,
+    client: VadaClient,
     scope: CoroutineScope,
     onUndone: () -> Unit,
     onRowsBack: (keys: List<String>) -> Unit,
@@ -120,8 +120,8 @@ private fun ArchiveLine(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "Archived “${shown.title}”.",
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.one,
+                style = VadaTokens.Type.small,
+                color = VadaTokens.Ink.one,
                 modifier = Modifier.weight(1f).testTag("archive-toast-line"),
             )
             TextButton(
@@ -151,21 +151,21 @@ private fun ArchiveLine(
 /** The frame the toast draws in: the card at the foot, tagged [tag], with its content in a column. */
 @Composable
 private fun ToastFrame(tag: String, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(OrreryTokens.Radius.two)
+    val shape = RoundedCornerShape(VadaTokens.Radius.two)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = OrreryTokens.Space.sixteen, end = OrreryTokens.Space.sixteen, bottom = OrreryTokens.Space.sixteen)
+            .padding(start = VadaTokens.Space.sixteen, end = VadaTokens.Space.sixteen, bottom = VadaTokens.Space.sixteen)
             .testTag(tag)
             .shadow(
-                elevation = OrreryTokens.Elevation.Overlay.y,
+                elevation = VadaTokens.Elevation.Overlay.y,
                 shape = shape,
-                ambientColor = OrreryTokens.Elevation.Overlay.color.copy(alpha = OrreryTokens.Elevation.Overlay.alpha),
-                spotColor = OrreryTokens.Elevation.Overlay.color.copy(alpha = OrreryTokens.Elevation.Overlay.alpha),
+                ambientColor = VadaTokens.Elevation.Overlay.color.copy(alpha = VadaTokens.Elevation.Overlay.alpha),
+                spotColor = VadaTokens.Elevation.Overlay.color.copy(alpha = VadaTokens.Elevation.Overlay.alpha),
             )
-            .background(OrreryTokens.Surface.pressed, shape)
-            .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.twelve),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            .background(VadaTokens.Surface.pressed, shape)
+            .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.twelve),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
         content = content,
     )
 }
@@ -175,8 +175,8 @@ private fun ToastFrame(tag: String, modifier: Modifier, content: @Composable Col
 private fun FailureLine(line: String, tag: String) {
     Text(
         line,
-        style = OrreryTokens.Type.small,
-        color = OrreryTokens.Role.attention,
+        style = VadaTokens.Type.small,
+        color = VadaTokens.Role.attention,
         modifier = Modifier.testTag(tag),
     )
 }
@@ -185,7 +185,7 @@ private fun FailureLine(line: String, tag: String) {
  * Makes Control.Unarchive for the row of [kind] named [id] on the calling thread. Null when it landed; otherwise the line
  * the toast shows under its line.
  */
-private fun unarchiveLineOf(client: OrreryClient, kind: String, id: String): String? = try {
+private fun unarchiveLineOf(client: VadaClient, kind: String, id: String): String? = try {
     when (client.unarchive(kind, id)) {
         CallResult.Landed -> null
         is CallResult.Refused -> UNDO_REFUSED

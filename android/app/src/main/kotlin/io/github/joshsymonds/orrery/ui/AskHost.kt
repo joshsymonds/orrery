@@ -12,8 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.MessageReceipt
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.CallResult
 import java.io.IOException
@@ -65,7 +65,7 @@ internal class AskLife(private val scope: CoroutineScope) {
         private set
 
     /** Sends option [n] of [current] unless an answer is in flight or already taken for its question. */
-    fun press(current: AskModel, client: OrreryClient, n: Int, onRefresh: () -> Unit) {
+    fun press(current: AskModel, client: VadaClient, n: Int, onRefresh: () -> Unit) {
         val target = current.target
         val questionKey = keyOf(target)
         val held = answer
@@ -80,7 +80,7 @@ internal class AskLife(private val scope: CoroutineScope) {
         scope.launch {
             val call = try {
                 withContext(Dispatchers.IO) { answerCall(client, target, n) }
-            } catch (e: OrreryCallException) {
+            } catch (e: VadaCallException) {
                 AnswerCall.Refused(e.message)
             } catch (e: IOException) {
                 AnswerCall.Refused(null)
@@ -160,7 +160,7 @@ internal fun rememberAskLife(key: Any): AskLife {
 @Composable
 internal fun AskHost(
     model: AskModel?,
-    client: OrreryClient,
+    client: VadaClient,
     now: Long,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -231,7 +231,7 @@ private sealed interface AnswerCall {
  * Sends the answer: a pane's digit with its question hash, a session's option by its label. A queued pane answer takes
  * the receipts its message gets after the send, here on the IO dispatcher so none is missed.
  */
-private fun answerCall(client: OrreryClient, target: AskTarget, n: Int): AnswerCall = when (target) {
+private fun answerCall(client: VadaClient, target: AskTarget, n: Int): AnswerCall = when (target) {
     is PaneTarget -> when (val result = client.sendKeys(target.id, target.host, listOf("$n"), target.questionHash)) {
         KeysResult.Sent -> AnswerCall.Taken(later = null)
         is KeysResult.Queued -> AnswerCall.Taken(client.receipts.laterReceipts(result.messageId))
@@ -243,17 +243,17 @@ private fun answerCall(client: OrreryClient, target: AskTarget, n: Int): AnswerC
     }
 }
 
-private fun notNowCall(client: OrreryClient, target: AskTarget): CallResult = when (target) {
+private fun notNowCall(client: VadaClient, target: AskTarget): CallResult = when (target) {
     is PaneTarget -> client.notNow("pane", target.id, target.host, "", target.questionHash, target.changed)
     is HeadlessTarget -> client.notNow("headless", target.id, "", target.requestId, "", 0L)
 }
 
-private fun bringBackCall(client: OrreryClient, target: AskTarget): CallResult = when (target) {
+private fun bringBackCall(client: VadaClient, target: AskTarget): CallResult = when (target) {
     is PaneTarget -> client.bringBack("pane", target.id, target.host, "", target.questionHash, target.changed)
     is HeadlessTarget -> client.bringBack("headless", target.id, "", target.requestId, "", 0L)
 }
 
-private fun declineCall(client: OrreryClient, target: AskTarget): CallResult = when (target) {
+private fun declineCall(client: VadaClient, target: AskTarget): CallResult = when (target) {
     is PaneTarget -> client.decline("pane", target.id, target.host, "", target.questionHash)
     is HeadlessTarget -> client.decline("headless", target.id, "", target.requestId, "")
 }

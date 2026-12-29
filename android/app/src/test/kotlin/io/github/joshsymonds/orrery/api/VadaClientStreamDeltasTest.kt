@@ -20,7 +20,7 @@ import org.junit.Test
 import java.io.IOException
 import java.net.ConnectException as TransportConnectException
 
-class OrreryClientStreamDeltasTest {
+class VadaClientStreamDeltasTest {
     @Test
     fun sendOnAStreamClosedBeforeItWritesThrowsTheFailureTheStreamClosedWith() {
         val transport = TransportConnectException("Connection refused")
@@ -40,7 +40,7 @@ class OrreryClientStreamDeltasTest {
 
         val error = assertThrows(IOException::class.java) { streamDeltas(stream) }
 
-        assertFalse(error is OrreryCallException)
+        assertFalse(error is VadaCallException)
     }
 
     @Test
@@ -63,7 +63,7 @@ class OrreryClientStreamDeltasTest {
 
         assertThrows(DeltaSeen::class.java) {
             runBlocking {
-                OrreryClient("http://localhost").streamDeltas(
+                VadaClient("http://localhost").streamDeltas(
                     stream,
                     WatchConversationRequest.getDefaultInstance(),
                     { ConversationDelta(transcript = "", seq = 0L, reset = false, items = emptyList(), state = null) },
@@ -119,7 +119,7 @@ class OrreryClientStreamDeltasTest {
             // The answer channel closes only after the send has failed. This coroutine runs when streamDeltas
             // first suspends, which is when it waits on the channel after the send's failure.
             launch { stream.closeAnswers() }
-            OrreryClient("http://localhost").streamDeltas(
+            VadaClient("http://localhost").streamDeltas(
                 stream,
                 WatchConversationRequest.getDefaultInstance(),
                 { error("no answer was expected") },

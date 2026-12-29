@@ -27,7 +27,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.BuildConfig
 import io.github.joshsymonds.orrery.ServerSettings
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.awaitUntilAfterIdle
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
@@ -51,8 +51,8 @@ import org.robolectric.annotation.Config
 class SettingsScreenTest {
     private companion object {
         const val ADDRESS_FIELD_TAG = "server-address"
-        const val BUILT_IN = "https://orrery.example.invalid:8490"
-        const val SAVED = "https://orrery.example.invalid:9000"
+        const val BUILT_IN = "https://vada.example.invalid:8490"
+        const val SAVED = "https://vada.example.invalid:9000"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val NO_ANSWER = "No answer from that address. Nothing was changed."
         val QUESTIONS = PushNotifier.QUESTIONS_CHANNEL_NAME
@@ -96,7 +96,7 @@ class SettingsScreenTest {
 
     @Test
     fun saveAsksTheTypedAddressForItsHostThenSavesAndStartsPushSetup() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(HOST_STATUS, hostStatus("halyard"))
             var saved = false
             val pushStartedAt = mutableListOf<String>()
@@ -120,7 +120,7 @@ class SettingsScreenTest {
 
     @Test
     fun aNotFoundAnswerIsAnAnswerAndConnectsByTheAddressFirstLabel() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val address = server.baseUrl.replace("127.0.0.1", "localhost")
             var saved = false
             var pushStarted = false
@@ -139,7 +139,7 @@ class SettingsScreenTest {
     @Test
     fun anAddressThatDoesNotAnswerIsNotSavedAndSaysSo() {
         ServerSettings(context, defaultUrl = BUILT_IN).saveServerUrl(SAVED)
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(HOST_STATUS, Code.UNAVAILABLE)
             var saved = false
             var pushStarted = false
@@ -235,7 +235,7 @@ class SettingsScreenTest {
         setContent()
 
         composeRule.onNodeWithText("Font licence").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("DM Sans and Orrery Mono (a subset of Maple Mono NF)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("DM Sans and Vada Mono (a subset of Maple Mono NF)").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("Font licence").performClick()
 

@@ -14,8 +14,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
@@ -123,10 +123,10 @@ class PaneListScreenTest {
         .build()
 
     /** Serves the host as the panes' host, so the panes and the headless sessions of one directory share a card. */
-    private fun setScreen(server: FakeOrreryServer) {
+    private fun setScreen(server: FakeVadaServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             PaneListScreen(
                 client = client,
@@ -168,7 +168,7 @@ class PaneListScreenTest {
 
     @Test
     fun tappingAConversationOpensItsPane() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%3")
@@ -182,7 +182,7 @@ class PaneListScreenTest {
 
     @Test
     fun headlessSessionDrawsUnderItsDirectoryCard() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             server.respond(LIST_HEADLESS, headlessBody())
             setScreen(server)
@@ -203,7 +203,7 @@ class PaneListScreenTest {
 
     @Test
     fun tappingHeadlessRowOpensItsSessionAsAHeadlessPane() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             server.respond(LIST_HEADLESS, headlessBody())
             setScreen(server)
@@ -218,7 +218,7 @@ class PaneListScreenTest {
 
     @Test
     fun unimplementedHeadlessListLeavesThePanesAlone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             server.fail(LIST_HEADLESS, Code.UNIMPLEMENTED, "no headless sessions here")
             setScreen(server)
@@ -231,9 +231,9 @@ class PaneListScreenTest {
 
     @Test
     fun unavailableHeadlessListLeavesThePanesAlone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
-            server.fail(LIST_HEADLESS, Code.UNAVAILABLE, "orreryd is not taking session commands")
+            server.fail(LIST_HEADLESS, Code.UNAVAILABLE, "vadad is not taking session commands")
             setScreen(server)
 
             awaitRow("%1")
@@ -244,7 +244,7 @@ class PaneListScreenTest {
 
     @Test
     fun unscriptedHeadlessListNotFoundLeavesThePanesAlone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
 
@@ -256,7 +256,7 @@ class PaneListScreenTest {
 
     @Test
     fun internalHeadlessListErrorShowsTheServerDidNotAnswer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             server.fail(LIST_HEADLESS, Code.INTERNAL_ERROR, "boom")
             setScreen(server)
@@ -268,7 +268,7 @@ class PaneListScreenTest {
 
     @Test
     fun malformedBodyShowsTheServerDidNotAnswer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(PANES_LIST) { Reply.Raw("not json".toByteArray(Charsets.UTF_8)) }
             setScreen(server)
 
@@ -278,7 +278,7 @@ class PaneListScreenTest {
 
     @Test
     fun settingsButtonRunsOnOpenSettings() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%1")
@@ -291,7 +291,7 @@ class PaneListScreenTest {
 
     @Test
     fun theHeadHoldsTheOnlyNewButtonWhileTheTreeIsListed() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%1")
@@ -303,7 +303,7 @@ class PaneListScreenTest {
 
     @Test
     fun newButtonSitsInTheHeadAboveTheTree() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%1")
@@ -316,7 +316,7 @@ class PaneListScreenTest {
 
     @Test
     fun titleRowShowsTheRibbonLeftOfTheWordmark() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%1")
@@ -331,7 +331,7 @@ class PaneListScreenTest {
 
     @Test
     fun newButtonOpensTheStarterAndAStartOpensItsSession() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             server.respond(CONTROL_START, StartResponse.newBuilder().setId(STARTED_ID).build())
             setScreen(server)
@@ -353,7 +353,7 @@ class PaneListScreenTest {
 
     @Test
     fun dismissingThePickerSheetHidesIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%1")
@@ -369,7 +369,7 @@ class PaneListScreenTest {
 
     @Test
     fun rowWithoutChangeTimeShowsNoAge() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%5")
@@ -381,7 +381,7 @@ class PaneListScreenTest {
 
     @Test
     fun unseenDotAppearsOnlyOnUnseenRows() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%1")
@@ -400,7 +400,7 @@ class PaneListScreenTest {
 
     @Test
     fun shellSessionPanesAreHiddenFromTheTree() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 PANES_LIST,
                 panesBody().toBuilder()
@@ -420,7 +420,7 @@ class PaneListScreenTest {
 
     @Test
     fun endedLineIsAbsentWhileNoSessionHasEnded() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             server.respond(LIST_HEADLESS, headlessBody())
             setScreen(server)
@@ -432,7 +432,7 @@ class PaneListScreenTest {
 
     @Test
     fun aPaneOnTheServingHostDrawsItsCardNamedWithTheHost() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%1")

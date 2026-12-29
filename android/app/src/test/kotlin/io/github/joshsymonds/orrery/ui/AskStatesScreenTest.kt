@@ -13,8 +13,8 @@ import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -99,13 +99,13 @@ class AskStatesScreenTest {
         )
         .build()
 
-    private fun setPaneScreen(server: FakeOrreryServer, putOff: Boolean = false, question: String = BASH_QUESTION) {
+    private fun setPaneScreen(server: FakeVadaServer, putOff: Boolean = false, question: String = BASH_QUESTION) {
         server.respond(PANES_PATH, paneList(putOff, question))
         // The pane screen polls at once when its stream reports the pane has none.
         server.route(STREAM_PATH) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
-        val client = OrreryClient(server.baseUrl, device = device)
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { NOW }) }
         }
@@ -125,7 +125,7 @@ class AskStatesScreenTest {
         .setRequest(request)
         .build()
 
-    private fun setSessionScreen(server: FakeOrreryServer, request: OpenRequest) {
+    private fun setSessionScreen(server: FakeVadaServer, request: OpenRequest) {
         val delta = SessionsWatchConversationResponse.newBuilder()
             .setTranscript(SESSION_ID)
             .setSeq(1L)
@@ -137,7 +137,7 @@ class AskStatesScreenTest {
             if (streams.getAndIncrement() == 0) Reply.Stream(listOf(delta), StreamEnd.Open)
             else Reply.Stream(emptyList(), StreamEnd.Open)
         }
-        val client = OrreryClient(server.baseUrl, device = device)
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, clock = { NOW }) }
         }
@@ -156,7 +156,7 @@ class AskStatesScreenTest {
 
     @Test
     fun waitingPaneDrawsItsAskWithWhoAgeQuestionAndOptions() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setPaneScreen(server)
 
             composeRule.awaitExactlyOne(hasTestTag("ask"))
@@ -171,7 +171,7 @@ class AskStatesScreenTest {
 
     @Test
     fun paneAskTapPostsItsDigitWithTheQuestionHash() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends(::deliveredReceipt)
             setPaneScreen(server)
@@ -189,7 +189,7 @@ class AskStatesScreenTest {
 
     @Test
     fun paneOptionEndingRecommendedDrawsItsWordsWithNoChipAndTapSendsItsDigit() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends(::deliveredReceipt)
             setPaneScreen(server, question = RECOMMENDED_QUESTION)
@@ -208,7 +208,7 @@ class AskStatesScreenTest {
 
     @Test
     fun putOffPaneAskDrawsBringBackAndNoNotNow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setPaneScreen(server, putOff = true)
 
             composeRule.awaitExactlyOne(hasTestTag("ask-bring-back"))
@@ -220,7 +220,7 @@ class AskStatesScreenTest {
 
     @Test
     fun headlessSessionDrawsItsAskWithWhoQuestionAndOptions() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setSessionScreen(server, sessionRequest())
 
             composeRule.awaitExactlyOne(hasTestTag("ask"))
@@ -234,7 +234,7 @@ class AskStatesScreenTest {
 
     @Test
     fun headlessSessionAskTapPostsItsLabelWithTheRequestId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends(::deliveredReceipt)
             setSessionScreen(server, sessionRequest())
@@ -257,7 +257,7 @@ class AskStatesScreenTest {
 
     @Test
     fun sessionOptionEndingRecommendedDrawsItsWordsWithNoChipAndTapSendsTheFullLabel() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends(::deliveredReceipt)
             setSessionScreen(server, sessionRequest(options = listOf(RECOMMENDED_OPTION, OPTION_TWO)))
@@ -275,7 +275,7 @@ class AskStatesScreenTest {
 
     @Test
     fun putOffHeadlessSessionAskDrawsBringBackAndNoNotNow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setSessionScreen(server, sessionRequest(putOff = true))
 
             composeRule.awaitExactlyOne(hasTestTag("ask-bring-back"))

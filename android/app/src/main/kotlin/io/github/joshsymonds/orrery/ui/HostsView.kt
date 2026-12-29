@@ -19,8 +19,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.HostEntry
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -33,7 +33,7 @@ private const val HOSTS_POLL_MILLIS = 1_000L
  * The hosts the server's Host.Status lists, in its order, or null when the call fails, so the view keeps the hosts it
  * showed. A status that does not exist (not_found) has no hosts, which is an empty list.
  */
-private suspend fun fetchHosts(client: OrreryClient): List<HostEntry>? =
+private suspend fun fetchHosts(client: VadaClient): List<HostEntry>? =
     withContext(Dispatchers.IO) {
         try {
             client.host()?.hosts.orEmpty()
@@ -50,7 +50,7 @@ private suspend fun fetchHosts(client: OrreryClient): List<HostEntry>? =
  */
 @Composable
 fun HostsView(
-    client: OrreryClient,
+    client: VadaClient,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     now: () -> Long = { System.currentTimeMillis() / 1000 },
@@ -75,8 +75,8 @@ fun HostsView(
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.sixteen),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.sixteen),
         ) {
             hosts.forEach { HostRow(it, presenceOf(hosts, it.name, at), at) }
         }
@@ -91,7 +91,7 @@ fun HostsView(
 private fun HostRow(host: HostEntry, presence: HostPresence, nowSeconds: Long) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("host-row:${host.name}"),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         HostLabel(host.name, presence = presence, nowSeconds = nowSeconds)
         if (!presence.offline) {

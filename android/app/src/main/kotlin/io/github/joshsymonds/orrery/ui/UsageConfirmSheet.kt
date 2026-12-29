@@ -23,7 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import io.github.joshsymonds.orrery.api.LlmAccount
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** The confirm sheet's root node: the scrim and the sheet over the inbox, which Use opens. */
 internal const val USAGE_CONFIRM_TAG = "usage-confirm"
@@ -60,38 +60,38 @@ internal fun UsageConfirmSheet(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = OrreryTokens.Alpha.scrim))
+                .background(Color.Black.copy(alpha = VadaTokens.Alpha.scrim))
                 .clickable(onClick = onCancel),
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    OrreryTokens.Surface.overlay,
-                    RoundedCornerShape(topStart = OrreryTokens.Radius.three, topEnd = OrreryTokens.Radius.three),
+                    VadaTokens.Surface.overlay,
+                    RoundedCornerShape(topStart = VadaTokens.Radius.three, topEnd = VadaTokens.Radius.three),
                 )
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.sixteen),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.sixteen),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .size(OrreryTokens.Size.controlDesk, OrreryTokens.Size.meterBarHeight)
+                    .size(VadaTokens.Size.controlDesk, VadaTokens.Size.meterBarHeight)
                     .clip(CircleShape)
-                    .background(OrreryTokens.Line.firm),
+                    .background(VadaTokens.Line.firm),
             )
-            Text(if (clear) "Clear the default account?" else "Make $name the default?", style = OrreryTokens.Type.title, color = OrreryTokens.Ink.one)
+            Text(if (clear) "Clear the default account?" else "Make $name the default?", style = VadaTokens.Type.title, color = VadaTokens.Ink.one)
             Text(
                 if (clear) "$name will stay in Vada. Unpinned directories will use your own login. You can then remove $name."
                 else "Directories without a pin send their requests from $name.",
-                style = OrreryTokens.Type.body,
-                color = OrreryTokens.Ink.two,
+                style = VadaTokens.Type.body,
+                color = VadaTokens.Ink.two,
             )
             refusal?.let { line ->
                 Text(
                     line,
-                    style = OrreryTokens.Type.small,
-                    color = OrreryTokens.Role.attention,
+                    style = VadaTokens.Type.small,
+                    color = VadaTokens.Role.attention,
                     modifier = Modifier.testTag(USAGE_CONFIRM_REFUSAL_TAG),
                 )
             }

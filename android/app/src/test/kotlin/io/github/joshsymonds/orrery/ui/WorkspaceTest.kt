@@ -1,8 +1,8 @@
 package io.github.joshsymonds.orrery.ui
 
 import android.content.Context
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.SharedTab
 import io.github.joshsymonds.orrery.gen.orrery.v1.TabTarget
 import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncResponse
@@ -16,7 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import io.github.joshsymonds.orrery.push.KeptReplies
-import io.github.joshsymonds.orrery.ui.theme.OrreryTheme
+import io.github.joshsymonds.orrery.ui.theme.VadaTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -34,8 +34,8 @@ class WorkspaceTest {
     private val second = Destination("two")
 
     private fun conversation(id: String, label: String, waiting: Boolean = false) = Pane(
-        id, "host", "", 0, 0, "/work/orrery", "codex", if (waiting) "waiting" else "idle",
-        "", label, 0, 0, if (waiting) "Should we publish?" else "", "", headless = true, orreryId = id,
+        id, "host", "", 0, 0, "/work/vada", "codex", if (waiting) "waiting" else "idle",
+        "", label, 0, 0, if (waiting) "Should we publish?" else "", "", headless = true, vadaId = id,
     )
 
     private fun rows(vararg panes: Pane) = TreeData(panes.toList(), emptySet(), "host")
@@ -92,9 +92,9 @@ class WorkspaceTest {
     }
 
     @Test fun pickerShowsDesktopOrderAcrossTheWireWithLocalTabsAndLateRows() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val book = WorkspaceBook(context, server.baseUrl)
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             val panes = (1..21).map { conversation("session-$it", "Title $it") }
             val desktop = panes.take(10).map { pane ->
                 SharedTab.newBuilder().setId("desktop-" + pane.id).setWindow("main").setAccent("#64dcb6")
@@ -110,7 +110,7 @@ class WorkspaceTest {
             assertEquals(0xff64dcb6.toInt(), book.tabs.first().color.toArgb())
             book.edits.tryReceive()
             book.disconnected()
-            rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+            rule.setContent { VadaTheme { WorkspaceBar(book, book.selected, book::select) } }
             rule.onNodeWithContentDescription("Open tabs, 21").performClick()
             rule.onNodeWithText("Showing saved tabs. Retrying sync…").assertIsDisplayed()
             rule.runOnIdle {
@@ -130,7 +130,7 @@ class WorkspaceTest {
     @Test fun tabIndicatorsSeparateNewActivityStoppedAndWaiting() {
         val book = open()
         book.refresh(rows(conversation("one", "Review").copy(changed = 3L), conversation("two", "Release", true)))
-        rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+        rule.setContent { VadaTheme { WorkspaceBar(book, book.selected, book::select) } }
         rule.onNodeWithContentDescription("Open tabs, 2").performClick()
         rule.onNodeWithContentDescription("Stopped · Unread activity", useUnmergedTree = true).assertExists()
         rule.onAllNodesWithContentDescription("Waiting for you", useUnmergedTree = true).assertCountEquals(2)
@@ -188,7 +188,7 @@ class WorkspaceTest {
         val book = open()
         val pending = conversation("two", "Release", true)
         book.refresh(rows(pending, pending.copy(id = "closed", archived = true), pending.copy(id = "later", putOff = true)))
-        rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+        rule.setContent { VadaTheme { WorkspaceBar(book, book.selected, book::select) } }
         rule.onNodeWithContentDescription("Waiting for you, 1").performClick()
         rule.onNodeWithText("Should we publish?", substring = true).performSemanticsAction(SemanticsActions.OnClick)
         rule.runOnIdle { assertEquals(second, book.selected) }
@@ -237,7 +237,7 @@ class WorkspaceTest {
 
     @Test fun swipeTraversesInOrderIncludingInbox() {
         val book = open()
-        rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
+        rule.setContent { VadaTheme { WorkspaceBar(book, book.selected, book::select) } }
         rule.onNodeWithTag("workspace-bar").performTouchInput { swipeLeft() }
         rule.runOnIdle { assertEquals(second, book.selected) }
         repeat(2) { rule.onNodeWithTag("workspace-bar").performTouchInput { swipeRight() } }
@@ -248,8 +248,8 @@ class WorkspaceTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun expandedWindowShowsDirectoryAndCanChangeSelectionWithoutASheet() {
         val book = open()
-        rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
-        rule.onAllNodesWithText("orrery", useUnmergedTree = true).assertCountEquals(2)
+        rule.setContent { VadaTheme { WorkspaceBar(book, book.selected, book::select) } }
+        rule.onAllNodesWithText("vada", useUnmergedTree = true).assertCountEquals(2)
         rule.onNodeWithText("Review").assertIsSelected()
         rule.onNodeWithText("Release").performClick()
         rule.runOnIdle { assertEquals(second, book.selected) }
@@ -279,7 +279,7 @@ class WorkspaceTest {
         assertEquals(listOf("claude", "codex", "antigravity", "muse"), groups.map { it.provider })
         assertEquals(listOf(1, 0, 1, 0), groups.map { it.extra })
         assertEquals(417600L, groups.first().next)
-        rule.setContent { OrreryTheme { LimitStrip(quota, emptyList(), 0) {} } }
+        rule.setContent { VadaTheme { LimitStrip(quota, emptyList(), 0) {} } }
         for (text in listOf("Claude +1", "Codex", "Gemini +1", "17%", "Muse", "0%")) {
             rule.onNodeWithText(text).assertIsDisplayed()
         }
@@ -290,7 +290,7 @@ class WorkspaceTest {
         val quota = workspaceQuota()
         assertEquals(listOf(417600L, 5580L), quota.providerLimits().map { it.next })
         var opened = false
-        rule.setContent { OrreryTheme { LimitStrip(quota, emptyList(), 0) { opened = true } } }
+        rule.setContent { VadaTheme { LimitStrip(quota, emptyList(), 0) { opened = true } } }
         rule.onNodeWithText("4d 20h").assertIsDisplayed()
         rule.onNodeWithText("1h 33m").assertIsDisplayed()
         rule.onNodeWithTag(USAGE_BAND_TAG).performClick()

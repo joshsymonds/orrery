@@ -12,7 +12,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import io.github.joshsymonds.orrery.api.CallResult
 import io.github.joshsymonds.orrery.api.ConversationContext
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -91,7 +91,7 @@ internal fun Head(
 
 /**
  * The kind and id the head's Archive archives [pane] by, as the inbox's sheet archives it, or null while the inbox offers
- * no Archive for it: a tmux pane with no orrery_id, or a conversation already archived.
+ * no Archive for it: a tmux pane with no Vada ID, or a conversation already archived.
  */
 internal fun headArchiveOf(pane: Pane): Pair<String, String>? {
     return if (SheetItem.ARCHIVE in sheetItemsOf(pane)) archiveTargetOf(pane) else null
@@ -104,7 +104,7 @@ internal fun headArchiveOf(pane: Pane): Pair<String, String>? {
  */
 internal fun headArchiveOf(
     pane: Pane?,
-    client: OrreryClient,
+    client: VadaClient,
     scope: CoroutineScope,
     toast: ArchiveToastState,
     onNote: (String) -> Unit,
@@ -124,7 +124,7 @@ internal fun headArchiveOf(
  * Archives the conversation by [kind] and [id] through Control.Archive, off the main thread: null once it landed, else the
  * note the head shows under its title row, which says why and that nothing changed.
  */
-internal suspend fun archiveFromHead(client: OrreryClient, kind: String, id: String): String? {
+internal suspend fun archiveFromHead(client: VadaClient, kind: String, id: String): String? {
     val reason = try {
         when (val result = withContext(Dispatchers.IO) { client.archive(kind, id) }) {
             CallResult.Landed -> return null

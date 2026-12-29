@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.ConversationContext
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -131,8 +131,8 @@ class HeadTitleRowTest {
 
         listOf("head-back", "head-more").forEach { tag ->
             val bounds = composeRule.onNodeWithTag(tag).getBoundsInRoot()
-            assertEquals(OrreryTokens.Size.controlTouch, bounds.right - bounds.left)
-            assertEquals(OrreryTokens.Size.controlTouch, bounds.bottom - bounds.top)
+            assertEquals(VadaTokens.Size.controlTouch, bounds.right - bounds.left)
+            assertEquals(VadaTokens.Size.controlTouch, bounds.bottom - bounds.top)
         }
     }
 
@@ -141,7 +141,7 @@ class HeadTitleRowTest {
         setRow()
 
         val input = textLayout("head-text").layoutInput
-        assertEquals(OrreryTokens.Type.body.fontSize, input.style.fontSize)
+        assertEquals(VadaTokens.Type.body.fontSize, input.style.fontSize)
         assertEquals(FontWeight.Black, input.style.fontWeight)
         assertEquals(vadaTitle.fontFamily, input.style.fontFamily)
         assertEquals(2, input.maxLines)
@@ -175,16 +175,16 @@ class HeadTitleRowTest {
             .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
         assertTrue("no count in the row: $texts", texts.none { text -> text.isNotEmpty() && text.all(Char::isDigit) })
         val dir = textLayout("head-dir").layoutInput.style
-        assertEquals(OrreryTokens.Type.small.fontSize, dir.fontSize)
-        assertEquals(OrreryTokens.Font.Weight.regular, dir.fontWeight)
-        assertSpanColours("head-dir", listOf(OrreryTokens.Role.place))
+        assertEquals(VadaTokens.Type.small.fontSize, dir.fontSize)
+        assertEquals(VadaTokens.Font.Weight.regular, dir.fontWeight)
+        assertSpanColours("head-dir", listOf(VadaTokens.Role.place))
     }
 
     @Test
     fun dirTakesThePlaceColour() {
         setRow()
 
-        assertSpanColours("head-dir", listOf(OrreryTokens.Role.place))
+        assertSpanColours("head-dir", listOf(VadaTokens.Role.place))
     }
 
     @Test
@@ -192,7 +192,7 @@ class HeadTitleRowTest {
         setRow(ConversationContext(tokens = 59, window = 100))
 
         composeRule.onNodeWithTag("head-context").assertTextEquals("▰▰▰▱▱ 59%")
-        assertSpanColours("head-context", listOf(OrreryTokens.Level.ok))
+        assertSpanColours("head-context", listOf(VadaTokens.Level.ok))
     }
 
     @Test
@@ -200,7 +200,7 @@ class HeadTitleRowTest {
         setRow(ConversationContext(tokens = 60, window = 100))
 
         composeRule.onNodeWithTag("head-context").assertTextEquals("▰▰▰▱▱ 60%")
-        assertSpanColours("head-context", listOf(OrreryTokens.Level.warn))
+        assertSpanColours("head-context", listOf(VadaTokens.Level.warn))
     }
 
     @Test
@@ -208,7 +208,7 @@ class HeadTitleRowTest {
         setRow(ConversationContext(tokens = 80, window = 100))
 
         composeRule.onNodeWithTag("head-context").assertTextEquals("▰▰▰▰▱ 80%")
-        assertSpanColours("head-context", listOf(OrreryTokens.Level.crit))
+        assertSpanColours("head-context", listOf(VadaTokens.Level.crit))
     }
 
     @Test

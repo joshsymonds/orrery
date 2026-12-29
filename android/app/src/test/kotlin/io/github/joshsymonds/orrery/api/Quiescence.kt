@@ -35,8 +35,8 @@ object Quiescence {
     private val pendingCalls: MutableSet<Call> = Collections.newSetFromMap(ConcurrentHashMap())
 
     /**
-     * Opens every OrreryClient connection as a [CountingSocket] and reports its calls to [CallCounter]. Set once per
-     * JVM, by [FakeOrreryServer].
+     * Opens every VadaClient connection as a [CountingSocket] and reports its calls to [CallCounter]. Set once per
+     * JVM, by [FakeVadaServer].
      */
     internal fun install() {
         if (socketFactory !is CountingSocketFactory) socketFactory = CountingSocketFactory
@@ -150,7 +150,7 @@ object Quiescence {
 
     /** What is in flight other than BackgroundWork itself, or null. */
     private fun inFlightBesidesWork(): String? {
-        FakeOrreryServer.busyHandlers().takeIf { it > 0 }?.let { return "$it fake-server handler(s) still answering" }
+        FakeVadaServer.busyHandlers().takeIf { it > 0 }?.let { return "$it fake-server handler(s) still answering" }
         pendingCalls.size.takeIf { it > 0 }?.let { return "$it call(s) not yet answered" }
         coroutineTasks()?.let { return it }
         sockets.removeAll { it.isClosed }
@@ -212,7 +212,7 @@ object Quiescence {
     internal fun clientConnectionOpen(port: Int): Boolean = sockets.any { it.localPort == port && !it.isClosed }
 
     /** The live fake servers' requests, by path, for a failure message. */
-    fun serverState(): String = FakeOrreryServer.describeLive()
+    fun serverState(): String = FakeVadaServer.describeLive()
 
     /**
      * A client thread running work: one outside a blocking socket read with the app's, connect's, OkHttp's,
@@ -222,7 +222,7 @@ object Quiescence {
     private fun busyClientThread(): Pair<Thread, StackTraceElement>? {
         val self = Thread.currentThread()
         for ((thread, frames) in Thread.getAllStackTraces()) {
-            if (thread == self || !thread.isAlive || FakeOrreryServer.isServerThread(thread) || frames.isEmpty()) continue
+            if (thread == self || !thread.isAlive || FakeVadaServer.isServerThread(thread) || frames.isEmpty()) continue
             if (work.any { it.thread == thread }) continue
             if (frames.any(::isSocketRead)) continue
             val app = frames.any { it.className.startsWith(APP_PACKAGE) }

@@ -8,10 +8,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-class OrreryClientUsageTest {
+class VadaClientUsageTest {
     @Test
     fun sessionUsageMapsEachTotalAndReadsAnUnsetKindCostAsNull() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 SESSION_TOTALS,
                 UsageSessionTotalsResponse.newBuilder()
@@ -20,7 +20,7 @@ class OrreryClientUsageTest {
                     .build(),
             )
 
-            val totals = OrreryClient(server.baseUrl).sessionUsage("sess-example-1")
+            val totals = VadaClient(server.baseUrl).sessionUsage("sess-example-1")
 
             assertEquals(listOf(SUMMED_TOTAL, PARTIAL_TOTAL), totals)
             val request = server.requests.single()
@@ -31,11 +31,11 @@ class OrreryClientUsageTest {
 
     @Test
     fun sessionUsageThrowsWhenTheReadFails() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(SESSION_TOTALS, Code.UNAVAILABLE, "usage is unavailable")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).sessionUsage("sess-example-1")
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).sessionUsage("sess-example-1")
             }
 
             assertEquals(Code.UNAVAILABLE, error.code)

@@ -9,8 +9,8 @@ import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.awaitUntil
@@ -61,7 +61,7 @@ class SessionControlsTest {
     @get:Rule
     val composeRule = mainThreadComposeRule()
 
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
 
     @After
     fun tearDown() {
@@ -99,7 +99,7 @@ class SessionControlsTest {
     }
 
     private fun setAsk(options: List<String>, onRefresh: () -> Unit) {
-        val client = OrreryClient(server.baseUrl, device = device)
+        val client = VadaClient(server.baseUrl, device = device)
         val model = sessionAsk(pane(), SessionRequest(id = REQUEST_ID, kind = "question", question = QUESTION, options = options))
         composeRule.setContent {
             MaterialTheme {

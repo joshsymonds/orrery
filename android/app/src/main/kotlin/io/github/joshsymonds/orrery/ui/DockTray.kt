@@ -30,7 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
 data class DockTrayRow(val key: String, val text: String, val cancelled: Boolean, val waits: String, val promptId: String)
@@ -58,7 +58,7 @@ fun DockTray(
         modifier = modifier
             .testTag("dock-tray")
             .fillMaxWidth()
-            .padding(vertical = OrreryTokens.Space.four),
+            .padding(vertical = VadaTokens.Space.four),
     ) {
         TrayHead(pane = pane, rows = rows, working = working, onTakeAllBack = onTakeAllBack, onSendNow = onSendNow)
         rows.forEach { row ->
@@ -79,20 +79,20 @@ private fun TrayHead(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.two),
+            .padding(horizontal = VadaTokens.Space.twelve, vertical = VadaTokens.Space.two),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         Text(
             text = trayLabel(rows.size).inLabelCase(),
-            color = OrreryTokens.Ink.three,
-            style = OrreryTokens.Type.label,
+            color = VadaTokens.Ink.three,
+            style = VadaTokens.Type.label,
         )
         Text(
             text = trayWhy(pane, rows.map { TrayRowFacts(it.waits, it.cancelled) }),
             modifier = Modifier.weight(1f),
-            color = OrreryTokens.Ink.three,
-            style = OrreryTokens.Type.small,
+            color = VadaTokens.Ink.three,
+            style = VadaTokens.Type.small,
         )
         if (pane) {
             if (rows.any { !it.cancelled }) {
@@ -111,38 +111,38 @@ private fun TrayRow(
     onTakeBack: (String) -> Unit,
     onPutBack: (String) -> Unit,
 ) {
-    val rail = if (row.cancelled) OrreryTokens.Role.halt else OrreryTokens.Role.you
+    val rail = if (row.cancelled) VadaTokens.Role.halt else VadaTokens.Role.you
     Row(
         modifier = Modifier
             .testTag("dock-tray-row")
             .fillMaxWidth()
-            .padding(start = OrreryTokens.Space.twelve, end = OrreryTokens.Space.twelve)
+            .padding(start = VadaTokens.Space.twelve, end = VadaTokens.Space.twelve)
             .height(IntrinsicSize.Min),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         Box(
             modifier = Modifier
-                .width(OrreryTokens.Size.rail)
+                .width(VadaTokens.Size.rail)
                 .fillMaxHeight()
                 .drawBehind { dashedRail(rail) },
         )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = OrreryTokens.Space.eight),
+                .padding(vertical = VadaTokens.Space.eight),
         ) {
             if (row.cancelled) {
                 Text(
                     text = DockLines.notDelivered.inLabelCase(),
-                    color = OrreryTokens.Ink.three,
-                    style = OrreryTokens.Type.label,
+                    color = VadaTokens.Ink.three,
+                    style = VadaTokens.Type.label,
                 )
             }
             Text(
                 text = row.text,
-                color = if (row.cancelled) OrreryTokens.Ink.three else OrreryTokens.Ink.one,
-                style = OrreryTokens.Type.body,
+                color = if (row.cancelled) VadaTokens.Ink.three else VadaTokens.Ink.one,
+                style = VadaTokens.Type.body,
                 textDecoration = if (row.cancelled) TextDecoration.LineThrough else null,
             )
         }
@@ -168,9 +168,9 @@ private fun TrayNote(text: String) {
         text = text,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = OrreryTokens.Space.sixteen, end = OrreryTokens.Space.twelve, bottom = OrreryTokens.Space.eight),
-        color = OrreryTokens.Ink.three,
-        style = OrreryTokens.Type.small,
+            .padding(start = VadaTokens.Space.sixteen, end = VadaTokens.Space.twelve, bottom = VadaTokens.Space.eight),
+        color = VadaTokens.Ink.three,
+        style = VadaTokens.Type.small,
     )
 }
 
@@ -179,14 +179,14 @@ private fun TrayTextControl(label: String, tag: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .testTag(tag)
-            .height(OrreryTokens.Size.controlTouch)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
-            .background(OrreryTokens.Surface.raised)
+            .height(VadaTokens.Size.controlTouch)
+            .clip(RoundedCornerShape(VadaTokens.Radius.two))
+            .background(VadaTokens.Surface.raised)
             .clickable(onClick = onClick)
-            .padding(horizontal = OrreryTokens.Space.twelve),
+            .padding(horizontal = VadaTokens.Space.twelve),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = label, color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)
+        Text(text = label, color = VadaTokens.Ink.one, style = VadaTokens.Type.small)
     }
 }
 
@@ -196,12 +196,12 @@ private fun TrayIconControl(description: String, tag: String, onClick: () -> Uni
         modifier = Modifier
             .testTag(tag)
             .semantics { contentDescription = description }
-            .size(OrreryTokens.Size.controlTouch)
+            .size(VadaTokens.Size.controlTouch)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(OrreryTokens.Size.icon)) {
-            backArrow(OrreryTokens.Ink.two)
+        Canvas(modifier = Modifier.size(VadaTokens.Size.icon)) {
+            backArrow(VadaTokens.Ink.two)
         }
     }
 }
@@ -215,14 +215,14 @@ private fun DrawScope.dashedRail(color: Color) {
         end = Offset(x, size.height),
         strokeWidth = size.width,
         pathEffect = PathEffect.dashPathEffect(
-            floatArrayOf(OrreryTokens.Space.four.toPx(), OrreryTokens.Space.two.toPx()),
+            floatArrayOf(VadaTokens.Space.four.toPx(), VadaTokens.Space.two.toPx()),
         ),
     )
 }
 
 /** An arrow pointing left, back into the box. */
 private fun DrawScope.backArrow(color: Color) {
-    val stroke = OrreryTokens.Size.hairline.toPx()
+    val stroke = VadaTokens.Size.hairline.toPx()
     val mid = size.height / 2f
     val tip = Offset(size.width * 0.15f, mid)
     drawLine(color, Offset(size.width * 0.85f, mid), tip, strokeWidth = stroke, cap = StrokeCap.Round)

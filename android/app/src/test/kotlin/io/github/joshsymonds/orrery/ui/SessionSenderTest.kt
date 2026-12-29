@@ -3,10 +3,10 @@ package io.github.joshsymonds.orrery.ui
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.NoAnswerException
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
@@ -24,12 +24,12 @@ private const val OTHER_TEXT = "echo bye"
 class SessionSenderTest {
     @Test
     fun retryAfterResourceExhaustedRefusalReusesPromptId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.replySends { Reply.Failure(Code.RESOURCE_EXHAUSTED, "request body over 1 MiB", 0L) }
             val sender = sender(server)
 
-            val error = assertThrows(OrreryCallException::class.java) { sender.send(TEXT) }
+            val error = assertThrows(VadaCallException::class.java) { sender.send(TEXT) }
             assertEquals(Code.RESOURCE_EXHAUSTED, error.code)
 
             inbox.replySends { sentReply(it) }
@@ -44,7 +44,7 @@ class SessionSenderTest {
 
     @Test
     fun retryAfterNoAnswerReusesPromptId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             // The first send is dropped with no answer; each later one is answered as sent.
             inbox.replySends { message -> if (inbox.sent.size == 1) Reply.Drop else sentReply(message) }
@@ -63,7 +63,7 @@ class SessionSenderTest {
 
     @Test
     fun sendAfterSuccessTakesFreshPromptId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val sender = sender(server)
 
@@ -79,12 +79,12 @@ class SessionSenderTest {
 
     @Test
     fun changedTextAfterFailureTakesFreshPromptId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.replySends { Reply.Failure(Code.RESOURCE_EXHAUSTED, "request body over 1 MiB", 0L) }
             val sender = sender(server)
 
-            assertThrows(OrreryCallException::class.java) { sender.send(TEXT) }
+            assertThrows(VadaCallException::class.java) { sender.send(TEXT) }
 
             inbox.replySends { sentReply(it) }
             sender.send(OTHER_TEXT)
@@ -96,9 +96,9 @@ class SessionSenderTest {
         }
     }
 
-    private fun sender(server: FakeOrreryServer): SessionSender {
+    private fun sender(server: FakeVadaServer): SessionSender {
         var next = 0
-        return SessionSender(OrreryClient(server.baseUrl, device = device), SESSION_ID) { "prompt-${++next}" }
+        return SessionSender(VadaClient(server.baseUrl, device = device), SESSION_ID) { "prompt-${++next}" }
     }
 
     private val device = object : ClientDevice {

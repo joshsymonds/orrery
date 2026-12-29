@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /**
  * Draws parsed markdown in the mono font and the token palette. [color], [fontSize] and
@@ -50,7 +50,7 @@ fun MarkdownBody(
     response: String? = null,
     live: Boolean = false,
 ) {
-    val size = if (fontSize.isSpecified) fontSize else OrreryTokens.Type.body.fontSize
+    val size = if (fontSize.isSpecified) fontSize else VadaTokens.Type.body.fontSize
     Blocks(blocks, modifier, BodyStyle(color, size, fontWeight, live), firstIndent, response)
 }
 
@@ -88,11 +88,11 @@ private fun Blocks(
 }
 
 private fun gapBetween(previous: MdBlock, block: MdBlock): Dp = when {
-    block is MdBlock.Item && previous is MdBlock.Item -> OrreryTokens.Space.two
-    block.lead > 0 -> OrreryTokens.Space.four
-    previous is MdBlock.Heading -> OrreryTokens.Space.four
-    block is MdBlock.Heading -> OrreryTokens.Space.twelve + OrreryTokens.Space.two
-    else -> OrreryTokens.Space.eight + OrreryTokens.Space.two
+    block is MdBlock.Item && previous is MdBlock.Item -> VadaTokens.Space.two
+    block.lead > 0 -> VadaTokens.Space.four
+    previous is MdBlock.Heading -> VadaTokens.Space.four
+    block is MdBlock.Heading -> VadaTokens.Space.twelve + VadaTokens.Space.two
+    else -> VadaTokens.Space.eight + VadaTokens.Space.two
 }
 
 /** Puts [lead] monospace cells of space before [content], so it lines up under a list item's text. */
@@ -124,13 +124,13 @@ private fun Block(block: MdBlock, style: BodyStyle, firstIndent: TextUnit) {
         )
         is MdBlock.Heading -> MediaText(
             text = block.text,
-            color = OrreryTokens.Prose.heading,
+            color = VadaTokens.Prose.heading,
             style = headingStyle(block.level),
         )
         is MdBlock.Item -> Row(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = block.marker + " ",
-                color = OrreryTokens.Prose.marker,
+                color = VadaTokens.Prose.marker,
                 fontSize = style.size,
                 fontWeight = style.weight,
                 softWrap = false,
@@ -149,25 +149,25 @@ private fun Block(block: MdBlock, style: BodyStyle, firstIndent: TextUnit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .drawBehind {
-                    drawRect(OrreryTokens.Prose.marker, size = Size(OrreryTokens.Size.rail.toPx(), size.height))
+                    drawRect(VadaTokens.Prose.marker, size = Size(VadaTokens.Size.rail.toPx(), size.height))
                 }
-                .padding(start = OrreryTokens.Space.twelve),
+                .padding(start = VadaTokens.Space.twelve),
         ) {
-            Blocks(block.blocks, Modifier, style.copy(color = OrreryTokens.Ink.two))
+            Blocks(block.blocks, Modifier, style.copy(color = VadaTokens.Ink.two))
         }
         is MdBlock.Rule -> Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = OrreryTokens.Space.four + OrreryTokens.Space.two)
-                .height(OrreryTokens.Size.hairline)
-                .background(OrreryTokens.Line.firm),
+                .padding(vertical = VadaTokens.Space.four + VadaTokens.Space.two)
+                .height(VadaTokens.Size.hairline)
+                .background(VadaTokens.Line.firm),
         )
     }
 }
 
 // A level one or two heading is the page's title; a deeper one is body text in bold.
 private fun headingStyle(level: Int): TextStyle =
-    if (level <= 2) OrreryTokens.Type.title else OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold)
+    if (level <= 2) VadaTokens.Type.title else VadaTokens.Type.body.copy(fontWeight = VadaTokens.Font.Weight.bold)
 
 @Composable
 private fun CopyButton(text: String, label: String, modifier: Modifier = Modifier) {
@@ -190,8 +190,8 @@ private fun CodeBlock(block: MdBlock.Code, live: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
-            .background(OrreryTokens.Surface.well),
+            .clip(RoundedCornerShape(VadaTokens.Radius.two))
+            .background(VadaTokens.Surface.well),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (block.language.isEmpty()) {
@@ -199,9 +199,9 @@ private fun CodeBlock(block: MdBlock.Code, live: Boolean) {
             } else {
                 Text(
                     text = block.language,
-                    modifier = Modifier.weight(1f).padding(start = OrreryTokens.Space.twelve),
-                    color = OrreryTokens.Ink.three,
-                    style = OrreryTokens.Type.small,
+                    modifier = Modifier.weight(1f).padding(start = VadaTokens.Space.twelve),
+                    color = VadaTokens.Ink.three,
+                    style = VadaTokens.Type.small,
                     maxLines = 1,
                 )
             }
@@ -222,10 +222,10 @@ private fun CodeSource(block: MdBlock.Code) {
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = OrreryTokens.Space.twelve)
-            .padding(bottom = OrreryTokens.Space.twelve),
-        color = OrreryTokens.Ink.one,
-        style = OrreryTokens.Type.code,
+            .padding(horizontal = VadaTokens.Space.twelve)
+            .padding(bottom = VadaTokens.Space.twelve),
+        color = VadaTokens.Ink.one,
+        style = VadaTokens.Type.code,
         softWrap = false,
     )
 }
@@ -234,7 +234,7 @@ private fun CodeSource(block: MdBlock.Code) {
 @Composable
 private fun TableBlock(table: MdBlock.Table) {
     Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        TableGrid(table, OrreryTokens.Type.body)
+        TableGrid(table, VadaTokens.Type.body)
     }
 }
 
@@ -248,23 +248,23 @@ private fun TableGrid(table: MdBlock.Table, style: TextStyle) {
                 row.forEach { cell ->
                     MediaText(
                         text = cell,
-                        color = OrreryTokens.Ink.one,
+                        color = VadaTokens.Ink.one,
                         style = style,
-                        fontWeight = if (r == 0) OrreryTokens.Font.Weight.bold else null,
+                        fontWeight = if (r == 0) VadaTokens.Font.Weight.bold else null,
                         softWrap = false,
                     )
                 }
             }
             repeat(rowCount - 1) { r ->
-                Box(modifier = Modifier.background(if (r == 0) OrreryTokens.Line.firm else OrreryTokens.Line.soft))
+                Box(modifier = Modifier.background(if (r == 0) VadaTokens.Line.firm else VadaTokens.Line.soft))
             }
         },
     ) { measurables, _ ->
         val cellCount = rowCount * columns
         val cells = measurables.take(cellCount).map { it.measure(Constraints()) }
-        val gap = OrreryTokens.Space.sixteen.roundToPx()
-        val padY = OrreryTokens.Space.four.roundToPx()
-        val line = OrreryTokens.Size.hairline.roundToPx().coerceAtLeast(1)
+        val gap = VadaTokens.Space.sixteen.roundToPx()
+        val padY = VadaTokens.Space.four.roundToPx()
+        val line = VadaTokens.Size.hairline.roundToPx().coerceAtLeast(1)
         val widths = IntArray(columns) { c -> (0 until rowCount).maxOf { r -> cells[r * columns + c].width } }
         val heights = IntArray(rowCount) { r -> (0 until columns).maxOf { c -> cells[r * columns + c].height } }
         // Constraints cannot represent a width above 262142 px, so a wider table is clamped to it.

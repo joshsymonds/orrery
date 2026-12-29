@@ -21,8 +21,8 @@ import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -85,8 +85,8 @@ class ShapesScreensTest {
         override fun nextDeviceSeq(): Long = 1L
     }
 
-    private fun setScreen(server: FakeOrreryServer, clock: () -> Long = { T1 }) {
-        val client = OrreryClient(server.baseUrl, device = device)
+    private fun setScreen(server: FakeVadaServer, clock: () -> Long = { T1 }) {
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, clock = clock) }
         }
@@ -96,7 +96,7 @@ class ShapesScreensTest {
      * Scripts the watch stream: the first request gets streams[0], the second streams[1], and so on. A request past the
      * script gets a stream that stays open and quiet.
      */
-    private fun serveStreams(server: FakeOrreryServer, vararg streams: Reply) {
+    private fun serveStreams(server: FakeVadaServer, vararg streams: Reply) {
         val requests = AtomicInteger()
         server.route(WATCH_PATH) { _ ->
             val index = requests.getAndIncrement()
@@ -162,7 +162,7 @@ class ShapesScreensTest {
 
     @Test
     fun unfinishedThinkingDrawsALineOfThinking() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(
                 server,
                 streamOf(
@@ -181,7 +181,7 @@ class ShapesScreensTest {
 
     @Test
     fun unfinishedTextDrawsALiveReplyWithItsCaret() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(
                 server,
                 streamOf(
@@ -203,7 +203,7 @@ class ShapesScreensTest {
     // A running background task is only its activity line above the composer, not a line at the transcript's foot too.
     @Test
     fun aRunningBackgroundTaskIsItsActivityLineAndNoLineOfTheTranscript() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working", listOf(backgroundTask())))))
             setScreen(server)
 
@@ -217,7 +217,7 @@ class ShapesScreensTest {
 
     @Test
     fun anActivityLineOpensItsRunningThingAsThePhoneSheet() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working", listOf(backgroundTask())))))
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag("activity:synthetic-task"))
@@ -250,7 +250,7 @@ class ShapesScreensTest {
     @Test
     fun aFirstItemOnAnotherDayThanTheScreensClockDrawsADayRule() {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val reply = item("reply", SYNTHETIC_REPLY, time = T1)
             serveStreams(server, streamOf(delta(seq = 1L, items = listOf(reply), state = stateOf("working"))))
             setScreen(server, clock = { T1 + ONE_DAY })
@@ -262,7 +262,7 @@ class ShapesScreensTest {
     @Test
     fun aFirstItemOnTheScreensClockDayDrawsNoDayRule() {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val reply = item("reply", SYNTHETIC_REPLY, time = T1)
             serveStreams(server, streamOf(delta(seq = 1L, items = listOf(reply), state = stateOf("working"))))
             setScreen(server, clock = { T1 })
@@ -274,7 +274,7 @@ class ShapesScreensTest {
 
     @Test
     fun aMessageSentFromTheComposerDrawsASendingBlockWithoutATime() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
             FakeInbox(server)
             setScreen(server)
@@ -291,7 +291,7 @@ class ShapesScreensTest {
 
     @Test
     fun aSentMessageIsForgottenOnceItsPromptHasLeftTheWindow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             // The first stream ends, so the screen reconnects. The reconnect waits until the send is on the screen, then
             // delivers the prompt under the id the send was made with, and the items after it.

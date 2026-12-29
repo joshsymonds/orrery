@@ -10,8 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
@@ -70,7 +70,7 @@ class InboxTreeSheetTest {
 
     private fun paneOf(
         headless: Boolean = false,
-        orreryId: String = TMUX_SESSION,
+        vadaId: String = TMUX_SESSION,
         archived: Boolean = false,
         newestReply: Long = 0L,
         seen: Long = NOW,
@@ -92,7 +92,7 @@ class InboxTreeSheetTest {
         questionHash = "",
         newestReply = newestReply,
         headless = headless,
-        orreryId = orreryId,
+        vadaId = vadaId,
         archived = archived,
     )
 
@@ -102,7 +102,7 @@ class InboxTreeSheetTest {
         changed: Long,
         seen: Long,
         newestReply: Long,
-        orreryId: String,
+        vadaId: String,
     ): PaneProto = PaneProto.newBuilder()
         .setId(id)
         .setHost(HOST)
@@ -120,7 +120,7 @@ class InboxTreeSheetTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(newestReply)
-        .setOrreryId(orreryId)
+        .setOrreryId(vadaId)
         .build()
 
     private fun headless(id: String, changed: Long, seen: Long): HeadlessSession = HeadlessSession.newBuilder()
@@ -135,7 +135,7 @@ class InboxTreeSheetTest {
         .build()
 
     /** The host and the empty lists, and a landed answer to each write a sheet item makes. */
-    private fun serveDefaults(server: FakeOrreryServer) {
+    private fun serveDefaults(server: FakeVadaServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(MARK_SEEN, MarkSeenResponse.getDefaultInstance())
@@ -144,14 +144,14 @@ class InboxTreeSheetTest {
         server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
     }
 
-    private fun servePanes(server: FakeOrreryServer, vararg panes: PaneProto) {
+    private fun servePanes(server: FakeVadaServer, vararg panes: PaneProto) {
         serveDefaults(server)
         server.respond(PANES_LIST, PanesListResponse.newBuilder().addAllPanes(panes.toList()).build())
     }
 
-    private fun setScreen(server: FakeOrreryServer) {
+    private fun setScreen(server: FakeVadaServer) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         // A late usage band can move the row during a long press. Keep these sheet tests on a fixed layout.
         val usage = UsageReadEnvironment(whileStarted = {})
         composeRule.setContent {
@@ -174,7 +174,7 @@ class InboxTreeSheetTest {
         composeRule.awaitUntil("the $tag node appears") { countNodes(tag) > 0 }
     }
 
-    private fun requestsTo(server: FakeOrreryServer, path: String): Int = server.requests.count { it.rawPath == path }
+    private fun requestsTo(server: FakeVadaServer, path: String): Int = server.requests.count { it.rawPath == path }
 
     /** Opens the sheet of the row [tag] with a long press on it. */
     private fun longPress(tag: String) {
@@ -204,8 +204,8 @@ class InboxTreeSheetTest {
     }
 
     @Test
-    fun aPaneWithNoOrreryIdOffersNoArchive() {
-        val row = paneOf(orreryId = "", newestReply = NOW - 30, seen = NOW - 600)
+    fun aPaneWithNoVadaIdOffersNoArchive() {
+        val row = paneOf(vadaId = "", newestReply = NOW - 30, seen = NOW - 600)
 
         assertEquals(listOf(SheetItem.MARK_SEEN), sheetItemsOf(row))
     }
@@ -219,7 +219,7 @@ class InboxTreeSheetTest {
 
     @Test
     fun aLongPressOnAnUnseenPaneOpensASheetHeadedByItsTitleWithMarkSeenAndArchive() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 120, NOW - 60, TMUX_SESSION))
             setScreen(server)
             awaitTag(convoTag(TMUX_PANE))
@@ -235,7 +235,7 @@ class InboxTreeSheetTest {
 
     @Test
     fun markSeenOnAPaneSendsPanesMarkSeenForThatPaneOnlyAndReadsTheTreeAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(
                 server,
                 pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 120, NOW - 60, TMUX_SESSION),
@@ -257,7 +257,7 @@ class InboxTreeSheetTest {
 
     @Test
     fun markSeenOnAHeadlessRowSendsControlSeenWithItsId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             server.respond(
@@ -279,8 +279,8 @@ class InboxTreeSheetTest {
     }
 
     @Test
-    fun archiveOnAPaneSendsItsOrreryIdAsTheSessionKindAndNoOtherRow() {
-        FakeOrreryServer().use { server ->
+    fun archiveOnAPaneSendsItsVadaIdAsTheSessionKindAndNoOtherRow() {
+        FakeVadaServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 10, NOW - 60, TMUX_SESSION))
             setScreen(server)
             awaitTag(convoTag(TMUX_PANE))
@@ -298,7 +298,7 @@ class InboxTreeSheetTest {
 
     @Test
     fun archiveOnAHeadlessRowSendsItsIdAsTheHeadlessKind() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             server.respond(
@@ -320,7 +320,7 @@ class InboxTreeSheetTest {
 
     @Test
     fun aFailedMarkSeenShowsItsLineUnderTheHeadAndReadsNothingAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 120, NOW - 60, TMUX_SESSION))
             server.fail(MARK_SEEN, Code.INTERNAL_ERROR, "boom")
             setScreen(server)
@@ -339,7 +339,7 @@ class InboxTreeSheetTest {
 
     @Test
     fun aRefusedArchiveShowsTheRefusalUnderTheHeadAndReadsNothingAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 10, NOW - 60, TMUX_SESSION))
             server.fail(CONTROL_ARCHIVE, Code.FAILED_PRECONDITION, "still running")
             setScreen(server)
@@ -358,7 +358,7 @@ class InboxTreeSheetTest {
 
     @Test
     fun unarchiveInTheArchivedViewSendsUnarchiveForTheHeadlessSession() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server, pane(TMUX_PANE, ALPHA, NOW - 60, NOW - 10, NOW - 60, TMUX_SESSION))
             val archived = headless(HEADLESS_SESSION, NOW - 60, NOW - 10).toBuilder().setArchived(true).build()
             server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(archived).build())

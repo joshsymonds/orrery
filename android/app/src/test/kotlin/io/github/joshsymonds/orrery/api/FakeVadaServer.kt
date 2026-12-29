@@ -25,7 +25,7 @@ private const val STREAM_CONTENT_TYPE = "application/connect+proto"
  * closes) or holds open for its client ([STREAM_HOLDS]). Quiescence counts an ending stream's call as in flight until
  * the call ends, and a holding one's only until its headers are in.
  */
-internal const val FAKE_STREAM_HEADER = "Orrery-Fake-Stream"
+internal const val FAKE_STREAM_HEADER = "Vada-Fake-Stream"
 internal const val STREAM_ENDS = "ends"
 internal const val STREAM_HOLDS = "holds"
 private const val ENVELOPE_MESSAGE_FLAG = 0
@@ -63,7 +63,7 @@ sealed interface Reply {
 }
 
 /**
- * A server stream the test feeds while it is open, from [FakeOrreryServer.live]: each message [push]ed goes out as the
+ * A server stream the test feeds while it is open, from [FakeVadaServer.live]: each message [push]ed goes out as the
  * stream's next envelope, and [end] or [fail] ends it. Until it ends, the stream only waits for its client, as a held
  * stream does.
  */
@@ -124,7 +124,7 @@ sealed interface StreamEnd {
  * A loopback server that speaks Connect unary over HTTP/1.1 and records every request. A
  * procedure with no script answers `not_found`, as an unscripted route answered 404 before the port.
  */
-class FakeOrreryServer : AutoCloseable {
+class FakeVadaServer : AutoCloseable {
     private val server: HttpServer =
         HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
     private val routes = ConcurrentHashMap<String, (RecordedRequest) -> Reply>()
@@ -369,10 +369,10 @@ class FakeOrreryServer : AutoCloseable {
     }
 
     companion object {
-        private const val SERVER_THREAD_PREFIX = "fake-orrery-server-"
+        private const val SERVER_THREAD_PREFIX = "fake-vada-server-"
         private const val KEEPALIVES_BEFORE_CLOSE_FAILS = 20
         private val threadNumbers = AtomicInteger()
-        private val live: MutableSet<FakeOrreryServer> = ConcurrentHashMap.newKeySet()
+        private val live: MutableSet<FakeVadaServer> = ConcurrentHashMap.newKeySet()
 
         /** Handlers at work across every open fake server. */
         internal fun busyHandlers(): Int = live.sumOf { it.busy.get() }

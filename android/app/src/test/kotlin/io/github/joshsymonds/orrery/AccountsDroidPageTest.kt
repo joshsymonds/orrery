@@ -12,7 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.gen.orrery.v1.Account
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
@@ -44,7 +44,7 @@ class AccountsDroidPageTest {
     val composeRule = mainThreadEmptyComposeRule()
 
     private lateinit var context: Context
-    private lateinit var server: FakeOrreryServer
+    private lateinit var server: FakeVadaServer
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
     private val launched = mutableListOf<ActivityController<MainActivity>>()
@@ -53,7 +53,7 @@ class AccountsDroidPageTest {
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
-        server = FakeOrreryServer()
+        server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, PanesListResponse.newBuilder().addPanes(paneProto("%1", "alpha-build")).build())
         server.respond(ACCOUNTS_LIST_PATH, accountsProto())

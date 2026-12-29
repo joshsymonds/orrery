@@ -19,19 +19,20 @@ android {
         minSdk = 34
         targetSdk = 36
         versionCode = 1
-        // The version Settings shows, given as `-Porrery.version=` (`just android-install` passes the newest tag). Unset,
-        // it is dev.
-        versionName = providers.gradleProperty("orrery.version").orElse("dev").get().trim()
-        // The server address a fresh install starts with, given at build time so no address lives in the source:
-        // `-Porrery.defaultServer=https://host:8490` (`just android-install` passes $ORRERY_DEFAULT_SERVER). Unset,
-        // it is empty and the app asks for the server.
-        val defaultServer = providers.gradleProperty("orrery.defaultServer").orElse("").get().trim()
+        // Settings shows the newest tag passed by `just android-install`, or dev when unset.
+        versionName = providers.gradleProperty("vada.version")
+            .orElse(providers.gradleProperty("orrery.version")).orElse("dev").get().trim()
+        // A fresh install asks for the server unless built with `-Pvada.defaultServer=https://host:8490`.
+        val defaultServer = providers.gradleProperty("vada.defaultServer")
+            .orElse(providers.gradleProperty("orrery.defaultServer")).orElse("").get().trim()
         buildConfigField("String", "DEFAULT_SERVER_URL", javaString(defaultServer))
     }
 
     sourceSets.getByName("main").assets {
         directories.add("../../web/diagram")
-        directories.add(providers.environmentVariable("ORRERY_MERMAID").get())
+        val mermaid = providers.environmentVariable("VADA_MERMAID")
+            .orElse(providers.environmentVariable("ORRERY_MERMAID"))
+        directories.add(mermaid.get())
     }
 
     buildFeatures {
@@ -112,7 +113,8 @@ val usageReplay = file("../../testdata/usage/replay.json")
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // Partition Gradle's normal class discovery without assuming a naming convention.
     // Keep nested classes and their enclosing test on the same runner.
-    providers.gradleProperty("orrery.testShard").orNull?.let { shard ->
+    val testShard = providers.gradleProperty("vada.testShard").orElse(providers.gradleProperty("orrery.testShard"))
+    testShard.orNull?.let { shard ->
         val (index, count) = shard.split('/').map(String::toInt)
         require(index in 0 until count) { "Invalid test shard $shard" }
         include { file ->
@@ -121,12 +123,14 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         }
     }
     // Robolectric fetches the instrumented Android image outside Gradle.
-    providers.environmentVariable("ORRERY_ROBOLECTRIC_REPOSITORY").orNull?.let { mirror ->
+    val repository = providers.environmentVariable("VADA_ROBOLECTRIC_REPOSITORY")
+        .orElse(providers.environmentVariable("ORRERY_ROBOLECTRIC_REPOSITORY"))
+    repository.orNull?.let { mirror ->
         systemProperty("robolectric.dependency.repo.url", mirror)
     }
     jvmArgs("--add-modules", "jdk.httpserver")
     inputs.file(usageReplay)
-    systemProperty("orrery.usageReplay", usageReplay.absolutePath)
+    systemProperty("vada.usageReplay", usageReplay.absolutePath)
     // Test classes run in parallel JVMs, half the cores and at most four; each JVM starts its own
     // Robolectric sandbox. Four 1 GB forks fit beside Gradle on a 16 GB CI runner. 1 GB is twice
     // Gradle's 512 MB default test heap.

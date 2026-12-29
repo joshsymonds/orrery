@@ -10,7 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -117,7 +117,7 @@ class FindTest {
         assertEquals(ENTRIES[1], highlight.text)
         assertEquals(listOf(2 to 7, 12 to 17), highlight.spanStyles.map { it.start to it.end })
         assertEquals(
-            listOf(OrreryTokens.Role.markLine, OrreryTokens.Role.mark),
+            listOf(VadaTokens.Role.markLine, VadaTokens.Role.mark),
             highlight.spanStyles.map { it.item.background },
         )
     }

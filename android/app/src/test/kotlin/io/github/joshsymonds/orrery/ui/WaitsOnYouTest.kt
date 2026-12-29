@@ -11,7 +11,7 @@ class WaitsOnYouTest {
 
     private fun pane(
         id: String,
-        orreryId: String,
+        vadaId: String,
         state: String,
         cwd: String = "/home/user/repo",
         changed: Long = 100L,
@@ -34,7 +34,7 @@ class WaitsOnYouTest {
         seen = 0L,
         question = "",
         questionHash = "",
-        orreryId = orreryId,
+        vadaId = vadaId,
         putOff = putOff,
         archived = archived,
         started = started,

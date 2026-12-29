@@ -11,7 +11,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** A state's tone: Neutral is plain, the others take their role's colours. */
 enum class ChipTone { Neutral, Ok, Bad, Attention, Live, Engine, New }
@@ -25,46 +25,46 @@ val ChipToneKey = SemanticsPropertyKey<ChipTone>("ChipTone")
  */
 @Composable
 fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(OrreryTokens.Radius.round)
+    val shape = RoundedCornerShape(VadaTokens.Radius.round)
     Text(
         text,
         modifier = modifier
             .clip(shape)
-            .border(OrreryTokens.Size.hairline, chipLine(tone), shape)
+            .border(VadaTokens.Size.hairline, chipLine(tone), shape)
             .background(chipFill(tone))
-            .padding(horizontal = OrreryTokens.Space.eight)
+            .padding(horizontal = VadaTokens.Space.eight)
             .semantics { set(ChipToneKey, tone) },
         color = chipInk(tone),
-        style = OrreryTokens.Type.small,
+        style = VadaTokens.Type.small,
     )
 }
 
 private fun chipInk(tone: ChipTone): Color = when (tone) {
-    ChipTone.Neutral -> OrreryTokens.Ink.two
-    ChipTone.Ok -> OrreryTokens.Role.ok
-    ChipTone.Bad -> OrreryTokens.Role.bad
-    ChipTone.Attention -> OrreryTokens.Role.attention
-    ChipTone.Live -> OrreryTokens.Role.live
-    ChipTone.Engine -> OrreryTokens.Role.engine
-    ChipTone.New -> OrreryTokens.Role.new
+    ChipTone.Neutral -> VadaTokens.Ink.two
+    ChipTone.Ok -> VadaTokens.Role.ok
+    ChipTone.Bad -> VadaTokens.Role.bad
+    ChipTone.Attention -> VadaTokens.Role.attention
+    ChipTone.Live -> VadaTokens.Role.live
+    ChipTone.Engine -> VadaTokens.Role.engine
+    ChipTone.New -> VadaTokens.Role.new
 }
 
 private fun chipFill(tone: ChipTone): Color = when (tone) {
-    ChipTone.Neutral -> OrreryTokens.Surface.raised
-    ChipTone.Ok -> OrreryTokens.Role.okFill
-    ChipTone.Bad -> OrreryTokens.Role.badFill
-    ChipTone.Attention -> OrreryTokens.Role.attentionFill
-    ChipTone.Live -> OrreryTokens.Role.liveFill
-    ChipTone.Engine -> OrreryTokens.Role.engineFill
-    ChipTone.New -> OrreryTokens.Role.newFill
+    ChipTone.Neutral -> VadaTokens.Surface.raised
+    ChipTone.Ok -> VadaTokens.Role.okFill
+    ChipTone.Bad -> VadaTokens.Role.badFill
+    ChipTone.Attention -> VadaTokens.Role.attentionFill
+    ChipTone.Live -> VadaTokens.Role.liveFill
+    ChipTone.Engine -> VadaTokens.Role.engineFill
+    ChipTone.New -> VadaTokens.Role.newFill
 }
 
 private fun chipLine(tone: ChipTone): Color = when (tone) {
-    ChipTone.Neutral -> OrreryTokens.Line.firm
-    ChipTone.Ok -> OrreryTokens.Role.okLine
-    ChipTone.Bad -> OrreryTokens.Role.badLine
-    ChipTone.Attention -> OrreryTokens.Role.attentionLine
-    ChipTone.Live -> OrreryTokens.Role.liveLine
-    ChipTone.Engine -> OrreryTokens.Role.engineLine
-    ChipTone.New -> OrreryTokens.Role.newLine
+    ChipTone.Neutral -> VadaTokens.Line.firm
+    ChipTone.Ok -> VadaTokens.Role.okLine
+    ChipTone.Bad -> VadaTokens.Role.badLine
+    ChipTone.Attention -> VadaTokens.Role.attentionLine
+    ChipTone.Live -> VadaTokens.Role.liveLine
+    ChipTone.Engine -> VadaTokens.Role.engineLine
+    ChipTone.New -> VadaTokens.Role.newLine
 }

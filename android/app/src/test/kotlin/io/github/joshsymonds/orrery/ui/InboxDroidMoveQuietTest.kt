@@ -6,8 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -94,7 +94,7 @@ class InboxDroidMoveQuietTest {
         .build()
 
     /** Answers the host, the empty lists and the panes from [served]. */
-    private fun serveRoutes(server: FakeOrreryServer) {
+    private fun serveRoutes(server: FakeVadaServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.route(PANES_LIST) {
@@ -113,9 +113,9 @@ class InboxDroidMoveQuietTest {
     }
 
     /** Shows the inbox with the test's state. */
-    private fun setScreen(server: FakeOrreryServer) {
+    private fun setScreen(server: FakeVadaServer) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             if (showing) {
                 PaneListScreen(
@@ -157,7 +157,7 @@ class InboxDroidMoveQuietTest {
      * Shows the inbox with [pane] and a staying row in alpha, applies [change] to the server, and answers again: what the
      * second answer draws is what the test checks.
      */
-    private fun answerAfter(server: FakeOrreryServer, pane: String, change: () -> Unit) {
+    private fun answerAfter(server: FakeVadaServer, pane: String, change: () -> Unit) {
         serveRoutes(server)
         put(pane, ALPHA)
         put(STAYING_PANE, ALPHA)
@@ -169,7 +169,7 @@ class InboxDroidMoveQuietTest {
 
     @Test
     fun aRowMovedToAnotherProjectDrawsNoToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             answerAfter(server, "%1") { put("%1", BETA) }
 
             assertEquals(1, countNodes(hasTestTag(convoTag("%1")) and hasAnyAncestor(hasTestTag(BETA_TAG))))
@@ -179,7 +179,7 @@ class InboxDroidMoveQuietTest {
 
     @Test
     fun rowsMovedTogetherDrawNoToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRoutes(server)
             put("%1", ALPHA)
             put("%2", ALPHA)
@@ -200,7 +200,7 @@ class InboxDroidMoveQuietTest {
 
     @Test
     fun aRowMovedBehindTheEndedLineDrawsNoToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             answerAfter(server, "%1") { put("%1", ALPHA, ended = true) }
 
             assertFalse("a move behind the ended line drew a toast", anyToast())
@@ -209,7 +209,7 @@ class InboxDroidMoveQuietTest {
 
     @Test
     fun aRowMovedToTheArchivedViewDrawsNoToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             answerAfter(server, "%1") { put("%1", ALPHA, archived = true) }
 
             assertEquals(0, countNodes(hasTestTag(convoTag("%1"))))
@@ -220,7 +220,7 @@ class InboxDroidMoveQuietTest {
     @Test
     @Config(sdk = [35], qualifiers = "w900dp-h1200dp")
     fun aRowMovedAtAWideWidthDrawsNoToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             answerAfter(server, "%1") { put("%1", BETA) }
 
             assertFalse("a move drew a toast at a wide width", anyToast())

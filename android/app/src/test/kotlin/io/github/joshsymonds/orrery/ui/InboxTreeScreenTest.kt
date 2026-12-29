@@ -16,8 +16,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
@@ -82,7 +82,7 @@ class InboxTreeScreenTest {
         changed: Long,
         seen: Long,
         newestReply: Long,
-        orreryId: String = "",
+        vadaId: String = "",
         question: String = "",
     ): PaneProto = PaneProto.newBuilder()
         .setId(id)
@@ -101,7 +101,7 @@ class InboxTreeScreenTest {
         .setQuestion(question)
         .setQuestionHash("")
         .setNewestReply(newestReply)
-        .setOrreryId(orreryId)
+        .setOrreryId(vadaId)
         .build()
 
     private fun panesOf(vararg panes: PaneProto): PanesListResponse =
@@ -128,7 +128,7 @@ class InboxTreeScreenTest {
             .build()
 
     /** The host the panes come from is the serving host, unless a test says otherwise. */
-    private fun serveDefaults(server: FakeOrreryServer) {
+    private fun serveDefaults(server: FakeVadaServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
     }
 
@@ -136,12 +136,12 @@ class InboxTreeScreenTest {
     private var screenShown by mutableStateOf(true)
 
     private fun setScreen(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         state: PaneListState = PaneListState(),
         cache: File? = null,
     ) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl, cacheDir = cache)
+        val client = VadaClient(server.baseUrl, cacheDir = cache)
         composeRule.setContent {
             backOwner = LocalOnBackPressedDispatcherOwner.current
             if (screenShown) {
@@ -168,13 +168,13 @@ class InboxTreeScreenTest {
         awaitNode(hasText(text))
     }
 
-    private fun requestsTo(server: FakeOrreryServer, path: String): Int = server.requests.count { it.rawPath == path }
+    private fun requestsTo(server: FakeVadaServer, path: String): Int = server.requests.count { it.rawPath == path }
 
     /**
      * Two projects. In alpha, %1 waits on a question and is unseen. In beta, %2 and %3 are read and
      * do not wait.
      */
-    private fun servePanes(server: FakeOrreryServer) {
+    private fun servePanes(server: FakeVadaServer) {
         serveDefaults(server)
         server.respond(
             PANES_LIST,
@@ -188,7 +188,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun roleRowsUseServerIdentityAcrossCheckoutsAndReopenWithCurrentState() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             fun terminal(id: String, repo: String) = pane(id, "/remote/$repo", "idle", NOW, NOW, NOW)
                 .toBuilder().setRepositoryId(repo).build()
@@ -246,7 +246,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun projectsDrawAsCardsWithTheirConversations() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(
                 PANES_LIST,
@@ -269,7 +269,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun aTapOnAConversationOpensItsPane() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
             setScreen(server)
@@ -281,7 +281,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun chipsCountWhatWaitsAndWhatIsNew() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
 
@@ -293,7 +293,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun waitingChipNarrowsTheTreeAndPressingItAgainReturnsIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
@@ -312,7 +312,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun newChipNarrowsToUnseenRows() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%2")))
@@ -330,7 +330,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun foldingAProjectHidesItsRowsAndItsHeadCountsWhatWaits() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(
                 PANES_LIST,
@@ -357,7 +357,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun endedLineOpensToTheEndedConversations() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(
                 PANES_LIST,
@@ -390,7 +390,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun loadingShowsBeforeTheFirstAnswer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val gate = CountDownLatch(1)
             try {
                 serveDefaults(server)
@@ -414,7 +414,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun emptyTreeSaysNothingIsRunningAndNewOpensThePicker() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             setScreen(server)
@@ -429,7 +429,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun failedPanesReadShowsTheServerDidNotAnswerAndTryNowReadsAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             serveDefaults(server)
             server.fail(PANES_LIST, Code.INTERNAL_ERROR, "boom")
@@ -457,11 +457,11 @@ class InboxTreeScreenTest {
 
     @Test
     fun aColdStartShowsTheSavedInboxUntilAFreshCompleteListArrives() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val cache = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30)))
-            runBlocking { OrreryClient(server.baseUrl, cacheDir = cache).inboxRows() }
+            runBlocking { VadaClient(server.baseUrl, cacheDir = cache).inboxRows() }
             server.fail(PANES_LIST, Code.UNAVAILABLE, "restarting")
             setScreen(server, cache = cache)
             awaitNode(hasTestTag(convoTag("%1")))
@@ -476,7 +476,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun returningToTheInboxReadsThePanesAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%1")))
@@ -489,7 +489,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun aFailedHeadlessRefreshKeepsTheLastCompleteList() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%1")))
@@ -504,7 +504,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun aHeldHostSurvivesComingBackWhileHostStatusFails() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
             val state = PaneListState()
@@ -522,7 +522,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun failedReadTriesAgainOnlyAfterTheDelay() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             serveDefaults(server)
             server.fail(PANES_LIST, Code.INTERNAL_ERROR, "boom")
@@ -546,7 +546,7 @@ class InboxTreeScreenTest {
     }
 
     /** Waits until the first read has failed and its failure has been handled, with the clock stopped. */
-    private fun awaitFailedRead(server: FakeOrreryServer, path: String) {
+    private fun awaitFailedRead(server: FakeVadaServer, path: String) {
         composeRule.awaitUntil("the first read failed") {
             composeRule.waitForIdle()
             Quiescence.inFlight() == null && requestsTo(server, path) == 1
@@ -557,7 +557,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun headIsTheVadaMarkSearchTheBellSettingsAndNewWithNoFilter() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30)))
             setScreen(server)
@@ -588,7 +588,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun theSearchControlOpensTheFieldUnderTheHead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
@@ -603,7 +603,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun typingAProjectsWordsKeepsItsRowsAndDropsTheRest() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
@@ -621,7 +621,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun noMatchDrawsTheWordsAndWhatSearchLooksAt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
@@ -638,7 +638,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun theClearControlClearsTheWordsAndClosesTheField() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
@@ -657,7 +657,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun theSystemBackClearsTheWordsAndClosesTheField() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%3")))
@@ -675,7 +675,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun theSearchWordsSurviveLeavingTheScreenAndComingBack() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePanes(server)
             val state = PaneListState()
             setScreen(server, state)
@@ -694,7 +694,7 @@ class InboxTreeScreenTest {
     }
 
     /** Two conversations: %1 is archived and %2 is not. */
-    private fun serveArchivedAndListed(server: FakeOrreryServer) {
+    private fun serveArchivedAndListed(server: FakeVadaServer) {
         serveDefaults(server)
         server.respond(
             PANES_LIST,
@@ -711,7 +711,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun theArchivedViewShowsTheArchivedConversationAndBackReturnsToTheInbox() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveArchivedAndListed(server)
             setScreen(server)
             awaitNode(hasTestTag(convoTag("%2")))
@@ -731,7 +731,7 @@ class InboxTreeScreenTest {
 
     @Test
     fun theArchivedViewSurvivesLeavingTheScreen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveArchivedAndListed(server)
             setScreen(server, PaneListState())
             awaitNode(hasTestTag(convoTag("%2")))

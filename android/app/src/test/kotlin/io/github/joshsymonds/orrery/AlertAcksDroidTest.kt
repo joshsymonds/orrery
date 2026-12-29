@@ -12,7 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
@@ -79,7 +79,7 @@ class AlertAcksDroidTest {
     private val service: OrreryPushService = Robolectric.buildService(OrreryPushService::class.java).create().get()
     private val deliveredAck = AlertAckStateProto.ALERT_ACK_STATE_DELIVERED
     private val seenAck = AlertAckStateProto.ALERT_ACK_STATE_SEEN
-    private lateinit var server: FakeOrreryServer
+    private lateinit var server: FakeVadaServer
     private lateinit var inbox: FakeInbox
 
     /** Every activity a test launched, destroyed after it so no screen keeps running into the next test. */
@@ -87,7 +87,7 @@ class AlertAcksDroidTest {
 
     @Before
     fun setUp() {
-        server = FakeOrreryServer()
+        server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         inbox = FakeInbox(server)
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())

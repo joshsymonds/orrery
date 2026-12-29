@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import java.time.Instant
 import java.time.ZoneId
@@ -56,14 +56,14 @@ private fun Rule(
                 .semantics(mergeDescendants = true) { this[RuleToneKey] = tone }
                 .fillMaxWidth()
                 .let { if (onTap != null) it.clickable(onClick = onTap) else it }
-                .padding(top = OrreryTokens.Space.eight + OrreryTokens.Space.two, bottom = OrreryTokens.Space.two),
+                .padding(top = VadaTokens.Space.eight + VadaTokens.Space.two, bottom = VadaTokens.Space.two),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             RuleHairline(line)
-            Text(text = label.inLabelCase(), color = tone, style = OrreryTokens.Type.label, maxLines = 1)
+            Text(text = label.inLabelCase(), color = tone, style = VadaTokens.Type.label, maxLines = 1)
             if (detail != null) {
-                Text(text = detail, color = OrreryTokens.Ink.four, style = OrreryTokens.Type.small, maxLines = 1)
+                Text(text = detail, color = VadaTokens.Ink.four, style = VadaTokens.Type.small, maxLines = 1)
             }
             if (onTap != null) RuleCaret(open)
             RuleHairline(line)
@@ -77,7 +77,7 @@ private fun RowScope.RuleHairline(colour: Color) {
     Box(
         modifier = Modifier
             .weight(1f)
-            .height(OrreryTokens.Size.hairline)
+            .height(VadaTokens.Size.hairline)
             .background(colour),
     )
 }
@@ -88,10 +88,10 @@ private fun RuleCaret(open: Boolean) {
     Text(
         text = "›",
         modifier = Modifier
-            .width(OrreryTokens.Space.eight)
+            .width(VadaTokens.Space.eight)
             .graphicsLayer { rotationZ = if (open) 90f else 0f },
-        color = OrreryTokens.Ink.four,
-        style = OrreryTokens.Type.small,
+        color = VadaTokens.Ink.four,
+        style = VadaTokens.Type.small,
         maxLines = 1,
     )
 }
@@ -115,8 +115,8 @@ fun CompactionRule(
     Rule(
         kind = "compaction",
         label = "Compacted",
-        tone = OrreryTokens.Ink.four,
-        line = OrreryTokens.Line.soft,
+        tone = VadaTokens.Ink.four,
+        line = VadaTokens.Line.soft,
         detail = detail,
         onTap = onToggle,
         open = expanded,
@@ -130,8 +130,8 @@ fun InterruptedRule(seconds: Long, zone: ZoneId = ZoneId.systemDefault()) {
     Rule(
         kind = "interrupted",
         label = "Interrupted by you",
-        tone = OrreryTokens.Role.halt,
-        line = OrreryTokens.Role.haltLine,
+        tone = VadaTokens.Role.halt,
+        line = VadaTokens.Role.haltLine,
         detail = Instant.ofEpochSecond(seconds).atZone(zone).format(CLOCK_TIME),
     )
 }
@@ -142,8 +142,8 @@ fun NewRule() {
     Rule(
         kind = "new",
         label = "New since you looked",
-        tone = OrreryTokens.Role.new,
-        line = OrreryTokens.Role.newLine,
+        tone = VadaTokens.Role.new,
+        line = VadaTokens.Role.newLine,
     )
 }
 
@@ -153,7 +153,7 @@ fun DayRule(seconds: Long, zone: ZoneId = ZoneId.systemDefault()) {
     Rule(
         kind = "day",
         label = Instant.ofEpochSecond(seconds).atZone(zone).format(DAY_OF_MONTH),
-        tone = OrreryTokens.Ink.four,
-        line = OrreryTokens.Line.soft,
+        tone = VadaTokens.Ink.four,
+        line = VadaTokens.Line.soft,
     )
 }

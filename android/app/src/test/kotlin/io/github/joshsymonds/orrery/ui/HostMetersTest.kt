@@ -13,7 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -85,15 +85,15 @@ class HostMetersTest {
             )
         }
 
-        assertColour(hasTestTag("meter-fill:cpu"), OrreryTokens.Series.one)
-        assertColour(hasTestTag("meter-fill:disk"), OrreryTokens.Level.warn)
-        assertColour(hasTestTag("meter-fill:temp"), OrreryTokens.Level.crit)
-        assertColour(hasText("CPU"), OrreryTokens.Series.one)
-        assertColour(hasText("DISK"), OrreryTokens.Level.warn)
-        assertColour(hasText("TEMP"), OrreryTokens.Level.crit)
-        assertColour(hasText("50%"), OrreryTokens.Ink.one)
-        assertColour(hasText("60%"), OrreryTokens.Level.warn)
-        assertColour(hasText("70%"), OrreryTokens.Level.crit)
+        assertColour(hasTestTag("meter-fill:cpu"), VadaTokens.Series.one)
+        assertColour(hasTestTag("meter-fill:disk"), VadaTokens.Level.warn)
+        assertColour(hasTestTag("meter-fill:temp"), VadaTokens.Level.crit)
+        assertColour(hasText("CPU"), VadaTokens.Series.one)
+        assertColour(hasText("DISK"), VadaTokens.Level.warn)
+        assertColour(hasText("TEMP"), VadaTokens.Level.crit)
+        assertColour(hasText("50%"), VadaTokens.Ink.one)
+        assertColour(hasText("60%"), VadaTokens.Level.warn)
+        assertColour(hasText("70%"), VadaTokens.Level.crit)
     }
 
     // The colour the meters drew the part [matcher] names in, as the part's node carries it.

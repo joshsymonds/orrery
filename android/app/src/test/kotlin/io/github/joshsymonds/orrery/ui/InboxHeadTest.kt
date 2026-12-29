@@ -25,17 +25,17 @@ import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -94,7 +94,7 @@ class InboxHeadTest {
      * Draws the inbox with [unread] unread alerts and waits until the bell counts them. The first half is listed by Inbox.List;
      * the rest is taken by Inbox.Take once it is open, as the streams run while the lifecycle is started.
      */
-    private fun setScreen(server: FakeOrreryServer, unread: Int) {
+    private fun setScreen(server: FakeVadaServer, unread: Int) {
         server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("example-host").build())
         server.respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
         server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.getDefaultInstance())
@@ -107,7 +107,7 @@ class InboxHeadTest {
         context.getSharedPreferences("orrery-alerts", Context.MODE_PRIVATE).edit().clear().commit()
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
         val identity = DeviceIdentity(context)
-        val client = OrreryClient(server.baseUrl, device = identity)
+        val client = VadaClient(server.baseUrl, device = identity)
         val streams = LiveStreams(client, identity, AlertBook(context) { NOW }, UnpostedShade)
         composeRule.setContent {
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -200,7 +200,7 @@ class InboxHeadTest {
     @Test
     @Config(qualifiers = "w320dp-h800dp")
     fun atThreeHundredTwentyEveryActionIsReachableWholeAndInsideTheBar() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setScreen(server, unread = 20)
 
             val folded = assertTheHeadFits()
@@ -216,7 +216,7 @@ class InboxHeadTest {
     @Test
     @Config(qualifiers = "w360dp-h800dp")
     fun atThreeHundredSixtyHostsAndSettingsFoldIntoMoreAndTheRestSitWholeInTheBar() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setScreen(server, unread = 20)
 
             val folded = assertTheHeadFits()
@@ -231,7 +231,7 @@ class InboxHeadTest {
 
     @Test
     fun atFourHundredTwelveEveryActionSitsWholeInTheBar() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setScreen(server, unread = 20)
 
             assertEquals("nothing folds at 412", emptyList<String>(), assertTheHeadFits())
@@ -244,7 +244,7 @@ class InboxHeadTest {
         composeRule.setContent {
             Column { InboxChips(Counts(waiting = 3, fresh = 5), Narrow.NONE, {}) }
         }
-        val controlHigh = with(composeRule.density) { OrreryTokens.Size.controlDesk.toPx() }
+        val controlHigh = with(composeRule.density) { VadaTokens.Size.controlDesk.toPx() }
 
         for ((tag, words) in listOf("chip-waiting" to "3 wait on you", "chip-new" to "5 new")) {
             val chip = nodes(hasTestTag(tag), unmerged = false).single().boundsInRoot

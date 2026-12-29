@@ -37,8 +37,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.currentTool
-import io.github.joshsymonds.orrery.ui.theme.OrreryMono
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaMono
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** The view box a state glyph is drawn in, and its stroke, in those units. */
 private const val GLYPH_VIEW = 16f
@@ -90,33 +90,33 @@ internal fun ConvoRowItem(
             .then(if (moving) Modifier.semantics { this.moving = true } else Modifier)
             .arrival(moving)
             .combinedClickable(onClick = { onOpen(convo.key) }, onLongClick = { onLongPress(pane) })
-            .padding(vertical = OrreryTokens.Space.eight),
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            .padding(vertical = VadaTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         verticalAlignment = Alignment.Top,
     ) {
         NewDot(unseen)
-        StateGlyph(glyphOfRow(pane, offline), Modifier.padding(top = OrreryTokens.Space.four))
+        StateGlyph(glyphOfRow(pane, offline), Modifier.padding(top = VadaTokens.Space.four))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 inboxTitleOf(pane),
-                style = OrreryTokens.Type.body.copy(
-                    fontWeight = if (unseen) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular,
+                style = VadaTokens.Type.body.copy(
+                    fontWeight = if (unseen) VadaTokens.Font.Weight.bold else VadaTokens.Font.Weight.regular,
                 ),
-                color = LocalWorkspace.current?.tabs?.find { it.target == pane.destination }?.color ?: if (unseen) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
+                color = LocalWorkspace.current?.tabs?.find { it.target == pane.destination }?.color ?: if (unseen) VadaTokens.Ink.one else VadaTokens.Ink.two,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (pane.placementReason.isNotBlank()) {
-                Text(pane.placement(), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+                Text(pane.placement(), style = VadaTokens.Type.small, color = VadaTokens.Ink.two)
             }
             if (keepsOneLine(pane, offline)) {
                 Text(
                     convoLineText(convo, now),
-                    style = OrreryTokens.Type.small,
+                    style = VadaTokens.Type.small,
                     color = if (pane.state == STATE_WAITING && !offline) {
-                        OrreryTokens.Role.attention
+                        VadaTokens.Role.attention
                     } else {
-                        OrreryTokens.Ink.three
+                        VadaTokens.Ink.three
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -124,8 +124,8 @@ internal fun ConvoRowItem(
             } else if (pane.conversationSummary.isNotEmpty()) {
                 Text(
                     pane.conversationSummary,
-                    style = OrreryTokens.Type.small,
-                    color = OrreryTokens.Ink.three,
+                    style = VadaTokens.Type.small,
+                    color = VadaTokens.Ink.three,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -134,8 +134,8 @@ internal fun ConvoRowItem(
         if (pane.changed != 0L) {
             Text(
                 ageOf((now - pane.changed).coerceAtLeast(0L)),
-                style = OrreryTokens.Type.small,
-                color = if (unseen) OrreryTokens.Role.new else OrreryTokens.Ink.three,
+                style = VadaTokens.Type.small,
+                color = if (unseen) VadaTokens.Role.new else VadaTokens.Ink.three,
             )
         }
     }
@@ -160,7 +160,7 @@ internal fun convoLineText(convo: Convo, now: Long): AnnotatedString {
     val command = if (convo.pane.unbound) line.indexOf(UNBOUND_COMMAND) else -1
     return buildAnnotatedString {
         append(line)
-        if (command >= 0) addStyle(SpanStyle(fontFamily = OrreryMono), command, command + UNBOUND_COMMAND.length)
+        if (command >= 0) addStyle(SpanStyle(fontFamily = VadaMono), command, command + UNBOUND_COMMAND.length)
     }
 }
 
@@ -180,13 +180,13 @@ internal fun NewDot(unseen: Boolean) {
     if (unseen) {
         Box(
             modifier = Modifier
-                .padding(top = OrreryTokens.Space.four + OrreryTokens.Space.two)
-                .size(OrreryTokens.Size.dot)
-                .background(OrreryTokens.Role.new, CircleShape)
+                .padding(top = VadaTokens.Space.four + VadaTokens.Space.two)
+                .size(VadaTokens.Size.dot)
+                .background(VadaTokens.Role.new, CircleShape)
                 .semantics { contentDescription = UNSEEN_WORDS },
         )
     } else {
-        Spacer(modifier = Modifier.width(OrreryTokens.Size.dot))
+        Spacer(modifier = Modifier.width(VadaTokens.Size.dot))
     }
 }
 
@@ -197,7 +197,7 @@ internal fun StateGlyph(state: String, modifier: Modifier = Modifier) {
     val color = glyphColorOf(state)
     val word = glyphWordOf(state)
     Canvas(
-        modifier = modifier.size(OrreryTokens.Size.glyph).semantics {
+        modifier = modifier.size(VadaTokens.Size.glyph).semantics {
             contentDescription = word
             set(GlyphColourKey, color)
         },
@@ -207,16 +207,16 @@ internal fun StateGlyph(state: String, modifier: Modifier = Modifier) {
 }
 
 private fun glyphColorOf(state: String): Color = when (state) {
-    "working" -> OrreryTokens.State.working
-    "waiting" -> OrreryTokens.State.waiting
-    "limited" -> OrreryTokens.State.limited
-    "done" -> OrreryTokens.State.done
-    "interrupted", "lost" -> OrreryTokens.State.interrupted
-    "interrupting" -> OrreryTokens.State.interrupting
-    "failed", STATE_BROKEN -> OrreryTokens.State.failed
-    "stopped" -> OrreryTokens.State.stopped
-    STATE_OFFLINE -> OrreryTokens.Ink.three
-    else -> OrreryTokens.State.idle
+    "working" -> VadaTokens.State.working
+    "waiting" -> VadaTokens.State.waiting
+    "limited" -> VadaTokens.State.limited
+    "done" -> VadaTokens.State.done
+    "interrupted", "lost" -> VadaTokens.State.interrupted
+    "interrupting" -> VadaTokens.State.interrupting
+    "failed", STATE_BROKEN -> VadaTokens.State.failed
+    "stopped" -> VadaTokens.State.stopped
+    STATE_OFFLINE -> VadaTokens.Ink.three
+    else -> VadaTokens.State.idle
 }
 
 internal fun glyphWordOf(state: String): String = when (state) {
@@ -244,7 +244,7 @@ private fun DrawScope.drawGlyph(state: String, color: Color) {
     fun ring(ringColor: Color) = drawCircle(ringColor, radius, centre, style = stroke)
     when (state) {
         "working" -> {
-            ring(OrreryTokens.Line.firm)
+            ring(VadaTokens.Line.firm)
             drawArc(
                 color = color,
                 startAngle = -90f,
@@ -262,8 +262,8 @@ private fun DrawScope.drawGlyph(state: String, color: Color) {
                 cubicTo(glyphPx(6.4f), glyphPx(4.6f), glyphPx(9.6f), glyphPx(4.6f), glyphPx(9.6f), glyphPx(6.4f))
                 cubicTo(glyphPx(9.6f), glyphPx(7.6f), glyphPx(8f), glyphPx(7.4f), glyphPx(8f), glyphPx(8.9f))
             }
-            drawPath(hook, OrreryTokens.Ink.onAccent, style = stroke)
-            drawCircle(OrreryTokens.Ink.onAccent, glyphPx(0.9f), Offset(glyphPx(8f), glyphPx(11.6f)))
+            drawPath(hook, VadaTokens.Ink.onAccent, style = stroke)
+            drawCircle(VadaTokens.Ink.onAccent, glyphPx(0.9f), Offset(glyphPx(8f), glyphPx(11.6f)))
         }
         "limited" -> {
             ring(color)

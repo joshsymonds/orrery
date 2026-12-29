@@ -23,9 +23,9 @@ import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.MessageReceipt
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
@@ -74,7 +74,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun restartKeepsTheExactSayUntilExplicitRetryAndAllowsAnIntentionalRepeat() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val context = composeRule.activity
             val snapshot = AtomicReference<WorkspaceBook>()
@@ -114,7 +114,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun retryShowsTheWholeMessageAndOnlyItsOwnReceiptCanSettleIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends {
                 when (inbox.sent.size) {
@@ -143,7 +143,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun clearingAnUnconfirmedDraftAndRetypingItStartsANewSend() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.replySends { if (inbox.sent.size == 1) Reply.Drop else sentReply(it) }
             openWorkspace(server)
@@ -162,10 +162,10 @@ class SessionSendAtOnceTest {
 
     @Test
     fun lateSuccessClearsTheOriginalShipperDraftInTheSameWorkspace() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val context = composeRule.activity
-            val client = OrreryClient(server.baseUrl, device = DeviceIdentity(context))
+            val client = VadaClient(server.baseUrl, device = DeviceIdentity(context))
             val book = WorkspaceBook(context, client.controllerKey)
             val a = Destination(SESSION_ID)
             val b = Destination("fedcba9876543210fedcba9876543210")
@@ -207,14 +207,14 @@ class SessionSendAtOnceTest {
 
     @Test
     fun droppedShipperReplyThenSameWordsElsewhereAndRetryAfterRestart() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val context = composeRule.activity
             val a = Destination(SESSION_ID)
             val b = Destination("fedcba9876543210fedcba9876543210")
             val first = WorkspaceBook(context, server.baseUrl)
             fun sender(book: WorkspaceBook, target: Destination, observed: String): SessionSender {
-                val client = OrreryClient(server.baseUrl, device = DeviceIdentity(context))
+                val client = VadaClient(server.baseUrl, device = DeviceIdentity(context))
                 return SessionSender(client, target.id, book.draft(target), observed)
             }
             val text = "lift that one"
@@ -239,7 +239,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun anUnconfirmedDraftBelongsToOneControllerDeviceAndSession() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.replySends { Reply.Drop }
             val restart = openWorkspace(server)
@@ -258,7 +258,7 @@ class SessionSendAtOnceTest {
 
     // Recreate every holder of the send, sharing only the phone's persistent stores.
     private fun openWorkspace(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         snapshot: AtomicReference<WorkspaceBook> = AtomicReference(),
     ): () -> Unit {
         val context = composeRule.activity
@@ -267,7 +267,7 @@ class SessionSendAtOnceTest {
         val generation = mutableStateOf(0)
         composeRule.setContent {
             key(generation.value) {
-                val client = remember { OrreryClient(server.baseUrl, device = DeviceIdentity(context)) }
+                val client = remember { VadaClient(server.baseUrl, device = DeviceIdentity(context)) }
                 val book = remember { snapshot.getAndSet(null) ?: WorkspaceBook(context, client.controllerKey) }
                 val tab = OpenTab(Destination(SESSION_ID), 0)
                 CompositionLocalProvider(LocalWorkspace provides book, LocalOpenTab provides tab) {
@@ -293,7 +293,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun backscrollCannotReferToAnOffscreenShipperAnswer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.replySends { if (inbox.sent.size == 1) Reply.Drop else sentReply(it) }
             val watch = server.live(WATCH_PATH)
@@ -331,7 +331,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun joinedReplyStillNamesAWhileBIsPending() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.replySends { sentReply(it) }
             val watch = server.live(WATCH_PATH)
@@ -348,7 +348,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun aNewReplyCannotRetargetAnAlreadyStartedDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.replySends { sentReply(it) }
             val watch = server.live(WATCH_PATH)
@@ -367,7 +367,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun aRepeatAfterADroppedSendCarriesTheFirstId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             // The first send is read and dropped, with no answer; each later one is answered as sent.
             inbox.replySends { message -> if (inbox.sent.size == 1) Reply.Drop else sentReply(message) }
@@ -401,7 +401,7 @@ class SessionSendAtOnceTest {
 
     @Test
     fun aLaterFailedReceiptRemovesTheSendingEntryAndPutsTheDraftBack() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
             val client = clientOn(server)
@@ -426,19 +426,19 @@ class SessionSendAtOnceTest {
         }
     }
 
-    private fun setScreen(client: OrreryClient) {
+    private fun setScreen(client: VadaClient) {
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client) }
         }
     }
 
-    private fun clientOn(server: FakeOrreryServer) = OrreryClient(server.baseUrl, device = CountingDevice())
+    private fun clientOn(server: FakeVadaServer) = VadaClient(server.baseUrl, device = CountingDevice())
 
     /**
      * Scripts the watch stream: the first request gets streams[0], the second streams[1], and so on. A request past the
      * script gets a stream that stays open and quiet.
      */
-    private fun serveStreams(server: FakeOrreryServer, vararg streams: Reply) {
+    private fun serveStreams(server: FakeVadaServer, vararg streams: Reply) {
         val requests = AtomicInteger()
         server.route(WATCH_PATH) { _ ->
             val index = requests.getAndIncrement()

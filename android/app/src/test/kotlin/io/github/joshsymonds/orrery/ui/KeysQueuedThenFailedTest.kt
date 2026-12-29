@@ -17,9 +17,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.MessageReceipt
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.awaitUntil
@@ -75,7 +75,7 @@ class KeysQueuedThenFailedTest {
 
     @Test
     fun aQueuedKeyThenAFailedReceiptShowsItsRefusalAndClearsTheQueuedLine() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = queuedSends(server)
             val client = clientFor(server)
             setQuickKeys(client)
@@ -92,7 +92,7 @@ class KeysQueuedThenFailedTest {
 
     @Test
     fun aQueuedKeyThenADeliveredReceiptKeepsTheQueuedLine() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = queuedSends(server)
             val client = clientFor(server)
             setQuickKeys(client)
@@ -110,7 +110,7 @@ class KeysQueuedThenFailedTest {
 
     @Test
     fun aQueuedInterruptThenAFailedReceiptShowsCouldNotInterruptAndClearsTheQueuedNote() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = queuedSends(server)
             val client = clientFor(server)
             setDock(client)
@@ -128,7 +128,7 @@ class KeysQueuedThenFailedTest {
 
     @Test
     fun aQueuedInterruptThenADeliveredReceiptKeepsTheQueuedNote() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = queuedSends(server)
             val client = clientFor(server)
             setDock(client)
@@ -146,7 +146,7 @@ class KeysQueuedThenFailedTest {
 
     @Test
     fun aQueuedPaneAnswerThenAFailedReceiptShowsItsRefusal() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = queuedSends(server)
             val client = clientFor(server)
             var refreshes = 0
@@ -166,7 +166,7 @@ class KeysQueuedThenFailedTest {
 
     @Test
     fun aQueuedPaneAnswerThenADeliveredReceiptKeepsItSending() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = queuedSends(server)
             val client = clientFor(server)
             var refreshes = 0
@@ -184,7 +184,7 @@ class KeysQueuedThenFailedTest {
     }
 
     /** Answers each Inbox.Send as sent and queued, so each send answers a queued message id. */
-    private fun queuedSends(server: FakeOrreryServer): FakeInbox {
+    private fun queuedSends(server: FakeVadaServer): FakeInbox {
         val inbox = FakeInbox(server)
         inbox.answerSends { message ->
             MessageReceiptProto.newBuilder()
@@ -196,10 +196,10 @@ class KeysQueuedThenFailedTest {
         return inbox
     }
 
-    private fun clientFor(server: FakeOrreryServer): OrreryClient = OrreryClient(server.baseUrl, device = device)
+    private fun clientFor(server: FakeVadaServer): VadaClient = VadaClient(server.baseUrl, device = device)
 
     /** Hands a receipt of [state] for message [id], with [reason] when it failed, to [client]'s receipts, as a live Take does. */
-    private fun handOver(client: OrreryClient, id: String, state: ReceiptState, reason: String = "") {
+    private fun handOver(client: VadaClient, id: String, state: ReceiptState, reason: String = "") {
         composeRule.runOnIdle {
             client.receipts.receivedFromTake(
                 MessageReceipt(id, state, code = "", reason = reason, queued = false),
@@ -208,7 +208,7 @@ class KeysQueuedThenFailedTest {
         }
     }
 
-    private fun setQuickKeys(client: OrreryClient) {
+    private fun setQuickKeys(client: VadaClient) {
         composeRule.setContent {
             CompositionLocalProvider(LocalHapticFeedback provides haptic) {
                 QuickKeys(
@@ -223,7 +223,7 @@ class KeysQueuedThenFailedTest {
         }
     }
 
-    private fun setDock(client: OrreryClient) {
+    private fun setDock(client: VadaClient) {
         composeRule.setContent {
             MaterialTheme {
                 Dock(
@@ -240,7 +240,7 @@ class KeysQueuedThenFailedTest {
         composeRule.waitForIdle()
     }
 
-    private fun setAsk(client: OrreryClient, model: AskModel?, onRefresh: () -> Unit) {
+    private fun setAsk(client: VadaClient, model: AskModel?, onRefresh: () -> Unit) {
         composeRule.setContent {
             MaterialTheme {
                 AskHost(model = model, client = client, now = NOW, onRefresh = onRefresh)

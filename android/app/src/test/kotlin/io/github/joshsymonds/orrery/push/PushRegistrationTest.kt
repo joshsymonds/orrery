@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.ServerSettings
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
 import org.junit.After
@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PushRegistrationTest {
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
     private val path = "/orrery.v1.Push/Register"
     private val endpointUrl = "https://push.example.com/up/synthetic"
     private val publicKey = "synthetic-public-key"
@@ -107,7 +107,7 @@ class PushRegistrationTest {
 
     @Test
     fun anAddressSavedBetweenAttemptsIsTheOneTheNextAttemptReaches() {
-        FakeOrreryServer().use { newServer ->
+        FakeVadaServer().use { newServer ->
             newServer.respond(path, RegisterResponse.getDefaultInstance())
             val registration = PushRegistration(settings, preferences) {
                 settings.saveServerUrl(newServer.baseUrl)

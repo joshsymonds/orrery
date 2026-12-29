@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /**
  * A row of a list: [title] on its first line with [titleExtra] after it, [supporting] under it when not empty, and
@@ -31,20 +31,20 @@ fun ListItem(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.twelve),
+            .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.twelve),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.twelve),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             ) {
-                Text(title, color = OrreryTokens.Ink.one, style = OrreryTokens.Type.body)
+                Text(title, color = VadaTokens.Ink.one, style = VadaTokens.Type.body)
                 titleExtra()
             }
             if (supporting.isNotEmpty()) {
-                Text(supporting, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                Text(supporting, color = VadaTokens.Ink.two, style = VadaTokens.Type.small)
             }
         }
         end()

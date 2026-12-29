@@ -12,7 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
@@ -59,7 +59,7 @@ class MainActivityNoticesTest {
     val composeRule = mainThreadEmptyComposeRule()
 
     private lateinit var context: Context
-    private lateinit var server: FakeOrreryServer
+    private lateinit var server: FakeVadaServer
     private lateinit var inbox: FakeInbox
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
@@ -69,7 +69,7 @@ class MainActivityNoticesTest {
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
-        server = FakeOrreryServer()
+        server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         inbox = FakeInbox(server)
         server.respond(PANES_PATH, panesOf(paneProto(PANE_ID, "alpha-build"), paneProto("%2", "alpha-review")))

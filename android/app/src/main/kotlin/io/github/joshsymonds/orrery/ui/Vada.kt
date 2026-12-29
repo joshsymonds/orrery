@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import io.github.joshsymonds.orrery.ui.theme.VadaSans
 import io.github.joshsymonds.orrery.ui.theme.vadaRibbon
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens as T
 import io.github.joshsymonds.orrery.ui.theme.TabAccent
 
 internal val vadaTitle = T.Type.body.copy(fontFamily = VadaSans, fontWeight = FontWeight.Black, letterSpacing = (-0.02).em)

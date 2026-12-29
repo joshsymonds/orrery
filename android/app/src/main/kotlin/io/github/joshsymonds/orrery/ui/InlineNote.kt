@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** A note's tone: Quiet is plain, Ok a success, Error a failure. */
 enum class NoteTone { Quiet, Ok, Error }
@@ -34,10 +34,10 @@ fun InlineNote(text: String, tone: NoteTone, modifier: Modifier = Modifier, icon
         Row(
             modifier = modifier.semantics(mergeDescendants = true) { set(NoteToneKey, tone) },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             GlyphIcon(glyph, noteColor(tone))
-            Text(text, color = noteColor(tone), style = OrreryTokens.Type.small)
+            Text(text, color = noteColor(tone), style = VadaTokens.Type.small)
         }
         return
     }
@@ -45,13 +45,13 @@ fun InlineNote(text: String, tone: NoteTone, modifier: Modifier = Modifier, icon
         text,
         modifier = modifier.semantics { set(NoteToneKey, tone) },
         color = noteColor(tone),
-        style = OrreryTokens.Type.small,
+        style = VadaTokens.Type.small,
     )
 }
 
 private fun noteColor(tone: NoteTone): Color = when (tone) {
-    NoteTone.Quiet -> OrreryTokens.Ink.three
-    NoteTone.Ok -> OrreryTokens.Role.ok
-    NoteTone.Error -> OrreryTokens.Role.bad
+    NoteTone.Quiet -> VadaTokens.Ink.three
+    NoteTone.Ok -> VadaTokens.Role.ok
+    NoteTone.Error -> VadaTokens.Role.bad
 }
 

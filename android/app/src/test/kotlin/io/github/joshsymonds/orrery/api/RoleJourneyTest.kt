@@ -26,15 +26,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Test
 
+private fun journeyEnv(key: String): String? =
+    System.getenv("VADA_TEST_$key") ?: System.getenv("ORRERY_TEST_$key")
+
 /** Android half of the disposable two-client journey. See android/role-journey.md. */
 class RoleJourneyTest {
-    private val output = File(System.getenv("ORRERY_TEST_ANDROID_OUTPUT") ?: "build/outputs/role-journey")
+    private val output = File(journeyEnv("ANDROID_OUTPUT") ?: "build/outputs/role-journey")
     private val held = output.resolve("held.json")
     private val lifted = output.resolve("lifted.json")
 
     private fun fixture(): Fixture {
-        val url = System.getenv("ORRERY_TEST_URL")
-        val repository = System.getenv("ORRERY_TEST_REPOSITORY_ID")
+        val url = journeyEnv("URL")
+        val repository = journeyEnv("REPOSITORY_ID")
         assumeNotNull(url, repository)
         return Fixture(requireNotNull(url).trimEnd('/'), requireNotNull(repository))
     }
@@ -43,19 +46,19 @@ class RoleJourneyTest {
         val fixture = fixture()
         output.mkdirs()
         lifted.delete()
-        held.writeText(fixture.read(markRead = System.getenv("ORRERY_TEST_EARLY_ID") != null).toString(2))
+        held.writeText(fixture.read(markRead = journeyEnv("EARLY_ID") != null).toString(2))
     }
 
     @Test fun afterElectron() {
         val fixture = fixture()
         val before = JSONObject(held.readText())
-        val after = fixture.read(expectUnread = System.getenv("ORRERY_TEST_EARLY_ID") != null)
+        val after = fixture.read(expectUnread = journeyEnv("EARLY_ID") != null)
         verify(before, after)
         assertEquals(fields(after), fields(fixture.read()))
         lifted.writeText(after.toString(2))
 
-        val barrier = System.getenv("ORRERY_TEST_DETACH") ?: return
-        val resumed = fixture().detach(barrier, requireNotNull(System.getenv("ORRERY_TEST_EARLY_ID")))
+        val barrier = journeyEnv("DETACH") ?: return
+        val resumed = fixture().detach(barrier, requireNotNull(journeyEnv("EARLY_ID")))
         output.resolve("detached").writeText(resumed)
     }
 
@@ -71,11 +74,11 @@ class RoleJourneyTest {
             override fun nextDeviceSeq(): Long = error("Read-only fixture")
         }
 
-        private fun client(): OrreryClient {
+        private fun client(): VadaClient {
             val transport = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).addInterceptor { chain ->
                 chain.proceed(chain.request().newBuilder().header("Tailscale-User-Login", "owner@example.invalid").build())
             }
-            return OrreryClient(url, device = device, transport = transport)
+            return VadaClient(url, device = device, transport = transport)
         }
 
         fun detach(barrier: String, id: String) = runBlocking {
@@ -94,9 +97,9 @@ class RoleJourneyTest {
             assertTrue(delta.reset)
             val detached = joined.applyDelta(delta)
             assertEquals(id, detached.transcript)
-            assertEquals(System.getenv("ORRERY_TEST_REMOTE"), detached.pane?.repositoryId)
+            assertEquals(journeyEnv("REMOTE"), detached.pane?.repositoryId)
             assertEquals(joined.shownItems().take(2), detached.shownItems())
-            assertEquals(System.getenv("ORRERY_TEST_EARLY_PROMPT"), detached.shownItems().first().promptId)
+            assertEquals(journeyEnv("EARLY_PROMPT"), detached.shownItems().first().promptId)
             val page = client.sessionOlder(id, detached.oldest)
             assertTrue(page.items.isEmpty() && !page.more)
             detached.transcript
@@ -166,7 +169,7 @@ class RoleJourneyTest {
     }
 
     @Test fun loopbackControl() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val fixture = Fixture(server.baseUrl, "left")
             fun serve(lifted: Boolean) {
                 fun row(id: String, repository: String, status: String) = HeadlessSession.newBuilder()

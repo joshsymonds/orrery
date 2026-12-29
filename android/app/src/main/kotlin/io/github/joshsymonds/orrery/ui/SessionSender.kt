@@ -1,6 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.failure
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
@@ -11,7 +11,7 @@ internal class PendingSay(val controller: String, val device: String, val messag
 
 /** Only an explicit send of the unchanged draft retries the message saved before the first attempt. */
 class SessionSender(
-    private val client: OrreryClient,
+    private val client: VadaClient,
     private val sessionId: String,
     private val draft: DockDraft = DockDraft(),
     private val observedPromptId: String = "",

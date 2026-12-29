@@ -13,8 +13,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -73,7 +73,7 @@ class InboxDroidMoveTest {
 
     private val moving: SemanticsMatcher = SemanticsMatcher.expectValue(Moving, true)
 
-    private fun tmuxPane(id: String, orreryId: String, cwd: String): PaneProto = PaneProto.newBuilder()
+    private fun tmuxPane(id: String, vadaId: String, cwd: String): PaneProto = PaneProto.newBuilder()
         .setId(id)
         .setHost(HOST)
         .setSession("example-session")
@@ -89,7 +89,7 @@ class InboxDroidMoveTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(orreryId)
+        .setOrreryId(vadaId)
         .setClaudeSession("synthetic-claude-$id")
         .build()
 
@@ -98,7 +98,7 @@ class InboxDroidMoveTest {
         SessionProto.newBuilder().setId(id).setEnded(ended).build()
 
     /** Serves the host and the two panes: the moving one in [cwd], ended or not, and the staying one in alpha. */
-    private fun serve(server: FakeOrreryServer, cwd: String, ended: Boolean = false) {
+    private fun serve(server: FakeVadaServer, cwd: String, ended: Boolean = false) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(
@@ -126,9 +126,9 @@ class InboxDroidMoveTest {
     }
 
     /** Shows the inbox with the test's state. The first answer is awaited on the clock's own time. */
-    private fun setScreen(server: FakeOrreryServer) {
+    private fun setScreen(server: FakeVadaServer) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             if (showing) {
                 PaneListScreen(
@@ -202,7 +202,7 @@ class InboxDroidMoveTest {
 
     @Test
     fun aMovedRowIsMarkedMovingInItsNewPlaceUntilTheLayoutMoveEnds() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setAnimatorDurationScale(1f)
             serve(server, cwd = ALPHA)
             setScreen(server)
@@ -225,7 +225,7 @@ class InboxDroidMoveTest {
 
     @Test
     fun aRowThatLandsBehindAShutEndedLineMarksTheLineAndKeepsItShut() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setAnimatorDurationScale(1f)
             serve(server, cwd = ALPHA)
             setScreen(server)
@@ -249,7 +249,7 @@ class InboxDroidMoveTest {
 
     @Test
     fun withReducedMotionNothingIsMarkedButTheRowLandsInItsNewPlace() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setAnimatorDurationScale(0f)
             serve(server, cwd = ALPHA)
             setScreen(server)
@@ -266,7 +266,7 @@ class InboxDroidMoveTest {
 
     @Test
     fun theOpenEntryAMoveTookStaysDrawnInItsPlaceAndOpen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setAnimatorDurationScale(1f)
             serve(server, cwd = ALPHA)
             setScreen(server)

@@ -21,7 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -53,7 +53,7 @@ class ShapesLinesTest {
     @Test
     fun aFlaggedRunUsesTheAttentionColourAndCountsFailedResults() {
         setLine { expanded, onToggle -> ToolRun(listOf(READ, READ_TWO, FAILED), expanded = expanded, onToggle = onToggle) }
-        assertEquals(OrreryTokens.Role.attention, threadColour())
+        assertEquals(VadaTokens.Role.attention, threadColour())
         composeRule.onNodeWithTag("line:run").assertTextContains("1 flagged")
     }
 
@@ -67,7 +67,7 @@ class ShapesLinesTest {
             .assertTextContains("✓")
         composeRule.onNodeWithTag("glyph", useUnmergedTree = true).assertContentDescriptionEquals("doc")
         composeRule.onAllNodesWithText("package roster", useUnmergedTree = true).assertCountEquals(0)
-        assertEquals(OrreryTokens.Line.firm, threadColour())
+        assertEquals(VadaTokens.Line.firm, threadColour())
     }
 
     @Test
@@ -90,7 +90,7 @@ class ShapesLinesTest {
             .assertTextContains("running")
         composeRule.onAllNodesWithText("✓", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("✗", useUnmergedTree = true).assertCountEquals(0)
-        assertEquals(OrreryTokens.Role.live, threadColour())
+        assertEquals(VadaTokens.Role.live, threadColour())
     }
 
     @Test
@@ -104,8 +104,8 @@ class ShapesLinesTest {
             .assertTextContains("−3")
         composeRule.onNodeWithText("+12", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("−3", useUnmergedTree = true).assertIsDisplayed()
-        assertEquals(OrreryTokens.Role.ok, textColourOf("+12"))
-        assertEquals(OrreryTokens.Role.bad, textColourOf("−3"))
+        assertEquals(VadaTokens.Role.ok, textColourOf("+12"))
+        assertEquals(VadaTokens.Role.bad, textColourOf("−3"))
     }
 
     @Test
@@ -211,7 +211,7 @@ class ShapesLinesTest {
             .assertTextContains("TASK")
             .assertTextContains("The API refused the request.")
             .assertTextContains("✗")
-        assertEquals(OrreryTokens.Role.bad, textColourOf("The API refused the request."))
+        assertEquals(VadaTokens.Role.bad, textColourOf("The API refused the request."))
     }
 
     @Test
@@ -222,7 +222,7 @@ class ShapesLinesTest {
 
         composeRule.onNodeWithTag("line:notice").assertTextContains("TASK")
         composeRule.onAllNodesWithText("✗", useUnmergedTree = true).assertCountEquals(0)
-        assertEquals(OrreryTokens.Ink.three, textColourOf("Task 3 of 4 is complete."))
+        assertEquals(VadaTokens.Ink.three, textColourOf("Task 3 of 4 is complete."))
     }
 
     @Test
@@ -242,7 +242,7 @@ class ShapesLinesTest {
         composeRule.onAllNodesWithTag("line-thread", useUnmergedTree = true).assertCountEquals(6)
         for (index in 0 until 6) {
             composeRule.onAllNodesWithTag("line-thread", useUnmergedTree = true)[index]
-                .assertWidthIsEqualTo(OrreryTokens.Size.hairline)
+                .assertWidthIsEqualTo(VadaTokens.Size.hairline)
         }
     }
 
@@ -253,7 +253,7 @@ class ShapesLinesTest {
         assertEquals("shell", toolGlyphKindOf("Bash"))
         assertEquals("search", toolGlyphKindOf("Glob"))
         assertEquals("agent", toolGlyphKindOf("Task"))
-        assertEquals("gear", toolGlyphKindOf("mcp__orrery__step_start"))
+        assertEquals("gear", toolGlyphKindOf("mcp__vada__step_start"))
     }
 
     private fun setLine(line: @Composable (expanded: Set<String>, onToggle: (String) -> Unit) -> Unit) {

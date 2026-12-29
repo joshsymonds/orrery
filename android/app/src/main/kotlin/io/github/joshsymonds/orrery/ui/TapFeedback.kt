@@ -14,7 +14,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,7 +65,7 @@ fun Modifier.tapFeedback(feedback: TapFeedback): Modifier =
 @Composable
 fun tapFeedbackColors(feedback: TapFeedback): ButtonColors =
     if (feedback.flashing) {
-        ButtonDefaults.buttonColors(containerColor = OrreryTokens.Surface.pressed, contentColor = OrreryTokens.Ink.one)
+        ButtonDefaults.buttonColors(containerColor = VadaTokens.Surface.pressed, contentColor = VadaTokens.Ink.one)
     } else {
         ButtonDefaults.buttonColors()
     }

@@ -15,8 +15,8 @@ import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.awaitUntil
@@ -104,8 +104,8 @@ class AskAnswerTest {
         return sessionAsk(sessionPane, request)
     }
 
-    private fun setHost(server: FakeOrreryServer, onRefresh: () -> Unit) {
-        val client = OrreryClient(server.baseUrl, device = device)
+    private fun setHost(server: FakeVadaServer, onRefresh: () -> Unit) {
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme {
                 AskHost(model = model.value, client = client, now = NOW, onRefresh = onRefresh)
@@ -115,7 +115,7 @@ class AskAnswerTest {
 
     @Test
     fun paneOptionTapSendsItsDigitWithTheQuestionHash() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
             var refreshes = 0
@@ -134,7 +134,7 @@ class AskAnswerTest {
 
     @Test
     fun sessionOptionTapSendsItsLabelWithTheRequestId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
             var refreshes = 0
@@ -153,7 +153,7 @@ class AskAnswerTest {
 
     @Test
     fun aTapWhileTheAnswerIsInFlightSendsNothing() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val arrived = CountDownLatch(1)
             val release = CountDownLatch(1)
             FakeInbox(server).answerSends { message ->
@@ -178,7 +178,7 @@ class AskAnswerTest {
 
     @Test
     fun refusedPaneAnswerLeavesTheAskWithItsNote() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends { message ->
                 receiptFor(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.ABORTED.codeName, "question refused")
             }
@@ -200,7 +200,7 @@ class AskAnswerTest {
 
     @Test
     fun failedSessionAnswerLeavesTheAskWithItsNote() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends { message ->
                 receiptFor(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.INTERNAL_ERROR.codeName, "boom")
             }
@@ -221,7 +221,7 @@ class AskAnswerTest {
 
     @Test
     fun theAnsweredLineShowsOnlyOnceTheModelIsGone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
             var refreshes = 0
             model.value = paneAsk(pane())
@@ -244,7 +244,7 @@ class AskAnswerTest {
 
     @Test
     fun aPaneAnswerHeldByTheServerDrawsItsPickSending() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val arrived = CountDownLatch(1)
             val release = CountDownLatch(1)
             FakeInbox(server).answerSends { message ->
@@ -269,7 +269,7 @@ class AskAnswerTest {
 
     @Test
     fun aSessionAnswerHeldByTheServerDrawsItsPickSending() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val arrived = CountDownLatch(1)
             val release = CountDownLatch(1)
             FakeInbox(server).answerSends { message ->
@@ -294,7 +294,7 @@ class AskAnswerTest {
 
     @Test
     fun aPaneAnswerHeldByTheServerSurvivesTheAskBeingDrawnAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val arrived = CountDownLatch(1)
             val release = CountDownLatch(1)
             FakeInbox(server).answerSends { message ->
@@ -304,7 +304,7 @@ class AskAnswerTest {
             }
             var refreshes = 0
             val drawn = mutableStateOf(true)
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
             model.value = paneAsk(pane())
             composeRule.setContent {
                 MaterialTheme {

@@ -65,7 +65,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun repeatedEmptyTakeFailuresBackOffUntilTheStreamMakesProgress() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             // A finite error stream is tracked as work until the client observes its end.
             server.route(TAKE_PATH) { Reply.Stream(emptyList(), StreamEnd.Error(Code.INTERNAL_ERROR, "bad item")) }
@@ -87,7 +87,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun takeOpensFromTheStoredCursorAndWatchOpensOnceASeqIsHanded() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             identity.takeCursor = 5L
@@ -109,7 +109,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun aStreamTheServerEndsIsOpenedAgainFromItsCursor() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             val streams = streamsOf(server, identity, RecordingShade())
@@ -135,7 +135,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun bothStreamsAreOpenedAgainWhenNoTakeItemComesForFifteenSeconds() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             composeRule.mainClock.autoAdvance = false
@@ -165,7 +165,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun theListChangesOnStartAndOnAReopenAndForARowChangeButNotForAnEngineText() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             val streams = streamsOf(server, identity, RecordingShade())
@@ -182,7 +182,7 @@ class LiveStreamsHolderTest {
             assertEquals(
                 listOf(
                     ListChange.Refresh,
-                    ListChange.Event(OrreryEvent(52L, SESSION_ID, WatchResponse.EventCase.SESSION_CHANGED)),
+                    ListChange.Event(VadaEvent(52L, SESSION_ID, WatchResponse.EventCase.SESSION_CHANGED)),
                 ),
                 holder.listChanges.toList(),
             )
@@ -196,7 +196,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun oneAckCarriesTheNewestSeqTakenAndTheNewestPlacePerConversation() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             composeRule.mainClock.autoAdvance = false
@@ -233,7 +233,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun thePhoneIsInTheForegroundWhenItStartsEveryThirtySecondsAndOutOfItWhenItStops() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             composeRule.mainClock.autoAdvance = false
@@ -267,7 +267,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun theOpenAlertsAreListedBeforeEachTakeOpensAndAreInTheBook() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.listAlerts(alert(ALERT_ID))
             val identity = identity()
@@ -287,7 +287,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun aTakenAlertIsRecordedAndItsAckCarriesOnlyTheDeliveredAckThroughItsSeq() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             val streams = streamsOf(server, identity, RecordingShade())
@@ -311,7 +311,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun aSecondTakeOfAnIdQueuesNoSecondDeliveredAck() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             val holder = start(streamsOf(server, identity, RecordingShade()))
@@ -338,7 +338,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun anAlertAckedBeforeItIsTakenIsReadWhenItIsTakenAndItsAcksAreSentOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             val streams = streamsOf(server, identity, RecordingShade())
@@ -367,7 +367,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun theStreamsAreStartedWhileTheyRunAndNotAfterTheyStop() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val holder = start(streamsOf(server, identity(), RecordingShade()))
 
@@ -379,7 +379,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun aClearedItemMarksItsRowReadAndCancelsItsNotification() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             val shade = RecordingShade()
@@ -400,7 +400,7 @@ class LiveStreamsHolderTest {
 
     @Test
     fun aFailedAcksAlertAcksAreCarriedByTheNextAck() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
             val ackCalls = AtomicInteger()
@@ -430,14 +430,14 @@ class LiveStreamsHolderTest {
     }
 
     /** The streams of [server] on [identity], posting through [shade], with an alert book that starts with no alerts. */
-    private fun streamsOf(server: FakeOrreryServer, identity: DeviceIdentity, shade: AlertShade): LiveStreams {
+    private fun streamsOf(server: FakeVadaServer, identity: DeviceIdentity, shade: AlertShade): LiveStreams {
         val context: Context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences(ALERT_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
-        return LiveStreams(OrreryClient(server.baseUrl, device = identity), identity, AlertBook(context) { NOW }, shade)
+        return LiveStreams(VadaClient(server.baseUrl, device = identity), identity, AlertBook(context) { NOW }, shade)
     }
 
     /** The paths of the calls the server has received, in order, that are among [paths]. */
-    private fun FakeOrreryServer.pathsOf(vararg paths: String): List<String> =
+    private fun FakeVadaServer.pathsOf(vararg paths: String): List<String> =
         requests.map { it.rawPath }.filter { it in paths }
 
     private fun identity(): DeviceIdentity {
@@ -515,12 +515,12 @@ class LiveStreamsHolderTest {
     )
 
     /** The `after` of each Inbox.Take the server has received, in order. */
-    private fun FakeOrreryServer.takeAfters(): List<Long> = requests
+    private fun FakeVadaServer.takeAfters(): List<Long> = requests
         .filter { it.rawPath == TAKE_PATH }
         .map { InboxTakeRequest.parseFrom(streamMessage(it.body)).after }
 
     /** The `after` of each Events.Watch the server has received, in order. */
-    private fun FakeOrreryServer.watchAfters(): List<Long> = requests
+    private fun FakeVadaServer.watchAfters(): List<Long> = requests
         .filter { it.rawPath == WATCH_PATH }
         .map { WatchRequest.parseFrom(streamMessage(it.body)).after }
 

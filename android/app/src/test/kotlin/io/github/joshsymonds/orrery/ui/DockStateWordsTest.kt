@@ -44,7 +44,7 @@ class DockStateWordsTest {
         val f = facts(
             state = "working",
             turnSince = now - 75,
-            tool = DockTool("mcp__orrery__step_start", "build the app", now - 3),
+            tool = DockTool("mcp__vada__step_start", "build the app", now - 3),
         )
         assertEquals(
             StateLine("working", "working", "step_start", "build the app", "1:15", DockControl.INTERRUPT),

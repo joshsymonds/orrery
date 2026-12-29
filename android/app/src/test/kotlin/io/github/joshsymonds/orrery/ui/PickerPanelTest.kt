@@ -16,8 +16,8 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -63,10 +63,10 @@ class PickerPanelTest {
     private val started = AtomicReference<String?>(null)
     private val closed = AtomicInteger(0)
 
-    private fun setPanel(server: FakeOrreryServer) {
+    private fun setPanel(server: FakeVadaServer) {
         composeRule.setContent {
             PickerPanel(
-                client = OrreryClient(server.baseUrl),
+                client = VadaClient(server.baseUrl),
                 onStarted = { started.set(it) },
                 onClose = { closed.incrementAndGet() },
             )
@@ -83,13 +83,13 @@ class PickerPanelTest {
             .config.contains(SemanticsProperties.Disabled).not() }
     }
 
-    private fun fillPanel(server: FakeOrreryServer) {
+    private fun fillPanel(server: FakeVadaServer) {
         server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("halyard").build())
         setPanel(server)
         fill()
     }
 
-    private fun startDirectly(server: FakeOrreryServer) {
+    private fun startDirectly(server: FakeVadaServer) {
         fillPanel(server)
         tap("start-submit")
     }
@@ -109,10 +109,10 @@ class PickerPanelTest {
 
     private fun countTagged(tag: String): Int = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
 
-    private fun postsTo(server: FakeOrreryServer, path: String): List<RecordedRequest> =
+    private fun postsTo(server: FakeVadaServer, path: String): List<RecordedRequest> =
         server.requests.filter { it.method == "POST" && it.rawPath == path }
 
-    private fun startIds(server: FakeOrreryServer): List<String> =
+    private fun startIds(server: FakeVadaServer): List<String> =
         postsTo(server, START_PATH).map { StartRequest.parseFrom(it.body).id }
 
     private fun errorShown(): Boolean =
@@ -120,7 +120,7 @@ class PickerPanelTest {
 
     @Test
     fun formOpensImmediatelyAndDoesNotSearchWithThePrompt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setPanel(server)
             composeRule.onNodeWithTag("start-dir").assertExists()
             composeRule.onNodeWithTag("picker-text").performTextInput("  ")
@@ -133,12 +133,12 @@ class PickerPanelTest {
 
     @Test
     fun newInPaneListScreensHeadOpensTheSheet() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
             composeRule.setContent {
                 PaneListScreen(
-                    client = OrreryClient(server.baseUrl),
+                    client = VadaClient(server.baseUrl),
                     onOpenPane = {},
                     onStartedSession = {},
                     onOpenSettings = {},
@@ -154,7 +154,7 @@ class PickerPanelTest {
 
     @Test
     fun startingShowsWhileAStartRuns() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val release = CountDownLatch(1)
             server.route(START_PATH) {
                 release.await()
@@ -176,7 +176,7 @@ class PickerPanelTest {
 
     @Test
     fun blankOrWhitespaceFolderDisablesStart() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setPanel(server)
             composeRule.onNodeWithTag("picker-text").performTextInput(PROMPT)
             composeRule.onNodeWithTag("start-submit").assertIsNotEnabled()
@@ -191,12 +191,12 @@ class PickerPanelTest {
 
     @Test
     fun failedStatusRetryLetsTheServerAdmitTheExplicitHostAndFullPath() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val statusPath = "/orrery.v1.Host/Status"
             server.respond(statusPath, HostStatusResponse.newBuilder().setHost("A")
                 .addHosts(HostEntry.newBuilder().setName("B").setReachable(false)).build())
             composeRule.setContent {
-                PickerPanel(OrreryClient(server.baseUrl), { started.set(it) }, {}, startIn = "/work", startHost = "B")
+                PickerPanel(VadaClient(server.baseUrl), { started.set(it) }, {}, startIn = "/work", startHost = "B")
             }
             composeRule.onNodeWithTag("picker-text").performTextInput(PROMPT)
             composeRule.awaitUntil { composeRule.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty() }
@@ -221,7 +221,7 @@ class PickerPanelTest {
 
     @Test
     fun directStartPostsFolderPromptAndIdThenReportsTheAnsweredId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(START_PATH, StartResponse.newBuilder().setId(ANSWERED_ID).build())
             startDirectly(server)
             composeRule.awaitUntil { started.get() != null }
@@ -241,7 +241,7 @@ class PickerPanelTest {
 
     @Test
     fun aRefusedStartShowsItsSentenceAndKeepsThePromptAndTheFolder() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "server text")
             startDirectly(server)
             composeRule.awaitUntil { errorShown() }
@@ -255,7 +255,7 @@ class PickerPanelTest {
 
     @Test
     fun aRefusedStartRetriedPostsTheSameId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")
             startDirectly(server)
             composeRule.awaitUntil { errorShown() }
@@ -270,7 +270,7 @@ class PickerPanelTest {
 
     @Test
     fun aDroppedStartRetriedPostsTheSameId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val answers = AtomicInteger(0)
             server.route(START_PATH) {
                 if (answers.incrementAndGet() == 1) {
@@ -293,7 +293,7 @@ class PickerPanelTest {
 
     @Test
     fun aStartAfterAnEditedPromptKeepsTheFormsId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")
             startDirectly(server)
             composeRule.awaitUntil { errorShown() }
@@ -310,13 +310,13 @@ class PickerPanelTest {
 
     @Test
     fun aNewFormGetsANewId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(START_PATH, StartResponse.newBuilder().setId(ANSWERED_ID).build())
             val open = mutableStateOf(true)
             composeRule.setContent {
                 if (open.value) {
                     PickerPanel(
-                        client = OrreryClient(server.baseUrl),
+                        client = VadaClient(server.baseUrl),
                         onStarted = {
                             started.set(it)
                             open.value = false
@@ -344,7 +344,7 @@ class PickerPanelTest {
 
     @Test
     fun solDaybreakStartsOnlyOnSubmitAndKeepsItsChoiceOnRefusal() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(START_PATH, Code.INVALID_ARGUMENT, "unsupported model")
             fillPanel(server)
             tap("start-sol-daybreak")
@@ -366,7 +366,7 @@ class PickerPanelTest {
 
     @Test
     fun aStartForAnotherFolderAfterARefusedStartKeepsTheFormsId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")
             fillPanel(server)
             composeRule.onNodeWithText("Default").assertExists()
@@ -398,7 +398,7 @@ class PickerPanelTest {
 
     @Test
     fun dismissingTheSheetClosesIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setPanel(server)
 
             dismissSheet()

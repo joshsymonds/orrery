@@ -22,8 +22,8 @@ import com.connectrpc.Code
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -47,7 +47,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRespo
 import io.github.joshsymonds.orrery.gen.orrery.v1.StopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StopResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -100,14 +100,14 @@ class DockStateTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private fun setSession(server: FakeOrreryServer, reason: String = "") {
-        val client = OrreryClient(server.baseUrl)
+    private fun setSession(server: FakeVadaServer, reason: String = "") {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, reason = reason, clock = { CLOCK_NOW }) }
         }
     }
 
-    private fun serveStream(server: FakeOrreryServer, vararg streams: Reply) {
+    private fun serveStream(server: FakeVadaServer, vararg streams: Reply) {
         val requests = AtomicInteger()
         server.route(WATCH_PATH) { _ ->
             val index = requests.getAndIncrement()
@@ -165,15 +165,15 @@ class DockStateTest {
     private fun dockState(inside: SemanticsMatcher): SemanticsNodeInteraction =
         composeRule.onNode(hasTestTag(DOCK_STATE) and inside)
 
-    private fun countPosts(server: FakeOrreryServer, path: String): Int =
+    private fun countPosts(server: FakeVadaServer, path: String): Int =
         server.requests.count { it.method == "POST" && it.rawPath == path }
 
-    private fun requestBody(server: FakeOrreryServer, path: String): ByteArray =
+    private fun requestBody(server: FakeVadaServer, path: String): ByteArray =
         server.requests.single { it.method == "POST" && it.rawPath == path }.body
 
     @Test
     fun workingSessionDrawsItsToolAndInterruptCallsControlInterrupt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(
                 server,
                 streamOf(
@@ -203,7 +203,7 @@ class DockStateTest {
 
     @Test
     fun interruptingIsDrawnFromTheStreamAndSpent() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(
                 server,
                 streamOf(delta(seq = 1L, state = stateOf("working", interrupting = true, interruptingSince = CLOCK_NOW - 65L))),
@@ -221,7 +221,7 @@ class DockStateTest {
 
     @Test
     fun interruptedByYouComesFromTheStreamsNewestInterruptedItem() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(
                 server,
                 streamOf(
@@ -243,7 +243,7 @@ class DockStateTest {
 
     @Test
     fun cutOffSessionResumesThroughControlResume() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(server, streamOf(delta(seq = 1L, state = stateOf("interrupted"))))
             server.respond(RESUME_PATH, ResumeResponse.getDefaultInstance())
             setSession(server, reason = SESSION_REASON)
@@ -262,7 +262,7 @@ class DockStateTest {
 
     @Test
     fun refusedResumeShowsTheServersReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(server, streamOf(delta(seq = 1L, state = stateOf("interrupted"))))
             server.fail(RESUME_PATH, Code.FAILED_PRECONDITION, REFUSAL_REASON)
             setSession(server)
@@ -275,7 +275,7 @@ class DockStateTest {
 
     @Test
     fun failedSessionShowsTheListedReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(server, streamOf(delta(seq = 1L, state = stateOf("failed"))))
             setSession(server, reason = SESSION_REASON)
 
@@ -288,7 +288,7 @@ class DockStateTest {
 
     @Test
     fun stoppedSessionDrawsNoControls() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(server, streamOf(delta(seq = 1L, state = stateOf("stopped"))))
             setSession(server)
 
@@ -302,7 +302,7 @@ class DockStateTest {
 
     @Test
     fun sessionMoreAsksBeforeControlStopThenPostsOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
             server.respond(STOP_PATH, StopResponse.getDefaultInstance())
             setSession(server)
@@ -325,7 +325,7 @@ class DockStateTest {
 
     @Test
     fun failedInterruptShowsCouldNotInterrupt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
             server.fail(INTERRUPT_PATH, Code.INTERNAL_ERROR, "synthetic failure")
             setSession(server)
@@ -338,7 +338,7 @@ class DockStateTest {
 
     @Test
     fun interruptedTheStateIsDrawnOnlyByTheDock() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(
                 server,
                 streamOf(
@@ -360,19 +360,19 @@ class DockStateTest {
 
     @Test
     fun dockControlsDrawTwentyFourHigh() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
             setSession(server)
 
             composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))
-            composeRule.onNodeWithTag(DOCK_INTERRUPT).assertHeightIsEqualTo(OrreryTokens.Space.twentyFour)
-            composeRule.onNodeWithTag(DOCK_MORE).assertHeightIsEqualTo(OrreryTokens.Space.twentyFour)
+            composeRule.onNodeWithTag(DOCK_INTERRUPT).assertHeightIsEqualTo(VadaTokens.Space.twentyFour)
+            composeRule.onNodeWithTag(DOCK_MORE).assertHeightIsEqualTo(VadaTokens.Space.twentyFour)
         }
     }
 
     @Test
     fun paneDrawsItsStateFromTheDockAndInterruptSendsEscape() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val tool = """{"id":"synthetic-tool","name":"Bash","input":"echo synthetic","start":4102444700}"""
             server.respond(PANES_PATH, panes(state = "working", tool = tool))
             server.respond(
@@ -388,7 +388,7 @@ class DockStateTest {
             server.route(PANE_STREAM_PATH) {
                 Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
             }
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
             composeRule.setContent {
                 MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
             }

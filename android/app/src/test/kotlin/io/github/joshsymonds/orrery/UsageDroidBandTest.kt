@@ -11,8 +11,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.Account
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -75,7 +75,7 @@ class UsageDroidBandTest {
     val composeRule = mainThreadComposeRule()
 
     private lateinit var context: Context
-    private lateinit var server: FakeOrreryServer
+    private lateinit var server: FakeVadaServer
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
     private val launched = mutableListOf<ActivityController<MainActivity>>()
@@ -84,7 +84,7 @@ class UsageDroidBandTest {
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
-        server = FakeOrreryServer()
+        server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
     }
 
@@ -217,7 +217,7 @@ class UsageDroidBandTest {
 
     /** The inbox on its own, with the fake clock at [NOW]: the screen's client is made once, outside the composition. */
     private fun setInbox() {
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             PaneListScreen(
                 client = client,

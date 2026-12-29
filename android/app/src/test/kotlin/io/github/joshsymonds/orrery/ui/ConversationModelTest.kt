@@ -231,6 +231,12 @@ class ConversationModelTest {
     }
 
     @Test
+    fun recordedAndroidClientStillMarksPhonePrompts() {
+        val prompt = item("prompt", text = "from phone", sender = "owner").copy(client = "orrery-android")
+        assertEquals(listOf(ConvoEntry.Prompt("from phone", phone = true)), fold(listOf(prompt)))
+    }
+
+    @Test
     fun promptKeepsItsTimeAndPromptId() {
         val prompt = item("prompt", time = NOV_14_2213_UTC, text = "synthetic prompt").copy(promptId = "p-1")
 

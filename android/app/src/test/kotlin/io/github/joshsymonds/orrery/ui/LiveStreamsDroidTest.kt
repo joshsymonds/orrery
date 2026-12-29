@@ -17,10 +17,10 @@ import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.ConversationAck
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
@@ -91,10 +91,10 @@ class LiveStreamsDroidTest {
     val composeRule = mainThreadComposeRule()
 
     /** One phone in one test: its server's inbox, its device and client, its streams, and the lifecycle its activity has. */
-    private inner class Phone(val server: FakeOrreryServer) {
+    private inner class Phone(val server: FakeVadaServer) {
         val inbox = FakeInbox(server)
         val identity = freshIdentity()
-        val client = OrreryClient(server.baseUrl, device = identity)
+        val client = VadaClient(server.baseUrl, device = identity)
         val context: Context = ApplicationProvider.getApplicationContext()
         val streams = LiveStreams(client, identity, freshAlertBook(context), PushNotifier(context))
         val owner = HandLifecycleOwner().also { it.lifecycle.currentState = Lifecycle.State.STARTED }
@@ -191,26 +191,26 @@ class LiveStreamsDroidTest {
         }
     }
 
-    private fun FakeOrreryServer.callsTo(path: String): Int = requests.count { it.rawPath == path }
+    private fun FakeVadaServer.callsTo(path: String): Int = requests.count { it.rawPath == path }
 
     /** Every call the server has received so far, by path. */
-    private fun FakeOrreryServer.calls(): Map<String, Int> = requests.groupingBy { it.rawPath }.eachCount()
+    private fun FakeVadaServer.calls(): Map<String, Int> = requests.groupingBy { it.rawPath }.eachCount()
 
     /** The calls to [path] made since [before]. */
-    private fun FakeOrreryServer.callsSince(before: Map<String, Int>, path: String): Int =
+    private fun FakeVadaServer.callsSince(before: Map<String, Int>, path: String): Int =
         callsTo(path) - before.getOrDefault(path, 0)
 
     /** The calls to each row list made since [before]: all three are read together, so each is counted alike. */
-    private fun FakeOrreryServer.rowListCallsSince(before: Map<String, Int>): Map<String, Int> =
+    private fun FakeVadaServer.rowListCallsSince(before: Map<String, Int>): Map<String, Int> =
         ROW_LISTS.associateWith { callsSince(before, it) }
 
     /** The `after` of each Inbox.Take the server has received, in order. */
-    private fun FakeOrreryServer.takeAfters(): List<Long> = requests
+    private fun FakeVadaServer.takeAfters(): List<Long> = requests
         .filter { it.rawPath == TAKE_PATH }
         .map { InboxTakeRequest.parseFrom(streamMessage(it.body)).after }
 
     /** The `after` of each Events.Watch the server has received, in order. */
-    private fun FakeOrreryServer.watchAfters(): List<Long> = requests
+    private fun FakeVadaServer.watchAfters(): List<Long> = requests
         .filter { it.rawPath == WATCH_PATH }
         .map { WatchRequest.parseFrom(streamMessage(it.body)).after }
 
@@ -225,7 +225,7 @@ class LiveStreamsDroidTest {
      * The screen's reads, answered: a reachable host, one pane in alpha, and a
      * session list at [CURSOR_SEQ], the seq the streams resume their events from.
      */
-    private fun serve(server: FakeOrreryServer, release: CountDownLatch, headless: () -> ListHeadlessResponse) {
+    private fun serve(server: FakeVadaServer, release: CountDownLatch, headless: () -> ListHeadlessResponse) {
         server.respond(HOST_STATUS, hostStatus(reachable = true))
         server.route(LIST_HEADLESS) { Reply.Message(headless(), 0) }
         server.route(PANES_LIST) {
@@ -306,7 +306,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun noRowListIsReadWhileTheStreamsAreOpenAndQuietAsTheClockPassesFiveSeconds() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             val before = server.calls()
@@ -336,7 +336,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun watchOpeningClosesTheListGapAndPrivateReopenRecoversAMissedHold() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             val listed = CountDownLatch(1)
             showInbox(phone, headless = {
@@ -385,7 +385,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun oneListReadPerEventIncludingQuietPolicyExpiryAndExternalHold() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             composeRule.mainClock.autoAdvance = true
@@ -412,7 +412,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun theAppComingToTheFrontReadsTheRowListsOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             composeRule.runOnIdle { phone.owner.lifecycle.currentState = Lifecycle.State.CREATED }
@@ -452,7 +452,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun aStreamOpenedAgainReadsTheRowListsOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             val silenceAt = composeRule.mainClock.currentTime + SILENCE_MILLIS
             showInbox(phone)
@@ -468,7 +468,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun bothStreamsAreOpenedAgainFromTheirCursorsAfterADrop() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             composeRule.mainClock.autoAdvance = true
@@ -495,7 +495,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun bothStreamsAreOpenedAgainFromTheirCursorsAfterAMissingKeepalive() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             composeRule.mainClock.autoAdvance = true
@@ -522,7 +522,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun aHostsReachChangeReadsThePaneListOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             server.respond(HOST_STATUS, hostStatus(reachable = false))
@@ -541,7 +541,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun aTakenAlertIsInTheBookAndReadsNoNotices() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             composeRule.mainClock.autoAdvance = true
@@ -562,7 +562,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun oneAckCarriesTheItemsTakenAndTheConversationPlacesHanded() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             // The clock runs while the alerts are taken: a stopped clock would judge before the fake server has sent them.
@@ -595,7 +595,7 @@ class LiveStreamsDroidTest {
 
     @Test
     fun theForegroundIsReportedOnStartEveryThirtySecondsInFrontAndOnStop() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             composeRule.awaitUntil("the start is reported") { phone.inbox.reported.size == 1 }

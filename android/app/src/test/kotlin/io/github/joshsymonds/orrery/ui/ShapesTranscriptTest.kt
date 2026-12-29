@@ -13,7 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -312,7 +312,7 @@ class ShapesTranscriptTest {
         setEntries(ConvoEntry.Interrupted(T1))
 
         composeRule.onNodeWithTag("rule:interrupted").assertIsDisplayed().assertTextContains("INTERRUPTED BY YOU")
-        assertEquals(OrreryTokens.Role.halt, ruleToneOf("rule:interrupted"))
+        assertEquals(VadaTokens.Role.halt, ruleToneOf("rule:interrupted"))
     }
 
     @Test

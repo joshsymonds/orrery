@@ -31,11 +31,11 @@ import androidx.core.content.res.ResourcesCompat
 import io.github.joshsymonds.orrery.R
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.NoAnswerException
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
@@ -43,7 +43,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -87,7 +87,7 @@ class DockSendBoxTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
     private val inbox = FakeInbox(server)
     private val heldSendReply = CountDownLatch(1)
     private val device = object : ClientDevice {
@@ -132,7 +132,7 @@ class DockSendBoxTest {
         setBox()
 
         val field = editField()
-        val bodyLineHeightPx = composeRule.density.run { OrreryTokens.Type.body.lineHeight.roundToPx() }
+        val bodyLineHeightPx = composeRule.density.run { VadaTokens.Type.body.lineHeight.roundToPx() }
         assertEquals(bodyLineHeightPx, field.lineHeight)
         assertEquals(1f, field.lineSpacingMultiplier, 0f)
         assertEquals(
@@ -191,7 +191,7 @@ class DockSendBoxTest {
     @Test
     fun refusedConnectionKeepsDraftAndShowsSendRefused() {
         val closedPort = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-        setBox(client = OrreryClient("http://127.0.0.1:$closedPort", device = device))
+        setBox(client = VadaClient("http://127.0.0.1:$closedPort", device = device))
         setDraft(DRAFT)
 
         composeRule.onNodeWithText("Send").performClick()
@@ -236,7 +236,7 @@ class DockSendBoxTest {
             composeRule.onAllNodesWithText(SEND_UNKNOWN_LABEL).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // FakeOrreryServer answers one request at a time, so the second request would queue behind the
+        // FakeVadaServer answers one request at a time, so the second request would queue behind the
         // held answer and miss the send timeout. Release that answer and wait until nothing is in flight.
         heldSendReply.countDown()
         composeRule.awaitUntil("the held answer is sent") { Quiescence.inFlight() == null }
@@ -360,7 +360,7 @@ class DockSendBoxTest {
     @Test
     fun boxGivenNoEdgeTagsTheFieldIdle() {
         composeRule.setContent {
-            DockBox(draft = rememberDockDraft(PANE_ID), client = OrreryClient(server.baseUrl), paneId = PANE_ID, paneHost = PANE_HOST)
+            DockBox(draft = rememberDockDraft(PANE_ID), client = VadaClient(server.baseUrl), paneId = PANE_ID, paneHost = PANE_HOST)
         }
         composeRule.waitForIdle()
 
@@ -470,7 +470,7 @@ class DockSendBoxTest {
 
     @Test
     fun givenSendThatThrowsCallExceptionKeepsDraftAndShowsSendRefused() {
-        setBox(send = { throw OrreryCallException(Code.INTERNAL_ERROR, "boom") })
+        setBox(send = { throw VadaCallException(Code.INTERNAL_ERROR, "boom") })
         setDraft(DRAFT)
 
         composeRule.onNodeWithText("Send").performClick()
@@ -548,7 +548,7 @@ class DockSendBoxTest {
         assertEquals(DRAFT, editField().text.toString())
     }
 
-    private fun slowClient(): OrreryClient = OrreryClient(server.baseUrl, device = device, standardReadTimeoutMillis = SEND_TIMEOUT_MS)
+    private fun slowClient(): VadaClient = VadaClient(server.baseUrl, device = device, standardReadTimeoutMillis = SEND_TIMEOUT_MS)
 
     /** The receipt the server answers a send of message [id] with: sent. */
     private fun sentReceipt(id: String): MessageReceiptProto =
@@ -565,7 +565,7 @@ class DockSendBoxTest {
         status: (@Composable () -> Unit)? = null,
         onDraftPresent: (Boolean) -> Unit = {},
         maxFieldHeight: Dp = Dp.Unspecified,
-        client: OrreryClient = OrreryClient(server.baseUrl, device = device),
+        client: VadaClient = VadaClient(server.baseUrl, device = device),
         send: ((String) -> SentMessage)? = null,
     ) {
         composeRule.setContent {

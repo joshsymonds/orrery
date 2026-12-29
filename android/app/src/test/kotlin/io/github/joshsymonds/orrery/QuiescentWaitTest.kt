@@ -15,8 +15,8 @@ import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FAKE_STREAM_HEADER
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.STREAM_ENDS
@@ -99,12 +99,12 @@ class QuiescentWaitTest {
 
     @Test
     fun aNodeAPollingScreenNeverShowsFailsAndNamesTheServersRequests() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_PATH, panes())
             server.route(STREAM_PATH) {
                 Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
             }
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             composeRule.setContent { MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) } }
 
             val failure = assertThrows(AssertionError::class.java) {
@@ -118,11 +118,11 @@ class QuiescentWaitTest {
 
     @Test
     fun anAnswerSlowInRealTimeStillShowsWithTheClockStopped() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_PATH, panes(), delayMillis = SLOW_ANSWER_MILLIS)
             composeRule.mainClock.autoAdvance = false
             val label = AtomicReference<String?>()
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             // With the clock stopped nothing recomposes, so the wait reads the state the answer sets, not the screen.
             composeRule.setContent {
                 LaunchedEffect(Unit) { label.set(withContext(Dispatchers.IO) { client.panes().single().label }) }
@@ -135,7 +135,7 @@ class QuiescentWaitTest {
 
     @Test
     fun anAnswerSlowInRealTimeStillShowsWhileTheClockRuns() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_PATH, panes(), delayMillis = SLOW_ANSWER_MILLIS)
             showFirstPaneLabel(server)
 
@@ -147,10 +147,10 @@ class QuiescentWaitTest {
     fun aConditionOutsideComposeFailsOnceNothingIsInFlightAndWaitsOutASlowAnswer() {
         assertThrows(AssertionError::class.java) { Quiescence.awaitUntil("a condition that never holds") { false } }
 
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_PATH, panes(), delayMillis = SLOW_ANSWER_MILLIS)
             val answer = AtomicReference<String?>()
-            BackgroundWork.run("synthetic slow call") { answer.set(OrreryClient(server.baseUrl).panes().single().label) }
+            BackgroundWork.run("synthetic slow call") { answer.set(VadaClient(server.baseUrl).panes().single().label) }
 
             Quiescence.awaitUntil("the slow answer") { answer.get() != null }
             assertEquals("synthetic-label", answer.get())
@@ -186,7 +186,7 @@ class QuiescentWaitTest {
 
     @Test
     fun workAnEarlierTestLeftRunningDoesNotHoldThisTestsClock() {
-        // Work that never ends, as OrreryPushServiceTest's registration did when its server closed before it took
+        // Work that never ends, as VadaPushServiceTest's registration did when its server closed before it took
         // the answer: it retried the closed server for the rest of the JVM.
         val release = CountDownLatch(1)
         BackgroundWork.run("synthetic endless work") { release.await() }
@@ -232,10 +232,10 @@ class QuiescentWaitTest {
 
     @Test
     fun aTestEndWaitsForWorkThatFinishesLateOnAnAnswer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_PATH, panes(), delayMillis = SLOW_ANSWER_MILLIS)
             val label = AtomicReference<String?>()
-            BackgroundWork.run("synthetic late call") { label.set(OrreryClient(server.baseUrl).panes().single().label) }
+            BackgroundWork.run("synthetic late call") { label.set(VadaClient(server.baseUrl).panes().single().label) }
 
             Quiescence.endTest()
 
@@ -246,8 +246,8 @@ class QuiescentWaitTest {
 
     @Test
     fun aRefusedRegistrationLeftRetryingFailsTheTestEnd() {
-        // OrreryPushServiceTest's leak, forced: the server refuses, so the registration sleeps before its retry.
-        FakeOrreryServer().use { server ->
+        // VadaPushServiceTest's leak, forced: the server refuses, so the registration sleeps before its retry.
+        FakeVadaServer().use { server ->
             server.fail(REGISTER_PATH, Code.UNAVAILABLE, "synthetic refusal")
             val context = ApplicationProvider.getApplicationContext<Context>()
             val settings = ServerSettings(context).apply { saveServerUrl(server.baseUrl) }
@@ -403,8 +403,8 @@ class QuiescentWaitTest {
         assertTrue(failure.message, failure.message!!.contains("nothing is in flight"))
     }
 
-    private fun showFirstPaneLabel(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun showFirstPaneLabel(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             var label by remember { mutableStateOf("") }
             LaunchedEffect(Unit) { label = withContext(Dispatchers.IO) { client.panes().single().label } }

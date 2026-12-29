@@ -9,10 +9,10 @@ import org.junit.Test
 class AskDeclineClientTest {
     @Test
     fun declineSendsAPanesQuestionFieldsAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_DECLINE, DeclineResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).decline(
+            val result = VadaClient(server.baseUrl).decline(
                 kind = "pane",
                 id = "example-pane",
                 host = "example-host",
@@ -34,10 +34,10 @@ class AskDeclineClientTest {
 
     @Test
     fun declineSendsAHeadlessSessionsRequestFieldsAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_DECLINE, DeclineResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).decline(
+            val result = VadaClient(server.baseUrl).decline(
                 kind = "headless",
                 id = SESSION_ID,
                 host = "",
@@ -56,10 +56,10 @@ class AskDeclineClientTest {
 
     @Test
     fun aRefusedDeclineAnswersRefusedWithTheServerMessage() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(CONTROL_DECLINE, Code.FAILED_PRECONDITION, "question: example-request is not open")
 
-            val result = OrreryClient(server.baseUrl).decline(
+            val result = VadaClient(server.baseUrl).decline(
                 kind = "headless",
                 id = SESSION_ID,
                 host = "",

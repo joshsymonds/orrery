@@ -36,9 +36,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.ListChange
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens as T
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
 import io.github.joshsymonds.orrery.ui.theme.pulseSpec
 import io.github.joshsymonds.orrery.ui.theme.tabPalette
@@ -57,7 +57,7 @@ internal val LocalWorkSheetOpen = compositionLocalOf<MutableState<Boolean>?> { n
 @Composable
 internal fun Workspace(
     book: WorkspaceBook,
-    client: OrreryClient,
+    client: VadaClient,
     state: PaneListState,
     target: Destination?,
     navigate: (Destination?) -> Unit,

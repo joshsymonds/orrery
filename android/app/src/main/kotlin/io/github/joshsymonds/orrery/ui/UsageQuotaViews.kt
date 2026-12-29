@@ -29,7 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.LlmAccounts
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** Snapshot surfaces only. The inbox retains ownership of navigation and the existing Use confirmation. */
 internal interface UsageQuotaViews {
@@ -81,8 +81,8 @@ internal object SnapshotQuotaViews : UsageQuotaViews {
         spend: SpendTotals?,
     ) {
         UsageAccountsFrame("Account usage", onClose, onOpenAccounts) {
-            spend?.let { Text(billedLine(it), Modifier.padding(horizontal = OrreryTokens.Space.sixteen),
-                color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small) }
+            spend?.let { Text(billedLine(it), Modifier.padding(horizontal = VadaTokens.Space.sixteen),
+                color = VadaTokens.Ink.two, style = VadaTokens.Type.small) }
             val links = quota.storedLinks()
             QuotaRows(quota) { row ->
                 links[row.identity]?.let { id ->
@@ -92,11 +92,11 @@ internal object SnapshotQuotaViews : UsageQuotaViews {
             // A withdrawal removes quota readings, not the stored account or its controls.
             val others = stored?.accounts.orEmpty().filterNot { it.id in links.values }
             if (others.isNotEmpty()) {
-                Column(Modifier.padding(horizontal = OrreryTokens.Space.sixteen)) {
+                Column(Modifier.padding(horizontal = VadaTokens.Space.sixteen)) {
                     QuotaNote("Stored accounts")
                     for (account in others) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(account.name, Modifier.weight(1f), color = OrreryTokens.Ink.one)
+                            Text(account.name, Modifier.weight(1f), color = VadaTokens.Ink.one)
                             StoredControl(account.id, "stored/${account.id}", eligibleUse, stored?.defaultAccount, onUse)
                         }
                     }
@@ -128,15 +128,15 @@ private fun StoredControl(
 }
 
 private val codexColumns = listOf(
-    UsageColumn("primary", "Primary", OrreryTokens.Series.one),
-    UsageColumn("secondary", "Secondary", OrreryTokens.Series.two),
+    UsageColumn("primary", "Primary", VadaTokens.Series.one),
+    UsageColumn("secondary", "Secondary", VadaTokens.Series.two),
 )
 
 @Composable
 private fun AccountBand(quota: QuotaPresentation) {
     val accounts = quota.rows.filter { it.identity.showInUsageBand }
     if (quota.readFailed || quota.mode == QuotaMode.Unavailable) {
-        Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
+        Text("Unavailable", style = VadaTokens.Type.small, color = VadaTokens.Level.warn)
     }
     if (accounts.isEmpty()) {
         when {
@@ -151,19 +151,19 @@ private fun AccountBand(quota: QuotaPresentation) {
         val columns = if (subscription) {
             group.flatMap { row -> row.windows.map { it.key.claim } }.distinct().sorted().map { claim ->
                 UsageColumn(claim, claim.replaceFirstChar { it.titlecase() },
-                    if (claim == "weekly") OrreryTokens.Series.two else OrreryTokens.Series.one)
+                    if (claim == "weekly") VadaTokens.Series.two else VadaTokens.Series.one)
             }
         } else (if (codex) codexColumns else USAGE_COLUMNS).filter { column ->
             group.any { row -> row.windows.any { it.key.claim == column.claim } }
         }
         val weight = USAGE_COLUMNS.size.toFloat() / columns.size.coerceAtLeast(1)
-        val gap = Arrangement.spacedBy(OrreryTokens.Space.four)
+        val gap = Arrangement.spacedBy(VadaTokens.Space.four)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            Text(provider.replaceFirstChar { it.titlecase() } + if (subscription) " · used" else "", Modifier.weight(2f), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+            Text(provider.replaceFirstChar { it.titlecase() } + if (subscription) " · used" else "", Modifier.weight(2f), style = VadaTokens.Type.label, color = VadaTokens.Ink.three)
             for (column in columns) {
-                Text(column.head, Modifier.weight(weight), textAlign = TextAlign.End, style = OrreryTokens.Type.label, color = column.hue)
+                Text(column.head, Modifier.weight(weight), textAlign = TextAlign.End, style = VadaTokens.Type.label, color = column.hue)
             }
-            Text("Resets", Modifier.weight(1f), textAlign = TextAlign.End, style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+            Text("Resets", Modifier.weight(1f), textAlign = TextAlign.End, style = VadaTokens.Type.label, color = VadaTokens.Ink.three)
         }
         for (row in group) {
             val active = row.current == true || row.isDefault == true
@@ -177,8 +177,8 @@ private fun AccountBand(quota: QuotaPresentation) {
                 Column(Modifier.weight(2f)) {
                     Text(
                         name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = if (active) OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold) else OrreryTokens.Type.small,
-                        color = if (active) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
+                        style = if (active) VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold) else VadaTokens.Type.small,
+                        color = if (active) VadaTokens.Ink.one else VadaTokens.Ink.two,
                     )
                     if (subscription && !row.unavailable && row.windows.all { it.freshness == QuotaFreshness.NoReadingYet }) {
                         QuotaNote("No reading yet")
@@ -195,7 +195,7 @@ private fun AccountBand(quota: QuotaPresentation) {
                     Column(
                         if (window == null) cell else cell.testTag(quotaWindowTag("band", row.identity, column.claim)),
                         horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+                        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two),
                     ) {
                         val reading = when {
                             percent != null -> "$percent%"
@@ -205,7 +205,7 @@ private fun AccountBand(quota: QuotaPresentation) {
                         val duration = if (codex) window?.label?.substringAfter(' ', "").orEmpty() else ""
                         Text(
                             if (duration.isEmpty()) reading else "$duration $reading",
-                            style = OrreryTokens.Type.small, color = color ?: OrreryTokens.Ink.one,
+                            style = VadaTokens.Type.small, color = color ?: VadaTokens.Ink.one,
                         )
                         if (percent != null) {
                             val fraction = (percent / 100f).coerceIn(0f, 1f)
@@ -222,7 +222,7 @@ private fun AccountBand(quota: QuotaPresentation) {
                     QuotaReset.Expired -> "Expired"
                     else -> "—"
                 }
-                Text(time, Modifier.weight(1f), textAlign = TextAlign.End, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+                Text(time, Modifier.weight(1f), textAlign = TextAlign.End, style = VadaTokens.Type.small, color = VadaTokens.Ink.three)
             }
         }
     }
@@ -248,12 +248,12 @@ private fun QuotaRows(
     control: @Composable (QuotaRow) -> Unit,
 ) {
     val surface = "sheet"
-    val inset = Modifier.padding(horizontal = OrreryTokens.Space.sixteen)
+    val inset = Modifier.padding(horizontal = VadaTokens.Space.sixteen)
     if (quota.readFailed || quota.mode == QuotaMode.Unavailable) {
-        Text("Unavailable", modifier = inset, style = OrreryTokens.Type.body, color = OrreryTokens.Level.warn)
+        Text("Unavailable", modifier = inset, style = VadaTokens.Type.body, color = VadaTokens.Level.warn)
     } else if (quota.rows.isEmpty()) {
         val message = if (quota.mode == QuotaMode.Complete) "No quota accounts" else "Quota incomplete"
-        Text(message, modifier = inset, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.two)
+        Text(message, modifier = inset, style = VadaTokens.Type.body, color = VadaTokens.Ink.two)
     }
     val counts = quota.rows.groupingBy { it.heading(false) }.eachCount()
     val (accounts, sources) = quota.rows.partition { it.identity.showInUsageBand }
@@ -261,19 +261,19 @@ private fun QuotaRows(
     fun cards(rows: List<QuotaRow>) {
         rows.forEach { row ->
             key(row.identity) {
-                val card = inset.padding(vertical = OrreryTokens.Space.four)
-                    .background(OrreryTokens.Surface.page, RoundedCornerShape(OrreryTokens.Radius.three))
-                    .padding(OrreryTokens.Space.twelve)
+                val card = inset.padding(vertical = VadaTokens.Space.four)
+                    .background(VadaTokens.Surface.page, RoundedCornerShape(VadaTokens.Radius.three))
+                    .padding(VadaTokens.Space.twelve)
                 Column(
                     modifier = card.fillMaxWidth().testTag(quotaRowTag(surface, row.identity)),
-                    verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                    verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             row.heading(counts.getValue(row.heading(false)) > 1),
                             modifier = Modifier.weight(1f),
-                            style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                            color = OrreryTokens.Ink.one,
+                            style = VadaTokens.Type.body.copy(fontWeight = VadaTokens.Font.Weight.bold),
+                            color = VadaTokens.Ink.one,
                         )
                         control(row)
                     }
@@ -285,7 +285,7 @@ private fun QuotaRows(
                         if (markers.isNotEmpty()) QuotaNote(markers.joinToString(" · "))
                     }
                     if (row.unavailable) {
-                        Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
+                        Text("Unavailable", style = VadaTokens.Type.small, color = VadaTokens.Level.warn)
                     }
                     row.windows.forEach { window ->
                         key(window.key) {
@@ -308,7 +308,7 @@ private fun QuotaRows(
 
 @Composable
 private fun QuotaNote(text: String) {
-    Text(text, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+    Text(text, style = VadaTokens.Type.small, color = VadaTokens.Ink.two)
 }
 
 private fun interval(seconds: Long): String = if (seconds < 60) "${seconds}s" else untilWords(seconds)
@@ -316,21 +316,21 @@ private fun interval(seconds: Long): String = if (seconds < 60) "${seconds}s" el
 @Composable
 internal fun WindowReading(window: QuotaWindow, tag: String) {
     val series = USAGE_COLUMNS.find { it.claim == window.key.claim }?.hue
-        ?: if (window.key.claim == "secondary") OrreryTokens.Series.two else OrreryTokens.Series.one
+        ?: if (window.key.claim == "secondary") VadaTokens.Series.two else VadaTokens.Series.one
     val level = if (window.limited == true) UsageLevel.CRIT else window.percent?.let(::levelOf)
     val hue = levelColorOf(level) ?: series
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = OrreryTokens.Space.four).testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+        modifier = Modifier.fillMaxWidth().padding(top = VadaTokens.Space.four).testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
         ) {
-            Text(if (window.key.claim == "7d_oi") "Fable" else window.label, Modifier.weight(1f), style = OrreryTokens.Type.label, color = hue)
+            Text(if (window.key.claim == "7d_oi") "Fable" else window.label, Modifier.weight(1f), style = VadaTokens.Type.label, color = hue)
             if (window.limited == true) LimitedMark()
             window.percent?.let {
-                Text("$it%", style = OrreryTokens.Type.small, color = levelColorOf(level) ?: OrreryTokens.Ink.one)
+                Text("$it%", style = VadaTokens.Type.small, color = levelColorOf(level) ?: VadaTokens.Ink.one)
             }
         }
         window.percent?.let {

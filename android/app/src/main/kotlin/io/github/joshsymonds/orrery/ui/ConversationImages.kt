@@ -30,8 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,12 +50,12 @@ internal fun isWorkspaceImage(path: String): Boolean =
     !path.startsWith("//") && ".." !in path.split('/') && ':' !in path && '\\' !in path &&
         workspaceSuffix.containsMatchIn(path.substringBefore('?').substringBefore('#'))
 
-// Never send the Orrery device or client headers to a remote picture.
+// Never send the Vada device or client headers to a remote picture.
 private val external by lazy { OkHttpClient() }
 private const val MAX_BYTES = 16L * 1024 * 1024
 
 internal data class ConversationImages(
-    val client: OrreryClient,
+    val client: VadaClient,
     val session: String = "",
     val host: String = "",
     val pane: String = "",
@@ -145,7 +145,7 @@ internal fun MediaText(
             if (opened == url) {
                 Dialog(onDismissRequest = { opened = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                     if (picture == null) {
-                        Text("Image unavailable", color = OrreryTokens.Ink.one)
+                        Text("Image unavailable", color = VadaTokens.Ink.one)
                     } else {
                         Image(picture, label, Modifier.fillMaxWidth().clickable { opened = null })
                     }

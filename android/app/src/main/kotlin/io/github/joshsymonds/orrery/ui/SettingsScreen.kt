@@ -34,10 +34,10 @@ import io.github.joshsymonds.orrery.BuildConfig
 import io.github.joshsymonds.orrery.R
 import io.github.joshsymonds.orrery.ServerSettings
 import io.github.joshsymonds.orrery.api.ClientDevice
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.push.PushNotifier
 import io.github.joshsymonds.orrery.push.PushPreferences
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,8 +57,8 @@ internal fun PrimaryButton(label: String, enabled: Boolean, onClick: () -> Unit,
         enabled = enabled,
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
-            containerColor = OrreryTokens.Role.primary,
-            contentColor = OrreryTokens.Ink.onAccent,
+            containerColor = VadaTokens.Role.primary,
+            contentColor = VadaTokens.Ink.onAccent,
         ),
         modifier = modifier.semantics { set(PrimaryAction, true) },
     ) {
@@ -80,7 +80,7 @@ internal sealed interface AddressCheck {
  */
 internal fun checkAddress(address: String, device: ClientDevice): AddressCheck =
     try {
-        val host = OrreryClient(address, device = device).host()?.host.orEmpty()
+        val host = VadaClient(address, device = device).host()?.host.orEmpty()
         AddressCheck.Answered(host.ifEmpty { address.toHttpUrl().host.substringBefore('.') })
     } catch (error: IOException) {
         AddressCheck.NoAnswer
@@ -117,13 +117,13 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
+                    .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
             ) {
-                for (resource in listOf(R.raw.orrery_mono_ofl, R.raw.dm_sans_ofl)) {
+                for (resource in listOf(R.raw.vada_mono_ofl, R.raw.dm_sans_ofl)) {
                     val text = remember(resource) {
                         context.resources.openRawResource(resource).bufferedReader().use { it.readText() }
                     }
-                    Text(text, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                    Text(text, color = VadaTokens.Ink.two, style = VadaTokens.Type.small)
                 }
             }
         } else {
@@ -133,15 +133,15 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-                verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
+                    .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
+                verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.twelve),
             ) {
                 ListItem(
                     title = "Accounts and routes",
                     modifier = Modifier.testTag("open-accounts"),
                     supporting = "Claude accounts, contexts and seats",
                     onClick = onOpenAccounts,
-                    end = { Text("›", color = OrreryTokens.Ink.three) },
+                    end = { Text("›", color = VadaTokens.Ink.three) },
                 )
                 SectionHead("Server")
                 Field(
@@ -181,9 +181,9 @@ fun SettingsScreen(
                 SectionHead("About")
                 ListItem(
                     title = "Font licence",
-                    supporting = "DM Sans and Orrery Mono (a subset of Maple Mono NF)",
+                    supporting = "DM Sans and Vada Mono (a subset of Maple Mono NF)",
                     onClick = { licence = true },
-                    end = { Text("›", color = OrreryTokens.Ink.three) },
+                    end = { Text("›", color = VadaTokens.Ink.three) },
                 )
                 ListItem(title = "Version", supporting = BuildConfig.VERSION_NAME)
             }

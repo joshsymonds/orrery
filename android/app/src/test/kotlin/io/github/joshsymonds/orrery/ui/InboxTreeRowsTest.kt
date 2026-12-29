@@ -58,7 +58,7 @@ class InboxTreeRowsTest {
         questionHash = "",
         newestReply = newestReply,
         headless = true,
-        orreryId = "conv-1",
+        vadaId = "conv-1",
     )
 
     private fun convo(pane: Pane = paneOf()) = Convo(key = CONVO_KEY, pane = pane)

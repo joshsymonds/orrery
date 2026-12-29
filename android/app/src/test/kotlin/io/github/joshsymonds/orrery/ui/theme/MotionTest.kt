@@ -53,21 +53,21 @@ class MotionTest {
             assertEquals("${move.name} duration", move.millis, tween?.durationMillis)
             assertSame("${move.name} easing", move.easing, tween?.easing)
             val reduced = move.spec<Float>(animated = false) as? TweenSpec<*>
-            assertEquals("${move.name} reduced duration", OrreryTokens.Motion.Reduced.millis, reduced?.durationMillis)
-            assertSame("${move.name} reduced easing", OrreryTokens.Motion.Ease.linear, reduced?.easing)
+            assertEquals("${move.name} reduced duration", VadaTokens.Motion.Reduced.millis, reduced?.durationMillis)
+            assertSame("${move.name} reduced easing", VadaTokens.Motion.Ease.linear, reduced?.easing)
         }
     }
 
     @Test
     fun movesReadTheMotionTokens() {
         val timings = mapOf(
-            Move.PRESS to OrreryTokens.Motion.Move.press,
-            Move.STATE to OrreryTokens.Motion.Move.state,
-            Move.LAYOUT to OrreryTokens.Motion.Move.layout,
-            Move.DRILL to OrreryTokens.Motion.Move.drill,
-            Move.LEAVE to OrreryTokens.Motion.Move.leave,
-            Move.RISE to OrreryTokens.Motion.Move.rise,
-            Move.FOLD to OrreryTokens.Motion.Move.fold,
+            Move.PRESS to VadaTokens.Motion.Move.press,
+            Move.STATE to VadaTokens.Motion.Move.state,
+            Move.LAYOUT to VadaTokens.Motion.Move.layout,
+            Move.DRILL to VadaTokens.Motion.Move.drill,
+            Move.LEAVE to VadaTokens.Motion.Move.leave,
+            Move.RISE to VadaTokens.Motion.Move.rise,
+            Move.FOLD to VadaTokens.Motion.Move.fold,
         )
         timings.forEach { (move, timing) ->
             assertEquals("${move.name} millis", timing.millis, move.millis)
@@ -79,12 +79,12 @@ class MotionTest {
     fun riseSpecWaitsTheRiseDelayThenTweensTheRiseAndIsOneReducedStepUnanimated() {
         val rise = riseSpec<Float>(animated = true) as? TweenSpec<*>
         assertEquals("rise duration", Move.RISE.millis, rise?.durationMillis)
-        assertEquals("rise delay", OrreryTokens.Motion.Delay.rise, rise?.delay)
+        assertEquals("rise delay", VadaTokens.Motion.Delay.rise, rise?.delay)
         assertSame("rise easing", Move.RISE.easing, rise?.easing)
         val reduced = riseSpec<Float>(animated = false) as? TweenSpec<*>
-        assertEquals("reduced duration", OrreryTokens.Motion.Reduced.millis, reduced?.durationMillis)
+        assertEquals("reduced duration", VadaTokens.Motion.Reduced.millis, reduced?.durationMillis)
         assertEquals("reduced has no delay", 0, reduced?.delay)
-        assertSame("reduced easing", OrreryTokens.Motion.Ease.linear, reduced?.easing)
+        assertSame("reduced easing", VadaTokens.Motion.Ease.linear, reduced?.easing)
     }
 
     @Test
@@ -96,11 +96,11 @@ class MotionTest {
             AnimationVector1D(1f),
             AnimationVector1D(0f),
         ).value
-        val half = OrreryTokens.Motion.Loop.pulse / 2
+        val half = VadaTokens.Motion.Loop.pulse / 2
         assertEquals(0f, valueAt(0), 0f)
         assertEquals("one half pulse reaches the target", 1f, valueAt(half), 0f)
         assertEquals("a quarter pulse is halfway on the linear ease", 0.5f, valueAt(half / 2), 0.001f)
-        assertEquals("a whole pulse returns to the start", 0f, valueAt(OrreryTokens.Motion.Loop.pulse), 0f)
+        assertEquals("a whole pulse returns to the start", 0f, valueAt(VadaTokens.Motion.Loop.pulse), 0f)
     }
 
     @Test

@@ -29,7 +29,7 @@ private val wordsByShortName: Map<String, ToolWords> = mapOf(
 )
 
 /**
- * The tool named in plain words. An MCP name such as `mcp__orrery__step_start`
+ * The tool named in plain words. An MCP name such as `mcp__vada__step_start`
  * is read by its short name, the part after its last `__`; a tool not in the
  * table answers its short name.
  */

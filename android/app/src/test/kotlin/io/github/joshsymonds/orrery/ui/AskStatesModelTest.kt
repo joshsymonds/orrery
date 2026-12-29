@@ -17,7 +17,7 @@ private fun pane(
     question: String = "",
     id: String = PANE_ID,
     state: String = "waiting",
-    orreryId: String = "orrery-1",
+    vadaId: String = "vada-1",
     headless: Boolean = false,
     putOff: Boolean = false,
 ): Pane = Pane(
@@ -36,7 +36,7 @@ private fun pane(
     question = question,
     questionHash = QUESTION_HASH,
     headless = headless,
-    orreryId = orreryId,
+    vadaId = vadaId,
     putOff = putOff,
 )
 
@@ -160,12 +160,12 @@ class AskStatesModelTest {
     }
 
     @Test
-    fun tmuxPaneArchivesByOrreryIdAndHasNoArchiveWithout() {
+    fun tmuxPaneArchivesByVadaIdAndHasNoArchiveWithout() {
         assertEquals(
-            Pair("session", "orrery-1"),
+            Pair("session", "vada-1"),
             paneAsk(pane("Synthetic plain question?"))!!.archive,
         )
-        assertNull(paneAsk(pane("Synthetic plain question?", orreryId = ""))!!.archive)
+        assertNull(paneAsk(pane("Synthetic plain question?", vadaId = ""))!!.archive)
     }
 
     @Test

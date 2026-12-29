@@ -23,8 +23,8 @@ import androidx.compose.ui.test.performScrollTo
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitNone
@@ -64,7 +64,7 @@ private const val NOTHING_CHANGED = "Nothing changed."
 private const val NOT_ANSWERED = "the server did not answer."
 private const val REFUSED = "the server refused it."
 private const val REFUSED_BOOM = "the server refused it. boom."
-private const val NOT_ANSWERED_BY_ORRERYD = "the server did not answer. orreryd is not taking keys."
+private const val NOT_ANSWERED_BY_VADAD = "the server did not answer. vadad is not taking keys."
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -117,7 +117,7 @@ class QuickKeysTest {
 
     @Test
     fun rowLabelsAreTheSevenKeysInOrder() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setQuickKeys(server)
             val labels = composeRule.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { node ->
                 node.config[SemanticsProperties.Text].joinToString("") { it.text }
@@ -128,7 +128,7 @@ class QuickKeysTest {
 
     @Test
     fun eachButtonPostsItsKeyWithoutExpectQuestion() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
 
@@ -149,7 +149,7 @@ class QuickKeysTest {
 
     @Test
     fun refusedKeyShowsItsNoteInErrorToneWithNoOkNote() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.failSends(Code.INTERNAL_ERROR, "boom")
             setQuickKeys(server)
 
@@ -161,7 +161,7 @@ class QuickKeysTest {
 
     @Test
     fun promptChangedShowsItsKeyRefusedNote() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.failSends(Code.ABORTED, "question refused")
             setQuickKeys(server)
 
@@ -172,7 +172,7 @@ class QuickKeysTest {
 
     @Test
     fun unansweredKeyShowsDidNotAnswerNote() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.drop(INBOX_SEND_PATH)
             setQuickKeys(server)
 
@@ -184,18 +184,18 @@ class QuickKeysTest {
 
     @Test
     fun unavailableAnswerSaysDidNotAnswer() {
-        FakeOrreryServer().use { server ->
-            server.failSends(Code.UNAVAILABLE, "orreryd is not taking keys")
+        FakeVadaServer().use { server ->
+            server.failSends(Code.UNAVAILABLE, "vadad is not taking keys")
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Ctrl-C").performClick()
-            awaitNote(NoteTone.Error, notSentNote("Ctrl-C", NOT_ANSWERED_BY_ORRERYD))
+            awaitNote(NoteTone.Error, notSentNote("Ctrl-C", NOT_ANSWERED_BY_VADAD))
         }
     }
 
     @Test
     fun laterRefusedSendReplacesTheErrorNote() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.failSends(Code.INTERNAL_ERROR, "boom")
             setQuickKeys(server)
 
@@ -208,7 +208,7 @@ class QuickKeysTest {
 
     @Test
     fun errorNoteStaysAcrossALaterSendInFlightAndLeavesWhenAKeyLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             // The Enter send is held until the test releases it, so the note is judged while that send is in flight.
             val release = CountDownLatch(1)
             FakeInbox(server).answerSends { message ->
@@ -242,7 +242,7 @@ class QuickKeysTest {
 
     @Test
     fun tapRecordsOneLongPressHaptic() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
 
@@ -255,7 +255,7 @@ class QuickKeysTest {
 
     @Test
     fun twoTapsRecordTwoHaptics() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
 
@@ -270,7 +270,7 @@ class QuickKeysTest {
 
     @Test
     fun tappedKeyFlashesForThreeHundredMillisecondsAndNoOtherKey() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
             composeRule.mainClock.autoAdvance = false
@@ -291,7 +291,7 @@ class QuickKeysTest {
 
     @Test
     fun secondTapRestartsTheFlash() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
             composeRule.mainClock.autoAdvance = false
@@ -311,7 +311,7 @@ class QuickKeysTest {
 
     @Test
     fun failedSendStillRecordsHapticAndFlashes() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.failSends(Code.INTERNAL_ERROR, "boom")
             setQuickKeys(server)
             composeRule.mainClock.autoAdvance = false
@@ -330,7 +330,7 @@ class QuickKeysTest {
 
     @Test
     fun escSentThenStateMovingToDoneReadsSentAndThePaneNow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
@@ -348,7 +348,7 @@ class QuickKeysTest {
 
     @Test
     fun aChangedTimeInsideTheWindowReadsThePaneWorking() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
@@ -365,7 +365,7 @@ class QuickKeysTest {
 
     @Test
     fun emptyStateInsideTheWindowReadsThePaneEnded() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
@@ -382,7 +382,7 @@ class QuickKeysTest {
 
     @Test
     fun refusedSendShowsItsNoteAndOpensNoWindow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.failSends(Code.INTERNAL_ERROR, "boom")
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
@@ -404,7 +404,7 @@ class QuickKeysTest {
 
     @Test
     fun ctrlCWithNoChangeReadsNothingChangedOnlyAfterFiveSeconds() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
@@ -428,7 +428,7 @@ class QuickKeysTest {
 
     @Test
     fun unchangedReadAfterWindowWithoutInsideChangeReadsNothingChanged() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
@@ -446,7 +446,7 @@ class QuickKeysTest {
 
     @Test
     fun readFindingTheStateMovedReadsItsNowText() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "done", changed = CHANGED_AT)
             setQuickKeys(server)
@@ -465,7 +465,7 @@ class QuickKeysTest {
 
     @Test
     fun failedPaneReadShowsNothing() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             server.fail(PANES_PATH, Code.INTERNAL_ERROR, "boom")
             setQuickKeys(server)
@@ -486,7 +486,7 @@ class QuickKeysTest {
 
     @Test
     fun secondEscAtThreeSecondsRestartsTheWindow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
@@ -516,7 +516,7 @@ class QuickKeysTest {
 
     @Test
     fun aTapClearsAShownResult() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
@@ -537,7 +537,7 @@ class QuickKeysTest {
 
     @Test
     fun aTapCancelsAnOpenWindow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
@@ -562,7 +562,7 @@ class QuickKeysTest {
 
     @Test
     fun otherKeysNeverShowAResult() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
@@ -586,7 +586,7 @@ class QuickKeysTest {
 
     @Test
     fun keysFoldAwayWhileTheDraftHasTextAndReturnWhenItClears() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val shown = ShownPane().apply { draftPresent = true }
             setQuickKeys(server, shown)
             composeRule.waitForIdle()
@@ -600,7 +600,7 @@ class QuickKeysTest {
         }
     }
 
-    private fun servePane(server: FakeOrreryServer, state: String, changed: Long) {
+    private fun servePane(server: FakeVadaServer, state: String, changed: Long) {
         server.respond(
             PANES_PATH,
             PanesListResponse.newBuilder()
@@ -609,10 +609,10 @@ class QuickKeysTest {
         )
     }
 
-    private fun keyRequests(server: FakeOrreryServer): Int =
+    private fun keyRequests(server: FakeVadaServer): Int =
         server.requests.count { it.method == "POST" && it.rawPath == INBOX_SEND_PATH }
 
-    private fun panesRequests(server: FakeOrreryServer): Int =
+    private fun panesRequests(server: FakeVadaServer): Int =
         server.requests.count { it.method == "POST" && it.rawPath == PANES_PATH }
 
     /**
@@ -649,8 +649,8 @@ class QuickKeysTest {
         composeRule.onNode(hasText(label) and hasClickAction()).fetchSemanticsNode()
             .config.getOrElse(Flashing) { false }
 
-    private fun setQuickKeys(server: FakeOrreryServer, shown: ShownPane = ShownPane()) {
-        val client = OrreryClient(server.baseUrl, device = device)
+    private fun setQuickKeys(server: FakeVadaServer, shown: ShownPane = ShownPane()) {
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             CompositionLocalProvider(LocalHapticFeedback provides haptic) {
                 QuickKeys(
@@ -712,7 +712,7 @@ private fun deliveredReceipt(message: ClientMessage): MessageReceiptProto =
     receipt(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
 
 /** Answers each Inbox.Send with a failed receipt of [code] and [reason], as a key the server refused is answered. */
-private fun FakeOrreryServer.failSends(code: Code, reason: String) {
+private fun FakeVadaServer.failSends(code: Code, reason: String) {
     FakeInbox(this).answerSends { message ->
         receipt(message, ReceiptStateProto.RECEIPT_STATE_FAILED, code.codeName, reason)
     }

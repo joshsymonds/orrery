@@ -22,8 +22,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ConversationDelta
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.SessionOlderPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -75,7 +75,7 @@ internal class ConversationHistory(
         val start = generation
         val page = try {
             withContext(Dispatchers.IO) { fetch(asked) }
-        } catch (failure: OrreryCallException) {
+        } catch (failure: VadaCallException) {
             if (failure.code != Code.FAILED_PRECONDITION) throw failure
             // A pane switched transcripts. Its next reset supplies the new cursor.
             SessionOlderPage(emptyList(), 0, false)
@@ -127,7 +127,7 @@ internal fun EarlierMessages(history: ConversationHistory, list: LazyListState, 
 
 /** A saved transcript is read-only until the first fresh delta. It sends no seen mark or acknowledgement. */
 @Composable
-internal fun ConversationPreview(client: OrreryClient, history: ConversationHistory, now: Long) {
+internal fun ConversationPreview(client: VadaClient, history: ConversationHistory, now: Long) {
     var items by remember(history) { mutableStateOf(history.resume?.shownItems().orEmpty()) }
     LaunchedEffect(history) {
         if (items.isEmpty()) items = withContext(Dispatchers.IO) { client.preview(history.key) }

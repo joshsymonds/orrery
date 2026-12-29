@@ -45,7 +45,7 @@ sealed interface ListChange {
     data object Refresh : ListChange
 
     /** An event that changes the rows of the list. */
-    data class Event(val event: OrreryEvent) : ListChange
+    data class Event(val event: VadaEvent) : ListChange
 }
 
 /**
@@ -60,7 +60,7 @@ sealed interface ListChange {
  * by its push, not by the streams, and [shade] cancels it when the alert is seen or cleared.
  */
 class LiveStreams(
-    private val client: OrreryClient,
+    private val client: VadaClient,
     private val identity: DeviceIdentity,
     val book: AlertBook,
     private val shade: AlertShade,
@@ -303,7 +303,7 @@ class LiveStreams(
     private fun handleEvent(event: WatchResponse) {
         watchSeq.update { maxOf(it ?: event.seq, event.seq) }
         if (event.changesRows()) {
-            listSignals.trySend(ListChange.Event(OrreryEvent(event.seq, event.sessionId, event.eventCase)))
+            listSignals.trySend(ListChange.Event(VadaEvent(event.seq, event.sessionId, event.eventCase)))
         }
     }
 

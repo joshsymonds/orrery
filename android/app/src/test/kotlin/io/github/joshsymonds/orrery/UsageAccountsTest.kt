@@ -21,8 +21,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.UsageReplayEvent
@@ -91,8 +91,8 @@ class UsageAccountsTest {
     private val active = mutableStateOf<Phone?>(null)
 
     private class Phone(val scenario: UsageReplayScenario, val controls: Boolean) {
-        val server = FakeOrreryServer()
-        val client = OrreryClient(server.baseUrl)
+        val server = FakeVadaServer()
+        val client = VadaClient(server.baseUrl)
         var now = scenario.steps.first().now
         val owner = HandLifecycleOwner()
         val environment = if (controls) {

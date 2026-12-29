@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** Semantics key: the colour an offline host's dashed ring is drawn in, on the ring's node. */
 val HostRingColourKey = SemanticsPropertyKey<Color>("HostRingColour")
@@ -35,18 +35,18 @@ internal fun HostLabel(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         Row(
             modifier = modifier.then(Modifier.testTag("host-label").semantics(mergeDescendants = true) {}),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
         ) {
-            BlockGlyph(BlockIcon.Host, OrreryTokens.Ink.four)
+            BlockGlyph(BlockIcon.Host, VadaTokens.Ink.four)
             Text(
                 text = name,
-                color = OrreryTokens.Ink.two,
-                style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                color = VadaTokens.Ink.two,
+                style = VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold),
                 maxLines = 1,
             )
         }
@@ -78,13 +78,13 @@ private fun GreyMark(tag: String, words: String, ring: Boolean, modifier: Modifi
     Row(
         modifier = modifier.testTag(tag).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
     ) {
         if (ring) UnreachableRing()
         Text(
             text = words,
-            color = OrreryTokens.Ink.three,
-            style = OrreryTokens.Type.small,
+            color = VadaTokens.Ink.three,
+            style = VadaTokens.Type.small,
             maxLines = 1,
         )
     }
@@ -93,10 +93,10 @@ private fun GreyMark(tag: String, words: String, ring: Boolean, modifier: Modifi
 /** The dashed hollow ring that marks an offline host, in the grey ink, on the icon's size. */
 @Composable
 private fun UnreachableRing() {
-    val ring = OrreryTokens.Ink.three
-    Canvas(modifier = Modifier.size(OrreryTokens.Size.icon).semantics { set(HostRingColourKey, ring) }) {
-        val width = (OrreryTokens.Size.hairline * 2).toPx()
-        val dash = (OrreryTokens.Size.hairline * 3).toPx()
+    val ring = VadaTokens.Ink.three
+    Canvas(modifier = Modifier.size(VadaTokens.Size.icon).semantics { set(HostRingColourKey, ring) }) {
+        val width = (VadaTokens.Size.hairline * 2).toPx()
+        val dash = (VadaTokens.Size.hairline * 3).toPx()
         drawCircle(
             color = ring,
             radius = size.minDimension / 2f - width / 2f,

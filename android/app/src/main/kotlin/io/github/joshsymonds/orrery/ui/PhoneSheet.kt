@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.ui.theme.Move
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.foldFadeSpec
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import io.github.joshsymonds.orrery.ui.theme.riseFadeSpec
@@ -113,7 +113,7 @@ internal data class SheetPose(val scaleY: Float, val offsetY: Dp, val alpha: Flo
         val REST = SheetPose(1f, 0.dp, 1f)
 
         /** Where round 8's sheet folds when it leaves: 0.15 of its height, lifted by one rise distance, and transparent. */
-        val FOLDED = SheetPose(0.15f, -OrreryTokens.Motion.Distance.rise, 0f)
+        val FOLDED = SheetPose(0.15f, -VadaTokens.Motion.Distance.rise, 0f)
     }
 }
 
@@ -144,18 +144,18 @@ internal var SemanticsPropertyReceiver.sheetFade: Float
     }
 
 /** The head's inset from the sides of the sheet, as the conversation's title row insets its own. */
-private val HEAD_INSET: Dp = OrreryTokens.Space.twelve + OrreryTokens.Space.two
+private val HEAD_INSET: Dp = VadaTokens.Space.twelve + VadaTokens.Space.two
 
 /**
  * The phone sheet round 8 draws over the dimmed conversation on touch: nothing while no sheet has been open, otherwise a
  * strip of the scrim across the top, which a press closes the sheet on, and below it the column on the side's ground,
  * rounded at its left corners and tagged [PHONE_SHEET_TAG], with the bracket's spine down its left side and its foot under
- * it, each [OrreryTokens.Space.eight] across. The sheet carries its pose, and its head row holds the glyph, the kind word,
+ * it, each [VadaTokens.Space.eight] across. The sheet carries its pose, and its head row holds the glyph, the kind word,
  * the name, and the close control at its right end, over the state line. The [body] of the thing fills the rest of the
  * sheet. The close control and the back gesture call [onClose] while the sheet is open.
  *
  * [view] is what the sheet is open on, null while it is closed. Opening holds the sheet at [SheetPose.FOLDED] for
- * [OrreryTokens.Motion.Delay.rise], then unfolds it to [SheetPose.REST] over [Move.RISE], its opacity solid 30% of the way
+ * [VadaTokens.Motion.Delay.rise], then unfolds it to [SheetPose.REST] over [Move.RISE], its opacity solid 30% of the way
  * through, and fades the band and the bracket in over [Move.STATE]. Closing folds the sheet back into the band over
  * [Move.FOLD], its opacity solid until 70% of the way through, and fades the band and the bracket out over [Move.LEAVE];
  * the sheet leaves the composition only once the fold is done. A switch to another thing keeps the sheet and its band at
@@ -220,9 +220,9 @@ internal fun PhoneSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(OrreryTokens.Space.twentyFour)
+                .height(VadaTokens.Space.twentyFour)
                 .graphicsLayer { alpha = fading }
-                .background(Color.Black.copy(alpha = OrreryTokens.Alpha.scrim))
+                .background(Color.Black.copy(alpha = VadaTokens.Alpha.scrim))
                 .testTag(SHEET_BAND_TAG)
                 .semantics { sheetFade = fading },
         ) {
@@ -238,12 +238,12 @@ internal fun PhoneSheet(
                 .weight(1f)
                 .fillMaxWidth()
                 // The bracket's ground, which shows at the sheet's rounded corners, fades with the band.
-                .drawBehind { drawRect(OrreryTokens.Surface.raised, alpha = fading) },
+                .drawBehind { drawRect(VadaTokens.Surface.raised, alpha = fading) },
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(OrreryTokens.Space.eight)
+                    .width(VadaTokens.Space.eight)
                     .testTag(SHEET_SPINE_TAG),
             ) {}
             // The node the sheet's semantics read is laid out where the sheet rests; the column in it is drawn at the pose.
@@ -264,8 +264,8 @@ internal fun PhoneSheet(
                             transformOrigin = TransformOrigin(0.5f, 0f)
                         }
                         .background(
-                            OrreryTokens.Surface.side,
-                            RoundedCornerShape(topStart = OrreryTokens.Radius.three, bottomStart = OrreryTokens.Radius.three),
+                            VadaTokens.Surface.side,
+                            RoundedCornerShape(topStart = VadaTokens.Radius.three, bottomStart = VadaTokens.Radius.three),
                         ),
                 ) {
                     SheetHeadRows(shown.head, onClose)
@@ -288,9 +288,9 @@ internal fun PhoneSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(OrreryTokens.Space.eight)
+                .height(VadaTokens.Space.eight)
                 .graphicsLayer { alpha = fading }
-                .background(OrreryTokens.Surface.raised)
+                .background(VadaTokens.Surface.raised)
                 .testTag(SHEET_FOOT_TAG),
         ) {}
     }
@@ -357,42 +357,42 @@ private fun SheetHeadRows(head: SheetHead, onClose: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind {
-                val edge = OrreryTokens.Size.hairline.toPx()
-                drawLine(OrreryTokens.Line.soft, Offset(0f, size.height - edge / 2), Offset(size.width, size.height - edge / 2), edge)
+                val edge = VadaTokens.Size.hairline.toPx()
+                drawLine(VadaTokens.Line.soft, Offset(0f, size.height - edge / 2), Offset(size.width, size.height - edge / 2), edge)
             }
-            .padding(start = HEAD_INSET, end = HEAD_INSET, top = OrreryTokens.Space.eight, bottom = OrreryTokens.Space.eight),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            .padding(start = HEAD_INSET, end = HEAD_INSET, top = VadaTokens.Space.eight, bottom = VadaTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().testTag(SHEET_HEAD_TAG),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             Row(
                 modifier = Modifier
                     .testTag(SHEET_KIND_DIVIDER_TAG)
                     .drawBehind {
-                        val edge = OrreryTokens.Size.hairline.toPx()
-                        drawLine(OrreryTokens.Line.soft, Offset(size.width - edge / 2, 0f), Offset(size.width - edge / 2, size.height), edge)
+                        val edge = VadaTokens.Size.hairline.toPx()
+                        drawLine(VadaTokens.Line.soft, Offset(size.width - edge / 2, 0f), Offset(size.width - edge / 2, size.height), edge)
                     }
-                    .padding(end = OrreryTokens.Space.twelve),
+                    .padding(end = VadaTokens.Space.twelve),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             ) {
                 StateGlyph(head.glyph)
                 Text(
                     head.kind.inLabelCase(),
                     modifier = Modifier.testTag(SHEET_KIND_TAG),
-                    style = OrreryTokens.Type.label,
-                    color = OrreryTokens.Ink.three,
+                    style = VadaTokens.Type.label,
+                    color = VadaTokens.Ink.three,
                     maxLines = 1,
                 )
             }
             Text(
                 head.name,
                 modifier = Modifier.testTag(SHEET_NAME_TAG).weight(1f),
-                style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                color = OrreryTokens.Ink.one,
+                style = VadaTokens.Type.body.copy(fontWeight = VadaTokens.Font.Weight.bold),
+                color = VadaTokens.Ink.one,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -416,16 +416,16 @@ private const val CLOSE_STROKE = 1.5f / 16f
 // it shows no words. It calls [onClose].
 @Composable
 private fun SheetCloseButton(onClose: () -> Unit) {
-    val ink = OrreryTokens.Ink.two
+    val ink = VadaTokens.Ink.two
     Box(
         modifier = Modifier
             .testTag(SHEET_CLOSE_TAG)
-            .size(OrreryTokens.Size.controlTouch)
+            .size(VadaTokens.Size.controlTouch)
             .clickable(role = Role.Button, onClick = onClose)
             .semantics { contentDescription = "Close" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(OrreryTokens.Size.icon)) {
+        Canvas(modifier = Modifier.size(VadaTokens.Size.icon)) {
             val inset = size.width * CLOSE_INSET
             val stroke = size.width * CLOSE_STROKE
             drawLine(ink, Offset(inset, inset), Offset(size.width - inset, size.height - inset), stroke, StrokeCap.Round)

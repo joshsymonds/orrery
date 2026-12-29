@@ -28,7 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -44,16 +44,16 @@ internal data class UsageColumn(val claim: String, val head: String, val hue: Co
 
 /** The window columns in the order the band and the sheet draw them: 5h, 7d, and Fable, which is the 7d_oi claim. */
 internal val USAGE_COLUMNS: List<UsageColumn> = listOf(
-    UsageColumn(claim = "5h", head = "5h", hue = OrreryTokens.Series.one),
-    UsageColumn(claim = "7d", head = "7d", hue = OrreryTokens.Series.two),
-    UsageColumn(claim = "7d_oi", head = "Fable", hue = OrreryTokens.Series.three),
+    UsageColumn(claim = "5h", head = "5h", hue = VadaTokens.Series.one),
+    UsageColumn(claim = "7d", head = "7d", hue = VadaTokens.Series.two),
+    UsageColumn(claim = "7d_oi", head = "Fable", hue = VadaTokens.Series.three),
 )
 
 /** The width of each window column: the meter bar's width, so a value lines up over its bar. */
-private val WINDOW_WIDTH: Dp = OrreryTokens.Size.meterBarWidth
+private val WINDOW_WIDTH: Dp = VadaTokens.Size.meterBarWidth
 
 /** The width of the last column, which holds a reset, a lift or an age. */
-private val LAST_WIDTH: Dp = OrreryTokens.Space.sixteen * 4
+private val LAST_WIDTH: Dp = VadaTokens.Space.sixteen * 4
 
 /** The head of the last column. */
 private const val LAST_HEAD = "resets"
@@ -88,8 +88,8 @@ internal fun windowValueOf(window: UsageWindow?): String = window?.percent?.let 
 
 /** The level colour of a window, when it is warn or crit; null for ok, which draws in the series colour. */
 internal fun levelColorOf(level: UsageLevel?): Color? = when (level) {
-    UsageLevel.WARN -> OrreryTokens.Level.warn
-    UsageLevel.CRIT -> OrreryTokens.Level.crit
+    UsageLevel.WARN -> VadaTokens.Level.warn
+    UsageLevel.CRIT -> VadaTokens.Level.crit
     UsageLevel.OK, null -> null
 }
 
@@ -118,7 +118,7 @@ internal fun UsageBand(
     unavailable: Boolean = false,
 ) {
     UsageBandFrame(spend, onOpen, modifier) {
-        if (unavailable) Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
+        if (unavailable) Text("Unavailable", style = VadaTokens.Type.small, color = VadaTokens.Level.warn)
         BandHeads()
         rows.forEach { row -> BandRow(row, now) }
     }
@@ -134,21 +134,21 @@ internal fun UsageBandFrame(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.three))
-            .background(OrreryTokens.Surface.well)
+            .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.four)
+            .clip(RoundedCornerShape(VadaTokens.Radius.three))
+            .background(VadaTokens.Surface.well)
             .testTag(USAGE_BAND_TAG)
             .clickable(onClick = onOpen)
-            .padding(OrreryTokens.Space.eight),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            .padding(VadaTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
     ) {
         content()
         spend?.let { totals ->
             Text(
                 billedLine(totals),
-                modifier = Modifier.fillMaxWidth().padding(top = OrreryTokens.Space.four),
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.three,
+                modifier = Modifier.fillMaxWidth().padding(top = VadaTokens.Space.four),
+                style = VadaTokens.Type.small,
+                color = VadaTokens.Ink.three,
             )
         }
     }
@@ -160,21 +160,21 @@ private fun BandHeads() {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         Text(
             "Claude",
             modifier = Modifier.weight(1f),
-            style = OrreryTokens.Type.label,
-            color = OrreryTokens.Ink.three,
+            style = VadaTokens.Type.label,
+            color = VadaTokens.Ink.three,
         )
         USAGE_COLUMNS.forEach { column ->
             Box(modifier = Modifier.width(WINDOW_WIDTH), contentAlignment = Alignment.CenterEnd) {
-                Text(column.head, style = OrreryTokens.Type.label, color = column.hue, maxLines = 1)
+                Text(column.head, style = VadaTokens.Type.label, color = column.hue, maxLines = 1)
             }
         }
         Box(modifier = Modifier.width(LAST_WIDTH), contentAlignment = Alignment.CenterEnd) {
-            Text(LAST_HEAD, style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three, maxLines = 1)
+            Text(LAST_HEAD, style = VadaTokens.Type.label, color = VadaTokens.Ink.three, maxLines = 1)
         }
     }
 }
@@ -185,20 +185,20 @@ private fun BandRow(row: UsageRow, now: Long) {
     Row(
         modifier = Modifier.fillMaxWidth().testTag(usageRowTag(row.account.name)),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             Text(
                 row.account.name,
                 modifier = Modifier.weight(1f, fill = false),
-                style = OrreryTokens.Type.small.copy(
-                    fontWeight = if (row.isDefault) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular,
+                style = VadaTokens.Type.small.copy(
+                    fontWeight = if (row.isDefault) VadaTokens.Font.Weight.bold else VadaTokens.Font.Weight.regular,
                 ),
-                color = if (row.isDefault) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
+                color = if (row.isDefault) VadaTokens.Ink.one else VadaTokens.Ink.two,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -210,8 +210,8 @@ private fun BandRow(row: UsageRow, now: Long) {
         Box(modifier = Modifier.width(LAST_WIDTH), contentAlignment = Alignment.CenterEnd) {
             Text(
                 lastWordsOf(row.last, now),
-                style = OrreryTokens.Type.small,
-                color = if (row.stale) OrreryTokens.Ink.two else OrreryTokens.Ink.three,
+                style = VadaTokens.Type.small,
+                color = if (row.stale) VadaTokens.Ink.two else VadaTokens.Ink.three,
                 maxLines = 1,
             )
         }
@@ -221,10 +221,10 @@ private fun BandRow(row: UsageRow, now: Long) {
 /** The limited mark after a limited account's name: two bars, as the wireframe's pause glyph draws them. */
 @Composable
 internal fun LimitedMark() {
-    Canvas(Modifier.size(OrreryTokens.Space.twelve).semantics { contentDescription = "limited" }) {
+    Canvas(Modifier.size(VadaTokens.Space.twelve).semantics { contentDescription = "limited" }) {
         val unit = size.width / MARK_GRID
         val stroke = MARK_STROKE * unit
-        val color = OrreryTokens.State.limited
+        val color = VadaTokens.State.limited
         drawLine(color, Offset(6f * unit, 4.5f * unit), Offset(6f * unit, 11.5f * unit), stroke, StrokeCap.Round)
         drawLine(color, Offset(10f * unit, 4.5f * unit), Offset(10f * unit, 11.5f * unit), stroke, StrokeCap.Round)
     }
@@ -240,27 +240,27 @@ private fun WindowCell(window: UsageWindow?, column: UsageColumn) {
     Column(
         modifier = Modifier.width(WINDOW_WIDTH),
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two),
     ) {
         Text(
             windowValueOf(window),
-            style = OrreryTokens.Type.small,
-            color = level ?: OrreryTokens.Ink.one,
+            style = VadaTokens.Type.small,
+            color = level ?: VadaTokens.Ink.one,
             maxLines = 1,
         )
         MeterBar(fraction = fillOf(window), hue = level ?: column.hue)
     }
 }
 
-/** A meter bar [OrreryTokens.Size.meterBarHeight] tall on the soft line colour, filled to [fraction] in [hue]. */
+/** A meter bar [VadaTokens.Size.meterBarHeight] tall on the soft line colour, filled to [fraction] in [hue]. */
 @Composable
 internal fun MeterBar(fraction: Float, hue: Color, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(OrreryTokens.Size.meterBarHeight)
+            .height(VadaTokens.Size.meterBarHeight)
             .clip(CircleShape)
-            .background(OrreryTokens.Line.soft),
+            .background(VadaTokens.Line.soft),
     ) {
         Box(
             modifier = Modifier

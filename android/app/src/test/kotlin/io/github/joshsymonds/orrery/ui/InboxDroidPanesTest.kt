@@ -7,15 +7,15 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryMono
+import io.github.joshsymonds.orrery.ui.theme.VadaMono
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 
 // The inbox draws a tmux pane only while a Claude session is bound to it or claude runs in it unbound. A plain terminal
 // draws no row; an unbound pane draws the broken glyph and the line that tells its owner to restart it. Rows come from
-// invented panes served by FakeOrreryServer, at a synthetic clock. Queries read the unmerged tree, since a clickable row
+// invented panes served by FakeVadaServer, at a synthetic clock. Queries read the unmerged tree, since a clickable row
 // merges its children.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -85,11 +85,11 @@ class InboxDroidPanesTest {
 
     @Test
     fun aTerminalWithNoClaudeSessionDrawsNoRowAndAnUnboundPaneDrawsTheBrokenGlyphAndTheRestartLine() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
             server.respond(PANES_LIST, panesBody())
             server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             composeRule.setContent {
                 MaterialTheme {
                     PaneListScreen(
@@ -132,7 +132,7 @@ class InboxDroidPanesTest {
                 .fetchSemanticsNode()
                 .config[SemanticsProperties.Text]
                 .single()
-            val command = line.spanStyles.single { it.item.fontFamily == OrreryMono }
+            val command = line.spanStyles.single { it.item.fontFamily == VadaMono }
             assertEquals(
                 "the command is set in the mono family",
                 RESTART_COMMAND,

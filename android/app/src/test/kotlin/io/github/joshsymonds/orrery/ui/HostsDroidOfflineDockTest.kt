@@ -14,8 +14,8 @@ import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -137,7 +137,7 @@ class HostsDroidOfflineDockTest {
      * One working pane on [OFFLINE_HOST], flagged unreachable as the server flags it, whose stream gives up so the
      * screen polls it.
      */
-    private fun servePane(server: FakeOrreryServer) {
+    private fun servePane(server: FakeVadaServer) {
         server.route(PANE_STREAM) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
@@ -172,8 +172,8 @@ class HostsDroidOfflineDockTest {
         server.respond(HOST_STATUS, hostStatus())
     }
 
-    private fun setPane(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl, device = device)
+    private fun setPane(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme {
                 PaneScreen(PANE_ID, host = OFFLINE_HOST, client = client, clock = { NOW })
@@ -185,7 +185,7 @@ class HostsDroidOfflineDockTest {
      * One working headless session on [OFFLINE_HOST], whose first delta holds its state and a queued message, and
      * whose stream stays open.
      */
-    private fun serveSession(server: FakeOrreryServer) {
+    private fun serveSession(server: FakeVadaServer) {
         val state = ConversationState.newBuilder()
             .setOrigin("synthetic origin")
             .setSession(
@@ -223,8 +223,8 @@ class HostsDroidOfflineDockTest {
         server.respond(HOST_STATUS, hostStatus())
     }
 
-    private fun setSession(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl, device = device)
+    private fun setSession(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme {
                 SessionScreen(SESSION_ID, client, clock = { NOW })
@@ -253,7 +253,7 @@ class HostsDroidOfflineDockTest {
 
     @Test
     fun aPaneOnAHostHeardThreeMinutesAgoOffersItsComposerQuickKeysAndInterrupt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
 
@@ -267,7 +267,7 @@ class HostsDroidOfflineDockTest {
 
     @Test
     fun aHeadlessSessionOnAHostHeardThreeMinutesAgoOffersItsQueueAndInterrupt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             setSession(server)
 
@@ -279,7 +279,7 @@ class HostsDroidOfflineDockTest {
 
     @Test
     fun aComposedSendTheHostQueuedShowsQueuedAndLandsTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             val inbox = FakeInbox(server)
             inbox.answerSends { message ->
@@ -304,7 +304,7 @@ class HostsDroidOfflineDockTest {
 
     @Test
     fun aQuickKeyTheHostQueuedShowsQueued() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             FakeInbox(server).answerSends(::queuedReceipt)
             setPane(server)
@@ -318,7 +318,7 @@ class HostsDroidOfflineDockTest {
 
     @Test
     fun aHeadlessSendRefusedUnavailableShowsItsRefusalAndKeepsTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             FakeInbox(server).replySends { Reply.Failure(Code.UNAVAILABLE, UNAVAILABLE_MESSAGE, 0L) }
             setSession(server)

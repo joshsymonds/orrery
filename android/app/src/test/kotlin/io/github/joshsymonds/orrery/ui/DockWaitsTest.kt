@@ -16,8 +16,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.PendingItem
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
@@ -98,7 +98,7 @@ class DockWaitsTest {
                 Dock(
                     facts = STATE_FACTS,
                     nowSeconds = NOW,
-                    client = OrreryClient("http://127.0.0.1:1"),
+                    client = VadaClient("http://127.0.0.1:1"),
                     draft = draft,
                     send = {
                         sent += it
@@ -127,11 +127,11 @@ class DockWaitsTest {
 
     @Test
     fun pendingEventsDrawNoTranscriptEntryWhileTheWaitsLineShows() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(WATCH_PATH) { Reply.Stream(listOf(transcriptDelta()), StreamEnd.Open) }
             composeRule.setContent {
                 MaterialTheme {
-                    SessionScreen(TRANSCRIPT_ID, OrreryClient(server.baseUrl))
+                    SessionScreen(TRANSCRIPT_ID, VadaClient(server.baseUrl))
                 }
             }
 
@@ -177,7 +177,7 @@ class DockWaitsTest {
                 Dock(
                     facts = STATE_FACTS.copy(putOff = putOff),
                     nowSeconds = NOW,
-                    client = OrreryClient("http://127.0.0.1:1"),
+                    client = VadaClient("http://127.0.0.1:1"),
                     draft = DockDraft(),
                     send = { SentMessage(id = "", queued = false) },
                     sessionId = SESSION_ID,

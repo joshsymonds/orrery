@@ -4,12 +4,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.LlmAccounts
 import io.github.joshsymonds.orrery.api.LlmContext
 import io.github.joshsymonds.orrery.api.LlmRoutes
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.SeatSpendRow
@@ -44,9 +44,9 @@ class UsageClientsPaceTest {
 
     @Test
     fun readReadsTheAccountsTheReadingsAndTheSevenDaysOfSpendBeforeNow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAll(server)
-            val reads = UsageReads(OrreryClient(server.baseUrl)) { NOW }
+            val reads = UsageReads(VadaClient(server.baseUrl)) { NOW }
 
             runBlocking { reads.read() }
 
@@ -64,10 +64,10 @@ class UsageClientsPaceTest {
 
     @Test
     fun spendIsReadAtMostOnceEverySixtySecondsOfTheClockWhileTheAccountsAreReadEveryTime() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAll(server)
             var clock = NOW
-            val reads = UsageReads(OrreryClient(server.baseUrl)) { clock }
+            val reads = UsageReads(VadaClient(server.baseUrl)) { clock }
 
             runBlocking {
                 repeat(10) {
@@ -88,10 +88,10 @@ class UsageClientsPaceTest {
 
     @Test
     fun aFailedReadKeepsTheDataLastReadAndMarksItFailed() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAll(server)
             var clock = NOW
-            val reads = UsageReads(OrreryClient(server.baseUrl)) { clock }
+            val reads = UsageReads(VadaClient(server.baseUrl)) { clock }
             runBlocking { reads.read() }
 
             server.fail(ACCOUNTS_LIST, Code.UNAVAILABLE, "accounts are unavailable")
@@ -120,10 +120,10 @@ class UsageClientsPaceTest {
     fun nothingIsReadWhileTheLifecycleIsBelowStarted() {
         val owner = HandLifecycleOwner()
         owner.lifecycle.currentState = Lifecycle.State.CREATED
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveAll(server)
             composeRule.mainClock.autoAdvance = false
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             composeRule.setContent {
                 CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                     rememberUsageReads(client)
@@ -156,11 +156,11 @@ class UsageClientsPaceTest {
         }
     }
 
-    private fun requestsTo(server: FakeOrreryServer, path: String): List<RecordedRequest> =
+    private fun requestsTo(server: FakeVadaServer, path: String): List<RecordedRequest> =
         server.requests.filter { it.rawPath == path }
 
     /** Answers every procedure a read makes with the invented data the tests assert on. */
-    private fun serveAll(server: FakeOrreryServer) {
+    private fun serveAll(server: FakeVadaServer) {
         server.respond(ACCOUNTS_LIST, AccountsListResponse.newBuilder().addAccounts(ACCOUNT).setDefaultAccount(DEFAULT_ACCOUNT).build())
         server.respond(ROUTES_GET, RoutesGetResponse.newBuilder().setRegistry(REGISTRY).build())
         server.respond(USAGE_READINGS, UsageReadingsResponse.newBuilder().addReadings(FIVE_HOUR_READING).build())

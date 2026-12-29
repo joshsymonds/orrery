@@ -16,7 +16,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.gen.orrery.v1.Account
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAddRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAddResponse
@@ -68,7 +68,7 @@ class AccountsDroidAddTest {
     val composeRule = mainThreadEmptyComposeRule()
 
     private lateinit var context: Context
-    private lateinit var server: FakeOrreryServer
+    private lateinit var server: FakeVadaServer
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
     private val launched = mutableListOf<ActivityController<MainActivity>>()
@@ -77,7 +77,7 @@ class AccountsDroidAddTest {
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
-        server = FakeOrreryServer()
+        server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, PanesListResponse.newBuilder().addPanes(paneProto()).build())
         server.respond(ACCOUNTS_LIST_PATH, accountsProto())

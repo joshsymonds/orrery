@@ -19,8 +19,8 @@ import androidx.compose.ui.platform.testTag
 import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.LlmSeat
 import io.github.joshsymonds.orrery.api.LlmWrite
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,7 +58,7 @@ sealed interface ActSheet {
  * An answer to a send whose sheet has since closed still applies to the page, but says nothing on another sheet.
  */
 class AccountActs internal constructor(
-    private val client: OrreryClient,
+    private val client: VadaClient,
     private val scope: CoroutineScope,
     private val onRenamed: (LlmAccount) -> Unit,
     private val onRemoved: (String) -> Unit,
@@ -180,8 +180,8 @@ private fun ActSheetFrame(tag: String, onDismiss: () -> Unit, content: @Composab
             Modifier
                 .fillMaxWidth()
                 .testTag(tag)
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             content = content,
         )
     }
@@ -189,7 +189,7 @@ private fun ActSheetFrame(tag: String, onDismiss: () -> Unit, content: @Composab
 
 @Composable
 private fun SheetTitle(text: String) {
-    Text(text, style = OrreryTokens.Type.title, color = OrreryTokens.Ink.one)
+    Text(text, style = VadaTokens.Type.title, color = VadaTokens.Ink.one)
 }
 
 /** The refusal the sheet's last send got, if any. */
@@ -212,7 +212,7 @@ private fun MenuSheet(account: LlmAccount, acts: AccountActs) {
             onClick = { acts.open(ActSheet.ConfirmRemove(account)) },
             modifier = Modifier.fillMaxWidth().testTag("account-remove"),
         ) {
-            Text("Remove", color = OrreryTokens.Role.bad)
+            Text("Remove", color = VadaTokens.Role.bad)
         }
     }
 }
@@ -244,8 +244,8 @@ private fun RemoveSheet(account: LlmAccount, acts: AccountActs) {
     ActSheetFrame(tag = "act-remove", onDismiss = acts::close) {
         Text(
             "Remove ${account.name}?",
-            style = OrreryTokens.Type.title,
-            color = OrreryTokens.Ink.one,
+            style = VadaTokens.Type.title,
+            color = VadaTokens.Ink.one,
             modifier = Modifier.testTag("remove-title"),
         )
         SheetNote(acts)
@@ -257,7 +257,7 @@ private fun RemoveSheet(account: LlmAccount, acts: AccountActs) {
             enabled = !acts.sending,
             modifier = Modifier.fillMaxWidth().testTag("remove-confirm"),
         ) {
-            Text("Remove", color = OrreryTokens.Role.bad)
+            Text("Remove", color = VadaTokens.Role.bad)
         }
     }
 }

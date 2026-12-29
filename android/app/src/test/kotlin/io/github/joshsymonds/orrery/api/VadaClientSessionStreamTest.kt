@@ -32,7 +32,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 
-class OrreryClientSessionStreamTest {
+class VadaClientSessionStreamTest {
     private val exampleSession = HeadlessSessionProto.newBuilder()
         .setId(SESSION_ID)
         .setDir("/home/user/project")
@@ -63,7 +63,7 @@ class OrreryClientSessionStreamTest {
         questionHash = "",
         newestReply = 4102444950L,
         headless = true,
-        orreryId = SESSION_ID,
+        vadaId = SESSION_ID,
         putOff = true,
     )
 
@@ -342,11 +342,11 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun watchSessionSendsTheProcedureHeadersAndTheRequestFields() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) { Reply.Stream(emptyList(), StreamEnd.Clean) }
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 42L) { }
+                VadaClient(server.baseUrl).watchSession(SESSION_ID, 42L) { }
             }
 
             val request = server.requests.single()
@@ -364,14 +364,14 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun watchSessionDeliversEveryDeltaInOrderWithEveryFieldMapped() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) {
                 Reply.Stream(listOf(firstDeltaProto, secondDeltaProto, thirdDeltaProto, keepaliveProto), StreamEnd.Clean)
             }
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
+                VadaClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
             }
 
             assertEquals(
@@ -383,12 +383,12 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun watchSessionKeepsEachPromptItemsSenderAndRound() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) { Reply.Stream(listOf(promptProto), StreamEnd.Clean) }
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
+                VadaClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
             }
 
             assertEquals(listOf(expectedPromptDelta), received)
@@ -397,12 +397,12 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun watchSessionCleanEndWithNoMessagesReturnsWithoutDeltas() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) { Reply.Stream(emptyList(), StreamEnd.Clean) }
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
+                VadaClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
             }
 
             assertEquals(emptyList<ConversationDelta>(), received)
@@ -411,15 +411,15 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun watchSessionErrorEndThrowsCallExceptionAfterTheDeltasBeforeIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) {
                 Reply.Stream(listOf(firstDeltaProto), StreamEnd.Error(Code.NOT_FOUND, "example session is gone"))
             }
             val received = mutableListOf<ConversationDelta>()
 
-            val error = assertThrows(OrreryCallException::class.java) {
+            val error = assertThrows(VadaCallException::class.java) {
                 runBlocking {
-                    OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
+                    VadaClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
                 }
             }
 
@@ -430,9 +430,9 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun watchSessionSilenceLongerThanTheStreamReadTimeoutThrowsSocketTimeoutException() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) { Reply.Stream(listOf(firstDeltaProto), StreamEnd.Silent) }
-            val client = OrreryClient(server.baseUrl, streamReadTimeoutMillis = 300)
+            val client = VadaClient(server.baseUrl, streamReadTimeoutMillis = 300)
             val received = mutableListOf<ConversationDelta>()
 
             assertThrows(SocketTimeoutException::class.java) {
@@ -447,9 +447,9 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun cancellingTheCallerClosesTheSessionStreamWithinTwoSeconds() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) { Reply.Stream(emptyList(), StreamEnd.Held) }
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
 
             runBlocking {
                 val firstDelta = CompletableDeferred<Unit>()
@@ -467,22 +467,22 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun watchSessionRefusedConnectionThrowsIOExceptionThatIsNotCallException() {
-        val server = FakeOrreryServer()
+        val server = FakeVadaServer()
         val baseUrl = server.baseUrl
         server.close()
 
         val error = assertThrows(IOException::class.java) {
             runBlocking {
-                OrreryClient(baseUrl).watchSession(SESSION_ID, 0L) { }
+                VadaClient(baseUrl).watchSession(SESSION_ID, 0L) { }
             }
         }
 
-        assertFalse(error is OrreryCallException)
+        assertFalse(error is VadaCallException)
     }
 
     @Test
     fun watchSessionKeepsTheOldestSeqOfAResetDelta() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val reset = SessionsWatchConversationResponse.newBuilder()
                 .setTranscript(SESSION_ID)
                 .setSeq(20L)
@@ -494,7 +494,7 @@ class OrreryClientSessionStreamTest {
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
+                VadaClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
             }
 
             assertEquals(7L, received.single().oldest)
@@ -503,7 +503,7 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun sessionOlderSendsTheIdAndBeforeAndReturnsThePage() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 SESSION_OLDER,
                 SessionsOlderResponse.newBuilder()
@@ -520,7 +520,7 @@ class OrreryClientSessionStreamTest {
                     .build(),
             )
 
-            val page = OrreryClient(server.baseUrl).sessionOlder(SESSION_ID, 9L)
+            val page = VadaClient(server.baseUrl).sessionOlder(SESSION_ID, 9L)
 
             val sent = SessionsOlderRequest.parseFrom(server.requests.single().body)
             assertEquals(SESSION_ID, sent.id)
@@ -550,13 +550,13 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun interruptReturnsTheTextsTheServerAnswersInSendOrder() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 CONTROL_INTERRUPT,
                 InterruptResponse.newBuilder().addTexts("Example first text.").addTexts("Example second text.").build(),
             )
 
-            val texts = OrreryClient(server.baseUrl).interrupt(SESSION_ID)
+            val texts = VadaClient(server.baseUrl).interrupt(SESSION_ID)
 
             assertEquals(listOf("Example first text.", "Example second text."), texts)
         }
@@ -564,10 +564,10 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun withdrawSendsTheSessionAndPromptIdAndReturnsTheTexts() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_WITHDRAW, WithdrawResponse.newBuilder().addTexts("Example withdrawn text.").build())
 
-            val texts = OrreryClient(server.baseUrl).withdraw(SESSION_ID, "prompt-1")
+            val texts = VadaClient(server.baseUrl).withdraw(SESSION_ID, "prompt-1")
 
             val sent = WithdrawRequest.parseFrom(server.requests.single().body)
             assertEquals(SESSION_ID, sent.id)
@@ -578,10 +578,10 @@ class OrreryClientSessionStreamTest {
 
     @Test
     fun pullQueuedSendsThePaneAndReturnsTheText() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_PULL_QUEUED, PullQueuedResponse.newBuilder().setText("Example pulled text.").build())
 
-            val text = OrreryClient(server.baseUrl).pullQueued("pane-1", "example-host")
+            val text = VadaClient(server.baseUrl).pullQueued("pane-1", "example-host")
 
             val sent = PullQueuedRequest.parseFrom(server.requests.single().body)
             assertEquals("pane-1", sent.pane)

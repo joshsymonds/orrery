@@ -46,7 +46,7 @@ import org.robolectric.Shadows.shadowOf
  * registered with [IdlingRegistry] for the test's duration.
  */
 private class MainThreadDrain(private val scheduler: TestCoroutineScheduler) : IdlingResource {
-    override fun getName(): String = "orrery main-thread compose drain"
+    override fun getName(): String = "Vada main-thread compose drain"
 
     override fun isIdleNow(): Boolean {
         if (Looper.myLooper() == Looper.getMainLooper()) {

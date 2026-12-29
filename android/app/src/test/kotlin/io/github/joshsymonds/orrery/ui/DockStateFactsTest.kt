@@ -107,10 +107,10 @@ class DockStateFactsTest {
             DockKind.SESSION,
             "name",
             null,
-            stream(items = listOf(call("a", name = "Bash"), call("b", name = "mcp__orrery__step_start", input = "synthetic arg", time = 900L))),
+            stream(items = listOf(call("a", name = "Bash"), call("b", name = "mcp__vada__step_start", input = "synthetic arg", time = 900L))),
         )
 
-        assertEquals(DockTool("mcp__orrery__step_start", "synthetic arg", 900L), facts.tool)
+        assertEquals(DockTool("mcp__vada__step_start", "synthetic arg", 900L), facts.tool)
     }
 
     @Test

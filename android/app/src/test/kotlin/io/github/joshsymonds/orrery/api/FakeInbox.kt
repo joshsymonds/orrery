@@ -27,11 +27,11 @@ private const val EVENTS_WATCH = "/orrery.v1.Events/Watch"
 private const val PRESENCE_REPORT = "/orrery.v1.Presence/Report"
 
 /**
- * The inbox procedures of a [FakeOrreryServer], scripted. Devices.Register, Inbox.Send, Inbox.Ack and Presence.Report
+ * The inbox procedures of a [FakeVadaServer], scripted. Devices.Register, Inbox.Send, Inbox.Ack and Presence.Report
  * record each request, and each answers as the server would; Inbox.List answers the alerts set with [listAlerts]; and
  * Inbox.Take and Events.Watch are live streams the test pushes into, with [take] and [watch].
  */
-class FakeInbox(server: FakeOrreryServer) {
+class FakeInbox(server: FakeVadaServer) {
     private val registrations = CopyOnWriteArrayList<DevicesRegisterRequest>()
     private val sends = CopyOnWriteArrayList<ClientMessage>()
     private val acks = CopyOnWriteArrayList<InboxAckRequest>()

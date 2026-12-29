@@ -67,12 +67,12 @@ private fun receiptFor(
     .setReason(reason)
     .build()
 
-class OrreryClientTest {
+class VadaClientTest {
     @Test
     fun workspaceImagesUseTheRegisteredDevice() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route("/conversation-image") { Reply.Raw("bytes".toByteArray()) }
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
             val data = client.conversationImage("session", "", "", "desktop view.png")
             assertEquals("bytes", data?.decodeToString())
             val request = server.requests.single()
@@ -98,7 +98,7 @@ class OrreryClientTest {
      * A client whose tiers keep the app's order (standard, then compose and picker far longer) at scales the tests can
      * wait out: an answer at [TIER_ANSWER_MILLIS] times out the standard tier and is waited for by the others.
      */
-    private fun tieredClient(server: FakeOrreryServer) = OrreryClient(
+    private fun tieredClient(server: FakeVadaServer) = VadaClient(
         server.baseUrl,
         device = device,
         composeReadTimeoutMillis = LONG_TIER_MILLIS,
@@ -185,12 +185,12 @@ class OrreryClientTest {
     private fun assertDroppedWriteIsNoAnswerAndSentOnce(
         procedure: String,
         device: ClientDevice? = null,
-        call: (OrreryClient) -> Unit,
+        call: (VadaClient) -> Unit,
     ) {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             server.drop(procedure)
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
             client.panes()
 
             assertThrows(NoAnswerException::class.java) {
@@ -203,10 +203,10 @@ class OrreryClientTest {
 
     @Test
     fun panesParsesEveryField() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesProto)
 
-            val panes = OrreryClient(server.baseUrl).panes()
+            val panes = VadaClient(server.baseUrl).panes()
 
             assertEquals(
                 listOf(
@@ -253,13 +253,13 @@ class OrreryClientTest {
 
     @Test
     fun panesUnsetNewestReplyReadsZero() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 PANES_LIST,
                 PanesListResponse.newBuilder().addPanes(PaneProto.newBuilder().setId("%3").setPane(2)).build(),
             )
 
-            val panes = OrreryClient(server.baseUrl).panes()
+            val panes = VadaClient(server.baseUrl).panes()
 
             assertEquals(1, panes.size)
             assertEquals("%3", panes.single().id)
@@ -269,7 +269,7 @@ class OrreryClientTest {
 
     @Test
     fun panesReadsLastTurnEnd() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 PANES_LIST,
                 PanesListResponse.newBuilder()
@@ -277,7 +277,7 @@ class OrreryClientTest {
                     .build(),
             )
 
-            val panes = OrreryClient(server.baseUrl).panes()
+            val panes = VadaClient(server.baseUrl).panes()
 
             assertEquals(1, panes.size)
             assertEquals("%3", panes.single().id)
@@ -287,13 +287,13 @@ class OrreryClientTest {
 
     @Test
     fun panesUnsetLastTurnEndReadsZero() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 PANES_LIST,
                 PanesListResponse.newBuilder().addPanes(PaneProto.newBuilder().setId("%3").setPane(2)).build(),
             )
 
-            val panes = OrreryClient(server.baseUrl).panes()
+            val panes = VadaClient(server.baseUrl).panes()
 
             assertEquals(1, panes.size)
             assertEquals("%3", panes.single().id)
@@ -303,20 +303,20 @@ class OrreryClientTest {
 
     @Test
     fun trailingSlashOnBaseUrlIsIgnored() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
 
-            assertEquals(emptyList<Pane>(), OrreryClient("${server.baseUrl}/").panes())
+            assertEquals(emptyList<Pane>(), VadaClient("${server.baseUrl}/").panes())
             assertEquals(PANES_LIST, server.requests.single().rawPath)
         }
     }
 
     @Test
     fun sendTextPostsExactMessageWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server)
 
-            OrreryClient(server.baseUrl, device = device).sendText("%3", "example-host", "echo hi")
+            VadaClient(server.baseUrl, device = device).sendText("%3", "example-host", "echo hi")
 
             val request = server.requests.single()
             assertConnectRequest(INBOX_SEND, request)
@@ -329,9 +329,9 @@ class OrreryClientTest {
 
     @Test
     fun sendComposedPostsWhatSendTextPosts() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server)
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
 
             client.sendText("%3", "example-host", "echo hi")
             client.sendComposed("%3", "example-host", "echo hi")
@@ -349,7 +349,7 @@ class OrreryClientTest {
 
     @Test
     fun sendTextAnsweredAfterTheStandardTimeoutIsNoAnswer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val released = holdSends(FakeInbox(server))
             try {
                 assertThrows(NoAnswerException::class.java) {
@@ -363,7 +363,7 @@ class OrreryClientTest {
 
     @Test
     fun panesAnsweredAfterTheStandardTimeoutTimesOut() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance(), delayMillis = TIER_ANSWER_MILLIS)
 
             assertThrows(SocketTimeoutException::class.java) {
@@ -374,10 +374,10 @@ class OrreryClientTest {
 
     @Test
     fun sendComposedWithNoAnswerInTimeThrowsNoAnswerAndSendsOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val released = holdSends(FakeInbox(server))
             try {
-                val client = OrreryClient(server.baseUrl, device = device, standardReadTimeoutMillis = SHORT_TIER_MILLIS)
+                val client = VadaClient(server.baseUrl, device = device, standardReadTimeoutMillis = SHORT_TIER_MILLIS)
                 assertThrows(NoAnswerException::class.java) {
                     client.sendComposed("%3", "example-host", "echo hi")
                 }
@@ -391,12 +391,12 @@ class OrreryClientTest {
 
     @Test
     fun sendComposedRefusedConnectionThrowsIOExceptionThatIsNotNoAnswer() {
-        val server = FakeOrreryServer()
+        val server = FakeVadaServer()
         val baseUrl = server.baseUrl
         server.close()
 
         val error = assertThrows(IOException::class.java) {
-            OrreryClient(baseUrl, device = device).sendComposed("%3", "example-host", "echo hi")
+            VadaClient(baseUrl, device = device).sendComposed("%3", "example-host", "echo hi")
         }
 
         assertFalse(error is NoAnswerException)
@@ -404,11 +404,11 @@ class OrreryClientTest {
 
     @Test
     fun sendComposedServerErrorThrowsCallExceptionCarryingCode() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(INBOX_SEND, Code.INTERNAL_ERROR, "boom")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl, device = device).sendComposed("%3", "example-host", "echo hi")
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl, device = device).sendComposed("%3", "example-host", "echo hi")
             }
 
             assertEquals(Code.INTERNAL_ERROR, error.code)
@@ -418,11 +418,11 @@ class OrreryClientTest {
 
     @Test
     fun sendKeysOmitsExpectQuestionWhenUnguarded() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("Enter", "Down"), null)
+            val result = VadaClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("Enter", "Down"), null)
 
             assertEquals(KeysResult.Sent, result)
             val request = server.requests.single()
@@ -436,11 +436,11 @@ class OrreryClientTest {
 
     @Test
     fun sendKeysSendsExpectQuestionWhenGiven() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), "abc123")
+            val result = VadaClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), "abc123")
 
             assertEquals(KeysResult.Sent, result)
             assertEquals(
@@ -452,13 +452,13 @@ class OrreryClientTest {
 
     @Test
     fun sendKeysReturnsPromptChangedOnAborted() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message ->
                 receiptFor(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.ABORTED.codeName, "question refused")
             }
 
-            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), "stale")
+            val result = VadaClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), "stale")
 
             assertEquals(KeysResult.PromptChanged, result)
         }
@@ -466,10 +466,10 @@ class OrreryClientTest {
 
     @Test
     fun markSeenPostsReadUpToWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(MARK_SEEN, MarkSeenResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).markSeen("%3", "example-host", 1_700_000_500L)
+            VadaClient(server.baseUrl).markSeen("%3", "example-host", 1_700_000_500L)
 
             val request = server.requests.single()
             assertConnectRequest(MARK_SEEN, request)
@@ -482,10 +482,10 @@ class OrreryClientTest {
 
     @Test
     fun registerPushPostsSubscriptionWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PUSH_REGISTER, RegisterResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).registerPush(
+            VadaClient(server.baseUrl).registerPush(
                 endpoint = "https://push.example.com/send/abc",
                 p256dh = "example-p256dh",
                 auth = "example-auth",
@@ -506,10 +506,10 @@ class OrreryClientTest {
 
     @Test
     fun unregisterPushDeletesEndpointWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PUSH_UNREGISTER, UnregisterResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).unregisterPush("https://push.example.com/send/abc")
+            VadaClient(server.baseUrl).unregisterPush("https://push.example.com/send/abc")
 
             val request = server.requests.single()
             assertConnectRequest(PUSH_UNREGISTER, request)
@@ -557,10 +557,10 @@ class OrreryClientTest {
 
     @Test
     fun sayPostsExactMessageWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
 
-            OrreryClient(server.baseUrl, device = device).say("session-1", "echo hi", "prompt-1")
+            VadaClient(server.baseUrl, device = device).say("session-1", "echo hi", "prompt-1")
 
             val request = server.requests.single()
             assertConnectRequest(INBOX_SEND, request)
@@ -575,7 +575,7 @@ class OrreryClientTest {
 
     @Test
     fun sayAnswerThatOutlastsTheStandardTimeoutIsNoAnswerAsAnyInboxSendIs() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).replySends { message ->
                 val receipt = MessageReceiptProto.newBuilder()
                     .setId(message.id)
@@ -594,11 +594,11 @@ class OrreryClientTest {
 
     @Test
     fun sayResourceExhaustedSurfacesCallExceptionCarryingCode() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).replySends { Reply.Failure(Code.RESOURCE_EXHAUSTED, "request body over 1 MiB", 0L) }
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl, device = device).say("session-1", "echo hi", "prompt-1")
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl, device = device).say("session-1", "echo hi", "prompt-1")
             }
 
             assertEquals(Code.RESOURCE_EXHAUSTED, error.code)
@@ -608,10 +608,10 @@ class OrreryClientTest {
 
     @Test
     fun startPostsExactRequestWithBothHeadersAndReturnsTheAnsweredId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_START, StartResponse.newBuilder().setId(ANSWERED_ID).build())
 
-            val id = OrreryClient(server.baseUrl).start("/home/user/project", "echo hi", SESSION_ID)
+            val id = VadaClient(server.baseUrl).start("/home/user/project", "echo hi", SESSION_ID)
 
             val request = server.requests.single()
             assertConnectRequest(CONTROL_START, request)
@@ -629,7 +629,7 @@ class OrreryClientTest {
 
     @Test
     fun startOutlastsTheStandardTimeout() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 CONTROL_START,
                 StartResponse.newBuilder().setId(SESSION_ID).build(),
@@ -645,11 +645,11 @@ class OrreryClientTest {
 
     @Test
     fun startServerErrorSurfacesCallExceptionCarryingCodeAndMessage() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(CONTROL_START, Code.RESOURCE_EXHAUSTED, "request body over 1 MiB")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).start("/home/user/project", "echo hi", SESSION_ID)
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).start("/home/user/project", "echo hi", SESSION_ID)
             }
 
             assertEquals(Code.RESOURCE_EXHAUSTED, error.code)
@@ -659,10 +659,10 @@ class OrreryClientTest {
 
     @Test
     fun answerPostsExactMessageWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            OrreryClient(server.baseUrl, device = device).answer("session-1", "request-1", "allow")
+            VadaClient(server.baseUrl, device = device).answer("session-1", "request-1", "allow")
 
             val request = server.requests.single()
             assertConnectRequest(INBOX_SEND, request)
@@ -675,10 +675,10 @@ class OrreryClientTest {
 
     @Test
     fun interruptPostsExactMessageWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_INTERRUPT, InterruptResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).interrupt("session-1")
+            VadaClient(server.baseUrl).interrupt("session-1")
 
             val request = server.requests.single()
             assertConnectRequest(CONTROL_INTERRUPT, request)
@@ -691,10 +691,10 @@ class OrreryClientTest {
 
     @Test
     fun stopPostsExactMessageWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_STOP, StopResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).stop("session-1")
+            VadaClient(server.baseUrl).stop("session-1")
 
             val request = server.requests.single()
             assertConnectRequest(CONTROL_STOP, request)
@@ -707,11 +707,11 @@ class OrreryClientTest {
 
     @Test
     fun stopNotFoundSurfacesCallExceptionCarryingCode() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(CONTROL_STOP, Code.NOT_FOUND, "no such session")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).stop("session-1")
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).stop("session-1")
             }
 
             assertEquals(Code.NOT_FOUND, error.code)
@@ -720,10 +720,10 @@ class OrreryClientTest {
 
     @Test
     fun sessionSeenPostsExactMessageWithBothHeaders() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_SEEN, SeenResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).sessionSeen("session-1")
+            VadaClient(server.baseUrl).sessionSeen("session-1")
 
             val request = server.requests.single()
             assertConnectRequest(CONTROL_SEEN, request)
@@ -768,11 +768,11 @@ class OrreryClientTest {
 
     @Test
     fun panesServerErrorThrowsCallExceptionCarryingCode() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(PANES_LIST, Code.INTERNAL_ERROR, "boom")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).panes()
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).panes()
             }
 
             assertEquals(Code.INTERNAL_ERROR, error.code)
@@ -782,10 +782,10 @@ class OrreryClientTest {
     @Test
     fun panesReadsToolAndCurrentToolDecodesEveryField() {
         val tool = """{"id":"example-tool-use","name":"Bash","input":"example command","start":1700000250}"""
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, paneWithTool(tool))
 
-            val pane = OrreryClient(server.baseUrl).panes().single()
+            val pane = VadaClient(server.baseUrl).panes().single()
 
             assertEquals(tool, pane.tool)
             assertEquals(
@@ -797,10 +797,10 @@ class OrreryClientTest {
 
     @Test
     fun panesWithoutToolHaveEmptyToolAndNoCurrentTool() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, panesProto)
 
-            val panes = OrreryClient(server.baseUrl).panes()
+            val panes = VadaClient(server.baseUrl).panes()
 
             assertEquals(listOf("", ""), panes.map { it.tool })
             assertNull(panes[0].currentTool())
@@ -810,14 +810,14 @@ class OrreryClientTest {
 
     @Test
     fun malformedOrNonObjectToolTextHasNoCurrentTool() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_LIST, paneWithTool("{not json"))
-            val malformed = OrreryClient(server.baseUrl).panes().single()
+            val malformed = VadaClient(server.baseUrl).panes().single()
             assertEquals("{not json", malformed.tool)
             assertNull(malformed.currentTool())
 
             server.respond(PANES_LIST, paneWithTool("[1]"))
-            val notObject = OrreryClient(server.baseUrl).panes().single()
+            val notObject = VadaClient(server.baseUrl).panes().single()
             assertEquals("[1]", notObject.tool)
             assertNull(notObject.currentTool())
         }
@@ -852,10 +852,10 @@ class OrreryClientTest {
                     .setError(true),
             )
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val conversation = OrreryClient(server.baseUrl).conversation("%3", "example-host")
+            val conversation = VadaClient(server.baseUrl).conversation("%3", "example-host")
 
             assertEquals(
                 Conversation(
@@ -907,10 +907,10 @@ class OrreryClientTest {
             .addItems(ConversationItemProto.newBuilder().setKind("notice").setTime(1700000050L).setNotice("interrupted"))
             .addItems(ConversationItemProto.newBuilder().setKind("reply").setTime(1700000060L).setText("Example reply."))
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val items = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items
+            val items = requireNotNull(VadaClient(server.baseUrl).conversation("%3", "example-host")).items
 
             assertEquals(
                 listOf(
@@ -939,10 +939,10 @@ class OrreryClientTest {
             )
             .setContext(ConversationContextProto.newBuilder().setTokens(61000L).setWindow(200000L))
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val conversation = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host"))
+            val conversation = requireNotNull(VadaClient(server.baseUrl).conversation("%3", "example-host"))
 
             assertEquals(
                 listOf(ConversationItem("compaction", 1700000070L, "Example summary.", "", "", "", false, "", "auto", 4200L)),
@@ -963,10 +963,10 @@ class OrreryClientTest {
                     .setNotice("compaction"),
             )
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val conversation = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host"))
+            val conversation = requireNotNull(VadaClient(server.baseUrl).conversation("%3", "example-host"))
 
             assertEquals(
                 listOf(ConversationItem("notice", 1700000080L, "Example summary.", "", "", "", false, "compaction", "", 0L)),
@@ -977,9 +977,9 @@ class OrreryClientTest {
     }
 
     private fun conversationWaiting(vararg rows: WaitingMessage): List<WaitingItem> =
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, ConversationResponse.newBuilder().addAllWaiting(rows.toList()).build())
-            requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).waiting
+            requireNotNull(VadaClient(server.baseUrl).conversation("%3", "example-host")).waiting
         }
 
     @Test
@@ -1026,10 +1026,10 @@ class OrreryClientTest {
         val response = ConversationResponse.newBuilder()
             .addItems(ConversationItemProto.newBuilder().setKind("reply").setTime(1).setText("Example reply."))
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val item = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items.single()
+            val item = requireNotNull(VadaClient(server.baseUrl).conversation("%3", "example-host")).items.single()
 
             assertEquals("", item.notice)
         }
@@ -1037,20 +1037,20 @@ class OrreryClientTest {
 
     @Test
     fun conversationNotFoundReturnsNull() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(CONVERSATION, Code.NOT_FOUND)
 
-            assertNull(OrreryClient(server.baseUrl).conversation("%3", "example-host"))
+            assertNull(VadaClient(server.baseUrl).conversation("%3", "example-host"))
         }
     }
 
     @Test
     fun conversationServerErrorThrowsCallExceptionCarryingCode() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(CONVERSATION, Code.INTERNAL_ERROR, "boom")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).conversation("%3", "example-host")
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).conversation("%3", "example-host")
             }
 
             assertEquals(Code.INTERNAL_ERROR, error.code)
@@ -1064,10 +1064,10 @@ class OrreryClientTest {
             .addStats(HostStatProto.newBuilder().setLabel("example-cpu").setValue("12%").setPercent(12.0).setLevel("ok"))
             .addStats(HostStatProto.newBuilder().setLabel("example-disk").setValue("example-value").setLevel("warn"))
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(HOST_STATUS, response)
 
-            val status = OrreryClient(server.baseUrl).host()
+            val status = VadaClient(server.baseUrl).host()
 
             assertEquals(
                 HostStatus(
@@ -1085,20 +1085,20 @@ class OrreryClientTest {
 
     @Test
     fun hostNotFoundReturnsNull() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(HOST_STATUS, Code.NOT_FOUND)
 
-            assertNull(OrreryClient(server.baseUrl).host())
+            assertNull(VadaClient(server.baseUrl).host())
         }
     }
 
     @Test
     fun hostUnavailableThrowsCallExceptionCarryingCodeAndMessage() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(HOST_STATUS, Code.UNAVAILABLE, "bad status")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).host()
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).host()
             }
 
             assertEquals(Code.UNAVAILABLE, error.code)
@@ -1112,10 +1112,10 @@ class OrreryClientTest {
             .addProposals(StartProposalProto.newBuilder().setHost("example-remote").setDir("/home/user/project"))
             .addProposals(StartProposalProto.newBuilder().setHost("example-controller").setDir("/home/user/other"))
             .build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PICKER_PROPOSE, response)
 
-            val proposals = OrreryClient(server.baseUrl).propose("example request")
+            val proposals = VadaClient(server.baseUrl).propose("example request")
 
             assertEquals(
                 listOf(
@@ -1135,7 +1135,7 @@ class OrreryClientTest {
 
     @Test
     fun proposeOutlastsTheStandardTimeout() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PICKER_PROPOSE, ProposeResponse.getDefaultInstance(), delayMillis = TIER_ANSWER_MILLIS)
 
             assertEquals(emptyList<StartProposal>(), tieredClient(server).propose("example request"))
@@ -1148,17 +1148,17 @@ class OrreryClientTest {
         // standard call and is waited for by the compose (send, say, start) and picker (propose) calls.
         assertEquals(
             mapOf("standard" to 10_000, "compose" to 25_000, "picker" to 90_000, "stream" to 10_000),
-            OrreryClient("http://127.0.0.1:1").readTimeoutsMillis,
+            VadaClient("http://127.0.0.1:1").readTimeoutsMillis,
         )
     }
 
     @Test
     fun proposeServerErrorThrowsCallExceptionCarryingReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(PICKER_PROPOSE, Code.UNAVAILABLE, "model failed: example reason")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).propose("example request")
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).propose("example request")
             }
 
             assertEquals(Code.UNAVAILABLE, error.code)
@@ -1168,11 +1168,11 @@ class OrreryClientTest {
 
     @Test
     fun pickerErrorWithEmptyMessageFallsBackToCodeName() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(PICKER_PROPOSE, Code.NOT_FOUND)
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).propose("example request")
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).propose("example request")
             }
 
             assertEquals(Code.NOT_FOUND, error.code)
@@ -1185,7 +1185,7 @@ class OrreryClientTest {
      * an IOException, so the screens' IOException handling applies.
      */
     private fun assertUnusableAddressConstructsAndEveryCallRaisesIOException(address: String) {
-        val client = OrreryClient(address, device = device)
+        val client = VadaClient(address, device = device)
 
         assertThrows(IOException::class.java) { client.panes() }
         assertThrows(IOException::class.java) { client.sendText("%3", "example-host", "example") }

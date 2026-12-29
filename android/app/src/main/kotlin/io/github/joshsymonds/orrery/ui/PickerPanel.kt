@@ -48,8 +48,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import io.github.joshsymonds.orrery.api.HostStatus
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens as T
 import io.github.joshsymonds.orrery.ui.theme.UsageColors
 import java.io.IOException
 import java.util.UUID
@@ -198,7 +198,7 @@ private fun DirectoryField(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PickerPanel(
-    client: OrreryClient,
+    client: VadaClient,
     onStarted: (String) -> Unit,
     onClose: () -> Unit,
     startIn: String? = null,

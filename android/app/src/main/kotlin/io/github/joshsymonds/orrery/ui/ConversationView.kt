@@ -63,8 +63,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import io.github.joshsymonds.orrery.api.WaitingItem
-import io.github.joshsymonds.orrery.ui.theme.OrreryMono
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaMono
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -153,7 +153,7 @@ internal fun ConversationView(
     // following: the head opens when the end comes into view, and a drag that goes on toward the end while
     // the list makes room for it is still the reader heading for the end.
     val ownScroll = remember { OwnScroll() }
-    val snapDistance by rememberUpdatedState(with(LocalDensity.current) { (OrreryTokens.Space.fortyEight * 2).roundToPx() })
+    val snapDistance by rememberUpdatedState(with(LocalDensity.current) { (VadaTokens.Space.fortyEight * 2).roundToPx() })
     val contentKeys by rememberUpdatedState(keys)
     LaunchedEffect(listState) {
         var seen: ListPlace? = null
@@ -333,7 +333,7 @@ internal fun ConversationView(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two)
+                    .padding(horizontal = VadaTokens.Space.twelve + VadaTokens.Space.two)
                     .testTag("conversation-list"),
                 state = listState,
                 contentPadding = contentPadding,
@@ -351,7 +351,7 @@ internal fun ConversationView(
                                     if (tinted) {
                                         Modifier
                                             .semantics { stateDescription = NEW_LABEL }
-                                            .background(OrreryTokens.Role.newFill)
+                                            .background(VadaTokens.Role.newFill)
                                     } else {
                                         Modifier
                                     },
@@ -381,13 +381,13 @@ internal fun ConversationView(
             if (!followBottom && listState.canScrollForward) {
                 Button(
                     onClick = { jumpScope.launch { jumpToLatest() } },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = OrreryTokens.Space.eight),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = VadaTokens.Space.eight),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = OrreryTokens.Surface.raised,
-                        contentColor = OrreryTokens.Ink.one,
+                        containerColor = VadaTokens.Surface.raised,
+                        contentColor = VadaTokens.Ink.one,
                     ),
                 ) {
-                    Text("↓ Jump to latest", style = OrreryTokens.Type.label)
+                    Text("↓ Jump to latest", style = VadaTokens.Type.label)
                 }
             }
         }
@@ -480,38 +480,38 @@ private fun EntryView(
  */
 @Composable
 private fun BlockedLine(entry: ConvoEntry.Blocked) {
-    val labelStyle = if (toolGlyphKindOf(entry.tool) == "shell") OrreryTokens.Type.small.copy(fontFamily = OrreryMono) else OrreryTokens.Type.small
+    val labelStyle = if (toolGlyphKindOf(entry.tool) == "shell") VadaTokens.Type.small.copy(fontFamily = VadaMono) else VadaTokens.Type.small
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = OrreryTokens.Space.four)
+            .padding(vertical = VadaTokens.Space.four)
             .testTag("blocked-line")
             .semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             "blocked",
-            style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-            color = OrreryTokens.Ink.two,
+            style = VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold),
+            color = VadaTokens.Ink.two,
             maxLines = 1,
         )
-        Text(clock(entry.blockedSeconds), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
+        Text(clock(entry.blockedSeconds), style = VadaTokens.Type.small, color = VadaTokens.Ink.three, maxLines = 1)
         Text(
             transcriptToolName(entry.tool),
-            style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-            color = OrreryTokens.Ink.two,
+            style = VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold),
+            color = VadaTokens.Ink.two,
             maxLines = 1,
         )
         Text(
             commandPreview(entry.tool, entry.label, clipped = true),
             modifier = Modifier.weight(1f),
             style = labelStyle,
-            color = OrreryTokens.Ink.one,
+            color = VadaTokens.Ink.one,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(clock(entry.seconds), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
+        Text(clock(entry.seconds), style = VadaTokens.Type.small, color = VadaTokens.Ink.three, maxLines = 1)
     }
 }
 
@@ -530,36 +530,36 @@ private fun WaitingRow(item: WaitingItem, expanded: Set<String>, onToggle: (Stri
         modifier = Modifier
             .testTag("waiting-row")
             .fillMaxWidth()
-            .padding(top = OrreryTokens.Space.eight + OrreryTokens.Space.two, bottom = OrreryTokens.Space.twelve)
+            .padding(top = VadaTokens.Space.eight + VadaTokens.Space.two, bottom = VadaTokens.Space.twelve)
             .height(IntrinsicSize.Min)
             .semantics { onClick(action = { onToggle(id); true }) }
             .pointerInput(id) { detectTapGestures(onTap = { onToggle(id) }) }
-            .clip(RoundedCornerShape(topEnd = OrreryTokens.Radius.two, bottomEnd = OrreryTokens.Radius.two))
-            .background(OrreryTokens.Surface.raised),
+            .clip(RoundedCornerShape(topEnd = VadaTokens.Radius.two, bottomEnd = VadaTokens.Radius.two))
+            .background(VadaTokens.Surface.raised),
     ) {
         Box(
             modifier = Modifier
-                .width(OrreryTokens.Size.rail)
+                .width(VadaTokens.Size.rail)
                 .fillMaxHeight()
-                .background(OrreryTokens.Ink.three),
+                .background(VadaTokens.Ink.three),
         )
         Column(
             modifier = Modifier.padding(
-                start = OrreryTokens.Space.twelve,
-                end = OrreryTokens.Space.twelve,
-                top = OrreryTokens.Space.eight,
-                bottom = OrreryTokens.Space.eight,
+                start = VadaTokens.Space.twelve,
+                end = VadaTokens.Space.twelve,
+                top = VadaTokens.Space.eight,
+                bottom = VadaTokens.Space.eight,
             ),
         ) {
             Text(
                 text = (if (item.canceled) "not delivered" else "waiting").inLabelCase(),
-                color = OrreryTokens.Ink.three,
-                style = OrreryTokens.Type.label,
+                color = VadaTokens.Ink.three,
+                style = VadaTokens.Type.label,
             )
             Text(
                 text = item.text,
-                color = OrreryTokens.Ink.three,
-                style = OrreryTokens.Type.body,
+                color = VadaTokens.Ink.three,
+                style = VadaTokens.Type.body,
                 maxLines = if (isOpen) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -576,12 +576,12 @@ private fun WaitingMore(count: Int) {
             .testTag("waiting-more")
             .fillMaxWidth()
             .padding(
-                start = OrreryTokens.Space.sixteen,
-                top = OrreryTokens.Space.eight + OrreryTokens.Space.two,
-                bottom = OrreryTokens.Space.twelve,
+                start = VadaTokens.Space.sixteen,
+                top = VadaTokens.Space.eight + VadaTokens.Space.two,
+                bottom = VadaTokens.Space.twelve,
             ),
-        color = OrreryTokens.Ink.three,
-        style = OrreryTokens.Type.small,
+        color = VadaTokens.Ink.three,
+        style = VadaTokens.Type.small,
     )
 }
 
@@ -592,20 +592,20 @@ private fun WaitingMore(count: Int) {
 @Composable
 private fun ReplyText(text: String, cache: MarkdownCache, live: Boolean = false, marks: EntryMarks? = null) {
     val blocks = remember(text, marks) { markedBlocks(cache.blocks(text), marks) }
-    Column(modifier = Modifier.testTag("reply").padding(vertical = OrreryTokens.Space.twelve)) {
+    Column(modifier = Modifier.testTag("reply").padding(vertical = VadaTokens.Space.twelve)) {
         MarkdownBody(
             blocks = blocks,
             response = text,
             live = live,
-            color = OrreryTokens.Ink.one,
-            fontSize = OrreryTokens.Type.body.fontSize,
+            color = VadaTokens.Ink.one,
+            fontSize = VadaTokens.Type.body.fontSize,
         )
         if (live) {
             Box(
                 modifier = Modifier
                     .testTag("caret")
-                    .size(width = OrreryTokens.Size.hairline * 2, height = OrreryTokens.Size.icon)
-                    .background(OrreryTokens.Ink.three),
+                    .size(width = VadaTokens.Size.hairline * 2, height = VadaTokens.Size.icon)
+                    .background(VadaTokens.Ink.three),
             )
         }
     }

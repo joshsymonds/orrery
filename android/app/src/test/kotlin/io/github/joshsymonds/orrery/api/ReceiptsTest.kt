@@ -30,7 +30,7 @@ private const val INBOX_SEND = "/orrery.v1.Inbox/Send"
 private const val INBOX_TAKE = "/orrery.v1.Inbox/Take"
 private const val ENVELOPE_HEADER_BYTES = 5
 
-/** The standard tier's read timeout, the limit a wait of a standard call has: the default of [OrreryClient]. */
+/** The standard tier's read timeout, the limit a wait of a standard call has: the default of [VadaClient]. */
 private val STANDARD_WAIT_LIMIT: Duration = 10.seconds
 
 /** A device that counts its device_seq up from 1 and keeps the Take cursor the test gives it. */
@@ -57,7 +57,7 @@ private fun receiptProto(id: String, state: ReceiptStateProto): MessageReceiptPr
     MessageReceiptProto.newBuilder().setId(id).setState(state).build()
 
 /** Answers each Inbox.Send with its message's id as sent, so each send's receipt names the message it answers. */
-private fun FakeOrreryServer.answerEachSendAsSent() {
+private fun FakeVadaServer.answerEachSendAsSent() {
     route(INBOX_SEND) { request ->
         val message = InboxSendRequest.parseFrom(request.body).message
         val answer = InboxSendResponse.newBuilder()
@@ -68,15 +68,15 @@ private fun FakeOrreryServer.answerEachSendAsSent() {
 }
 
 /** The Inbox.Send messages the server received, in order. */
-private fun FakeOrreryServer.sendsReceived(): List<ClientMessage> =
+private fun FakeVadaServer.sendsReceived(): List<ClientMessage> =
     requests.filter { it.rawPath == INBOX_SEND }.map { InboxSendRequest.parseFrom(it.body).message }
 
 class ReceiptsTest {
     @Test
     fun aSendIsOneInboxSendWithAMintedIdTheNextDeviceSeqAndItsBody() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice()).receipts
 
             receipts.send(sendText("first"))
             receipts.send(sendText("second"))
@@ -94,9 +94,9 @@ class ReceiptsTest {
 
     @Test
     fun aRepeatOfABodyAfterADroppedSendCarriesTheSameIdAndDeviceSeq() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.drop(INBOX_SEND)
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice()).receipts
 
             assertThrows(NoAnswerException::class.java) { receipts.send(sendText("dropped")) }
             server.answerEachSendAsSent()
@@ -112,9 +112,9 @@ class ReceiptsTest {
 
     @Test
     fun aSendAfterAnAnsweredOneCarriesANewId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.drop(INBOX_SEND)
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice()).receipts
             assertThrows(NoAnswerException::class.java) { receipts.send(sendText("answered")) }
 
             server.answerEachSendAsSent()
@@ -130,13 +130,13 @@ class ReceiptsTest {
 
     @Test
     fun aRefusedSendForgetsTheIdItKept() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.drop(INBOX_SEND)
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice()).receipts
             assertThrows(NoAnswerException::class.java) { receipts.send(sendText("refused")) }
 
             server.fail(INBOX_SEND, Code.FAILED_PRECONDITION, "not now")
-            assertThrows(OrreryCallException::class.java) { receipts.send(sendText("refused")) }
+            assertThrows(VadaCallException::class.java) { receipts.send(sendText("refused")) }
 
             server.answerEachSendAsSent()
             receipts.send(sendText("refused"))
@@ -150,10 +150,10 @@ class ReceiptsTest {
 
     @Test
     fun aSendAnsweredDeliveredIsItsOwnFinalReceiptWithNoTake() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptProto(message.id, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice()).receipts
             val sent = receipts.send(sendText("delivered"))
 
             val final = runBlocking { receipts.awaitFinal(sent.id, STANDARD_WAIT_LIMIT) }
@@ -165,9 +165,9 @@ class ReceiptsTest {
 
     @Test
     fun aDeliveredReceiptFromALiveTakeEndsTheWaitWithoutATakeOfItsOwn() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server)
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice()).receipts
             val sent = receipts.send(sendText("live"))
             receipts.receivedFromTake(sent, takeOpen = true)
             val delivered = MessageReceipt(sent.id, ReceiptState.DELIVERED, "", "", queued = false)
@@ -186,9 +186,9 @@ class ReceiptsTest {
 
     @Test
     fun aFailedReceiptFromALiveTakeThrowsItsCodeAndReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server)
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice()).receipts
             val sent = receipts.send(sendText("refused later"))
             receipts.receivedFromTake(sent, takeOpen = true)
             val failed = MessageReceipt(sent.id, ReceiptState.FAILED, "failed_precondition", "the pane is gone", queued = false)
@@ -200,7 +200,7 @@ class ReceiptsTest {
                 waiting.await()
             }
 
-            val error = checkNotNull(outcome.exceptionOrNull()) as OrreryCallException
+            val error = checkNotNull(outcome.exceptionOrNull()) as VadaCallException
             assertEquals(Code.FAILED_PRECONDITION, error.code)
             assertEquals("the pane is gone", error.message)
         }
@@ -208,9 +208,9 @@ class ReceiptsTest {
 
     @Test
     fun aDeliveredReceiptFromATakeOfItsOwnEndsTheWaitAndSendsNoAck() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice(takeCursor = 7L)).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice(takeCursor = 7L)).receipts
             val sent = receipts.send(sendText("taken"))
             val delivered = receiptProto(sent.id, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
 
@@ -230,9 +230,9 @@ class ReceiptsTest {
 
     @Test
     fun aWaitWithNoFinalReceiptThrowsNoAnswerWhenTheStandardLimitPasses() = runTest {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server)
-            val client = OrreryClient(server.baseUrl, device = CountingDevice())
+            val client = VadaClient(server.baseUrl, device = CountingDevice())
             val sent = client.receipts.send(sendText("unanswered"))
 
             val outcome = runCatching {
@@ -246,9 +246,9 @@ class ReceiptsTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun aFinalReceiptAfterTheStandardLimitStillEndsAComposeWait() = runTest {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server)
-            val client = OrreryClient(server.baseUrl, device = CountingDevice())
+            val client = VadaClient(server.baseUrl, device = CountingDevice())
             val receipts = client.receipts
             val sent = receipts.send(sendText("composed"))
             receipts.receivedFromTake(sent, takeOpen = true)
@@ -265,9 +265,9 @@ class ReceiptsTest {
 
     @Test
     fun laterReceiptsAreTheReceiptsAfterTheCallAndNotTheSendsOwn() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server)
-            val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
+            val receipts = VadaClient(server.baseUrl, device = CountingDevice()).receipts
             val sent = receipts.send(sendText("queued"))
             val later = receipts.laterReceipts(sent.id)
             val delivered = MessageReceipt(sent.id, ReceiptState.DELIVERED, "", "", queued = false)

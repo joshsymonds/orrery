@@ -9,7 +9,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import android.graphics.Bitmap
@@ -26,11 +26,11 @@ import io.github.joshsymonds.orrery.api.LlmRoutes
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTheme
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
+import io.github.joshsymonds.orrery.ui.theme.VadaTheme
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens as T
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -51,8 +51,8 @@ class WorkspaceCaptureTest {
     @Test fun roleCompact() = roles("390")
 
     private fun roles(width: String, scale: Float = 1f) {
-        FakeOrreryServer().use { server ->
-            val client = OrreryClient(server.baseUrl)
+        FakeVadaServer().use { server ->
+            val client = VadaClient(server.baseUrl)
             val book = WorkspaceBook(ApplicationProvider.getApplicationContext(), server.baseUrl)
             book.resize(scale)
             val state = PaneListState()
@@ -60,7 +60,7 @@ class WorkspaceCaptureTest {
                 HeadlessSession.newBuilder().setId(id).setDir(dir).setRepositoryId(repo)
                     .setHost(if (repo == "two") "gnomon" else "vermissian")
                     .setLabel(label).setState("idle").setServiceRole(role).setRoleStatus(status)
-            val first = "/home/user/Personal/orrery"
+            val first = "/home/user/Personal/vada"
             val second = "/home/user/Personal/savecraft"
             val held = "Held · Wait for review (project, list/demo). Ask me to lift this hold when ready."
             val shipper = row("a", first, "one", "Service", "shipper", held).build()
@@ -80,7 +80,7 @@ class WorkspaceCaptureTest {
             var windowHeight by mutableStateOf(0)
             var selected by mutableStateOf<Destination?>(null)
             rule.setContent {
-                OrreryTheme {
+                VadaTheme {
                     Box(Modifier.fillMaxSize().background(T.Surface.page)) {
                         Workspace(book, client, state, selected, { selected = it }, {}) {
                             val current = selected
@@ -168,16 +168,16 @@ class WorkspaceCaptureTest {
         output.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
     @Test fun picker() {
-        FakeOrreryServer().use { server ->
-            val folders = listOf("/home/josh/Personal/orrery", "/home/josh/Work/orrery", "/home/josh/Personal/orrery-android")
+        FakeVadaServer().use { server ->
+            val folders = listOf("/home/josh/Personal/vada", "/home/josh/Work/vada", "/home/josh/Personal/vada-android")
             server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("vermissian")
                 .addHosts(HostEntry.newBuilder().setName("vermissian").setReachable(true).addAllFolders(folders)).build())
-            val client = OrreryClient(server.baseUrl)
-            rule.setContent { OrreryTheme { PickerPanel(client, {}, {}) } }
-            rule.onNodeWithTag("start-dir").performTextInput("orr")
+            val client = VadaClient(server.baseUrl)
+            rule.setContent { VadaTheme { PickerPanel(client, {}, {}) } }
+            rule.onNodeWithTag("start-dir").performTextInput("vad")
             rule.awaitUntil { rule.onAllNodesWithTag("folder-option:${folders[0]}").fetchSemanticsNodes().isNotEmpty() }
             folders.take(2).forEach { path ->
-                rule.onNodeWithTag("folder-option:$path").assertTextEquals("orrery", path.substringBeforeLast('/'))
+                rule.onNodeWithTag("folder-option:$path").assertTextEquals("vada", path.substringBeforeLast('/'))
             }
             capture("picker", true)
         }
@@ -208,7 +208,7 @@ class WorkspaceCaptureTest {
         var action = ""
         rule.setContent {
             var active by remember { mutableStateOf("") }
-            OrreryTheme {
+            VadaTheme {
                 Box(Modifier.fillMaxSize().background(T.Surface.page)) {
                     LimitStrip(quota, emptyList(), 1000, accounts) { active = it }
                     if (active.isNotEmpty()) UsageDrawer(
@@ -249,7 +249,7 @@ class WorkspaceCaptureTest {
             ConvoEntry.Group(listOf(running), "Running the Android tests", live = true),
         )
         rule.setContent {
-            OrreryTheme {
+            VadaTheme {
                 Box(Modifier.fillMaxSize().background(T.Surface.page)) {
                     ConversationView(entries, now = { 147 })
                 }
@@ -263,7 +263,7 @@ class WorkspaceCaptureTest {
         val context: Context = ApplicationProvider.getApplicationContext()
         val book = WorkspaceBook(context, "capture")
         val panes = listOf("Linux desktop improvements","Fleet performance","Household voice assistant","Android navigation").mapIndexed { i,title ->
-            Pane("session$i","gnomon","",0,0,if(i == 2) "/work/mentat" else "/work/orrery","codex",
+            Pane("session$i","gnomon","",0,0,if(i == 2) "/work/mentat" else "/work/vada","codex",
                 if (i == 1 || i == 2) "waiting" else "idle","", title,0,0,
                 if (i == 1) "Run the wider benchmark on Gnomon?" else "Use the kitchen speaker for the test?", "",headless = true)
         }
@@ -271,22 +271,22 @@ class WorkspaceCaptureTest {
         panes.forEach { book.select(it.destination) }
         book.select(panes[0].destination)
         if (name == "large") book.resize(1.4f)
-        val client = OrreryClient("http://127.0.0.1:1")
+        val client = VadaClient("http://127.0.0.1:1")
         val quota = workspaceQuota()
         val account = LlmAccount("work", "Work", "claude", "max", "", 0)
         val entries = listOf(ConvoEntry.Prompt("What should we bring to Android?"), ConvoEntry.Reply("Keep your place when you switch conversations. Show the next reset for each provider, even when only weekly usage is available."))
         rule.setContent {
-            OrreryTheme {
+            VadaTheme {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * book.scale)) {
                     Box(Modifier.fillMaxSize().background(T.Surface.page)) {
                         Column(Modifier.fillMaxSize()) {
                             LimitStrip(quota, emptyList(), 0) {}
                             CompositionLocalProvider(LocalOpenTab provides book.tabs.first()) {
-                                HeadTitleRow("orrery", panes.first().label, null, "", {}, {}, false, {}, emptyList(), "gnomon")
+                                HeadTitleRow("vada", panes.first().label, null, "", {}, {}, false, {}, emptyList(), "gnomon")
                             }
                             Box(Modifier.weight(1f)) { ConversationView(entries) }
-                            DockBox(book.draft(panes.first().destination),client,"session0","gnomon",hint = "Message orrery")
+                            DockBox(book.draft(panes.first().destination),client,"session0","gnomon",hint = "Message vada")
                             WorkspaceBar(book,book.selected,book::select)
                         }
                         if (sheet == "usage") SnapshotQuotaViews.Sheet(

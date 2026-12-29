@@ -15,10 +15,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-class OrreryClientInboxTest {
+class VadaClientInboxTest {
     @Test
-    fun panesCarryTheirOrreryId() {
-        FakeOrreryServer().use { server ->
+    fun panesCarryTheirVadaId() {
+        FakeVadaServer().use { server ->
             server.respond(
                 PANES_LIST,
                 PanesListResponse.newBuilder()
@@ -29,14 +29,14 @@ class OrreryClientInboxTest {
 
             assertEquals(
                 listOf("example-session", ""),
-                OrreryClient(server.baseUrl).panes().map { it.orreryId },
+                VadaClient(server.baseUrl).panes().map { it.vadaId },
             )
         }
     }
 
     @Test
     fun headlessSessionsCarryTheirArchivedFlag() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 HEADLESS_LIST,
                 ListHeadlessResponse.newBuilder()
@@ -47,14 +47,14 @@ class OrreryClientInboxTest {
 
             assertEquals(
                 listOf(true, false),
-                OrreryClient(server.baseUrl).headless().map { it.archived },
+                VadaClient(server.baseUrl).headless().map { it.archived },
             )
         }
     }
 
     @Test
     fun archivedSessionsReturnsOnlyTheIdsOfArchivedSessions() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 SESSIONS_LIST,
                 ListResponse.newBuilder()
@@ -65,7 +65,7 @@ class OrreryClientInboxTest {
                     .build(),
             )
 
-            assertEquals(setOf("example-a", "example-c"), OrreryClient(server.baseUrl).archivedSessions())
+            assertEquals(setOf("example-a", "example-c"), VadaClient(server.baseUrl).archivedSessions())
             assertConnectRequest(SESSIONS_LIST, server.requests.single())
         }
     }
@@ -73,32 +73,32 @@ class OrreryClientInboxTest {
     @Test
     fun archivedSessionsAbsentOnAnOldServerIsEmpty() {
         for (code in listOf(Code.UNAVAILABLE, Code.UNIMPLEMENTED, Code.NOT_FOUND)) {
-            FakeOrreryServer().use { server ->
+            FakeVadaServer().use { server ->
                 server.fail(SESSIONS_LIST, code)
 
-                assertEquals(emptySet<String>(), OrreryClient(server.baseUrl).archivedSessions())
+                assertEquals(emptySet<String>(), VadaClient(server.baseUrl).archivedSessions())
             }
         }
     }
 
     @Test
     fun archivedSessionsThrowAnyOtherError() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(SESSIONS_LIST, Code.INTERNAL_ERROR)
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
 
-            assertThrows(OrreryCallException::class.java) { client.archivedSessions() }
+            assertThrows(VadaCallException::class.java) { client.archivedSessions() }
         }
     }
 
     @Test
     fun archiveSendsTheKindAndIdAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
 
             assertEquals(
                 CallResult.Landed,
-                OrreryClient(server.baseUrl).archive("headless", "example-headless"),
+                VadaClient(server.baseUrl).archive("headless", "example-headless"),
             )
 
             val request = server.requests.single()
@@ -111,12 +111,12 @@ class OrreryClientInboxTest {
 
     @Test
     fun unarchiveSendsTheKindAndIdAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_UNARCHIVE, UnarchiveResponse.getDefaultInstance())
 
             assertEquals(
                 CallResult.Landed,
-                OrreryClient(server.baseUrl).unarchive("session", "example-session"),
+                VadaClient(server.baseUrl).unarchive("session", "example-session"),
             )
 
             val request = server.requests.single()

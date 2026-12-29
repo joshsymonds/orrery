@@ -22,8 +22,8 @@ import com.connectrpc.Code
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
@@ -87,8 +87,8 @@ class SessionScreenTest {
         override fun nextDeviceSeq(): Long = 1L
     }
 
-    private fun setScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl, device = device)
+    private fun setScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client) }
         }
@@ -98,7 +98,7 @@ class SessionScreenTest {
      * Scripts the watch stream: the first request gets streams[0], the second streams[1], and so on. A
      * request past the script gets a stream that stays open and quiet.
      */
-    private fun serveStreams(server: FakeOrreryServer, vararg streams: Reply) {
+    private fun serveStreams(server: FakeVadaServer, vararg streams: Reply) {
         val requests = AtomicInteger()
         server.route(WATCH_PATH) { _ ->
             val index = requests.getAndIncrement()
@@ -152,10 +152,10 @@ class SessionScreenTest {
     private fun streamOf(vararg messages: MessageLite, end: StreamEnd = StreamEnd.Open): Reply.Stream =
         Reply.Stream(messages.toList(), end)
 
-    private fun countPosts(server: FakeOrreryServer, path: String): Int =
+    private fun countPosts(server: FakeVadaServer, path: String): Int =
         server.requests.count { it.method == "POST" && it.rawPath == path }
 
-    private fun watchRequests(server: FakeOrreryServer): List<SessionsWatchConversationRequest> =
+    private fun watchRequests(server: FakeVadaServer): List<SessionsWatchConversationRequest> =
         server.requests
             .filter { it.method == "POST" && it.rawPath == WATCH_PATH }
             .map { request -> watchRequest(request) }
@@ -200,9 +200,9 @@ class SessionScreenTest {
 
     @Test
     fun reopeningShowsSavedMessagesAndResumesWhileTheNewWatchIsQuiet() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(delta(42, listOf(item("reply", "Saved reply", REPLY_TIME)), stateOf("done"))))
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
             val recent = RecentConversations()
             val open = mutableStateOf(true)
             composeRule.setContent {
@@ -226,7 +226,7 @@ class SessionScreenTest {
 
     @Test
     fun reachingTheTopFetchesThePreviousPageAndKeepsTheCurrentReplyInView() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val path = "/orrery.v1.Sessions/Older"
             fun replies(range: IntRange) = range.map { item("reply", "Reply number $it") }
             val recent = delta(150, replies(101..150), stateOf("done")).toBuilder()
@@ -252,7 +252,7 @@ class SessionScreenTest {
 
     @Test
     fun streamedItemsShowInTheConversation() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(
                 server,
                 streamOf(
@@ -272,7 +272,7 @@ class SessionScreenTest {
 
     @Test
     fun unfinishedMainTextShowsAsAReplyThenTheFinishedBlockShowsOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(
                 server,
                 streamOf(
@@ -306,7 +306,7 @@ class SessionScreenTest {
 
     @Test
     fun doneSessionHintsMessageAndSendPostsTheDraftAsAPrompt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
             val inbox = FakeInbox(server)
             setScreen(server)
@@ -326,7 +326,7 @@ class SessionScreenTest {
 
     @Test
     fun resourceExhaustedRefusalKeepsTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
             FakeInbox(server).answerSends { failedReceipt(it, Code.RESOURCE_EXHAUSTED, "synthetic request body over 1 MiB") }
             setScreen(server)
@@ -343,7 +343,7 @@ class SessionScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun waitingSessionHintsAnswerAndDrawsItsAsk() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val request = OpenRequest.newBuilder()
                 .setId(REQUEST_ID)
                 .setKind("question")
@@ -360,7 +360,7 @@ class SessionScreenTest {
 
     @Test
     fun workingSessionHintsQueueDrawsNoWorkingMarkAndCarriesTheWorkingEdge() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
             setScreen(server)
 
@@ -373,7 +373,7 @@ class SessionScreenTest {
 
     @Test
     fun readingMarksTheSessionSeen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(
                 server,
                 streamOf(
@@ -396,7 +396,7 @@ class SessionScreenTest {
 
     @Test
     fun failedStreamReconnectsWithTheHeldSeqAsAfter() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(
                 server,
                 streamOf(
@@ -421,7 +421,7 @@ class SessionScreenTest {
 
     @Test
     fun failedStreamEndedUnavailableReconnectsWithTheHeldSeqAsAfter() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(
                 server,
                 streamOf(

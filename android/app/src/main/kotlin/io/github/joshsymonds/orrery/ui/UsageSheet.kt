@@ -39,9 +39,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.UsageTotal
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import java.io.IOException
 import java.util.Locale
@@ -89,7 +89,7 @@ internal fun UsageSheet(
 ) {
     UsageAccountsFrame("Claude accounts", onClose, onOpenAccounts, modifier) {
         rows.forEach { row -> AccountCard(row, now, onUse, unavailable) }
-        spend?.let { Text(billedLine(it), Modifier.padding(horizontal = OrreryTokens.Space.sixteen), style = OrreryTokens.Type.small) }
+        spend?.let { Text(billedLine(it), Modifier.padding(horizontal = VadaTokens.Space.sixteen), style = VadaTokens.Type.small) }
     }
 }
 
@@ -107,33 +107,33 @@ internal fun UsageAccountsFrame(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = OrreryTokens.Alpha.scrim))
+                .background(Color.Black.copy(alpha = VadaTokens.Alpha.scrim))
                 .clickable(onClick = onClose),
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    OrreryTokens.Surface.overlay,
-                    RoundedCornerShape(topStart = OrreryTokens.Radius.three, topEnd = OrreryTokens.Radius.three),
+                    VadaTokens.Surface.overlay,
+                    RoundedCornerShape(topStart = VadaTokens.Radius.three, topEnd = VadaTokens.Radius.three),
                 )
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = OrreryTokens.Space.sixteen),
+                .padding(bottom = VadaTokens.Space.sixteen),
         ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .padding(top = OrreryTokens.Space.eight)
-                    .size(OrreryTokens.Size.controlDesk, OrreryTokens.Size.meterBarHeight)
+                    .padding(top = VadaTokens.Space.eight)
+                    .size(VadaTokens.Size.controlDesk, VadaTokens.Size.meterBarHeight)
                     .clip(CircleShape)
-                    .background(OrreryTokens.Line.firm),
+                    .background(VadaTokens.Line.firm),
             )
             SheetHead(title, onClose)
             cards()
             TextButton(
                 onClick = onOpenAccounts,
                 modifier = Modifier
-                    .padding(horizontal = OrreryTokens.Space.eight)
+                    .padding(horizontal = VadaTokens.Space.eight)
                     .testTag(USAGE_SHEET_ACCOUNTS_TAG),
             ) {
                 Text("Accounts and routes")
@@ -148,14 +148,14 @@ private fun SheetHead(title: String, onClose: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = OrreryTokens.Space.sixteen, end = OrreryTokens.Space.eight, top = OrreryTokens.Space.four),
+            .padding(start = VadaTokens.Space.sixteen, end = VadaTokens.Space.eight, top = VadaTokens.Space.four),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             title,
             modifier = Modifier.weight(1f),
-            style = OrreryTokens.Type.title,
-            color = OrreryTokens.Ink.one,
+            style = VadaTokens.Type.title,
+            color = VadaTokens.Ink.one,
         )
         TextButton(onClick = onClose, modifier = Modifier.testTag(USAGE_SHEET_CLOSE_TAG)) {
             Text("Close")
@@ -182,34 +182,34 @@ private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit, una
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.three))
-            .background(OrreryTokens.Surface.well)
+            .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.four)
+            .clip(RoundedCornerShape(VadaTokens.Radius.three))
+            .background(VadaTokens.Surface.well)
             .testTag(usageCardTag(row.account.name))
-            .padding(OrreryTokens.Space.twelve),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
+            .padding(VadaTokens.Space.twelve),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.twelve),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             ) {
                 Text(
                     row.account.name,
                     modifier = Modifier.weight(1f, fill = false),
-                    style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                    color = OrreryTokens.Ink.one,
+                    style = VadaTokens.Type.body.copy(fontWeight = VadaTokens.Font.Weight.bold),
+                    color = VadaTokens.Ink.one,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (row.limited) LimitedMark()
             }
             if (row.isDefault) {
-                Text("in use", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+                Text("in use", style = VadaTokens.Type.small, color = VadaTokens.Ink.three)
             } else {
                 TextButton(
                     onClick = { onUse(row) },
@@ -225,12 +225,12 @@ private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit, una
                 row.none -> "Unavailable"
                 else -> "${cardLineOf(row, now)} · Unavailable"
             },
-            style = OrreryTokens.Type.small,
-            color = if (row.stale) OrreryTokens.Ink.two else OrreryTokens.Ink.three,
+            style = VadaTokens.Type.small,
+            color = if (row.stale) VadaTokens.Ink.two else VadaTokens.Ink.three,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.sixteen),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.sixteen),
         ) {
             USAGE_COLUMNS.forEachIndexed { index, column ->
                 SheetWindow(
@@ -258,17 +258,17 @@ private fun SheetWindow(
     val countdown = window?.resetAt?.let { "in ${untilWords(it - now)}" } ?: ""
     Column(
         modifier = modifier.testTag(usageSheetWindowTag(account, column.claim)),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
     ) {
-        Text(column.head, style = OrreryTokens.Type.label, color = column.hue, maxLines = 1)
+        Text(column.head, style = VadaTokens.Type.label, color = column.hue, maxLines = 1)
         Text(
             windowValueOf(window),
-            style = OrreryTokens.Type.body,
-            color = level ?: OrreryTokens.Ink.one,
+            style = VadaTokens.Type.body,
+            color = level ?: VadaTokens.Ink.one,
             maxLines = 1,
         )
         MeterBar(fraction = fillOf(window), hue = level ?: column.hue)
-        Text(countdown, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
+        Text(countdown, style = VadaTokens.Type.small, color = VadaTokens.Ink.three, maxLines = 1)
     }
 }
 
@@ -307,7 +307,7 @@ internal class SessionUsage {
  * turn has ended. An empty [session] makes no read.
  */
 @Composable
-internal fun rememberSessionUsage(client: OrreryClient, session: String, state: String): SessionUsage {
+internal fun rememberSessionUsage(client: VadaClient, session: String, state: String): SessionUsage {
     val usage = remember(client, session) { SessionUsage() }
     LaunchedEffect(usage) {
         while (true) {
@@ -325,7 +325,7 @@ internal fun rememberSessionUsage(client: OrreryClient, session: String, state: 
 }
 
 /** One read of [session]'s usage on the IO dispatcher: its totals, or null when the read fails. */
-private suspend fun readSessionUsage(client: OrreryClient, session: String): List<UsageTotal>? =
+private suspend fun readSessionUsage(client: VadaClient, session: String): List<UsageTotal>? =
     withContext(Dispatchers.IO) {
         try {
             client.sessionUsage(session)
@@ -365,38 +365,38 @@ fun UsageSheet(totals: List<UsageTotal>, onDismiss: () -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
         ) {
             Text(
                 text = "Usage".inLabelCase(),
-                style = OrreryTokens.Type.label,
-                color = OrreryTokens.Ink.two,
+                style = VadaTokens.Type.label,
+                color = VadaTokens.Ink.two,
                 modifier = Modifier.testTag("usage-head"),
             )
             Text(
                 text = dollars(sum.list),
-                style = OrreryTokens.Type.title,
-                color = OrreryTokens.Ink.one,
+                style = VadaTokens.Type.title,
+                color = VadaTokens.Ink.one,
                 modifier = Modifier.testTag("usage-list"),
             )
             Text(
                 text = "at list price · ${"%,d".format(Locale.US, sum.requests)} requests",
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.three,
+                style = VadaTokens.Type.small,
+                color = VadaTokens.Ink.three,
                 modifier = Modifier.testTag("usage-requests"),
             )
             Text(
                 text = "billed ${dollars(sum.billed)}" + if (subscription) " · subscription" else "",
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.three,
+                style = VadaTokens.Type.small,
+                color = VadaTokens.Ink.three,
                 modifier = Modifier.testTag("usage-billed"),
             )
             kinds.forEach { KindLine(it) }
             Text(
                 text = "by model and agent".inLabelCase(),
-                style = OrreryTokens.Type.label,
-                color = OrreryTokens.Ink.two,
-                modifier = Modifier.padding(top = OrreryTokens.Space.eight).testTag("usage-rows-head"),
+                style = VadaTokens.Type.label,
+                color = VadaTokens.Ink.two,
+                modifier = Modifier.padding(top = VadaTokens.Space.eight).testTag("usage-rows-head"),
             )
             modelRows(totals).forEachIndexed { index, row -> ModelLine(index, row) }
         }
@@ -411,11 +411,11 @@ private fun KindLine(kind: KindFigure) {
             .fillMaxWidth()
             .testTag("usage-kind:${kind.label}")
             .semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
-        Text(text = kind.label, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
-        Text(text = tokens(kind.tokens), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
-        kind.dollars?.let { Text(text = dollars(it), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one) }
+        Text(text = kind.label, style = VadaTokens.Type.small, color = VadaTokens.Ink.two)
+        Text(text = tokens(kind.tokens), style = VadaTokens.Type.small, color = VadaTokens.Ink.one)
+        kind.dollars?.let { Text(text = dollars(it), style = VadaTokens.Type.small, color = VadaTokens.Ink.one) }
     }
 }
 
@@ -425,7 +425,7 @@ private fun ModelLine(index: Int, row: ModelRow) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = OrreryTokens.Space.four)
+            .padding(vertical = VadaTokens.Space.four)
             .testTag("usage-row:$index")
             .semantics(mergeDescendants = true) {},
     ) {
@@ -433,22 +433,22 @@ private fun ModelLine(index: Int, row: ModelRow) {
             text = buildAnnotatedString {
                 append(row.model)
                 append(" ")
-                withStyle(SpanStyle(color = OrreryTokens.Ink.three)) { append(row.agent) }
+                withStyle(SpanStyle(color = VadaTokens.Ink.three)) { append(row.agent) }
             },
-            style = OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.one,
+            style = VadaTokens.Type.small,
+            color = VadaTokens.Ink.one,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             ShareBar(share = row.share, modifier = Modifier.weight(1f))
             Text(
                 text = "billed ${dollars(row.billed)}",
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.three,
+                style = VadaTokens.Type.small,
+                color = VadaTokens.Ink.three,
             )
-            Text(text = dollars(row.list), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
+            Text(text = dollars(row.list), style = VadaTokens.Type.small, color = VadaTokens.Ink.one)
         }
     }
 }
@@ -458,10 +458,10 @@ private fun ModelLine(index: Int, row: ModelRow) {
 private fun ShareBar(share: Double, modifier: Modifier) {
     Box(
         modifier
-            .height(OrreryTokens.Space.four)
-            .background(OrreryTokens.Surface.raised)
+            .height(VadaTokens.Space.four)
+            .background(VadaTokens.Surface.raised)
             .semantics { this[SemanticsProperties.ProgressBarRangeInfo] = ProgressBarRangeInfo(share.toFloat(), 0f..1f) },
     ) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(share.toFloat()).background(OrreryTokens.Role.primary))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(share.toFloat()).background(VadaTokens.Role.primary))
     }
 }

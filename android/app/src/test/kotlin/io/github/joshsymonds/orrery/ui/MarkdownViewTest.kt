@@ -15,8 +15,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.mainThreadComposeRule
@@ -133,12 +133,12 @@ class MarkdownViewTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun workspaceImageDrawsAndFollowsTheEnclosingLink() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val png = Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
             )
             server.route("/conversation-image") { Reply.Raw(png) }
-            val images = ConversationImages(OrreryClient(server.baseUrl), session = "session")
+            val images = ConversationImages(VadaClient(server.baseUrl), session = "session")
             val handler = RecordingUriHandler()
             composeRule.setContent {
                 MaterialTheme {

@@ -7,8 +7,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.lifecycle.Lifecycle
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
@@ -107,15 +107,15 @@ class PaneScreenStreamTest {
         return WatchConversationRequest.parseFrom(body.copyOfRange(STREAM_PREFIX_BYTES, STREAM_PREFIX_BYTES + length))
     }
 
-    private fun streamRequests(server: FakeOrreryServer): List<WatchConversationRequest> =
+    private fun streamRequests(server: FakeVadaServer): List<WatchConversationRequest> =
         server.requests.filter { it.rawPath == STREAM_PATH }.map { streamRequest(it.body) }
 
-    private fun requestCount(server: FakeOrreryServer, path: String): Int =
+    private fun requestCount(server: FakeVadaServer, path: String): Int =
         server.requests.count { it.method == "POST" && it.rawPath == path }
 
     private fun setScreen(
-        server: FakeOrreryServer,
-        client: OrreryClient = OrreryClient(server.baseUrl),
+        server: FakeVadaServer,
+        client: VadaClient = VadaClient(server.baseUrl),
         host: String = "",
     ) {
         composeRule.setContent {
@@ -123,7 +123,7 @@ class PaneScreenStreamTest {
         }
     }
 
-    private fun conversationRequests(server: FakeOrreryServer): List<ConversationRequest> =
+    private fun conversationRequests(server: FakeVadaServer): List<ConversationRequest> =
         server.requests.filter { it.rawPath == CONVERSATION_PATH }.map { ConversationRequest.parseFrom(it.body) }
 
     /**
@@ -153,7 +153,7 @@ class PaneScreenStreamTest {
 
     @Test
     fun healthyStreamShowsItsRepliesWithoutPaneOrConversationReads() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(STREAM_PATH) {
                 Reply.Stream(listOf(firstDelta("waiting", STREAMED_REPLY)), StreamEnd.HeldWith(keepalive()))
             }
@@ -171,7 +171,7 @@ class PaneScreenStreamTest {
 
     @Test
     fun failedStreamReconnectsWithTheHeldTranscriptAndSeq() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(STREAM_PATH) { request ->
                 if (streamRequest(request.body).after == 0L) {
                     Reply.Stream(
@@ -194,7 +194,7 @@ class PaneScreenStreamTest {
 
     @Test
     fun fourUnavailableEndsReconnectWithTheHeldTranscriptAndSeqWithoutPolling() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val starts = AtomicInteger()
             server.route(STREAM_PATH) {
                 val index = starts.getAndIncrement()
@@ -225,7 +225,7 @@ class PaneScreenStreamTest {
 
     @Test
     fun stopClosesTheStreamAndTheNextStartOpensANewOne() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(STREAM_PATH) {
                 Reply.Stream(listOf(firstDelta("waiting", STREAMED_REPLY)), StreamEnd.HeldWith(keepalive()))
             }
@@ -243,7 +243,7 @@ class PaneScreenStreamTest {
 
     @Test
     fun threeSilentStreamsFallBackToPollingUntilTheNextStart() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(STREAM_PATH) { Reply.Stream(emptyList(), StreamEnd.Silent) }
             server.respond(PANES_PATH, paneList("waiting"))
             server.respond(
@@ -253,7 +253,7 @@ class PaneScreenStreamTest {
                     .addItems(replyItem(POLLED_REPLY))
                     .build(),
             )
-            val client = OrreryClient(server.baseUrl, streamReadTimeoutMillis = SHORT_READ_TIMEOUT_MILLIS)
+            val client = VadaClient(server.baseUrl, streamReadTimeoutMillis = SHORT_READ_TIMEOUT_MILLIS)
             setScreen(server, client)
 
             advanceUntil { requestCount(server, CONVERSATION_PATH) >= 1 }
@@ -272,7 +272,7 @@ class PaneScreenStreamTest {
 
     @Test
     fun threeFailedStreamsWithOtherErrorsFallBackToPollingUntilTheNextStart() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(STREAM_PATH) { Reply.Stream(emptyList(), StreamEnd.Error(Code.INTERNAL_ERROR, "synthetic failure")) }
             server.respond(PANES_PATH, paneList("waiting"))
             server.respond(
@@ -300,7 +300,7 @@ class PaneScreenStreamTest {
 
     @Test
     fun notFoundStreamPollsAtOnceAndShowsNoConversationForAnEmptyPane() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(STREAM_PATH) { Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane is gone")) }
             server.respond(PANES_PATH, paneList(state = ""))
             setScreen(server)
@@ -316,7 +316,7 @@ class PaneScreenStreamTest {
 
     @Test
     fun theStreamNamesTheHostThePaneScreenIsOpenedFor() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(STREAM_PATH) {
                 Reply.Stream(listOf(firstDelta("waiting", STREAMED_REPLY)), StreamEnd.HeldWith(keepalive()))
             }
@@ -331,7 +331,7 @@ class PaneScreenStreamTest {
     fun aRefusedStreamIsNotAskedForAgainAndThePollReadsThePaneOnTheScreensHost() {
         // Two hosts list a pane %3: the screen is opened for the second, so its poll shows that one and reads its
         // conversation from that host, and the refused stream is asked for once.
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(STREAM_PATH) {
                 Reply.Stream(emptyList(), StreamEnd.Error(Code.INVALID_ARGUMENT, "pane call names no host"))
             }

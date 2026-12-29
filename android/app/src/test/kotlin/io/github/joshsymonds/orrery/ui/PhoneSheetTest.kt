@@ -16,8 +16,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
@@ -61,22 +61,22 @@ class PhoneSheetTest {
     @get:Rule
     val composeRule = mainThreadComposeRule()
 
-    private fun setSession(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setSession(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, clock = { NOW }) }
         }
     }
 
-    private fun setPane(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setPane(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { NOW }) }
         }
     }
 
     /** Streams the headless session [SESSION_ID], with [tasks] running. */
-    private fun serveSession(server: FakeOrreryServer, vararg tasks: BackgroundTaskProto = arrayOf(runningTask())) {
+    private fun serveSession(server: FakeVadaServer, vararg tasks: BackgroundTaskProto = arrayOf(runningTask())) {
         val session = HeadlessSession.newBuilder()
             .setId(SESSION_ID)
             .setDir(REPOSITORY)
@@ -99,7 +99,7 @@ class PhoneSheetTest {
     }
 
     /** Serves the pane [PANE_ID], streaming a conversation with [runningTask] running. */
-    private fun servePane(server: FakeOrreryServer) {
+    private fun servePane(server: FakeVadaServer) {
         val pane = PaneProto.newBuilder()
             .setId(PANE_ID)
             .setHost("example-host")
@@ -164,7 +164,7 @@ class PhoneSheetTest {
 
     @Test
     fun phoneSheetOpensARunningTaskUnderTheHeadFromItsLineInASession() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             setSession(server)
             awaitTag(LINE_TAG)
@@ -177,7 +177,7 @@ class PhoneSheetTest {
 
     @Test
     fun phoneSheetOpensARunningTaskUnderTheHeadFromItsLineInAPane() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
             awaitTag(LINE_TAG)
@@ -190,7 +190,7 @@ class PhoneSheetTest {
 
     @Test
     fun phoneSheetClosesWhenItsLitLineIsPressedAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             setSession(server)
             awaitTag(LINE_TAG)
@@ -208,7 +208,7 @@ class PhoneSheetTest {
 
     @Test
     fun phoneSheetSwitchesToAnotherRunningTaskFromItsLine() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, runningTask(), runningTask(OTHER_TASK_ID))
             setSession(server)
             awaitTag(LINE_TAG)

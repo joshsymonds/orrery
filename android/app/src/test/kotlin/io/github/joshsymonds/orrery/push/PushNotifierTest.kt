@@ -52,7 +52,7 @@ class PushNotifierTest {
     private val idleEvent = PushEvent(
         pane = pane,
         host = host,
-        project = "orrery-demo",
+        project = "vada-demo",
         state = "waiting",
         summary = "Build finished",
         label = "build",
@@ -93,7 +93,7 @@ class PushNotifierTest {
         notifier.show(idleEvent)
 
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo asks you a question", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("vada-demo asks you a question", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("Build finished", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(1, shadowOf(manager).allNotifications.size)
         assertNotNull(manager.getNotificationChannel(CHANNEL_ID))
@@ -144,7 +144,7 @@ class PushNotifierTest {
         notifier.show(questionEvent.copy(question = askStored, options = listOf("Yes, once", "Always")))
 
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo asks", titleOf(notification))
+        assertEquals("vada-demo asks", titleOf(notification))
         val actions = notification.actions.orEmpty()
         assertEquals(listOf("Yes, once", "Always", "Reply"), titlesOf(actions))
         listOf("1", "2").forEachIndexed { index, key ->
@@ -258,7 +258,7 @@ class PushNotifierTest {
         notifier.show(questionEvent.copy(question = permissionStored))
 
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo asks to run Bash", titleOf(notification))
+        assertEquals("vada-demo asks to run Bash", titleOf(notification))
         assertEquals("ls", textOf(notification))
         val actions = notification.actions.orEmpty()
         assertEquals(listOf("Yes", "Don't ask again", "No"), titlesOf(actions))
@@ -303,7 +303,7 @@ class PushNotifierTest {
             notifier.show(questionEvent.copy(question = stored, options = listOf("One", "Two")))
 
             val notification = posted(notificationId(host, pane))
-            assertEquals("orrery-demo asks you a question", titleOf(notification))
+            assertEquals("vada-demo asks you a question", titleOf(notification))
             assertEquals("Build finished", textOf(notification))
             val actions = notification.actions.orEmpty()
             assertEquals(listOf("Open", "Reply"), titlesOf(actions))
@@ -316,7 +316,7 @@ class PushNotifierTest {
         notifier.show(idleEvent.copy(pane = "", session = "sess-1", question = "Which fix?", options = listOf("Allow", "Deny")))
 
         val notification = posted(notificationId(host, "sess-1"))
-        assertEquals("orrery-demo asks", titleOf(notification))
+        assertEquals("vada-demo asks", titleOf(notification))
         assertEquals("Which fix?", textOf(notification))
         assertEquals(
             "Which fix?\n1. Allow\n2. Deny",
@@ -388,10 +388,10 @@ class PushNotifierTest {
     fun showResultReplacesTitleAndTextAndKeepsOnlyOpen() {
         notifier.show(questionEvent)
 
-        notifier.showResult(notificationId(host, pane), "orrery-demo: not answered", "The server refused it. Open it to see why.")
+        notifier.showResult(notificationId(host, pane), "vada-demo: not answered", "The server refused it. Open it to see why.")
 
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo: not answered", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("vada-demo: not answered", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("The server refused it. Open it to see why.", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(MainActivity::class.java.name, intentOf(notification.contentIntent).component?.className)
         val actions = notification.actions.orEmpty()
@@ -431,7 +431,7 @@ class PushNotifierTest {
 
         assertEquals(1, shadowOf(manager).allNotifications.size)
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo · done", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("vada-demo · done", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("Build finished", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(SILENT_CHANNEL_ID, notification.channelId)
     }
@@ -465,7 +465,7 @@ class PushNotifierTest {
         notifier.show(idleEvent.copy(question = stored, questionHash = "qh-synthetic-1"))
 
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo asks: Which fix should I make?", titleOf(notification))
+        assertEquals("vada-demo asks: Which fix should I make?", titleOf(notification))
         assertEquals(CHANNEL_ID, notification.channelId)
     }
 
@@ -474,14 +474,14 @@ class PushNotifierTest {
         val stored = """{"tool":"Bash","input":{"command":"ls"}}"""
         notifier.show(idleEvent.copy(question = stored, questionHash = "qh-synthetic-1"))
 
-        assertEquals("orrery-demo asks to run Bash", titleOf(posted(notificationId(host, pane))))
+        assertEquals("vada-demo asks to run Bash", titleOf(posted(notificationId(host, pane))))
     }
 
     @Test
     fun paneUnreadableQuestionTitleSaysItIsAQuestion() {
         notifier.show(questionEvent)
 
-        assertEquals("orrery-demo asks you a question", titleOf(posted(notificationId(host, pane))))
+        assertEquals("vada-demo asks you a question", titleOf(posted(notificationId(host, pane))))
     }
 
     @Test
@@ -489,7 +489,7 @@ class PushNotifierTest {
         notifier.show(idleEvent.copy(pane = "", session = "sess-1", question = "Which fix should I make?"))
 
         val notification = posted(notificationId(host, "sess-1"))
-        assertEquals("orrery-demo asks: Which fix should I make?", titleOf(notification))
+        assertEquals("vada-demo asks: Which fix should I make?", titleOf(notification))
         assertEquals(CHANNEL_ID, notification.channelId)
     }
 
@@ -497,7 +497,7 @@ class PushNotifierTest {
     fun sessionWithoutQuestionTitleSaysItIsAQuestion() {
         notifier.show(idleEvent.copy(pane = "", session = "sess-1"))
 
-        assertEquals("orrery-demo asks you a question", titleOf(posted(notificationId(host, "sess-1"))))
+        assertEquals("vada-demo asks you a question", titleOf(posted(notificationId(host, "sess-1"))))
     }
 
     @Test
@@ -505,7 +505,7 @@ class PushNotifierTest {
         notifier.show(idleEvent.copy(state = "failed"))
 
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo · failed", titleOf(notification))
+        assertEquals("vada-demo · failed", titleOf(notification))
         assertEquals(CHANNEL_ID, notification.channelId)
     }
 
@@ -514,7 +514,7 @@ class PushNotifierTest {
         notifier.show(idleEvent.copy(state = "interrupted"))
 
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo · cut off", titleOf(notification))
+        assertEquals("vada-demo · cut off", titleOf(notification))
         assertEquals(CHANNEL_ID, notification.channelId)
     }
 
@@ -523,7 +523,7 @@ class PushNotifierTest {
         notifier.show(idleEvent.copy(state = "running"))
 
         val notification = posted(notificationId(host, pane))
-        assertEquals("orrery-demo · running", titleOf(notification))
+        assertEquals("vada-demo · running", titleOf(notification))
         assertEquals(SILENT_CHANNEL_ID, notification.channelId)
     }
 
@@ -546,7 +546,7 @@ class PushNotifierTest {
     }
 
     @Test
-    fun smallIconIsTheOrreryMark() {
+    fun smallIconIsTheVadaMark() {
         notifier.show(idleEvent)
 
         assertEquals(R.drawable.ic_notification, posted(notificationId(host, pane)).smallIcon.resId)
@@ -637,7 +637,7 @@ class PushNotifierTest {
     @Test
     fun answeredNoticeKeepsItsTimeForClear() {
         notifier.show(questionEvent.copy(time = 100L))
-        notifier.showResult(notificationId(host, pane), "orrery-demo: not sent", "Your reply did not reach the server.")
+        notifier.showResult(notificationId(host, pane), "vada-demo: not sent", "Your reply did not reach the server.")
 
         notifier.clear(host, pane, "", 99L)
 
@@ -649,7 +649,7 @@ class PushNotifierTest {
         shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
         notifier.show(questionEvent)
-        notifier.showResult(notificationId(host, pane), "orrery-demo: not sent", "Your reply did not reach the server.")
+        notifier.showResult(notificationId(host, pane), "vada-demo: not sent", "Your reply did not reach the server.")
 
         assertEquals(0, shadowOf(manager).allNotifications.size)
         assertNull(shadowOf(manager).getNotification(null, notificationId(host, pane)))
@@ -750,7 +750,7 @@ class PushNotifierTest {
     fun resultOfAlertNoticeKeepsItsAlertIdAndDeleteIntent() {
         notifier.show(questionEvent.copy(id = "alert-7"))
 
-        notifier.showResult(notificationId(host, pane), "orrery-demo: not sent", "Your reply did not reach the server.")
+        notifier.showResult(notificationId(host, pane), "vada-demo: not sent", "Your reply did not reach the server.")
 
         val notification = posted(notificationId(host, pane))
         assertEquals("alert-7", notification.extras.getString(EXTRA_ALERT_ID))

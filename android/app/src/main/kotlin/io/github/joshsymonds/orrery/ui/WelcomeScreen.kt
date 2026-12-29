@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import io.github.joshsymonds.orrery.ServerSettings
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,8 +50,8 @@ fun WelcomeScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.twelve),
         ) {
             Text("Which Vada server should this phone talk to?")
             Field(

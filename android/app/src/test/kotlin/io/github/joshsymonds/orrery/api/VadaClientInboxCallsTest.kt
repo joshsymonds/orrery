@@ -19,7 +19,7 @@ import org.junit.Test
 private const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
 private const val ENVELOPE_HEADER_BYTES = 5
 
-class OrreryClientInboxCallsTest {
+class VadaClientInboxCallsTest {
     private val device = object : ClientDevice {
         override val id = "example-device"
         override val name = "example phone"
@@ -28,10 +28,10 @@ class OrreryClientInboxCallsTest {
 
     @Test
     fun registerSendsTheNamedDeviceWithItsPushEndpoint() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
 
-            OrreryClient(server.baseUrl, device = device).registerDevice(push = "https://example.test/push")
+            VadaClient(server.baseUrl, device = device).registerDevice(push = "https://example.test/push")
 
             val registered = inbox.registered.single()
             assertEquals("example-device", registered.id)
@@ -43,15 +43,15 @@ class OrreryClientInboxCallsTest {
 
     @Test
     fun aNamedDeviceIsInTheHeaderOfEveryCallAndAClientWithoutOneSendsNone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).take.end()
 
-            val named = OrreryClient(server.baseUrl, device = device)
+            val named = VadaClient(server.baseUrl, device = device)
             named.registerDevice(push = "")
             named.ackInbox(through = 3L, conversations = emptyList())
             named.reportPresence(inputAgeMillis = 250L, foreground = true)
             runBlocking { named.takeInbox(after = 0L).toList() }
-            OrreryClient(server.baseUrl).reportPresence(inputAgeMillis = 0L, foreground = false)
+            VadaClient(server.baseUrl).reportPresence(inputAgeMillis = 0L, foreground = false)
 
             val headers = server.requests.map { it.rawPath to it.headers["x-orrery-device"] }
             assertEquals(
@@ -69,7 +69,7 @@ class OrreryClientInboxCallsTest {
 
     @Test
     fun sendRecordsTheMessageAndReturnsTheReceiptTheServerAnswers() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message ->
                 MessageReceiptProto.newBuilder()
@@ -80,7 +80,7 @@ class OrreryClientInboxCallsTest {
             }
             val message = ClientMessage.newBuilder().setId("example-message").setDeviceSeq(1L).build()
 
-            val receipt = OrreryClient(server.baseUrl, device = device).sendInboxMessage(message)
+            val receipt = VadaClient(server.baseUrl, device = device).sendInboxMessage(message)
 
             assertEquals(MessageReceipt("example-message", ReceiptState.DELIVERED, "", "", queued = true), receipt)
             assertEquals(listOf("example-message"), inbox.sent.map { it.id })
@@ -89,14 +89,14 @@ class OrreryClientInboxCallsTest {
 
     @Test
     fun takeStreamsItsItemsInSequenceOrderAsTheTestPushedThem() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.pushAlert(1L, Alert.newBuilder().setId("example-alert").setTitle("example").build())
             inbox.pushKeepalive(1L)
             inbox.pushCleared(2L, AlertCleared.newBuilder().setId("example-alert").setReason("answered").build())
             inbox.take.end()
 
-            val items = runBlocking { OrreryClient(server.baseUrl, device = device).takeInbox(after = 0L).toList() }
+            val items = runBlocking { VadaClient(server.baseUrl, device = device).takeInbox(after = 0L).toList() }
 
             assertEquals(
                 listOf(
@@ -125,10 +125,10 @@ class OrreryClientInboxCallsTest {
 
     @Test
     fun ackCarriesItsThroughSeqAndTheConversationPositions() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
 
-            OrreryClient(server.baseUrl, device = device).ackInbox(
+            VadaClient(server.baseUrl, device = device).ackInbox(
                 through = 7L,
                 conversations = listOf(
                     ConversationAck(pane = "%3", host = "example-host", session = "", transcript = "example", seq = 42L),
@@ -146,7 +146,7 @@ class OrreryClientInboxCallsTest {
 
     @Test
     fun watchStreamsEventsFromTheAfterSeqWithTheirSessionAndPayloadCase() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.watch.push(
                 WatchResponse.newBuilder()
@@ -157,9 +157,9 @@ class OrreryClientInboxCallsTest {
             )
             inbox.watch.end()
 
-            val events = runBlocking { OrreryClient(server.baseUrl).watchEvents(after = 4L).toList() }
+            val events = runBlocking { VadaClient(server.baseUrl).watchEvents(after = 4L).toList() }
 
-            assertEquals(listOf(OrreryEvent(5L, "example-session", WatchResponse.EventCase.SESSION_ADDED)), events)
+            assertEquals(listOf(VadaEvent(5L, "example-session", WatchResponse.EventCase.SESSION_ADDED)), events)
             // A stream's request is one envelope: a flag byte and a big-endian length, then the message.
             val body = server.requests.single().body
             assertEquals(4L, WatchRequest.parseFrom(body.copyOfRange(ENVELOPE_HEADER_BYTES, body.size)).after)
@@ -168,19 +168,19 @@ class OrreryClientInboxCallsTest {
 
     @Test
     fun sessionsSeqIsTheSeqThatSessionsListAnswers() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(SESSIONS_LIST, ListResponse.newBuilder().setSeq(42L).build())
 
-            assertEquals(42L, OrreryClient(server.baseUrl).sessionsSeq())
+            assertEquals(42L, VadaClient(server.baseUrl).sessionsSeq())
         }
     }
 
     @Test
     fun aClientWithoutADeviceSendsNoDeviceHeader() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(SESSIONS_LIST, ListResponse.newBuilder().setSeq(1L).build())
 
-            OrreryClient(server.baseUrl).sessionsSeq()
+            VadaClient(server.baseUrl).sessionsSeq()
 
             assertNull(server.requests.single().headers["x-orrery-device"])
         }

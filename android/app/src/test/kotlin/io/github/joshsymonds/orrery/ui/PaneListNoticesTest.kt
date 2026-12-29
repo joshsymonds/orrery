@@ -18,10 +18,10 @@ import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
@@ -82,7 +82,7 @@ class PaneListNoticesTest {
      * them. The bell counts what the streams read: Inbox.List answers [listed], and Inbox.Take takes [taken] once it is open.
      * Returns the inbox fake, to push more into the streams.
      */
-    private fun setScreen(server: FakeOrreryServer, listed: List<Alert> = emptyList(), taken: List<Alert> = emptyList()): FakeInbox {
+    private fun setScreen(server: FakeVadaServer, listed: List<Alert> = emptyList(), taken: List<Alert> = emptyList()): FakeInbox {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
@@ -93,7 +93,7 @@ class PaneListNoticesTest {
         context.getSharedPreferences(ALERT_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
         val identity = DeviceIdentity(context)
-        val client = OrreryClient(server.baseUrl, device = identity)
+        val client = VadaClient(server.baseUrl, device = identity)
         val streams = LiveStreams(client, identity, AlertBook(context) { NOW }, UnpostedShade)
         composeRule.setContent {
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -117,7 +117,7 @@ class PaneListNoticesTest {
     private fun countNodes(matcher: SemanticsMatcher): Int =
         composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
 
-    private fun requestsTo(server: FakeOrreryServer, path: String) = server.requests.filter { it.rawPath == path }
+    private fun requestsTo(server: FakeVadaServer, path: String) = server.requests.filter { it.rawPath == path }
 
     private fun boundsOfTag(tag: String) = composeRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
@@ -136,7 +136,7 @@ class PaneListNoticesTest {
     @Test
     @Config(qualifiers = "w412dp-h1200dp")
     fun theBellSitsBetweenSearchAndHostsAndCarriesTheUnreadCount() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setScreen(server, listed = listOf(alert(0, read = false), alert(1, read = true)), taken = listOf(alert(2, read = false)))
             awaitUnread("2")
 
@@ -152,7 +152,7 @@ class PaneListNoticesTest {
 
     @Test
     fun theBellShowsNoNumberWhenEveryNoticeIsRead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setScreen(server, listed = listOf(alert(0, read = true), alert(1, read = true)))
             composeRule.awaitUntil("the alerts are listed") { requestsTo(server, INBOX_LIST).size == 1 }
             settle()
@@ -164,7 +164,7 @@ class PaneListNoticesTest {
 
     @Test
     fun theHomeDrawsNoNoticeRows() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setScreen(server, listed = listOf(alert(0, read = false)))
             awaitUnread("1")
 
@@ -174,7 +174,7 @@ class PaneListNoticesTest {
 
     @Test
     fun tappingTheBellOpensNotices() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setScreen(server, listed = listOf(alert(0, read = false)))
             awaitUnread("1")
 
@@ -186,7 +186,7 @@ class PaneListNoticesTest {
 
     @Test
     fun theBellReadsNoNoticesListAndNoFurtherInboxListAsTheClockPassesAMinute() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             val inbox = setScreen(server, listed = listOf(alert(0, read = false)))
             // The clock stands still, so no frame draws the bell: the read is awaited on the server, then settled.

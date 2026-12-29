@@ -64,7 +64,7 @@ class RowSummaryLineTest {
         questionHash = "",
         tool = tool,
         headless = headless,
-        orreryId = "conv-1",
+        vadaId = "conv-1",
         conversationSummary = conversationSummary,
     )
 

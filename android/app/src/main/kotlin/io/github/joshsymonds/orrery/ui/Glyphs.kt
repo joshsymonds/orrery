@@ -28,7 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** The grid every glyph is drawn on, and the stroke it is drawn with, in the grid's units. */
 private const val GLYPH_GRID = 16f
@@ -87,7 +87,7 @@ enum class Glyph(val path: String, val filled: Boolean = false) {
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, modifier: Modifier = Modifier) {
     val path = remember(glyph) { PathParser().parsePathString(glyph.path).toPath() }
-    Canvas(modifier = modifier.size(OrreryTokens.Size.icon)) {
+    Canvas(modifier = modifier.size(VadaTokens.Size.icon)) {
         withTransform({ scale(size.width / GLYPH_GRID, size.height / GLYPH_GRID, pivot = Offset.Zero) }) {
             val style = if (glyph.filled) Fill else Stroke(GLYPH_STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round)
             drawPath(path, color, style = style)
@@ -110,13 +110,13 @@ fun IconButton(
 ) {
     Box(
         modifier = modifier
-            .size(OrreryTokens.Size.controlTouch)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
+            .size(VadaTokens.Size.controlTouch)
+            .clip(RoundedCornerShape(VadaTokens.Radius.two))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        GlyphIcon(glyph, OrreryTokens.Ink.two)
+        GlyphIcon(glyph, VadaTokens.Ink.two)
         badge()
     }
 }
@@ -129,14 +129,14 @@ fun IconButton(
 fun RaisedIconButton(glyph: Glyph, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .size(OrreryTokens.Size.controlTouch)
+            .size(VadaTokens.Size.controlTouch)
             .clip(CircleShape)
-            .background(OrreryTokens.Surface.raised)
+            .background(VadaTokens.Surface.raised)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        GlyphIcon(glyph, OrreryTokens.Ink.one)
+        GlyphIcon(glyph, VadaTokens.Ink.one)
     }
 }
 
@@ -146,11 +146,11 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier) {
     Text(
         text = count.toString(),
         modifier = modifier
-            .defaultMinSize(minWidth = OrreryTokens.Space.sixteen, minHeight = OrreryTokens.Space.sixteen)
-            .background(OrreryTokens.Role.new, RoundedCornerShape(OrreryTokens.Radius.round))
-            .padding(horizontal = OrreryTokens.Space.four),
-        color = OrreryTokens.Ink.onAccent,
-        style = OrreryTokens.Type.label,
+            .defaultMinSize(minWidth = VadaTokens.Space.sixteen, minHeight = VadaTokens.Space.sixteen)
+            .background(VadaTokens.Role.new, RoundedCornerShape(VadaTokens.Radius.round))
+            .padding(horizontal = VadaTokens.Space.four),
+        color = VadaTokens.Ink.onAccent,
+        style = VadaTokens.Type.label,
         textAlign = TextAlign.Center,
         maxLines = 1,
     )

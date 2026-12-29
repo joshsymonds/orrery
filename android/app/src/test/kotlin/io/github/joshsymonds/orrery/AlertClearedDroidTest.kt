@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.InboxAlert
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
@@ -80,7 +80,7 @@ class AlertClearedDroidTest {
 
     private val application: Context = ApplicationProvider.getApplicationContext<Context>()
     private val manager = application.getSystemService(NotificationManager::class.java)
-    private lateinit var server: FakeOrreryServer
+    private lateinit var server: FakeVadaServer
     private lateinit var inbox: FakeInbox
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
@@ -90,7 +90,7 @@ class AlertClearedDroidTest {
     fun setUp() {
         application.getSharedPreferences(SETTINGS_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
         application.getSharedPreferences(ALERT_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
-        server = FakeOrreryServer()
+        server = FakeVadaServer()
         ServerSettings(application).saveServerUrl(server.baseUrl)
         inbox = FakeInbox(server)
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())

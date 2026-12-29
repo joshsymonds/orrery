@@ -39,8 +39,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import io.github.joshsymonds.orrery.api.LlmWrite
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -64,7 +64,7 @@ private fun refusedLine(reason: String): String = "Not added: $reason Nothing ch
 
 /**
  * The add sheet the accounts page opens from its +: a name, the plan the account is on, and the setup-token, with
- * Cancel and Add. Add calls [OrreryClient.addAccount] with the anthropic provider, off the main thread. While that
+ * Cancel and Add. Add calls [VadaClient.addAccount] with the anthropic provider, off the main thread. While that
  * call is out the sheet holds: Add and Cancel are off, and a swipe or Back dismisses nothing, so the answer always
  * lands here. A stored account runs [onAdded] and an unanswered write runs [onUnanswered]; each closes the sheet, and
  * the token goes with it. A refused write keeps the sheet open with the server's reason. A write that never reached
@@ -77,7 +77,7 @@ private fun refusedLine(reason: String): String = "Not added: $reason Nothing ch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsAddSheet(
-    client: OrreryClient,
+    client: VadaClient,
     onAdded: () -> Unit,
     onUnanswered: () -> Unit,
     onDismiss: () -> Unit,
@@ -126,10 +126,10 @@ fun AccountsAddSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(SHEET_TAG)
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.twelve),
         ) {
-            Text("Add account", style = OrreryTokens.Type.title)
+            Text("Add account", style = VadaTokens.Type.title)
             SheetField(
                 label = "Name",
                 value = name,
@@ -149,8 +149,8 @@ fun AccountsAddSheet(
             )
             Text(
                 HINT,
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.three,
+                style = VadaTokens.Type.small,
+                color = VadaTokens.Ink.three,
                 modifier = Modifier.testTag("add-hint"),
             )
             refusal?.let { InlineNote(it, NoteTone.Error, Modifier.testTag("add-refused")) }
@@ -173,25 +173,25 @@ fun AccountsAddSheet(
 @Composable
 private fun PlanSelect(plan: String, onPlanChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(OrreryTokens.Radius.two)
-    Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
-        Text("Plan".inLabelCase(), color = OrreryTokens.Ink.two, style = OrreryTokens.Type.label)
+    val shape = RoundedCornerShape(VadaTokens.Radius.two)
+    Column(verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four)) {
+        Text("Plan".inLabelCase(), color = VadaTokens.Ink.two, style = VadaTokens.Type.label)
         Box {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(OrreryTokens.Surface.well, shape)
-                    .border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, shape)
+                    .background(VadaTokens.Surface.well, shape)
+                    .border(VadaTokens.Size.hairline, VadaTokens.Line.firm, shape)
                     .clickable { open = true }
-                    .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.eight)
+                    .padding(horizontal = VadaTokens.Space.twelve, vertical = VadaTokens.Space.eight)
                     .testTag("add-plan"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(plan, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.one, modifier = Modifier.weight(1f))
+                Text(plan, style = VadaTokens.Type.body, color = VadaTokens.Ink.one, modifier = Modifier.weight(1f))
                 Text(
                     "⌄",
-                    style = OrreryTokens.Type.body,
-                    color = OrreryTokens.Ink.two,
+                    style = VadaTokens.Type.body,
+                    color = VadaTokens.Ink.two,
                     modifier = Modifier.clearAndSetSemantics {},
                 )
             }
@@ -231,22 +231,22 @@ private fun SheetField(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val edge = if (focused) OrreryTokens.Role.focus else OrreryTokens.Line.firm
-    val shape = RoundedCornerShape(OrreryTokens.Radius.two)
+    val edge = if (focused) VadaTokens.Role.focus else VadaTokens.Line.firm
+    val shape = RoundedCornerShape(VadaTokens.Radius.two)
 
-    Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
-        Text(label.inLabelCase(), color = OrreryTokens.Ink.two, style = OrreryTokens.Type.label)
+    Column(verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four)) {
+        Text(label.inLabelCase(), color = VadaTokens.Ink.two, style = VadaTokens.Type.label)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(OrreryTokens.Surface.well, shape)
-                .border(OrreryTokens.Size.hairline, edge, shape)
+                .background(VadaTokens.Surface.well, shape)
+                .border(VadaTokens.Size.hairline, edge, shape)
                 .semantics { if (masked) password() }
                 .testTag(tag),
-            textStyle = OrreryTokens.Type.body.copy(color = OrreryTokens.Ink.one),
-            cursorBrush = SolidColor(OrreryTokens.Role.focus),
+            textStyle = VadaTokens.Type.body.copy(color = VadaTokens.Ink.one),
+            cursorBrush = SolidColor(VadaTokens.Role.focus),
             singleLine = true,
             visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
@@ -257,12 +257,12 @@ private fun SheetField(
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier.padding(
-                        horizontal = OrreryTokens.Space.twelve,
-                        vertical = OrreryTokens.Space.eight,
+                        horizontal = VadaTokens.Space.twelve,
+                        vertical = VadaTokens.Space.eight,
                     ),
                 ) {
                     if (value.isEmpty()) {
-                        Text(placeholder, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.body)
+                        Text(placeholder, color = VadaTokens.Ink.three, style = VadaTokens.Type.body)
                     }
                     inner()
                 }

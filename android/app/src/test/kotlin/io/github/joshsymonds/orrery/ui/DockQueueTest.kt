@@ -11,8 +11,8 @@ import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.QueuedItem
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.WaitingItem
@@ -69,7 +69,7 @@ class DockQueueTest {
     @get:Rule
     val composeRule = mainThreadComposeRule()
 
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
     private val inbox = FakeInbox(server)
     private val interruptReply = CountDownLatch(1)
     private val device = object : ClientDevice {
@@ -355,7 +355,7 @@ class DockQueueTest {
                 Dock(
                     facts = facts,
                     nowSeconds = NOW,
-                    client = OrreryClient(server.baseUrl, device = device),
+                    client = VadaClient(server.baseUrl, device = device),
                     draft = draft,
                     send = { SentMessage(id = "", queued = false) },
                     sessionId = sessionId,

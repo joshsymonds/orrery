@@ -52,18 +52,18 @@ class ConversationContractTest {
         .build()
 
     private fun contractConversation(): Conversation =
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, contractResponse)
-            requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host"))
+            requireNotNull(VadaClient(server.baseUrl).conversation("%3", "example-host"))
         }
 
     @Test
     fun shellKeepsTheUnclippedCommandAcrossTheWireAndIntoTheTranscript() {
         val command = "/bin/zsh -lc 'pwd\ngit status'"
         val response = contractResponse.toBuilder().setItems(3, contractResponse.getItems(3).toBuilder().setCommand(command)).build()
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONVERSATION, response)
-            val items = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items
+            val items = requireNotNull(VadaClient(server.baseUrl).conversation("%3", "example-host")).items
             val row = foldConversation(items, now = 1700000000L).filterIsInstance<ConvoEntry.Tool>().single()
             assertEquals(command, row.call.command)
             assertEquals("example command", row.call.input)

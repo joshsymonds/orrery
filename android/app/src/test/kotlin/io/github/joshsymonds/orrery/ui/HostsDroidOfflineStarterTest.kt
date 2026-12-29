@@ -2,8 +2,8 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -22,7 +22,7 @@ class HostsDroidOfflineStarterTest {
     private fun tap(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
 
     @Test fun machineMenuExcludesSilentAndUnreachableHostsAndKeepsProjectPlacement() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             fun host(name: String, heard: Long, online: Boolean) = HostEntry.newBuilder()
                 .setName(name).setReachable(online).setHeard(heard).addFolders("/$name")
             val statusPath = "/orrery.v1.Host/Status"
@@ -30,7 +30,7 @@ class HostsDroidOfflineStarterTest {
                 .addHosts(host("box", 995L, true)).addHosts(host("offline", 999L, false))
                 .addHosts(host("silent", 820L, true)).addHosts(host("dock", 995L, true)).build())
             rule.setContent {
-                PickerPanel(OrreryClient(server.baseUrl), {}, {}, startIn = "/offline", startHost = "offline", now = { 1000L })
+                PickerPanel(VadaClient(server.baseUrl), {}, {}, startIn = "/offline", startHost = "offline", now = { 1000L })
             }
             fun unavailable() = rule.onAllNodesWithText("offline is unavailable", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()

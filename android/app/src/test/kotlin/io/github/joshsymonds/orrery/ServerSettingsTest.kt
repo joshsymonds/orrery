@@ -11,7 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private const val BUILT_IN = "https://orrery.example.invalid:8490"
+private const val BUILT_IN = "https://vada.example.invalid:8490"
 private const val SAVED = "https://saved.example.invalid:9000"
 
 @RunWith(RobolectricTestRunner::class)

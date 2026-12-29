@@ -5,7 +5,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.LlmRoutes
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 /** One reader and confirmation flow across Inbox and conversation switches. */
 @Composable
 internal fun UsagePanel(
-    client: OrreryClient,
+    client: VadaClient,
     onOpenAccounts: () -> Unit,
     now: () -> Long = LocalUsageReadEnvironment.current.now,
     compact: Boolean = false,

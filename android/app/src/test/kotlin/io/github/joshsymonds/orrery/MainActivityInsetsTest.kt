@@ -19,7 +19,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem
@@ -57,7 +57,7 @@ private const val MACHINE_BAND_TAG = "machine-band"
 private const val HEAD_MORE_TAG = "head-more"
 private const val MENU_HIDE_TAG = "head-menu-hide"
 private const val HOST_PATH = "/orrery.v1.Host/Status"
-private const val PANE_ORRERY_ID = "synthetic-orrery-id"
+private const val PANE_VADA_ID = "synthetic-vada-id"
 private const val STATUS_LINE_TAG = "dock-state"
 private const val DOCK_TAG = "dock"
 private const val DOCK_TRAY_TAG = "dock-tray"
@@ -104,7 +104,7 @@ class MainActivityInsetsTest {
     val composeRule = mainThreadEmptyComposeRule()
 
     private lateinit var context: Context
-    private lateinit var server: FakeOrreryServer
+    private lateinit var server: FakeVadaServer
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
     private val launched = mutableListOf<ActivityController<MainActivity>>()
@@ -113,7 +113,7 @@ class MainActivityInsetsTest {
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
-        server = FakeOrreryServer()
+        server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, panesProto("%1" to "alpha-build"))
     }
@@ -138,7 +138,7 @@ class MainActivityInsetsTest {
                     .setClaudeSession("synthetic-claude")
                     .setState("working")
                     .setSummary("Synthetic summary.")
-                    .setOrreryId(PANE_ORRERY_ID)
+                    .setOrreryId(PANE_VADA_ID)
                     .setLabel(label)
                     .setChanged(NOW - 30)
                     .setSeen(NOW - 10)

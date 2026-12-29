@@ -9,7 +9,7 @@ class InboxTreeFilterTest {
 
     private fun pane(
         id: String,
-        orreryId: String,
+        vadaId: String,
         cwd: String = "/home/user/repo",
         state: String = "working",
         label: String = "",
@@ -33,7 +33,7 @@ class InboxTreeFilterTest {
         question = "",
         questionHash = "",
         newestReply = newestReply,
-        orreryId = orreryId,
+        vadaId = vadaId,
         claudeSession = claudeSession,
     )
 

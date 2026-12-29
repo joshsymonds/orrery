@@ -5,8 +5,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
@@ -89,8 +89,8 @@ class HostsViewTest {
             .build()
 
     /** Draws the hosts view on its own, as the inbox's Hosts action opens it. */
-    private fun setHosts(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setHosts(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             HostsView(client = client, onBack = {})
         }
@@ -98,7 +98,7 @@ class HostsViewTest {
 
     @Test
     fun theHostsViewListsEachHostInTheServersOrder() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(HOST_STATUS, threeHosts())
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$REMOTE")) == 1 }
@@ -115,7 +115,7 @@ class HostsViewTest {
 
     @Test
     fun theHostsViewReadsHostStatusAgainEverySecondAndShowsTheAnswerItGets() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val reads = AtomicInteger()
             server.route(HOST_STATUS) {
                 // The first answer has a load of 12%; every later one has 34%.

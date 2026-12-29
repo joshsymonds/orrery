@@ -19,8 +19,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import com.google.protobuf.MessageLite
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -92,7 +92,7 @@ class PhoneHeadSessionScreenTest {
      * Scripts the watch stream as a session's streams come: the first request gets the first stream, each later request
      * the next, and a request past the script gets an empty stream that stays open. A fresh screen starts a new stream.
      */
-    private fun serveStreams(server: FakeOrreryServer, vararg streams: Reply) {
+    private fun serveStreams(server: FakeVadaServer, vararg streams: Reply) {
         val requests = AtomicInteger()
         server.route(WATCH_PATH) {
             val index = requests.getAndIncrement()
@@ -103,8 +103,8 @@ class PhoneHeadSessionScreenTest {
     /** The screen's instance, which a restart replaces; the device's hidden choice outlives it. */
     private val screenInstance = mutableIntStateOf(0)
 
-    private fun setScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 key(screenInstance.intValue) { SessionScreen(SESSION_ID, client) }
@@ -151,7 +151,7 @@ class PhoneHeadSessionScreenTest {
     // it was the title row's label; the title row names no host while the band is drawn.
     @Test
     fun theServingHostIsTheMachinesBand() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(fullDelta()))
             server.respond(
                 HOST_PATH,
@@ -178,7 +178,7 @@ class PhoneHeadSessionScreenTest {
 
     @Test
     fun headIsOpenAtTheNewestLine() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val delta = fullDelta()
             val modelled = delta.state.session.toBuilder().setHarness("codex").setModel("example-model")
             serveStreams(server, streamOf(delta.toBuilder().setState(delta.state.toBuilder().setSession(modelled)).build()))
@@ -194,7 +194,7 @@ class PhoneHeadSessionScreenTest {
     // Round 8 (audit 1 H2): reading older lines folds the head to its title row alone, where round 6 drew a compact line.
     @Test
     fun readingOlderLinesFoldsTheHeadToItsTitleRowAlone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(fullDelta()))
             setScreen(server)
             awaitNewestReply()
@@ -210,7 +210,7 @@ class PhoneHeadSessionScreenTest {
 
     @Test
     fun scrollingBackToTheNewestLineOpensTheFoldedHead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(fullDelta()))
             setScreen(server)
             awaitNewestReply()
@@ -226,7 +226,7 @@ class PhoneHeadSessionScreenTest {
     // Round 8 (audit 1 H2, H5): with the folded line gone, Show the header is More's, as the web's More holds it.
     @Test
     fun showTheHeaderFromMoreOpensTheHeadWhileOlderLinesAreStillRead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(fullDelta()))
             setScreen(server)
             awaitNewestReply()
@@ -241,7 +241,7 @@ class PhoneHeadSessionScreenTest {
 
     @Test
     fun hideFromMoreFoldsTheHeadAndAFreshScreenStaysFoldedUntilMoreShowsIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(fullDelta()), streamOf(fullDelta()))
             setScreen(server)
             awaitNewestReply()
@@ -264,7 +264,7 @@ class PhoneHeadSessionScreenTest {
     // inbox's row; the head does not name it, open or folded.
     @Test
     fun aWaitingSessionIsNotNamedInTheHead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStreams(server, streamOf(fullDelta(state = "waiting")))
             setScreen(server)
             awaitNewestReply()

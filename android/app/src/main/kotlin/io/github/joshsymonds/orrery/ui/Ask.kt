@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
 /** Where a session's or pane's answer stands: open, sent and waiting for the stream, or refused. */
@@ -67,36 +67,36 @@ internal fun Ask(
 
     Column(
         modifier = modifier.fillMaxWidth().testTag("ask"),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
-        val cardShape = RoundedCornerShape(OrreryTokens.Radius.three)
+        val cardShape = RoundedCornerShape(VadaTokens.Radius.three)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .background(if (model.putOff) OrreryTokens.Surface.well else OrreryTokens.Role.attentionFill)
+                .background(if (model.putOff) VadaTokens.Surface.well else VadaTokens.Role.attentionFill)
                 .border(
-                    OrreryTokens.Size.hairline,
-                    if (model.putOff) OrreryTokens.Line.soft else OrreryTokens.Role.attentionLine,
+                    VadaTokens.Size.hairline,
+                    if (model.putOff) VadaTokens.Line.soft else VadaTokens.Role.attentionLine,
                     cardShape,
                 )
-                .padding(OrreryTokens.Space.twelve),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                .padding(VadaTokens.Space.twelve),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             ) {
                 Text(
                     (if (model.putOff) "Put off" else "Asks you").inLabelCase(),
-                    style = OrreryTokens.Type.label,
-                    color = if (model.putOff) OrreryTokens.Ink.three else OrreryTokens.Role.attention,
+                    style = VadaTokens.Type.label,
+                    color = if (model.putOff) VadaTokens.Ink.three else VadaTokens.Role.attention,
                     modifier = Modifier.testTag("ask-label"),
                 )
                 Text(
                     model.who,
-                    style = OrreryTokens.Type.small,
-                    color = OrreryTokens.Ink.two,
+                    style = VadaTokens.Type.small,
+                    color = VadaTokens.Ink.two,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).testTag("ask-who"),
@@ -104,8 +104,8 @@ internal fun Ask(
                 if (model.asked > 0L) {
                     Text(
                         "· ${agoText(model.asked, now)}",
-                        style = OrreryTokens.Type.small,
-                        color = OrreryTokens.Ink.three,
+                        style = VadaTokens.Type.small,
+                        color = VadaTokens.Ink.three,
                         modifier = Modifier.testTag("ask-age"),
                     )
                 }
@@ -117,7 +117,7 @@ internal fun Ask(
                         if (onBringBack != null) {
                             TextButton(
                                 onClick = onBringBack,
-                                modifier = Modifier.heightIn(min = OrreryTokens.Size.controlTouch).testTag("ask-bring-back"),
+                                modifier = Modifier.heightIn(min = VadaTokens.Size.controlTouch).testTag("ask-bring-back"),
                             ) {
                                 Text("Bring it back")
                             }
@@ -125,7 +125,7 @@ internal fun Ask(
                     } else if (onNotNow != null) {
                         TextButton(
                             onClick = onNotNow,
-                            modifier = Modifier.heightIn(min = OrreryTokens.Size.controlTouch).testTag("ask-not-now"),
+                            modifier = Modifier.heightIn(min = VadaTokens.Size.controlTouch).testTag("ask-not-now"),
                         ) {
                             Text("Not now")
                         }
@@ -137,7 +137,7 @@ internal fun Ask(
                                 contentDescription = "More for this question"
                             },
                         ) {
-                            Text("⋯", color = OrreryTokens.Ink.two, style = OrreryTokens.Type.title)
+                            Text("⋯", color = VadaTokens.Ink.two, style = VadaTokens.Type.title)
                         }
                     }
                 }
@@ -149,30 +149,30 @@ internal fun Ask(
                     modifier = Modifier.testTag("ask-question"),
                 )
             } else {
-                Text(model.question, style = OrreryTokens.Type.body, modifier = Modifier.testTag("ask-question"))
+                Text(model.question, style = VadaTokens.Type.body, modifier = Modifier.testTag("ask-question"))
             }
 
             model.command?.let { command ->
-                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
-                    Text(toolLabel(command.tool), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two)) {
+                    Text(toolLabel(command.tool), style = VadaTokens.Type.label, color = VadaTokens.Ink.three)
                     Text(
                         command.text,
-                        style = OrreryTokens.Type.code,
-                        color = OrreryTokens.Ink.one,
+                        style = VadaTokens.Type.code,
+                        color = VadaTokens.Ink.one,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
-                            .background(OrreryTokens.Surface.well)
-                            .padding(OrreryTokens.Space.eight),
+                            .clip(RoundedCornerShape(VadaTokens.Radius.two))
+                            .background(VadaTokens.Surface.well)
+                            .padding(VadaTokens.Space.eight),
                     )
                 }
             }
 
             if (model.options.isEmpty()) {
-                Text(UNANSWERABLE, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two, modifier = Modifier.testTag("ask-unanswerable"))
+                Text(UNANSWERABLE, style = VadaTokens.Type.small, color = VadaTokens.Ink.two, modifier = Modifier.testTag("ask-unanswerable"))
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+            Column(verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight)) {
                 model.options.forEach { option ->
                     val pressable = option.answerable && onAnswer != null
                     AskOptionRow(
@@ -188,27 +188,27 @@ internal fun Ask(
             }
 
             if (sending) {
-                Text("sending…", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, modifier = Modifier.testTag("ask-sending"))
+                Text("sending…", style = VadaTokens.Type.small, color = VadaTokens.Ink.three, modifier = Modifier.testTag("ask-sending"))
             }
             if (note.isNotEmpty()) {
-                Text(note, style = OrreryTokens.Type.small, color = OrreryTokens.Role.bad, modifier = Modifier.testTag("ask-note"))
+                Text(note, style = VadaTokens.Type.small, color = VadaTokens.Role.bad, modifier = Modifier.testTag("ask-note"))
             }
 
             if (stale != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                    horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
                 ) {
                     Text(
                         "Asked $stale ago and still waiting.",
-                        style = OrreryTokens.Type.small,
-                        color = OrreryTokens.Ink.three,
+                        style = VadaTokens.Type.small,
+                        color = VadaTokens.Ink.three,
                         modifier = Modifier.weight(1f).testTag("ask-stale"),
                     )
                     if (model.archive != null && onArchive != null) {
                         TextButton(
                             onClick = onArchive,
-                            modifier = Modifier.heightIn(min = OrreryTokens.Size.controlTouch).testTag("ask-archive"),
+                            modifier = Modifier.heightIn(min = VadaTokens.Size.controlTouch).testTag("ask-archive"),
                         ) {
                             Text("Archive this session")
                         }
@@ -220,18 +220,18 @@ internal fun Ask(
         if (moreOpen && !sending && onDecline != null) {
             ModalBottomSheet(onDismissRequest = { moreOpen = false }) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
                 ) {
                     TextButton(
                         onClick = {
                             moreOpen = false
                             onDecline()
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = OrreryTokens.Size.controlTouch).testTag("ask-decline"),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = VadaTokens.Size.controlTouch).testTag("ask-decline"),
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            Text("Decline and end the turn", color = OrreryTokens.Role.bad)
-                            Text("denies the request", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+                            Text("Decline and end the turn", color = VadaTokens.Role.bad)
+                            Text("denies the request", style = VadaTokens.Type.small, color = VadaTokens.Ink.two)
                         }
                     }
                 }
@@ -259,7 +259,7 @@ private fun AskOptionRow(
     enabled: Boolean,
     onClick: (() -> Unit)?,
 ) {
-    val shape = RoundedCornerShape(OrreryTokens.Radius.two)
+    val shape = RoundedCornerShape(VadaTokens.Radius.two)
     val tap = if (onClick != null) {
         Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     } else {
@@ -271,20 +271,20 @@ private fun AskOptionRow(
             .testTag(tag)
             .semantics(mergeDescendants = true) { selected = held }
             .clip(shape)
-            .background(OrreryTokens.Surface.raised)
-            .border(OrreryTokens.Size.hairline, if (held) OrreryTokens.Role.focus else OrreryTokens.Line.firm, shape)
-            .heightIn(min = OrreryTokens.Size.controlTouch)
+            .background(VadaTokens.Surface.raised)
+            .border(VadaTokens.Size.hairline, if (held) VadaTokens.Role.focus else VadaTokens.Line.firm, shape)
+            .heightIn(min = VadaTokens.Size.controlTouch)
             .then(tap)
-            .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.eight),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+            .padding(horizontal = VadaTokens.Space.twelve, vertical = VadaTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two),
     ) {
         Text(
             markedUp(name, markdown),
-            style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-            color = OrreryTokens.Ink.one,
+            style = VadaTokens.Type.body.copy(fontWeight = VadaTokens.Font.Weight.bold),
+            color = VadaTokens.Ink.one,
         )
         if (does.isNotEmpty()) {
-            Text(markedUp(does, markdown), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            Text(markedUp(does, markdown), style = VadaTokens.Type.small, color = VadaTokens.Ink.two)
         }
     }
 }
@@ -301,14 +301,14 @@ internal fun AskAnsweredLine(n: Int, name: String, question: String) {
             .testTag("ask-answered")
             .semantics { contentDescription = "Answered option $n" },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
-        Text("You answered".inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
-        Text(name, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
+        Text("You answered".inLabelCase(), style = VadaTokens.Type.label, color = VadaTokens.Ink.three)
+        Text(name, style = VadaTokens.Type.small, color = VadaTokens.Ink.one)
         Text(
             "· $question",
-            style = OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.three,
+            style = VadaTokens.Type.small,
+            color = VadaTokens.Ink.three,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),

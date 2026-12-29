@@ -2,10 +2,10 @@ package io.github.joshsymonds.orrery.ui
 
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.KeysResult
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -34,7 +34,7 @@ class HostsDroidOfflinePresenceTest {
 
     @Test
     fun `host() maps heard, inboxQueued, inboxOldestAge and waiting as served`() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 HOST_STATUS,
                 HostStatusResponse.newBuilder()
@@ -51,7 +51,7 @@ class HostsDroidOfflinePresenceTest {
                     .build(),
             )
 
-            val entry = OrreryClient(server.baseUrl).host()?.hosts?.single()
+            val entry = VadaClient(server.baseUrl).host()?.hosts?.single()
 
             assertEquals(
                 HostEntry(HOST, 0.0, 0.0, true, heard = NOW - 5, inboxQueued = 4, inboxOldestAge = 130, waiting = true),
@@ -62,47 +62,47 @@ class HostsDroidOfflinePresenceTest {
 
     @Test
     fun `sendText answered queued returns true`() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends { message -> sentReceipt(message.id, queued = true) }
 
-            assertTrue(OrreryClient(server.baseUrl, device = device).sendText("%3", HOST, "echo hi").queued)
+            assertTrue(VadaClient(server.baseUrl, device = device).sendText("%3", HOST, "echo hi").queued)
         }
     }
 
     @Test
     fun `sendText answered not queued returns false`() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends { message -> sentReceipt(message.id, queued = false) }
 
-            assertFalse(OrreryClient(server.baseUrl, device = device).sendText("%3", HOST, "echo hi").queued)
+            assertFalse(VadaClient(server.baseUrl, device = device).sendText("%3", HOST, "echo hi").queued)
         }
     }
 
     @Test
     fun `sendComposed answered queued returns true`() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends { message -> sentReceipt(message.id, queued = true) }
 
-            assertTrue(OrreryClient(server.baseUrl, device = device).sendComposed("%3", HOST, "echo hi").queued)
+            assertTrue(VadaClient(server.baseUrl, device = device).sendComposed("%3", HOST, "echo hi").queued)
         }
     }
 
     @Test
     fun `sendComposed answered not queued returns false`() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             FakeInbox(server).answerSends { message -> sentReceipt(message.id, queued = false) }
 
-            assertFalse(OrreryClient(server.baseUrl, device = device).sendComposed("%3", HOST, "echo hi").queued)
+            assertFalse(VadaClient(server.baseUrl, device = device).sendComposed("%3", HOST, "echo hi").queued)
         }
     }
 
     @Test
     fun `sendKeys answered queued returns Queued`() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends(::queuedReceipt)
 
-            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", HOST, listOf("1"), null)
+            val result = VadaClient(server.baseUrl, device = device).sendKeys("%3", HOST, listOf("1"), null)
 
             assertEquals(KeysResult.Queued(inbox.sent.single().id), result)
         }

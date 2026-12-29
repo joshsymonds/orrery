@@ -15,8 +15,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
@@ -109,7 +109,7 @@ class ArchiveToastTest {
             .build()
 
     /** The host and the empty lists, and a landed answer to each write a sheet item makes. */
-    private fun serveDefaults(server: FakeOrreryServer) {
+    private fun serveDefaults(server: FakeVadaServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(MARK_SEEN, MarkSeenResponse.getDefaultInstance())
@@ -120,7 +120,7 @@ class ArchiveToastTest {
      * The panes, and the sessions the owner has archived, which the server keeps: an archive adds its session's id and an
      * unarchive takes that id away, so the list the inbox reads again shows what the call changed and nothing else.
      */
-    private fun serveRows(server: FakeOrreryServer, archived: MutableSet<String>, vararg panes: PaneProto) {
+    private fun serveRows(server: FakeVadaServer, archived: MutableSet<String>, vararg panes: PaneProto) {
         serveDefaults(server)
         server.respond(PANES_LIST, PanesListResponse.newBuilder().addAllPanes(panes.toList()).build())
         server.route(SESSIONS_LIST) {
@@ -138,9 +138,9 @@ class ArchiveToastTest {
     }
 
     /** Mounts the home page; [showing] false swaps it out, which is leaving the page. */
-    private fun setHome(server: FakeOrreryServer, showing: MutableState<Boolean> = mutableStateOf(true)) {
+    private fun setHome(server: FakeVadaServer, showing: MutableState<Boolean> = mutableStateOf(true)) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             if (showing.value) {
                 PaneListScreen(
@@ -170,9 +170,9 @@ class ArchiveToastTest {
         composeRule.awaitUntil { countText(tag, text) > 0 }
     }
 
-    private fun requestsTo(server: FakeOrreryServer, path: String): Int = server.requests.count { it.rawPath == path }
+    private fun requestsTo(server: FakeVadaServer, path: String): Int = server.requests.count { it.rawPath == path }
 
-    private fun unarchivesSent(server: FakeOrreryServer): List<Pair<String, String>> =
+    private fun unarchivesSent(server: FakeVadaServer): List<Pair<String, String>> =
         server.requests.filter { it.rawPath == CONTROL_UNARCHIVE }
             .map { UnarchiveRequest.parseFrom(it.body) }
             .map { it.kind to it.id }
@@ -203,7 +203,7 @@ class ArchiveToastTest {
         composeRule.onNodeWithTag("archive-toast-undo").performClick()
     }
 
-    private fun archivesSent(server: FakeOrreryServer): List<Pair<String, String>> =
+    private fun archivesSent(server: FakeVadaServer): List<Pair<String, String>> =
         server.requests.filter { it.rawPath == CONTROL_ARCHIVE }
             .map { ArchiveRequest.parseFrom(it.body) }
             .map { it.kind to it.id }
@@ -218,7 +218,7 @@ class ArchiveToastTest {
         .build()
 
     /** Serves the pane [pane] to the conversation page, with an empty conversation and archive calls that land. */
-    private fun servePage(server: FakeOrreryServer, pane: PaneProto) {
+    private fun servePage(server: FakeVadaServer, pane: PaneProto) {
         serveDefaults(server)
         server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane).build())
         server.respond(CONVERSATION_PATH, ConversationResponse.newBuilder().setOrigin("synthetic origin").build())
@@ -253,7 +253,7 @@ class ArchiveToastTest {
         .build()
 
     /** Serves the headless session to the session page; every watch answers the same state, so a reconnect adds nothing. */
-    private fun serveSession(server: FakeOrreryServer) {
+    private fun serveSession(server: FakeVadaServer) {
         serveDefaults(server)
         server.route(WATCH_PATH) { Reply.Stream(listOf(sessionDelta()), StreamEnd.Open) }
         server.respond(CONTROL_ARCHIVE, ArchiveResponse.getDefaultInstance())
@@ -265,11 +265,11 @@ class ArchiveToastTest {
      * outside the composition, so a recomposition does not hand the page a client it has not read with.
      */
     private fun mountPage(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         showing: MutableState<Boolean>,
-        page: @Composable (OrreryClient) -> Unit,
+        page: @Composable (VadaClient) -> Unit,
     ) {
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             if (showing.value) {
                 page(client)
@@ -279,11 +279,11 @@ class ArchiveToastTest {
         }
     }
 
-    private fun mountPane(server: FakeOrreryServer, showing: MutableState<Boolean> = mutableStateOf(true)) {
+    private fun mountPane(server: FakeVadaServer, showing: MutableState<Boolean> = mutableStateOf(true)) {
         mountPage(server, showing) { client -> PaneScreen(TMUX_PANE, host = "", client = client, clock = { NOW }) }
     }
 
-    private fun mountSession(server: FakeOrreryServer, showing: MutableState<Boolean> = mutableStateOf(true)) {
+    private fun mountSession(server: FakeVadaServer, showing: MutableState<Boolean> = mutableStateOf(true)) {
         mountPage(server, showing) { client -> SessionScreen(HEADLESS, client, clock = { NOW }) }
     }
 
@@ -304,7 +304,7 @@ class ArchiveToastTest {
 
     @Test
     fun archivingARowFromItsSheetShowsTheToastAtTheFootWithUndo() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
             setHome(server)
             awaitTag(convoTag(TMUX_PANE))
@@ -322,7 +322,7 @@ class ArchiveToastTest {
 
     @Test
     fun undoBringsBackTheArchivedRowAndEndsTheToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
             setHome(server)
             awaitTag(convoTag(TMUX_PANE))
@@ -341,7 +341,7 @@ class ArchiveToastTest {
 
     @Test
     fun aFailedUndoKeepsTheToastAndItsUndoAndSaysWhy() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
             server.drop(CONTROL_UNARCHIVE)
             setHome(server)
@@ -363,7 +363,7 @@ class ArchiveToastTest {
 
     @Test
     fun aRefusedUndoSaysTheServerRefusedIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
             server.fail(CONTROL_UNARCHIVE, Code.FAILED_PRECONDITION, "still running")
             setHome(server)
@@ -382,7 +382,7 @@ class ArchiveToastTest {
 
     @Test
     fun anotherArchiveReplacesTheToastAndItsUndoBringsBackOnlyItsRow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(
                 server,
                 archivedSet(),
@@ -413,7 +413,7 @@ class ArchiveToastTest {
 
     @Test
     fun leavingTheHomePageEndsTheToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val showing = mutableStateOf(true)
             serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
             setHome(server, showing)
@@ -432,7 +432,7 @@ class ArchiveToastTest {
 
     @Test
     fun theToastStaysPastAnyTimer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
             setHome(server)
             awaitTag(convoTag(TMUX_PANE))
@@ -451,7 +451,7 @@ class ArchiveToastTest {
 
     @Test
     fun markingSeenShowsNoToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(
                 server,
                 archivedSet(),
@@ -471,7 +471,7 @@ class ArchiveToastTest {
 
     @Test
     fun unarchivingFromTheArchivedViewShowsNoToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(server, archivedSet(TMUX_SESSION), pane(TMUX_PANE, TMUX_SESSION))
             setHome(server)
             awaitTag("open-archived")
@@ -489,7 +489,7 @@ class ArchiveToastTest {
 
     @Test
     fun archivingFromAStaleAskOnAPaneShowsTheToastAtTheFootWithTheHeadTitle() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePage(server, stalePane())
             mountPane(server)
 
@@ -506,7 +506,7 @@ class ArchiveToastTest {
 
     @Test
     fun undoOnAPaneSendsUnarchiveForItsRowAndEndsTheToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePage(server, stalePane())
             mountPane(server)
             archiveFromAsk()
@@ -521,7 +521,7 @@ class ArchiveToastTest {
 
     @Test
     fun aFailedUndoOnAPaneSaysWhyAndKeepsTheToastAndItsUndo() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePage(server, stalePane())
             server.drop(CONTROL_UNARCHIVE)
             mountPane(server)
@@ -540,7 +540,7 @@ class ArchiveToastTest {
 
     @Test
     fun leavingAPaneEndsTheToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val showing = mutableStateOf(true)
             servePage(server, stalePane())
             mountPane(server, showing)
@@ -558,7 +558,7 @@ class ArchiveToastTest {
 
     @Test
     fun openingAnotherPaneInPlaceEndsTheToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val paneId = mutableStateOf(TMUX_PANE)
             servePage(server, stalePane())
             mountPage(server, mutableStateOf(true)) { client -> PaneScreen(paneId.value, host = "", client = client, clock = { NOW }) }
@@ -574,7 +574,7 @@ class ArchiveToastTest {
 
     @Test
     fun theToastOnAPaneStaysPastAnyTimer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePage(server, stalePane())
             mountPane(server)
             archiveFromAsk()
@@ -592,7 +592,7 @@ class ArchiveToastTest {
 
     @Test
     fun archivingFromAStaleAskOnASessionShowsTheToastAtTheFootWithTheHeadTitle() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             mountSession(server)
 
@@ -609,7 +609,7 @@ class ArchiveToastTest {
 
     @Test
     fun undoOnASessionSendsUnarchiveForItsSessionAndEndsTheToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             mountSession(server)
             archiveFromAsk()
@@ -624,7 +624,7 @@ class ArchiveToastTest {
 
     @Test
     fun aFailedUndoOnASessionSaysWhyAndKeepsTheToastAndItsUndo() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             server.drop(CONTROL_UNARCHIVE)
             mountSession(server)
@@ -643,7 +643,7 @@ class ArchiveToastTest {
 
     @Test
     fun leavingASessionEndsTheToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val showing = mutableStateOf(true)
             serveSession(server)
             mountSession(server, showing)
@@ -661,7 +661,7 @@ class ArchiveToastTest {
 
     @Test
     fun openingAnotherSessionInPlaceEndsTheToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val sessionId = mutableStateOf(HEADLESS)
             serveSession(server)
             mountPage(server, mutableStateOf(true)) { client -> SessionScreen(sessionId.value, client, clock = { NOW }) }
@@ -677,7 +677,7 @@ class ArchiveToastTest {
 
     @Test
     fun theToastOnASessionStaysPastAnyTimer() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             mountSession(server)
             archiveFromAsk()

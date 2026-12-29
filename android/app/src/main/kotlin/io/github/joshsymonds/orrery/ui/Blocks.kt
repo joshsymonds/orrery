@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import kotlin.math.cos
 import kotlin.math.sin
@@ -80,8 +80,8 @@ fun YouBlock(text: String, time: String? = null, sending: Boolean = false, marks
         words = if (phone) "· from your phone" else null,
         pending = sending,
         time = if (sending) null else time,
-        body = { Prose(text, OrreryTokens.Ink.one, marks) },
-        leadBody = if (leads) { indent -> Prose(text, OrreryTokens.Ink.one, marks, firstIndent = indent) } else null,
+        body = { Prose(text, VadaTokens.Ink.one, marks) },
+        leadBody = if (leads) { indent -> Prose(text, VadaTokens.Ink.one, marks, firstIndent = indent) } else null,
     )
 }
 
@@ -95,7 +95,7 @@ fun EventBlock(text: String, time: String? = null, cron: Boolean = false, marks:
         label = if (cron) "CRON" else "EVENT",
         words = if (cron) null else "from the engine",
         time = time,
-        body = { Prose(text, OrreryTokens.Ink.one, marks) },
+        body = { Prose(text, VadaTokens.Ink.one, marks) },
     )
 }
 
@@ -126,7 +126,7 @@ fun StepEndBlock(
         words = agent.takeIf { it.isNotEmpty() },
         time = time,
         end = { Chip(END_WORDS[end] ?: end, chipToneOf(tone)) },
-        body = { Prose(summary, OrreryTokens.Ink.one, marks) },
+        body = { Prose(summary, VadaTokens.Ink.one, marks) },
     )
 }
 
@@ -150,46 +150,46 @@ private fun Block(
         modifier = Modifier
             .testTag("block:$kind")
             .fillMaxWidth()
-            .padding(top = OrreryTokens.Space.eight + OrreryTokens.Space.two, bottom = OrreryTokens.Space.twelve)
-            .clip(RoundedCornerShape(topEnd = OrreryTokens.Radius.two, bottomEnd = OrreryTokens.Radius.two))
-            .background(OrreryTokens.Surface.well)
+            .padding(top = VadaTokens.Space.eight + VadaTokens.Space.two, bottom = VadaTokens.Space.twelve)
+            .clip(RoundedCornerShape(topEnd = VadaTokens.Radius.two, bottomEnd = VadaTokens.Radius.two))
+            .background(VadaTokens.Surface.well)
             .then(if (tint != null) Modifier.background(tint) else Modifier),
     ) {
         Rail(tone, pending)
         Column(
             modifier = Modifier.padding(
-                start = OrreryTokens.Size.rail + OrreryTokens.Space.twelve,
-                end = OrreryTokens.Space.twelve,
-                top = OrreryTokens.Space.eight,
-                bottom = OrreryTokens.Space.eight,
+                start = VadaTokens.Size.rail + VadaTokens.Space.twelve,
+                end = VadaTokens.Space.twelve,
+                top = VadaTokens.Space.eight,
+                bottom = VadaTokens.Space.eight,
             ),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
         ) {
             val head = @Composable {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                    horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
                 ) {
                     BlockGlyph(icon, ink)
-                    Text(text = label.inLabelCase(), color = ink, style = OrreryTokens.Type.label)
+                    Text(text = label.inLabelCase(), color = ink, style = VadaTokens.Type.label)
                     if (who != null) {
                         // A step's id is long, so it gives way to the words, the time and the end chip after it.
                         Text(
                             text = who,
                             modifier = Modifier.weight(1f, fill = false),
-                            color = OrreryTokens.Ink.one,
-                            style = OrreryTokens.Type.small,
+                            color = VadaTokens.Ink.one,
+                            style = VadaTokens.Type.small,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (words != null) Text(text = words, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
+                    if (words != null) Text(text = words, color = VadaTokens.Ink.three, style = VadaTokens.Type.small)
                     if (time != null) {
                         Text(
                             text = time,
                             modifier = Modifier.testTag("at"),
-                            color = OrreryTokens.Ink.four,
-                            style = OrreryTokens.Type.small,
+                            color = VadaTokens.Ink.four,
+                            style = VadaTokens.Type.small,
                         )
                     }
                     end?.invoke()
@@ -212,8 +212,8 @@ private fun Block(
 @Composable
 private fun HeadLeading(head: @Composable () -> Unit, body: @Composable (TextUnit) -> Unit) {
     val density = LocalDensity.current
-    val line = with(density) { OrreryTokens.Type.body.lineHeight.roundToPx() }
-    val gap = with(density) { OrreryTokens.Space.eight.roundToPx() }
+    val line = with(density) { VadaTokens.Type.body.lineHeight.roundToPx() }
+    val gap = with(density) { VadaTokens.Space.eight.roundToPx() }
     SubcomposeLayout { constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val heads = subcompose("head", head).map { it.measure(loose) }
@@ -239,7 +239,7 @@ private fun BoxScope.Rail(tone: BlockTone, pending: Boolean = false) {
         modifier = Modifier
             .matchParentSize()
             .wrapContentWidth(Alignment.Start)
-            .width(OrreryTokens.Size.rail)
+            .width(VadaTokens.Size.rail)
             .testTag("rail")
             .semantics { set(ShapeToneKey, tone.name.lowercase()) },
     ) {
@@ -253,7 +253,7 @@ private fun DrawScope.drawRail(ink: Color, pending: Boolean) {
         drawRect(ink)
         return
     }
-    val dash = OrreryTokens.Space.four.toPx()
+    val dash = VadaTokens.Space.four.toPx()
     drawLine(
         color = ink,
         start = Offset(size.width / 2f, 0f),
@@ -275,7 +275,7 @@ private fun Prose(text: String, color: Color, marks: EntryMarks? = null, firstIn
 
 @Composable
 internal fun BlockGlyph(icon: BlockIcon, ink: Color) {
-    Canvas(modifier = Modifier.size(OrreryTokens.Size.icon).testTag("icon:${icon.name.lowercase()}")) {
+    Canvas(modifier = Modifier.size(VadaTokens.Size.icon).testTag("icon:${icon.name.lowercase()}")) {
         drawBlockIcon(icon, ink)
     }
 }
@@ -283,7 +283,7 @@ internal fun BlockGlyph(icon: BlockIcon, ink: Color) {
 // An icon's drawing in its 16-unit box.
 private fun DrawScope.drawBlockIcon(icon: BlockIcon, ink: Color) {
     val unit = size.minDimension / 16f
-    val stroke = Stroke(width = (OrreryTokens.Size.hairline * 2).toPx(), cap = StrokeCap.Round)
+    val stroke = Stroke(width = (VadaTokens.Size.hairline * 2).toPx(), cap = StrokeCap.Round)
     fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
     fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
         drawLine(ink, point(x1, y1), point(x2, y2), stroke.width, StrokeCap.Round)
@@ -343,19 +343,19 @@ private fun DrawScope.drawBlockIcon(icon: BlockIcon, ink: Color) {
 }
 
 private fun inkOf(tone: BlockTone): Color = when (tone) {
-    BlockTone.You -> OrreryTokens.Role.you
-    BlockTone.Engine -> OrreryTokens.Role.engine
-    BlockTone.Ok -> OrreryTokens.Role.ok
-    BlockTone.Bad -> OrreryTokens.Role.bad
-    BlockTone.Quiet -> OrreryTokens.Ink.three
+    BlockTone.You -> VadaTokens.Role.you
+    BlockTone.Engine -> VadaTokens.Role.engine
+    BlockTone.Ok -> VadaTokens.Role.ok
+    BlockTone.Bad -> VadaTokens.Role.bad
+    BlockTone.Quiet -> VadaTokens.Ink.three
 }
 
 // A Block's ground is its rail's tint over the well; a quiet block has no tint.
 private fun tintOf(tone: BlockTone): Color? = when (tone) {
-    BlockTone.You -> OrreryTokens.Role.youFill
-    BlockTone.Engine -> OrreryTokens.Role.engineFill
-    BlockTone.Ok -> OrreryTokens.Role.okFill
-    BlockTone.Bad -> OrreryTokens.Role.badFill
+    BlockTone.You -> VadaTokens.Role.youFill
+    BlockTone.Engine -> VadaTokens.Role.engineFill
+    BlockTone.Ok -> VadaTokens.Role.okFill
+    BlockTone.Bad -> VadaTokens.Role.badFill
     BlockTone.Quiet -> null
 }
 

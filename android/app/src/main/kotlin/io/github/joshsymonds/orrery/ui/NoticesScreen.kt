@@ -38,8 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.NoticeRow
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import java.time.Instant
 import java.time.ZoneId
@@ -59,7 +59,7 @@ private const val EMPTY_DETAIL_WORDS = "Questions, endings and failures from ses
  */
 @Composable
 internal fun NoticesScreen(
-    client: OrreryClient,
+    client: VadaClient,
     onBack: () -> Unit,
     onOpen: (NoticeRow) -> Unit,
     modifier: Modifier = Modifier,
@@ -79,20 +79,20 @@ internal fun NoticesScreen(
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(
-                start = OrreryTokens.Space.four,
-                end = OrreryTokens.Space.eight,
-                top = OrreryTokens.Space.four,
-                bottom = OrreryTokens.Space.eight,
+                start = VadaTokens.Space.four,
+                end = VadaTokens.Space.eight,
+                top = VadaTokens.Space.four,
+                bottom = VadaTokens.Space.eight,
             ),
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RaisedIconButton(Glyph.BACK, "Back", onBack, Modifier.testTag("notices-back"))
             Text(
                 "Notices",
                 modifier = Modifier.weight(1f).testTag("notices-title"),
-                style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                color = OrreryTokens.Ink.one,
+                style = VadaTokens.Type.body.copy(fontWeight = VadaTokens.Font.Weight.bold),
+                color = VadaTokens.Ink.one,
             )
             if (unread > 0) {
                 TextButton(
@@ -106,14 +106,14 @@ internal fun NoticesScreen(
         when {
             !treeRead -> Text(
                 LOADING_WORDS,
-                modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-                color = OrreryTokens.Ink.three,
+                modifier = Modifier.padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
+                color = VadaTokens.Ink.three,
             )
             rows.isEmpty() -> Column(
-                modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
+                modifier = Modifier.padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
             ) {
-                Text(EMPTY_WORDS, style = OrreryTokens.Type.body)
-                Text(EMPTY_DETAIL_WORDS, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+                Text(EMPTY_WORDS, style = VadaTokens.Type.body)
+                Text(EMPTY_DETAIL_WORDS, style = VadaTokens.Type.small, color = VadaTokens.Ink.three)
             }
             else -> {
                 val today = Instant.ofEpochSecond(now()).atZone(zone).toLocalDate()
@@ -127,14 +127,14 @@ internal fun NoticesScreen(
                                 dayHeadOf(day, today).inLabelCase(),
                                 modifier = Modifier
                                     .padding(
-                                        start = OrreryTokens.Space.sixteen,
-                                        end = OrreryTokens.Space.sixteen,
-                                        top = OrreryTokens.Space.eight,
-                                        bottom = OrreryTokens.Space.four,
+                                        start = VadaTokens.Space.sixteen,
+                                        end = VadaTokens.Space.sixteen,
+                                        top = VadaTokens.Space.eight,
+                                        bottom = VadaTokens.Space.four,
                                     )
                                     .testTag("notices-day:$day"),
-                                style = OrreryTokens.Type.label,
-                                color = OrreryTokens.Ink.three,
+                                style = VadaTokens.Type.label,
+                                color = VadaTokens.Ink.three,
                             )
                         }
                         itemsIndexed(dayRows, key = { _, (_, key) -> key }) { index, (row, _) ->
@@ -176,24 +176,24 @@ private fun NoticeRowItem(row: NoticeRow, words: NoticeWords, clock: String, par
             .semantics(mergeDescendants = true) { set(NoticeToneKey, words.tone) }
             .clickable(onClick = onTap)
             .drawBehind {
-                drawRect(rail, size = Size(OrreryTokens.Size.rail.toPx(), size.height))
+                drawRect(rail, size = Size(VadaTokens.Size.rail.toPx(), size.height))
                 if (parted) {
-                    val edge = OrreryTokens.Size.hairline.toPx()
-                    drawLine(OrreryTokens.Line.soft, Offset(0f, edge / 2), Offset(size.width, edge / 2), edge)
+                    val edge = VadaTokens.Size.hairline.toPx()
+                    drawLine(VadaTokens.Line.soft, Offset(0f, edge / 2), Offset(size.width, edge / 2), edge)
                 }
             }
-            .padding(start = OrreryTokens.Size.rail + OrreryTokens.Space.twelve, end = OrreryTokens.Space.twelve)
-            .padding(vertical = OrreryTokens.Space.twelve),
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
+            .padding(start = VadaTokens.Size.rail + VadaTokens.Space.twelve, end = VadaTokens.Space.twelve)
+            .padding(vertical = VadaTokens.Space.twelve),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.twelve),
         verticalAlignment = Alignment.Top,
     ) {
         NoticeLeadMark(words.lead, leadColourOf(words.tone))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight)) {
                 Text(
                     buildAnnotatedString {
                         if (words.dir.isNotEmpty()) {
-                            withStyle(SpanStyle(color = OrreryTokens.Role.place, fontWeight = OrreryTokens.Font.Weight.regular)) {
+                            withStyle(SpanStyle(color = VadaTokens.Role.place, fontWeight = VadaTokens.Font.Weight.regular)) {
                                 append(words.dir)
                             }
                             append(" ")
@@ -201,16 +201,16 @@ private fun NoticeRowItem(row: NoticeRow, words: NoticeWords, clock: String, par
                         append(words.what)
                     },
                     modifier = Modifier.weight(1f, fill = false).testTag("notice-what"),
-                    style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                    color = OrreryTokens.Ink.one,
+                    style = VadaTokens.Type.body.copy(fontWeight = VadaTokens.Font.Weight.bold),
+                    color = VadaTokens.Ink.one,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (unread) {
                     Box(
                         modifier = Modifier
-                            .size(OrreryTokens.Size.dot)
-                            .background(OrreryTokens.Role.new, CircleShape)
+                            .size(VadaTokens.Size.dot)
+                            .background(VadaTokens.Role.new, CircleShape)
                             .semantics { contentDescription = UNREAD_WORDS },
                     )
                 }
@@ -219,39 +219,39 @@ private fun NoticeRowItem(row: NoticeRow, words: NoticeWords, clock: String, par
                 Text(
                     words.body,
                     modifier = Modifier.testTag("notice-body"),
-                    style = OrreryTokens.Type.small,
-                    color = OrreryTokens.Ink.two,
+                    style = VadaTokens.Type.small,
+                    color = VadaTokens.Ink.two,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Text(clock, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
+        Text(clock, style = VadaTokens.Type.small, color = VadaTokens.Ink.three, maxLines = 1)
     }
 }
 
 // The rail of a notice in its tone: attention, bad, else the firm line.
 private fun railColourOf(tone: NoticeTone): Color = when (tone) {
-    NoticeTone.ATTENTION -> OrreryTokens.Role.attention
-    NoticeTone.BAD -> OrreryTokens.Role.bad
-    NoticeTone.NONE -> OrreryTokens.Line.firm
+    NoticeTone.ATTENTION -> VadaTokens.Role.attention
+    NoticeTone.BAD -> VadaTokens.Role.bad
+    NoticeTone.NONE -> VadaTokens.Line.firm
 }
 
 // An icon lead takes the rail's tone; an untoned notice's icon is in the second ink.
-private fun leadColourOf(tone: NoticeTone): Color = if (tone == NoticeTone.NONE) OrreryTokens.Ink.two else railColourOf(tone)
+private fun leadColourOf(tone: NoticeTone): Color = if (tone == NoticeTone.NONE) VadaTokens.Ink.two else railColourOf(tone)
 
 /**
  * A notice's lead: a state's glyph in its own colours, or an icon in [iconColour], named for the reader as a notice.
  */
 @Composable
-internal fun NoticeLeadMark(lead: NoticeLead, iconColour: Color = OrreryTokens.Ink.two) {
+internal fun NoticeLeadMark(lead: NoticeLead, iconColour: Color = VadaTokens.Ink.two) {
     when (lead) {
-        is NoticeLead.State -> StateGlyph(lead.state, Modifier.padding(top = OrreryTokens.Space.four))
+        is NoticeLead.State -> StateGlyph(lead.state, Modifier.padding(top = VadaTokens.Space.four))
         is NoticeLead.Icon -> GlyphIcon(
             lead.glyph,
             iconColour,
             Modifier
-                .padding(top = OrreryTokens.Space.four)
+                .padding(top = VadaTokens.Space.four)
                 .testTag("notice-icon:${lead.glyph.name.lowercase()}")
                 .semantics { contentDescription = BELL_WORDS },
         )

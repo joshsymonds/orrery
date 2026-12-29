@@ -5,8 +5,9 @@ Use the combined checkout with the generated v1 Java lite bindings. The app cons
 
 ## Read back an isolated Electron action
 
-On the host running the tagged disposable service, set `ORRERY_TEST_URL` to
-`http://127.0.0.1:PORT` and `ORRERY_TEST_REPOSITORY_ID` to the opaque key of the held project.
+On the host running the tagged disposable service, set `VADA_TEST_URL` to
+`http://127.0.0.1:PORT` and `VADA_TEST_REPOSITORY_ID` to the opaque key of the held project.
+The fixture also accepts the older `ORRERY_TEST_` prefix for each unset variable.
 Use the same checkout for both reads. The JVM fixture adds the test owner and Android
 device headers only to the loopback client. It disables redirects and proxies.
 
@@ -16,7 +17,7 @@ device headers only to the loopback client. It disables redirects and proxies.
 3. Run `nix develop .#android -c gradle -p android testDebugUnitTest --tests '*RoleJourneyTest.afterElectron'`.
 
 Require both named methods to report PASSED. They skip without the fixture inputs. The
-ordinary suite runs `loopbackControl` against FakeOrreryServer. The reads use ListHeadless
+ordinary suite runs `loopbackControl` against FakeVadaServer. The reads use ListHeadless
 and the first WatchConversation snapshot, then disconnect so the service can restart.
 The final check compares thread IDs, statuses and history, checks the new prompt and
 reply and reopens with a fresh Android client. It compares every other listed Shipper

@@ -18,8 +18,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryMono
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaMono
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -163,8 +163,8 @@ class ActivityLinesTest {
 
         val style = styleOf("Explore", "activity:a1")
 
-        assertEquals(OrreryTokens.Font.Weight.bold, style.fontWeight)
-        assertEquals(OrreryTokens.Ink.one, style.color)
+        assertEquals(VadaTokens.Font.Weight.bold, style.fontWeight)
+        assertEquals(VadaTokens.Ink.one, style.color)
     }
 
     @Test
@@ -176,8 +176,8 @@ class ActivityLinesTest {
             ),
         )
 
-        assertEquals(OrreryMono, styleOf("npm run dev", "activity:s1").fontFamily)
-        assertEquals(OrreryTokens.Type.small.fontFamily, styleOf("Map the rail", "activity:a1").fontFamily)
+        assertEquals(VadaMono, styleOf("npm run dev", "activity:s1").fontFamily)
+        assertEquals(VadaTokens.Type.small.fontFamily, styleOf("Map the rail", "activity:a1").fontFamily)
     }
 
     @Test

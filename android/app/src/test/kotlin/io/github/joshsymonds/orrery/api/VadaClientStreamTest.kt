@@ -21,7 +21,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 
-class OrreryClientStreamTest {
+class VadaClientStreamTest {
     private val examplePane = PaneProto.newBuilder()
         .setId("%3")
         .setHost("example-host")
@@ -164,11 +164,11 @@ class OrreryClientStreamTest {
 
     @Test
     fun watchConversationSendsTheProcedureHeadersAndTheRequestFields() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(WATCH_CONVERSATION) { Reply.Stream(emptyList(), StreamEnd.Clean) }
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 42L) { }
+                VadaClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 42L) { }
             }
 
             val request = server.requests.single()
@@ -188,14 +188,14 @@ class OrreryClientStreamTest {
 
     @Test
     fun watchConversationDeliversEveryDeltaInOrderWithEveryFieldMapped() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(WATCH_CONVERSATION) {
                 Reply.Stream(listOf(firstDeltaProto, secondDeltaProto, thirdDeltaProto), StreamEnd.Clean)
             }
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
+                VadaClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
             }
 
             assertEquals(listOf(expectedFirstDelta, expectedSecondDelta, expectedThirdDelta), received)
@@ -204,12 +204,12 @@ class OrreryClientStreamTest {
 
     @Test
     fun watchConversationCleanEndWithNoMessagesReturnsWithoutDeltas() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(WATCH_CONVERSATION) { Reply.Stream(emptyList(), StreamEnd.Clean) }
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
+                VadaClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
             }
 
             assertEquals(emptyList<ConversationDelta>(), received)
@@ -218,15 +218,15 @@ class OrreryClientStreamTest {
 
     @Test
     fun watchConversationErrorEndThrowsCallExceptionAfterTheDeltasBeforeIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(WATCH_CONVERSATION) {
                 Reply.Stream(listOf(firstDeltaProto), StreamEnd.Error(Code.NOT_FOUND, "example pane is gone"))
             }
             val received = mutableListOf<ConversationDelta>()
 
-            val error = assertThrows(OrreryCallException::class.java) {
+            val error = assertThrows(VadaCallException::class.java) {
                 runBlocking {
-                    OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
+                    VadaClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
                 }
             }
 
@@ -237,9 +237,9 @@ class OrreryClientStreamTest {
 
     @Test
     fun watchConversationSilenceLongerThanTheStreamReadTimeoutThrowsIOException() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(WATCH_CONVERSATION) { Reply.Stream(listOf(firstDeltaProto), StreamEnd.Silent) }
-            val client = OrreryClient(server.baseUrl, streamReadTimeoutMillis = 300)
+            val client = VadaClient(server.baseUrl, streamReadTimeoutMillis = 300)
             val received = mutableListOf<ConversationDelta>()
 
             assertThrows(SocketTimeoutException::class.java) {
@@ -254,9 +254,9 @@ class OrreryClientStreamTest {
 
     @Test
     fun cancellingTheCallerClosesTheStreamWithinTwoSeconds() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(WATCH_CONVERSATION) { Reply.Stream(emptyList(), StreamEnd.Held) }
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
 
             runBlocking {
                 val firstDelta = CompletableDeferred<Unit>()
@@ -274,17 +274,17 @@ class OrreryClientStreamTest {
 
     @Test
     fun watchConversationRefusedConnectionThrowsIOExceptionThatIsNotCallException() {
-        val server = FakeOrreryServer()
+        val server = FakeVadaServer()
         val baseUrl = server.baseUrl
         server.close()
 
         val error = assertThrows(IOException::class.java) {
             runBlocking {
-                OrreryClient(baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { }
+                VadaClient(baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { }
             }
         }
 
-        assertFalse(error is OrreryCallException)
+        assertFalse(error is VadaCallException)
     }
 
     /** The payload of one Connect envelope: a zero flag byte, the big-endian length, then the message. */

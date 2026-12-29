@@ -9,7 +9,7 @@ import androidx.compose.runtime.setValue
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.tabAccents
 import io.github.joshsymonds.orrery.ui.theme.tabAssignmentOrder
 import io.github.joshsymonds.orrery.ui.theme.tabPalette
@@ -41,7 +41,7 @@ private fun sharedTab(target: Destination, tint: Int, session: String): SharedTa
 internal fun TabTarget.address(rows: TreeData?): Destination {
     if (inbox) return Destination("")
     if (session.isNotEmpty()) {
-        rows?.panes?.firstOrNull { it.orreryId == session || (it.headless && it.id == session) }?.let { return it.destination }
+        rows?.panes?.firstOrNull { it.vadaId == session || (it.headless && it.id == session) }?.let { return it.destination }
     }
     return if (pane.isEmpty()) Destination(session) else Destination(pane, host)
 }
@@ -57,11 +57,11 @@ internal data class OpenTab(
     val id get() = shared.id
     val destination get() = target.takeIf { it.id.isNotEmpty() }
     fun targets(rows: TreeData?) = shared.targetsList.map { it.address(rows) }
-    val color get() = if (shared.accent.isEmpty()) OrreryTokens.Ink.one else tabPalette[tint].color
+    val color get() = if (shared.accent.isEmpty()) VadaTokens.Ink.one else tabPalette[tint].color
     fun describe(pane: Pane) = copy(
         title = pane.roleTitle ?: shared.label.ifBlank { pane.label.ifBlank { pane.command.ifBlank { title } } },
         directory = pane.cwd.ifBlank { directory },
-        session = pane.orreryId.ifBlank { session },
+        session = pane.vadaId.ifBlank { session },
     )
 }
 
@@ -146,7 +146,7 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
         if (target != null && tab == null) {
             val color = tabAssignmentOrder.minBy { index -> tabs.count { it.tint == index } }
             val row = rows?.panes?.find { it.destination == target }
-            val opened = OpenTab(target, color, session = row?.orreryId.orEmpty())
+            val opened = OpenTab(target, color, session = row?.vadaId.orEmpty())
             tab = row?.let(opened::describe) ?: opened
             tabs = tabs + tab
             edits.trySend(Unit)
@@ -175,7 +175,7 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
         val byTarget = data.panes.associateBy { it.destination }
         val next = tabs.map { tab ->
             val row = byTarget[tab.target]
-            if (row == null || tab.session.isNotEmpty() && row.orreryId != tab.session) tab else tab.describe(row)
+            if (row == null || tab.session.isNotEmpty() && row.vadaId != tab.session) tab else tab.describe(row)
         }
         if (next != tabs) {
             tabs = next

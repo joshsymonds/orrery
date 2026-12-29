@@ -23,8 +23,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.BlockingCall
 import io.github.joshsymonds.orrery.api.ConversationItem
-import io.github.joshsymonds.orrery.ui.theme.OrreryMono
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaMono
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 // How many running things get a line before the rest fold into one count.
 private const val LINE_CAP = 3
@@ -166,40 +166,40 @@ internal fun ActivityLines(
 
 @Composable
 private fun ActivityLineRow(line: ActivityLine, now: Long, lit: Boolean, onOpen: (String) -> Unit) {
-    val ground = RoundedCornerShape(OrreryTokens.Radius.two)
+    val ground = RoundedCornerShape(VadaTokens.Radius.two)
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = OrreryTokens.Size.controlTouch)
+            .heightIn(min = VadaTokens.Size.controlTouch)
             .clip(ground)
-            .background(if (lit) OrreryTokens.Surface.raised else OrreryTokens.Surface.well, ground)
-            .then(if (lit) Modifier.border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, ground) else Modifier)
-            .padding(horizontal = OrreryTokens.Space.eight)
+            .background(if (lit) VadaTokens.Surface.raised else VadaTokens.Surface.well, ground)
+            .then(if (lit) Modifier.border(VadaTokens.Size.hairline, VadaTokens.Line.firm, ground) else Modifier)
+            .padding(horizontal = VadaTokens.Space.eight)
             .testTag("activity:${line.key}")
             .clickable(role = Role.Button, onClick = { onOpen(line.key) })
             .semantics(mergeDescendants = true) { selected = lit },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         StateGlyph(if (line.kind == RunKind.SHELL) "idle" else "working")
         Text(
             text = line.who,
-            style = OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.one,
-            fontWeight = OrreryTokens.Font.Weight.bold,
+            style = VadaTokens.Type.small,
+            color = VadaTokens.Ink.one,
+            fontWeight = VadaTokens.Font.Weight.bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = line.what,
-            style = if (line.mono) OrreryTokens.Type.small.copy(fontFamily = OrreryMono) else OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.one,
+            style = if (line.mono) VadaTokens.Type.small.copy(fontFamily = VadaMono) else VadaTokens.Type.small,
+            color = VadaTokens.Ink.one,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).testTag("activity-what:${line.key}"),
         )
-        Text(text = clock(now - line.started), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.four)
-        GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.four, Modifier.testTag("activity-chevron"))
+        Text(text = clock(now - line.started), style = VadaTokens.Type.small, color = VadaTokens.Ink.four)
+        GlyphIcon(Glyph.CHEVRON_RIGHT, VadaTokens.Ink.four, Modifier.testTag("activity-chevron"))
     }
 }
 
@@ -208,18 +208,18 @@ private fun ActivityMore(count: Int, onMore: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = OrreryTokens.Space.eight)
+            .padding(vertical = VadaTokens.Space.eight)
             .testTag("activity-more")
             .clickable(role = Role.Button, onClick = onMore),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         Text(
             text = "and $count more running",
-            style = OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.three,
+            style = VadaTokens.Type.small,
+            color = VadaTokens.Ink.three,
         )
-        GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.four, Modifier.testTag("activity-chevron"))
+        GlyphIcon(Glyph.CHEVRON_RIGHT, VadaTokens.Ink.four, Modifier.testTag("activity-chevron"))
     }
 }
 

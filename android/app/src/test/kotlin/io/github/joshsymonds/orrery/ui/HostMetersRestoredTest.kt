@@ -9,10 +9,10 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
@@ -175,7 +175,7 @@ class HostMetersRestoredTest {
     }
 
     /** The hosts view on [server]: the controller, the worker, a quiet host with no stats, and the offline host. */
-    private fun setHosts(server: FakeOrreryServer) {
+    private fun setHosts(server: FakeVadaServer) {
         server.respond(
             HOST_STATUS,
             HostStatusResponse.newBuilder()
@@ -196,7 +196,7 @@ class HostMetersRestoredTest {
                 )
                 .build(),
         )
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 HostsView(client = client, onBack = {}, now = { NOW })
@@ -206,7 +206,7 @@ class HostMetersRestoredTest {
 
     @Test
     fun theHostsViewDrawsEachLiveHostsOwnStats() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$OFFLINE")) == 1 }
 
@@ -221,7 +221,7 @@ class HostMetersRestoredTest {
 
     @Test
     fun theHostsViewDrawsNoLoadOrMemoryMeterTheStatsDoNotHold() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$OFFLINE")) == 1 }
 
@@ -237,7 +237,7 @@ class HostMetersRestoredTest {
 
     @Test
     fun aLiveHostWithNoStatsDrawsItsLabelAndNoMeters() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$OFFLINE")) == 1 }
 
@@ -249,7 +249,7 @@ class HostMetersRestoredTest {
 
     @Test
     fun anOfflineHostsRowDrawsItsOfflineWordsAndNoMetersEvenWithStats() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$OFFLINE")) == 1 }
 
@@ -262,7 +262,7 @@ class HostMetersRestoredTest {
 
     @Test
     fun hostStatusMapsEachEntrysStatsAndItsStatsUnread() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 HOST_STATUS,
                 HostStatusResponse.newBuilder()
@@ -283,7 +283,7 @@ class HostMetersRestoredTest {
                     .build(),
             )
 
-            val hosts = OrreryClient(server.baseUrl).host()?.hosts
+            val hosts = VadaClient(server.baseUrl).host()?.hosts
 
             assertEquals(
                 listOf(

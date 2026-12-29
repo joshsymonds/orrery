@@ -15,10 +15,10 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -37,7 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Invented tmux panes, each bound to a Claude session, served through FakeOrreryServer on a fake clock that stands still:
+ * Invented tmux panes, each bound to a Claude session, served through FakeVadaServer on a fake clock that stands still:
  * each check moves it by hand. The inbox is started and stopped by hand through HandLifecycleOwner. A tick is TICK_MILLIS
  * of the fake clock. A tick reads Host.Status and no row list; a row list is read again only when the live streams cause
  * it, as the last test does when the app comes to the front. The checks are the calls the server received and Compose
@@ -77,7 +77,7 @@ class InboxDroidTickTest {
 
     private val moving: SemanticsMatcher = SemanticsMatcher.expectValue(Moving, true)
 
-    private fun tmuxPane(id: String, orreryId: String, cwd: String): PaneProto = PaneProto.newBuilder()
+    private fun tmuxPane(id: String, vadaId: String, cwd: String): PaneProto = PaneProto.newBuilder()
         .setId(id)
         .setHost(HOST)
         .setSession("example-session")
@@ -93,7 +93,7 @@ class InboxDroidTickTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(orreryId)
+        .setOrreryId(vadaId)
         .setClaudeSession("synthetic-claude-$id")
         .build()
 
@@ -101,7 +101,7 @@ class InboxDroidTickTest {
      * The moving pane in [movingCwd] and the staying pane in alpha, with their sessions unarchived and unended. The
      * session list answers seq NOW, the seq the live streams resume their events from.
      */
-    private fun serve(server: FakeOrreryServer, movingCwd: String) {
+    private fun serve(server: FakeVadaServer, movingCwd: String) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(
@@ -129,7 +129,7 @@ class InboxDroidTickTest {
      * Shows the inbox of [client] under [owner], made once outside the composition so a recomposition reads with the same
      * client. With [streams], they are provided, and run while [owner] is started, as the activity runs them.
      */
-    private fun setScreen(client: OrreryClient, owner: LifecycleOwner, streams: LiveStreams?) {
+    private fun setScreen(client: VadaClient, owner: LifecycleOwner, streams: LiveStreams?) {
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalLiveStreams provides streams) {
                 if (streams != null) {
@@ -156,14 +156,14 @@ class InboxDroidTickTest {
      * opens, and the usage band reads the accounts, the routes, the readings and the spend on its own minute while
      * started, so those reads are left out: the inbox's own reads are the rest.
      */
-    private fun readsOf(server: FakeOrreryServer): Map<String, Int> =
+    private fun readsOf(server: FakeVadaServer): Map<String, Int> =
         server.requests.filter { it.rawPath !in otherReads }.groupingBy { it.rawPath }.eachCount()
 
     /** The reads the streams and the usage band make on their own, which are not the inbox's row reads. */
     private val otherReads = setOf(INBOX_LIST, ACCOUNTS_LIST, ROUTES_GET, USAGE_READINGS, USAGE_SPEND)
 
     /** The calls made since [before], by path, leaving out the paths that were not called. */
-    private fun readsSince(server: FakeOrreryServer, before: Map<String, Int>): Map<String, Int> {
+    private fun readsSince(server: FakeVadaServer, before: Map<String, Int>): Map<String, Int> {
         val now = readsOf(server)
         return (now.keys + before.keys).associateWith { now.getOrDefault(it, 0) - before.getOrDefault(it, 0) }
             .filterValues { it != 0 }
@@ -196,9 +196,9 @@ class InboxDroidTickTest {
      * row in alpha.
      */
     private fun showFirstAnswer(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         owner: LifecycleOwner,
-        client: OrreryClient = OrreryClient(server.baseUrl),
+        client: VadaClient = VadaClient(server.baseUrl),
         streams: LiveStreams? = null,
     ) {
         serve(server, movingCwd = ALPHA)
@@ -211,7 +211,7 @@ class InboxDroidTickTest {
 
     @Test
     fun whileStartedOneTickReadsOnlyHostStatus() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             showFirstAnswer(server, startedOwner())
             val before = readsOf(server)
@@ -232,12 +232,12 @@ class InboxDroidTickTest {
 
     @Test
     fun aRowThatMovesOnAHolderReadShowsTheMovingFlagAndNoToast() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             // The streams are served and stay open, so the only read after the first answer is the one the holder causes.
             FakeInbox(server)
             val identity = identity()
-            val client = OrreryClient(server.baseUrl, device = identity)
+            val client = VadaClient(server.baseUrl, device = identity)
             val owner = startedOwner()
             val context: Context = ApplicationProvider.getApplicationContext()
             val streams = LiveStreams(client, identity, AlertBook(context) { NOW }, PushNotifier(context))
@@ -260,7 +260,7 @@ class InboxDroidTickTest {
 
     @Test
     fun onceStoppedTheTickStopsAndNoHostStatusIsReadAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             val owner = startedOwner()
             showFirstAnswer(server, owner)
@@ -284,7 +284,7 @@ class InboxDroidTickTest {
 
     @Test
     fun theTickStartsAgainWhenTheInboxIsStartedAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             val owner = startedOwner()
             showFirstAnswer(server, owner)

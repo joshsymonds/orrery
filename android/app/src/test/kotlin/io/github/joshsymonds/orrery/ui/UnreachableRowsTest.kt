@@ -12,7 +12,7 @@ import androidx.compose.ui.test.hasText
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -57,7 +57,7 @@ class UnreachableRowsTest {
         id: String,
         host: String,
         headless: Boolean = false,
-        orreryId: String = "",
+        vadaId: String = "",
         claudeSession: String = "",
         unreachable: Boolean = false,
     ) = Pane(
@@ -76,7 +76,7 @@ class UnreachableRowsTest {
         question = "",
         questionHash = "",
         headless = headless,
-        orreryId = orreryId,
+        vadaId = vadaId,
         claudeSession = claudeSession,
         unreachable = unreachable,
     )
@@ -85,7 +85,7 @@ class UnreachableRowsTest {
     private val remotePane = pane(
         id = "%1",
         host = REMOTE,
-        orreryId = REMOTE_CONVO,
+        vadaId = REMOTE_CONVO,
         claudeSession = "claude-remote",
         unreachable = true,
     )
@@ -147,7 +147,7 @@ class UnreachableRowsTest {
     fun anUnreachablePaneRowDrawsTheGreyDashedRingNeverStoppedAndSaysUnreachableOnItsLine() {
         setInbox()
 
-        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_PANE_ROW, OFFLINE))
+        assertEquals(listOf(VadaTokens.Ink.three), glyphColours(REMOTE_PANE_ROW, OFFLINE))
         under(REMOTE_PANE_ROW, hasContentDescription("stopped")).assertCountEquals(0)
         under(REMOTE_PANE_ROW, hasText(OFFLINE_WORDS)).assertCountEquals(1)
     }
@@ -156,12 +156,12 @@ class UnreachableRowsTest {
     fun aHeadlessSessionOnAnUnreachableHostDrawsTheSameAndAReachableOneDoesNot() {
         setInbox()
 
-        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_SESSION_ROW, OFFLINE))
+        assertEquals(listOf(VadaTokens.Ink.three), glyphColours(REMOTE_SESSION_ROW, OFFLINE))
         under(REMOTE_SESSION_ROW, hasContentDescription("stopped")).assertCountEquals(0)
         under(REMOTE_SESSION_ROW, hasText(OFFLINE_WORDS)).assertCountEquals(1)
 
         // The control: a session on the serving host keeps its own state, and says nothing of an offline host.
-        assertEquals(listOf(OrreryTokens.State.working), glyphColours(SERVING_SESSION_ROW, "working"))
+        assertEquals(listOf(VadaTokens.State.working), glyphColours(SERVING_SESSION_ROW, "working"))
         under(SERVING_SESSION_ROW, hasText(OFFLINE, substring = true)).assertCountEquals(0)
     }
 
@@ -169,7 +169,7 @@ class UnreachableRowsTest {
     fun aCardHeadOnAnUnreachableHostShowsTheGreyUnreachableMark() {
         setInbox()
 
-        assertEquals(listOf(OrreryTokens.Ink.three), ringColours(REMOTE_CARD))
+        assertEquals(listOf(VadaTokens.Ink.three), ringColours(REMOTE_CARD))
         under(REMOTE_CARD, hasText(OFFLINE_WORDS)).assertCountEquals(1)
 
         // The control: the serving host's card heading is drawn, and names its host with no mark.

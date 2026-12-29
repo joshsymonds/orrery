@@ -40,10 +40,10 @@ import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.ListChange
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.ui.theme.Move
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -126,9 +126,9 @@ internal data class TreeData(
 )
 
 /**
- * The inbox: the [InboxHead], round 6's phone head of the Orrery mark, Search, the Notices bell, Hosts, Settings and
- * New; then, while search is open, its field; then the two chips and each directory as a card of its conversations, with
- * the card's ended line. The chips narrow the tree, search narrows what the chips left, and a folded card says what waits
+ * The [InboxHead] shows the Vada mark, Search, the Notices bell, Hosts, Settings and New. Below it are the search
+ * field when open, two chips and a card for each directory with its conversations and ended line.
+ * The chips narrow the tree, search narrows what the chips left, and a folded card says what waits
  * in it. The foot opens the archived tree and returns from it. A tap on a conversation calls [onOpenPane] with its pane.
  * A long press on a conversation opens its sheet, where the owner marks it seen, renames it or archives it, and a landed
  * change reads the tree again; a landed archive also shows the [ArchiveToast] at the foot, whose Undo reads the tree
@@ -144,7 +144,7 @@ internal data class TreeData(
  */
 @Composable
 internal fun PaneListScreen(
-    client: OrreryClient,
+    client: VadaClient,
     onOpenPane: (Pane) -> Unit,
     onStartedSession: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -282,7 +282,7 @@ internal fun PaneListScreen(
                         words = words,
                         onWords = { state.search = it },
                         onClear = { state.search = null },
-                        modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four),
+                        modifier = Modifier.padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.four),
                     )
                 }
                 if (picking) {
@@ -319,14 +319,14 @@ internal fun PaneListScreen(
                 val loaded = data
                 if (archived && loaded == null) ViewFoot(state.view) { state.view = it }
                 if (loaded != null && failed) {
-                    Text("Inbox refresh failed · retrying…", modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen))
+                    Text("Inbox refresh failed · retrying…", modifier = Modifier.padding(horizontal = VadaTokens.Space.sixteen))
                 }
                 when {
                     failed && loaded == null -> DidNotAnswer(onTryNow = { generation++ })
                     loaded == null -> Text(
                         "loading…",
-                        color = OrreryTokens.Ink.three,
-                        modifier = Modifier.padding(OrreryTokens.Space.sixteen),
+                        color = VadaTokens.Ink.three,
+                        modifier = Modifier.padding(VadaTokens.Space.sixteen),
                     )
                     else -> InboxBody(
                         data = loaded,
@@ -354,13 +354,13 @@ internal fun PaneListScreen(
 
 /** Reads the lists, keeping the hosts of [held]. Null when they did not answer; [onPartial] hears what did. */
 internal suspend fun readRows(
-    client: OrreryClient,
+    client: VadaClient,
     held: TreeData?,
     live: LiveStreams?,
     onPartial: (TreeData) -> Unit = {},
 ): TreeData? = try {
     withContext(Dispatchers.IO) { readRowLists(client, live).asTree(held) }
-} catch (partial: OrreryClient.IncompleteInbox) {
+} catch (partial: VadaClient.IncompleteInbox) {
     onPartial(partial.available.asRowLists().asTree())
     null
 } catch (_: IOException) {
@@ -377,21 +377,21 @@ private fun RowLists.asTree(held: TreeData? = null): TreeData =
 private class RowLists(val panes: List<Pane>, val archived: Set<String>)
 
 /** Reads the panes, the headless sessions and the session marks. Throws [IOException] when one of them did not answer. */
-private suspend fun readRowLists(client: OrreryClient, live: LiveStreams?): RowLists {
+private suspend fun readRowLists(client: VadaClient, live: LiveStreams?): RowLists {
     val rows = client.inboxRows()
     live?.sessionsListed(rows.sessions.seq)
     return rows.asRowLists()
 }
 
-internal fun OrreryClient.InboxRows.workspaceRows() = asRowLists().asTree()
+internal fun VadaClient.InboxRows.workspaceRows() = asRowLists().asTree()
 
-private fun OrreryClient.InboxRows.asRowLists(): RowLists {
+private fun VadaClient.InboxRows.asRowLists(): RowLists {
     val tmux = panes
     val list = sessions
     val marks = list.marks
     val byId = marks.associateBy { it.id }
     val panes = tmux.map { pane ->
-        byId[pane.orreryId]?.let {
+        byId[pane.vadaId]?.let {
             pane.copy(
                 ended = it.ended,
                 endedAt = it.endedAt,
@@ -423,7 +423,7 @@ private fun TreeData.holding(held: String?): TreeData {
     val pane = held?.let { key -> panes.firstOrNull { convoKeyOf(it) == key } } ?: return this
     return copy(
         panes = panes.map { if (it === pane) it.copy(ended = false, archived = false) else it },
-        archived = archived - pane.orreryId,
+        archived = archived - pane.vadaId,
     )
 }
 
@@ -494,7 +494,7 @@ private fun InboxBody(
                         counts = counts,
                         narrow = chip,
                         onNarrow = { state.narrow = it },
-                        modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four),
+                        modifier = Modifier.padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.four),
                     )
                 }
                 if (query.isNotBlank() && shown.isEmpty()) {
@@ -517,7 +517,7 @@ private fun InboxBody(
                                 moving = convo.key in markedRows,
                             )
                         },
-                        modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four),
+                        modifier = Modifier.padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.four),
                         endedMoving = project.key in markedLines,
                         nowSeconds = now,
                     )
@@ -534,7 +534,7 @@ private fun ViewFoot(view: TreeView, onView: (TreeView) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four),
+            .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.four),
     ) {
         when (view) {
             TreeView.INBOX -> TextButton(
@@ -557,14 +557,14 @@ private fun ViewFoot(view: TreeView, onView: (TreeView) -> Unit) {
 @Composable
 private fun NothingRunning(onNew: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(OrreryTokens.Space.sixteen),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        modifier = Modifier.fillMaxWidth().padding(VadaTokens.Space.sixteen),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
-        Text("Nothing is running.", style = OrreryTokens.Type.body, color = OrreryTokens.Ink.three)
+        Text("Nothing is running.", style = VadaTokens.Type.body, color = VadaTokens.Ink.three)
         Text(
             "Start a session in a directory and it shows here, grouped by that directory.",
-            style = OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.three,
+            style = VadaTokens.Type.small,
+            color = VadaTokens.Ink.three,
         )
         TextButton(onClick = onNew, modifier = Modifier.testTag("empty-new")) {
             Text("New")
@@ -580,7 +580,7 @@ private fun NothingRunning(onNew: () -> Unit) {
 private fun SearchField(words: String, onWords: (String) -> Unit, onClear: () -> Unit, modifier: Modifier) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val shape = RoundedCornerShape(OrreryTokens.Radius.two)
+    val shape = RoundedCornerShape(VadaTokens.Radius.two)
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -593,20 +593,20 @@ private fun SearchField(words: String, onWords: (String) -> Unit, onClear: () ->
                 .focusRequester(focus)
                 .testTag("search-field")
                 .semantics { contentDescription = SEARCH_LABEL }
-                .background(OrreryTokens.Surface.well, shape)
-                .border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, shape),
-            textStyle = OrreryTokens.Type.body.copy(color = OrreryTokens.Ink.one),
-            cursorBrush = SolidColor(OrreryTokens.Role.focus),
+                .background(VadaTokens.Surface.well, shape)
+                .border(VadaTokens.Size.hairline, VadaTokens.Line.firm, shape),
+            textStyle = VadaTokens.Type.body.copy(color = VadaTokens.Ink.one),
+            cursorBrush = SolidColor(VadaTokens.Role.focus),
             singleLine = true,
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier.padding(
-                        horizontal = OrreryTokens.Space.twelve,
-                        vertical = OrreryTokens.Space.eight,
+                        horizontal = VadaTokens.Space.twelve,
+                        vertical = VadaTokens.Space.eight,
                     ),
                 ) {
                     if (words.isEmpty()) {
-                        Text(SEARCH_LABEL, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.body)
+                        Text(SEARCH_LABEL, color = VadaTokens.Ink.three, style = VadaTokens.Type.body)
                     }
                     inner()
                 }
@@ -622,14 +622,14 @@ private fun SearchField(words: String, onWords: (String) -> Unit, onClear: () ->
 @Composable
 private fun NothingMatches(words: String) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(OrreryTokens.Space.sixteen),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        modifier = Modifier.fillMaxWidth().padding(VadaTokens.Space.sixteen),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
-        Text("Nothing matches “$words”.", style = OrreryTokens.Type.body, color = OrreryTokens.Ink.three)
+        Text("Nothing matches “$words”.", style = VadaTokens.Type.body, color = VadaTokens.Ink.three)
         Text(
             "Search looks at titles, directories, hosts, and states.",
-            style = OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.three,
+            style = VadaTokens.Type.small,
+            color = VadaTokens.Ink.three,
         )
     }
 }
@@ -638,11 +638,11 @@ private fun NothingMatches(words: String) {
 @Composable
 private fun DidNotAnswer(onTryNow: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(OrreryTokens.Space.sixteen),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        modifier = Modifier.fillMaxWidth().padding(VadaTokens.Space.sixteen),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
     ) {
-        Text("The server did not answer.", style = OrreryTokens.Type.body, color = OrreryTokens.Role.bad)
-        Text("Trying again…", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+        Text("The server did not answer.", style = VadaTokens.Type.body, color = VadaTokens.Role.bad)
+        Text("Trying again…", style = VadaTokens.Type.small, color = VadaTokens.Ink.three)
         TextButton(onClick = onTryNow, modifier = Modifier.testTag("try-now")) {
             Text("Try now")
         }

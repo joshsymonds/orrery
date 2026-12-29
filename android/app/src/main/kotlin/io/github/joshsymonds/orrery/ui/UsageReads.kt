@@ -12,7 +12,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.LlmAccounts
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.SeatSpendRow
 import io.github.joshsymonds.orrery.api.UsageReadingRow
 import kotlinx.coroutines.Dispatchers
@@ -34,11 +34,11 @@ private const val SPEND_SPAN_SECONDS = 7L * 24 * 60 * 60
  * An unanswered read keeps the last data for that resource and sets [failed]. The clock is Unix seconds.
  */
 class UsageReads internal constructor(
-    private val client: OrreryClient,
+    private val client: VadaClient,
     private val environment: UsageReadEnvironment,
     private val now: () -> Long = environment.now,
 ) {
-    constructor(client: OrreryClient, now: () -> Long) : this(client, UsageReadEnvironment(now = now))
+    constructor(client: VadaClient, now: () -> Long) : this(client, UsageReadEnvironment(now = now))
 
     internal val quota = environment.quotaFor(client.controllerKey)
     private var latestRead: UsageQuota.Attempt? = null
@@ -157,7 +157,7 @@ internal val LocalUsageReadEnvironment = staticCompositionLocalOf { UsageReadEnv
  * started. Nothing is read while it is stopped.
  */
 @Composable
-fun rememberUsageReads(client: OrreryClient, now: () -> Long = LocalUsageReadEnvironment.current.now): UsageReads {
+fun rememberUsageReads(client: VadaClient, now: () -> Long = LocalUsageReadEnvironment.current.now): UsageReads {
     val environment = LocalUsageReadEnvironment.current
     val clock by rememberUpdatedState(now)
     val reads = remember(client, environment) { UsageReads(client, environment) { clock() } }

@@ -6,7 +6,7 @@ import io.github.joshsymonds.orrery.ServerSettings
 import io.github.joshsymonds.orrery.api.AlertAckState
 import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.LiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.sendPendingAcks
 import org.json.JSONException
 import org.json.JSONObject
@@ -15,10 +15,11 @@ import org.unifiedpush.android.connector.PushService
 import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
-private const val TAG = "OrreryPushService"
+private const val TAG = "VadaPushService"
 private const val CLEAR_KIND = "clear"
 private const val SILENT_TRUE = "true"
 
+// Keep the installed component name so UnifiedPush can still reach the service after an upgrade.
 class OrreryPushService : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         val keys = endpoint.pubKeySet
@@ -82,7 +83,7 @@ class OrreryPushService : PushService() {
         if (LiveStreams.started) book.ack(event.id, AlertAckState.SEEN)
         BackgroundWork.run("alert delivered ack") {
             val settings = ServerSettings(this)
-            val client = OrreryClient(settings.serverUrl, device = settings.device)
+            val client = VadaClient(settings.serverUrl, device = settings.device)
             sendPendingAcks(client, settings.device.takeCursor, book)
         }
     }

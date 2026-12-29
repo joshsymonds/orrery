@@ -30,7 +30,7 @@ internal data class AskCommand(val tool: String, val text: String)
 /**
  * An Ask as the phone draws it and sends it. [markdown] is true when the question is the assistant's markdown, drawn with
  * its markup. [asked] is the unix time the question began waiting. [archive] is the Control.Archive kind and id, null when
- * the conversation has no orrery id.
+ * the conversation has no Vada ID.
  */
 internal data class AskModel(
     val kind: AskKind,
@@ -183,11 +183,11 @@ private fun permissionDetail(input: JSONObject?): String =
         .orEmpty()
 
 /**
- * The Control.Archive target of a conversation: a headless session by its id, a tmux pane by its orrery id, else none.
+ * The Control.Archive target of a conversation: a headless session by its id, a tmux pane by its Vada ID, else none.
  */
 private fun archiveOf(pane: Pane): Pair<String, String>? = when {
     pane.headless -> "headless" to pane.id
-    pane.orreryId.isNotEmpty() -> "session" to pane.orreryId
+    pane.vadaId.isNotEmpty() -> "session" to pane.vadaId
     else -> null
 }
 

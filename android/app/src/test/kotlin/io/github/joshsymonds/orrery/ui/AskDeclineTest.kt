@@ -13,8 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.awaitUntil
@@ -51,7 +51,7 @@ class AskDeclineTest {
 
     private val model = mutableStateOf<AskModel?>(null)
 
-    private fun pane(orreryId: String = "", changed: Long = NOW - 60): Pane = Pane(
+    private fun pane(vadaId: String = "", changed: Long = NOW - 60): Pane = Pane(
         id = PANE_ID,
         host = "example-host",
         session = "example-session",
@@ -66,11 +66,11 @@ class AskDeclineTest {
         seen = 0L,
         question = BASH_QUESTION,
         questionHash = "abc123",
-        orreryId = orreryId,
+        vadaId = vadaId,
     )
 
-    private fun setHost(server: FakeOrreryServer, onRefresh: () -> Unit) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setHost(server: FakeVadaServer, onRefresh: () -> Unit) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 AskHost(model = model.value, client = client, now = NOW, onRefresh = onRefresh)
@@ -86,7 +86,7 @@ class AskDeclineTest {
 
     @Test
     fun declineIsOnlyInTheMoreSheetAndSendsItsQuestionFields() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(DECLINE, DeclineResponse.getDefaultInstance())
             var refreshes = 0
             model.value = paneAsk(pane())
@@ -109,7 +109,7 @@ class AskDeclineTest {
 
     @Test
     fun declineOnAHeadlessSessionSendsItsRequestFields() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(DECLINE, DeclineResponse.getDefaultInstance())
             var refreshes = 0
             val sessionPane = pane().copy(id = SESSION_ID, headless = true)
@@ -134,7 +134,7 @@ class AskDeclineTest {
 
     @Test
     fun refusedDeclineShowsItsReasonAndKeepsTheAsk() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(DECLINE, Code.FAILED_PRECONDITION, "the turn already ended")
             var refreshes = 0
             model.value = paneAsk(pane())
@@ -156,10 +156,10 @@ class AskDeclineTest {
 
     @Test
     fun archiveThisSessionCallsArchiveForTheConversation() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(ARCHIVE, ArchiveResponse.getDefaultInstance())
             var refreshes = 0
-            model.value = paneAsk(pane(orreryId = "orrery-session-1", changed = NOW - 2 * DAY))
+            model.value = paneAsk(pane(vadaId = "vada-session-1", changed = NOW - 2 * DAY))
             setHost(server) { refreshes++ }
 
             composeRule.onNodeWithTag("ask-stale").assertIsDisplayed()
@@ -168,13 +168,13 @@ class AskDeclineTest {
 
             val sent = ArchiveRequest.parseFrom(server.requests.single().body)
             assertEquals("session", sent.kind)
-            assertEquals("orrery-session-1", sent.id)
+            assertEquals("vada-session-1", sent.id)
         }
     }
 
     @Test
-    fun archiveThisSessionIsAbsentWithoutAnOrreryId() {
-        FakeOrreryServer().use { server ->
+    fun archiveThisSessionIsAbsentWithoutAVadaId() {
+        FakeVadaServer().use { server ->
             model.value = paneAsk(pane(changed = NOW - 2 * DAY))
             setHost(server) {}
 

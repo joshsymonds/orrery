@@ -24,7 +24,7 @@ import io.github.joshsymonds.orrery.push.PushEvent
 import io.github.joshsymonds.orrery.push.PushNotifier
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.notificationId
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -89,7 +89,7 @@ class SessionLostTest {
         question = "",
         questionHash = "",
         headless = true,
-        orreryId = SESSION_ID,
+        vadaId = SESSION_ID,
     )
 
     @Test
@@ -131,7 +131,7 @@ class SessionLostTest {
         val event = PushEvent(
             pane = "",
             host = HOST,
-            project = "orrery-demo",
+            project = "vada-demo",
             state = "lost",
             summary = "Build finished",
             label = "build",
@@ -143,7 +143,7 @@ class SessionLostTest {
         PushNotifier(context).show(event)
 
         val notification = shadowOf(manager).getNotification(null, notificationId(HOST, SESSION_ID))
-        assertEquals("orrery-demo · lost its process", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("vada-demo · lost its process", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals(CHANNEL_ID, notification.channelId)
     }
 
@@ -187,6 +187,6 @@ class SessionLostTest {
         ).fetchSemanticsNodes()
 
         assertEquals(1, glyphs.size)
-        assertEquals(listOf(OrreryTokens.State.interrupted), glyphs.mapNotNull { it.config.getOrNull(GlyphColourKey) })
+        assertEquals(listOf(VadaTokens.State.interrupted), glyphs.mapNotNull { it.config.getOrNull(GlyphColourKey) })
     }
 }

@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
 /** Semantics key: the colour a meter's name, fill or value is drawn in, on that part's node. */
@@ -34,18 +34,18 @@ val MeterColourKey = SemanticsPropertyKey<Color>("MeterColour")
 
 // A stat's series colour, taken in order: the first stat is series one, and the sixth is series one again.
 private val seriesColours = listOf(
-    OrreryTokens.Series.one,
-    OrreryTokens.Series.two,
-    OrreryTokens.Series.three,
-    OrreryTokens.Series.four,
-    OrreryTokens.Series.five,
+    VadaTokens.Series.one,
+    VadaTokens.Series.two,
+    VadaTokens.Series.three,
+    VadaTokens.Series.four,
+    VadaTokens.Series.five,
 )
 
 // The narrowest a meter cell may be: two meter bars, as web's declared minimum.
-private val MeterMinWidth: Dp = OrreryTokens.Size.meterBarWidth * 2
+private val MeterMinWidth: Dp = VadaTokens.Size.meterBarWidth * 2
 
 // The clear space at a cell's end, so one cell's bar does not run into the next cell's.
-private val MeterGutter: Dp = OrreryTokens.Space.eight
+private val MeterGutter: Dp = VadaTokens.Space.eight
 
 /**
  * The host's stats as meters, as web's A4 band draws them, in a grid of equal cells. The column count is how many cells
@@ -61,8 +61,8 @@ fun HostMeters(stats: List<HostStat>, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth().testTag("host-meters")) {
         val columns = (maxWidth / MeterMinWidth).toInt().coerceAtLeast(1)
         // Whole dp, so the columns still fit the band once each cell's width is rounded to pixels.
-        val cellWidth = minOf(OrreryTokens.Layout.meterCell, (maxWidth / columns).value.toInt().dp)
-        Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+        val cellWidth = minOf(VadaTokens.Layout.meterCell, (maxWidth / columns).value.toInt().dp)
+        Column(verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four)) {
             stats.withIndex().chunked(columns).forEach { row ->
                 Row {
                     row.forEach { (index, stat) -> MeterCell(stat, index, cellWidth) }
@@ -76,7 +76,7 @@ fun HostMeters(stats: List<HostStat>, modifier: Modifier = Modifier) {
 private const val MACHINE_COLUMNS = 4
 
 /** The machine's band's inset from the head's sides, as the conversation's title row insets its own. */
-private val MACHINE_INSET: Dp = OrreryTokens.Space.twelve + OrreryTokens.Space.two
+private val MACHINE_INSET: Dp = VadaTokens.Space.twelve + VadaTokens.Space.two
 
 /**
  * What the machine's band draws for a conversation: the [host] it runs on, its [stats] as meters, and whether the host is
@@ -141,12 +141,12 @@ internal fun MachineBand(machine: MachineView, modifier: Modifier = Modifier) {
     val labelled = machine.down || machine.presence?.let { presenceMarked(it, machine.nowSeconds) } == true
     val cells: List<@Composable () -> Unit> = buildList {
         add {
-            Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
+            Column(verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two)) {
                 Text(
                     "machine".inLabelCase(),
                     modifier = Modifier.testTag("machine-label"),
-                    style = OrreryTokens.Type.label,
-                    color = OrreryTokens.Ink.three,
+                    style = VadaTokens.Type.label,
+                    color = VadaTokens.Ink.three,
                     maxLines = 1,
                 )
                 if (labelled) {
@@ -167,11 +167,11 @@ internal fun MachineBand(machine: MachineView, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .testTag("machine-band")
-            .padding(start = MACHINE_INSET, end = MACHINE_INSET, top = OrreryTokens.Space.four, bottom = OrreryTokens.Space.eight),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            .padding(start = MACHINE_INSET, end = MACHINE_INSET, top = VadaTokens.Space.four, bottom = VadaTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         cells.chunked(MACHINE_COLUMNS).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.twelve)) {
                 row.forEach { cell -> Box(modifier = Modifier.weight(1f)) { cell() } }
                 repeat(MACHINE_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -185,7 +185,7 @@ private fun StackedMeter(stat: HostStat, index: Int) {
     val hue = fillColour(index, stat.level)
     Column(
         modifier = Modifier.fillMaxWidth().testTag("meter:${stat.label}"),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two),
     ) {
         MeterName(stat.label, hue)
         MeterValue(stat.value, stat.level, valueColour(stat.level))
@@ -199,10 +199,10 @@ private fun MeterCell(stat: HostStat, index: Int, width: Dp) {
     val hue = fillColour(index, stat.level)
     val ink = valueColour(stat.level)
     Box(modifier = Modifier.width(width).testTag("meter:${stat.label}")) {
-        if (width < OrreryTokens.Layout.meterCellLine) {
+        if (width < VadaTokens.Layout.meterCellLine) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(end = MeterGutter),
-                verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+                verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.two),
             ) {
                 MeterName(stat.label, hue)
                 MeterValue(stat.value, stat.level, ink)
@@ -212,11 +212,11 @@ private fun MeterCell(stat: HostStat, index: Int, width: Dp) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(end = MeterGutter),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             ) {
                 MeterName(stat.label, hue)
                 stat.percent?.let { percent ->
-                    MeterBar(stat, percent, hue, Modifier.width(OrreryTokens.Size.meterBarWidth))
+                    MeterBar(stat, percent, hue, Modifier.width(VadaTokens.Size.meterBarWidth))
                 }
                 MeterValue(stat.value, stat.level, ink, Modifier.weight(1f))
             }
@@ -230,7 +230,7 @@ private fun MeterName(label: String, hue: Color) {
     Text(
         text = label.inLabelCase(),
         modifier = Modifier.semantics { set(MeterColourKey, hue) },
-        style = OrreryTokens.Type.label,
+        style = VadaTokens.Type.label,
         color = hue,
         maxLines = 1,
     )
@@ -243,9 +243,9 @@ private fun MeterValue(value: String, level: String, ink: Color, modifier: Modif
         text = value,
         modifier = modifier.semantics { set(MeterColourKey, ink) },
         style = if (level == "crit") {
-            OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold)
+            VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold)
         } else {
-            OrreryTokens.Type.small
+            VadaTokens.Type.small
         },
         color = ink,
     )
@@ -256,16 +256,16 @@ private fun MeterValue(value: String, level: String, ink: Color, modifier: Modif
 private fun MeterBar(stat: HostStat, percent: Double, hue: Color, modifier: Modifier) {
     Box(
         modifier = modifier
-            .height(OrreryTokens.Size.meterBarHeight)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.round))
-            .background(OrreryTokens.Line.soft)
+            .height(VadaTokens.Size.meterBarHeight)
+            .clip(RoundedCornerShape(VadaTokens.Radius.round))
+            .background(VadaTokens.Line.soft)
             .testTag("meter-bar:${stat.label}"),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth((percent / 100.0).coerceIn(0.0, 1.0).toFloat())
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(OrreryTokens.Radius.round))
+                .clip(RoundedCornerShape(VadaTokens.Radius.round))
                 .background(hue)
                 .testTag("meter-fill:${stat.label}")
                 .semantics { set(MeterColourKey, hue) },
@@ -276,14 +276,14 @@ private fun MeterBar(stat: HostStat, percent: Double, hue: Color, modifier: Modi
 // A stat's hue, its name's and its fill's: a warn or crit level takes the level's colour; any other level, which the
 // server says is ok, keeps the stat's series colour.
 internal fun fillColour(index: Int, level: String): Color = when (level) {
-    "warn" -> OrreryTokens.Level.warn
-    "crit" -> OrreryTokens.Level.crit
+    "warn" -> VadaTokens.Level.warn
+    "crit" -> VadaTokens.Level.crit
     else -> seriesColours[index % seriesColours.size]
 }
 
 // A warn or crit level takes the value; any other level, which the server says is ok, keeps the ink.
 internal fun valueColour(level: String): Color = when (level) {
-    "warn" -> OrreryTokens.Level.warn
-    "crit" -> OrreryTokens.Level.crit
-    else -> OrreryTokens.Ink.one
+    "warn" -> VadaTokens.Level.warn
+    "crit" -> VadaTokens.Level.crit
+    else -> VadaTokens.Ink.one
 }

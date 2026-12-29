@@ -135,6 +135,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val TIMEOUT_MS = 10_000
+// Servers record this value on prompts. Phone and web readers use it to identify messages sent from Android.
 private const val CLIENT_HEADER = "orrery-android"
 private val CLIENT_HEADERS: Map<String, List<String>> = mapOf("X-Orrery-Client" to listOf(CLIENT_HEADER))
 
@@ -176,7 +177,7 @@ data class Pane(
     /** True for a headless session, whose [id] is the session's id; false for a tmux pane. */
     val headless: Boolean = false,
     /** The pane's @orrery_id option, the id its session carries; "" when unset. A headless session's is its [id]. */
-    val orreryId: String = "",
+    val vadaId: String = "",
     /** True while a headless session is archived, by its own flag; a tmux pane's flag comes from Sessions.List. */
     val archived: Boolean = false,
     /** True while the owner has put this question off and not brought it back. */
@@ -500,7 +501,7 @@ data class LlmAccounts(val accounts: List<LlmAccount>, val defaultAccount: Strin
 /**
  * One reading of a usage limit for [account] and [claim], as the ledger keeps it. [utilization] is the share of the
  * limit in use and [reset] when the limit resets, in unix seconds; each is null when the reading gives none.
- * [observed] is when the reading was taken, in unix seconds, and [dropped] says whether orrery dropped it.
+ * [observed] is when the reading was taken, in unix seconds, and [dropped] says whether Vada dropped it.
  */
 data class UsageReadingRow(
     val account: String,
@@ -531,7 +532,7 @@ sealed interface LlmWrite<out T> {
     data object NoAnswer : LlmWrite<Nothing>
 }
 
-/** One host and folder a headless session could start in: the orrery [host] name and the [dir] on it. */
+/** One host and folder a headless session could start in: the Vada [host] name and the [dir] on it. */
 data class StartProposal(val host: String, val dir: String)
 
 /**
@@ -631,10 +632,10 @@ sealed interface InboxEntry {
 }
 
 /** An event of the Events stream: its seq, the session it is about, and the case of its payload. */
-data class OrreryEvent(val seq: Long, val sessionId: String, val payload: WatchResponse.EventCase)
+data class VadaEvent(val seq: Long, val sessionId: String, val payload: WatchResponse.EventCase)
 
 /** The server answered a call with the Connect [code]. [message] is its message, or the code name when it has none. */
-class OrreryCallException(val code: Code, message: String) : IOException(message)
+class VadaCallException(val code: Code, message: String) : IOException(message)
 
 /**
  * The request was written, but no answer came within the read timeout, or the connection dropped
@@ -646,22 +647,22 @@ class NoAnswerException(cause: IOException) : IOException("no answer to the requ
 private class RequestSentException(val transport: IOException) : IOException(transport)
 
 /**
- * The socket factory every [OrreryClient] opens its connections with. The app keeps the default; the unit tests swap
+ * The socket factory every [VadaClient] opens its connections with. The app keeps the default; the unit tests swap
  * in one that tells them whether a request or an answer is still on its way, so a wait can tell "still coming" from
  * "never coming".
  */
 @VisibleForTesting
 internal var socketFactory: SocketFactory = SocketFactory.getDefault()
 
-/** The event listener every [OrreryClient] call reports to. The app keeps none; the unit tests count calls with it. */
+/** The event listener every [VadaClient] call reports to. The app keeps none; the unit tests count calls with it. */
 @VisibleForTesting
 internal var eventListenerFactory: EventListener.Factory = EventListener.Factory { EventListener.NONE }
 
 /**
- * Blocking client for the orrery phone API over Connect. Each call is one unary request. A write
+ * Blocking client for the Vada phone API over Connect. Each call is one unary request. A write
  * call is never retried, so a dropped connection cannot send it twice.
  */
-class OrreryClient(
+class VadaClient(
     baseUrl: String,
     internal val composeReadTimeoutMillis: Int = 25_000,
     private val pickerReadTimeoutMillis: Int = 90_000,
@@ -788,7 +789,7 @@ class OrreryClient(
     /** A missing legacy endpoint is empty. A temporary failure cannot erase the last complete inbox. */
     private fun <T> optionalList(empty: T, read: () -> T): T? = try {
         read()
-    } catch (error: OrreryCallException) {
+    } catch (error: VadaCallException) {
         when (error.code) {
             Code.NOT_FOUND, Code.UNIMPLEMENTED -> empty
             Code.UNAVAILABLE -> null
@@ -828,7 +829,7 @@ class OrreryClient(
     }
 
     /**
-     * The ids of the tracked sessions the owner has archived; a tmux pane is archived when its [Pane.orreryId] is in
+     * The ids of the tracked sessions the owner has archived; a tmux pane is archived when its [Pane.vadaId] is in
      * this set. A server with no session list gives an empty set.
      */
     fun archivedSessions(): Set<String> {
@@ -850,7 +851,7 @@ class OrreryClient(
     fun sessionList(): SessionList {
         val response = try {
             marksResponse()
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             if (e.code in ABSENT_LIST) return SessionList(emptyList(), 0L) else throw e
         }
         return response.toSessionList()
@@ -889,7 +890,7 @@ class OrreryClient(
     /**
      * Opens the conversation stream of [paneId] on [host] after the seq [after] of [transcript], and hands each delta to
      * [onDelta] in order. Returns when the server ends the stream without error. A Connect error end throws
-     * [OrreryCallException]; a transport failure throws its IOException, and so does a stream with no message for
+     * [VadaCallException]; a transport failure throws its IOException, and so does a stream with no message for
      * [streamReadTimeoutMillis]. Cancelling the caller closes the connection.
      */
     suspend fun watchConversation(
@@ -1145,7 +1146,7 @@ class OrreryClient(
     /**
      * Sends [text] to the pane as a send_text message through Inbox.Send, under [id] when one is given, as
      * [Receipts.send] names it otherwise. Answers the Send's receipt: its id, and whether it is queued in the host's
-     * inbox to land. A failed receipt throws the [OrreryCallException] it names, and no answer throws [NoAnswerException].
+     * inbox to land. A failed receipt throws the [VadaCallException] it names, and no answer throws [NoAnswerException].
      */
     fun sendText(paneId: String, host: String, text: String, id: String? = null): MessageReceipt =
         sendPaneText(paneId, host, text, id)
@@ -1174,7 +1175,7 @@ class OrreryClient(
     /**
      * Sends [keys] to the pane as a send_keys inbox message. [KeysResult.Queued] with the message's id when the send's
      * receipt says the host queued it. Otherwise it waits for the final receipt: [KeysResult.Sent] when it is delivered,
-     * [KeysResult.PromptChanged] when it failed as aborted, and the failed receipt's [OrreryCallException] otherwise.
+     * [KeysResult.PromptChanged] when it failed as aborted, and the failed receipt's [VadaCallException] otherwise.
      * Throws [NoAnswerException] when no answer or no final receipt comes.
      */
     fun sendKeys(paneId: String, host: String, keys: List<String>, expectQuestion: String?): KeysResult {
@@ -1189,7 +1190,7 @@ class OrreryClient(
         return try {
             runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
             KeysResult.Sent
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             if (e.code == Code.ABORTED) KeysResult.PromptChanged else throw e
         }
     }
@@ -1229,7 +1230,7 @@ class OrreryClient(
 
     /**
      * Starts a headless session in [dir] on [host], with [prompt] as its first message, under the client-chosen [id],
-     * and waits up to [composeReadTimeoutMillis] for the answer. [host] is an orrery host name, empty for the
+     * and waits up to [composeReadTimeoutMillis] for the answer. [host] is a Vada host name, empty for the
      * controller's own. Empty [harness] and [model] leave the choice to the server. Returns the id the server
      * answers. Failures are as for [say].
      */
@@ -1247,7 +1248,7 @@ class OrreryClient(
 
     /**
      * Answers the open request [requestId] of a headless session with [answer], as an answer inbox message. Returns when
-     * the answer is delivered. Throws the failed receipt's [OrreryCallException] when it failed, and [NoAnswerException]
+     * the answer is delivered. Throws the failed receipt's [VadaCallException] when it failed, and [NoAnswerException]
      * when no answer or no final receipt comes.
      */
     fun answer(sessionId: String, requestId: String, answer: String) {
@@ -1495,7 +1496,7 @@ class OrreryClient(
             tool = tool,
             newestReply = newestReply,
             lastTurnEnd = lastTurnEnd,
-            orreryId = orreryId,
+            vadaId = orreryId,
             putOff = putOff,
             unbound = unbound,
             claudeSession = claudeSession,
@@ -1524,7 +1525,7 @@ class OrreryClient(
             newestReply = newestReply,
             headless = true,
             archived = archived,
-            orreryId = id,
+            vadaId = id,
             putOff = putOff,
             ended = ended,
             endedAt = endedAt,
@@ -1710,7 +1711,7 @@ class OrreryClient(
     }
 
     /** The events with a seq after [after], as a stream in seq order, until the server or this client goes. */
-    fun watchEvents(after: Long): Flow<OrreryEvent> = watchMessages(after).map { it.toOrreryEvent() }
+    fun watchEvents(after: Long): Flow<VadaEvent> = watchMessages(after).map { it.toVadaEvent() }
 
     /** The messages of Events.Watch after [after], whole, so a reader sees each event's payload, not only its case. */
     internal fun watchMessages(after: Long): Flow<WatchResponse> {
@@ -1731,7 +1732,7 @@ class OrreryClient(
     fun sessionsSeq(): Long {
         val response = try {
             call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             if (e.code in ABSENT_LIST) return 0L else throw e
         }
         return response.seq
@@ -1842,8 +1843,8 @@ class OrreryClient(
             .setSeq(seq)
             .build()
 
-    private fun WatchResponse.toOrreryEvent(): OrreryEvent =
-        OrreryEvent(seq = seq, sessionId = sessionId, payload = eventCase)
+    private fun WatchResponse.toVadaEvent(): VadaEvent =
+        VadaEvent(seq = seq, sessionId = sessionId, payload = eventCase)
 
     /**
      * Runs one Connect call and returns its message, or throws the exception its failure describes.
@@ -1861,7 +1862,7 @@ class OrreryClient(
      * is not retried, and the refusal is the failure the caller sees.
      */
     private fun refused(error: IOException): IOException {
-        if (error is OrreryCallException && error.code == UNREGISTERED) registerAfterRefusal()
+        if (error is VadaCallException && error.code == UNREGISTERED) registerAfterRefusal()
         return error
     }
 
@@ -1877,14 +1878,14 @@ class OrreryClient(
 
     /**
      * The exception for a failed call. A transport failure is the IOException itself, except that a
-     * write whose request was sent is a [NoAnswerException]. A server answer is an [OrreryCallException].
+     * write whose request was sent is a [NoAnswerException]. A server answer is an [VadaCallException].
      */
     private fun failure(error: ConnectException, write: Boolean): IOException {
         val transport = error.exception
         return when {
             transport is RequestSentException -> if (write) NoAnswerException(transport.transport) else transport.transport
             transport is IOException -> transport
-            else -> OrreryCallException(error.code, error.message.orEmpty().ifEmpty { error.code.codeName })
+            else -> VadaCallException(error.code, error.message.orEmpty().ifEmpty { error.code.codeName })
         }
     }
 
@@ -1912,7 +1913,7 @@ class OrreryClient(
         try {
             rpc()
             CallResult.Landed
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             if (e.code == Code.FAILED_PRECONDITION) CallResult.Refused(e.message.orEmpty()) else throw e
         }
 
@@ -1924,7 +1925,7 @@ class OrreryClient(
         try {
             rpc()
             CallResult.Landed
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             CallResult.Refused(e.message.orEmpty())
         }
 
@@ -1936,7 +1937,7 @@ class OrreryClient(
     private inline fun <T> llmWrite(rpc: () -> T): LlmWrite<T> =
         try {
             LlmWrite.Done(rpc())
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             if (e.code in LLM_REFUSED) LlmWrite.Refused(e.code, e.message.orEmpty()) else LlmWrite.NoAnswer
         } catch (e: NoAnswerException) {
             LlmWrite.NoAnswer
@@ -1946,7 +1947,7 @@ class OrreryClient(
     private inline fun <T> notFoundAsNull(read: () -> T): T? =
         try {
             read()
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             if (e.code == Code.NOT_FOUND) null else throw e
         }
 
@@ -1954,7 +1955,7 @@ class OrreryClient(
     private inline fun <T> absentAsEmpty(read: () -> List<T>): List<T> =
         try {
             read()
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             if (e.code in ABSENT_LIST) emptyList() else throw e
         }
 }

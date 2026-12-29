@@ -26,9 +26,9 @@ import androidx.compose.ui.test.performScrollTo
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.MessageReceipt
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.SessionRequest
@@ -116,7 +116,7 @@ private fun FakeInbox.pushFinal(id: String, state: ReceiptStateProto, code: Stri
     pushReceipt(TAKE_SEQ, MessageReceiptProto.newBuilder().setId(id).setState(state).setCode(code).setReason(reason).build())
 }
 
-private fun FakeOrreryServer.takeOpened(): Boolean = requests.any { it.rawPath == INBOX_TAKE_PATH }
+private fun FakeVadaServer.takeOpened(): Boolean = requests.any { it.rawPath == INBOX_TAKE_PATH }
 
 private fun pane(question: String, headless: Boolean = false): Pane = Pane(
     id = if (headless) SESSION_ID else PANE_ID,
@@ -150,9 +150,9 @@ class ReceiptResolvesAnswerDroidTest {
     @get:Rule
     val composeRule = mainThreadComposeRule()
 
-    private fun clientFor(server: FakeOrreryServer): OrreryClient = OrreryClient(server.baseUrl, device = device)
+    private fun clientFor(server: FakeVadaServer): VadaClient = VadaClient(server.baseUrl, device = device)
 
-    private fun awaitTakeOpened(server: FakeOrreryServer) {
+    private fun awaitTakeOpened(server: FakeVadaServer) {
         composeRule.awaitUntil("the Take the receipt comes on is open") { server.takeOpened() }
     }
 
@@ -177,7 +177,7 @@ class ReceiptResolvesAnswerDroidTest {
         var changed by mutableLongStateOf(CHANGED_AT)
     }
 
-    private fun setQuickKeys(client: OrreryClient, shown: ShownPane) {
+    private fun setQuickKeys(client: VadaClient, shown: ShownPane) {
         composeRule.setContent {
             CompositionLocalProvider(LocalHapticFeedback provides haptic) {
                 QuickKeys(
@@ -193,7 +193,7 @@ class ReceiptResolvesAnswerDroidTest {
     }
 
     /** Hands a receipt of [state] for message [id] to [client]'s receipts, as a live Take does, on the main thread. */
-    private fun handOver(client: OrreryClient, id: String, state: ReceiptState, reason: String = "") {
+    private fun handOver(client: VadaClient, id: String, state: ReceiptState, reason: String = "") {
         composeRule.runOnIdle {
             client.receipts.receivedFromTake(
                 MessageReceipt(id, state, code = "", reason = reason, queued = false),
@@ -204,7 +204,7 @@ class ReceiptResolvesAnswerDroidTest {
 
     @Test
     fun anEscWaitsForItsDeliveredReceiptAndThenReadsThePane() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptOf(message, SENT_STATE) }
             val shown = ShownPane()
@@ -230,7 +230,7 @@ class ReceiptResolvesAnswerDroidTest {
 
     @Test
     fun aKeyWithAFailedReceiptShowsItsRefusalWithItsReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptOf(message, SENT_STATE) }
             setQuickKeys(clientFor(server), ShownPane())
@@ -248,7 +248,7 @@ class ReceiptResolvesAnswerDroidTest {
 
     @Test
     fun aQueuedKeyShowsItsQueuedLineThenALaterFailedReceiptShowsItsReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptOf(message, SENT_STATE, queued = true) }
             val client = clientFor(server)
@@ -265,7 +265,7 @@ class ReceiptResolvesAnswerDroidTest {
 
     // Session and pane answers
 
-    private fun setAskHost(client: OrreryClient, model: AskModel?, onRefresh: () -> Unit) {
+    private fun setAskHost(client: VadaClient, model: AskModel?, onRefresh: () -> Unit) {
         composeRule.setContent {
             MaterialTheme {
                 AskHost(model = model, client = client, now = NOW, onRefresh = onRefresh)
@@ -278,7 +278,7 @@ class ReceiptResolvesAnswerDroidTest {
 
     @Test
     fun aSessionAnswerWaitsForItsDeliveredReceiptAndThenRefreshes() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptOf(message, SENT_STATE) }
             val refreshes = AtomicInteger()
@@ -300,7 +300,7 @@ class ReceiptResolvesAnswerDroidTest {
 
     @Test
     fun aFailedSessionAnswerShowsItsRefusalWithItsReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptOf(message, SENT_STATE) }
             val refreshes = AtomicInteger()
@@ -320,7 +320,7 @@ class ReceiptResolvesAnswerDroidTest {
 
     @Test
     fun aPaneAnswerWaitsForItsDeliveredReceiptAndThenRefreshes() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptOf(message, SENT_STATE) }
             val refreshes = AtomicInteger()
@@ -340,7 +340,7 @@ class ReceiptResolvesAnswerDroidTest {
 
     @Test
     fun aFailedPaneAnswerShowsItsRefusalWithItsReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receiptOf(message, SENT_STATE) }
             val refreshes = AtomicInteger()

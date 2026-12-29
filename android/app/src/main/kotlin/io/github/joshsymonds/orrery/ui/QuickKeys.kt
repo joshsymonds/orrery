@@ -23,12 +23,12 @@ import androidx.compose.ui.Modifier
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.MessageReceipt
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.ui.theme.Move
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.spec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,7 +98,7 @@ private val QUICK_KEYS = listOf(
 fun QuickKeys(
     paneId: String,
     paneHost: String,
-    client: OrreryClient,
+    client: VadaClient,
     state: String,
     changed: Long,
     draftPresent: Boolean,
@@ -118,7 +118,7 @@ fun QuickKeys(
 private fun QuickKeysRow(
     paneId: String,
     paneHost: String,
-    client: OrreryClient,
+    client: VadaClient,
     state: String,
     changed: Long,
     modifier: Modifier,
@@ -142,7 +142,7 @@ private fun QuickKeysRow(
     Column(modifier = modifier) {
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             QUICK_KEYS.forEach { (label, key) ->
                 val feedback = rememberTapFeedback()
@@ -209,7 +209,7 @@ private fun sentText(label: String, words: String): String = "$label sent. $word
  * The note a window shows when it ends with no change seen: nothing changed when the pane's state and changed
  * time are the window's, else what the pane is now. Null when the read fails or the pane is gone.
  */
-private suspend fun readEnd(client: OrreryClient, paneId: String, paneHost: String, sentAt: ReadWindow): String? {
+private suspend fun readEnd(client: VadaClient, paneId: String, paneHost: String, sentAt: ReadWindow): String? {
     val pane = readPane(client, paneId, paneHost) ?: return null
     val words = if (pane.state == sentAt.state && pane.changed == sentAt.changed) {
         NOTHING_CHANGED
@@ -219,7 +219,7 @@ private suspend fun readEnd(client: OrreryClient, paneId: String, paneHost: Stri
     return sentText(sentAt.label, words)
 }
 
-private suspend fun readPane(client: OrreryClient, paneId: String, paneHost: String): Pane? =
+private suspend fun readPane(client: VadaClient, paneId: String, paneHost: String): Pane? =
     withContext(Dispatchers.IO) {
         try {
             client.panes().firstOrNull { it.id == paneId && it.host == paneHost }
@@ -233,7 +233,7 @@ private suspend fun readPane(client: OrreryClient, paneId: String, paneHost: Str
  * the receipts its message gets after this send, here on the IO dispatcher so none is missed between the send and the
  * take.
  */
-private suspend fun sendKey(client: OrreryClient, paneId: String, paneHost: String, key: String): KeyAnswer =
+private suspend fun sendKey(client: VadaClient, paneId: String, paneHost: String, key: String): KeyAnswer =
     withContext(Dispatchers.IO) {
         try {
             when (val result = client.sendKeys(paneId, paneHost, listOf(key), expectQuestion = null)) {
@@ -241,7 +241,7 @@ private suspend fun sendKey(client: OrreryClient, paneId: String, paneHost: Stri
                 is KeysResult.Queued -> KeyAnswer.Queued(client.receipts.laterReceipts(result.messageId))
                 KeysResult.PromptChanged -> KeyAnswer.Failed(NotSent.Refused)
             }
-        } catch (e: OrreryCallException) {
+        } catch (e: VadaCallException) {
             KeyAnswer.Failed(if (e.code in NO_ANSWER_CODES) NotSent.NoAnswer else NotSent.Refused, e.message)
         } catch (e: IOException) {
             KeyAnswer.Failed(NotSent.NoAnswer)

@@ -23,7 +23,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import io.github.joshsymonds.orrery.api.ConversationContext
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /**
  * A conversation's title row, as round 8 draws it on touch (D7, D9, shell.js titleRow): the raised Back, then the project
@@ -61,29 +61,29 @@ internal fun HeadTitleRow(
             .fillMaxWidth()
             .then(if (note.isEmpty()) Modifier.stationEdge(compact = true) else Modifier)
             .padding(
-                start = OrreryTokens.Space.four,
-                end = OrreryTokens.Space.four,
-                top = OrreryTokens.Space.four,
-                bottom = OrreryTokens.Space.four,
+                start = VadaTokens.Space.four,
+                end = VadaTokens.Space.four,
+                top = VadaTokens.Space.four,
+                bottom = VadaTokens.Space.four,
             ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().testTag("head-title"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
         ) {
             RaisedIconButton(Glyph.BACK, "Back", onBack, Modifier.testTag("head-back"))
-            Column(modifier = Modifier.weight(1f).padding(horizontal = OrreryTokens.Space.four)) {
+            Column(modifier = Modifier.weight(1f).padding(horizontal = VadaTokens.Space.four)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                    horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
                 ) {
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = OrreryTokens.Role.place)) { append(if (host.isEmpty()) dir else "$dir · on $host") }
+                            withStyle(SpanStyle(color = VadaTokens.Role.place)) { append(if (host.isEmpty()) dir else "$dir · on $host") }
                         },
                         modifier = Modifier.testTag("head-dir").weight(1f, fill = false),
-                        style = OrreryTokens.Type.small,
+                        style = VadaTokens.Type.small,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -92,7 +92,7 @@ internal fun HeadTitleRow(
                 Text(
                     text = title,
                     modifier = Modifier.testTag("head-text"),
-                    color = LocalOpenTab.current?.color ?: OrreryTokens.Ink.one,
+                    color = LocalOpenTab.current?.color ?: VadaTokens.Ink.one,
                     style = vadaTitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -103,8 +103,8 @@ internal fun HeadTitleRow(
                 Text(
                     text = "usage ${dollars(list)}",
                     modifier = Modifier.testTag("head-usage").clickable(onClick = onUsage),
-                    color = OrreryTokens.Ink.two,
-                    style = OrreryTokens.Type.small,
+                    color = VadaTokens.Ink.two,
+                    style = VadaTokens.Type.small,
                     maxLines = 1,
                 )
             }
@@ -125,10 +125,10 @@ internal fun HeadTitleRow(
             Text(
                 text = note,
                 modifier = Modifier
-                    .padding(start = OrreryTokens.Space.eight, end = OrreryTokens.Space.eight, top = OrreryTokens.Space.four)
+                    .padding(start = VadaTokens.Space.eight, end = VadaTokens.Space.eight, top = VadaTokens.Space.four)
                     .testTag("head-note"),
-                color = OrreryTokens.Role.bad,
-                style = OrreryTokens.Type.small,
+                color = VadaTokens.Role.bad,
+                style = VadaTokens.Type.small,
             )
         }
     }
@@ -178,7 +178,7 @@ internal fun BareContextMeter(context: ConversationContext?, modifier: Modifier 
     Text(
         text = buildAnnotatedString { withStyle(SpanStyle(color = meter.color)) { append(meter.text) } },
         modifier = modifier.semantics { contentDescription = meter.words },
-        style = OrreryTokens.Type.small,
+        style = VadaTokens.Type.small,
         maxLines = 1,
     )
 }
@@ -198,15 +198,15 @@ private class HeadContext(val text: String, val color: Color, val words: String)
 private fun bareContext(context: ConversationContext?): HeadContext? {
     if (context == null || context.tokens <= 0 || context.window <= 0) return null
     val percent = (100 * context.tokens / context.window).coerceIn(0L, 100L).toInt()
-    val count = OrreryTokens.Rule.Context.blocks
-    val perBlock = OrreryTokens.Rule.Context.percentPerBlock
+    val count = VadaTokens.Rule.Context.blocks
+    val perBlock = VadaTokens.Rule.Context.percentPerBlock
     // round(percent / perBlock) in integers: a half rounds up.
     val rounded = (2 * percent + perBlock) / (2 * perBlock)
     val filled = minOf(count, maxOf(if (percent > 0) 1 else 0, rounded))
     val color = when {
-        percent < OrreryTokens.Rule.Context.limits[0] -> OrreryTokens.Level.ok
-        percent < OrreryTokens.Rule.Context.limits[1] -> OrreryTokens.Level.warn
-        else -> OrreryTokens.Level.crit
+        percent < VadaTokens.Rule.Context.limits[0] -> VadaTokens.Level.ok
+        percent < VadaTokens.Rule.Context.limits[1] -> VadaTokens.Level.warn
+        else -> VadaTokens.Level.crit
     }
     val bar = "▰".repeat(filled) + "▱".repeat(count - filled)
     val words = "context: ${tokensText(context.tokens)} of a ${tokensText(context.window)} window"

@@ -18,9 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import io.github.joshsymonds.orrery.api.CallResult
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,21 +48,21 @@ internal enum class SheetItem(val label: String) {
 
 /**
  * The items [pane]'s sheet offers, in order. Mark seen is offered for an unseen conversation. Archive, or Unarchive for
- * an archived one, is offered for a headless session and a tmux pane with an orrery_id, the id it archives by.
+ * an archived one, is offered for a headless session and a tmux pane with a Vada ID, the id it archives by.
  */
 internal fun sheetItemsOf(pane: Pane): List<SheetItem> = buildList {
     if (pane.unread()) add(SheetItem.MARK_SEEN)
-    if (pane.headless || pane.orreryId.isNotEmpty()) add(archiveItemOf(pane.archived))
+    if (pane.headless || pane.vadaId.isNotEmpty()) add(archiveItemOf(pane.archived))
 }
 
 private fun archiveItemOf(archived: Boolean): SheetItem = if (archived) SheetItem.UNARCHIVE else SheetItem.ARCHIVE
 
 /**
- * Whether [pane]'s sheet offers Rename: it is a headless session, or a tmux pane with an orrery_id, the id it is renamed
+ * Whether [pane]'s sheet offers Rename: it is a headless session, or a tmux pane with a Vada ID, the id it is renamed
  * by. Rename is not one of [sheetItemsOf]'s items: it opens a field rather than making a call, so the sheet offers it
  * beside them.
  */
-internal fun renamable(pane: Pane): Boolean = pane.headless || pane.orreryId.isNotEmpty()
+internal fun renamable(pane: Pane): Boolean = pane.headless || pane.vadaId.isNotEmpty()
 
 /**
  * The sheet a long press on the inbox opens: [pane]'s title, a line under it when a call did not go through, and the
@@ -76,7 +76,7 @@ internal fun renamable(pane: Pane): Boolean = pane.headless || pane.orreryId.isN
 @Composable
 internal fun InboxSheet(
     pane: Pane,
-    client: OrreryClient,
+    client: VadaClient,
     onArchived: (title: String, kind: String, id: String) -> Unit,
     onLanded: () -> Unit,
     onRenamed: (title: String) -> Unit = {},
@@ -91,12 +91,12 @@ internal fun InboxSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
-            Text(title, style = OrreryTokens.Type.title, modifier = Modifier.testTag("sheet-title"))
+            Text(title, style = VadaTokens.Type.title, modifier = Modifier.testTag("sheet-title"))
             failure?.let { line ->
-                Text(line, style = OrreryTokens.Type.small, color = OrreryTokens.Role.attention, modifier = Modifier.testTag("sheet-failed"))
+                Text(line, style = VadaTokens.Type.small, color = VadaTokens.Role.attention, modifier = Modifier.testTag("sheet-failed"))
             }
             if (renames && renaming) {
                 RenameField(
@@ -168,7 +168,7 @@ private fun RenameField(current: String, onSave: (String) -> Unit, onCancel: () 
         modifier = Modifier.testTag("rename-field"),
         error = draft.isBlank(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight)) {
         TextButton(onClick = onCancel, modifier = Modifier.testTag("rename-cancel")) {
             Text("Cancel")
         }
@@ -186,7 +186,7 @@ private fun RenameField(current: String, onSave: (String) -> Unit, onCancel: () 
  * Makes [item]'s call for [pane] on the calling thread. Null when it landed; otherwise the line the sheet shows under its
  * head.
  */
-private fun sendOf(client: OrreryClient, pane: Pane, item: SheetItem): String? = try {
+private fun sendOf(client: VadaClient, pane: Pane, item: SheetItem): String? = try {
     when (item) {
         SheetItem.MARK_SEEN -> {
             // A tmux pane is marked seen through the time of its newest change; a headless session by Control.Seen.
@@ -210,7 +210,7 @@ private fun sendOf(client: OrreryClient, pane: Pane, item: SheetItem): String? =
  * Makes the rename of [pane] to [title] on the calling thread: Control.Rename for a headless session, Panes.Rename for a
  * tmux pane. Null when it landed; otherwise the line the sheet shows under its head, with the field still open.
  */
-private fun renameCallOf(client: OrreryClient, pane: Pane, title: String): String? = try {
+private fun renameCallOf(client: VadaClient, pane: Pane, title: String): String? = try {
     val result = if (pane.headless) {
         client.renameSession(pane.id, title)
     } else {
@@ -224,6 +224,6 @@ private fun renameCallOf(client: OrreryClient, pane: Pane, title: String): Strin
     RENAME_FAILED
 }
 
-/** The kind and id an archive names [pane] by: a tmux pane by its orrery_id, a headless session by its id. */
+/** The kind and id an archive names [pane] by: a tmux pane by its Vada ID, a headless session by its id. */
 internal fun archiveTargetOf(pane: Pane): Pair<String, String> =
-    if (pane.headless) "headless" to pane.id else "session" to pane.orreryId
+    if (pane.headless) "headless" to pane.id else "session" to pane.vadaId

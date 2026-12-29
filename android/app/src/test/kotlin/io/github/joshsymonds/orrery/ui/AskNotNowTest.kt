@@ -11,8 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.awaitUntil
@@ -66,8 +66,8 @@ class AskNotNowTest {
         putOff = putOff,
     )
 
-    private fun setHost(server: FakeOrreryServer, onRefresh: () -> Unit) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setHost(server: FakeVadaServer, onRefresh: () -> Unit) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 AskHost(model = model.value, client = client, now = NOW, onRefresh = onRefresh)
@@ -77,7 +77,7 @@ class AskNotNowTest {
 
     @Test
     fun aPutOffPaneDrawsBringBackAndNoNotNowUntilItsPutOffClears() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             model.value = paneAsk(pane(putOff = true))
             setHost(server) {}
 
@@ -94,7 +94,7 @@ class AskNotNowTest {
 
     @Test
     fun notNowOnAPaneSendsItsQuestionFieldsAndRefreshes() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(NOT_NOW, NotNowResponse.getDefaultInstance())
             var refreshes = 0
             model.value = paneAsk(pane())
@@ -115,7 +115,7 @@ class AskNotNowTest {
 
     @Test
     fun notNowOnAHeadlessSessionSendsItsRequestFieldsAndRefreshes() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(NOT_NOW, NotNowResponse.getDefaultInstance())
             var refreshes = 0
             val sessionPane = pane().copy(id = SESSION_ID, headless = true)
@@ -139,7 +139,7 @@ class AskNotNowTest {
 
     @Test
     fun bringBackOnAPutOffPaneSendsItsQuestionFieldsAndRefreshes() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(BRING_BACK, BringBackResponse.getDefaultInstance())
             var refreshes = 0
             model.value = paneAsk(pane(putOff = true))
@@ -160,7 +160,7 @@ class AskNotNowTest {
 
     @Test
     fun refusedNotNowShowsItsReasonAndKeepsTheAsk() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(NOT_NOW, Code.FAILED_PRECONDITION, "the question moved on")
             var refreshes = 0
             model.value = paneAsk(pane())
@@ -180,7 +180,7 @@ class AskNotNowTest {
 
     @Test
     fun refusedBringBackShowsItsReasonAndKeepsTheAsk() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(BRING_BACK, Code.FAILED_PRECONDITION, "the question moved on")
             var refreshes = 0
             model.value = paneAsk(pane(putOff = true))

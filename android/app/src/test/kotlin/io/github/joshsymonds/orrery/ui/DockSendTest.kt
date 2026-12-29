@@ -7,8 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import java.util.concurrent.CopyOnWriteArrayList
@@ -31,7 +31,7 @@ class DockSendTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
     private val sent = CopyOnWriteArrayList<String>()
 
     @After
@@ -63,7 +63,7 @@ class DockSendTest {
                 Dock(
                     facts = facts,
                     nowSeconds = NOW,
-                    client = OrreryClient(server.baseUrl),
+                    client = VadaClient(server.baseUrl),
                     draft = draft,
                     send = {
                         sent += it

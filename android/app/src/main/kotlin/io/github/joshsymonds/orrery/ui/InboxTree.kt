@@ -153,9 +153,9 @@ private fun rowPresenceOf(hosts: List<HostEntry>, host: String, nowSeconds: Long
  */
 internal fun drawsAsConversation(pane: Pane): Boolean = pane.headless || pane.claudeSession.isNotEmpty() || pane.unbound
 
-/** Whether a pane is archived: a headless session by its own flag, a tmux pane by its orrery_id's place in [archivedIds]. */
+/** Whether a pane is archived: a headless session by its own flag, a tmux pane by its Vada ID's place in [archivedIds]. */
 internal fun archivedOf(pane: Pane, archivedIds: Set<String>): Boolean =
-    if (pane.headless) pane.archived else pane.orreryId.isNotEmpty() && pane.orreryId in archivedIds
+    if (pane.headless) pane.archived else pane.vadaId.isNotEmpty() && pane.vadaId in archivedIds
 
 /** Whether a pane waits on you: it is waiting, not archived, and its owner has not put its question off. */
 internal fun waitsOnYou(pane: Pane): Boolean = pane.state == STATE_WAITING && !pane.archived && !pane.putOff

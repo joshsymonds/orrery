@@ -24,11 +24,11 @@ import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.NoticeRow
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
@@ -158,7 +158,7 @@ class NoticesScreenTest {
      * [taken] at its seq by Inbox.Take. Procedures not served answer not found, which the tree reads as none.
      */
     private fun serve(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         listed: List<Alert> = listedHistory(),
         taken: List<Alert> = takenHistory(),
     ): FakeInbox {
@@ -174,12 +174,12 @@ class NoticesScreenTest {
      * Shows the Notices screen with its live streams run while the lifecycle of [owner] (the composition's, by default) is
      * started, as the activity runs them. The rows are the alert book the streams keep, timed against [NOW].
      */
-    private fun setScreen(server: FakeOrreryServer, owner: LifecycleOwner? = null) {
+    private fun setScreen(server: FakeVadaServer, owner: LifecycleOwner? = null) {
         val context: Context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences(ALERT_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
         val identity = DeviceIdentity(context)
-        val client = OrreryClient(server.baseUrl, device = identity)
+        val client = VadaClient(server.baseUrl, device = identity)
         val streams = LiveStreams(client, identity, AlertBook(context) { NOW }, UnpostedShade)
         composeRule.setContent {
             val lifecycleOwner = owner ?: LocalLifecycleOwner.current
@@ -201,7 +201,7 @@ class NoticesScreenTest {
     private fun countNodes(matcher: SemanticsMatcher): Int =
         composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
 
-    private fun requestsTo(server: FakeOrreryServer, path: String) = server.requests.filter { it.rawPath == path }
+    private fun requestsTo(server: FakeVadaServer, path: String) = server.requests.filter { it.rawPath == path }
 
     /** The ids of the alerts the server has been acked seen, in the order the acks came. */
     private fun FakeInbox.seenIds(): List<String> = acked
@@ -226,7 +226,7 @@ class NoticesScreenTest {
     // small bold in sentence case; and each row's words are one line after its directory (N1).
     @Test
     fun theHistoryIsGroupedByDayNewestFirstWithItsDayHeads() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -247,7 +247,7 @@ class NoticesScreenTest {
             alert("pane-waiting", "pane:$HOST:$PANE_ID", "waiting", "$ALPHA · $PANE_ID", NOW - 600, read = false),
             alert("pane-done", "pane:$HOST:$PANE_ID", "done", "$ALPHA · $PANE_ID", NOW - 1200, read = true),
         )
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server, listed = twice, taken = emptyList())
             setScreen(server)
             awaitText("alpha waiting on you")
@@ -259,7 +259,7 @@ class NoticesScreenTest {
 
     @Test
     fun aRowIsLedAndWordedAsTheWebWordsItAndShowsItsClock() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -277,7 +277,7 @@ class NoticesScreenTest {
 
     @Test
     fun aSessionIsNamedByItsDirectoryAndNeverShowsItsId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -289,7 +289,7 @@ class NoticesScreenTest {
 
     @Test
     fun unreadRowsAreMarkedAndReadRowsAreNot() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -301,7 +301,7 @@ class NoticesScreenTest {
 
     @Test
     fun aTapAcksTheRowSeenAndOpensIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = serve(server)
             setScreen(server)
             awaitText("alpha waiting on you")
@@ -317,7 +317,7 @@ class NoticesScreenTest {
 
     @Test
     fun aTapOnAnAlertRowAcksItSeenAndOpensNothing() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = serve(server)
             setScreen(server)
             awaitText("Disk nearly full")
@@ -343,7 +343,7 @@ class NoticesScreenTest {
                 read = false,
             ),
         )
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = serve(server, listed = question, taken = emptyList())
             setScreen(server)
             awaitText(ACCOUNT_TITLE)
@@ -365,7 +365,7 @@ class NoticesScreenTest {
 
     @Test
     fun markAllReadIsShownWhileARowIsUnreadAndAcksEachUnreadRowSeen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -382,7 +382,7 @@ class NoticesScreenTest {
 
     @Test
     fun markAllReadIsNotShownWhenEveryRowIsRead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server, listed = listedHistory(allRead = true))
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -399,7 +399,7 @@ class NoticesScreenTest {
     fun theListIsReadOnceAndNotAgainOnATimerWhileTheScreenIsStopped() {
         val owner = HandLifecycleOwner()
         owner.lifecycle.currentState = Lifecycle.State.STARTED
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = serve(server)
             composeRule.mainClock.autoAdvance = false
             setScreen(server, owner = owner)
@@ -422,7 +422,7 @@ class NoticesScreenTest {
 
     @Test
     fun aSeenAndAReadAllAckEachRowAndTheListIsNotReadAgain() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = serve(server)
             setScreen(server)
             awaitText("alpha waiting on you")
@@ -443,7 +443,7 @@ class NoticesScreenTest {
     /** A failed Inbox.List shows no failed line, and keeps the rows the take gave: the book always answers. */
     @Test
     fun aFailedInboxListShowsNoFailedLineAndKeepsTheRowsItTook() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             server.fail(INBOX_LIST, Code.UNAVAILABLE, "synthetic outage")
             setScreen(server)
@@ -456,7 +456,7 @@ class NoticesScreenTest {
 
     @Test
     fun anEmptyHistorySaysWhatCollectsThere() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server, listed = emptyList(), taken = emptyList())
             setScreen(server)
             awaitText(NO_NOTICES)
@@ -467,7 +467,7 @@ class NoticesScreenTest {
 
     @Test
     fun backReturnsToTheScreenBehind() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -481,7 +481,7 @@ class NoticesScreenTest {
     // Round 8 (audit 1 N4): Back is the raised icon button of the touch title row, named for the reader, not a text button.
     @Test
     fun backIsARaisedButtonNamedBack() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -497,7 +497,7 @@ class NoticesScreenTest {
     // is bad, and a session that is done is untoned.
     @Test
     fun eachRowsRailIsInItsNoticesTone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
@@ -521,7 +521,7 @@ class NoticesScreenTest {
                 body = "Which fix should I make?\nThe rest of the question.",
             ),
         )
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server, listed = withBody, taken = emptyList())
             setScreen(server)
             awaitText("alpha waiting on you")

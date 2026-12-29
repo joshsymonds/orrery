@@ -7,7 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class OrreryClientBackgroundTest {
+class VadaClientBackgroundTest {
     private val agentTaskProto = BackgroundTaskProto.newBuilder()
         .setId("example-task-1")
         .setToolUseId("example-tool-use-1")
@@ -58,14 +58,14 @@ class OrreryClientBackgroundTest {
 
     @Test
     fun aWatchedSessionDeltaMapsEachBackgroundTasksActivitySubagentAndTimes() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.route(SESSION_WATCH_CONVERSATION) {
                 Reply.Stream(listOf(sessionDeltaProto(agentTaskProto, shellTaskProto)), StreamEnd.Clean)
             }
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
+                VadaClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.add(it) }
             }
 
             assertEquals(listOf(agentTaskRow, shellTaskRow), received.single().state?.background)

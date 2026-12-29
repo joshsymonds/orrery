@@ -13,8 +13,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
@@ -52,7 +52,7 @@ class ComposeBoxTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
 
     @After
     fun tearDown() {
@@ -66,7 +66,7 @@ class ComposeBoxTest {
         keep(HOST, SESSION, PANE_ID, OTHER_TEXT)
         keep(OTHER_HOST, PANE, PANE_ID, OTHER_TEXT)
         server.respond(HOST_PATH, HOST_BODY)
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }
@@ -83,7 +83,7 @@ class ComposeBoxTest {
         keep(OTHER_HOST, SESSION, SESSION_ID, OTHER_TEXT)
         server.route(WATCH_PATH) { Reply.Stream(emptyList(), StreamEnd.Open) }
         server.respond(HOST_PATH, HOST_BODY)
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client) }
         }
@@ -214,7 +214,7 @@ class ComposeBoxTest {
         shown: MutableState<Boolean>,
         send: (String) -> SentMessage = { SentMessage(id = "", queued = false) },
     ) {
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 if (shown.value) {

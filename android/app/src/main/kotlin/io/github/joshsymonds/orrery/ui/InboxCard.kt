@@ -33,7 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /**
  * A directory's card: a head with the fold control, the folder, the name, the path with home as ~, and the card's host
@@ -64,24 +64,24 @@ internal fun ProjectCard(
         modifier = modifier
             .testTag("project:${project.key}")
             .fillMaxWidth()
-            .clip(RoundedCornerShape(OrreryTokens.Radius.three))
-            .background(OrreryTokens.Surface.well),
+            .clip(RoundedCornerShape(VadaTokens.Radius.three))
+            .background(VadaTokens.Surface.well),
     ) {
         if (project.convos.any { it.pane.serviceRole == "shipper" }) {
-            Row(Modifier.fillMaxWidth().heightIn(min = OrreryTokens.Size.controlTouch)
+            Row(Modifier.fillMaxWidth().heightIn(min = VadaTokens.Size.controlTouch)
                 .testTag("fold:${project.key}").clickable(role = Role.Button,
                     onClickLabel = if (folded) "Unfold" else "Fold", onClick = onFold)
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.twelve),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.twelve),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-                Folder(OrreryTokens.Role.place)
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight)) {
+                Folder(VadaTokens.Role.place)
                 Column(Modifier.weight(1f)) {
-                    Text(project.name, color = OrreryTokens.Role.place, style = ProjectNameStyle)
+                    Text(project.name, color = VadaTokens.Role.place, style = ProjectNameStyle)
                     Text(listOf(project.path, project.host).filter(String::isNotEmpty).joinToString(" · "),
-                        style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
-                    if (folded && waiting > 0) Text("$waiting waiting", color = OrreryTokens.Role.attention)
+                        style = VadaTokens.Type.small, color = VadaTokens.Ink.two)
+                    if (folded && waiting > 0) Text("$waiting waiting", color = VadaTokens.Role.attention)
                 }
-                if (folded) Chevron(false, OrreryTokens.Ink.two)
+                if (folded) Chevron(false, VadaTokens.Ink.two)
             }
         } else {
             ProjectHead(project, folded, waiting, onFold, nowSeconds)
@@ -110,24 +110,24 @@ private fun ProjectHead(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                start = OrreryTokens.Space.four,
-                top = OrreryTokens.Space.four,
-                end = OrreryTokens.Space.eight,
-                bottom = OrreryTokens.Space.four,
+                start = VadaTokens.Space.four,
+                top = VadaTokens.Space.four,
+                end = VadaTokens.Space.eight,
+                bottom = VadaTokens.Space.four,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
     ) {
         Box(
             modifier = Modifier
                 .testTag("fold:${project.key}")
                 .semantics { contentDescription = (if (folded) "Unfold " else "Fold ") + project.name }
-                .width(OrreryTokens.Space.twentyFour)
-                .height(OrreryTokens.Size.controlTouch)
+                .width(VadaTokens.Space.twentyFour)
+                .height(VadaTokens.Size.controlTouch)
                 .clickable(role = Role.Button, onClick = onFold),
             contentAlignment = Alignment.Center,
         ) {
-            Chevron(open = !folded, color = OrreryTokens.Ink.four)
+            Chevron(open = !folded, color = VadaTokens.Ink.four)
         }
         Column(modifier = Modifier.weight(1f)) {
             Row(
@@ -135,13 +135,13 @@ private fun ProjectHead(
                     .fillMaxWidth()
                     .testTag("project-head:${project.key}"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             ) {
-                Folder(color = OrreryTokens.Role.place)
+                Folder(color = VadaTokens.Role.place)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         project.name,
-                        color = OrreryTokens.Role.place,
+                        color = VadaTokens.Role.place,
                         style = ProjectNameStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -149,8 +149,8 @@ private fun ProjectHead(
                     if (project.path.isNotEmpty()) {
                         Text(
                             project.path,
-                            color = OrreryTokens.Ink.three,
-                            style = OrreryTokens.Type.small,
+                            color = VadaTokens.Ink.three,
+                            style = VadaTokens.Type.small,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -169,20 +169,20 @@ private fun ProjectHead(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             if (folded && waiting > 0) {
                 Text(
                     "$waiting waiting",
-                    color = OrreryTokens.Role.attention,
-                    style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                    color = VadaTokens.Role.attention,
+                    style = VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold),
                 )
             }
             if (folded) {
                 Text(
                     conversationCount(project).toString(),
-                    color = OrreryTokens.Ink.three,
-                    style = OrreryTokens.Type.small,
+                    color = VadaTokens.Ink.three,
+                    style = VadaTokens.Type.small,
                 )
             }
         }
@@ -201,9 +201,9 @@ private fun ProjectConversations(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                start = OrreryTokens.Space.four,
-                end = OrreryTokens.Space.four,
-                bottom = OrreryTokens.Space.eight,
+                start = VadaTokens.Space.four,
+                end = VadaTokens.Space.four,
+                bottom = VadaTokens.Space.eight,
             ),
     ) {
         for (c in project.convos) {
@@ -228,16 +228,16 @@ private fun EndedLine(project: Project, endedOpen: Boolean, onEnded: () -> Unit,
             .then(if (moving) Modifier.semantics { this.moving = true } else Modifier)
             .arrival(moving)
             .fillMaxWidth()
-            .height(OrreryTokens.Size.controlTouch)
+            .height(VadaTokens.Size.controlTouch)
             .clickable(role = Role.Button, onClick = onEnded),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
     ) {
-        Chevron(open = endedOpen, color = OrreryTokens.Ink.four)
+        Chevron(open = endedOpen, color = VadaTokens.Ink.four)
         Text(
             "${project.ended.size} ended",
-            color = OrreryTokens.Ink.three,
-            style = OrreryTokens.Type.small,
+            color = VadaTokens.Ink.three,
+            style = VadaTokens.Type.small,
         )
     }
 }
@@ -257,14 +257,14 @@ internal fun InboxChips(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
         if (counts.waiting != 0) {
             val label = if (counts.waiting == 1) "waits on you" else "wait on you"
             FilterChip(
                 count = counts.waiting,
                 label = label,
-                tone = OrreryTokens.Role.attention,
+                tone = VadaTokens.Role.attention,
                 on = narrow == Narrow.WAITING,
                 testTag = "chip-waiting",
                 onPress = { onNarrow(if (narrow == Narrow.WAITING) Narrow.NONE else Narrow.WAITING) },
@@ -274,7 +274,7 @@ internal fun InboxChips(
             FilterChip(
                 count = counts.fresh,
                 label = "new",
-                tone = OrreryTokens.Role.new,
+                tone = VadaTokens.Role.new,
                 on = narrow == Narrow.NEW,
                 testTag = "chip-new",
                 onPress = { onNarrow(if (narrow == Narrow.NEW) Narrow.NONE else Narrow.NEW) },
@@ -296,9 +296,9 @@ private fun FilterChip(
     testTag: String,
     onPress: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(OrreryTokens.Radius.round)
+    val shape = RoundedCornerShape(VadaTokens.Radius.round)
     val text = buildAnnotatedString {
-        withStyle(SpanStyle(color = OrreryTokens.Ink.one, fontWeight = OrreryTokens.Font.Weight.bold)) {
+        withStyle(SpanStyle(color = VadaTokens.Ink.one, fontWeight = VadaTokens.Font.Weight.bold)) {
             append(count.toString())
         }
         append(" ")
@@ -307,22 +307,22 @@ private fun FilterChip(
     Box(
         modifier = Modifier
             .testTag(testTag)
-            .height(OrreryTokens.Size.controlDesk)
+            .height(VadaTokens.Size.controlDesk)
             .clip(shape)
-            .border(OrreryTokens.Size.hairline, if (on) tone else OrreryTokens.Line.firm, shape)
-            .then(if (on) Modifier.background(OrreryTokens.Surface.raised) else Modifier)
+            .border(VadaTokens.Size.hairline, if (on) tone else VadaTokens.Line.firm, shape)
+            .then(if (on) Modifier.background(VadaTokens.Surface.raised) else Modifier)
             .selectable(selected = on, role = Role.Button, onClick = onPress)
-            .padding(horizontal = OrreryTokens.Space.twelve),
+            .padding(horizontal = VadaTokens.Space.twelve),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = tone, style = OrreryTokens.Type.small, maxLines = 1)
+        Text(text = text, color = tone, style = VadaTokens.Type.small, maxLines = 1)
     }
 }
 
 /** The fold control's chevron: pointing down when open, right when folded or ended-closed. */
 @Composable
 private fun Chevron(open: Boolean, color: Color) {
-    Canvas(Modifier.size(OrreryTokens.Size.icon)) {
+    Canvas(Modifier.size(VadaTokens.Size.icon)) {
         val w = size.width
         val h = size.height
         val path = Path().apply {
@@ -336,14 +336,14 @@ private fun Chevron(open: Boolean, color: Color) {
                 lineTo(w * 0.375f, h * 0.75f)
             }
         }
-        drawPath(path, color, style = Stroke(width = OrreryTokens.Size.hairline.toPx()))
+        drawPath(path, color, style = Stroke(width = VadaTokens.Size.hairline.toPx()))
     }
 }
 
 /** The folder glyph a card's name is set against. */
 @Composable
 private fun Folder(color: Color) {
-    Canvas(Modifier.size(OrreryTokens.Size.icon)) {
+    Canvas(Modifier.size(VadaTokens.Size.icon)) {
         val w = size.width
         val h = size.height
         val path = Path().apply {
@@ -355,6 +355,6 @@ private fun Folder(color: Color) {
             lineTo(w * 0.125f, h * 0.75f)
             close()
         }
-        drawPath(path, color, style = Stroke(width = OrreryTokens.Size.hairline.toPx()))
+        drawPath(path, color, style = Stroke(width = VadaTokens.Size.hairline.toPx()))
     }
 }

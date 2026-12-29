@@ -13,8 +13,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
@@ -35,7 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 // The inbox draws a failed conversation and an unbound pane with the broken glyph, and a failed conversation's page shows
-// the reason the inbox passes it. Rows come from invented panes and sessions served by FakeOrreryServer, at a synthetic
+// the reason the inbox passes it. Rows come from invented panes and sessions served by FakeVadaServer, at a synthetic
 // clock. Queries read the unmerged tree, since a clickable row merges its children.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -139,12 +139,12 @@ class InboxDroidBrokenTest {
 
     @Test
     fun aFailedConversationAndAnUnboundPaneDrawTheBrokenIconAndAFailedPageShowsItsReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
             server.respond(PANES_LIST, panesBody())
             server.respond(LIST_HEADLESS, failedHeadlessBody())
             server.route(WATCH_PATH) { failedStream() }
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             composeRule.setContent {
                 var opened by remember { mutableStateOf<Pane?>(null) }
                 MaterialTheme {

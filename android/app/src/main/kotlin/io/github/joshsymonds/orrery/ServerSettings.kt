@@ -4,7 +4,7 @@ import android.content.Context
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 
 /**
- * The orreryd server address the app talks to: the one saved in settings, else [defaultUrl], the address the build
+ * The vadad server address the app talks to: the one saved in settings, else [defaultUrl], the address the build
  * was given (empty when it was given none). With neither, [hasServer] is false and the app asks for the server. The
  * [device] is the phone every client the app builds names on its requests.
  */

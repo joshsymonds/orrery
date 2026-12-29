@@ -6,8 +6,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -62,7 +62,7 @@ class InboxDroidPlaceTest {
 
     private fun sessionTag(sessionId: String): String = "convo:session:$sessionId"
 
-    private fun tmuxPane(id: String, orreryId: String, state: String): PaneProto = PaneProto.newBuilder()
+    private fun tmuxPane(id: String, vadaId: String, state: String): PaneProto = PaneProto.newBuilder()
         .setId(id)
         .setHost(HOST)
         .setSession("example-session")
@@ -78,7 +78,7 @@ class InboxDroidPlaceTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(orreryId)
+        .setOrreryId(vadaId)
         .setClaudeSession("synthetic-claude-$id")
         .build()
 
@@ -104,7 +104,7 @@ class InboxDroidPlaceTest {
      * The rows, with the host. The stopped headless session that is not ended stays in the tree, so its place
      * follows serve's ended flag and not its state.
      */
-    private fun serveRows(server: FakeOrreryServer) {
+    private fun serveRows(server: FakeVadaServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(
             PANES_LIST,
@@ -133,9 +133,9 @@ class InboxDroidPlaceTest {
     }
 
     /** Serves the host as the rows' host, so the panes and the headless sessions of one directory share a card. */
-    private fun setScreen(server: FakeOrreryServer) {
+    private fun setScreen(server: FakeVadaServer) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             PaneListScreen(
                 client = client,
@@ -175,7 +175,7 @@ class InboxDroidPlaceTest {
 
     @Test
     fun inboxPlacesEachRowFromServesEndedAndArchivedFlags() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(server)
             setScreen(server)
             awaitNode(hasTestTag(paneTag(TREE_TMUX_PANE)))
@@ -203,7 +203,7 @@ class InboxDroidPlaceTest {
 
     @Test
     fun theArchivedViewHoldsTheArchivedRowsAndNoOtherRows() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveRows(server)
             setScreen(server)
             awaitNode(hasTestTag(paneTag(TREE_TMUX_PANE)))

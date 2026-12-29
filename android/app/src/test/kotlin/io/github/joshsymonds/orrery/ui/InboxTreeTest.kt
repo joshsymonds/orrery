@@ -10,7 +10,7 @@ class InboxTreeTest {
 
     private fun tmux(
         paneId: String,
-        orreryId: String,
+        vadaId: String,
         cwd: String,
         state: String = "working",
         host: String = serving,
@@ -37,7 +37,7 @@ class InboxTreeTest {
         question = "",
         questionHash = "",
         newestReply = newestReply,
-        orreryId = orreryId,
+        vadaId = vadaId,
         ended = ended,
         claudeSession = claudeSession,
         started = started,

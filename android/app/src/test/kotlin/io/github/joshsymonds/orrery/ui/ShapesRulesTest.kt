@@ -16,7 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import java.time.Instant
 import java.time.ZoneId
@@ -77,7 +77,7 @@ class ShapesRulesTest {
         composeRule.onNodeWithTag("rule:interrupted")
             .assertTextContains("Interrupted by you".inLabelCase())
             .assertTextContains("18:00")
-        assertEquals(OrreryTokens.Role.halt, toneOf("rule:interrupted"))
+        assertEquals(VadaTokens.Role.halt, toneOf("rule:interrupted"))
     }
 
     @Test
@@ -85,7 +85,7 @@ class ShapesRulesTest {
         composeRule.setContent { NewRule() }
 
         composeRule.onNodeWithTag("rule:new").assertTextContains("New since you looked".inLabelCase())
-        assertEquals(OrreryTokens.Role.new, toneOf("rule:new"))
+        assertEquals(VadaTokens.Role.new, toneOf("rule:new"))
     }
 
     @Test

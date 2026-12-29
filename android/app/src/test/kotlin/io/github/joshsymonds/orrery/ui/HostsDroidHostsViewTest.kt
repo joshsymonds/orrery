@@ -15,8 +15,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -126,12 +126,12 @@ class HostsDroidHostsViewTest {
             .build()
 
     /** Draws the inbox, whose Hosts action opens the hosts view in its place, as MainActivity shows it. */
-    private fun setInbox(server: FakeOrreryServer) {
+    private fun setInbox(server: FakeVadaServer) {
         server.respond(HOST_STATUS, hostStatus())
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(HEADLESS_LIST, ListHeadlessResponse.getDefaultInstance())
         server.respond(NOTICES_LIST, NoticesListResponse.getDefaultInstance())
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             var open by remember { mutableStateOf(false) }
             if (open) {
@@ -150,7 +150,7 @@ class HostsDroidHostsViewTest {
     }
 
     /** One pane, which names no host, so its head labels the serving host the Host.Status read names. */
-    private fun servePane(server: FakeOrreryServer) {
+    private fun servePane(server: FakeVadaServer) {
         server.route(PANE_STREAM) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
@@ -184,8 +184,8 @@ class HostsDroidHostsViewTest {
         server.respond(HOST_STATUS, hostStatus())
     }
 
-    private fun setPane(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setPane(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 PaneScreen(PANE_ID, host = "", client = client, clock = { NOW })
@@ -194,7 +194,7 @@ class HostsDroidHostsViewTest {
     }
 
     /** One session whose first delta holds its state, which names no host, and whose stream stays open. */
-    private fun serveSession(server: FakeOrreryServer) {
+    private fun serveSession(server: FakeVadaServer) {
         val state = ConversationState.newBuilder()
             .setOrigin("synthetic origin")
             .setSession(
@@ -224,8 +224,8 @@ class HostsDroidHostsViewTest {
         server.respond(HOST_STATUS, hostStatus())
     }
 
-    private fun setSession(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setSession(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 SessionScreen(SESSION_ID, client, clock = { NOW })
@@ -247,7 +247,7 @@ class HostsDroidHostsViewTest {
 
     @Test
     fun theInboxHeadsHostsActionOpensTheHostsViewListingEachHostsLoadMemoryAndReach() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setInbox(server)
             composeRule.awaitUntil("the inbox head is drawn") { countNodes(hasTestTag("inbox-head")) == 1 }
 
@@ -271,7 +271,7 @@ class HostsDroidHostsViewTest {
 
     @Test
     fun aPaneHeadDrawsTheServingHostsMachineBand() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setPane(server)
 
@@ -282,7 +282,7 @@ class HostsDroidHostsViewTest {
 
     @Test
     fun aSessionHeadDrawsTheServingHostsMachineBand() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             setSession(server)
 

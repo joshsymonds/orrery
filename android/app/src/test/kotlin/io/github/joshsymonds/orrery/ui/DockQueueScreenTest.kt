@@ -9,8 +9,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import com.google.protobuf.MessageLite
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -43,14 +43,14 @@ class DockQueueScreenTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private fun setScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client) }
         }
     }
 
-    private fun serveStream(server: FakeOrreryServer, vararg messages: MessageLite) {
+    private fun serveStream(server: FakeVadaServer, vararg messages: MessageLite) {
         server.route(WATCH_PATH) { _ -> Reply.Stream(messages.toList(), StreamEnd.Open) }
     }
 
@@ -103,7 +103,7 @@ class DockQueueScreenTest {
 
     @Test
     fun queuedOwnerMessageIsDrawnInTheTrayAndNotInTheTranscript() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(
                 server,
                 delta(seq = 1L, items = listOf(promptItem(QUEUED_TEXT)), queued = listOf(queued("queued")), withState = true),
@@ -117,7 +117,7 @@ class DockQueueScreenTest {
 
     @Test
     fun canceledOwnerMessageStaysOutOfTheTranscript() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(
                 server,
                 delta(seq = 1L, items = listOf(promptItem(QUEUED_TEXT)), queued = listOf(queued("queued")), withState = true),
@@ -132,7 +132,7 @@ class DockQueueScreenTest {
 
     @Test
     fun discardedOwnerMessageStaysOutOfTheTranscriptAndStaysInTheTray() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(
                 server,
                 delta(seq = 1L, items = listOf(promptItem(QUEUED_TEXT)), queued = listOf(queued("queued")), withState = true),
@@ -148,7 +148,7 @@ class DockQueueScreenTest {
 
     @Test
     fun takenOwnerMessageIsDrawnInTheTranscriptOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveStream(
                 server,
                 delta(seq = 1L, items = listOf(promptItem(QUEUED_TEXT)), queued = listOf(queued("queued")), withState = true),

@@ -20,7 +20,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -76,7 +76,7 @@ class ShapesBlocksTest {
         val rail = composeRule.onNodeWithTag("rail", useUnmergedTree = true).getBoundsInRoot()
         val railWidth = rail.right - rail.left
         val railHeight = rail.bottom - rail.top
-        assertEquals(OrreryTokens.Size.rail, railWidth)
+        assertEquals(VadaTokens.Size.rail, railWidth)
         assertTrue(railWidth < block.right - block.left)
         assertTrue(railHeight > 0.dp)
     }

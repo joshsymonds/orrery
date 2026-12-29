@@ -27,10 +27,10 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.Lifecycle
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import com.connectrpc.Code
 import com.google.protobuf.ByteString
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -145,35 +145,35 @@ class PaneScreenTest {
     private fun screenOf(text: String): ScreenResponse =
         ScreenResponse.newBuilder().setScreen(ByteString.copyFromUtf8(text)).build()
 
-    private fun serve(server: FakeOrreryServer, question: String = "") {
+    private fun serve(server: FakeVadaServer, question: String = "") {
         server.respond(PANES_PATH, paneList(state = "waiting", question = question))
         server.respond(SEEN_PATH, MarkSeenResponse.getDefaultInstance())
     }
 
-    private fun setScreen(server: FakeOrreryServer) {
-        // These tests cover the polled screen. The stream is answered as orreryd answers a pane it does not stream, so
+    private fun setScreen(server: FakeVadaServer) {
+        // These tests cover the polled screen. The stream is answered as vadad answers a pane it does not stream, so
         // the screen polls at once; an unanswered stream would be retried three times a second apart first, and the
         // first render would wait out those reconnect delays.
         server.route(STREAM_PATH) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
-        val client = OrreryClient(server.baseUrl, device = device)
+        val client = VadaClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }
     }
 
-    private fun screenRequests(server: FakeOrreryServer): Int =
+    private fun screenRequests(server: FakeVadaServer): Int =
         server.requests.count { it.method == "POST" && it.rawPath == SCREEN_PATH }
 
-    private fun paneListRequests(server: FakeOrreryServer): Int =
+    private fun paneListRequests(server: FakeVadaServer): Int =
         server.requests.count { it.method == "POST" && it.rawPath == PANES_PATH }
 
-    private fun seenRequests(server: FakeOrreryServer): Int =
+    private fun seenRequests(server: FakeVadaServer): Int =
         server.requests.count { it.method == "POST" && it.rawPath == SEEN_PATH }
 
     /** The read marks sent so far, as their `read_up_to` times, oldest first. */
-    private fun readMarks(server: FakeOrreryServer): List<Long> =
+    private fun readMarks(server: FakeVadaServer): List<Long> =
         server.requests
             .filter { it.method == "POST" && it.rawPath == SEEN_PATH }
             .map { mark ->
@@ -185,12 +185,12 @@ class PaneScreenTest {
     private fun timedReply(time: Long, text: String): ConversationItemProto =
         ConversationItemProto.newBuilder().setKind("reply").setTime(time).setText(text).build()
 
-    private fun conversationRequests(server: FakeOrreryServer): Int =
+    private fun conversationRequests(server: FakeVadaServer): Int =
         server.requests.count { it.method == "POST" && it.rawPath == CONVERSATION_PATH }
 
     /** Scripts the pane list and, when given, a 200 conversation. The screen and host routes stay unscripted. */
     private fun servePane(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         state: String = "waiting",
         tool: String = "",
         question: String = "",
@@ -204,8 +204,8 @@ class PaneScreenTest {
         }
     }
 
-    private fun setClockedScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setClockedScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { FIXED_NOW_SECONDS }) }
         }
@@ -244,7 +244,7 @@ class PaneScreenTest {
 
     @Test
     fun answerCarryingContextShowsTheContextMeterInTheHeader() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val body = conversationBody(conversationItem("reply", "synthetic reply"))
                 .toBuilder()
                 .setContext(ConversationContextProto.newBuilder().setTokens(400000L).setWindow(1000000L))
@@ -259,7 +259,7 @@ class PaneScreenTest {
 
     @Test
     fun openingShowsNoConversationAndSendsNoSeenRequest() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
 
@@ -288,7 +288,7 @@ class PaneScreenTest {
 
     @Test
     fun dividerSitsBeforeTheFirstReplyNewerThanTheSeenTimeReadOnOpen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, seen = SEEN_BETWEEN_REPLIES, conversation = twoReplies())
             setScreen(server)
 
@@ -303,7 +303,7 @@ class PaneScreenTest {
 
     @Test
     fun laterPollWithNewerSeenTimeLeavesTheDividerWhereItWasOnOpen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, seen = SEEN_BETWEEN_REPLIES, conversation = twoReplies())
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag("rule:new"))
@@ -321,7 +321,7 @@ class PaneScreenTest {
 
     @Test
     fun seenTimeAtTheNewestReplyShowsNoDivider() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, seen = NEWER_REPLY_TIME, conversation = twoReplies())
             setScreen(server)
 
@@ -332,7 +332,7 @@ class PaneScreenTest {
 
     @Test
     fun aTimedReplyShownForASecondSendsItsTimeAfterThePaneRead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, seen = SEEN_BETWEEN_REPLIES, conversation = twoReplies())
             setScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic newer reply"))
@@ -349,7 +349,7 @@ class PaneScreenTest {
 
     @Test
     fun aLaterNewerReadSendsTheNewerTime() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 seen = SEEN_AFTER_REPLIES,
@@ -371,7 +371,7 @@ class PaneScreenTest {
 
     @Test
     fun aFailingReadMarkLeavesTheScreenWorking() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, seen = SEEN_BETWEEN_REPLIES, conversation = twoReplies())
             server.fail(SEEN_PATH, Code.INTERNAL_ERROR)
             setScreen(server)
@@ -392,7 +392,7 @@ class PaneScreenTest {
 
     @Test
     fun paneRefreshesEverySecondWhileVisible() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             // The fallback read ends with the conversation request; the main thread's first state write after that call arrives
             // is the read's result, and the refresh's one-second timer starts in that same main-thread step.
@@ -432,7 +432,7 @@ class PaneScreenTest {
 
     @Test
     fun noRequestsBelowStartedAndPollingResumesOnReturn() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag(NO_CONVERSATION_TAG))
@@ -451,7 +451,7 @@ class PaneScreenTest {
 
     @Test
     fun failedTickKeepsTheLineAndNextGoodTickClearsMessage() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag(NO_CONVERSATION_TAG))
@@ -470,7 +470,7 @@ class PaneScreenTest {
 
     @Test
     fun paneWithQuestionDrawsItsAsk() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server, question = toolQuestion)
             setScreen(server)
 
@@ -481,7 +481,7 @@ class PaneScreenTest {
 
     @Test
     fun paneWithoutQuestionDrawsNoAsk() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
 
@@ -492,7 +492,7 @@ class PaneScreenTest {
 
     @Test
     fun askAnswerRefreshesPaneImmediately() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server, question = toolQuestion)
             FakeInbox(server).answerSends(::deliveredReceipt)
             setScreen(server)
@@ -507,7 +507,7 @@ class PaneScreenTest {
 
     @Test
     fun sendAndQuickKeysAreShown() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
 
@@ -519,7 +519,7 @@ class PaneScreenTest {
 
     @Test
     fun quickKeysHideWhileTheDraftHasTextAndReturnWhenItClears() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag(NO_CONVERSATION_TAG))
@@ -535,7 +535,7 @@ class PaneScreenTest {
 
     /** Opens a pane in [state] and asserts the composer's hint once the pane has loaded. */
     private fun assertPaneHint(state: String, expected: String) {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 state = state,
@@ -551,7 +551,7 @@ class PaneScreenTest {
 
     @Test
     fun noPaneHintIsTheShellHint() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(PANES_PATH, PanesListResponse.getDefaultInstance())
             setScreen(server)
             composeRule.awaitUntil { paneListRequests(server) >= 1 }
@@ -575,7 +575,7 @@ class PaneScreenTest {
 
     @Test
     fun shellPaneDocksAsIdle() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, state = "")
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag(NO_CONVERSATION_TAG))
@@ -609,7 +609,7 @@ class PaneScreenTest {
 
     @Test
     fun claudePaneShowsItsConversationAndRequestsNoScreen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 conversation = conversationBody(
@@ -628,7 +628,7 @@ class PaneScreenTest {
 
     @Test
     fun paneWithEmptyStateShowsNoConversationAndNeverRequestsConversation() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 state = "",
@@ -645,7 +645,7 @@ class PaneScreenTest {
 
     @Test
     fun emptyStatePaneShowsNoConversationAndRequestsNoScreen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, state = "")
             server.respond(SCREEN_PATH, screenOf("synthetic terminal body"))
             setScreen(server)
@@ -662,7 +662,7 @@ class PaneScreenTest {
 
     @Test
     fun paneFlipsBetweenConversationAndNoConversationOnEachPoll() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val replyBody = conversationBody(conversationItem("reply", "synthetic reply"))
             servePane(server, conversation = replyBody)
             setScreen(server)
@@ -683,7 +683,7 @@ class PaneScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun askSitsAfterTheLastConversationItem() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 question = toolQuestion,
@@ -703,7 +703,7 @@ class PaneScreenTest {
 
     @Test
     fun workingStatusShowsElapsedTimeSinceCurrentToolStarted() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val started = FIXED_NOW_SECONDS - 12
             val tool = """{"id":"synthetic-tool","name":"Bash","input":"echo synthetic","start":$started}"""
             servePane(
@@ -721,7 +721,7 @@ class PaneScreenTest {
 
     @Test
     fun conversationFailureKeepsConversationAndSaysCouldNotRefresh() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = conversationBody(conversationItem("reply", "synthetic reply")))
             setClockedScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply"))
@@ -737,7 +737,7 @@ class PaneScreenTest {
 
     @Test
     fun failedHostCallDoesNotFailTheRefresh() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             server.respond(HOST_PATH, HOST_BODY)
             setClockedScreen(server)
@@ -763,7 +763,7 @@ class PaneScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun headerIsShownAtNewestReply() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = numberedReplies(REPLY_COUNT))
             setScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply $REPLY_COUNT"))
@@ -775,7 +775,7 @@ class PaneScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun headerOverlaysTheTopOfTheConversation() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = numberedReplies(REPLY_COUNT))
             setScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply $REPLY_COUNT"))
@@ -788,7 +788,7 @@ class PaneScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun firstConversationItemLiesBelowHeaderAtTop() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = numberedReplies(SHORT_REPLY_COUNT))
             setScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply 1"))
@@ -804,7 +804,7 @@ class PaneScreenTest {
 
     @Test
     fun workingPaneDrawsNoWorkingMarkAndWaitingRowsSitBelowTheLastItem() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 state = "working",
@@ -828,7 +828,7 @@ class PaneScreenTest {
 
     @Test
     fun donePaneDrawsNoWorkingMarkAndCarriesTheIdleEdge() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 state = "done",
@@ -844,7 +844,7 @@ class PaneScreenTest {
 
     @Test
     fun waitingPaneCarriesTheWaitingComposerEdge() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 state = "waiting",
@@ -859,7 +859,7 @@ class PaneScreenTest {
 
     @Test
     fun canceledWaitingRowReadsNotDelivered() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 state = "working",
@@ -877,7 +877,7 @@ class PaneScreenTest {
 
     @Test
     fun noticeInsideARunOfToolCallsFollowsTheGroupAsASlimRow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(
                 server,
                 conversation = conversationBody(
@@ -916,7 +916,7 @@ class PaneScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun sendScrollsConversationToItsEndFromTheTop() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = numberedReplies(REPLY_COUNT))
             // A pane send goes as an inbox message; the fake answers each one as sent, so the send lands.
             FakeInbox(server)
@@ -936,7 +936,7 @@ class PaneScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun replyArrivingAfterASendComesIntoViewOnItsOwn() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = numberedReplies(REPLY_COUNT))
             // A pane send goes as an inbox message; the fake answers each one as sent, so the send lands.
             FakeInbox(server)
@@ -957,7 +957,7 @@ class PaneScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun aMessageSentFromTheComposerDrawsASendingBlockUntilItsPromptIsStored() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = conversationBody(conversationItem("reply", "synthetic reply 1")))
             // A pane send goes as an inbox message; the fake answers each one as sent, so the send lands.
             FakeInbox(server)
@@ -984,7 +984,7 @@ class PaneScreenTest {
     @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
     @Test
     fun aSentMessageIsForgottenOnceItsPromptHasLeftTheWindow() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = conversationBody(conversationItem("reply", "synthetic reply 1")))
             // A pane send goes as an inbox message; the fake answers each one as sent, so the send lands.
             FakeInbox(server)

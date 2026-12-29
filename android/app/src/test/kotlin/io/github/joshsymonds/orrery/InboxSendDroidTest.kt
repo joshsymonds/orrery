@@ -27,8 +27,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
@@ -97,7 +97,7 @@ class InboxSendDroidTest {
         const val NOTIFIED_TEXT = "synthetic notified reply"
         const val SENDING = "SENDING"
         const val QUEUED_TAG = "send-queued"
-        const val DIR = "orrery-demo"
+        const val DIR = "vada-demo"
         const val FAILED_REASON = "the pane is gone"
         const val CLOCK_STEP_MILLIS = 1_000L
         const val FIXTURE_CHANGED = 4102444800L
@@ -122,7 +122,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aPaneMessageIsDrawnWithItsTextAsSendingBeforeItsSendIsAnswered() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val released = CountDownLatch(1)
             inbox.answerSends { message ->
@@ -151,7 +151,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aFailedPaneReceiptRemovesTheMessageShowsTheRefusalAndKeepsTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> failedReceipt(message.id) }
             servePane(server)
@@ -171,7 +171,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aPaneSendWithNoAnswerRemovesTheMessageShowsTheUnknownLineAndKeepsTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.drop(INBOX_SEND_PATH)
             servePane(server)
             setPane(clientOn(server))
@@ -191,7 +191,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aQueuedPaneReceiptShowsTheQueuedLineAndTakesTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> queuedReceipt(message.id) }
             servePane(server)
@@ -210,7 +210,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aRepeatAfterNoAnswerGoesAsTheFirstPaneId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             // The first send is read and dropped, with no answer; each later one is answered as sent.
             inbox.replySends { message -> if (inbox.sent.size == 1) Reply.Drop else sentReply(message) }
@@ -233,7 +233,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aNotificationReplyKeptAfterNoAnswerIsSentAgainFromTheDockUnderItsFirstId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             ServerSettings(context).saveServerUrl(server.baseUrl)
             shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
             val inbox = FakeInbox(server)
@@ -264,7 +264,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aSessionMessageIsDrawnWithItsTextAsSendingBeforeItsSendIsAnswered() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             val released = CountDownLatch(1)
             inbox.answerSends { message ->
@@ -293,7 +293,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aFailedSessionReceiptRemovesTheMessageShowsTheRefusalAndKeepsTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> failedReceipt(message.id) }
             serveSession(server)
@@ -313,7 +313,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aSessionSendWithNoAnswerRemovesTheMessageShowsTheUnknownLineAndKeepsTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.replySends { Reply.Drop }
             serveSession(server)
@@ -334,7 +334,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aQueuedSessionReceiptShowsTheQueuedLineAndTakesTheDraft() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> queuedReceipt(message.id) }
             serveSession(server)
@@ -354,7 +354,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aPaneSendMakesNoOldSendCall() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             servePane(server)
             setPane(clientOn(server))
@@ -370,7 +370,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aSessionSendMakesNoOldSendCall() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             serveSession(server)
             setSession(clientOn(server))
@@ -386,7 +386,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aKeyIsSentAsOneInboxSendOfItsKeyUnderAMintedIdAndMakesNoSendKeysCall() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { deliveredReceipt(it) }
             servePane(server)
@@ -409,7 +409,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aKeyRepeatedAfterNoAnswerGoesAsTheFirstId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.dropFirstThenDeliver()
             servePane(server)
@@ -430,7 +430,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aSessionAskAnswerIsOneInboxSendOfAnAnswerUnderAMintedIdAndMakesNoControlAnswerCall() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { deliveredReceipt(it) }
             val model = mutableStateOf<AskModel?>(sessionAskModel())
@@ -455,7 +455,7 @@ class InboxSendDroidTest {
 
     @Test
     fun aSessionAskAnswerRepeatedAfterNoAnswerGoesAsTheFirstId() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.dropFirstThenDeliver()
             setAsk(clientOn(server), mutableStateOf<AskModel?>(sessionAskModel()))
@@ -487,10 +487,10 @@ class InboxSendDroidTest {
         }
     }
 
-    private fun clientOn(server: FakeOrreryServer) = OrreryClient(server.baseUrl, device = PhoneDevice())
+    private fun clientOn(server: FakeVadaServer) = VadaClient(server.baseUrl, device = PhoneDevice())
 
-    private fun servePane(server: FakeOrreryServer) {
-        // The stream is answered as orreryd answers a pane it does not stream, so the screen polls the conversation.
+    private fun servePane(server: FakeVadaServer) {
+        // The stream is answered as vadad answers a pane it does not stream, so the screen polls the conversation.
         server.route(PANE_STREAM_PATH) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
@@ -522,7 +522,7 @@ class InboxSendDroidTest {
     private fun item(kind: String, text: String): ConversationItemProto =
         ConversationItemProto.newBuilder().setKind(kind).setTime(0).setText(text).build()
 
-    private fun setPane(client: OrreryClient) {
+    private fun setPane(client: VadaClient) {
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }
@@ -532,7 +532,7 @@ class InboxSendDroidTest {
      * Scripts the watch stream: the first request gets the stream the session's state comes in, and each later one a
      * stream that stays open and quiet.
      */
-    private fun serveSession(server: FakeOrreryServer) {
+    private fun serveSession(server: FakeVadaServer) {
         val requests = AtomicInteger()
         val state = stateOf("done")
         server.route(SESSION_STREAM_PATH) {
@@ -544,7 +544,7 @@ class InboxSendDroidTest {
         }
     }
 
-    private fun setSession(client: OrreryClient) {
+    private fun setSession(client: VadaClient) {
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client) }
         }
@@ -659,7 +659,7 @@ class InboxSendDroidTest {
         }
     }
 
-    private fun requestCount(server: FakeOrreryServer, path: String): Int = server.requests.count { it.rawPath == path }
+    private fun requestCount(server: FakeVadaServer, path: String): Int = server.requests.count { it.rawPath == path }
 
     private fun drawn(tag: String): Boolean =
         composeRule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -670,7 +670,7 @@ class InboxSendDroidTest {
     }
 
     /** Draws the ask [model] holds; a refresh after an answer is taken leaves no open ask, as the owner's refresh does. */
-    private fun setAsk(client: OrreryClient, model: MutableState<AskModel?>) {
+    private fun setAsk(client: VadaClient, model: MutableState<AskModel?>) {
         composeRule.setContent {
             MaterialTheme {
                 AskHost(model = model.value, client = client, now = NOW_SECONDS, onRefresh = { model.value = null })

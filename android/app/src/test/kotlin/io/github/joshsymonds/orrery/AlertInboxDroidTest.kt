@@ -22,10 +22,10 @@ import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -91,7 +91,7 @@ class AlertInboxDroidTest {
      * when [onNotices] is set. Returns the inbox fake and the book the screen reads.
      */
     private fun setScreen(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         listed: List<Alert>,
         taken: List<Alert> = emptyList(),
         onNotices: Boolean = false,
@@ -106,7 +106,7 @@ class AlertInboxDroidTest {
         context.getSharedPreferences(ALERT_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
         val identity = DeviceIdentity(context)
-        val client = OrreryClient(server.baseUrl, device = identity)
+        val client = VadaClient(server.baseUrl, device = identity)
         val streams = LiveStreams(client, identity, AlertBook(context) { NOW }, UnpostedShade)
         composeRule.setContent {
             var showingNotices by remember { mutableStateOf(onNotices) }
@@ -141,7 +141,7 @@ class AlertInboxDroidTest {
     private fun countNodes(matcher: SemanticsMatcher): Int =
         composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
 
-    private fun requestsTo(server: FakeOrreryServer, path: String) = server.requests.filter { it.rawPath == path }
+    private fun requestsTo(server: FakeVadaServer, path: String) = server.requests.filter { it.rawPath == path }
 
     /** Waits until the bell's count reads [text] and nothing else. */
     private fun awaitUnread(text: String) {
@@ -157,7 +157,7 @@ class AlertInboxDroidTest {
 
     @Test
     fun theNoticesScreenAndTheBellDrawTheAlertsInboxTakeAndInboxListGive() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             setScreen(
                 server,
                 listed = listOf(
@@ -198,7 +198,7 @@ class AlertInboxDroidTest {
 
     @Test
     fun noNoticesCallAndNoInboxListAsTheClockPassesSixtySeconds() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val clock = composeRule.mainClock
             clock.autoAdvance = false
             val (inbox, book) = setScreen(

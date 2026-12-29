@@ -48,13 +48,13 @@ import com.connectrpc.Code
 import io.github.joshsymonds.orrery.R
 import io.github.joshsymonds.orrery.api.MessageReceipt
 import io.github.joshsymonds.orrery.api.NoAnswerException
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.failure as receiptFailure
 import io.github.joshsymonds.orrery.push.KeptReplies
 import io.github.joshsymonds.orrery.push.KeptReply
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -77,11 +77,11 @@ private const val KEPT_BREAK = "\n"
 /** The field grows with its draft up to this many lines, then scrolls inside itself. */
 const val COMPOSE_MAX_LINES = 5
 
-private val FIELD_MIN_HEIGHT = OrreryTokens.Size.controlTouch
-private val FIELD_PAD_H = OrreryTokens.Space.twelve
-private val FIELD_PAD_V = OrreryTokens.Space.eight + OrreryTokens.Space.two
-private val COMPOSER_SHAPE = RoundedCornerShape(OrreryTokens.Radius.three)
-private val COMPOSER_PAD_V = OrreryTokens.Space.eight + OrreryTokens.Space.two
+private val FIELD_MIN_HEIGHT = VadaTokens.Size.controlTouch
+private val FIELD_PAD_H = VadaTokens.Space.twelve
+private val FIELD_PAD_V = VadaTokens.Space.eight + VadaTokens.Space.two
+private val COMPOSER_SHAPE = RoundedCornerShape(VadaTokens.Radius.three)
+private val COMPOSER_PAD_V = VadaTokens.Space.eight + VadaTokens.Space.two
 
 /**
  * Why a send left its draft in the field. [NotSent] is a failed connection or an error answer, so the server did not
@@ -111,7 +111,7 @@ private sealed interface SendOutcome {
 }
 
 /** The note a refused send leaves: the server's own words when it answered unavailable, else the generic refusal. */
-private fun refusalNote(error: OrreryCallException): String =
+private fun refusalNote(error: VadaCallException): String =
     if (error.code == Code.UNAVAILABLE) DockLines.sendUnavailable(error.message.orEmpty()) else DockLines.sendRefused
 
 /** The state of the conversation a composer speaks to, as its field's outline shows it. */
@@ -320,7 +320,7 @@ fun JoinKeptReplies(draft: DockDraft, host: String, kind: String, id: String) {
 @Composable
 fun DockBox(
     draft: DockDraft,
-    client: OrreryClient,
+    client: VadaClient,
     paneId: String,
     paneHost: String,
     modifier: Modifier = Modifier,
@@ -345,7 +345,7 @@ fun DockBox(
 @Composable
 private fun DockField(
     draft: DockDraft,
-    client: OrreryClient,
+    client: VadaClient,
     edge: ComposeEdge,
     modifier: Modifier,
     maxFieldHeight: Dp,
@@ -368,30 +368,30 @@ private fun DockField(
     val present = draft.text.isNotEmpty()
     LaunchedEffect(present) { draftPresent(present) }
     val outline = when (edge) {
-        ComposeEdge.IDLE -> if (focused) OrreryTokens.Role.focus else OrreryTokens.Line.firm
-        ComposeEdge.WORKING -> OrreryTokens.State.working
-        ComposeEdge.WAITING -> OrreryTokens.State.waiting
+        ComposeEdge.IDLE -> if (focused) VadaTokens.Role.focus else VadaTokens.Line.firm
+        ComposeEdge.WORKING -> VadaTokens.State.working
+        ComposeEdge.WAITING -> VadaTokens.State.waiting
     }
     val edgeTag = "composer-edge:${edge.name.lowercase()}"
 
-    Column(modifier = modifier.testTag("composer").fillMaxWidth().background(OrreryTokens.Surface.well)) {
-        Box(modifier = Modifier.fillMaxWidth().height(OrreryTokens.Size.hairline).background(OrreryTokens.Line.soft))
+    Column(modifier = modifier.testTag("composer").fillMaxWidth().background(VadaTokens.Surface.well)) {
+        Box(modifier = Modifier.fillMaxWidth().height(VadaTokens.Size.hairline).background(VadaTokens.Line.soft))
         status?.let { content ->
             Box(
                 modifier = Modifier.fillMaxWidth().padding(
-                    start = OrreryTokens.Space.eight + OrreryTokens.Space.two,
-                    end = OrreryTokens.Space.eight + OrreryTokens.Space.two,
-                    top = OrreryTokens.Space.eight,
+                    start = VadaTokens.Space.eight + VadaTokens.Space.two,
+                    end = VadaTokens.Space.eight + VadaTokens.Space.two,
+                    top = VadaTokens.Space.eight,
                 ),
             ) { content() }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(
-                horizontal = OrreryTokens.Space.eight + OrreryTokens.Space.two,
+                horizontal = VadaTokens.Space.eight + VadaTokens.Space.two,
                 vertical = COMPOSER_PAD_V,
             ),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             AndroidView(
                 modifier = Modifier
@@ -399,9 +399,9 @@ private fun DockField(
                     .testTag(edgeTag)
                     .heightIn(max = maxFieldHeight)
                     .clip(COMPOSER_SHAPE)
-                    .background(OrreryTokens.Surface.raised)
+                    .background(VadaTokens.Surface.raised)
                     .border(
-                        width = OrreryTokens.Size.rail,
+                        width = VadaTokens.Size.rail,
                         color = outline,
                         shape = COMPOSER_SHAPE,
                     ),
@@ -412,8 +412,8 @@ private fun DockField(
                         isVerticalScrollBarEnabled = true
                         background = null
                         typeface = ResourcesCompat.getFont(context, R.font.inter_regular)
-                        setTextColor(OrreryTokens.Ink.one.toArgb())
-                        setHintTextColor(OrreryTokens.Ink.four.toArgb())
+                        setTextColor(VadaTokens.Ink.one.toArgb())
+                        setHintTextColor(VadaTokens.Ink.four.toArgb())
                         setOnFocusChangeListener { _, hasFocus -> focused = hasFocus }
                         with(density) {
                             minHeight = FIELD_MIN_HEIGHT.roundToPx()
@@ -444,10 +444,10 @@ private fun DockField(
                 },
                 update = { view ->
                     with(density) {
-                        val size = OrreryTokens.Type.body.fontSize.toPx()
+                        val size = VadaTokens.Type.body.fontSize.toPx()
                         if (view.textSize != size) {
                             view.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
-                            view.setLineHeight(OrreryTokens.Type.body.lineHeight.roundToPx())
+                            view.setLineHeight(VadaTokens.Type.body.lineHeight.roundToPx())
                         }
                     }
                     // The enabled change is posted, not made here: update runs inside Compose's apply, and enabling a
@@ -465,12 +465,12 @@ private fun DockField(
                 enabled = draft.text.isNotBlank() && !sending,
                 modifier = Modifier.height(FIELD_MIN_HEIGHT),
                 shape = COMPOSER_SHAPE,
-                contentPadding = PaddingValues(horizontal = OrreryTokens.Space.sixteen),
+                contentPadding = PaddingValues(horizontal = VadaTokens.Space.sixteen),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = OrreryTokens.Role.primary,
-                    contentColor = OrreryTokens.Ink.onAccent,
-                    disabledContainerColor = OrreryTokens.Surface.raised,
-                    disabledContentColor = OrreryTokens.Ink.three,
+                    containerColor = VadaTokens.Role.primary,
+                    contentColor = VadaTokens.Ink.onAccent,
+                    disabledContainerColor = VadaTokens.Surface.raised,
+                    disabledContentColor = VadaTokens.Ink.three,
                 ),
                 onClick = {
                     val text = draft.text
@@ -491,7 +491,7 @@ private fun DockField(
                                 SendOutcome.Landed(sent, later)
                             } catch (error: NoAnswerException) {
                                 SendOutcome.Failed(SendFailure.NoAnswer)
-                            } catch (error: OrreryCallException) {
+                            } catch (error: VadaCallException) {
                                 SendOutcome.Failed(SendFailure.NotSent(refusalNote(error)))
                             } catch (error: IOException) {
                                 SendOutcome.Failed(SendFailure.NotSent(DockLines.sendRefused))
@@ -516,7 +516,7 @@ private fun DockField(
                     }
                 },
             ) {
-                Text("Send", style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold))
+                Text("Send", style = VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold))
             }
         }
         if (queued) {
@@ -525,11 +525,11 @@ private fun DockField(
                 modifier = Modifier
                     .testTag("send-queued")
                     .padding(
-                        start = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
-                        bottom = OrreryTokens.Space.four + OrreryTokens.Space.two,
+                        start = VadaTokens.Space.twelve + VadaTokens.Space.two,
+                        bottom = VadaTokens.Space.four + VadaTokens.Space.two,
                     ),
-                color = OrreryTokens.Ink.three,
-                style = OrreryTokens.Type.small,
+                color = VadaTokens.Ink.three,
+                style = VadaTokens.Type.small,
             )
         }
         failure?.let { reason ->
@@ -539,14 +539,14 @@ private fun DockField(
                     SendFailure.NoAnswer -> DockLines.sendUnknown
                 },
                 modifier = Modifier.padding(
-                    start = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
-                    bottom = OrreryTokens.Space.four + OrreryTokens.Space.two,
+                    start = VadaTokens.Space.twelve + VadaTokens.Space.two,
+                    bottom = VadaTokens.Space.four + VadaTokens.Space.two,
                 ),
                 color = when (reason) {
-                    is SendFailure.NotSent -> OrreryTokens.Role.bad
-                    SendFailure.NoAnswer -> OrreryTokens.Ink.three
+                    is SendFailure.NotSent -> VadaTokens.Role.bad
+                    SendFailure.NoAnswer -> VadaTokens.Ink.three
                 },
-                style = OrreryTokens.Type.small,
+                style = VadaTokens.Type.small,
             )
         }
     }

@@ -11,8 +11,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
@@ -64,8 +64,8 @@ class RenameConversationTest {
 
     private fun sessionTag(sessionId: String): String = "convo:session:$sessionId"
 
-    /** A tmux pane with the title [label] and the orrery_id [orreryId], which is "" for a pane with none. */
-    private fun paneProto(label: String, orreryId: String): PaneProto = PaneProto.newBuilder()
+    /** A tmux pane with the title [label] and the Vada ID [vadaId], which is "" for a pane with none. */
+    private fun paneProto(label: String, vadaId: String): PaneProto = PaneProto.newBuilder()
         .setId(TMUX_PANE)
         .setHost(HOST)
         .setSession("example-session")
@@ -82,7 +82,7 @@ class RenameConversationTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(orreryId)
+        .setOrreryId(vadaId)
         .build()
 
     private fun headlessProto(label: String): HeadlessSession = HeadlessSession.newBuilder()
@@ -97,13 +97,13 @@ class RenameConversationTest {
         .build()
 
     /** The host, which every inbox read asks for. */
-    private fun serveDefaults(server: FakeOrreryServer) {
+    private fun serveDefaults(server: FakeVadaServer) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
     }
 
-    private fun setScreen(server: FakeOrreryServer) {
+    private fun setScreen(server: FakeVadaServer) {
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             PaneListScreen(
                 client = client,
@@ -125,7 +125,7 @@ class RenameConversationTest {
         composeRule.awaitUntil { countNodes(tag) > 0 }
     }
 
-    private fun requestsTo(server: FakeOrreryServer, path: String): Int = server.requests.count { it.rawPath == path }
+    private fun requestsTo(server: FakeVadaServer, path: String): Int = server.requests.count { it.rawPath == path }
 
     /** Opens the sheet of the row [tag] with a long press on it. */
     private fun longPress(tag: String) {
@@ -143,7 +143,7 @@ class RenameConversationTest {
     }
 
     /** Opens the rename field of the tmux pane's sheet, with its title as the field holds it. */
-    private fun openRenameOfPane(server: FakeOrreryServer) {
+    private fun openRenameOfPane(server: FakeVadaServer) {
         setScreen(server)
         awaitTag(convoTag(TMUX_PANE))
         longPress(convoTag(TMUX_PANE))
@@ -153,8 +153,8 @@ class RenameConversationTest {
     }
 
     @Test
-    fun aPaneWithAnOrreryIdOffersRenameInItsLongPressSheet() {
-        FakeOrreryServer().use { server ->
+    fun aPaneWithAVadaIdOffersRenameInItsLongPressSheet() {
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(paneProto(TITLE, TMUX_SESSION)).build())
             setScreen(server)
@@ -169,7 +169,7 @@ class RenameConversationTest {
 
     @Test
     fun aHeadlessRowOffersRenameInItsLongPressSheet() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             server.respond(
@@ -187,8 +187,8 @@ class RenameConversationTest {
     }
 
     @Test
-    fun aPaneWithNoOrreryIdOffersNoRename() {
-        FakeOrreryServer().use { server ->
+    fun aPaneWithNoVadaIdOffersNoRename() {
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(paneProto(TITLE, "")).build())
             setScreen(server)
@@ -203,7 +203,7 @@ class RenameConversationTest {
 
     @Test
     fun renameOpensTheFieldHoldingTheCurrentTitle() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(paneProto(TITLE, TMUX_SESSION)).build())
 
@@ -218,7 +218,7 @@ class RenameConversationTest {
 
     @Test
     fun savingARenameSendsPanesRenameWithThePaneHostAndTheNewTitleAndTheRowDrawsIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             val stored = AtomicReference(TITLE)
             server.route(PANES_LIST) {
@@ -243,7 +243,7 @@ class RenameConversationTest {
 
     @Test
     fun savingARenameOfAHeadlessRowSendsControlRenameWithItsIdAndTheNewTitle() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             val stored = AtomicReference(TITLE)
@@ -274,7 +274,7 @@ class RenameConversationTest {
 
     @Test
     fun aRefusedRenameShowsItsReasonAndKeepsTheField() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(paneProto(TITLE, TMUX_SESSION)).build())
             server.fail(PANES_RENAME, Code.FAILED_PRECONDITION, "pane is gone")
@@ -292,7 +292,7 @@ class RenameConversationTest {
 
     @Test
     fun aBlankTitleCannotBeSaved() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(paneProto(TITLE, TMUX_SESSION)).build())
             openRenameOfPane(server)
@@ -306,7 +306,7 @@ class RenameConversationTest {
 
     @Test
     fun cancelReturnsTheSheetToItsItemsAndRenamesNothing() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(paneProto(TITLE, TMUX_SESSION)).build())
             openRenameOfPane(server)

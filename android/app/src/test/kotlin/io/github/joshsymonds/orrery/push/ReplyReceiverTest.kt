@@ -13,7 +13,7 @@ import com.connectrpc.Code
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.ServerSettings
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
@@ -64,9 +64,9 @@ class ReplyReceiverTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val manager = context.getSystemService(NotificationManager::class.java)
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
 
-    private val dir = "orrery-demo"
+    private val dir = "vada-demo"
     private val host = "devbox"
     private val pane = "%3"
     private val session = "sess-1"
@@ -533,6 +533,6 @@ private fun receipt(
     .build()
 
 /** Answers each Inbox.Send with a failed receipt of [code] and [reason], as a send the server refuses is answered. */
-private fun FakeOrreryServer.failSends(code: Code, reason: String) {
+private fun FakeVadaServer.failSends(code: Code, reason: String) {
     FakeInbox(this).answerSends { message -> failedReceipt(message, code.codeName, reason) }
 }

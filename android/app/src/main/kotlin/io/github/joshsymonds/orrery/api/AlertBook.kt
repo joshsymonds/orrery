@@ -433,7 +433,7 @@ interface AlertShade {
  * book on success, and kept on an IOException, which returns false, so the next call sends them. With none pending it
  * makes no call.
  */
-fun sendPendingAcks(client: OrreryClient, through: Long, book: AlertBook): Boolean {
+fun sendPendingAcks(client: VadaClient, through: Long, book: AlertBook): Boolean {
     val pending = book.pendingAcks()
     if (pending.isEmpty()) return true
     return try {

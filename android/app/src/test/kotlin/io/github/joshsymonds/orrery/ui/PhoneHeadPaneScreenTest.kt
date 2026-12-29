@@ -19,8 +19,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
 
 private const val PANE_ID = "%3"
 private const val PANE_HOST = "example-host"
-private const val ORRERY_ID = "synthetic-orrery-id"
+private const val VADA_ID = "synthetic-vada-id"
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
 private const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
@@ -97,7 +97,7 @@ class PhoneHeadPaneScreenTest {
                     .setSeen(FIXTURE_SEEN)
                     .setQuestion("")
                     .setQuestionHash("abc123")
-                    .setOrreryId(ORRERY_ID)
+                    .setOrreryId(VADA_ID)
                     .setPutOff(putOff),
             )
             .build()
@@ -110,7 +110,7 @@ class PhoneHeadPaneScreenTest {
 
     /** Scripts a pane in [state] with [conversation]. The stream is refused, so the screen polls, as a pane without a stream does. */
     private fun servePane(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         state: String = "done",
         host: String = PANE_HOST,
         putOff: Boolean = false,
@@ -127,8 +127,8 @@ class PhoneHeadPaneScreenTest {
     /** The screen's instance, which a restart replaces; the device's hidden choice outlives it. */
     private val screenInstance = mutableIntStateOf(0)
 
-    private fun setScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 key(screenInstance.intValue) {
@@ -175,7 +175,7 @@ class PhoneHeadPaneScreenTest {
 
     @Test
     fun headIsOpenAtTheNewestLine() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setScreen(server)
             awaitNewestReply()
@@ -188,7 +188,7 @@ class PhoneHeadPaneScreenTest {
     // Round 8 (audit 1 H2): reading older lines folds the head to its title row alone, where round 6 drew a compact line.
     @Test
     fun readingOlderLinesFoldsTheHeadToItsTitleRowAlone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversation = conversationOf())
             server.respond(HOST_PATH, HOST_BODY)
             setScreen(server)
@@ -206,7 +206,7 @@ class PhoneHeadPaneScreenTest {
 
     @Test
     fun scrollingBackToTheNewestLineOpensTheFoldedHead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setScreen(server)
             awaitNewestReply()
@@ -222,7 +222,7 @@ class PhoneHeadPaneScreenTest {
     // Round 8 (audit 1 H2, H5): with the folded line gone, Show the header is More's, as the web's More holds it.
     @Test
     fun showTheHeaderFromMoreOpensTheHeadWhileOlderLinesAreStillRead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setScreen(server)
             awaitNewestReply()
@@ -237,7 +237,7 @@ class PhoneHeadPaneScreenTest {
 
     @Test
     fun hideFromMoreFoldsTheHeadAndAFreshScreenStaysFoldedUntilMoreShowsIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             setScreen(server)
             awaitNewestReply()
@@ -260,7 +260,7 @@ class PhoneHeadPaneScreenTest {
     // inbox's row; the head does not name it, open or folded.
     @Test
     fun aWaitingPaneIsNotNamedInTheHead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, state = "waiting")
             setScreen(server)
             awaitNewestReply()
@@ -274,7 +274,7 @@ class PhoneHeadPaneScreenTest {
     }
 
     /** Waits until the screen has read its host twice, so the first read has landed. The reads run in order each poll. */
-    private fun awaitHostReadLanded(server: FakeOrreryServer) {
+    private fun awaitHostReadLanded(server: FakeVadaServer) {
         composeRule.awaitUntil("the host is read twice") { server.requests.count { it.rawPath == HOST_PATH } >= 2 }
     }
 
@@ -282,7 +282,7 @@ class PhoneHeadPaneScreenTest {
     // title row names no host while the band names the machine.
     @Test
     fun theLocalHostIsTheMachinesBandAndTheTitleRowNamesNoHost() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             server.respond(HOST_PATH, HOST_BODY)
             setScreen(server)
@@ -300,7 +300,7 @@ class PhoneHeadPaneScreenTest {
     // Another host the status does not list has no meters to draw: its band is the word machine alone, as the web draws it.
     @Test
     fun anotherHostTheStatusDoesNotListHasABandWithNoMeters() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, host = OTHER_HOST)
             server.respond(HOST_PATH, HOST_BODY)
             setScreen(server)
@@ -317,7 +317,7 @@ class PhoneHeadPaneScreenTest {
     // after the project.
     @Test
     fun hideTheMachineFromMoreDropsTheBandAndAFreshScreenKeepsItHidden() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server)
             server.respond(HOST_PATH, HOST_BODY)
             setScreen(server)

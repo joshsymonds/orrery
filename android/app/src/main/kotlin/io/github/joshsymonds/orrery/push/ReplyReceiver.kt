@@ -10,8 +10,8 @@ import io.github.joshsymonds.orrery.BackgroundWork
 import io.github.joshsymonds.orrery.ServerSettings
 import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.NoAnswerException
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ALERT_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
@@ -69,13 +69,13 @@ class ReplyReceiver : BroadcastReceiver() {
         val notifier = PushNotifier(context)
         val manager = context.getSystemService(NotificationManager::class.java)
         val settings = ServerSettings(context)
-        val client = OrreryClient(settings.serverUrl, device = settings.device)
+        val client = VadaClient(settings.serverUrl, device = settings.device)
         val reply = intent.action == ACTION_REPLY
         val shown = try {
             if (reply) sendReply(context, client, intent) else sendAnswer(client, intent)
         } catch (error: NoAnswerException) {
             Shown(NOT_CONFIRMED, NO_ANSWER)
-        } catch (error: OrreryCallException) {
+        } catch (error: VadaCallException) {
             Shown(NOT_ANSWERED, REFUSED_ANSWER)
         } catch (error: IOException) {
             Shown(NOT_SENT, ANSWER_NOT_REACHED)
@@ -89,7 +89,7 @@ class ReplyReceiver : BroadcastReceiver() {
     }
 
     /** Sends the answer an option names, and returns null when it landed. */
-    private fun sendAnswer(client: OrreryClient, intent: Intent): Shown? {
+    private fun sendAnswer(client: VadaClient, intent: Intent): Shown? {
         val session = intent.getStringExtra(EXTRA_SESSION)
         if (!session.isNullOrEmpty()) {
             val requestId = intent.getStringExtra(EXTRA_REQUEST)
@@ -98,7 +98,7 @@ class ReplyReceiver : BroadcastReceiver() {
             return try {
                 client.answer(session, requestId, answer)
                 null
-            } catch (error: OrreryCallException) {
+            } catch (error: VadaCallException) {
                 if (error.code == Code.NOT_FOUND) Shown(NOT_ANSWERED, PROMPT_CHANGED) else throw error
             }
         }
@@ -118,7 +118,7 @@ class ReplyReceiver : BroadcastReceiver() {
      * Sends the typed reply to the session or pane the action names, and returns null when it landed. A reply that did
      * not land is kept on this phone, and its result says so.
      */
-    private fun sendReply(context: Context, client: OrreryClient, intent: Intent): Shown? {
+    private fun sendReply(context: Context, client: VadaClient, intent: Intent): Shown? {
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REMOTE_INPUT_KEY)?.toString()
         if (text.isNullOrBlank()) return Shown(NOT_SENT, REPLY_NOT_REACHED)
         val session = intent.getStringExtra(EXTRA_SESSION)
@@ -138,7 +138,7 @@ class ReplyReceiver : BroadcastReceiver() {
             null
         } catch (error: NoAnswerException) {
             unlanded(context, reply, NOT_CONFIRMED, NO_ANSWER)
-        } catch (error: OrreryCallException) {
+        } catch (error: VadaCallException) {
             unlanded(context, reply, NOT_SENT, REFUSED_REPLY)
         } catch (error: IOException) {
             unlanded(context, reply, NOT_SENT, REPLY_NOT_REACHED)

@@ -39,12 +39,14 @@ class ToolWordsTest {
 
     @Test
     fun mcpNameReadsAsItsShortNameRow() {
-        assertEquals(ToolWords("reading a file", background = false), toolWords("mcp__orrery__Read"))
+        for (name in listOf("mcp__vada__Read", "mcp__orrery__Read")) {
+            assertEquals(name, ToolWords("reading a file", background = false), toolWords(name))
+        }
     }
 
     @Test
     fun backgroundWaitsReadApartFromActiveWork() {
-        val waits = listOf("Monitor", "mcp__orrery__Monitor")
+        val waits = listOf("Monitor", "mcp__vada__Monitor")
         for (name in waits) {
             assertEquals(name, ToolWords("waiting on background work", background = true), toolWords(name))
         }

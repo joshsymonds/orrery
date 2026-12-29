@@ -7,8 +7,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
-import io.github.joshsymonds.orrery.ui.theme.OrreryMono
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaMono
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 internal const val MATH_TAG = "orrery.math"
 private val texNotation = Regex("""\\[a-zA-Z]+|\^|_\{""")
@@ -62,20 +62,20 @@ private val ITEM = Regex("""^([ ]*)([-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$""")
 private val DELIMITER_ROW = Regex("""^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-*:?\s*)*\|?\s*$""")
 
 private val CODE_STYLE = SpanStyle(
-    color = OrreryTokens.Prose.code,
-    background = OrreryTokens.Surface.raised,
-    fontFamily = OrreryMono,
-    fontSize = OrreryTokens.Type.code.fontSize,
+    color = VadaTokens.Prose.code,
+    background = VadaTokens.Surface.raised,
+    fontFamily = VadaMono,
+    fontSize = VadaTokens.Type.code.fontSize,
 )
-private val BOLD_STYLE = SpanStyle(fontWeight = OrreryTokens.Font.Weight.bold)
+private val BOLD_STYLE = SpanStyle(fontWeight = VadaTokens.Font.Weight.bold)
 private val ITALIC_STYLE = SpanStyle(fontStyle = FontStyle.Italic)
 private val STRIKE_STYLE = SpanStyle(textDecoration = TextDecoration.LineThrough)
-private val DEAD_LINK_STYLE = SpanStyle(color = OrreryTokens.Role.ref)
+private val DEAD_LINK_STYLE = SpanStyle(color = VadaTokens.Role.ref)
 internal val LINK_STYLES = TextLinkStyles(
-    style = SpanStyle(color = OrreryTokens.Role.ref, textDecoration = TextDecoration.Underline),
+    style = SpanStyle(color = VadaTokens.Role.ref, textDecoration = TextDecoration.Underline),
     pressedStyle = SpanStyle(
-        color = OrreryTokens.Role.ref,
-        background = OrreryTokens.Surface.pressed,
+        color = VadaTokens.Role.ref,
+        background = VadaTokens.Surface.pressed,
         textDecoration = TextDecoration.Underline,
     ),
 )

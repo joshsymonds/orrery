@@ -48,109 +48,109 @@ class ThemeTest {
 
     @Test
     fun colorSchemeIsBuiltFromTokens() {
-        assertEquals(OrreryTokens.Surface.page, OrreryColorScheme.background)
-        assertEquals(OrreryTokens.Surface.raised, OrreryColorScheme.surface)
-        assertEquals(OrreryTokens.Role.primary, OrreryColorScheme.primary)
-        assertEquals(OrreryTokens.Ink.one, OrreryColorScheme.onSurface)
-        assertEquals(OrreryTokens.Line.firm, OrreryColorScheme.outline)
-        assertEquals(OrreryTokens.Role.bad, OrreryColorScheme.error)
+        assertEquals(VadaTokens.Surface.page, VadaColorScheme.background)
+        assertEquals(VadaTokens.Surface.raised, VadaColorScheme.surface)
+        assertEquals(VadaTokens.Role.primary, VadaColorScheme.primary)
+        assertEquals(VadaTokens.Ink.one, VadaColorScheme.onSurface)
+        assertEquals(VadaTokens.Line.firm, VadaColorScheme.outline)
+        assertEquals(VadaTokens.Role.bad, VadaColorScheme.error)
     }
 
     @Test
     fun colorSchemeSurfaceRolesAreTheSurfaceTokens() {
-        assertEquals(OrreryTokens.Surface.side, OrreryColorScheme.surfaceDim)
-        assertEquals(OrreryTokens.Surface.pressed, OrreryColorScheme.surfaceBright)
-        assertEquals(OrreryTokens.Surface.side, OrreryColorScheme.surfaceContainerLowest)
-        assertEquals(OrreryTokens.Surface.well, OrreryColorScheme.surfaceContainerLow)
-        assertEquals(OrreryTokens.Surface.overlay, OrreryColorScheme.surfaceContainer)
-        assertEquals(OrreryTokens.Surface.raised, OrreryColorScheme.surfaceContainerHigh)
-        assertEquals(OrreryTokens.Surface.pressed, OrreryColorScheme.surfaceContainerHighest)
-        assertEquals(OrreryTokens.Surface.raised, OrreryColorScheme.surfaceTint)
-        assertEquals(OrreryTokens.Ink.one, OrreryColorScheme.inverseSurface)
-        assertEquals(OrreryTokens.Surface.page, OrreryColorScheme.inverseOnSurface)
+        assertEquals(VadaTokens.Surface.side, VadaColorScheme.surfaceDim)
+        assertEquals(VadaTokens.Surface.pressed, VadaColorScheme.surfaceBright)
+        assertEquals(VadaTokens.Surface.side, VadaColorScheme.surfaceContainerLowest)
+        assertEquals(VadaTokens.Surface.well, VadaColorScheme.surfaceContainerLow)
+        assertEquals(VadaTokens.Surface.overlay, VadaColorScheme.surfaceContainer)
+        assertEquals(VadaTokens.Surface.raised, VadaColorScheme.surfaceContainerHigh)
+        assertEquals(VadaTokens.Surface.pressed, VadaColorScheme.surfaceContainerHighest)
+        assertEquals(VadaTokens.Surface.raised, VadaColorScheme.surfaceTint)
+        assertEquals(VadaTokens.Ink.one, VadaColorScheme.inverseSurface)
+        assertEquals(VadaTokens.Surface.page, VadaColorScheme.inverseOnSurface)
     }
 
     @Test
-    fun orreryThemeProvidesTokenSchemeToContent() {
+    fun vadaThemeProvidesTokenSchemeToContent() {
         var provided: ColorScheme? = null
         composeRule.setContent {
-            OrreryTheme {
+            VadaTheme {
                 provided = MaterialTheme.colorScheme
             }
         }
         composeRule.waitForIdle()
-        assertSame(OrreryColorScheme, provided)
+        assertSame(VadaColorScheme, provided)
     }
 
     @Test
-    fun orreryThemeDrawsAMaterialButtonControlTouchHigh() {
+    fun vadaThemeDrawsAMaterialButtonControlTouchHigh() {
         var minimum: Dp? = null
         composeRule.setContent {
-            OrreryTheme {
+            VadaTheme {
                 // Measures the slot (touch target) the theme's minimum interactive size gives the Button, which draws its own surface at 40 dp inside that slot.
                 Box(Modifier.testTag("control")) {
                     Button(onClick = {}) {
-                        Box(Modifier.size(OrreryTokens.Size.icon))
+                        Box(Modifier.size(VadaTokens.Size.icon))
                     }
                 }
                 minimum = LocalMinimumInteractiveComponentSize.current
             }
         }
         composeRule.waitForIdle()
-        assertEquals(OrreryTokens.Size.controlTouch, minimum)
-        composeRule.onNodeWithTag("control").assertHeightIsEqualTo(OrreryTokens.Size.controlTouch)
+        assertEquals(VadaTokens.Size.controlTouch, minimum)
+        composeRule.onNodeWithTag("control").assertHeightIsEqualTo(VadaTokens.Size.controlTouch)
     }
 
     @Test
     fun typographyIsTheFiveTypeTokens() {
-        val typography = OrreryTypography
-        assertEquals(OrreryTokens.Type.display, typography.displayLarge)
-        assertEquals(OrreryTokens.Type.display, typography.displayMedium)
-        assertEquals(OrreryTokens.Type.display, typography.displaySmall)
-        assertEquals(OrreryTokens.Type.title, typography.headlineLarge)
-        assertEquals(OrreryTokens.Type.title, typography.headlineMedium)
-        assertEquals(OrreryTokens.Type.title, typography.headlineSmall)
-        assertEquals(OrreryTokens.Type.title, typography.titleLarge)
-        assertEquals(OrreryTokens.Type.title, typography.titleMedium)
-        assertEquals(OrreryTokens.Type.body, typography.titleSmall)
-        assertEquals(OrreryTokens.Type.body, typography.bodyLarge)
-        assertEquals(OrreryTokens.Type.body, typography.bodyMedium)
-        assertEquals(OrreryTokens.Type.small, typography.bodySmall)
-        assertEquals(OrreryTokens.Type.small, typography.labelLarge)
-        assertEquals(OrreryTokens.Type.small, typography.labelMedium)
-        assertEquals(OrreryTokens.Type.small, typography.labelSmall)
+        val typography = VadaTypography
+        assertEquals(VadaTokens.Type.display, typography.displayLarge)
+        assertEquals(VadaTokens.Type.display, typography.displayMedium)
+        assertEquals(VadaTokens.Type.display, typography.displaySmall)
+        assertEquals(VadaTokens.Type.title, typography.headlineLarge)
+        assertEquals(VadaTokens.Type.title, typography.headlineMedium)
+        assertEquals(VadaTokens.Type.title, typography.headlineSmall)
+        assertEquals(VadaTokens.Type.title, typography.titleLarge)
+        assertEquals(VadaTokens.Type.title, typography.titleMedium)
+        assertEquals(VadaTokens.Type.body, typography.titleSmall)
+        assertEquals(VadaTokens.Type.body, typography.bodyLarge)
+        assertEquals(VadaTokens.Type.body, typography.bodyMedium)
+        assertEquals(VadaTokens.Type.small, typography.bodySmall)
+        assertEquals(VadaTokens.Type.small, typography.labelLarge)
+        assertEquals(VadaTokens.Type.small, typography.labelMedium)
+        assertEquals(VadaTokens.Type.small, typography.labelSmall)
     }
 
     @Test
-    fun labelAndCodeTypeAreOrreryMono() {
-        assertEquals(OrreryMono, OrreryTokens.Type.label.fontFamily)
-        assertEquals(OrreryMono, OrreryTokens.Type.code.fontFamily)
+    fun labelAndCodeTypeAreVadaMono() {
+        assertEquals(VadaMono, VadaTokens.Type.label.fontFamily)
+        assertEquals(VadaMono, VadaTokens.Type.code.fontFamily)
     }
 
     @Test
     fun shapesAreTheThreeRadii() {
-        assertEquals(RoundedCornerShape(OrreryTokens.Radius.one), OrreryShapes.extraSmall)
-        assertEquals(RoundedCornerShape(OrreryTokens.Radius.two), OrreryShapes.small)
-        assertEquals(RoundedCornerShape(OrreryTokens.Radius.two), OrreryShapes.medium)
-        assertEquals(RoundedCornerShape(OrreryTokens.Radius.three), OrreryShapes.large)
-        assertEquals(RoundedCornerShape(OrreryTokens.Radius.three), OrreryShapes.extraLarge)
+        assertEquals(RoundedCornerShape(VadaTokens.Radius.one), VadaShapes.extraSmall)
+        assertEquals(RoundedCornerShape(VadaTokens.Radius.two), VadaShapes.small)
+        assertEquals(RoundedCornerShape(VadaTokens.Radius.two), VadaShapes.medium)
+        assertEquals(RoundedCornerShape(VadaTokens.Radius.three), VadaShapes.large)
+        assertEquals(RoundedCornerShape(VadaTokens.Radius.three), VadaShapes.extraLarge)
     }
 
     @Test
     fun labelCaseFollowsTheLabelCapsFlag() {
-        val expected = if (OrreryTokens.Type.labelCaps) "WORKING" else "Working"
+        val expected = if (VadaTokens.Type.labelCaps) "WORKING" else "Working"
         assertEquals(expected, "Working".inLabelCase())
     }
 
     @Test
-    fun orreryMonoResolvesRegularBoldAndItalicResources() {
+    fun vadaMonoResolvesRegularBoldAndItalicResources() {
         assertEquals(
             FontFamily(
-                Font(R.font.orrery_mono_regular, FontWeight.Normal, FontStyle.Normal),
-                Font(R.font.orrery_mono_bold, FontWeight.Bold, FontStyle.Normal),
-                Font(R.font.orrery_mono_italic, FontWeight.Normal, FontStyle.Italic),
+                Font(R.font.vada_mono_regular, FontWeight.Normal, FontStyle.Normal),
+                Font(R.font.vada_mono_bold, FontWeight.Bold, FontStyle.Normal),
+                Font(R.font.vada_mono_italic, FontWeight.Normal, FontStyle.Italic),
             ),
-            OrreryMono,
+            VadaMono,
         )
     }
 
@@ -162,15 +162,15 @@ class ThemeTest {
                 Font(R.font.inter_bold, FontWeight.Bold, FontStyle.Normal),
                 Font(R.font.inter_italic, FontWeight.Normal, FontStyle.Italic),
             ),
-            OrreryInter,
+            VadaInter,
         )
     }
 
     @Test
-    fun everyTypographyStyleInsideOrreryThemeUsesInter() {
+    fun everyTypographyStyleInsideVadaThemeUsesInter() {
         var styles: List<Pair<String, TextStyle>>? = null
         composeRule.setContent {
-            OrreryTheme {
+            VadaTheme {
                 val typography = MaterialTheme.typography
                 styles = listOf(
                     "displayLarge" to typography.displayLarge,
@@ -195,32 +195,32 @@ class ThemeTest {
         val captured = checkNotNull(styles)
         assertEquals(15, captured.size)
         captured.forEach { (name, style) ->
-            assertEquals(name, OrreryInter, style.fontFamily)
+            assertEquals(name, VadaInter, style.fontFamily)
         }
     }
 
     @Test
-    fun markdownCodeBlockDrawsInOrreryMonoAtTheCodeSize() {
+    fun markdownCodeBlockDrawsInVadaMonoAtTheCodeSize() {
         setInTheme { MarkdownBody(parseMarkdown("```\nsynthetic code block\n```")) }
 
         val style = textLayoutOf("synthetic code block").layoutInput.style
-        assertEquals(OrreryMono, style.fontFamily)
-        assertEquals(OrreryTokens.Type.code.fontSize, style.fontSize)
+        assertEquals(VadaMono, style.fontFamily)
+        assertEquals(VadaTokens.Type.code.fontSize, style.fontSize)
     }
 
     @Test
-    fun replyParagraphDrawsInInterAndItsInlineCodeInOrreryMonoAtTheCodeSize() {
+    fun replyParagraphDrawsInInterAndItsInlineCodeInVadaMonoAtTheCodeSize() {
         setInTheme { MarkdownBody(parseMarkdown("synthetic reply with `synthetic code` inline")) }
 
         val layout = textLayoutOf("synthetic reply with synthetic code inline")
-        assertEquals(OrreryInter, layout.layoutInput.style.fontFamily)
+        assertEquals(VadaInter, layout.layoutInput.style.fontFamily)
         val code = codeSpanOf(layout, "synthetic code")
-        assertEquals(OrreryMono, code.fontFamily)
-        assertEquals(OrreryTokens.Type.code.fontSize, code.fontSize)
+        assertEquals(VadaMono, code.fontFamily)
+        assertEquals(VadaTokens.Type.code.fontSize, code.fontSize)
     }
 
     @Test
-    fun askCommandDrawsInOrreryMonoAtTheCodeSize() {
+    fun askCommandDrawsInVadaMonoAtTheCodeSize() {
         val model = checkNotNull(paneAsk(waitingPane("""{"tool":"Bash","input":{"command":"echo synthetic"}}""")))
         setInTheme {
             Ask(
@@ -238,22 +238,22 @@ class ThemeTest {
         }
 
         val style = textLayoutOf("echo synthetic").layoutInput.style
-        assertEquals(OrreryMono, style.fontFamily)
-        assertEquals(OrreryTokens.Type.code.fontSize, style.fontSize)
+        assertEquals(VadaMono, style.fontFamily)
+        assertEquals(VadaTokens.Type.code.fontSize, style.fontSize)
     }
 
     @Test
-    fun toolLineInputDrawsInOrreryMonoAtTheCodeSize() {
+    fun toolLineInputDrawsInVadaMonoAtTheCodeSize() {
         val call = ToolCall(id = "call-1", name = "Read", input = "synthetic input", result = null, error = false)
         setInTheme { ToolLine(call, expanded = emptySet(), onToggle = {}) }
 
         val style = textLayoutOf("synthetic input").layoutInput.style
-        assertEquals(OrreryMono, style.fontFamily)
-        assertEquals(OrreryTokens.Type.code.fontSize, style.fontSize)
+        assertEquals(VadaMono, style.fontFamily)
+        assertEquals(VadaTokens.Type.code.fontSize, style.fontSize)
     }
 
     private fun setInTheme(content: @Composable () -> Unit) {
-        composeRule.setContent { OrreryTheme { content() } }
+        composeRule.setContent { VadaTheme { content() } }
         composeRule.waitForIdle()
     }
 

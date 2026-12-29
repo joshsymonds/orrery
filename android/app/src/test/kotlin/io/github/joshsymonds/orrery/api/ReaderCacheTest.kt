@@ -24,14 +24,14 @@ class ReaderCacheTest {
 
     @Test
     fun onlyCompleteInboxesSurviveAColdStartAndOnlyForTheirController() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val headless = "/orrery.v1.Sessions/ListHeadless"
             server.respond("/orrery.v1.Panes/List", PanesListResponse.newBuilder()
                 .addPanes(PaneProto.newBuilder().setId("%3")).build())
             server.respond(headless, ListHeadlessResponse.newBuilder()
                 .addSessions(HeadlessSession.newBuilder().setId("abc")).build())
             server.respond("/orrery.v1.Sessions/List", ListResponse.newBuilder().setSeq(42).build())
-            fun client() = OrreryClient(server.baseUrl, cacheDir = temp.root)
+            fun client() = VadaClient(server.baseUrl, cacheDir = temp.root)
             runBlocking { client().inboxRows() }
             server.fail(headless, Code.UNAVAILABLE, "offline")
             assertThrows(IOException::class.java) { runBlocking { client().inboxRows() } }
@@ -39,7 +39,7 @@ class ReaderCacheTest {
             assertEquals("%3", held.panes.single().id)
             assertEquals("abc", held.headless.single().id)
             assertEquals(42L, held.sessions.seq)
-            assertNull(OrreryClient("https://another.example", cacheDir = temp.root).cachedInbox())
+            assertNull(VadaClient("https://another.example", cacheDir = temp.root).cachedInbox())
             temp.root.walk().single { it.isFile }.writeBytes(byteArrayOf(5, 1))
             assertNull(client().cachedInbox())
         }
@@ -47,9 +47,9 @@ class ReaderCacheTest {
 
     @Test
     fun coldPreviewReplacesOnResetAndAppendsOnResume() = runBlocking {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val path = "/orrery.v1.Sessions/WatchConversation"
-            fun client() = OrreryClient(server.baseUrl, cacheDir = temp.root)
+            fun client() = VadaClient(server.baseUrl, cacheDir = temp.root)
             suspend fun deliver(after: Long, text: String) {
                 val response = SessionsWatchConversationResponse.newBuilder().setReset(after == 0L)
                     .setSeq(after + 1).addItems(Item.newBuilder().setKind("reply").setText(text)).build()
@@ -66,11 +66,11 @@ class ReaderCacheTest {
 
     @Test
     fun panePagingUsesTheHostAndTranscriptOfTheWatch() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val path = "/orrery.v1.Panes/Older"
             server.respond(path, OlderResponse.newBuilder().setOldest(42).setMore(true)
                 .addItems(Item.newBuilder().setKind("reply").setText("older")).build())
-            val page = OrreryClient(server.baseUrl).paneOlder("%3", "remote", "t", 67)
+            val page = VadaClient(server.baseUrl).paneOlder("%3", "remote", "t", 67)
             val request = OlderRequest.parseFrom(server.requests.single { it.rawPath == path }.body)
             assertEquals(OlderRequest.newBuilder().setPane("%3").setHost("remote")
                 .setTranscript("t").setBefore(67).setLimit(100).build(), request)

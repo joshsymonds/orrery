@@ -44,12 +44,12 @@ import io.github.joshsymonds.orrery.api.ConversationAck
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.ui.theme.Move
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.spec
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +70,7 @@ private const val STREAM_RECONNECT_MILLIS = 1_000L
  * UNAVAILABLE does not count.
  */
 private const val STREAM_FAILURES_BEFORE_POLL = 3
-private val BODY_GAP_BELOW_HEADER = OrreryTokens.Space.four + OrreryTokens.Space.two
+private val BODY_GAP_BELOW_HEADER = VadaTokens.Space.four + VadaTokens.Space.two
 
 /** The note a conversation's screen draws when a refresh fails: under the head, or alone when there is no pane. */
 internal const val REFRESH_FAILED = "could not refresh"
@@ -88,7 +88,7 @@ internal fun failureReason(e: Throwable): String = e.message?.takeIf { it.isNotB
 private const val COMPOSE_MAX_SHARE = 1f / 3f
 
 /** Nor less than this, so a very short screen still shows a line or two of the draft. */
-private val COMPOSE_MIN_CAP = OrreryTokens.Size.controlTouch
+private val COMPOSE_MIN_CAP = VadaTokens.Size.controlTouch
 
 /** One tick's pane reads. `conversation` is null when the pane has none. */
 private class Snapshot(val pane: Pane?, val conversation: Conversation?)
@@ -105,7 +105,7 @@ internal class HostRead(val host: String, val hosts: List<HostEntry> = emptyList
  * listed one with [paneId] on [host], or the first with [paneId] when [host] is empty, and its conversation is read
  * from the host the list names for it. A failure when a call fails, so the tick keeps what was shown and says why.
  */
-private suspend fun fetchSnapshot(client: OrreryClient, paneId: String, host: String): Result<Snapshot> =
+private suspend fun fetchSnapshot(client: VadaClient, paneId: String, host: String): Result<Snapshot> =
     withContext(Dispatchers.IO) {
         try {
             val pane = client.panes().firstOrNull { it.id == paneId && (host.isEmpty() || it.host == host) }
@@ -120,7 +120,7 @@ private suspend fun fetchSnapshot(client: OrreryClient, paneId: String, host: St
  * One `Host.Status` read of the serving host's name, its stats and the hosts' reach. Null when the call fails, so the
  * head keeps the name, the meters and the reach it showed.
  */
-internal suspend fun fetchHost(client: OrreryClient): HostRead? =
+internal suspend fun fetchHost(client: VadaClient): HostRead? =
     withContext(Dispatchers.IO) {
         try {
             val status = client.host()
@@ -160,7 +160,7 @@ internal fun lastPathElement(path: String): String = path.trimEnd('/').substring
 internal fun PaneScreen(
     paneId: String,
     host: String,
-    client: OrreryClient,
+    client: VadaClient,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     clock: () -> Long = { System.currentTimeMillis() / 1000 },
@@ -250,10 +250,10 @@ internal fun PaneScreen(
                                     if (ended != null) refreshFailure = failureReason(ended)
                                     // A pane that is gone, or a stream the server refuses, is not asked for again:
                                     // the poll shows the pane, or that it cannot be read.
-                                    val gaveUp = ended is OrreryCallException &&
+                                    val gaveUp = ended is VadaCallException &&
                                         (ended.code == Code.NOT_FOUND || ended.code == Code.INVALID_ARGUMENT)
                                     // An UNAVAILABLE end is the server restarting, so the reconnect does not count.
-                                    val restarting = ended is OrreryCallException && ended.code == Code.UNAVAILABLE
+                                    val restarting = ended is VadaCallException && ended.code == Code.UNAVAILABLE
                                     if (!gaveUp && !restarting) failures++
                                     if (gaveUp || failures >= STREAM_FAILURES_BEFORE_POLL) {
                                         // The poll shows the pane from now on, so what the stream held is stale.
@@ -368,7 +368,7 @@ internal fun PaneScreen(
     // Show the header from More holds only until the reader next moves between the newest line and the rest.
     LaunchedEffect(atNewest) { tapped = false }
     val fold = headFold(hidden = headHidden.value, atNewest = atNewest, tapped = tapped)
-    val conversationId = current?.orreryId.orEmpty()
+    val conversationId = current?.vadaId.orEmpty()
     // The conversation's usage: read as the screen opens and again when its turn ends, and drawn by the head's title row.
     val usage = rememberSessionUsage(client, conversationId, current?.state.orEmpty())
     // What runs for the conversation: its lines above the dock, and the running thing a line opens as the sheet.
@@ -442,8 +442,8 @@ internal fun PaneScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .padding(
-                                        start = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
-                                        end = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
+                                        start = VadaTokens.Space.twelve + VadaTokens.Space.two,
+                                        end = VadaTokens.Space.twelve + VadaTokens.Space.two,
                                         top = bodyTop,
                                     ),
                             )
@@ -478,7 +478,7 @@ internal fun PaneScreen(
                         onNext = { finding = session.copy(current = stepFind(foundCurrent, found.size, 1), step = session.step + 1) },
                         onPrevious = { finding = session.copy(current = stepFind(foundCurrent, found.size, -1), step = session.step + 1) },
                         onClose = { finding = null },
-                        modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
+                        modifier = Modifier.padding(horizontal = VadaTokens.Space.twelve, vertical = VadaTokens.Space.four),
                     )
                 }
                 ActivityLines(
@@ -586,7 +586,7 @@ internal fun PaneScreen(
                             onUsage = { usage.open = true },
                             presence = presence,
                             nowSeconds = nowSeconds,
-                            modifier = Modifier.fillMaxWidth().background(OrreryTokens.Surface.page),
+                            modifier = Modifier.fillMaxWidth().background(VadaTokens.Surface.page),
                         )
                         }
                     }

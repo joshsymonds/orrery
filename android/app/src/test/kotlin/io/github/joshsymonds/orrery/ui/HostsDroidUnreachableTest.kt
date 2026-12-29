@@ -13,8 +13,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -35,7 +35,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -139,7 +139,7 @@ class HostsDroidUnreachableTest {
      * the screen polls it. A pane with an empty [host] reads as the serving host, which its label shows once the
      * Host.Status read has named it.
      */
-    private fun servePane(server: FakeOrreryServer, host: String, unreachable: Boolean) {
+    private fun servePane(server: FakeVadaServer, host: String, unreachable: Boolean) {
         server.route(PANE_STREAM) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
@@ -176,8 +176,8 @@ class HostsDroidUnreachableTest {
         server.respond(HOST_STATUS, hostStatus())
     }
 
-    private fun setPane(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setPane(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 PaneScreen(PANE_ID, host = "", client = client, clock = { NOW })
@@ -189,7 +189,7 @@ class HostsDroidUnreachableTest {
      * One working headless session on [host], whose first delta holds its state, a queued message and an event that waits
      * until the owner speaks, and whose stream stays open.
      */
-    private fun serveSession(server: FakeOrreryServer, host: String) {
+    private fun serveSession(server: FakeVadaServer, host: String) {
         val state = ConversationState.newBuilder()
             .setOrigin("synthetic origin")
             .setSession(
@@ -228,8 +228,8 @@ class HostsDroidUnreachableTest {
         server.respond(HOST_STATUS, hostStatus())
     }
 
-    private fun setSession(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setSession(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 SessionScreen(SESSION_ID, client, clock = { NOW })
@@ -241,12 +241,12 @@ class HostsDroidUnreachableTest {
     // host even with the machine hidden.
     @Test
     fun aPaneFlaggedUnreachableDrawsTheMarkInItsMachineBandAndItsDockOffersItsWholeDock() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, host = SILENT, unreachable = true)
             setPane(server)
 
             composeRule.awaitExactlyOne(hasTestTag(HOST_OFFLINE) and hasAnyAncestor(hasTestTag(MACHINE_BAND)))
-            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(MACHINE_BAND)))
+            assertEquals(listOf(VadaTokens.Ink.three), ringColours(hasTestTag(MACHINE_BAND)))
             under(MACHINE_BAND, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             under(MACHINE_BAND, hasContentDescription("stopped")).assertCountEquals(0)
 
@@ -258,12 +258,12 @@ class HostsDroidUnreachableTest {
 
     @Test
     fun aSessionOnAHostThatDoesNotAnswerDrawsTheMarkInItsMachineBandAndItsDockOffersItsWholeDock() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, host = SILENT)
             setSession(server)
 
             composeRule.awaitExactlyOne(hasTestTag(HOST_OFFLINE) and hasAnyAncestor(hasTestTag(MACHINE_BAND)))
-            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(MACHINE_BAND)))
+            assertEquals(listOf(VadaTokens.Ink.three), ringColours(hasTestTag(MACHINE_BAND)))
             under(MACHINE_BAND, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             under(MACHINE_BAND, hasContentDescription("stopped")).assertCountEquals(0)
 
@@ -274,7 +274,7 @@ class HostsDroidUnreachableTest {
 
     @Test
     fun aSessionOnAHostThatAnswersOffersItsQueueInterruptAndMoreStop() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, host = SERVING)
             setSession(server)
 
@@ -288,7 +288,7 @@ class HostsDroidUnreachableTest {
 
     @Test
     fun aPaneOnAHostThatAnswersDrawsNoMarkAndOffersItsBoxQueueAndInterrupt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             // The pane names no host, so its label, and with it the host's reach, waits for the Host.Status read.
             servePane(server, host = "", unreachable = false)
             setPane(server)
@@ -343,7 +343,7 @@ class HostsDroidUnreachableTest {
      * The inbox's reads, served from the fake server: an unreachable pane and a headless session on [SILENT], and the
      * host status that says [SILENT] does not answer. The lists the inbox reads with no rows answer empty.
      */
-    private fun serveInbox(server: FakeOrreryServer) {
+    private fun serveInbox(server: FakeVadaServer) {
         server.respond(HOST_STATUS, hostStatus())
         server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(inboxPane(SILENT, unreachable = true)).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(inboxSession(SILENT)).build())
@@ -351,8 +351,8 @@ class HostsDroidUnreachableTest {
     }
 
     /** Mounts the inbox, as the home page draws it, on a client of [server]. */
-    private fun setInbox(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setInbox(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 PaneListScreen(
@@ -368,7 +368,7 @@ class HostsDroidUnreachableTest {
 
     @Test
     fun theInboxRowsOnAHostThatDoesNotAnswerDrawTheGreyRingAndTheWordNeverStopped() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveInbox(server)
             setInbox(server)
 
@@ -379,7 +379,7 @@ class HostsDroidUnreachableTest {
                 composeRule.awaitUntil("the offline glyph appears under $row") {
                     under(row, hasContentDescription(OFFLINE)).fetchSemanticsNodes().isNotEmpty()
                 }
-                assertEquals("$row glyph colour", listOf(OrreryTokens.Ink.three), glyphColours(row, OFFLINE))
+                assertEquals("$row glyph colour", listOf(VadaTokens.Ink.three), glyphColours(row, OFFLINE))
                 under(row, hasContentDescription("stopped")).assertCountEquals(0)
                 under(row, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             }

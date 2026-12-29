@@ -18,8 +18,8 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import com.connectrpc.Code
 import com.google.protobuf.MessageLite
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -33,7 +33,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -117,7 +117,7 @@ class FindScreenTest {
     private fun engineItem(text: String): ConversationItemProto =
         ConversationItemProto.newBuilder().setKind("prompt").setSender("engine").setText(text).build()
 
-    private fun serveSession(server: FakeOrreryServer, items: List<ConversationItemProto>) {
+    private fun serveSession(server: FakeVadaServer, items: List<ConversationItemProto>) {
         val requests = AtomicInteger()
         server.route(WATCH_PATH) { _ ->
             if (requests.getAndIncrement() == 0) {
@@ -129,14 +129,14 @@ class FindScreenTest {
         server.respond(SESSION_SEEN_PATH, SeenResponse.getDefaultInstance())
     }
 
-    private fun setSessionScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setSessionScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client) }
         }
     }
 
-    private fun servePane(server: FakeOrreryServer, conversation: ConversationResponse) {
+    private fun servePane(server: FakeVadaServer, conversation: ConversationResponse) {
         val pane = PaneProto.newBuilder()
             .setId(PANE_ID)
             .setHost("example-host")
@@ -157,8 +157,8 @@ class FindScreenTest {
         }
     }
 
-    private fun setPaneScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setPaneScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }
@@ -190,7 +190,7 @@ class FindScreenTest {
 
     @Test
     fun findOpensFromMoreOnTheSessionScreen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, listOf(item("prompt", PROMPT_TEXT), item("reply", REPLY_TEXT)))
             setSessionScreen(server)
             composeRule.awaitExactlyOne(hasText(REPLY_TEXT))
@@ -203,7 +203,7 @@ class FindScreenTest {
 
     @Test
     fun findOpensFromMoreOnThePaneScreen() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversationOf(item("prompt", PROMPT_TEXT), item("reply", REPLY_TEXT)))
             setPaneScreen(server)
             composeRule.awaitExactlyOne(hasText(REPLY_TEXT))
@@ -216,7 +216,7 @@ class FindScreenTest {
 
     @Test
     fun findMarksEveryMatchWithTheCurrentOneSolidAndCountsIt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, listOf(item("prompt", PROMPT_TEXT), item("reply", REPLY_TEXT), item("reply", LATE_REPLY_TEXT)))
             setSessionScreen(server)
             composeRule.awaitExactlyOne(hasText(LATE_REPLY_TEXT))
@@ -225,15 +225,15 @@ class FindScreenTest {
             typeQuery(QUERY)
 
             composeRule.onNodeWithTag(FIND_COUNT_TAG).assertTextEquals("1 of 4")
-            assertEquals(1, countOf(PROMPT_TEXT, OrreryTokens.Role.mark))
-            assertEquals(2, countOf(REPLY_TEXT, OrreryTokens.Role.markLine))
-            assertEquals(0, countOf(REPLY_TEXT, OrreryTokens.Role.mark))
+            assertEquals(1, countOf(PROMPT_TEXT, VadaTokens.Role.mark))
+            assertEquals(2, countOf(REPLY_TEXT, VadaTokens.Role.markLine))
+            assertEquals(0, countOf(REPLY_TEXT, VadaTokens.Role.mark))
         }
     }
 
     @Test
     fun findNextAndPreviousStepAndWrap() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, listOf(item("prompt", PROMPT_TEXT), item("reply", REPLY_TEXT)))
             setSessionScreen(server)
             composeRule.awaitExactlyOne(hasText(REPLY_TEXT))
@@ -253,7 +253,7 @@ class FindScreenTest {
 
     @Test
     fun findSaysNoMatchesAndMarksNothingForAQueryThatFindsNone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, listOf(item("prompt", PROMPT_TEXT), item("reply", REPLY_TEXT)))
             setSessionScreen(server)
             composeRule.awaitExactlyOne(hasText(REPLY_TEXT))
@@ -262,13 +262,13 @@ class FindScreenTest {
             typeQuery("zzz")
 
             composeRule.onNodeWithTag(FIND_COUNT_TAG).assertTextEquals("No matches")
-            assertEquals(0, countOf(REPLY_TEXT, OrreryTokens.Role.markLine))
+            assertEquals(0, countOf(REPLY_TEXT, VadaTokens.Role.markLine))
         }
     }
 
     @Test
     fun findCountsAndMarksAMatchInsideACodeBlock() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, listOf(item("prompt", PROMPT_TEXT), item("reply", REPLY_WITH_CODE)))
             setSessionScreen(server)
             composeRule.awaitExactlyOne(hasText(CODE_BODY))
@@ -277,16 +277,16 @@ class FindScreenTest {
             typeQuery(QUERY)
 
             composeRule.onNodeWithTag(FIND_COUNT_TAG).assertTextEquals("1 of 2")
-            assertEquals(1, countOf(CODE_BODY, OrreryTokens.Role.markLine))
+            assertEquals(1, countOf(CODE_BODY, VadaTokens.Role.markLine))
             composeRule.onNodeWithTag(FIND_NEXT_TAG).performClick()
             composeRule.onNodeWithTag(FIND_COUNT_TAG).assertTextEquals("2 of 2")
-            assertEquals(1, countOf(CODE_BODY, OrreryTokens.Role.mark))
+            assertEquals(1, countOf(CODE_BODY, VadaTokens.Role.mark))
         }
     }
 
     @Test
     fun findSearchesAndMarksTheKindWordAndTheTextOfANotice() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, listOf(item("prompt", PROMPT_TEXT), noticeItem(NOTICE_KIND, NOTICE_TEXT)))
             setSessionScreen(server)
             composeRule.awaitExactlyOne(hasText(NOTICE_TEXT))
@@ -295,20 +295,20 @@ class FindScreenTest {
             typeQuery(QUERY)
 
             composeRule.onNodeWithTag(FIND_COUNT_TAG).assertTextEquals("1 of 3")
-            assertEquals(1, countOf(KIND_LABEL, OrreryTokens.Role.markLine))
-            assertEquals(1, countOf(NOTICE_TEXT, OrreryTokens.Role.markLine))
+            assertEquals(1, countOf(KIND_LABEL, VadaTokens.Role.markLine))
+            assertEquals(1, countOf(NOTICE_TEXT, VadaTokens.Role.markLine))
             composeRule.onNodeWithTag(FIND_NEXT_TAG).performClick()
             composeRule.onNodeWithTag(FIND_COUNT_TAG).assertTextEquals("2 of 3")
-            assertEquals(1, countOf(KIND_LABEL, OrreryTokens.Role.mark))
+            assertEquals(1, countOf(KIND_LABEL, VadaTokens.Role.mark))
             composeRule.onNodeWithTag(FIND_NEXT_TAG).performClick()
             composeRule.onNodeWithTag(FIND_COUNT_TAG).assertTextEquals("3 of 3")
-            assertEquals(1, countOf(NOTICE_TEXT, OrreryTokens.Role.mark))
+            assertEquals(1, countOf(NOTICE_TEXT, VadaTokens.Role.mark))
         }
     }
 
     @Test
     fun findOpensAFoldWhoseHiddenTextHoldsTheCurrentMatch() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, listOf(item("prompt", PROMPT_TEXT), engineItem(ENGINE_TEXT)))
             setSessionScreen(server)
             composeRule.awaitExactlyOne(hasText(ENGINE_HEAD))
@@ -326,7 +326,7 @@ class FindScreenTest {
 
     @Test
     fun findCloseReturnsTheListToWhereTheReaderWas() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversationOf(*(1..REPLY_COUNT).map { item("reply", "synthetic reply $it") }.toTypedArray()))
             setPaneScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply $REPLY_COUNT"))
@@ -347,7 +347,7 @@ class FindScreenTest {
 
     @Test
     fun findBringsTheCurrentRunOfAReplyTallerThanTheScreenIntoView() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val tall = (1..TALL_PARAGRAPHS).joinToString("\n\n") { "synthetic paragraph $it" } + "\n\n$TAIL_TEXT"
             serveSession(server, listOf(item("prompt", PROMPT_TEXT), item("reply", tall)))
             setSessionScreen(server)
@@ -363,7 +363,7 @@ class FindScreenTest {
 
     @Test
     fun findNextScrollsBackToTheOnlyMatchAfterTheReaderScrolledAway() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, conversationOf(*(1..REPLY_COUNT).map { item("reply", "synthetic reply $it") }.toTypedArray()))
             setPaneScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply $REPLY_COUNT"))
@@ -398,42 +398,42 @@ class FindScreenTest {
     fun findMarksAnEngineEventSolidWhenItIsCurrent() {
         setTranscript(ConvoEntry.Event("synthetic build event"))
 
-        assertEquals(1, countOf("synthetic build event", OrreryTokens.Role.mark))
+        assertEquals(1, countOf("synthetic build event", VadaTokens.Role.mark))
     }
 
     @Test
     fun findMarksACronSolidWhenItIsCurrent() {
         setTranscript(ConvoEntry.Cron("synthetic build cron"))
 
-        assertEquals(1, countOf("synthetic build cron", OrreryTokens.Role.mark))
+        assertEquals(1, countOf("synthetic build cron", VadaTokens.Role.mark))
     }
 
     @Test
     fun findMarksAStepEndsSummarySolidWhenItIsCurrent() {
         setTranscript(ConvoEntry.StepEnd("synthetic-step", "csv-writer", "done", "synthetic build summary"))
 
-        assertEquals(1, countOf("synthetic build summary", OrreryTokens.Role.mark))
+        assertEquals(1, countOf("synthetic build summary", VadaTokens.Role.mark))
     }
 
     @Test
     fun findMarksATasksDescriptionSolidWhenItIsCurrent() {
         setTranscript(ConvoEntry.Task("agent", "Explore", "synthetic build description", "done"))
 
-        assertEquals(1, countOf("synthetic build description", OrreryTokens.Role.mark))
+        assertEquals(1, countOf("synthetic build description", VadaTokens.Role.mark))
     }
 
     @Test
     fun findOpensACompactionsSummaryWhenItIsCurrentAndMarksIt() {
         setTranscript(ConvoEntry.Compaction("auto", 0L, "synthetic build summary"))
 
-        assertEquals(1, countOf("synthetic build summary", OrreryTokens.Role.mark))
+        assertEquals(1, countOf("synthetic build summary", VadaTokens.Role.mark))
     }
 
     @Test
     fun findMarksALiveReplySolidWhenItIsCurrent() {
         setTranscript(ConvoEntry.LiveReply("live-1", "synthetic build live"))
 
-        assertEquals(1, countOf("synthetic build live", OrreryTokens.Role.mark))
+        assertEquals(1, countOf("synthetic build live", VadaTokens.Role.mark))
     }
 
     private fun setTranscript(vararg entries: ConvoEntry, current: Int = 0) {

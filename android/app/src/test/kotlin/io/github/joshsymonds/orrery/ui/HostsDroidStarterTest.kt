@@ -2,8 +2,8 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusRequest
@@ -32,14 +32,14 @@ class HostsDroidStarterTest {
     @Test fun choosingTheDefaultByNameStillSendsAnExplicitHost() = startWithDefault(true)
 
     private fun startWithDefault(explicit: Boolean) {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val start = "/orrery.v1.Control/Start"
             server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("box").setDefaultHost("dock")
                 .addHosts(HostEntry.newBuilder().setName("box").setReachable(true).addFolders("/local/tide"))
                 .addHosts(HostEntry.newBuilder().setName("dock").setReachable(true).addFolders("/remote/tide")).build())
             server.respond(start, StartResponse.newBuilder().setId("new").build())
             var opened = ""
-            rule.setContent { PickerPanel(OrreryClient(server.baseUrl), { opened = it }, {}) }
+            rule.setContent { PickerPanel(VadaClient(server.baseUrl), { opened = it }, {}) }
             rule.awaitUntil { rule.onAllNodesWithText("Default · dock").fetchSemanticsNodes().isNotEmpty() }
             if (explicit) {
                 tap("picker-host")
@@ -59,14 +59,14 @@ class HostsDroidStarterTest {
     }
 
     @Test fun unavailableDefaultNeedsRecoveryOrExplicitControllerChoice() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val start = "/orrery.v1.Control/Start"
             server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("box").setDefaultHost("dock")
                 .addHosts(HostEntry.newBuilder().setName("box").setReachable(true))
                 .addHosts(HostEntry.newBuilder().setName("dock").setReachable(false)).build())
             server.respond(start, StartResponse.newBuilder().setId("new").build())
             var opened = ""
-            rule.setContent { PickerPanel(OrreryClient(server.baseUrl), { opened = it }, {}) }
+            rule.setContent { PickerPanel(VadaClient(server.baseUrl), { opened = it }, {}) }
             rule.awaitUntil { rule.onAllNodesWithText("Default · dock").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("start-dir").performTextInput("/work")
             rule.onNodeWithTag("picker-text").performTextInput("Review")
@@ -82,7 +82,7 @@ class HostsDroidStarterTest {
     }
 
     @Test fun machineSwitchCompletesLocallyAndSendsTheFirstPromptOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val status = "/orrery.v1.Host/Status"
             val start = "/orrery.v1.Control/Start"
             val path = "/work/Shared projects/Tidepool"
@@ -93,7 +93,7 @@ class HostsDroidStarterTest {
                 .build())
             server.respond(start, StartResponse.newBuilder().setId("new").build())
             var opened = ""
-            rule.setContent { PickerPanel(OrreryClient(server.baseUrl), { opened = it }, {}) }
+            rule.setContent { PickerPanel(VadaClient(server.baseUrl), { opened = it }, {}) }
             rule.onNodeWithTag("start-dir").performTextInput("TIDE")
             rule.awaitUntil { exists("folder-option:/local/tide") }
             rule.onNodeWithTag("start-submit").assertIsNotEnabled()

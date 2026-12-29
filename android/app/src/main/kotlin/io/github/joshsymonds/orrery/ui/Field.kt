@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
 /** What an invalid field says to assistive technology. */
@@ -44,36 +44,36 @@ fun Field(
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val edge = when {
-        error -> OrreryTokens.Role.bad
-        focused -> OrreryTokens.Role.focus
-        else -> OrreryTokens.Line.firm
+        error -> VadaTokens.Role.bad
+        focused -> VadaTokens.Role.focus
+        else -> VadaTokens.Line.firm
     }
-    val shape = RoundedCornerShape(OrreryTokens.Radius.two)
+    val shape = RoundedCornerShape(VadaTokens.Radius.two)
 
-    Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
-        Text(label.inLabelCase(), color = OrreryTokens.Ink.two, style = OrreryTokens.Type.label)
+    Column(verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.four)) {
+        Text(label.inLabelCase(), color = VadaTokens.Ink.two, style = VadaTokens.Type.label)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = modifier
                 .fillMaxWidth()
-                .background(OrreryTokens.Surface.well, shape)
-                .border(OrreryTokens.Size.hairline, edge, shape)
+                .background(VadaTokens.Surface.well, shape)
+                .border(VadaTokens.Size.hairline, edge, shape)
                 .semantics { if (error) this.error(INVALID_DESCRIPTION) },
-            textStyle = OrreryTokens.Type.body.copy(color = OrreryTokens.Ink.one),
-            cursorBrush = SolidColor(OrreryTokens.Role.focus),
+            textStyle = VadaTokens.Type.body.copy(color = VadaTokens.Ink.one),
+            cursorBrush = SolidColor(VadaTokens.Role.focus),
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             interactionSource = interactionSource,
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier.padding(
-                        horizontal = OrreryTokens.Space.twelve,
-                        vertical = OrreryTokens.Space.eight,
+                        horizontal = VadaTokens.Space.twelve,
+                        vertical = VadaTokens.Space.eight,
                     ),
                 ) {
                     if (value.isEmpty()) {
-                        Text(placeholder, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.body)
+                        Text(placeholder, color = VadaTokens.Ink.three, style = VadaTokens.Type.body)
                     }
                     inner()
                 }

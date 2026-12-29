@@ -152,9 +152,9 @@ class AlertBookTest {
 
     @Test
     fun aFailedSendKeepsItsAcksForTheNextSend() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             val book = book()
             book.taken(alert("alert-1"), seq = 3L)
             book.ack("alert-1", AlertAckState.DELIVERED)
@@ -179,10 +179,10 @@ class AlertBookTest {
 
     @Test
     fun withNoAckPendingNoCallIsMade() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
 
-            assertTrue(sendPendingAcks(OrreryClient(server.baseUrl), through = 0L, book = book()))
+            assertTrue(sendPendingAcks(VadaClient(server.baseUrl), through = 0L, book = book()))
 
             assertTrue(inbox.acked.isEmpty())
         }

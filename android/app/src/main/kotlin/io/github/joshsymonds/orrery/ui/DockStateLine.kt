@@ -27,7 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /**
  * What the dock's More stops: [more] is the More's description ("Stop this session…"), [name] is
@@ -54,28 +54,28 @@ fun DockStateLine(
             modifier = Modifier
                 .testTag("dock-state")
                 .fillMaxWidth()
-                .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
+                .padding(horizontal = VadaTokens.Space.twelve, vertical = VadaTokens.Space.four),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         ) {
             val plain = line.tone == "done" || line.tone == "idle" || line.tone == "stopped"
             Text(
                 text = line.word,
                 modifier = Modifier.testTag("dock-word"),
                 color = when {
-                    plain -> OrreryTokens.Ink.two
+                    plain -> VadaTokens.Ink.two
                     else -> stateColour(line.tone)
                 },
-                style = OrreryTokens.Type.small.copy(
-                    fontWeight = if (plain) OrreryTokens.Font.Weight.regular else OrreryTokens.Font.Weight.bold,
+                style = VadaTokens.Type.small.copy(
+                    fontWeight = if (plain) VadaTokens.Font.Weight.regular else VadaTokens.Font.Weight.bold,
                 ),
                 maxLines = 1,
             )
             if (line.tool.isNotEmpty()) {
                 Text(
                     text = line.tool,
-                    color = OrreryTokens.Role.ref,
-                    style = OrreryTokens.Type.small,
+                    color = VadaTokens.Role.ref,
+                    style = VadaTokens.Type.small,
                     maxLines = 1,
                 )
             }
@@ -83,8 +83,8 @@ fun DockStateLine(
                 Text(
                     text = line.what,
                     modifier = Modifier.weight(1f),
-                    color = OrreryTokens.Ink.two,
-                    style = OrreryTokens.Type.small,
+                    color = VadaTokens.Ink.two,
+                    style = VadaTokens.Type.small,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -95,7 +95,7 @@ fun DockStateLine(
                 Text(
                     text = line.clock,
                     color = stateColour(line.tone),
-                    style = OrreryTokens.Type.small,
+                    style = VadaTokens.Type.small,
                     maxLines = 1,
                 )
             }
@@ -113,14 +113,14 @@ fun DockStateLine(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
+                    .padding(horizontal = VadaTokens.Space.twelve, vertical = VadaTokens.Space.four),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
             ) {
                 Text(
                     text = "Stop ${stop.name}?",
-                    color = OrreryTokens.Ink.one,
-                    style = OrreryTokens.Type.small,
+                    color = VadaTokens.Ink.one,
+                    style = VadaTokens.Type.small,
                     maxLines = 1,
                 )
                 DockCtl("Stop ${stop.name}", "dock-stop-confirm") {
@@ -136,14 +136,14 @@ fun DockStateLine(
 }
 
 private fun stateColour(tone: String): Color = when (tone) {
-    "working" -> OrreryTokens.State.working
-    "waiting" -> OrreryTokens.State.waiting
-    "done" -> OrreryTokens.State.done
-    "interrupted", "lost" -> OrreryTokens.State.interrupted
-    "interrupting" -> OrreryTokens.State.interrupting
-    "failed" -> OrreryTokens.State.failed
-    "stopped" -> OrreryTokens.State.stopped
-    else -> OrreryTokens.State.idle
+    "working" -> VadaTokens.State.working
+    "waiting" -> VadaTokens.State.waiting
+    "done" -> VadaTokens.State.done
+    "interrupted", "lost" -> VadaTokens.State.interrupted
+    "interrupting" -> VadaTokens.State.interrupting
+    "failed" -> VadaTokens.State.failed
+    "stopped" -> VadaTokens.State.stopped
+    else -> VadaTokens.State.idle
 }
 
 /** A control at the line's height: text in the ink colour, spent when disabled. */
@@ -152,16 +152,16 @@ private fun DockCtl(label: String, tag: String, enabled: Boolean = true, onClick
     Box(
         modifier = Modifier
             .testTag(tag)
-            .height(OrreryTokens.Space.twentyFour)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.one))
+            .height(VadaTokens.Space.twentyFour)
+            .clip(RoundedCornerShape(VadaTokens.Radius.one))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = OrreryTokens.Space.eight),
+            .padding(horizontal = VadaTokens.Space.eight),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            color = if (enabled) OrreryTokens.Ink.two else OrreryTokens.Ink.four,
-            style = OrreryTokens.Type.small,
+            color = if (enabled) VadaTokens.Ink.two else VadaTokens.Ink.four,
+            style = VadaTokens.Type.small,
             maxLines = 1,
         )
     }
@@ -173,17 +173,17 @@ private fun MoreButton(description: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .testTag("dock-more")
-            .size(OrreryTokens.Space.twentyFour)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.one))
+            .size(VadaTokens.Space.twentyFour)
+            .clip(RoundedCornerShape(VadaTokens.Radius.one))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(OrreryTokens.Size.icon)) {
-            val radius = OrreryTokens.Size.dot.toPx() / 2
+        Canvas(modifier = Modifier.size(VadaTokens.Size.icon)) {
+            val radius = VadaTokens.Size.dot.toPx() / 2
             val y = size.height / 2
             listOf(0.2f, 0.5f, 0.8f).forEach { fraction ->
-                drawCircle(color = OrreryTokens.Ink.two, radius = radius, center = Offset(size.width * fraction, y))
+                drawCircle(color = VadaTokens.Ink.two, radius = radius, center = Offset(size.width * fraction, y))
             }
         }
     }

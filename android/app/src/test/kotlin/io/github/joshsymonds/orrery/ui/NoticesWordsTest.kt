@@ -40,7 +40,7 @@ class NoticesWordsTest {
         cwd: String,
         state: String,
         headless: Boolean,
-        orreryId: String = "",
+        vadaId: String = "",
         archived: Boolean = false,
         putOff: Boolean = false,
     ): Pane = Pane(
@@ -59,7 +59,7 @@ class NoticesWordsTest {
         question = "",
         questionHash = "",
         headless = headless,
-        orreryId = orreryId,
+        vadaId = vadaId,
         archived = archived,
         putOff = putOff,
     )
@@ -141,10 +141,10 @@ class NoticesWordsTest {
 
     @Test
     fun anArchivedWaitingTmuxPaneLeadsWithTheIdleStateAndItsWord() {
-        val orreryId = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        val vadaId = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         val tree = treeOf(
-            panes = listOf(pane("%7", "/home/user/beta", state = "waiting", headless = false, orreryId = orreryId)),
-            archived = setOf(orreryId),
+            panes = listOf(pane("%7", "/home/user/beta", state = "waiting", headless = false, vadaId = vadaId)),
+            archived = setOf(vadaId),
         )
 
         val words = noticeWordsOf(row(pane = "%7", state = "waiting", title = "beta · %7"), tree)
@@ -165,12 +165,12 @@ class NoticesWordsTest {
 
     @Test
     fun aPaneBothArchivedAndPutOffReadsPutOff() {
-        val orreryId = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        val vadaId = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         val tree = treeOf(
             panes = listOf(
-                pane("%7", "/home/user/beta", state = "waiting", headless = false, orreryId = orreryId, archived = true, putOff = true),
+                pane("%7", "/home/user/beta", state = "waiting", headless = false, vadaId = vadaId, archived = true, putOff = true),
             ),
-            archived = setOf(orreryId),
+            archived = setOf(vadaId),
         )
         val listed = tree.panes.single()
         assertTrue(archivedOf(listed, tree.archived))

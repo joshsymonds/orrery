@@ -25,8 +25,8 @@ import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.LlmAccounts
 import io.github.joshsymonds.orrery.api.LlmContext
 import io.github.joshsymonds.orrery.api.LlmSeat
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.api.VadaClient
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -59,7 +59,7 @@ private fun AccountsLoad.changed(change: (LlmAccounts) -> LlmAccounts): Accounts
  */
 @Composable
 fun AccountsScreen(
-    client: OrreryClient,
+    client: VadaClient,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -114,8 +114,8 @@ fun AccountsScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
+                .padding(horizontal = VadaTokens.Space.sixteen, vertical = VadaTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.twelve),
         ) {
             acts.notice?.let { InlineNote(it, NoteTone.Error) }
             if (unanswered) {
@@ -222,5 +222,5 @@ private fun SeatsRow(seats: List<LlmSeat>, onOpen: () -> Unit) {
 /** The › that ends a row which opens a sheet. */
 @Composable
 private fun OpensSheet() {
-    Text("›", color = OrreryTokens.Ink.two, style = OrreryTokens.Type.title)
+    Text("›", color = VadaTokens.Ink.two, style = VadaTokens.Type.title)
 }

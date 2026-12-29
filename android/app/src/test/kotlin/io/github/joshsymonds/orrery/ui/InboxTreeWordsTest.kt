@@ -30,7 +30,7 @@ class InboxTreeWordsTest {
         question = question,
         questionHash = "",
         tool = tool,
-        orreryId = "conv-1",
+        vadaId = "conv-1",
     )
 
     private fun convo(pane: Pane) = Convo(key = "k", pane = pane)
@@ -81,7 +81,7 @@ class InboxTreeWordsTest {
 
     @Test
     fun anMcpToolReadsItsShortName() {
-        val tool = """{"id":"t1","name":"mcp__orrery__step_start","input":"","start":${now - 46}}"""
+        val tool = """{"id":"t1","name":"mcp__vada__step_start","input":"","start":${now - 46}}"""
         val line = convoLineOf(convo(pane("working", tool = tool)), now)
 
         assertEquals("step_start · 0:46", line)

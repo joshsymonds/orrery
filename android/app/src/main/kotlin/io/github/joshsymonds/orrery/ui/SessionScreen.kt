@@ -45,10 +45,10 @@ import io.github.joshsymonds.orrery.api.ConversationAck
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.ui.theme.Move
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.spec
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -97,7 +97,7 @@ private fun LazyListLayoutInfo.visibleAnswer(entries: List<ConvoEntry>, keys: Li
 @Composable
 internal fun SessionScreen(
     sessionId: String,
-    client: OrreryClient,
+    client: VadaClient,
     onBack: () -> Unit = {},
     reason: String = "",
     onSwitch: (String) -> Unit = {},
@@ -276,13 +276,13 @@ internal fun SessionScreen(
     }
     Column(modifier = keys.fillMaxSize()) {
         refreshFailure?.takeIf { pane == null }?.let {
-            Text(refreshFailedText(it), modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two))
+            Text(refreshFailedText(it), modifier = Modifier.padding(horizontal = VadaTokens.Space.twelve + VadaTokens.Space.two))
         }
         pane?.let { shown ->
             if (shown.roleTitle != null) {
                 BoxWithConstraints {
                     // Budget both rows together. Leave room for the state line, field and padding after IME insets.
-                    val touch = OrreryTokens.Size.controlTouch
+                    val touch = VadaTokens.Size.controlTouch
                     val budget = minOf(maxHeight / 2, maxHeight - touch * 3)
                     if (budget >= touch * 2) {
                         ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch, budget) {
@@ -321,11 +321,11 @@ internal fun SessionScreen(
                         onUsage = { usage.open = true },
                         presence = presence,
                         nowSeconds = nowSeconds,
-                        modifier = Modifier.fillMaxWidth().background(OrreryTokens.Surface.page),
+                        modifier = Modifier.fillMaxWidth().background(VadaTokens.Surface.page),
                     )
                     if (shown.placementReason.isNotBlank()) {
-                        Text(shown.placement(), Modifier.padding(horizontal = OrreryTokens.Space.twelve),
-                            color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                        Text(shown.placement(), Modifier.padding(horizontal = VadaTokens.Space.twelve),
+                            color = VadaTokens.Ink.two, style = VadaTokens.Type.small)
                     }
                 }
             }
@@ -378,7 +378,7 @@ internal fun SessionScreen(
                         onNext = { finding = session.copy(current = stepFind(foundCurrent, found.size, 1), step = session.step + 1) },
                         onPrevious = { finding = session.copy(current = stepFind(foundCurrent, found.size, -1), step = session.step + 1) },
                         onClose = { finding = null },
-                        modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
+                        modifier = Modifier.padding(horizontal = VadaTokens.Space.twelve, vertical = VadaTokens.Space.four),
                     )
                 }
                 ActivityLines(
@@ -406,7 +406,7 @@ internal fun SessionScreen(
                 }
                 if (pane != null && pane.goalSummary.isNotEmpty()) {
                     var expanded by remember(sessionId) { mutableStateOf(false) }
-                    Column(Modifier.heightIn(max = OrreryTokens.Space.twentyFour * 7).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.heightIn(max = VadaTokens.Space.twentyFour * 7).verticalScroll(rememberScrollState())) {
                         Text(pane.goalSummary)
                         Row {
                             TextButton(onClick = { expanded = !expanded }) { Text("History") }
@@ -477,7 +477,7 @@ internal fun SessionScreen(
  */
 private fun sendToSession(
     sender: SessionSender,
-    client: OrreryClient,
+    client: VadaClient,
     scope: CoroutineScope,
     text: String,
     id: String?,

@@ -14,13 +14,13 @@ import org.junit.Test
 class UsageClientsDroidClientTest {
     @Test
     fun usageReadingsMapsEachReadingAndMapsAnUnsetUtilizationAndResetToNull() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 USAGE_READINGS,
                 UsageReadingsResponse.newBuilder().addReadings(FIVE_HOUR_READING).addReadings(WEEKLY_READING_UNSET).build(),
             )
 
-            val result = OrreryClient(server.baseUrl).usageReadings()
+            val result = VadaClient(server.baseUrl).usageReadings()
 
             assertEquals(listOf(FIVE_HOUR_ROW, WEEKLY_ROW_UNSET), result.readings)
             assertNull(result.snapshot)
@@ -35,9 +35,9 @@ class UsageClientsDroidClientTest {
         fun read(key: String, name: String): UsageReadings {
             val step = scenarios.getValue(key).steps.single { it.name == name }
             val response = requireNotNull(step.response)
-            return FakeOrreryServer().use { server ->
+            return FakeVadaServer().use { server ->
                 server.respond(USAGE_READINGS, response)
-                val result = OrreryClient(server.baseUrl).usageReadings()
+                val result = VadaClient(server.baseUrl).usageReadings()
                 assertRequest(USAGE_READINGS, server.requests.single())
                 assertEquals(response.accountSnapshot.takeIf { response.hasAccountSnapshot() }, result.snapshot)
                 result
@@ -73,13 +73,13 @@ class UsageClientsDroidClientTest {
 
     @Test
     fun usageSpendSendsTheSpanAndMapsEachSeat() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 USAGE_SPEND,
                 UsageSpendResponse.newBuilder().addSeats(SEAT_ALPHA_SPEND).addSeats(SEAT_BETA_SPEND).build(),
             )
 
-            val rows = OrreryClient(server.baseUrl).usageSpend(from = SPAN_FROM, to = SPAN_TO)
+            val rows = VadaClient(server.baseUrl).usageSpend(from = SPAN_FROM, to = SPAN_TO)
 
             assertEquals(listOf(SEAT_ALPHA_ROW, SEAT_BETA_ROW), rows)
             val request = server.requests.single()
@@ -93,11 +93,11 @@ class UsageClientsDroidClientTest {
 
     @Test
     fun usageReadingsThrowsWhenTheReadFails() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(USAGE_READINGS, Code.UNAVAILABLE, "usage is unavailable")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).usageReadings()
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).usageReadings()
             }
 
             assertEquals(Code.UNAVAILABLE, error.code)
@@ -107,11 +107,11 @@ class UsageClientsDroidClientTest {
 
     @Test
     fun usageSpendThrowsWhenTheReadFails() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(USAGE_SPEND, Code.UNAVAILABLE, "spend is unavailable")
 
-            val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).usageSpend(from = SPAN_FROM, to = SPAN_TO)
+            val error = assertThrows(VadaCallException::class.java) {
+                VadaClient(server.baseUrl).usageSpend(from = SPAN_FROM, to = SPAN_TO)
             }
 
             assertEquals(Code.UNAVAILABLE, error.code)
@@ -143,7 +143,7 @@ class UsageClientsDroidClientTest {
             .setDropped(false)
             .build()
 
-        /** A reading that gives neither a utilization nor a reset, and that orrery dropped. */
+        /** A reading that gives neither a utilization nor a reset, and that Vada dropped. */
         val WEEKLY_READING_UNSET: UsageReading = UsageReading.newBuilder()
             .setAccount("acct-example-2")
             .setClaim("seven_day")

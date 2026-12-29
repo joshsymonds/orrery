@@ -13,7 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import io.github.joshsymonds.orrery.mainThreadComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTheme
+import io.github.joshsymonds.orrery.ui.theme.VadaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,19 +41,19 @@ class TitleRowPhoneWidthTest {
 
     @Test
     fun aPagesSlugStaysOnOneLineBesideItsActions() {
-        setRow(listOf(Crumb("orrery") {}, Crumb(SLUG)))
+        setRow(listOf(Crumb("Vada") {}, Crumb(SLUG)))
 
         val slug = layout(hasTestTag("crumb:1"))
         assertEquals("the slug's lines", 1, slug.lineCount)
         assertEquals("the slug's shown characters", SLUG.length, slug.getLineEnd(0, visibleEnd = true))
-        assertEquals("the orrery crumb's lines", 1, layout(hasText("orrery") and hasAnyAncestor(hasTestTag("crumb:0"))).lineCount)
+        assertEquals("the Vada crumb's lines", 1, layout(hasText("Vada") and hasAnyAncestor(hasTestTag("crumb:0"))).lineCount)
         assertAllShown()
     }
 
     @Test
     fun aPageUnderTheSlugShowsItsOwnCrumbWholeAndTheSlugOnOneLine() {
         val page = "account usage"
-        setRow(listOf(Crumb("orrery") {}, Crumb(SLUG) {}, Crumb(page)))
+        setRow(listOf(Crumb("Vada") {}, Crumb(SLUG) {}, Crumb(page)))
 
         val slug = layout(hasText(SLUG) and hasAnyAncestor(hasTestTag("crumb:1")))
         assertEquals("the slug's lines", 1, slug.lineCount)
@@ -67,7 +67,7 @@ class TitleRowPhoneWidthTest {
     @Test
     fun aSlugWiderThanThePhoneEndsInAnEllipsisOnOneLine() {
         val wide = List(4) { SLUG }.joinToString("-")
-        setRow(listOf(Crumb("orrery") {}, Crumb(wide)))
+        setRow(listOf(Crumb("Vada") {}, Crumb(wide)))
 
         val slug = layout(hasTestTag("crumb:1"))
         assertEquals("the slug's lines", 1, slug.lineCount)
@@ -80,7 +80,7 @@ class TitleRowPhoneWidthTest {
 
     private fun setRow(crumbs: List<Crumb>) {
         composeRule.setContent {
-            OrreryTheme {
+            VadaTheme {
                 TitleRow(crumbs = crumbs, onBack = {}) {
                     ACTIONS.forEach { action ->
                         TextButton(onClick = {}, modifier = Modifier.testTag("action:$action")) {

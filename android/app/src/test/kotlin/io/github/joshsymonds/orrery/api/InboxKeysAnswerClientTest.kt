@@ -40,11 +40,11 @@ private fun receipt(
 class InboxKeysAnswerClientTest {
     @Test
     fun sendKeysIsOneInboxSendCarryingSendKeysAndNoPanesCall() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receipt(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1", "Enter"), "abc123")
+            VadaClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1", "Enter"), "abc123")
 
             assertEquals(listOf(INBOX_SEND), server.requests.map { it.rawPath })
             assertEquals(
@@ -62,11 +62,11 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun answerIsOneInboxSendCarryingAnswerAndNoControlCall() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receipt(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            OrreryClient(server.baseUrl, device = device).answer("session-1", "request-1", "allow")
+            VadaClient(server.baseUrl, device = device).answer("session-1", "request-1", "allow")
 
             assertEquals(listOf(INBOX_SEND), server.requests.map { it.rawPath })
             assertEquals(
@@ -78,11 +78,11 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun sendKeysAnswersSentOnADeliveredReceipt() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receipt(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), null)
+            val result = VadaClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), null)
 
             assertEquals(KeysResult.Sent, result)
         }
@@ -90,11 +90,11 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun sendKeysAnswersQueuedWithTheMessageIdWhenTheSendSaysQueued() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receipt(message, ReceiptStateProto.RECEIPT_STATE_SENT, queued = true) }
 
-            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), null)
+            val result = VadaClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), null)
 
             assertEquals(KeysResult.Queued(messageId = inbox.sent.single().id), result)
         }
@@ -102,13 +102,13 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun sendKeysAnswersPromptChangedOnAFailedReceiptWithCodeAborted() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message ->
                 receipt(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.ABORTED.codeName, "question refused")
             }
 
-            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), "stale")
+            val result = VadaClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), "stale")
 
             assertEquals(KeysResult.PromptChanged, result)
         }
@@ -116,14 +116,14 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun sendKeysThrowsTheFailedReceiptsCallExceptionForAnyOtherCode() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message ->
                 receipt(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.NOT_FOUND.codeName, "no such pane")
             }
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
 
-            val error = assertThrows(OrreryCallException::class.java) {
+            val error = assertThrows(VadaCallException::class.java) {
                 client.sendKeys("%3", "example-host", listOf("1"), null)
             }
 
@@ -134,7 +134,7 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun sendKeysWaitsForTheFinalReceiptThatComesAfterTheSend() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message ->
                 // The final receipt is on the Take stream before the Take opens, so the wait finds it there.
@@ -142,7 +142,7 @@ class InboxKeysAnswerClientTest {
                 receipt(message, ReceiptStateProto.RECEIPT_STATE_SENT)
             }
 
-            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), null)
+            val result = VadaClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), null)
 
             assertEquals(KeysResult.Sent, result)
         }
@@ -150,12 +150,12 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun answerReturnsWhenTheReceiptIsDelivered() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message -> receipt(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
             // The call returns without a throw; a delivered receipt has nothing more to say.
-            OrreryClient(server.baseUrl, device = device).answer("session-1", "request-1", "allow")
+            VadaClient(server.baseUrl, device = device).answer("session-1", "request-1", "allow")
 
             assertEquals(1, inbox.sent.size)
         }
@@ -163,14 +163,14 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun answerThrowsTheFailedReceiptsCallExceptionWithItsCodeAndReason() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val inbox = FakeInbox(server)
             inbox.answerSends { message ->
                 receipt(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.NOT_FOUND.codeName, "no such request")
             }
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
 
-            val error = assertThrows(OrreryCallException::class.java) {
+            val error = assertThrows(VadaCallException::class.java) {
                 client.answer("session-1", "request-1", "allow")
             }
 
@@ -181,9 +181,9 @@ class InboxKeysAnswerClientTest {
 
     @Test
     fun aDroppedSendIsNoAnswerForKeysAndForAnAnswerAndNeitherCallsThePanesOrTheControlProcedure() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.drop(INBOX_SEND)
-            val client = OrreryClient(server.baseUrl, device = device)
+            val client = VadaClient(server.baseUrl, device = device)
 
             assertThrows(NoAnswerException::class.java) { client.sendKeys("%3", "example-host", listOf("1"), null) }
             assertThrows(NoAnswerException::class.java) { client.answer("session-1", "request-1", "allow") }

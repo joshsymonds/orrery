@@ -11,10 +11,10 @@ import org.junit.Test
 class AskNotNowClientTest {
     @Test
     fun notNowSendsAPanesQuestionFieldsAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_NOT_NOW, NotNowResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).notNow(
+            val result = VadaClient(server.baseUrl).notNow(
                 kind = "pane",
                 id = "example-pane",
                 host = "example-host",
@@ -38,10 +38,10 @@ class AskNotNowClientTest {
 
     @Test
     fun notNowSendsAHeadlessSessionsRequestFieldsAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_NOT_NOW, NotNowResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).notNow(
+            val result = VadaClient(server.baseUrl).notNow(
                 kind = "headless",
                 id = SESSION_ID,
                 host = "",
@@ -62,10 +62,10 @@ class AskNotNowClientTest {
 
     @Test
     fun aRefusedNotNowAnswersRefusedWithTheServerMessage() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(CONTROL_NOT_NOW, Code.FAILED_PRECONDITION, "question: example-request is not open")
 
-            val result = OrreryClient(server.baseUrl).notNow(
+            val result = VadaClient(server.baseUrl).notNow(
                 kind = "headless",
                 id = SESSION_ID,
                 host = "",
@@ -80,10 +80,10 @@ class AskNotNowClientTest {
 
     @Test
     fun bringBackSendsAPanesQuestionFieldsAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_BRING_BACK, BringBackResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).bringBack(
+            val result = VadaClient(server.baseUrl).bringBack(
                 kind = "pane",
                 id = "example-pane",
                 host = "example-host",
@@ -107,10 +107,10 @@ class AskNotNowClientTest {
 
     @Test
     fun bringBackSendsAHeadlessSessionsRequestFieldsAndLands() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(CONTROL_BRING_BACK, BringBackResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).bringBack(
+            val result = VadaClient(server.baseUrl).bringBack(
                 kind = "headless",
                 id = SESSION_ID,
                 host = "",
@@ -133,10 +133,10 @@ class AskNotNowClientTest {
 
     @Test
     fun aRefusedBringBackAnswersRefusedWithTheServerMessage() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.fail(CONTROL_BRING_BACK, Code.FAILED_PRECONDITION, "question: example-request is not put off")
 
-            val result = OrreryClient(server.baseUrl).bringBack(
+            val result = VadaClient(server.baseUrl).bringBack(
                 kind = "headless",
                 id = SESSION_ID,
                 host = "",

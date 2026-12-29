@@ -6,8 +6,8 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -77,7 +77,7 @@ class HostsDroidOfflineHeadTest {
             .build()
 
     /** One working pane on [REMOTE], whose stream gives up so the screen polls it, and whose conversation is read. */
-    private fun servePane(server: FakeOrreryServer, remoteHeard: Long) {
+    private fun servePane(server: FakeVadaServer, remoteHeard: Long) {
         server.route(PANE_STREAM) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
@@ -113,8 +113,8 @@ class HostsDroidOfflineHeadTest {
     }
 
     /** Mounts the pane screen of [PANE_ID] on the fixed clock, its host named by the list it reads. */
-    private fun setPane(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setPane(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 PaneScreen(PANE_ID, host = "", client = client, clock = { NOW })
@@ -123,7 +123,7 @@ class HostsDroidOfflineHeadTest {
     }
 
     /** One working headless session on [REMOTE], whose first delta holds its state, then a stream that stays open. */
-    private fun serveSession(server: FakeOrreryServer, remoteHeard: Long) {
+    private fun serveSession(server: FakeVadaServer, remoteHeard: Long) {
         val state = ConversationState.newBuilder()
             .setOrigin("synthetic origin")
             .setSession(
@@ -155,8 +155,8 @@ class HostsDroidOfflineHeadTest {
     }
 
     /** Mounts the headless session screen of [SESSION_ID] on the fixed clock. */
-    private fun setSession(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setSession(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
                 SessionScreen(SESSION_ID, client, clock = { NOW })
@@ -166,7 +166,7 @@ class HostsDroidOfflineHeadTest {
 
     @Test
     fun aPaneHeadOnAHostHeardThreeMinutesAgoDrawsOfflineWithWhenItWasLastHeard() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, remoteHeard = NOW - 180)
             setPane(server)
 
@@ -178,7 +178,7 @@ class HostsDroidOfflineHeadTest {
 
     @Test
     fun aHeadlessSessionHeadOnAHostHeardThreeMinutesAgoDrawsOfflineWithWhenItWasLastHeard() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server, remoteHeard = NOW - 180)
             setSession(server)
 

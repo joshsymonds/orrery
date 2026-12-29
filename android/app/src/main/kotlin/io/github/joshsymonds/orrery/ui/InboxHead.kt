@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import io.github.joshsymonds.orrery.R
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 
 /** Search's name: its button's content description, its menu line, and the search field's placeholder. */
 internal const val SEARCH_LABEL = "Search conversations"
@@ -64,9 +64,9 @@ private enum class InboxSlot { LEAD, END }
 
 /** New's word, the type it is set in, its padding either side and the gap between the plus and the word. */
 private const val NEW_WORD = "New"
-private val NEW_STYLE = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold)
-private val NEW_PAD = OrreryTokens.Space.sixteen
-private val NEW_GAP = OrreryTokens.Space.eight
+private val NEW_STYLE = VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold)
+private val NEW_PAD = VadaTokens.Space.sixteen
+private val NEW_GAP = VadaTokens.Space.eight
 
 /**
  * The inbox head shows the Vada ribbon and wordmark, then Search, the Notices bell with its
@@ -86,9 +86,9 @@ internal fun InboxHead(
 ) {
     // Least folded last: Search folds after Hosts and Settings, so it comes first in the list of what folds.
     val foldable = listOf(
-        InboxAction(SEARCH_LABEL, { GlyphIcon(Glyph.SEARCH, OrreryTokens.Ink.two) }, "open-search", onSearch),
-        InboxAction("Hosts", { BlockGlyph(BlockIcon.Host, OrreryTokens.Ink.two) }, "open-hosts", onHosts),
-        InboxAction("Settings", { GlyphIcon(Glyph.GEAR, OrreryTokens.Ink.two) }, "open-settings", onSettings),
+        InboxAction(SEARCH_LABEL, { GlyphIcon(Glyph.SEARCH, VadaTokens.Ink.two) }, "open-search", onSearch),
+        InboxAction("Hosts", { BlockGlyph(BlockIcon.Host, VadaTokens.Ink.two) }, "open-hosts", onHosts),
+        InboxAction("Settings", { GlyphIcon(Glyph.GEAR, VadaTokens.Ink.two) }, "open-settings", onSettings),
     )
     val measurer = rememberTextMeasurer()
     SubcomposeLayout(
@@ -96,20 +96,20 @@ internal fun InboxHead(
             .fillMaxWidth()
             .testTag("inbox-head")
             .padding(
-                start = OrreryTokens.Space.sixteen,
-                end = OrreryTokens.Space.eight,
-                top = OrreryTokens.Space.twelve,
-                bottom = OrreryTokens.Space.eight,
+                start = VadaTokens.Space.sixteen,
+                end = VadaTokens.Space.eight,
+                top = VadaTokens.Space.twelve,
+                bottom = VadaTokens.Space.eight,
             ),
     ) { constraints ->
         val loose = Constraints(maxWidth = constraints.maxWidth)
         val lead = subcompose(InboxSlot.LEAD) { InboxLead() }.single().measure(loose)
-        val icon = OrreryTokens.Size.controlTouch.roundToPx()
+        val icon = VadaTokens.Size.controlTouch.roundToPx()
         // New with its word: its padding, the plus, the gap and the word as the text measures it.
         val word = measurer.measure(NEW_WORD, NEW_STYLE, maxLines = 1, softWrap = false, density = this).size.width
-        val newWords = (NEW_PAD * 2 + OrreryTokens.Size.icon + NEW_GAP).roundToPx() + word
-        val gap = OrreryTokens.Space.four.roundToPx()
-        val room = constraints.maxWidth - lead.width - OrreryTokens.Space.eight.roundToPx()
+        val newWords = (NEW_PAD * 2 + VadaTokens.Size.icon + NEW_GAP).roundToPx() + word
+        val gap = VadaTokens.Space.four.roundToPx()
+        val room = constraints.maxWidth - lead.width - VadaTokens.Space.eight.roundToPx()
         val fold = InboxFold.entries.firstOrNull { step ->
             val new = if (step.newWords) newWords else icon
             step.icons * (icon + gap) + new <= room
@@ -137,14 +137,14 @@ internal fun InboxHead(
 /** Keep the lockup on a single body line as the text size changes. */
 @Composable
 private fun InboxLead() {
-    val height = with(LocalDensity.current) { OrreryTokens.Type.body.lineHeight.toDp() }
+    val height = with(LocalDensity.current) { VadaTokens.Type.body.lineHeight.toDp() }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Image(
             painter = painterResource(R.drawable.vada_ribbon),
             contentDescription = null,
             modifier = Modifier.size(height).testTag("title-mark"),
         )
-        Spacer(modifier = Modifier.width(OrreryTokens.Space.eight))
+        Spacer(modifier = Modifier.width(VadaTokens.Space.eight))
         Image(
             painter = painterResource(R.drawable.vada_word),
             contentDescription = stringResource(R.string.app_name),
@@ -167,7 +167,7 @@ private fun InboxEnd(
     onNew: () -> Unit,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.four),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Round 6's order: Search, the bell, then Hosts, Settings.
@@ -191,8 +191,8 @@ private fun InboxButton(action: InboxAction) {
     Box(
         modifier = Modifier
             .testTag(action.tag)
-            .size(OrreryTokens.Size.controlTouch)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
+            .size(VadaTokens.Size.controlTouch)
+            .clip(RoundedCornerShape(VadaTokens.Radius.two))
             .clickable(role = Role.Button, onClick = action.onClick)
             .semantics { contentDescription = action.name },
         contentAlignment = Alignment.Center,
@@ -229,21 +229,21 @@ private fun NewButton(words: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .testTag("picker-new")
-            .height(OrreryTokens.Size.controlTouch)
+            .height(VadaTokens.Size.controlTouch)
             .clip(CircleShape)
-            .background(OrreryTokens.Role.primary)
+            .background(VadaTokens.Role.primary)
             .clickable(role = Role.Button, onClick = onClick)
             .then(
                 if (words) {
                     Modifier.padding(horizontal = NEW_PAD)
                 } else {
-                    Modifier.width(OrreryTokens.Size.controlTouch).semantics { contentDescription = NEW_WORD }
+                    Modifier.width(VadaTokens.Size.controlTouch).semantics { contentDescription = NEW_WORD }
                 },
             ),
         horizontalArrangement = Arrangement.spacedBy(NEW_GAP, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlyphIcon(Glyph.PLUS, OrreryTokens.Ink.onAccent)
-        if (words) Text(NEW_WORD, color = OrreryTokens.Ink.onAccent, style = NEW_STYLE, maxLines = 1, softWrap = false)
+        GlyphIcon(Glyph.PLUS, VadaTokens.Ink.onAccent)
+        if (words) Text(NEW_WORD, color = VadaTokens.Ink.onAccent, style = NEW_STYLE, maxLines = 1, softWrap = false)
     }
 }

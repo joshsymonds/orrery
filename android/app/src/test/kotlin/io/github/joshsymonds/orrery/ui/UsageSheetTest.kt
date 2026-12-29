@@ -13,8 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.ConversationContext
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.Reply
@@ -53,7 +53,7 @@ private const val PANE_SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
 private const val PANE_STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
 private const val SESSION_STREAM_PATH = "/orrery.v1.Sessions/WatchConversation"
 private const val PANE_ID = "%3"
-private const val PANE_ORRERY_ID = "0123456789abcdef0123456789abcdef"
+private const val PANE_VADA_ID = "0123456789abcdef0123456789abcdef"
 private const val SESSION_ID = "fedcba9876543210fedcba9876543210"
 private const val FIXED_NOW_SECONDS = 1_800_000_000L
 private const val FIXTURE_CHANGED = 4102444800L
@@ -239,8 +239,8 @@ class UsageSheetTest {
     // The screens: the reads they make through the fake server, and what the readout and the sheet show of each read.
 
     /** Answers the pane screen's reads: the pane list, which carries the pane's state at each read, and its conversation. */
-    private fun servePane(server: FakeOrreryServer, state: () -> String, orreryId: String = PANE_ORRERY_ID) {
-        server.route(PANES_PATH) { Reply.Message(paneList(state(), orreryId), 0L) }
+    private fun servePane(server: FakeVadaServer, state: () -> String, vadaId: String = PANE_VADA_ID) {
+        server.route(PANES_PATH) { Reply.Message(paneList(state(), vadaId), 0L) }
         server.respond(
             PANE_CONVERSATION_PATH,
             ConversationResponse.newBuilder()
@@ -253,7 +253,7 @@ class UsageSheetTest {
         server.route(PANE_STREAM_PATH) { Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream")) }
     }
 
-    private fun paneList(state: String, orreryId: String): PanesListResponse = PanesListResponse.newBuilder()
+    private fun paneList(state: String, vadaId: String): PanesListResponse = PanesListResponse.newBuilder()
         .addPanes(
             PaneProto.newBuilder()
                 .setId(PANE_ID)
@@ -268,19 +268,19 @@ class UsageSheetTest {
                 .setLabel("example-label")
                 .setChanged(FIXTURE_CHANGED)
                 .setSeen(FIXTURE_SEEN)
-                .setOrreryId(orreryId),
+                .setOrreryId(vadaId),
         )
         .build()
 
-    private fun setPaneScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setPaneScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { FIXED_NOW_SECONDS }) }
         }
     }
 
     /** Answers each usage read with the next of [reads], and a read past the last with the last. */
-    private fun serveUsage(server: FakeOrreryServer, vararg reads: List<UsageSessionTotalProto>) {
+    private fun serveUsage(server: FakeVadaServer, vararg reads: List<UsageSessionTotalProto>) {
         val answered = AtomicInteger()
         server.route(USAGE_PATH) { _ ->
             val index = minOf(answered.getAndIncrement(), reads.lastIndex)
@@ -289,16 +289,16 @@ class UsageSheetTest {
     }
 
     /** The session each usage read asked for, oldest first. */
-    private fun usageReads(server: FakeOrreryServer): List<String> =
+    private fun usageReads(server: FakeVadaServer): List<String> =
         server.requests.filter(::isUsageRead).map { UsageSessionTotalsRequest.parseFrom(it.body).session }
 
     private fun isUsageRead(request: RecordedRequest): Boolean = request.method == "POST" && request.rawPath == USAGE_PATH
 
-    private fun paneListRequests(server: FakeOrreryServer): Int =
+    private fun paneListRequests(server: FakeVadaServer): Int =
         server.requests.count { it.method == "POST" && it.rawPath == PANES_PATH }
 
     /** Waits until [count] reads have been asked, and each is answered: nothing is in flight, and the main thread has run it. */
-    private fun awaitReadsAnswered(server: FakeOrreryServer, count: Int) {
+    private fun awaitReadsAnswered(server: FakeVadaServer, count: Int) {
         composeRule.awaitUntil("$count usage read(s) answered") {
             usageReads(server).size >= count && Quiescence.inFlight() == null
         }
@@ -327,14 +327,14 @@ class UsageSheetTest {
 
     @Test
     fun theReadoutAndTheSheetShowTheSessionsFiguresAfterATap() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, state = { "done" })
             serveUsage(server, SESSION_TOTALS)
             setPaneScreen(server)
 
             composeRule.awaitExactlyOne(hasTestTag(READOUT) and hasText("usage \$3.77"))
             composeRule.onAllNodesWithTag("head-context").assertCountEquals(1)
-            assertEquals(listOf(PANE_ORRERY_ID), usageReads(server))
+            assertEquals(listOf(PANE_VADA_ID), usageReads(server))
 
             openSheet()
 
@@ -357,7 +357,7 @@ class UsageSheetTest {
 
     @Test
     fun aSessionWhoseKindCostsAreNotKnownDrawsItsKindsAsTokensAlone() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, state = { "done" })
             serveUsage(server, UNSUMMED_TOTALS)
             setPaneScreen(server)
@@ -375,7 +375,7 @@ class UsageSheetTest {
 
     @Test
     fun aPaneWithNoTotalsDrawsNoReadout() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, state = { "done" })
             serveUsage(server, emptyList())
             setPaneScreen(server)
@@ -389,7 +389,7 @@ class UsageSheetTest {
 
     @Test
     fun aPaneWhoseUsageReadFailsDrawsNoReadout() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             servePane(server, state = { "done" })
             server.fail(USAGE_PATH, Code.UNAVAILABLE, "usage is unavailable")
             setPaneScreen(server)
@@ -397,15 +397,15 @@ class UsageSheetTest {
             composeRule.awaitExactlyOne(hasTestTag("head-context"))
             awaitReadsAnswered(server, count = 1)
 
-            assertEquals(listOf(PANE_ORRERY_ID), usageReads(server))
+            assertEquals(listOf(PANE_VADA_ID), usageReads(server))
             composeRule.onAllNodesWithTag(READOUT).assertCountEquals(0)
         }
     }
 
     @Test
-    fun aPaneWithoutAnOrreryIdMakesNoRead() {
-        FakeOrreryServer().use { server ->
-            servePane(server, state = { "done" }, orreryId = "")
+    fun aPaneWithoutAVadaIdMakesNoRead() {
+        FakeVadaServer().use { server ->
+            servePane(server, state = { "done" }, vadaId = "")
             serveUsage(server, SESSION_TOTALS)
             setPaneScreen(server)
 
@@ -419,14 +419,14 @@ class UsageSheetTest {
 
     @Test
     fun aPaneReadsOnOpenAndAgainWhenItsTurnEndsAndTheSheetAndReadoutShowTheSecondRead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val turnEnded = AtomicBoolean(false)
             servePane(server, state = { if (turnEnded.get()) "done" else "working" })
             serveUsage(server, SESSION_TOTALS, SUBSCRIPTION_TOTALS)
             setPaneScreen(server)
 
             composeRule.awaitExactlyOne(hasTestTag(READOUT) and hasText("usage \$3.77"))
-            assertEquals(listOf(PANE_ORRERY_ID), usageReads(server))
+            assertEquals(listOf(PANE_VADA_ID), usageReads(server))
             openSheet()
             assertSessionSheet(list = "\$3.77", requests = "at list price · 420 requests", billed = "billed \$2.79")
 
@@ -438,7 +438,7 @@ class UsageSheetTest {
                 requests = "at list price · 190 requests",
                 billed = "billed \$0.00 · subscription",
             )
-            assertEquals(listOf(PANE_ORRERY_ID, PANE_ORRERY_ID), usageReads(server))
+            assertEquals(listOf(PANE_VADA_ID, PANE_VADA_ID), usageReads(server))
 
             // The pane is still polled after its turn ends, and no further read follows.
             val polls = paneListRequests(server)
@@ -449,7 +449,7 @@ class UsageSheetTest {
 
     @Test
     fun aSessionReadsOnOpenAndAgainWhenItsTurnEndsAndTheSheetAndReadoutShowTheSecondRead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             // The first stream says the session is working and ends cleanly; the screen reconnects, and the next stream
             // says the turn has ended.
             val streams = AtomicInteger()
@@ -479,8 +479,8 @@ class UsageSheetTest {
         }
     }
 
-    private fun setSessionScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setSessionScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, clock = { FIXED_NOW_SECONDS }) }
         }

@@ -10,7 +10,7 @@ import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.ServerSettings
 import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.FakeVadaServer
 import io.github.joshsymonds.orrery.api.InboxAlert
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.RecordedRequest
@@ -49,10 +49,10 @@ import org.unifiedpush.android.connector.data.PushMessage
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class OrreryPushServiceTest {
+class VadaPushServiceTest {
     private val application = ApplicationProvider.getApplicationContext<Context>()
     private val manager = application.getSystemService(NotificationManager::class.java)
-    private val server = FakeOrreryServer()
+    private val server = FakeVadaServer()
     private val inbox = FakeInbox(server)
     private val service: OrreryPushService =
         Robolectric.buildService(OrreryPushService::class.java).create().get()

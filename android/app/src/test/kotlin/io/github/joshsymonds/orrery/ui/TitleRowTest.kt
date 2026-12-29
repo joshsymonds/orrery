@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 
 private const val BACK_TAG = "title-back"
 private const val ACTION_TAG = "synthetic-action"
-private val CRUMBS = listOf(Crumb("orrery"), Crumb("slug"))
+private val CRUMBS = listOf(Crumb("Vada"), Crumb("slug"))
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -43,28 +43,28 @@ class TitleRowTest {
 
     @Test
     fun earlierCrumbCallsItsOnGo() {
-        var orreryGoes = 0
+        var vadaGoes = 0
         var slugGoes = 0
-        setRow(crumbs = listOf(Crumb("orrery", onGo = { orreryGoes++ }), Crumb("slug", onGo = { slugGoes++ })))
+        setRow(crumbs = listOf(Crumb("Vada", onGo = { vadaGoes++ }), Crumb("slug", onGo = { slugGoes++ })))
 
         composeRule.onNodeWithTag("crumb:0").performClick()
 
-        assertEquals(1, orreryGoes)
+        assertEquals(1, vadaGoes)
         assertEquals(0, slugGoes)
     }
 
     @Test
     fun lastCrumbHasNoClickAction() {
-        setRow(crumbs = listOf(Crumb("orrery", onGo = {}), Crumb("slug", onGo = {})))
+        setRow(crumbs = listOf(Crumb("Vada", onGo = {}), Crumb("slug", onGo = {})))
 
         composeRule.onNodeWithTag("crumb:1").assertHasNoClickAction()
     }
 
     @Test
-    fun crumbsReadOrreryThenSlugWithAnArrowBetween() {
+    fun crumbsReadVadaThenSlugWithAnArrowBetween() {
         setRow(crumbs = CRUMBS)
 
-        composeRule.onNodeWithTag("crumb:0").assertTextEquals("orrery")
+        composeRule.onNodeWithTag("crumb:0").assertTextEquals("Vada")
         composeRule.onNodeWithTag("crumb:1").assertTextEquals("slug")
         val first = composeRule.onNodeWithTag("crumb:0").fetchSemanticsNode().boundsInRoot
         val arrow = composeRule.onNodeWithText("›").fetchSemanticsNode().boundsInRoot

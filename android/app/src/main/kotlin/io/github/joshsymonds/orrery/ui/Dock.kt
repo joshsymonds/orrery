@@ -29,13 +29,13 @@ import androidx.compose.ui.unit.Dp
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.MessageReceipt
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.PendingItem
 import io.github.joshsymonds.orrery.api.QueuedItem
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.WaitingItem
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import java.io.IOException
 import java.time.ZoneId
 import java.util.UUID
@@ -74,7 +74,7 @@ private const val INTERRUPT_FAILED = "could not interrupt"
 fun Dock(
     facts: DockFacts,
     nowSeconds: Long,
-    client: OrreryClient,
+    client: VadaClient,
     draft: DockDraft,
     send: (String) -> SentMessage,
     sendWithId: (String, String) -> SentMessage = { text, _ -> send(text) },
@@ -158,7 +158,7 @@ fun Dock(
                 try {
                     client.stop(id)
                     null
-                } catch (error: OrreryCallException) {
+                } catch (error: VadaCallException) {
                     if (error.code == Code.NOT_FOUND) null else STOP_NOT_SENT
                 } catch (_: IOException) {
                     STOP_NOT_SENT
@@ -174,7 +174,7 @@ fun Dock(
                 try {
                     client.resume(id)
                     null
-                } catch (error: OrreryCallException) {
+                } catch (error: VadaCallException) {
                     DockLines.resumeRefused(error.message.orEmpty())
                 } catch (_: IOException) {
                     DockLines.resumeUnknown
@@ -199,7 +199,7 @@ fun Dock(
                     draft.append(held)
                     note = DockLines.sendNowHeld(held.size)
                 }
-            } catch (_: OrreryCallException) {
+            } catch (_: VadaCallException) {
                 note = DockLines.sendRefused
             } catch (_: IOException) {
                 note = DockLines.sendUnknown
@@ -256,22 +256,22 @@ fun Dock(
         sent
     }
 
-    val shape = RoundedCornerShape(OrreryTokens.Radius.three)
+    val shape = RoundedCornerShape(VadaTokens.Radius.three)
     Column(
         modifier = modifier
             .testTag("dock")
             .fillMaxWidth()
             .clip(shape)
-            .background(OrreryTokens.Surface.well)
+            .background(VadaTokens.Surface.well)
             .drawBehind {
                 drawRect(
                     color = railColour(line.tone),
-                    size = Size(OrreryTokens.Size.rail.toPx(), size.height),
+                    size = Size(VadaTokens.Size.rail.toPx(), size.height),
                 )
             }
-            .border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, shape),
+            .border(VadaTokens.Size.hairline, VadaTokens.Line.firm, shape),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(start = OrreryTokens.Size.rail)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = VadaTokens.Size.rail)) {
             DockStateLine(
                 line = line,
                 onInterrupt = { interrupt() },
@@ -285,9 +285,9 @@ fun Dock(
                     modifier = Modifier
                         .testTag(WAITS_TAG)
                         .fillMaxWidth()
-                        .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
-                    color = OrreryTokens.Role.engine,
-                    style = OrreryTokens.Type.small,
+                        .padding(horizontal = VadaTokens.Space.twelve, vertical = VadaTokens.Space.four),
+                    color = VadaTokens.Role.engine,
+                    style = VadaTokens.Type.small,
                 )
             }
             if (rows.isNotEmpty()) {
@@ -331,18 +331,18 @@ fun Dock(
  * rail is the firm line's.
  */
 private fun railColour(tone: String): Color = when (tone) {
-    "working" -> OrreryTokens.State.working
-    "waiting" -> OrreryTokens.State.waiting
-    "done" -> OrreryTokens.State.done
-    "interrupted", "interrupting", "lost" -> OrreryTokens.State.interrupted
-    "failed" -> OrreryTokens.State.failed
-    else -> OrreryTokens.Line.firm
+    "working" -> VadaTokens.State.working
+    "waiting" -> VadaTokens.State.waiting
+    "done" -> VadaTokens.State.done
+    "interrupted", "interrupting", "lost" -> VadaTokens.State.interrupted
+    "failed" -> VadaTokens.State.failed
+    else -> VadaTokens.Line.firm
 }
 
 /** The hairline between two parts of the dock. */
 @Composable
 private fun DockDivider() {
-    Box(modifier = Modifier.fillMaxWidth().height(OrreryTokens.Size.hairline).background(OrreryTokens.Line.soft))
+    Box(modifier = Modifier.fillMaxWidth().height(VadaTokens.Size.hairline).background(VadaTokens.Line.soft))
 }
 
 private fun noteLine(text: String): @Composable () -> Unit = { DockNote(text) }
@@ -352,8 +352,8 @@ private fun DockNote(text: String) {
     Text(
         text = text,
         modifier = Modifier.fillMaxWidth(),
-        color = OrreryTokens.Ink.three,
-        style = OrreryTokens.Type.small,
+        color = VadaTokens.Ink.three,
+        style = VadaTokens.Type.small,
     )
 }
 
@@ -370,7 +370,7 @@ private suspend fun <T : Any> callOrNull(call: () -> T): T? = withContext(Dispat
 private class SentEscape(val answer: KeysResult, val later: Flow<MessageReceipt>?)
 
 /** Sends an Escape to the pane [paneId] on [paneHost]. Its later receipts are taken here, as the send returns. */
-private fun sendEscape(client: OrreryClient, paneId: String, paneHost: String): SentEscape {
+private fun sendEscape(client: VadaClient, paneId: String, paneHost: String): SentEscape {
     val answer = client.sendKeys(paneId, paneHost, listOf(ESCAPE), null)
     return SentEscape(answer, (answer as? KeysResult.Queued)?.let { client.receipts.laterReceipts(it.messageId) })
 }

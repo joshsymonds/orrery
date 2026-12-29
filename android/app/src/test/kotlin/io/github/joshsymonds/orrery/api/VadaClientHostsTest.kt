@@ -16,10 +16,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class OrreryClientHostsTest {
+class VadaClientHostsTest {
     @Test
     fun paneCarriesItsUnreachableFlagAsServed() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 PANES_LIST,
                 PanesListResponse.newBuilder()
@@ -28,7 +28,7 @@ class OrreryClientHostsTest {
                     .build(),
             )
 
-            val panes = OrreryClient(server.baseUrl).panes().map { it.id to it.unreachable }
+            val panes = VadaClient(server.baseUrl).panes().map { it.id to it.unreachable }
 
             assertEquals(listOf("%14" to true, "%15" to false), panes)
         }
@@ -36,7 +36,7 @@ class OrreryClientHostsTest {
 
     @Test
     fun headlessSessionCarriesTheHostItRunsOnAsServed() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 LIST_HEADLESS,
                 ListHeadlessResponse.newBuilder()
@@ -44,7 +44,7 @@ class OrreryClientHostsTest {
                     .build(),
             )
 
-            val session = OrreryClient(server.baseUrl).headless().single()
+            val session = VadaClient(server.baseUrl).headless().single()
 
             assertEquals("example-remote", session.host)
         }
@@ -52,7 +52,7 @@ class OrreryClientHostsTest {
 
     @Test
     fun hostStatusCarriesEachHostsEntriesInServerOrderWithReachable() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 HOST_STATUS,
                 HostStatusResponse.newBuilder()
@@ -62,7 +62,7 @@ class OrreryClientHostsTest {
                     .build(),
             )
 
-            val hosts = OrreryClient(server.baseUrl).host()?.hosts
+            val hosts = VadaClient(server.baseUrl).host()?.hosts
 
             assertEquals(
                 listOf(
@@ -76,7 +76,7 @@ class OrreryClientHostsTest {
 
     @Test
     fun proposeReturnsTheServersProposalsInItsOrder() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(
                 PROPOSE,
                 ProposeResponse.newBuilder()
@@ -89,7 +89,7 @@ class OrreryClientHostsTest {
                     .build(),
             )
 
-            val proposals = OrreryClient(server.baseUrl).propose("example prompt")
+            val proposals = VadaClient(server.baseUrl).propose("example prompt")
 
             assertEquals("example prompt", ProposeRequest.parseFrom(server.requests.single().body).text)
             assertEquals(
@@ -104,10 +104,10 @@ class OrreryClientHostsTest {
 
     @Test
     fun startSendsTheHostItStartsOn() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(START, StartResponse.newBuilder().setId(SESSION_ID).build())
 
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
 
             val id = client.start("/example/projects/beta", "Example prompt.", SESSION_ID, "example-remote")
 

@@ -13,11 +13,11 @@ import androidx.compose.ui.graphics.toArgb
 internal class TabAccent(val color: Color, val glyph: String)
 
 // Indices are stored on the phone. Append colours here and keep the order for new tabs separate.
-internal val vadaRibbon = with(OrreryTokens.Palette) {
+internal val vadaRibbon = with(VadaTokens.Palette) {
     listOf(bandPink, bandOrange, bandGold, bandGreen, bandBlue, bandViolet)
 }
 
-internal val tabPalette = with(OrreryTokens.Palette) {
+internal val tabPalette = with(VadaTokens.Palette) {
     listOf(
         TabAccent(tabRose, "M1 4L8.6 18Q12 24 15.4 18L23 4M5.4 4L11 14Q12 16 13 14L18.6 4M9.7 4L12 8L14.3 4"),
         TabAccent(tabAmber, "M1 20L10 4M7 20L16 4M13 20L22 4"),
@@ -36,57 +36,57 @@ internal val tabAssignmentOrder = listOf(0, 2, 4, 1, 3, 6, 5, 7, 8, 9)
 
 // The workspace shares provider and quota-window colours with the desktop usage bar.
 internal object UsageColors {
-    val gemini = OrreryTokens.Palette.blue
-    val claude = OrreryTokens.Palette.peach
-    val codex = OrreryTokens.Palette.teal
-    val muse = OrreryTokens.Palette.mauve
-    val current = OrreryTokens.Palette.blue
-    val weekly = OrreryTokens.Palette.mauve
-    val additional = OrreryTokens.Palette.teal
-    val active = OrreryTokens.Palette.teal
+    val gemini = VadaTokens.Palette.blue
+    val claude = VadaTokens.Palette.peach
+    val codex = VadaTokens.Palette.teal
+    val muse = VadaTokens.Palette.mauve
+    val current = VadaTokens.Palette.blue
+    val weekly = VadaTokens.Palette.mauve
+    val additional = VadaTokens.Palette.teal
+    val active = VadaTokens.Palette.teal
 }
 
-val OrreryColorScheme = darkColorScheme(
-    background = OrreryTokens.Surface.page,
-    onBackground = OrreryTokens.Ink.one,
-    surface = OrreryTokens.Surface.raised,
-    onSurface = OrreryTokens.Ink.one,
-    surfaceVariant = OrreryTokens.Surface.pressed,
-    onSurfaceVariant = OrreryTokens.Ink.two,
-    surfaceDim = OrreryTokens.Surface.side,
-    surfaceBright = OrreryTokens.Surface.pressed,
-    surfaceContainerLowest = OrreryTokens.Surface.side,
-    surfaceContainerLow = OrreryTokens.Surface.well,
-    surfaceContainer = OrreryTokens.Surface.overlay,
-    surfaceContainerHigh = OrreryTokens.Surface.raised,
-    surfaceContainerHighest = OrreryTokens.Surface.pressed,
-    surfaceTint = OrreryTokens.Surface.raised,
-    inverseSurface = OrreryTokens.Ink.one,
-    inverseOnSurface = OrreryTokens.Surface.page,
-    primary = OrreryTokens.Role.primary,
-    onPrimary = OrreryTokens.Ink.onAccent,
-    outline = OrreryTokens.Line.firm,
-    outlineVariant = OrreryTokens.Line.soft,
-    error = OrreryTokens.Role.bad,
-    onError = OrreryTokens.Ink.onAccent,
+val VadaColorScheme = darkColorScheme(
+    background = VadaTokens.Surface.page,
+    onBackground = VadaTokens.Ink.one,
+    surface = VadaTokens.Surface.raised,
+    onSurface = VadaTokens.Ink.one,
+    surfaceVariant = VadaTokens.Surface.pressed,
+    onSurfaceVariant = VadaTokens.Ink.two,
+    surfaceDim = VadaTokens.Surface.side,
+    surfaceBright = VadaTokens.Surface.pressed,
+    surfaceContainerLowest = VadaTokens.Surface.side,
+    surfaceContainerLow = VadaTokens.Surface.well,
+    surfaceContainer = VadaTokens.Surface.overlay,
+    surfaceContainerHigh = VadaTokens.Surface.raised,
+    surfaceContainerHighest = VadaTokens.Surface.pressed,
+    surfaceTint = VadaTokens.Surface.raised,
+    inverseSurface = VadaTokens.Ink.one,
+    inverseOnSurface = VadaTokens.Surface.page,
+    primary = VadaTokens.Role.primary,
+    onPrimary = VadaTokens.Ink.onAccent,
+    outline = VadaTokens.Line.firm,
+    outlineVariant = VadaTokens.Line.soft,
+    error = VadaTokens.Role.bad,
+    onError = VadaTokens.Ink.onAccent,
 )
 
-val OrreryShapes = Shapes(
-    extraSmall = RoundedCornerShape(OrreryTokens.Radius.one),
-    small = RoundedCornerShape(OrreryTokens.Radius.two),
-    medium = RoundedCornerShape(OrreryTokens.Radius.two),
-    large = RoundedCornerShape(OrreryTokens.Radius.three),
-    extraLarge = RoundedCornerShape(OrreryTokens.Radius.three),
+val VadaShapes = Shapes(
+    extraSmall = RoundedCornerShape(VadaTokens.Radius.one),
+    small = RoundedCornerShape(VadaTokens.Radius.two),
+    medium = RoundedCornerShape(VadaTokens.Radius.two),
+    large = RoundedCornerShape(VadaTokens.Radius.three),
+    extraLarge = RoundedCornerShape(VadaTokens.Radius.three),
 )
 
 @Composable
-fun OrreryTheme(content: @Composable () -> Unit) {
+fun VadaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = OrreryColorScheme,
-        typography = OrreryTypography,
-        shapes = OrreryShapes,
+        colorScheme = VadaColorScheme,
+        typography = VadaTypography,
+        shapes = VadaShapes,
         content = {
-            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides OrreryTokens.Size.controlTouch) {
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides VadaTokens.Size.controlTouch) {
                 content()
             }
         },

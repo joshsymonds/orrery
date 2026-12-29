@@ -12,8 +12,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
@@ -50,15 +50,15 @@ class SheetCloseTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private fun setSession(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setSession(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, clock = { NOW }) }
         }
     }
 
     /** Streams the headless session [SESSION_ID], with [runningTask] running. */
-    private fun serveSession(server: FakeOrreryServer) {
+    private fun serveSession(server: FakeVadaServer) {
         val session = HeadlessSession.newBuilder()
             .setId(SESSION_ID)
             .setDir(REPOSITORY)
@@ -116,7 +116,7 @@ class SheetCloseTest {
 
     @Test
     fun sheetCloseIsTheXAtTheRightOfTheHead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             setSession(server)
             openSheetFromItsLine()
@@ -134,7 +134,7 @@ class SheetCloseTest {
 
     @Test
     fun sheetCloseClosesTheSheetAndItsBracketAndUnselectsTheLine() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             setSession(server)
             openSheetFromItsLine()
@@ -151,7 +151,7 @@ class SheetCloseTest {
 
     @Test
     fun sheetCloseBackClosesTheSheetAndKeepsTheConversation() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serveSession(server)
             setSession(server)
             openSheetFromItsLine()

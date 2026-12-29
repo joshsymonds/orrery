@@ -7,9 +7,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryCallException
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaCallException
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
@@ -47,7 +47,7 @@ class DeviceIdentityDroidTest {
     val composeRule = mainThreadEmptyComposeRule()
 
     private lateinit var context: Context
-    private lateinit var server: FakeOrreryServer
+    private lateinit var server: FakeVadaServer
     private lateinit var inbox: FakeInbox
 
     /** Every activity a test started, destroyed after it so no start outlives its test. */
@@ -59,7 +59,7 @@ class DeviceIdentityDroidTest {
         for (name in listOf("orrery-settings", "orrery-push", "orrery-device")) {
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
-        server = FakeOrreryServer()
+        server = FakeVadaServer()
         inbox = FakeInbox(server)
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, PanesListResponse.getDefaultInstance())
@@ -118,8 +118,8 @@ class DeviceIdentityDroidTest {
         server.fail(PANES_PATH, Code.UNAUTHENTICATED, REFUSAL)
         val identity = DeviceIdentity(context)
 
-        val refusal = assertThrows(OrreryCallException::class.java) {
-            OrreryClient(server.baseUrl, device = identity).panes()
+        val refusal = assertThrows(VadaCallException::class.java) {
+            VadaClient(server.baseUrl, device = identity).panes()
         }
 
         assertEquals(Code.UNAUTHENTICATED, refusal.code)
@@ -134,8 +134,8 @@ class DeviceIdentityDroidTest {
         server.fail(PANES_PATH, Code.UNAUTHENTICATED, REFUSAL)
         server.fail(DEVICES_REGISTER_PATH, Code.UNAUTHENTICATED, REFUSAL)
 
-        assertThrows(OrreryCallException::class.java) {
-            OrreryClient(server.baseUrl, device = DeviceIdentity(context)).panes()
+        assertThrows(VadaCallException::class.java) {
+            VadaClient(server.baseUrl, device = DeviceIdentity(context)).panes()
         }
 
         assertEquals(1, server.requests.count { it.rawPath == DEVICES_REGISTER_PATH })
@@ -149,8 +149,8 @@ class DeviceIdentityDroidTest {
         PushRegistration(settings, PushPreferences(context)).register(ENDPOINT, PUBLIC_KEY, AUTH_SECRET)
         server.fail(PANES_PATH, Code.UNAUTHENTICATED, REFUSAL)
 
-        assertThrows(OrreryCallException::class.java) {
-            OrreryClient(server.baseUrl, device = settings.device).panes()
+        assertThrows(VadaCallException::class.java) {
+            VadaClient(server.baseUrl, device = settings.device).panes()
         }
 
         assertEquals(ENDPOINT, inbox.registered.single().push)
@@ -161,7 +161,7 @@ class DeviceIdentityDroidTest {
         server.respond(PUSH_REGISTER_PATH, RegisterResponse.getDefaultInstance())
         val settings = ServerSettings(context)
         val id = settings.device.id
-        val client = OrreryClient(server.baseUrl, device = settings.device)
+        val client = VadaClient(server.baseUrl, device = settings.device)
 
         client.registerDevice(push = ENDPOINT)
         client.panes()

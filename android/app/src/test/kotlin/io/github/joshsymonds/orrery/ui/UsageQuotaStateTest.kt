@@ -3,8 +3,8 @@ package io.github.joshsymonds.orrery.ui
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.Lifecycle
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.UsageReplayStep
@@ -40,11 +40,11 @@ class UsageQuotaStateTest {
 
     private val scenarios = usageReplay().associateBy { it.key }
 
-    private fun FakeOrreryServer.reader(environment: UsageReadEnvironment): UsageReads {
+    private fun FakeVadaServer.reader(environment: UsageReadEnvironment): UsageReads {
         respond(ACCOUNTS, AccountsListResponse.getDefaultInstance())
         respond(ROUTES, RoutesGetResponse.getDefaultInstance())
         respond(SPEND, UsageSpendResponse.getDefaultInstance())
-        return UsageReads(OrreryClient(baseUrl), environment)
+        return UsageReads(VadaClient(baseUrl), environment)
     }
 
     private val UsageReads.state get() = quota.presentation.value
@@ -54,7 +54,7 @@ class UsageQuotaStateTest {
         val steps = scenarios.getValue("withdrawal").steps
         val legacy = scenarios.getValue("legacy").steps.single()
         val environment = UsageReadEnvironment(now = { steps.first().now })
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             val reads = server.reader(environment)
             suspend fun read(response: UsageReadingsResponse) {
                 server.respond(READINGS, response)
@@ -111,7 +111,7 @@ class UsageQuotaStateTest {
             read(revision(Long.MAX_VALUE))
             assertEquals(1uL shl 63, reads.state.revision)
 
-            FakeOrreryServer().use { other ->
+            FakeVadaServer().use { other ->
                 val switched = other.reader(environment)
                 other.respond(READINGS, revision(0))
                 switched.read()
@@ -138,12 +138,12 @@ class UsageQuotaStateTest {
         owner.lifecycle.currentState = Lifecycle.State.STARTED
         var clock = steps.getValue("initial").now
         val environment = UsageReadEnvironment(lifecycle = owner.lifecycle, now = { clock })
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             server.respond(ACCOUNTS, AccountsListResponse.getDefaultInstance())
             server.respond(ROUTES, RoutesGetResponse.getDefaultInstance())
             server.respond(SPEND, UsageSpendResponse.getDefaultInstance())
             server.respond(READINGS, steps.getValue("initial").response!!)
-            val client = OrreryClient(server.baseUrl)
+            val client = VadaClient(server.baseUrl)
             lateinit var reads: UsageReads
             composeRule.mainClock.autoAdvance = false
             composeRule.setContent {
@@ -247,7 +247,7 @@ class UsageQuotaStateTest {
             var clock = scenario.steps.first().now
             var actions = scenario.storedActions
             val environment = UsageReadEnvironment(now = { clock }, capabilities = { actions })
-            FakeOrreryServer().use { server ->
+            FakeVadaServer().use { server ->
                 val reads = server.reader(environment)
                 for (step in scenario.steps) {
                     clock = step.now

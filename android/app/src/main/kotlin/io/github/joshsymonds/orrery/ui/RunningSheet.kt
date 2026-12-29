@@ -19,8 +19,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.ConversationItem
-import io.github.joshsymonds.orrery.ui.theme.OrreryMono
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.VadaMono
+import io.github.joshsymonds.orrery.ui.theme.VadaTokens
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import java.time.ZoneId
@@ -112,27 +112,27 @@ internal fun RunningThingBody(thing: RunningThing, now: Long, zone: ZoneId = Zon
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(OrreryTokens.Space.sixteen),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            .padding(VadaTokens.Space.sixteen),
+        verticalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
     ) {
-        RunningSection(if (shell) Glyph.SHELL else Glyph.AGENT, "What it is for", OrreryTokens.Ink.three)
+        RunningSection(if (shell) Glyph.SHELL else Glyph.AGENT, "What it is for", VadaTokens.Ink.three)
         if (shell) {
             Text(
                 thing.brief,
                 modifier = Modifier.testTag(RUNNING_BRIEF_TAG),
-                style = OrreryTokens.Type.small.copy(fontFamily = OrreryMono),
-                color = OrreryTokens.Ink.one,
+                style = VadaTokens.Type.small.copy(fontFamily = VadaMono),
+                color = VadaTokens.Ink.one,
             )
         } else {
             // The brief is read as one thing, its blocks merged, as a shell's command is one line.
             MarkdownBody(
                 parseMarkdown(thing.brief),
                 Modifier.testTag(RUNNING_BRIEF_TAG).semantics(mergeDescendants = true) {},
-                color = OrreryTokens.Ink.one,
+                color = VadaTokens.Ink.one,
             )
         }
         InlineNote(startedWords(thing, zone), NoteTone.Quiet, Modifier.testTag(RUNNING_STARTER_TAG))
-        RunningSection(Glyph.CLOCK, "What it is doing", OrreryTokens.Role.live)
+        RunningSection(Glyph.CLOCK, "What it is doing", VadaTokens.Role.live)
         if (thing.calls.isNotEmpty()) {
             RunningCalls(thing.calls, clock(now - thing.started))
         } else {
@@ -165,7 +165,7 @@ private fun RunningReport(thing: RunningThing, now: Long) {
     val shell = thing.kind == RunKind.SHELL
     Row(
         modifier = Modifier.fillMaxWidth().testTag(RUNNING_DOING_TAG),
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val elapsed = clock(now - thing.started)
@@ -175,20 +175,20 @@ private fun RunningReport(thing: RunningThing, now: Long) {
             val rest = thing.doing.substringAfter(' ', "")
             Text(
                 transcriptToolName(tool),
-                style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                color = OrreryTokens.Ink.two,
+                style = VadaTokens.Type.small.copy(fontWeight = VadaTokens.Font.Weight.bold),
+                color = VadaTokens.Ink.two,
             )
             Text(
                 commandPreview(tool, rest, clipped = true),
                 modifier = Modifier.weight(1f),
-                style = OrreryTokens.Type.small.copy(fontFamily = OrreryMono),
-                color = OrreryTokens.Ink.two,
+                style = VadaTokens.Type.small.copy(fontFamily = VadaMono),
+                color = VadaTokens.Ink.two,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(elapsed, style = OrreryTokens.Type.small, color = OrreryTokens.Role.live)
+            Text(elapsed, style = VadaTokens.Type.small, color = VadaTokens.Role.live)
         } else {
-            Text("running for $elapsed", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            Text("running for $elapsed", style = VadaTokens.Type.small, color = VadaTokens.Ink.two)
         }
     }
 }
@@ -197,11 +197,11 @@ private fun RunningReport(thing: RunningThing, now: Long) {
 @Composable
 private fun RunningSection(glyph: Glyph, name: String, tone: Color) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = OrreryTokens.Space.eight),
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        modifier = Modifier.fillMaxWidth().padding(top = VadaTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(VadaTokens.Space.eight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlyphIcon(glyph, tone)
-        Text(name.inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+        Text(name.inLabelCase(), style = VadaTokens.Type.label, color = VadaTokens.Ink.three)
     }
 }

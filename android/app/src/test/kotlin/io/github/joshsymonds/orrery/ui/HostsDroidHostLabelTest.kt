@@ -4,8 +4,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.FakeVadaServer
+import io.github.joshsymonds.orrery.api.VadaClient
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
@@ -48,7 +48,7 @@ class HostsDroidHostLabelTest {
     @get:Rule
     val composeRule = mainThreadComposeRule()
 
-    private fun pane(id: String, host: String, cwd: String, orreryId: String): PaneProto = PaneProto.newBuilder()
+    private fun pane(id: String, host: String, cwd: String, vadaId: String): PaneProto = PaneProto.newBuilder()
         .setId(id)
         .setHost(host)
         .setSession("example-session")
@@ -64,7 +64,7 @@ class HostsDroidHostLabelTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(orreryId)
+        .setOrreryId(vadaId)
         .setClaudeSession("synthetic-claude-$id")
         .build()
 
@@ -82,7 +82,7 @@ class HostsDroidHostLabelTest {
 
     /** Serves the panes and headless sessions given, and [SERVING] as the host the server names. */
     private fun serve(
-        server: FakeOrreryServer,
+        server: FakeVadaServer,
         panes: List<PaneProto>,
         sessions: List<HeadlessSession>,
     ) {
@@ -93,8 +93,8 @@ class HostsDroidHostLabelTest {
     }
 
     /** The inbox on a fixed clock, made once outside the composition as the other screen tests make it. */
-    private fun setScreen(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+    private fun setScreen(server: FakeVadaServer) {
+        val client = VadaClient(server.baseUrl)
         composeRule.setContent {
             PaneListScreen(
                 client = client,
@@ -133,7 +133,7 @@ class HostsDroidHostLabelTest {
 
     @Test
     fun twoHostsInboxNamesEachCardsHostOnce() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(
                 server,
                 panes = listOf(pane("%1", SERVING, ALPHA, SERVING_SESSION), pane("%2", REMOTE, ALPHA, REMOTE_SESSION)),
@@ -163,7 +163,7 @@ class HostsDroidHostLabelTest {
 
     @Test
     fun oneHostInboxNamesTheServingHostOnEachCardHead() {
-        FakeOrreryServer().use { server ->
+        FakeVadaServer().use { server ->
             serve(
                 server,
                 panes = listOf(pane("%1", SERVING, ALPHA, SERVING_SESSION)),
