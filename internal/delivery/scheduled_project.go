@@ -113,18 +113,23 @@ func (c *Controller) validateRole(
 	if shared {
 		repo = l.Dir
 	}
-	if node, ok := l.Host.(commandNode); ok && env.GetVersion() != "" {
+	if node, ok := l.Host.(commandNode); ok {
 		answer, err := node.RunCommand(ctx, &wire.CommandWork{
 			Operation: wire.CommandOperation_COMMAND_OPERATION_CHECKOUT,
 			Execution: rand.Text(), Directory: l.Dir, Repository: repo, Comparison: base,
 		})
 		src := answer.GetSource()
 		id := src.GetCheckout()
-		if err == nil && src.GetRevision() == base && id.GetCommonId() != "" && id.GetAdminId() != "" {
+		if err == nil {
+			if src.GetRevision() != base || id.GetCommonId() == "" || id.GetAdminId() == "" {
+				return stale("incomplete checkout validation")
+			}
 			return c.bindRole(host, l.Dir, env, id)
 		}
-		if err != nil {
-			c.log.WarnContext(ctx, "could not bind remote checkout for ordinary scheduling", "error", err)
+		// These are the pre-CHECKOUT wire replies. Never downgrade a
+		// failed validation or a lost response to a check of HEAD alone.
+		if !legacyCheckout(err) {
+			return fmt.Errorf("validate remote checkout: %w", err)
 		}
 	}
 	if shared {
@@ -133,16 +138,35 @@ func (c *Controller) validateRole(
 	return validateRoleHead(ctx, l, base)
 }
 
+func legacyCheckout(err error) bool {
+	for errors.Unwrap(err) != nil {
+		err = errors.Unwrap(err)
+	}
+	return err.Error() == "node command: unknown command operation" || err.Error() == "command worker unavailable"
+}
+
 func (c *Controller) bindRole(host, dir string, env *v1.ProjectEnvironment, id *wire.CheckoutIdentity) error {
+	var copied copiedRole
+	err := readPrivate(c.roleRecord(host, dir), &copied)
+	if errors.Is(err, os.ErrNotExist) {
+		// An existing preparation or shared reader may predate tracking.
+		// The node validated the role, but reuse cannot establish a grant.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if copied.Common != id.CommonId || copied.Admin != id.AdminId {
+		return stale("remote workspace identity changed during placement")
+	}
+	if env.GetVersion() == "" || copied.Source == "" {
+		return nil
+	}
 	p, failure := c.approvedProfile(env.Version)
 	if failure != nil {
 		return failure
 	}
-	var copied copiedRole
-	if err := readPrivate(c.trackRole(host, dir, env).path, &copied); err != nil {
-		return err
-	}
-	if copied.Source != p.Source || copied.Common != id.CommonId || copied.Admin != id.AdminId {
+	if copied.Source != p.Source {
 		return stale("remote workspace identity changed during placement")
 	}
 	return persist(

@@ -100,6 +100,9 @@ func (c *Controller) releaseSnapshot(ctx context.Context, repo, host, dir, base 
 		remote, cancel := c.steps.DeliveryContext(ctx, host)
 		defer cancel()
 		err = discardSource(remote, portable.Location{Host: h, Dir: dir}, base)
+		if err == nil {
+			err = c.forgetRole(host, dir)
+		}
 	}
 	if err != nil && ctx.Err() == nil {
 		c.log.InfoContext(ctx, "kept review snapshot", "host", host, "directory", dir, "reason", err)

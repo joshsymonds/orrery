@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/portable"
 )
@@ -241,11 +242,16 @@ type copiedRole struct {
 	Source, Common, Admin string
 }
 
+func (c *Controller) roleRecord(host, dir string) string {
+	return profilePath(c.root, "copied-"+digestOf([]string{host, dir}))
+}
+
 func (c *Controller) trackRole(host, dir string, env *v1.ProjectEnvironment) roleTracking {
-	if env.GetVersion() == "" {
-		return roleTracking{}
+	t := roleTracking{path: c.roleRecord(host, dir)}
+	if env.GetVersion() != "" {
+		t.sourceKey = sourceKey(env)
 	}
-	return roleTracking{path: profilePath(c.root, "copied-"+digestOf([]string{host, dir})), sourceKey: sourceKey(env)}
+	return t
 }
 
 func (t roleTracking) source() func(string) error {
@@ -253,6 +259,9 @@ func (t roleTracking) source() func(string) error {
 		return nil
 	}
 	return func(id string) error {
+		if err := holder.PrepareDir(filepath.Dir(t.path)); err != nil {
+			return fmt.Errorf("prepare checkout records: %w", err)
+		}
 		return persist(t.path, copiedRole{Source: t.sourceKey, Common: id, Admin: id})
 	}
 }
