@@ -239,26 +239,98 @@ func TestWakeNestedRepair(t *testing.T) {
 		store.EngineAdd{ID: actor, Kind: store.KindStep},
 		store.StepAdd{ID: actor},
 		store.StepAdd{ID: "child", Caller: store.Caller{Session: actor}},
-		store.StepEnd{ID: "child", End: "failed"},
+		store.StepAdd{ID: "sibling", Caller: store.Caller{Session: actor}},
+		store.StepAdd{ID: "owed", Caller: store.Caller{Session: actor}},
+		store.StepAdd{ID: "running", Caller: store.Caller{Session: actor}},
 	}, now); err != nil {
 		t.Fatal(err)
 	}
-	c := Goals{DB: db}
-	w, err := c.digest(ctx, actor, []string{"child"})
+	c := &Goals{DB: db, Wake: func() {}}
+	for id, steps := range map[string][]string{
+		"consumed": {"child", "sibling"},
+		"pending":  {"child", "owed", "running"},
+	} {
+		if _, err := c.registerWake(ctx, actor, wake.Request{ID: id, Mode: "all", Steps: steps}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.StepEnd{ID: "child", End: "failed"},
+		store.StepEnd{ID: "sibling", End: "done"},
+		store.StepEnd{ID: "owed", End: "done"},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	// Leave the first wait settled and the second still holding child.
+	w, err := c.readWake(ctx, actor, wakeExplicit, "consumed")
+	if err != nil || w == nil {
+		t.Fatal(err)
+	}
+	w.Results, err = c.wakeResults(ctx, w)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.Kind = wakeExplicit
+	w.Status, w.Reason = wake.Evaluate(w.Request, now, w.Results, false)
 	if err = c.saveWake(ctx, w, now, true); err != nil {
 		t.Fatal(err)
 	}
-	pgtest.Exec(t, openStoreDB(t, path), "DELETE FROM caller_events WHERE session=$1 AND event='step:child'", actor)
+	pgtest.Exec(t, openStoreDB(t, path), "DELETE FROM caller_events WHERE session=$1", actor)
+	c = &Goals{DB: db, Wake: func() {}}
 	if err = c.PrepareWakes(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if owed, e := db.OwedStepEnds(ctx); e != nil || len(owed) != 0 {
-		t.Fatalf("replayed %v %v", owed, e)
+		t.Fatalf("before cancel %v %v", owed, e)
 	}
+	if _, err = c.cancelWake(ctx, actor, "pending", now); err != nil {
+		t.Fatal(err)
+	}
+	if owed, e := db.OwedStepEnds(ctx); e != nil || len(owed) != 1 || owed[0].Step.ID != "owed" {
+		t.Fatalf("after cancel %v %v", owed, e)
+	}
+}
+
+func TestWakeMixedOrder(t *testing.T) {
+	t.Parallel()
+	db, path := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	const actor = "caller"
+	addSessions(t, db, actor)
+	ms := func(n int) time.Time { return now.Add(time.Duration(n) * time.Millisecond) }
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.StepAdd{ID: "build", Caller: store.Caller{Session: actor}},
+		store.StepEnd{ID: "build", End: "done"},
+	}, ms(900)); err != nil {
+		t.Fatal(err)
+	}
+	at := map[string]time.Time{"early": ms(100), "late": ms(950), "tie": ms(900), "unknown": {}}
+	c := Goals{
+		DB: db, Wake: func() {},
+		Command: func(_ context.Context, _, id string) (string, time.Time, error) { return "passed", at[id], nil },
+		DeliverEvent: func(context.Context, DeliverRequest) error { return ErrSessionBusy },
+	}
+	check := func(id, want string) {
+		t.Helper()
+		r := wake.Request{ID: id, Steps: []string{"build"}, Commands: []string{id}, Outcome: "success"}
+		if _, err := c.registerWake(ctx, actor, r, ms(1000)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.passWakes(ctx, ms(1000)); err != nil {
+			t.Fatal(err)
+		}
+		w, err := c.readWake(ctx, actor, wakeExplicit, id)
+		if err != nil || w == nil || w.Status != wakeFired || !strings.Contains(w.Reason, want) {
+			t.Errorf("%s: want %s, got %+v %v", id, want, w, err)
+		}
+	}
+	check("early", "success command:early")
+	check("late", "success step:build")
+	check("tie", "order unknown")
+	check("unknown", "order unknown")
+	// Before upgrade a completed step had only a whole-second timestamp.
+	pgtest.Exec(t, openStoreDB(t, path), "DELETE FROM scheduling_records WHERE key='step-clock/build'")
+	at["prior"] = ms(400)
+	check("prior", "order unknown")
 }
 
 type retryGoalInterrupt struct{ goalInterruptDriver }
