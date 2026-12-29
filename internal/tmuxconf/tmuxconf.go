@@ -49,12 +49,12 @@ func Print(out io.Writer, executable string) error {
 // checkPath returns an error when executable is empty or holds a byte outside [A-Za-z0-9/._+-].
 func checkPath(executable string) error {
 	if executable == "" {
-		return errors.New("Vada executable path is empty")
+		return errors.New("empty vada executable path")
 	}
 	for i := range len(executable) {
 		if !isPathByte(executable[i]) {
 			return fmt.Errorf(
-				"Vada executable path %q holds byte %q outside [A-Za-z0-9/._+-]",
+				"the vada executable path %q holds byte %q outside [A-Za-z0-9/._+-]",
 				executable,
 				executable[i],
 			)
