@@ -18,6 +18,19 @@ func startGoal(t *testing.T, now time.Time) goal.State {
 	return g
 }
 
+func restoreGoal(t *testing.T, g goal.State) goal.State {
+	t.Helper()
+	snapshot, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved goal.State
+	if err := json.Unmarshal(snapshot, &saved); err != nil {
+		t.Fatal(err)
+	}
+	return saved
+}
+
 func TestWaitSnapshot(t *testing.T) {
 	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
 	for name, input := range map[string]string{
@@ -35,18 +48,13 @@ func TestWaitSnapshot(t *testing.T) {
 			if err := g.Report(c, now); err != nil {
 				t.Fatal(err)
 			}
-			snapshot, err := json.Marshal(g)
-			if err != nil {
-				t.Fatal(err)
+			saved := restoreGoal(t, g)
+			want := now.Add(27 * time.Minute)
+			if name == "legacy" {
+				want = now.Add(time.Hour)
 			}
-			var saved struct {
-				ReconsiderAt time.Time `json:"reconsiderAt"`
-			}
-			if err := json.Unmarshal(snapshot, &saved); err != nil {
-				t.Fatal(err)
-			}
-			if !saved.ReconsiderAt.After(now) || name != "legacy" && !saved.ReconsiderAt.Equal(now.Add(27*time.Minute)) {
-				t.Fatalf("saved reconsideration time %v", saved.ReconsiderAt)
+			if !saved.ReconsiderAt.Equal(want) || saved.Dependency != c.Dependency || saved.WakeID != c.WakeID {
+				t.Fatalf("saved wait %+v, want reconsideration at %v", saved, want)
 			}
 		})
 	}
@@ -57,8 +65,8 @@ func TestUnchangedWaitBlocks(t *testing.T) {
 	g := startGoal(t, now)
 	wait := goal.Command{Status: "waiting", Dependency: "child", Progress: "started build"}
 	for turn := range 4 {
-		if turn > 0 {
-			g.Change("active", "build still running", now)
+		if turn > 0 && !g.Wake("build still running", now) {
+			t.Fatal("lost reconsideration")
 		}
 		if err := g.Report(wait, now); err != nil {
 			t.Fatal(err)
@@ -67,6 +75,7 @@ func TestUnchangedWaitBlocks(t *testing.T) {
 		if turn < 3 && g.Status != "waiting" {
 			t.Fatalf("stopped early at turn %d: %s", turn, g.Status)
 		}
+		g = restoreGoal(t, g)
 		now = now.Add(time.Hour)
 	}
 	if g.Status != "blocked" || g.Ready {
@@ -82,6 +91,7 @@ func TestInterruptedBlockStaysPaused(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.End(false, true, now)
+	g = restoreGoal(t, g)
 	for range 49 {
 		g.End(false, false, now)
 	}
@@ -156,11 +166,14 @@ func TestResumeUndatedWait(t *testing.T) {
 	now := time.Unix(100, 0)
 	for _, status := range []string{"paused", "blocked", "waiting"} {
 		g := goal.State{ID: "g", Status: status, Dependency: "child", Until: now.Add(time.Hour)}
+		g = restoreGoal(t, g)
+		if !g.ReconsiderAt.IsZero() {
+			t.Fatal("upgrade armed a timer without explicit resume")
+		}
 		if err := g.Control(goal.Command{Action: "resume"}, now); err != nil {
 			t.Fatal(err)
 		}
-		if g.Status != "waiting" || g.Dependency != "child" || !g.ReconsiderAt.After(now) ||
-			!g.ReconsiderAt.Before(g.Until) || g.Ready {
+		if g.Status != "waiting" || g.Dependency != "child" || !g.ReconsiderAt.Equal(now.Add(30*time.Minute)) || g.Ready {
 			t.Fatalf("missing bounded fallback for %s: %+v", status, g)
 		}
 	}
