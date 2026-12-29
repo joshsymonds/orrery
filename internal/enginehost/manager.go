@@ -299,7 +299,8 @@ type liveSession struct {
 	// order is held by the pump while it records a line, by Answer from its send until it has queued the working state, so
 	// every op an answer causes is queued after that state, and by deliver while it decides and writes a message, so the
 	// pump's turn ends and those decisions never interleave.
-	order sync.Mutex
+	order  sync.Mutex
+	bridge bridgePrompts
 	// followed is set for a session re-adopted over a remote host's follow (see readoption.followed). holderEnd is set once
 	// the exit of such a session that ends it by draining was read, so the session is drained rather than recorded (see
 	// drainEnded).
@@ -1665,7 +1666,7 @@ func (m *Manager) transmit(live *liveSession, text, writeID string) error {
 	if m.promptWritten != nil {
 		defer m.promptWritten(live.id)
 	}
-	if err := live.sess.Prompt(writeID, text); err != nil {
+	if err := live.prompt(store.HolderPrompt{WriteID: writeID, Text: text}); err != nil {
 		return fmt.Errorf("write prompt %s: %w", writeID, err)
 	}
 	return nil
@@ -1911,7 +1912,8 @@ func (m *Manager) OwnerInterrupt(ctx context.Context, id string) ([]string, erro
 	m.mu.Lock()
 	m.quiet[id] = struct{}{}
 	m.mu.Unlock()
-	if err = m.recordOwnerInterrupt(ctx, live); err != nil {
+	local, err := m.recordOwnerInterrupt(ctx, live)
+	if err != nil {
 		return nil, fmt.Errorf("interrupt session %s: %w", id, err)
 	}
 	var cancelled []string
@@ -1930,7 +1932,7 @@ func (m *Manager) OwnerInterrupt(ctx context.Context, id string) ([]string, erro
 	if err = m.releaseHeld(ctx, live); err != nil {
 		return nil, fmt.Errorf("interrupt session %s: %w", id, err)
 	}
-	return m.ownerTexts(ctx, id, cancelled)
+	return m.ownerTexts(ctx, id, append(cancelled, local...))
 }
 
 // releaseHeld records live done when a task that runs a model held it working and no turn runs: the owner's interrupt between
@@ -2008,14 +2010,15 @@ func (m *Manager) ownerTexts(ctx context.Context, id string, cancelled []string)
 // It writes under the session's order lock, so the record and a turn's end never interleave. A turn that runs is marked
 // as the owner's interrupt, which its end then reports (see noteTurnEndedLocked). A failed record is returned, and
 // nothing is sent. The caller holds no lock.
-func (m *Manager) recordOwnerInterrupt(ctx context.Context, live *liveSession) error {
+func (m *Manager) recordOwnerInterrupt(ctx context.Context, live *liveSession) ([]string, error) {
 	live.order.Lock()
 	defer live.order.Unlock()
 	m.mu.Lock()
 	turning := live.turning
 	m.mu.Unlock()
-	if err := m.writer.Commit(ctx, live.id, store.EngineInterrupt{ID: live.id, Turning: turning}); err != nil {
-		return fmt.Errorf("record interrupt: %w", err)
+	cancelled, err := m.cancelBridgePrompts(ctx, live, "", store.EngineInterrupt{ID: live.id, Turning: turning})
+	if err != nil {
+		return nil, fmt.Errorf("record interrupt: %w", err)
 	}
 	if turning {
 		m.mu.Lock()
@@ -2026,7 +2029,7 @@ func (m *Manager) recordOwnerInterrupt(ctx context.Context, live *liveSession) e
 		// idle interruption needs a separate wake to pause a waiting Goal.
 		m.wakeCron(live.id)
 	}
-	return nil
+	return cancelled, nil
 }
 
 // recordFailedInterrupt clears the owner's interrupt of live, whose interrupt failed, and stores it as engine_interrupt
@@ -2102,6 +2105,17 @@ func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, 
 	}
 	if err != nil {
 		return nil, fmt.Errorf("withdraw prompt %s from session %s: %w", promptID, id, err)
+	}
+	if roles.Bridged(live.sess.Harness) {
+		live.order.Lock()
+		local, cancelErr := m.cancelBridgePrompts(ctx, live, prompt.WriteID)
+		live.order.Unlock()
+		if cancelErr != nil {
+			return nil, cancelErr
+		}
+		if len(local) != 0 {
+			return []string{prompt.Text}, nil
+		}
 	}
 	cancelled, err := live.sess.CancelQueued(ctx, prompt.WriteID)
 	if err != nil {
@@ -2872,7 +2886,7 @@ func (m *Manager) sendPending(
 		live.sess.ExpectPrompt(prompt.WriteID)
 		m.setTurning(live, true)
 		m.metrics.PromptSent(ctx, role, "", int64(len(prompt.Text)))
-		if err = live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
+		if err = live.prompt(prompt); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
 		}
 	}
@@ -3623,6 +3637,9 @@ func (m *Manager) recordLine(
 	m.observeLine(ctx, live, line)
 	ops, recorded, reply := m.lineOps(ctx, live, rec, line, reply)
 	written := m.storeLine(ctx, live, line, ops)
+	if !live.step && roles.Bridged(live.sess.Harness) && slices.ContainsFunc(line.Events, advancesBridge) {
+		m.advanceBridge(ctx, live)
+	}
 	live.order.Unlock()
 	m.tellRecorded(ctx, live, recorded, written)
 	// A turn's end that leaves the session idle wakes the cron hook once the end is stored, so a refused cron

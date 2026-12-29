@@ -249,13 +249,13 @@ func (s *Session) Prompt(writeID, text string) error {
 		if err := s.transport.SendUserMessageWithUUID(writeID, text); err != nil {
 			return fmt.Errorf("session: send prompt: %w", err)
 		}
+		s.unanswered.written(writeID)
 		return nil
 	})
 	if err != nil {
 		s.unanswered.drop(writeID)
 		return err
 	}
-	s.unanswered.written(writeID)
 	return nil
 }
 
@@ -405,12 +405,18 @@ func (u *unansweredPrompts) observeTurn(event Event) {
 	}
 }
 
+// atBridge counts only prompts already sent. Expected prompts keep the
+// conversation working but cannot receive an interrupt. The caller holds mu.
+func (u *unansweredPrompts) atBridge() int {
+	return u.owed + len(u.open) - len(u.expected)
+}
+
 // A bridge runs one write at a time. Older bridges ignore the target,
 // so only send to those when no successor could already be in their queue.
 func (u *unansweredPrompts) interruptTarget(writes []string, bridge bool) string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if bridge && !u.targetedInterrupt && len(u.open)+u.owed != 1 {
+	if bridge && !u.targetedInterrupt && u.atBridge() != 1 {
 		return ""
 	}
 	for _, id := range writes {
