@@ -1,0 +1,198 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/joshsymonds/orrery/internal/goal"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/wake"
+)
+
+func TestWakeBusyCoverage(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	const actor = "director"
+	addSessions(t, db, actor)
+	busy, mandatory, stamp := true, false, "base"
+	var sent []string
+	c := Goals{DB: db, Wake: func() {},
+		Command: func(context.Context, string, string) (string, time.Time, error) { return "passed", now, nil },
+		Design:  func(context.Context, string, string) (string, bool, bool, error) { return stamp, true, mandatory, nil },
+		DeliverEvent: func(ctx context.Context, r DeliverRequest) error {
+			if busy {
+				return ErrSessionBusy
+			}
+			sent = append(sent, r.PromptID)
+			return startWakePrompt(ctx, db, r, now)
+		}}
+	if err := c.CommandPending(ctx, actor, "hit"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.registerWake(ctx, actor, wake.Request{ID: "optional", DesignID: "D"}, now); err != nil {
+		t.Fatal(err)
+	}
+	pass := func() {
+		t.Helper()
+		if _, err := c.passWakes(ctx, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stamp = "progress"
+	pass()
+	if _, err := c.registerWake(ctx, actor, wake.Request{ID: "batch", Commands: []string{"hit"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	busy, mandatory, stamp = false, true, "notice"
+	pass()
+	pass()
+	if !slices.Equal(sent, []string{"wake:batch"}) {
+		t.Fatalf("delivered %v", sent)
+	}
+}
+
+func TestWakeLegacyAndDigest(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	const actor = "legacy"
+	addSessions(t, db, actor)
+	ids := []string{"a", "b"}
+	for _, id := range ids {
+		if err := db.ApplyEngine(ctx, []store.EngineOp{store.StepAdd{ID: id, Agent: "research", Prompt: "check", Caller: store.Caller{Session: actor}}}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := Goals{DB: db, Wake: func() {}}
+	if _, err := c.wakeAction(ctx, actor, "wake_when", wake.Request{ID: "group", Steps: ids, Mode: "all"}); err != nil {
+		t.Error(err)
+	}
+	if _, err := c.wakeAction(ctx, actor, "wake_cancel", wake.Request{ID: "group"}); err != nil {
+		t.Error(err)
+	}
+	for _, id := range ids {
+		if err := db.ApplyEngine(ctx, []store.EngineOp{store.StepEnd{ID: id, End: "done", Status: "passed"}}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest, err := c.digest(ctx, actor, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.saveWake(ctx, digest, now, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.registerWake(ctx, actor, wake.Request{ID: digest.ID, At: now.Add(time.Hour).Format(time.RFC3339)}, now); err == nil {
+		t.Error("explicit wait shadowed digest")
+	}
+	view, err := c.inspectWake(ctx, actor, digest.ID)
+	if err != nil || !slices.Equal(view.(wakeView).Steps, ids) {
+		t.Fatalf("lookup %+v, %v", view, err)
+	}
+}
+
+func TestWakeGoalReceiptAccess(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	const actor = "director"
+	addSessions(t, db, actor)
+	var access error
+	c := Goals{DB: db, Wake: func() {}, CommandScope: func(context.Context, string, string) (bool, error) { return true, nil },
+		Command: func(context.Context, string, string) (string, time.Time, error) { return "passed", now, access }}
+	var g goal.State
+	if err := g.Set(actor, goalOwner, goal.Spec{Objective: "observe"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(ctx, &g, 0); err != nil {
+		t.Fatal(err)
+	}
+	due := now.Add(time.Hour)
+	req := wake.Request{ID: "watch", Commands: []string{"private"}, ReconsiderAt: due.Format(time.RFC3339)}
+	if _, err := c.registerWake(ctx, actor, req, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.passWakes(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []connect.Code{connect.CodeFailedPrecondition, connect.CodePermissionDenied, connect.CodeUnknown} {
+		g, err := c.load(ctx, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		access = connect.NewError(code, errors.New("unavailable"))
+		if code == connect.CodeUnknown {
+			access = nil
+		}
+		if err = c.receive(ctx, &g, now); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(g.Reason, "private") || strings.Contains(g.Reason, "passed") || g.Ready != (access == nil) {
+			t.Errorf("%v receipt %+v", code, g)
+		}
+		if err = c.receive(ctx, &g, due); err != nil || !g.Ready {
+			t.Fatalf("finite reconsideration %+v %v", g, err)
+		}
+	}
+}
+
+func TestGoalDiscardReceipt(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	for _, id := range []string{"before", "after"} {
+		addSessions(t, db, id)
+		c := Goals{DB: db}
+		var g goal.State
+		if err := g.Set(id, goalOwner, goal.Spec{Objective: "finish"}, now); err != nil {
+			t.Fatal(err)
+		}
+		g.Ready = true
+		if err := c.save(ctx, &g, 0); err != nil {
+			t.Fatal(err)
+		}
+		key := nextGoalPrompt(&g)
+		apply := func(ops ...store.EngineOp) {
+			t.Helper()
+			if err := db.ApplyEngine(ctx, ops, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		observe := func() {
+			t.Helper()
+			prior := g.Revision
+			if err := c.observe(ctx, &g, now); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.save(ctx, &g, prior); err != nil {
+				t.Fatal(err)
+			}
+		}
+		apply(store.EnginePrompt{ID: id, Sender: store.PromptSenderCron, PromptID: key, WriteID: "lost"}, store.EnginePromptState{ID: id, WriteID: "lost", State: store.PromptQueued})
+		if id == "after" {
+			observe()
+		}
+		apply(store.EnginePromptState{ID: id, WriteID: "lost", State: store.PromptDiscarded})
+		c = Goals{DB: db}
+		var err error
+		g, err = c.load(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		observe()
+		if !g.Ready || g.Continuations != 0 {
+			t.Errorf("%s lost continuation %+v", id, g)
+		}
+		apply(store.EnginePrompt{ID: id, Sender: store.PromptSenderEvent, PromptID: key, WriteID: "retry"}, store.EnginePromptState{ID: id, WriteID: "retry", State: store.PromptStarted})
+		observe()
+		if g.Ready || g.Continuations != 1 {
+			t.Errorf("%s started %+v", id, g)
+		}
+	}
+}
