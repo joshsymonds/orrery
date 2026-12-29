@@ -61,7 +61,9 @@ class WorkspaceCaptureTest {
                     .setHost(if (repo == "two") "gnomon" else "vermissian")
                     .setLabel(label).setState("idle").setServiceRole(role).setRoleStatus(status)
             val first = "/home/user/Personal/vada"
-            val second = "/home/user/Personal/savecraft"
+            // The capture starts with the held project in view, even on the smallest screen.
+            // Keep the idle project later in the alphabetical list so it needs a scroll.
+            val second = "/home/user/Personal/zenith"
             val held = "Held · Wait for review (project, list/demo). Ask me to lift this hold when ready."
             val shipper = row("a", first, "one", "Service", "shipper", held).build()
             val fleet = row("s", "", "", "Service", "scheduler", "Fleet · 3 hosts")
