@@ -438,23 +438,24 @@ func (s *Session) InterruptTurn(writes []string) (bool, error) {
 
 func (s *Session) interrupt(writes []string) (bool, error) {
 	id, err := newRequestID()
-	sent := false
-	if err == nil {
-		err = s.write(id, func() error {
-			if writes != nil {
-				target := s.unanswered.interruptTarget(writes, s.bridge)
-				if target == "" {
-					return nil
-				}
-				if s.bridge {
-					sent = true
-					return s.transport.SendBridgeInterrupt(id, target)
-				}
-			}
-			sent = true
-			return s.transport.SendInterrupt(id)
-		})
+	if err != nil {
+		return false, fmt.Errorf("session: send interrupt: %w", err)
 	}
+	sent := false
+	err = s.write(id, func() error {
+		var target string
+		if writes != nil {
+			target = s.unanswered.interruptTarget(writes, s.bridge)
+			if target == "" {
+				return nil
+			}
+		}
+		sent = true
+		if s.bridge && target != "" {
+			return s.transport.SendBridgeInterrupt(id, target)
+		}
+		return s.transport.SendInterrupt(id)
+	})
 	if err != nil {
 		return false, fmt.Errorf("session: send interrupt: %w", err)
 	}

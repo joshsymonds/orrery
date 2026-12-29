@@ -58,6 +58,7 @@ func TestInterruptTurnBridgeReplay(t *testing.T) {
 		{"legacy alone", `{"lifecycle":{"commandUuid":"goal","state":"started"}}`, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			p := newReadoptProcess()
 			emit(t, p.fakeProcess, []byte(tc.start))
 			s, _ := readopt(t, p, ReadoptOptions{Bridge: true, Consumed: int64(len(tc.start) + 1), Owed: tc.owed})

@@ -501,22 +501,7 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 		}
 		return c.settle(ctx, g, now)
 	}
-	// Until the answer resolves a provisional charge, reserve it against
-	// new continuations just as we do for child allocations.
-	if g.TokenBudget > 0 && g.Tokens+g.Allocated >= g.TokenBudget {
-		if g.Revision != version {
-			return c.save(ctx, g, version)
-		}
-		return nil
-	}
-	key := nextGoalPrompt(g)
-	text := g.Prompt(now)
-	var err error
-	if g.Caller == goalOwner {
-		err = c.Manager.deliverGoal(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
-	} else {
-		err = c.Steps.DeliverChildEnd(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
-	}
+	err := c.deliverContinuation(ctx, g, now)
 	if errors.Is(err, ErrSessionBusy) || errors.Is(err, errReceiptRead) {
 		if g.Revision != version {
 			if saveErr := c.save(ctx, g, version); saveErr != nil {
@@ -537,6 +522,19 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 		}
 	}
 	return c.save(ctx, g, version)
+}
+
+func (c *Goals) deliverContinuation(ctx context.Context, g *goal.State, now time.Time) error {
+	// A turn with a provisional charge still occupies the remaining
+	// allowance until its answer resolves the competing reports.
+	if g.TokenBudget > 0 && g.Tokens+g.Allocated >= g.TokenBudget {
+		return ErrSessionBusy
+	}
+	req := DeliverRequest{ID: g.Session, PromptID: nextGoalPrompt(g), Text: g.Prompt(now)}
+	if g.Caller == goalOwner {
+		return c.Manager.deliverGoal(ctx, req)
+	}
+	return c.Steps.DeliverChildEnd(ctx, req)
 }
 
 func nextGoalPrompt(g *goal.State) string {

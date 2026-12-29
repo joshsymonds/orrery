@@ -48,11 +48,8 @@ func (b *bridge) control(c command) error {
 		if target := c.Request.MessageUUID; target != "" && target != b.active {
 			break
 		}
-		if b.active != "" && !b.cancel {
-			b.cancel = true
-			if err := b.interrupt(); err != nil {
-				return err
-			}
+		if err := b.stopActive(); err != nil {
+			return err
 		}
 		if c.Request.CancelQueued {
 			for _, p := range b.pending {
@@ -84,6 +81,14 @@ func (b *bridge) control(c command) error {
 			"response": obj{"subtype": "success", "request_id": c.RequestID, "response": obj{"cancelled": reply}},
 		},
 	)
+}
+
+func (b *bridge) stopActive() error {
+	if b.active == "" || b.cancel {
+		return nil
+	}
+	b.cancel = true
+	return b.interrupt()
 }
 
 func (b *bridge) interrupt() error {
