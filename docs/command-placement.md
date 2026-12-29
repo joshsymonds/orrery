@@ -64,6 +64,10 @@ Operation IDs follow the verified conversation across moves. An owner outside Or
 has a separate namespace. Ordinary steps have no command tool. The source is the session's recorded
 directory, optionally a relative MCP subdirectory, or the local owner CLI's current directory.
 
+Asynchronous commands report completion to the conversation even without a Goal. Use
+[`wake_when`](reference.md#session-wakes) with `commands` set to the operation IDs to group
+results or wake on the first success. A synchronous submission needs no extra wake.
+
 For unscheduled work on the same host the command runs there and can change it. Across hosts
 Orrery copies the Git checkout at staging, including history, index, unstaged edits and nonignored
 untracked files. A nested working directory stays nested. Keep the source available through staging.

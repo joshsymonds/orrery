@@ -171,6 +171,8 @@ func mutatingTool(name string) bool {
 	case "goal_set",
 		"goal_update",
 		controlGoalTool,
+		wakeWhen,
+		wakeCancel,
 		startStepTool,
 		"step_stop",
 		"step_resume",
