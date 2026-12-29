@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/goal"
@@ -66,5 +67,35 @@ func TestInterruptedGoalOrdinary49(t *testing.T) {
 				t.Fatalf("%s delivered %d times", k, n)
 			}
 		}
+	}
+}
+
+func TestGoalDependencyReconsider(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	ctx := t.Context()
+	const id = "sleeping"
+	addSessions(t, db, id)
+	now := fixedClock()
+	c := Goals{DB: db}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{store.StepAdd{ID: "child", Agent: "research", Prompt: "work", Caller: store.Caller{Session: id}}}, now); err != nil {
+		t.Fatal(err)
+	}
+	var g goal.State
+	if err := g.Set(id, goalOwner, goal.Spec{Objective: "test"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.report(ctx, &g, id, goal.Command{Session: id, Status: "waiting", Dependency: "child"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(ctx, &g, 0); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := c.load(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.receive(ctx, &restored, g.ReconsiderAt); err != nil || !restored.Ready || !strings.Contains(restored.Reason, "child") || !strings.Contains(restored.Reason, "running") {
+		t.Fatalf("reconsideration %+v err %v", restored, err)
 	}
 }
