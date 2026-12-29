@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -108,14 +109,6 @@ func (c *Goals) routeSteps(ctx context.Context, rows []store.OwedStepEnd) ([]sto
 		if e != nil {
 			return nil, e
 		}
-		if !skip {
-			// A single prompt may already have committed before its mark was lost.
-			// Never include it again in a differently keyed digest.
-			skip, _, e = c.DB.WakeReceipt(ctx, row.Caller.ID, row.Step.Event, 0)
-			if e != nil {
-				return nil, fmt.Errorf("prior delivery: %w", e)
-			}
-		}
 		if skip {
 			if e = c.DB.MarkCallerEvent(ctx, row.Step.Event, row.Caller.ID, time.Now()); e != nil {
 				return nil, fmt.Errorf("mark step receipt: %w", e)
@@ -124,8 +117,32 @@ func (c *Goals) routeSteps(ctx context.Context, rows []store.OwedStepEnd) ([]sto
 		}
 		ready = append(ready, row)
 	}
+	return c.filterPriorSteps(ctx, ready)
+}
+
+// A single prompt may already have committed before its mark was lost.
+// Restore those marks by caller before grouping the remaining ends into digests.
+func (c *Goals) filterPriorSteps(ctx context.Context, ready []store.OwedStepEnd) ([]store.OwedStepEnd, error) {
+	events := make(map[string][]string)
+	for _, row := range ready {
+		if row.Caller.Kind != "" {
+			events[row.Caller.ID] = append(events[row.Caller.ID], row.Step.Event)
+		}
+	}
+	sent := make(map[string]map[string]bool)
+	for actor, keys := range events {
+		prior, err := c.DB.RestoreStepReceipts(ctx, actor, keys, time.Now())
+		if err != nil {
+			return nil, fmt.Errorf("prior delivery: %w", err)
+		}
+		sent[actor] = prior
+	}
+	ready = slices.DeleteFunc(ready, func(row store.OwedStepEnd) bool {
+		return sent[row.Caller.ID][row.Step.Event]
+	})
 	return c.batchSteps(ctx, ready)
 }
+
 func (c *Goals) batchSteps(ctx context.Context, ready []store.OwedStepEnd) ([]store.OwedStepEnd, error) {
 	groups := groupEnds(ready)
 	for actor, ids := range groups {

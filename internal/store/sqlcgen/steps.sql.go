@@ -1016,7 +1016,13 @@ func (q *Queries) SetStepPurpose(ctx context.Context, arg SetStepPurposeParams) 
 
 const unmarkEventOfWrite = `-- name: UnmarkEventOfWrite :exec
 DELETE FROM caller_events
-WHERE caller_events.session = $1 AND caller_events.event IN (
+WHERE caller_events.session = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM caller_events AS aggregate_mark
+    WHERE caller_events.event LIKE 'step:%' AND aggregate_mark.session = caller_events.session
+      AND aggregate_mark.event = 'aggregate/' || caller_events.event
+  )
+  AND caller_events.event IN (
     SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt'
       AND prompts.write_id <> '' AND prompts.write_id = $2
@@ -1037,7 +1043,13 @@ func (q *Queries) UnmarkEventOfWrite(ctx context.Context, arg UnmarkEventOfWrite
 
 const unmarkUnstartedEvents = `-- name: UnmarkUnstartedEvents :exec
 DELETE FROM caller_events
-WHERE caller_events.session = $1 AND caller_events.event IN (
+WHERE caller_events.session = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM caller_events AS aggregate_mark
+    WHERE caller_events.event LIKE 'step:%' AND aggregate_mark.session = caller_events.session
+      AND aggregate_mark.event = 'aggregate/' || caller_events.event
+  )
+  AND caller_events.event IN (
     SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
       AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
