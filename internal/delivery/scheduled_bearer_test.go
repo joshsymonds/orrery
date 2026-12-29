@@ -55,19 +55,7 @@ func TestSharedLaunchChargesRemainingDesign(t *testing.T) {
 		t.Helper()
 		round, err := c.ledger.Schedule(ctx)
 		must(err)
-		if round.Offer != nil {
-			for _, option := range round.Offer.Options {
-				if len(option.Start) == 1 {
-					round.Admitted, err = c.ledger.Choose(ctx, fleet.Choice{Offer: round.Offer.ID, Option: option.ID})
-					must(err)
-					break
-				}
-			}
-		}
-		if len(round.Admitted) != 1 {
-			t.Fatal(round)
-		}
-		return round.Admitted[0]
+		return choosePaidStart(t, c.Controller, round)
 	}
 	r := reserve()
 	f, err := c.prepareFlight(ctx, dir, o, r, transport.Target{Host: h.ID, Boot: r.Boot})

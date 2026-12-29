@@ -3,13 +3,11 @@ package delivery
 import (
 	"path/filepath"
 	"slices"
-
 	"testing"
-
-	"github.com/joshsymonds/orrery/internal/fleettest"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
+	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -203,11 +201,7 @@ func TestScheduledSessionSpending(t *testing.T) {
 		}
 		return round
 	}
-	first := submit("one")
-	if len(first.Admitted) != 1 {
-		t.Fatal(first)
-	}
-	r := first.Admitted[0]
+	r := choosePaidStart(t, f.Controller, submit("one"))
 	if _, err := f.ledger.Launch(ctx, r.Ticket, r.Boot); err != nil {
 		t.Fatal(err)
 	}
@@ -232,4 +226,24 @@ func TestScheduledSessionSpending(t *testing.T) {
 		) {
 		t.Fatal(next)
 	}
+}
+
+func choosePaidStart(t *testing.T, c *Controller, round fleet.Round) fleet.Reservation {
+	t.Helper()
+	if round.Offer != nil {
+		for _, option := range round.Offer.Options {
+			if len(option.Start) == 1 {
+				admitted, err := c.ledger.Choose(t.Context(), fleet.Choice{Offer: round.Offer.ID, Option: option.ID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				round.Admitted = admitted
+				break
+			}
+		}
+	}
+	if len(round.Admitted) != 1 {
+		t.Fatal(round)
+	}
+	return round.Admitted[0]
 }
