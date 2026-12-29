@@ -399,8 +399,8 @@ func (c *Controller) beginScheduledProbe(ctx context.Context, r fleet.Reservatio
 		}
 		c.sourceMu.Lock()
 		defer c.sourceMu.Unlock()
-		if err = c.checkScheduledGrant(r.Host, p); err != nil {
-			return err
+		if failure := c.checkScheduledGrant(r.Host, p); failure != nil {
+			return failure
 		}
 	}
 	return errors.Join(c.ledger.BeginProbe(ctx, r.Ticket))

@@ -48,8 +48,8 @@ func (c *Controller) removeRemote(ctx context.Context, host, dir, base, retained
 	if _, err = roleCommand(ctx, source, "worktree", "remove", dir); err != nil {
 		return err
 	}
-	if err = discardSource(ctx, source, base); err != nil {
-		return err
+	if failure := discardSource(ctx, source, base); failure != nil {
+		return failure
 	}
 	return c.forgetRole(host, dir)
 }
