@@ -232,7 +232,7 @@ async function run() {
     await local.api.seed(rows());
     const app = await _electron.launch({
       executablePath:process.env.ELECTRON, args:["--ozone-platform=x11",join(process.env.HOME!,"app/main.js")],
-      env:{...process.env, ORRERY_URL:origin, ORRERY_PROFILE:"role-journey"},
+      env:{...process.env, VADA_URL:origin, VADA_PROFILE:"role-journey"},
     });
     try {
       const page = await app.firstWindow();

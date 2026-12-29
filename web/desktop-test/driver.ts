@@ -36,7 +36,7 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
       const home=process.env.HOME+"/profiles/"+createHash("sha256").update(profile).digest("hex");
       lastProfile=profile;
       const child=spawn(command,[...args,"--ozone-platform=wayland","--remote-debugging-port=0","--user-data-dir="+home],{
-        env:{...process.env,ORRERY_URL:origin,ORRERY_PROFILE:profile,XDG_CONFIG_HOME:home},
+        env:{...process.env,VADA_URL:origin,VADA_PROFILE:profile,XDG_CONFIG_HOME:home},
         stdio:["ignore","ignore","pipe"]
       });
       host=child;
