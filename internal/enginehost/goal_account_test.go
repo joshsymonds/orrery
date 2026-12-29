@@ -306,6 +306,17 @@ func TestGoalAccountDirectSet(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	driver := &goalInterruptDriver{}
+	c.Manager = NewManager(Config{Store: db})
+	c.Manager.sessions[id] = &liveSession{id: id, turning: true, sess: &session.Attached{Driver: driver}}
+	if _, e := c.apply(
+		ctx,
+		"",
+		"goal_update",
+		goal.Command{Session: id, Operation: "owner", Progress: "owner progress"},
+	); e != nil {
+		t.Fatal(e)
+	}
 	g, err := c.load(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -313,6 +324,9 @@ func TestGoalAccountDirectSet(t *testing.T) {
 	turns, err := c.goalTurns(ctx, &g, g.WorkWrites...)
 	if err != nil || turns.owns("ordinary") || len(turns.usage) != 0 {
 		t.Fatalf("direct set adopted ordinary work %+v, %v", turns, err)
+	}
+	if err = c.interruptGoal(ctx, &g); err != nil || driver.sent != 0 {
+		t.Fatalf("direct report interrupted independent turn %d, %v", driver.sent, err)
 	}
 }
 
@@ -410,6 +424,13 @@ func TestGoalReportBeforeStartReceipt(t *testing.T) {
 	if err := c.save(ctx, &g, 0); err != nil {
 		t.Fatal(err)
 	}
+	// The following prompt queues before the holder reports the first start.
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EnginePrompt{ID: id, WriteID: "ordinary", Sender: store.PromptSenderOwner},
+		store.EnginePromptState{ID: id, WriteID: "ordinary", State: store.PromptQueued},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.apply(
 		ctx,
 		id,
@@ -421,7 +442,7 @@ func TestGoalReportBeforeStartReceipt(t *testing.T) {
 	if err := db.ApplyEngine(ctx, []store.EngineOp{
 		store.EnginePromptState{ID: id, WriteID: "work", State: store.PromptStarted},
 		store.EngineTurnEnded{ID: id, Answered: []string{"work"}},
-		store.EnginePrompt{ID: id, WriteID: "ordinary", Sender: store.PromptSenderOwner},
+		store.EnginePromptState{ID: id, WriteID: "ordinary", State: store.PromptStarted},
 		store.EngineTurnEnded{ID: id, Answered: []string{"ordinary"}},
 	}, now); err != nil {
 		t.Fatal(err)
