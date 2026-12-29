@@ -25,7 +25,8 @@ func TestThreadSchedulerProjects(t *testing.T) {
 
 	answers := make(chan string, 1)
 	y.Scheduler = schedulerScript(func(_ context.Context, schema, input string) (json.RawMessage, error) {
-		if !strings.Contains(schema, `"prefer"`) || !strings.Contains(input, "common-frame") || strings.Contains(input, y.dir) {
+		if !strings.Contains(schema, `"prefer"`) || !strings.Contains(input, "common-frame") ||
+			strings.Contains(input, y.dir) {
 			t.Error("want project actions and known names without local paths")
 		}
 		return json.RawMessage(<-answers), nil

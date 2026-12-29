@@ -102,7 +102,10 @@ func (p schedulerProjects) resolve(literal string) (string, string) {
 			matches[j] = p.label(id)
 		}
 		slices.Sort(matches)
-		return "", "No change. Which project did you mean? Repeat the instruction with " + strings.Join(matches, " or ") + "."
+		return "", "No change. Which project did you mean? Repeat the instruction with " + strings.Join(
+			matches,
+			" or ",
+		) + "."
 	}
 }
 
@@ -168,7 +171,11 @@ func (p schedulerProjects) projectResult(change fleet.PolicyChange, owner fleet.
 		if owner.ProjectReason(change.Project) != nil {
 			return "Preference saved. An explicit restriction still prevents " + name + " from using " + host + "."
 		}
-		return fmt.Sprintf("I’ll favor %s on %s under contention. Other eligible projects can use idle capacity.", name, host)
+		return fmt.Sprintf(
+			"I’ll favor %s on %s under contention. Other eligible projects can use idle capacity.",
+			name,
+			host,
+		)
 	case unpreferProject:
 		return "Removed the preference for " + name + " on " + host + "."
 	case onlyProject:

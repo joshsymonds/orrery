@@ -126,7 +126,14 @@ func (c *Controller) projectFacts(s fleet.Snapshot, projects schedulerProjects) 
 	var out strings.Builder
 	projects.writeSchedulingHosts(&out, s)
 	for _, r := range s.Live {
-		fmt.Fprintf(&out, "\n%s on %s — %s. %s", projects.workTitle(r.Request), r.Host, r.Phase, projects.explanation(r.Why))
+		fmt.Fprintf(
+			&out,
+			"\n%s on %s — %s. %s",
+			projects.workTitle(r.Request),
+			r.Host,
+			r.Phase,
+			projects.explanation(r.Why),
+		)
 	}
 	for _, q := range s.Queue {
 		why := c.reasonFor(q.Request.ID)
@@ -241,7 +248,11 @@ func (c *Controller) decideScheduling(
 	return d, nil
 }
 
-func (i schedulerIntent) resolve(key string, s fleet.Snapshot, projects schedulerProjects) (*fleet.PolicyChange, string) {
+func (i schedulerIntent) resolve(
+	key string,
+	s fleet.Snapshot,
+	projects schedulerProjects,
+) (*fleet.PolicyChange, string) {
 	const invalidDecision = "I couldn't verify that request. No change was made."
 	if i.Action != reserveHost && i.Seconds != 0 || i.Action != "clarify" && i.Question != "" {
 		return nil, invalidDecision
@@ -292,7 +303,11 @@ func (i schedulerIntent) resolve(key string, s fleet.Snapshot, projects schedule
 
 // Bind the model's interpretation, including the absolute deadline, before
 // applying it. Concurrent deliveries use whichever decision committed first.
-func (c *Controller) schedulerDecision(ctx context.Context, key, words, history string, projects schedulerProjects) (schedulerDecision, error) {
+func (c *Controller) schedulerDecision(
+	ctx context.Context,
+	key, words, history string,
+	projects schedulerProjects,
+) (schedulerDecision, error) {
 	var d schedulerDecision
 	version, data, err := c.db.SchedulingRecord(ctx, key)
 	if err != nil {
@@ -318,7 +333,11 @@ func (c *Controller) schedulerDecision(ctx context.Context, key, words, history 
 	return d, nil
 }
 
-func (c *Controller) newSchedulingDecision(ctx context.Context, key, words, history string, projects schedulerProjects) (schedulerDecision, error) {
+func (c *Controller) newSchedulingDecision(
+	ctx context.Context,
+	key, words, history string,
+	projects schedulerProjects,
+) (schedulerDecision, error) {
 	snap, err := c.schedulingSnapshot(ctx)
 	if err != nil {
 		return schedulerDecision{}, fmt.Errorf("read scheduling policy: %w", err)
@@ -353,7 +372,11 @@ func (c *Controller) schedulerTurn(ctx context.Context, messageID, ownerText, hi
 		err = c.ledger.ApplyPolicy(ctx, *d.Change)
 		switch {
 		case errors.Is(err, fleet.ErrBusy):
-			d.Reply = "No change on " + d.Change.Host + ". A worker start is still unconfirmed. Retry once the host confirms a start or cancellation."
+			d.Reply = "No change on " + d.Change.Host + "."
+			if d.Change.Action == reserveHost {
+				d.Reply = d.Change.Host + " is not reserved."
+			}
+			d.Reply += " A worker start is still unconfirmed. Retry once the host confirms a start or cancellation."
 		case errors.Is(err, fleet.ErrStale), errors.Is(err, fleet.ErrUnknown):
 			d.Reply = "The host or its policy changed, or the reservation ended. I didn't apply this request again."
 		case err != nil:
