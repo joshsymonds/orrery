@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/wake"
 )
@@ -38,7 +39,12 @@ func TestWakeDirectorPause(t *testing.T) {
 				}
 				sent = append(sent, r.PromptID)
 				return db.ApplyEngine(ctx, []store.EngineOp{
-					store.EnginePrompt{ID: actor, WriteID: r.PromptID, PromptID: r.PromptID, Sender: store.PromptSenderEvent},
+					store.EnginePrompt{
+						ID:       actor,
+						WriteID:  r.PromptID,
+						PromptID: r.PromptID,
+						Sender:   store.PromptSenderEvent,
+					},
 					store.EnginePromptState{ID: actor, WriteID: r.PromptID, State: store.PromptStarted},
 				}, now)
 			},
@@ -50,7 +56,12 @@ func TestWakeDirectorPause(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := c.registerWake(ctx, actor, wake.Request{ID: "aggregate", Commands: []string{"selected"}}, now); err != nil {
+	if _, err := c.registerWake(
+		ctx,
+		actor,
+		wake.Request{ID: "aggregate", Commands: []string{"selected"}},
+		now,
+	); err != nil {
 		t.Fatal(err)
 	}
 	pass := func() {

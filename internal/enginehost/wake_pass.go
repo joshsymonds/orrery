@@ -15,12 +15,12 @@ import (
 )
 
 func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
-	// Ended operations are immutable. Only ask the source for open ones,
-	// including after restart and while another member of the wait is running.
+	// Ended operations are immutable. Recheck only those whose Director
+	// authority may have changed while another member was running.
 	out := make([]wake.Result, 0, len(w.Steps)+len(w.Commands))
 	done := make(map[string]bool)
 	for _, r := range w.Results {
-		if r.Terminal {
+		if id, cmd := strings.CutPrefix(r.Ref, "command:"); r.Terminal && (!cmd || !w.Scoped[id]) {
 			out = append(out, r)
 			done[r.Ref] = true
 		}
@@ -76,7 +76,7 @@ func (w *wakeSchedule) coverCommands(covered map[commandKey]bool) {
 		for _, id := range w.Commands {
 			covered[commandKey{w.Actor, id}] = true
 		}
-	} else if w.DesignID != "" && w.Status != wakeCancelled {
+	} else if w.revocable() && w.Status != wakeCancelled {
 		for _, r := range w.Results {
 			if id, ok := strings.CutPrefix(r.Ref, "command:"); ok && r.Terminal {
 				covered[commandKey{w.Actor, id}] = true
@@ -192,6 +192,9 @@ func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time
 	var changed, mandatory bool
 	if w.DesignID != "" {
 		fingerprint, allowed, notice, e := c.Design(ctx, w.Actor, w.DesignID)
+		if connect.CodeOf(e) == connect.CodeFailedPrecondition {
+			return c.pausedDesign(ctx, w, now)
+		}
 		if e != nil {
 			return time.Time{}, fmt.Errorf("wake design: %w", e)
 		}
@@ -208,6 +211,9 @@ func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time
 		}
 	}
 	results, err := c.wakeResults(ctx, w)
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+		return c.pausedDesign(ctx, w, now)
+	}
 	if connect.CodeOf(err) == connect.CodePermissionDenied {
 		return time.Time{}, c.withdrawWake(ctx, w, now, "command no longer available")
 	}
@@ -290,11 +296,26 @@ func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time,
 	}
 	if w.DesignID != "" {
 		_, allowed, _, e := c.Design(ctx, w.Actor, w.DesignID)
+		if connect.CodeOf(e) == connect.CodeFailedPrecondition {
+			return nil
+		}
 		if e != nil {
 			return fmt.Errorf("confirm Design access: %w", e)
 		}
 		if !allowed {
 			return c.withdrawWake(ctx, w, now, "Design authority ended")
+		}
+	}
+	for id := range w.Scoped {
+		_, _, e := c.Command(ctx, w.Actor, id)
+		if connect.CodeOf(e) == connect.CodeFailedPrecondition {
+			return nil
+		}
+		if connect.CodeOf(e) == connect.CodePermissionDenied {
+			return c.withdrawWake(ctx, w, now, "command no longer available")
+		}
+		if e != nil {
+			return fmt.Errorf("confirm command access: %w", e)
 		}
 	}
 	if kind == store.KindStep {
@@ -392,4 +413,21 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, up
 	}
 	due, e := time.Parse(time.RFC3339, w.At)
 	return soonerOf(due, reconsider), errors.Join(e)
+}
+
+// Resume and transfer kick the scheduler. While paused, keep any independent
+// Goal reconsideration finite without disclosing or consuming a Design result.
+func (c *Goals) pausedDesign(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
+	if w.Goal == "" {
+		return time.Time{}, nil
+	}
+	g, err := c.load(ctx, w.Actor)
+	if err != nil || now.Before(g.ReconsiderAt) {
+		return g.ReconsiderAt, err
+	}
+	w.Status, w.Reason, w.Results = wakeFired, "reconsider: Design paused", nil
+	if err = c.saveWake(ctx, w, now, true); err == nil && c.WakeCaller != nil {
+		c.WakeCaller()
+	}
+	return time.Time{}, err
 }

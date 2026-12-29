@@ -40,11 +40,12 @@ type wakeView struct {
 }
 type wakeSchedule struct {
 	wakeView
-	Actor   string `json:"actor"`
-	Kind    string `json:"kind"`
-	Goal    string `json:"goal,omitempty"`
-	Design  string `json:"design,omitempty"`
-	After   int64  `json:"after,omitempty"`
+	Actor   string          `json:"actor"`
+	Kind    string          `json:"kind"`
+	Goal    string          `json:"goal,omitempty"`
+	Design  string          `json:"design,omitempty"`
+	After   int64           `json:"after,omitempty"`
+	Scoped  map[string]bool `json:"scopedCommands,omitempty"`
 	version int64
 	held    []string
 }
@@ -120,6 +121,12 @@ func (c *Goals) listWakes(ctx context.Context, actor string, cache map[string]wa
 	return out, nil
 }
 
+// A Director can lose access between evaluation and prompt start. Delay
+// permanent receipts for all members until that decision is consumed.
+func (w *wakeSchedule) revocable() bool {
+	return w.DesignID != "" || len(w.Scoped) > 0
+}
+
 // At registration, reserve ordinary step delivery. When a Design trigger
 // can still be withdrawn, retain only the terminal members of its decision
 // until the prompt starts. Later completions are immediately independent.
@@ -130,7 +137,7 @@ func (w *wakeSchedule) holdSteps(finish bool) []string {
 	if w.Status == wakePending {
 		return w.Steps
 	}
-	if w.DesignID == "" {
+	if !w.revocable() {
 		return nil
 	}
 	var held []string
@@ -157,7 +164,7 @@ func (w *wakeSchedule) coverage(op *store.WakeWrite) {
 			}
 		}
 	}
-	if w.Status == wakePending || w.Status == wakeCancelled || w.DesignID != "" && !op.Finished {
+	if w.Status == wakePending || w.Status == wakeCancelled || w.revocable() && !op.Finished {
 		return
 	}
 	for _, r := range w.Results {
@@ -318,6 +325,9 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 		}
 		w.Design = fingerprint
 	}
+	if err := c.commandScopes(ctx, w); err != nil {
+		return wakeView{}, err
+	}
 	results, err := c.wakeResults(ctx, w)
 	if err != nil {
 		return wakeView{}, err
@@ -371,6 +381,9 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 		Actor:    actor,
 		Kind:     wakeCommand,
 		wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending},
+	}
+	if err := c.commandScopes(ctx, w); err != nil {
+		return err
 	}
 	if saveErr := c.saveWake(ctx, w, time.Now(), false); saveErr != nil {
 		return saveErr
@@ -432,4 +445,24 @@ func (c *Goals) bindGoal(ctx context.Context, w *wakeSchedule, now time.Time) ([
 	}
 	w.Goal = g.ID
 	return []store.EngineOp{op}, nil
+}
+
+// Remember which immutable results still require a live authorization check.
+func (c *Goals) commandScopes(ctx context.Context, w *wakeSchedule) error {
+	if c.CommandScope == nil {
+		return nil
+	}
+	for _, id := range w.Commands {
+		scoped, err := c.CommandScope(ctx, w.Actor, id)
+		if err != nil {
+			return fmt.Errorf("command scope: %w", err)
+		}
+		if scoped {
+			if w.Scoped == nil {
+				w.Scoped = make(map[string]bool)
+			}
+			w.Scoped[id] = true
+		}
+	}
+	return nil
 }

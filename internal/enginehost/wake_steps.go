@@ -22,7 +22,7 @@ func (c *Goals) PrepareWakes(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(err)
 	}
-	if err = c.repairMarks(ctx); err != nil {
+	if err := c.repairMarks(ctx); err != nil {
 		return err
 	}
 	if v != 0 {
@@ -198,7 +198,7 @@ func repairableMarks(active []*wakeSchedule, records [][]byte, actor string, ids
 		missing["step:"+id] = true
 	}
 	for _, w := range active {
-		if w.Actor == actor && w.DesignID == "" {
+		if w.Actor == actor && !w.revocable() {
 			w.restore(missing)
 		}
 	}

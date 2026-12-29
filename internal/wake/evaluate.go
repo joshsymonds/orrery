@@ -160,10 +160,7 @@ func evaluateResults(r Request, results []Result) (string, string) {
 		}
 		selected[result.Ref] = false
 		if reason := t.observe(r, result); reason != "" {
-			if result.Terminal && !(r.OrBlocked && result.Blocked) {
-				reason = completionReason(r, result, results, selected, reason)
-			}
-			return fired, reason
+			return fired, completionReason(r, result, results, selected, reason)
 		}
 	}
 	if t.miss.Ref == "" || (r.Mode != all && t.unresolved > 0) || (r.OrBlocked && t.openSteps > 0) {
@@ -235,6 +232,9 @@ func (result Result) detail(unknown Result) string {
 // The slice order breaks ties for stable presentation only. Don't turn a
 // missing timestamp, tied millisecond or pre-upgrade second into an ordering.
 func completionReason(r Request, winner Result, results []Result, selected map[string]bool, reason string) string {
+	if !winner.Terminal || r.OrBlocked && winner.Blocked {
+		return reason
+	}
 	for _, other := range results {
 		if other.Ref == winner.Ref || !other.matches(r.Outcome) || !other.Terminal {
 			continue
