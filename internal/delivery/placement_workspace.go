@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -161,27 +162,136 @@ func (c *Controller) sendInputs(ctx context.Context, s *state, i *v1.Invocation,
 }
 
 func copyRole(ctx context.Context, source portable.Location, repo, dir, base string, track roleTracking) error {
-	h := source.Host
-	if err := portable.CopyTracked(ctx, localSource(repo), source, base, track.source()); err != nil {
+	var record func(string) error
+	fresh := false
+	if save := track.source(); save != nil {
+		record = func(id string) error {
+			fresh = true
+			return save(id)
+		}
+	}
+	if err := portable.CopyTracked(ctx, localSource(repo), source, base, record); err != nil {
 		return fmt.Errorf("copy role base: %w", err)
 	}
-	if _, err := h.Lstat(ctx, dir); errors.Is(err, fs.ErrNotExist) {
-		// Identify the new registration at its private staging path, before
-		// the public workspace name can refer to it.
-		stage := filepath.Join(filepath.Dir(dir), ".orrery-"+rand.Text())
-		admin, failure := source.AddWorktree(ctx, stage, base)
-		if failure != nil {
-			return fmt.Errorf("add role worktree: %w", failure)
-		}
-		if failure = track.link(admin); failure == nil {
-			_, failure = roleCommand(ctx, source, "worktree", "move", stage, dir)
-		}
-		if failure != nil {
-			_, cleanup := roleCommand(ctx, source, "worktree", "remove", stage)
-			return errors.Join(failure, cleanup)
-		}
-	} else if err != nil {
+	if _, err := source.Host.Lstat(ctx, dir); err == nil {
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("inspect role directory: %w", err)
+	}
+	// Without a controller binding there is no identity to record before publication.
+	if record == nil {
+		_, err := source.AddWorktree(ctx, dir, base)
+		if err != nil {
+			return fmt.Errorf("add role worktree: %w", err)
+		}
+		return nil
+	}
+	var stage string
+	var err error
+	if !fresh {
+		stage, err = recoverRoleStage(ctx, source, base, track)
+		if err != nil {
+			return err
+		}
+	}
+	if stage == "" {
+		stage, err = addRoleStage(ctx, source, base, track)
+		if err != nil {
+			return err
+		}
+	}
+	// A lost reply can mean either path is live. Leave the registration
+	// intact for the next attempt to resolve.
+	_, err = roleCommand(ctx, source, "worktree", "move", stage, dir)
+	return err
+}
+
+// Record the new registration before the public workspace name can refer to it.
+func addRoleStage(ctx context.Context, source portable.Location, base string, track roleTracking) (string, error) {
+	stage := filepath.Join(filepath.Dir(source.Dir), ".orrery-"+rand.Text())
+	admin, err := source.AddWorktree(ctx, stage, base)
+	if err != nil {
+		return "", fmt.Errorf("add role worktree: %w", err)
+	}
+	if err = track.link(admin); err != nil {
+		_, cleanup := roleCommand(ctx, source, "worktree", "remove", stage)
+		return "", errors.Join(err, cleanup)
+	}
+	return stage, nil
+}
+
+// Git remembers the private path. Only the controller's creation-time IDs
+// can identify the registration. Never rebind a replacement on retry.
+func recoverRoleStage(ctx context.Context, source portable.Location, base string, track roleTracking) (string, error) {
+	var saved copiedRole
+	if err := readPrivate(track.path, &saved); err != nil {
+		return "", err
+	}
+	if saved.Source != track.sourceKey || saved.Common == "" || saved.Admin == "" {
+		return "", stale("missing or mismatched staging record for role source")
+	}
+	list, err := roleCommand(ctx, source, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return "", err
+	}
+	// The first entry is the source itself. A restart can precede the add.
+	entries := strings.Split(strings.TrimSuffix(list, "\x00\x00"), "\x00\x00")
+	if len(entries) == 1 && saved.Common == saved.Admin {
+		return "", nil
+	}
+	if len(entries) != 2 || saved.Common == saved.Admin {
+		return "", errors.New("unexpected role worktree registrations")
+	}
+	return verifyRoleStage(ctx, source, entries[1], base, saved)
+}
+
+func verifyRoleStage(
+	ctx context.Context,
+	source portable.Location,
+	entry, base string,
+	saved copiedRole,
+) (string, error) {
+	line, attrs, _ := strings.Cut(entry, "\x00")
+	if attrs != "HEAD "+base+"\x00detached" {
+		return "", errors.New("changed staged role registration")
+	}
+	stage, ok := strings.CutPrefix(line, "worktree ")
+	root, err := source.Host.EvalSymlinks(ctx, source.Dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve role source: %w", err)
+	}
+	if !ok || filepath.Clean(stage) != stage || filepath.Dir(stage) != filepath.Dir(root) ||
+		!strings.HasPrefix(filepath.Base(stage), ".orrery-") {
+		return "", errors.New("unexpected role staging path")
+	}
+	if _, failure := workspace.LinkedProject(ctx, source.Host, stage, root); failure != nil {
+		return "", fmt.Errorf("verify staged role registration: %w", failure)
+	}
+	l := portable.Location{Host: source.Host, Dir: stage}
+	if failure := checkStageIdentity(ctx, l, saved); failure != nil {
+		return "", failure
+	}
+	return stage, nil
+}
+
+func checkStageIdentity(ctx context.Context, stage portable.Location, saved copiedRole) error {
+	// Fleet file metadata omits device and inode. Use the same stat format
+	// as portable.CopyTracked and AddWorktree on the worker.
+	const ids = `alias.orrery-stage=!stat -c '%d-%i' -- ` +
+		`"$(git rev-parse --git-common-dir)" "$(git rev-parse --absolute-git-dir)"`
+	got, err := roleCommand(ctx, stage, "-c", ids, "orrery-stage")
+	if err != nil {
+		return err
+	}
+	if got != saved.Common+"\n"+saved.Admin {
+		return stale("remote workspace identity changed during placement")
+	}
+	status, err := roleCommand(ctx, stage, "status", "--porcelain", "--untracked-files=all", "--ignored")
+	if err != nil {
+		return err
+	}
+	if status != "" {
+		return errors.New("changed staged role checkout")
 	}
 	return nil
 }

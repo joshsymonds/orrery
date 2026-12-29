@@ -174,9 +174,9 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 
 // StartHosts starts the same controller and agents as StartWith but skips the Git origin
 // for tests that supply their own source.
-func StartHosts(tb testing.TB, opts Options, agents ...string) hostexec.Map {
+func StartHosts(tb testing.TB, opts Options, agents ...string) *Fleet {
 	tb.Helper()
-	return startFleet(tb, opts, agents, false).Hosts
+	return startFleet(tb, opts, agents, false)
 }
 
 func startFleet(tb testing.TB, opts Options, agents []string, withOrigin bool) *Fleet {
