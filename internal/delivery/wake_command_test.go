@@ -68,18 +68,3 @@ func TestWakeCommandResultScheduled(t *testing.T) {
 	}
 	checkCommandResult(t, c, actor, op, passed, time.UnixMilli(a.Ended))
 }
-
-func TestWakeCommandScope(t *testing.T) {
-	f, ctx, actor, q := directorCommandFixture(t)
-	if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); err != nil {
-		t.Fatal(err)
-	}
-	c := f.restarted()
-	scope, err := c.WakeCommandScope(ctx, actor, q.OperationId)
-	if err != nil || !scope {
-		t.Fatalf("Director scope %v, %v", scope, err)
-	}
-	if scope, err = c.WakeCommandScope(ctx, "other", q.OperationId); err == nil || scope {
-		t.Fatalf("foreign command scope %v, %v", scope, err)
-	}
-}

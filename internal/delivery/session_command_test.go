@@ -15,7 +15,7 @@ import (
 
 func directorCommandFixture(t *testing.T) (*captureFixture, context.Context, string, *v1.RunCommandRequest) {
 	t.Helper()
-	f := newCaptureFixture(t)
+	f := captureFromCheck(t, newWakeDesignFixture(t))
 	s := f.state(t)
 	const actor = "conversation"
 	s.DirectorSession = actor
@@ -48,7 +48,9 @@ func TestDirectorCommandWake(t *testing.T) {
 	if !slices.Equal(calls, []string{actor + "/" + q.OperationId}) {
 		t.Errorf("pending %v", calls)
 	}
-	checkCommandResult(t, f.restarted(), actor, q.OperationId, running, time.Time{})
+	c := f.restarted()
+	checkCommandResult(t, c, actor, q.OperationId, running, time.Time{})
+	checkDirectorScope(t, c, actor, q.OperationId)
 	id := sessionCommandID(actor, q.OperationId)
 	j, err := readRecord[job](f.planDir(id), "request")
 	if err != nil {
@@ -81,6 +83,17 @@ func TestDirectorCommandWake(t *testing.T) {
 	out, err := f.restarted().RunCommand(ctx, read)
 	if err != nil || out.Msg.Phase != failed || out.Msg.GetExitCode() != 3 {
 		t.Fatalf("read by operation ID: %v, %v", out, err)
+	}
+}
+
+func checkDirectorScope(t *testing.T, c *Controller, actor, op string) {
+	t.Helper()
+	scope, err := c.WakeCommandScope(t.Context(), actor, op)
+	if err != nil || !scope {
+		t.Fatalf("Director scope %v, %v", scope, err)
+	}
+	if scope, err = c.WakeCommandScope(t.Context(), "other", op); err == nil || scope {
+		t.Fatalf("foreign command scope %v, %v", scope, err)
 	}
 }
 
@@ -232,17 +245,43 @@ func TestDirectorCommandIdentity(t *testing.T) {
 	if _, _, err := f.WakeCommandResult(ctx, actor, q.OperationId); err == nil {
 		t.Fatal("rejected command visible")
 	}
-	ordinary := &v1.RunCommandRequest{OperationId: q.OperationId, Argv: []string{"true"}, Await: true}
-	if _, err := f.runCommand(ctx, actor, f.host, f.repo, ordinary); err != nil {
+	var registrations []string
+	f.CommandPending = func(_ context.Context, session, op string) error {
+		registrations = append(registrations, session+"/"+op)
+		return nil
+	}
+	ordinary := &v1.RunCommandRequest{OperationId: q.OperationId, Argv: []string{"true"}}
+	out, err := f.runCommand(ctx, actor, f.host, t.TempDir(), ordinary)
+	if err != nil {
 		t.Fatal(err)
 	}
 	q.Release = "fixed"
-	if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); err == nil {
-		t.Fatal("Design submission overwrote session command")
+	reject := func() {
+		t.Helper()
+		if _, failure := f.RunCommand(ctx, commissionedRequest(actor, q)); failure == nil {
+			t.Fatal("Design submission overwrote session command")
+		}
+		s, failure := f.snapshot(ctx, q.DesignId)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		if s.attempt(q.OperationId) != nil {
+			t.Fatal("collision dispatched a second command")
+		}
+		if !slices.Equal(registrations, []string{actor + "/" + ordinary.OperationId}) {
+			t.Fatalf("ordinary registrations %v", registrations)
+		}
 	}
-	if f.state(t).attempt(q.OperationId) != nil {
-		t.Fatal("collision dispatched a second command")
+	reject()
+	r := &receipt{Execution: out.Execution, Ended: 1730000000000}
+	if err = f.writeReceipt(f.planDir(out.Execution), r); err != nil {
+		t.Fatal(err)
 	}
+	if err = f.settleCommand(out.Execution, actor); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	checkCommandResult(t, f.Controller, actor, ordinary.OperationId, passed, time.UnixMilli(r.Ended))
 }
 
 func TestDirectorCommandAwaitAndReplay(t *testing.T) {
