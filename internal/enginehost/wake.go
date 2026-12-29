@@ -267,7 +267,7 @@ func (c *Goals) inspectWake(ctx context.Context, actor, id string) (any, error) 
 	}
 	views := []wakeView{}
 	for _, w := range ws {
-		if w.Actor == actor && (w.Kind == wakeExplicit && w.Status == wakePending || w.Kind == wakeRecovery) {
+		if w.Actor == actor && w.Kind == wakeExplicit && w.Status == wakePending {
 			views = append(views, w.wakeView)
 		}
 	}

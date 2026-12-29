@@ -43,7 +43,7 @@ func (s *CronScheduler) PrepareWakes(ctx context.Context) error {
 		return err
 	}
 	ops = append(ops, store.WakeWrite{Key: marker, Version: 1, Data: []byte("1")})
-	if err := db.ApplyEngine(ctx, ops, now); err != nil {
+	if err = db.ApplyEngine(ctx, ops, now); err != nil {
 		return fmt.Errorf("commit cron upgrade: %w", err)
 	}
 	return nil
@@ -100,7 +100,7 @@ func (c *Goals) cronRecovery(ctx context.Context, actor string) ([]heldCron, err
 	}
 	var fires []heldCron
 	if version != 0 {
-		if err := json.Unmarshal(data, &fires); err != nil {
+		if err = json.Unmarshal(data, &fires); err != nil {
 			return nil, fmt.Errorf("decode held cron: %w", err)
 		}
 	}

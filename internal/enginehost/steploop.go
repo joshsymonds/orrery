@@ -473,7 +473,7 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 		return r.retry(ctx, row.LoopRound, checks)
 	}
 	var head stepReturnHead
-	if err := json.Unmarshal([]byte(row.Result), &head); err != nil {
+	if err = json.Unmarshal([]byte(row.Result), &head); err != nil {
 		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("read status of step %s: %v", r.id, err))
 		return false
 	}

@@ -50,19 +50,21 @@ func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result
 		}
 		out = append(out, r)
 	}
-	slices.SortFunc(out, func(a, b wake.Result) int {
-		if a.Ended.IsZero() != b.Ended.IsZero() {
-			if a.Ended.IsZero() {
-				return 1
-			}
-			return -1
-		}
-		if n := a.Ended.Compare(b.Ended); n != 0 {
-			return n
-		}
-		return strings.Compare(a.Ref, b.Ref)
-	})
+	slices.SortFunc(out, compareCompletion)
 	return out, nil
+}
+
+func compareCompletion(a, b wake.Result) int {
+	if a.Ended.IsZero() != b.Ended.IsZero() {
+		if a.Ended.IsZero() {
+			return 1
+		}
+		return -1
+	}
+	if n := a.Ended.Compare(b.Ended); n != 0 {
+		return n
+	}
+	return strings.Compare(a.Ref, b.Ref)
 }
 
 type commandKey struct{ actor, id string }
@@ -180,6 +182,10 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, 
 			return time.Time{}, c.withdrawWake(ctx, w, now, "included in wake")
 		}
 	}
+	return c.evaluateWake(ctx, w, now, kind)
+}
+
+func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
 	priorDesign := w.Design
 	var changed, mandatory bool
 	if w.DesignID != "" {
@@ -205,16 +211,20 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, 
 	}
 	updated := priorDesign != w.Design || !slices.Equal(w.Results, results)
 	w.Results = results
-	w.Status, w.Reason = wake.Evaluate(w.Request, now, results, changed)
+	w.Status, w.Reason = wake.Evaluate(w.Request, now, results, changed && !mandatory)
+	if mandatory && w.Status == wakePending {
+		w.Status = wakeFired
+		// The mandatory notice has no result references. Release the
+		// selected completions to their ordinary routes.
+		w.Reason = "covered by mandatory Design notice"
+		w.Results = nil
+		if err = c.saveWake(ctx, w, now, true); err == nil && c.WakeCaller != nil {
+			c.WakeCaller()
+		}
+		return time.Time{}, err
+	}
 	if w.Status == wakePending {
 		return c.nextWake(ctx, w, now, updated)
-	}
-	if mandatory && w.Goal == "" {
-		w.Reason = "covered by mandatory Design notice"
-		if saveErr := c.saveWake(ctx, w, now, true); saveErr != nil {
-			return time.Time{}, saveErr
-		}
-		return time.Time{}, nil
 	}
 	if saveErr := c.saveWake(ctx, w, now, w.Goal != ""); saveErr != nil || w.Goal != "" {
 		return time.Time{}, saveErr
@@ -345,11 +355,13 @@ func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule, ids []string) 
 }
 
 func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, updated bool) (time.Time, error) {
+	var reconsider time.Time
 	if w.Goal != "" {
 		g, e := c.load(ctx, w.Actor)
 		if e != nil {
 			return time.Time{}, e
 		}
+		reconsider = g.ReconsiderAt
 		if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
 			w.Status, w.Reason = wakeFired, "reconsider: "+w.summary()
 			return time.Time{}, c.saveWake(ctx, w, now, true)
@@ -361,8 +373,8 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, up
 		}
 	}
 	if w.At == "" {
-		return time.Time{}, nil
+		return reconsider, nil
 	}
 	due, e := time.Parse(time.RFC3339, w.At)
-	return due, errors.Join(e)
+	return soonerOf(due, reconsider), errors.Join(e)
 }

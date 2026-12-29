@@ -323,7 +323,7 @@ func (c *Goals) Pass(ctx context.Context, now time.Time) time.Time {
 	}
 	retry := wakeErr != nil
 	for _, id := range ids {
-		due, e := c.reconcile(ctx, id, c.now(), wakeErr != nil)
+		due, e := c.reconcile(ctx, id, c.now())
 		if e != nil {
 			c.Logger.WarnContext(ctx, "reconcile goal", "session", id, "err", e)
 			retry = true
@@ -418,7 +418,7 @@ func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error
 	return nil
 }
 
-func (c *Goals) reconcile(ctx context.Context, id string, now time.Time, wakeFailed bool) (time.Time, error) {
+func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.Time, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	g, err := c.load(ctx, id)
@@ -444,12 +444,8 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time, wakeFai
 		}
 		return time.Time{}, nil
 	}
-	if g.Status == goalWaiting {
-		// The explicit schedule still owns this expired timer. A failed
-		// read gets a retry, not an immediate pass on the same stale snapshot.
-		if wakeFailed && g.WakeID != "" && !g.ReconsiderAt.After(now) {
-			return g.Until, nil
-		}
+	// Explicit waits own their timer alongside their current snapshot.
+	if g.Status == goalWaiting && g.WakeID == "" {
 		return soonerOf(g.Until, g.ReconsiderAt), nil
 	}
 	if !c.ready(&g) {
