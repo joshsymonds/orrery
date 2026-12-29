@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,44 +48,86 @@ func TestInterruptedGoalOrdinary49(t *testing.T) {
 	if err := c.save(ctx, &g, version); err != nil {
 		t.Fatal(err)
 	}
-	for i := range 49 {
-		endCallerStep(
-			t,
-			db,
-			store.StepAdd{
-				ID:     fmt.Sprintf("ordinary-%02d", i),
-				Agent:  "research",
-				Prompt: "check",
-				Caller: store.Caller{Session: id},
-			},
-			"green",
+
+	caller := store.Caller{Session: id}
+	want := make([]string, 49)
+	ops := make([]store.EngineOp, 0, 3*len(want))
+	for i := range want {
+		step := fmt.Sprintf("ordinary-%02d", i)
+		want[i] = step
+		ops = append(ops,
+			store.StepAdd{ID: step, Agent: "research", Prompt: "check", Caller: caller},
+			store.StepReturn{ID: step, Result: "green"},
+			store.StepEnd{ID: step, End: "done", Status: "passed", Reason: "checks passed"},
 		)
 	}
-	seen := map[string]int{}
-	for range 2 {
-		restarted := Goals{DB: db}
-		sender := NewCallerSender(
-			CallerSenderConfig{Store: db, Deliver: func(ctx context.Context, r DeliverRequest) error {
-				if skip, err := restarted.Absorb(ctx, r, false); skip || err != nil {
-					return err
-				}
-				seen[r.PromptID]++
-				return nil
-			}},
-		)
-		passStep(t, stepEndPass(sender, db))
+	if err := db.ApplyEngine(ctx, ops, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Record a started prompt so a fresh Goals sees the receipt on replay.
+	var calls []DeliverRequest
+	deliver := func(ctx context.Context, r DeliverRequest) error {
+		calls = append(calls, r)
+		return db.ApplyEngine(ctx, []store.EngineOp{
+			store.EnginePrompt{
+				ID: r.ID, Sender: store.PromptSenderEvent, Text: r.Text, PromptID: r.PromptID, WriteID: r.PromptID,
+			},
+			store.EnginePromptState{ID: r.ID, WriteID: r.PromptID, State: store.PromptStarted},
+		}, now)
+	}
+	pass := func(wantCalls int) {
+		t.Helper()
+		restarted := Goals{DB: db, Wake: func() {}, DeliverEvent: deliver}
+		sender := deliverSender(t, db, deliver)
+		events := StepEndEvents{Store: db, Sender: sender, Goals: func() *Goals { return &restarted }}
+		if err := events.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := restarted.passWakes(ctx, now); err != nil {
+			t.Fatal(err)
+		}
 		after, err := restarted.load(ctx, id)
 		if err != nil || after.Status != "paused" || after.Continuations != 0 {
 			t.Fatalf("goal after owner return %+v, %v", after, err)
 		}
-		if len(seen) != 49 {
-			t.Fatalf("delivered %d/49 unrelated ends", len(seen))
+		if len(calls) != wantCalls {
+			t.Fatalf("delivered %d prompts, want %d", len(calls), wantCalls)
 		}
-		for k, n := range seen {
-			if n != 1 {
-				t.Fatalf("%s delivered %d times", k, n)
-			}
+	}
+	pass(1)
+	pass(1)
+	key, ok := strings.CutPrefix(calls[0].PromptID, "digest:")
+	if !ok || calls[0].ID != id {
+		t.Fatalf("expected digest for %s, got %+v", id, calls[0])
+	}
+	digest, err := c.readWake(ctx, id, wakeDigest, key)
+	if err != nil || digest == nil {
+		t.Fatalf("digest %s: %+v, %v", key, digest, err)
+	}
+	if len(digest.Steps) != len(want) || len(digest.Results) != len(want) {
+		t.Fatalf("digest has %d steps and %d results, want %d each", len(digest.Steps), len(digest.Results), len(want))
+	}
+	refs := make([]string, len(digest.Results))
+	for i, result := range digest.Results {
+		if !result.Terminal || !result.Success {
+			t.Fatalf("unexpected result %+v", result)
 		}
+		refs[i] = result.Ref
+	}
+	slices.Sort(digest.Steps)
+	slices.Sort(refs)
+	for i, step := range want {
+		if digest.Steps[i] != step || refs[i] != "step:"+step {
+			t.Fatalf("digest has step %q and result %q, want both for %s", digest.Steps[i], refs[i], step)
+		}
+	}
+
+	addEndedCallerStep(t, db, caller, "green")
+	pass(2)
+	pass(2)
+	if calls[1].ID != id || calls[1].PromptID != callerStepEvent || calls[1].Text != wantStepEndBlock("green") {
+		t.Fatalf("individual end %+v", calls[1])
 	}
 }
 
