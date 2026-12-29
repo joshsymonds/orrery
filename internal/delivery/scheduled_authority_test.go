@@ -30,20 +30,36 @@ func (f *captureFixture) reserveBuilder(ctx context.Context) error {
 }
 
 func TestReservationDuringTransfer(t *testing.T) {
-	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false) })
-	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true) })
+	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false, false) })
+	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true, false) })
 }
 
-func checkReservedTransfer(t *testing.T, afterStage bool) {
+func TestProjectExclusionDuringTransfer(t *testing.T) {
+	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false, true) })
+	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true, true) })
+}
+
+func checkReservedTransfer(t *testing.T, afterStage, exclude bool) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	var reserved, staged, released atomic.Bool
+	var project string
+	restrict := func(ctx context.Context) error {
+		if !exclude {
+			return f.reserveBuilder(ctx)
+		}
+		snap, err := f.ledger.Active(ctx)
+		if err != nil {
+			return err
+		}
+		return f.ledger.ApplyPolicy(ctx, fleet.PolicyChange{Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "deny", Action: "exclude", Project: project})
+	}
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		if q.Operation == stageCommand {
 			staged.Store(true)
 		}
 		if q.Operation == reserveCommand && staged.Load() == afterStage && reserved.CompareAndSwap(false, true) {
-			if err := f.reserveBuilder(ctx); err != nil {
+			if err := restrict(ctx); err != nil {
 				t.Error(err)
 				return nil, err
 			}
@@ -58,13 +74,14 @@ func checkReservedTransfer(t *testing.T, afterStage bool) {
 		return idleNode(ctx, root, scope, q)
 	}
 	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	project = projectOf(f.state(t).Environment)
 	f.planning(t)
 	if _, err := f.capture(
 		t.Context(),
 		f.Controller,
 		engineer,
 		"transfer",
-		&v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}},
+		&v1.Capture{Host: "builder", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +108,10 @@ func checkReservedTransfer(t *testing.T, afterStage bool) {
 		Revision: snap.Hosts[0].Owner.Revision,
 		Message:  "release",
 		Action:   "cancel",
+	}
+	if exclude {
+		change.Action = "unexclude"
+		change.Project = project
 	}
 	if err = f.ledger.ApplyPolicy(t.Context(), change); err != nil {
 		t.Fatal(err)
