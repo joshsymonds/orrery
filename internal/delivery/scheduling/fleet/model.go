@@ -12,8 +12,7 @@ type Resources struct {
 	Devices  map[string]int64 `json:"devices,omitempty"`
 }
 
-// Host is an owner-approved member of the fleet. Enrollment grants nothing by itself: a host runs work only for the
-// Projects it lists, and receives only what its Trust labels cover.
+// Host is an owner-approved member of the fleet. Private inputs still require explicit trust.
 type Host struct {
 	ID       string    `json:"id"`
 	Platform string    `json:"platform"`
@@ -26,8 +25,9 @@ type Host struct {
 	Slots        int      `json:"slots,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	Isolation    []string `json:"isolation,omitempty"`
-	Projects     []string `json:"projects,omitempty"`
-	Trust        []string `json:"trust,omitempty"`
+	// Projects records previous grants for migration. It does not restrict public scheduling.
+	Projects []string `json:"projects,omitempty"`
+	Trust    []string `json:"trust,omitempty"`
 	// BytesPerSecond is the measured rate for inputs the host lacks. Zero means unknown: estimates then use the slowest
 	// rate measured on any host, and leave transfer time out if there is none.
 	BytesPerSecond int64 `json:"bytesPerSecond,omitempty"`

@@ -19,8 +19,9 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	if q.Platform != h.Platform {
 		add(ReasonPlatform, "needs %s, host is %s", q.Platform, h.Platform)
 	}
-	if !slices.Contains(h.Projects, q.Project) {
-		add(ReasonProject, "not granted project %s", q.Project)
+	if r := m.Owner.ProjectReason(q.Project); r != nil {
+		r.Host = h.ID
+		out = append(out, *r)
 	}
 	if !allowedHost(q.Hosts, h.ID) {
 		add(ReasonPinned, "restricted to %v", q.Hosts)
@@ -262,7 +263,7 @@ func (s Snapshot) Relevant(h HostStatus) bool {
 	for _, b := range s.Budgets {
 		st.Budgets[b.ID] = &budget{Limit: b.LimitMicros, Spent: addCost(b.SpentMicros, b.CommittedMicros)}
 	}
-	m := &member{Host: h.Host}
+	m := &member{Host: h.Host, Owner: h.Owner}
 	return slices.ContainsFunc(s.Queue, func(q Queued) bool {
 		return len(st.unfit(m, q.Request, st.demand(q.Request, m), s.At)) == 0
 	})
