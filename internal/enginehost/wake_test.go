@@ -80,7 +80,10 @@ func TestWakeCommandCoverage(t *testing.T) {
 	now := fixedClock()
 	states := map[string]string{"a": "failed", "b": "running", "c": "passed"}
 	var texts []string
-	c := Goals{DB: db, Wake: func() {}, Command: func(_ context.Context, actor, op string) (string, error) { return states[op], nil }, DeliverEvent: func(_ context.Context, r DeliverRequest) error { texts = append(texts, r.Text); return nil }}
+	c := Goals{DB: db, Wake: func() {}, Command: func(_ context.Context, actor, op string) (string, error) { return states[op], nil }, DeliverEvent: func(ctx context.Context, r DeliverRequest) error {
+		texts = append(texts, r.Text)
+		return db.ApplyEngine(ctx, []store.EngineOp{store.EnginePrompt{ID: r.ID, Text: r.Text, PromptID: r.PromptID, WriteID: r.PromptID, Sender: store.PromptSenderEvent}}, now)
+	}}
 	for op := range states {
 		if err := c.CommandPending(ctx, "caller", op); err != nil {
 			t.Fatal(err)

@@ -483,34 +483,25 @@ func TestGoalIndependentEnds(t *testing.T) {
 		},
 		true,
 	)
+	p.yieldWake(t, d, "waiting")
 	for _, child := range []*deliveryPeer{other, first} {
-		child.run(
-			t,
-			fields{
-				"tool":  "goal_update",
-				"input": fields{"operationId": "done", "status": "complete", "evidence": "passed"},
-			},
-			true,
-		)
+		child.run(t, fields{"tool": "goal_update", "input": fields{"operationId": "done", "status": "complete", "evidence": "passed"}}, true)
 		child.send(t, fields{"return": fields{"status": "done", "result": "ok"}})
 		if child == other {
-			waittest.Until(t, nil, "independent step ended", func() bool {
-				return strings.Contains(
-					d.run(t, fields{"tool": "step_status", "input": fields{"id": other.Session}}, true),
-					`"end":"done"`,
-				)
-			})
-			p.assertGoalTurns(t, 3)
-			d.send(t, fields{"prose": "waiting"})
+			next := p.wakeEvent(t, d.Session, "step_end", other.Session)
+			view := next.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+			if !strings.Contains(view, `"status":"waiting"`) || !strings.Contains(view, first.Session) {
+				t.Fatal(view)
+			}
+			p.yieldWake(t, next, "independent work")
+			p.assertGoalTurns(t, 4)
 		}
 	}
 	receipt := p.goalPeer(t)
-	for _, child := range []*deliveryPeer{first, other} {
-		if !strings.Contains(receipt.Prompt, child.Session) {
-			t.Fatalf("missing %s in %s", child.Session, receipt.Prompt)
-		}
+	if receipt.Session != d.Session || !strings.Contains(receipt.Prompt, first.Session) || strings.Contains(receipt.Prompt, other.Session) {
+		t.Fatal(receipt.Prompt)
 	}
-	p.assertGoalTurns(t, 4)
+	p.assertGoalTurns(t, 5)
 }
 
 func TestGoalStepLimit(t *testing.T) {

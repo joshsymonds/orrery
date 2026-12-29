@@ -193,6 +193,9 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time) 
 func (w *wakeSchedule) prompt() DeliverRequest {
 	id, kind := "wake:"+w.ID, "wake"
 	body := fmt.Sprintf("%s %s (%d results). Inspect with wake_inspect id %s.", w.Status, w.Reason, len(w.Results), w.ID)
+	if refs := w.summary(); len(body)+len(refs) < store.StepEndBlockCap/2 {
+		body += " " + refs
+	}
 	switch w.Kind {
 	case wakeCommand:
 		id, kind = "command:"+w.ID, "command_end"
