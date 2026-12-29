@@ -209,12 +209,17 @@ func (y *yard) resolved(id, first, second string, extra map[string]string) strin
 			k := s.combined("merged", merged)
 			s.Candidates = append(s.Candidates, k)
 			s.change(combinationChange).Candidate = "merged"
-			s.invocation(s.change(combinationChange).Engineer).State = ended
-			return y.resolve(y.t.Context(), s, k.Submission)
+			i := s.invocation(s.change(combinationChange).Engineer)
+			i.State, i.Status, i.Revision = ended, ready, merged
+			if err := y.resolve(y.t.Context(), s, k.Submission); err != nil {
+				return err
+			}
+			s.engineered(i, y.Controller.now())
+			return nil
 		}); err != nil {
 		y.t.Fatal(err)
 	}
-	y.accept(id)
+
 	return merged
 }
 
@@ -359,8 +364,6 @@ func TestRestoredBatchStaysOut(t *testing.T) {
 		}
 		y.part("app", "rollback")["approvals"] = []string{"grant"}
 		id := y.pair()
-		y.accept(id)
-		y.settle()
 		y.publish(id)
 		if err := y.control(&v1.ControlRequest{DesignId: id, OperationId: "back", Action: &v1.ControlRequest_Rollout{
 			Rollout: &v1.RolloutDecision{Candidate: id + "-1", Reason: "Broken", Rollback: y.paths("app")},
@@ -440,7 +443,7 @@ func TestSurvivorOfDissolvedCombination(t *testing.T) {
 	y := newYard(t)
 	later := strings.ToLower(time.Now().UTC().AddDate(0, 0, 3).Weekday().String()[:3])
 	y.policy["windows"] = []any{map[string]any{"days": []string{later}, "start": "10:00", "end": "11:00"}}
-	y.accept(y.pair())
+	y.pair()
 	y.settle()
 	if r := y.released("list"); r.GetHost() == "" {
 		t.Fatalf("want the shared Release to be linked while the window is closed: %v", r)
@@ -504,7 +507,7 @@ func TestBaseMovesDuringRollout(t *testing.T) {
 	y.wantStates("dissolved list; active list")
 	y.holds("rest", "")
 	id := y.lane().Batches[1].Host
-	y.accept(id)
+
 	y.settle()
 	y.publish(id)
 	y.settle()
@@ -659,7 +662,7 @@ func TestCombinationCheckOccurrences(t *testing.T) {
 	if b.Host != b.Id || len(y.state(b.Id).Candidates) != 1 {
 		t.Fatal(b)
 	}
-	y.accept(b.Id)
+
 	y.settle()
 	view, err := y.acceptanceView(t.Context(), y.state(b.Id), y.state(b.Id).Candidates[0].Submission.Id)
 	if err != nil || !view.Accepted {
@@ -723,7 +726,7 @@ func TestCompanionsOfOneDesign(t *testing.T) {
 	if len(b.Members) != 2 {
 		t.Fatalf("want both Candidates in one batch: %v", b)
 	}
-	y.accept(b.Id)
+
 	y.settle()
 	y.publish(b.Id)
 	y.settle()
@@ -759,6 +762,7 @@ func TestReviewAllowanceOfCombinations(t *testing.T) {
 		t.Fatalf("want what the sources agreed and left: %v and %d", a.ReviewLimits, a.CheckTimeoutSeconds)
 	}
 	y.edit(first, func(s *state) {
+		s.beginReview(s.Candidates[0], s.Changes[0].Engineer, "", now)
 		r := s.Reviews[0]
 		r.Remaining, r.Deadline = 40, y.Controller.now().Add(10*time.Minute).UnixMilli()
 	})
@@ -768,7 +772,10 @@ func TestReviewAllowanceOfCombinations(t *testing.T) {
 	if limits := y.state(second).agreement().ReviewLimits; limits != nil {
 		t.Fatalf("the base moved and the allowance started over: %v", limits)
 	}
-	y.edit(second, func(s *state) { s.incomplete(s.Reviews[0], "insufficient time", y.Controller.now()) })
+	y.edit(second, func(s *state) {
+		s.beginReview(s.Candidates[0], s.Changes[0].Engineer, "", now)
+		s.incomplete(s.Reviews[0], "insufficient time", y.Controller.now())
+	})
 	y.design("other", y.commit(y.git("rev-parse", "main"), map[string]string{"more": "more\n"}), nil)
 	y.settle()
 	if b := y.lane().Batches[1]; b.State != batchAside {
@@ -807,7 +814,7 @@ func TestLateHostedResult(t *testing.T) {
 		map[string]string{"id": "none", "command": "exit 75"},
 	}
 	id := y.pair()
-	y.accept(id)
+
 	// The hosted check runs until the end, so nothing here can wait for quiet.
 	until := func(what string, done func() bool) {
 		t.Helper()
@@ -868,8 +875,6 @@ func TestUnhealthyCombinationStaysOpen(t *testing.T) {
 	}
 	y.part("app", "rollback")["approvals"] = []string{"grant"}
 	id := y.pair()
-	y.accept(id)
-	y.settle()
 	y.publish(id)
 	y.design("other", y.commit(y.base, map[string]string{"other": "other\n"}), y.to("elsewhere"))
 	y.settle()
@@ -893,8 +898,6 @@ func TestUnhealthyCombinationStaysOpen(t *testing.T) {
 func TestLinkingResumesBetweenMembers(t *testing.T) {
 	y := newYard(t)
 	id := y.pair()
-	y.accept(id)
-	y.settle()
 	y.publish(id)
 	host, l := y.state(id), y.lane()
 	r := host.release(id + "-1")
@@ -1066,7 +1069,7 @@ func TestExactCheckRunsOnce(t *testing.T) {
 		s.Candidates = append(s.Candidates, again)
 		s.Changes[0].Candidate = "again"
 	})
-	y.accept("list")
+	y.acceptSource("list")
 	y.settle()
 	s := y.state("list")
 	runs(1, "the same revision again")
@@ -1096,7 +1099,7 @@ func TestCombinationReusesItsSource(t *testing.T) {
 	y.edit("list", func(s *state) { s.Execution = active })
 	y.settle()
 	b := y.lane().Batches[0]
-	y.accept(b.Id)
+
 	y.settle()
 	if y.state(b.Id).Candidates[0].Revision != y.state("notes").Candidates[0].Revision {
 		t.Fatalf("want the source's own revision: %v", b)
@@ -1105,7 +1108,7 @@ func TestCombinationReusesItsSource(t *testing.T) {
 	if err != nil || strings.Count(string(data), "ran") != 2 {
 		t.Fatalf("want one run for each source and none for the combination: %q %v", data, err)
 	}
-	if !y.state(b.Id).reviewAccepted(y.state(b.Id).Candidates[0]) {
+	if !y.state(b.Id).publishable(y.state(b.Id).Candidates[0]) {
 		t.Fatalf("the reused result does not count: %v %v", y.state(b.Id).Candidates, y.state(b.Id).Reviews)
 	}
 	if taken := y.view("list").Batches[0].Checks; taken != 1 {

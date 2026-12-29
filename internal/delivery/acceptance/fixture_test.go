@@ -358,11 +358,11 @@ func (p *project) plan(id string, sources ...*v1.Design) acceptance.Plan {
 	return plan
 }
 
-func (p *project) assemble(plan acceptance.Plan) acceptance.Assembly {
+func (p *project) assemble(plan acceptance.Plan) acceptance.Merge {
 	p.t.Helper()
-	a, err := p.ledger.Assemble(p.t.Context(), p.in, plan, p.now)
+	a, err := p.ledger.Integrate(p.t.Context(), p.in, plan, p.now)
 	if err != nil {
-		p.t.Fatalf("Assemble %s: %v", plan.ID, err)
+		p.t.Fatalf("Integrate %s: %v", plan.ID, err)
 	}
 	p.restart()
 	return a

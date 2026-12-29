@@ -37,7 +37,10 @@ Check for newer releases, work and holds on resumption. Preserve contributor wor
 Operational `capture` commands start with fresh accepted checkouts, so keep durable
 operation state outside them.
 
-Establish independent acceptance of the exact assembly, including integration changes.
+Establish independent acceptance of each source Change. Carry that acceptance through signing and integration.
+Inspect merge edits and affected interactions. Run the required checks and targeted tests on the actual revision.
+If main moves, integrate again and verify the new result. Keep tested resolutions when their inputs still apply.
+Request independent help on a specific risk when needed. Take incompatible requirements to the source Directors.
 Preserve [local checks](../CONTRIBUTING.md) and reuse evidence where it still applies.
 Choose the rollout order, builder, canary, independent observer and recovery plan from
 the selected machines, actual capabilities and compatibility of the revisions.
@@ -58,7 +61,9 @@ are proven for the selected hosts. The ordinary rolling canary cannot promote th
 
 Use the agreed version or choose an unused version when delegated. Publish the accepted
 signed commit and tag atomically against the expected main and absent tag. Verify remote
-main, signature and peeled revision. Confirm that observation without a destination to
+main, signature and peeled revision. Immediately run the source helper's `read main` in the dedicated
+Ultraviolet checkout, including after a direct push, and verify the queue sees the published revision.
+Confirm that observation without a destination to
 start hosted checks. **Do not wait for hosted CI to deploy.** Investigate failures.
 Sign and push only the Orrery input and lock change in nix-config. Read back the exact
 remote commit and use its full ID across targets. Report exposure to the pin if interrupted.

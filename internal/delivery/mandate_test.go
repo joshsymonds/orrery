@@ -433,10 +433,9 @@ func TestDeliveryMandateAssembly(t *testing.T) {
 		t.Fatal(batches, y.view("list"))
 	}
 	id := batches[0].Id
-	if len(y.state(id).Releases) > 0 {
-		t.Fatal("unreviewed combination")
+	if s := y.state(id); len(s.Releases) != 1 || len(s.Reviews) != 0 {
+		t.Fatal("expected one Release without a repeated Review")
 	}
-	y.accept(id)
 	y.settle()
 	s := y.state(id)
 	if len(s.Releases) != 1 || y.ran("checks") != 3 {
@@ -576,10 +575,9 @@ func TestJointDeliveryWithoutPolicy(t *testing.T) {
 	y.settle()
 	y.wantStates("active list notes")
 	id := y.lane().Batches[0].Id
-	if len(y.state(id).Releases) != 0 {
-		t.Fatal("skipped combination Review")
+	if s := y.state(id); len(s.Releases) != 1 || len(s.Reviews) != 0 {
+		t.Fatal("expected one Release without a repeated Review")
 	}
-	y.accept(id)
 	y.settle()
 	read := `{"capture":{"argv":["git","rev-parse","HEAD"],"readback":true}}`
 	y.deliveryStep(id, "read", read)

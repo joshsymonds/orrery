@@ -74,10 +74,9 @@ func TestPolicyNamesTheIntegrator(t *testing.T) {
 		y.git("rev-parse", k.Revision+"^{tree}") != y.git("rev-parse", plain+"^{tree}") {
 		t.Fatalf("want the Candidate's files in a signed commit: %v", k)
 	}
-	if s.release(k.Submission.Id) != nil {
-		t.Fatal("the signed commit inherited the source's acceptance")
+	if s.release(k.Submission.Id) == nil {
+		t.Fatal("the signed commit did not advance after checks")
 	}
-	y.accept(id)
 	y.settle()
 	y.publish(id)
 	y.settle()
@@ -90,7 +89,7 @@ func TestPolicyNamesTheIntegrator(t *testing.T) {
 	if y.ran("count") != 2 {
 		t.Fatalf("want one check of the source and one of the signed commit, got %d", y.ran("count"))
 	}
-	if y.ran("prepared") != refused+1 || len(y.state("list").Reviews) != 1 || len(y.state(id).Reviews) != 1 {
+	if y.ran("prepared") != refused+1 || len(y.state("list").Reviews) != 1 || len(y.state(id).Reviews) != 0 {
 		t.Fatalf("the one commit was prepared %d times, or reviewed again", y.ran("prepared")-refused)
 	}
 }

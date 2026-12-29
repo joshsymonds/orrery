@@ -311,10 +311,6 @@ func (y *yard) fleet(combined bool) string {
 	if len(b.Members) != 2 {
 		y.t.Fatalf("want one batch of two Designs: %v", b)
 	}
-	if combined {
-		y.accept(b.Host)
-		y.settle()
-	}
 	y.publish(b.Host)
 	y.settle()
 	return b.Host

@@ -289,7 +289,7 @@ func (i *Item) conclude(r *v1.Review) {
 	}
 }
 
-// verdict explains the Review of an Assembly. Nobody else has checked that its author is independent of the work, so
+// verdict explains the Review of a merge. Nobody else has checked that its author is independent of the work, so
 // that is part of the derivation.
 func (x examination) verdict() Item {
 	i := Item{Kind: KindReview, Standing: Missing, Reason: "no verdict on this combination"}

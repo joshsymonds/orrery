@@ -9,7 +9,6 @@ import (
 
 func askSite(t *testing.T, y *yard, id string) {
 	t.Helper()
-	y.accept(id)
 	y.settle()
 	y.edit(id, func(s *state) {
 		i := s.invocation(s.release(id + "-1").Execution)

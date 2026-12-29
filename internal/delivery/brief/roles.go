@@ -51,6 +51,11 @@ func statuses(role string) []string {
 	}
 }
 
+// A pre-upgrade batch may still be closing specific Review findings.
+func (v view) integrating() bool {
+	return len(v.d.Sources) > 0 && len(v.d.Reviews) == 0
+}
+
 func (v view) duty() string {
 	if v.i.Discussion {
 		return "Clarify the agreement with the owner. Work needs owner authorization."
@@ -64,6 +69,12 @@ func (v view) duty() string {
 		const triage = "In verification compare earlier Candidate checks. Reuse if inputs and assertions hold. " +
 			"Check merge interactions. Test gaps narrowly. Explain broader runs. Honor project rules. " +
 			"Check pressure. If useful, retry the same revision in healthy conditions."
+		if v.integrating() {
+			return "You are the Shipper integrating accepted sources. This turn can edit and test, never publish. " +
+				"Merge the target and all source commits. Preserve their behavior and correct only integration defects. " +
+				"Inspect prior resolutions. Reproduce failures and test affected interactions. Delegate a focused trace " +
+				"if needed. Ask the Director about incompatible requirements. Escalate only owner decisions. " + triage
+		}
 		if len(v.d.Sources) > 0 {
 			return "You own this combination of accepted Candidates through correction. Merge every source commit, keep " +
 				"what each one does, and change only what makes them work together. Retain the failing example that " +
@@ -109,8 +120,11 @@ func (v view) duty() string {
 	}
 }
 
-func meaning(role string) string {
-	switch role {
+func (v view) meaning() string {
+	if v.i.Role == Engineer && v.integrating() {
+		return "Commit and submit the tested resolution before returning ready. On blocked, retain progress and explain the gap."
+	}
+	switch v.i.GetRole() {
 	case Director:
 		return "This only ends the step. Your recorded actions are the decisions."
 	case Engineer:
@@ -208,7 +222,7 @@ func (v view) roleActions() []string {
 		wait        = `{"wait":{"event":"device-ready","detail":"what is missing"}} records a dependency.`
 		correct     = `{"correct":{"change":"id","finding":"id"}} returns a defect to that Change's Engineer.`
 		relate      = `{"relate":{"kind":"companion","change":"id","withDesign":"id","withChange":"id","reason":"why"}} says what ships together. Other kinds: requires, conflicts. {"relate":{"withdraw":"operation-id","reason":"why"}} ends one.`
-		request     = `{"request":"candidate-id"} asks for the checks and Review a Candidate still lacks, without repeating any.`
+		request     = `{"request":"candidate-id"} requests missing work shown by acceptance, without repeating any.`
 		resolve     = `{"resolve":{"finding":"id","explanation":"why","observations":["id"]}} answers a finding.`
 	)
 	if v.i.Discussion {
@@ -323,7 +337,10 @@ func (v view) command() string {
 			"Keep timing and effects fresh. Use ID to await or cancel."
 		if v.i.Role == Engineer {
 			example += " Compare with revision=agreed base. After submit set revision=Candidate ID. " +
-				"Report gaps and failures. Review decides acceptance."
+				"Report gaps and failures."
+			if !v.integrating() {
+				example += " Review decides acceptance."
+			}
 		}
 		return example
 	case Shipper:

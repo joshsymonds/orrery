@@ -107,7 +107,7 @@ func TestLateHostedFailureFindsAnOpenDesign(t *testing.T) {
 		map[string]string{"id": "second", "command": wait(second)},
 	}
 	id := y.pair()
-	y.accept(id)
+
 	// The hosted commands run on, so nothing here can wait for quiet.
 	turn := func() {
 		for range 6 {
@@ -486,8 +486,8 @@ func TestCombinationReadsItsSourcesEvidence(t *testing.T) {
 		}
 	}
 	view, err := y.acceptanceView(t.Context(), y.state(id), y.state(id).Candidates[0].Submission.Id)
-	if err != nil || view.Accepted || y.state(id).release(view.Candidate) != nil {
-		t.Fatalf("evidence from a source accepted the combination: %v, %v", view, err)
+	if err != nil || !view.Accepted || y.state(id).release(view.Candidate) == nil {
+		t.Fatalf("the integrated revision did not pass its checks: %v, %v", view, err)
 	}
 	for _, item := range view.Items {
 		if item.Observation == o.Id {
@@ -530,7 +530,7 @@ func TestMovedMainKeepsTheCorrectionsEvidence(t *testing.T) {
 	}
 }
 
-// Main gains only prose. The new revision still owes every mandatory check and its own Review, once each. What was
+// Main gains only prose. The new revision still owes every mandatory check once. What was
 // measured on the source is there to be judged, so nobody is started to measure it again. The prose is the delivery guide,
 // and its Release follows the new text.
 func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
@@ -549,8 +549,10 @@ func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
 		t.Fatal("the stale revision would ship as it is")
 	}
 	y.Controller = y.restarted()
-	y.accept(id)
 	y.settle()
+	if len(y.state(id).Reviews) != 0 || len(y.state(id).Releases) != 1 {
+		t.Fatal("a prose change must not reopen discovery or stall the Release")
+	}
 	y.edit(id, func(s *state) {
 		if err := y.planGuidance(t.Context(), s, s.release(s.Candidates[0].Submission.Id)); err != nil {
 			t.Fatal(err)
@@ -567,7 +569,7 @@ func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
 	if r := y.state("list").release("list-candidate"); !r.GetReleased() || r.Revision != revision || revision == list {
 		t.Fatalf("want the assembled revision released: %v", r)
 	}
-	if y.ran("count") != 2 || len(s.Reviews) != 1 || len(y.state("list").Reviews) != 1 {
+	if y.ran("count") != 2 || len(s.Reviews) != 0 || len(y.state("list").Reviews) != 1 {
 		t.Fatalf("%d checks and %d Reviews", y.ran("count"), len(s.Reviews))
 	}
 	for _, i := range s.Invocations {
@@ -579,4 +581,41 @@ func TestProseOnlyMoveRepeatsOnlyWhatIsOwed(t *testing.T) {
 	if len(d.Observations) != 1 || d.Observations[0].Revision != list {
 		t.Fatalf("the measurement is not attributed to its source: %v", d.Observations)
 	}
+}
+
+func TestMainMovesAfterConflictResolution(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.policy["base"] = "refs/heads/main"
+	y.counted("count")
+	y.agree()
+	first := y.commit(y.base, map[string]string{"notes": "one\n"})
+	second := y.commit(y.base, map[string]string{"notes": "two\n"})
+	y.design("first", first, nil)
+	y.design("second", second, nil)
+	y.settle()
+	id := y.lane().Batches[0].Id
+	merged := y.resolved(id, first, second, map[string]string{"list": shippedList, "glue": "kept\n"})
+	y.settle()
+	if y.ran("count") != 3 || y.state(id).release("merged") == nil {
+		t.Fatal("the resolution did not pass the project checks")
+	}
+	y.git("checkout", "-q", "main")
+	y.move()
+	y.Controller = y.restarted()
+	y.settle()
+	next := y.lane().Batches[1]
+	s := y.state(next.Id)
+	if len(s.Reviews) != 0 || len(s.Releases) != 1 || y.ran("count") != 4 {
+		t.Fatalf("expected the existing resolution and fresh checks, history %v", s.History)
+	}
+	head := s.Releases[0].Revision
+	y.git("merge-base", "--is-ancestor", merged, head)
+	y.git("merge-base", "--is-ancestor", "main", head)
+	if y.git("show", head+":glue") != "kept" {
+		t.Fatal("lost the integration fix")
+	}
+	y.publish(next.Id)
+	y.settle()
+	y.wantStates("dissolved first second; released first second")
 }

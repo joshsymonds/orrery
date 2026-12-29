@@ -491,6 +491,12 @@ func (s *state) engineered(i *v1.Invocation, now time.Time) {
 	// execution without silently substituting them for the submission.
 	ch.Revision = k.Revision
 	s.shareContribution(ch)
+	if s.combination() != nil && len(s.Reviews) == 0 {
+		// Submit retained the resolved commit and verified every source.
+		// The lane can now run the frozen checks and admit this Release.
+		ch.Phase = accepted
+		return
+	}
 	if slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
 		s.resumeAssessment(ch, k, i)
 		return

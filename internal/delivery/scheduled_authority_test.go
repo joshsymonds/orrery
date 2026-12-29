@@ -314,7 +314,6 @@ func TestJointStagedMandateRecovery(t *testing.T) {
 	y.settle()
 	y.wantStates("active list notes")
 	id := y.lane().Batches[0].Id
-	y.accept(id)
 	y.settle()
 	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "builder")
 	steps := enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})

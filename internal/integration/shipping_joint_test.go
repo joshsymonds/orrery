@@ -49,7 +49,6 @@ func TestShippingJointDelivery(t *testing.T) {
 			t.Fatal(m)
 		}
 	}
-	p.verdict(t, b.Id)
 	ship := p.role(t, b.Id, "Shipper", "accepted")
 	host := p.design(t, b.Id)
 	k := host.Candidates[0]

@@ -1,5 +1,5 @@
 // Package acceptance decides whether one exact subject is accepted, names the work it still lacks and integrates
-// accepted Candidates from one or several Designs into new ones. It reads the controller's records and never writes
+// accepted Candidates from one or several Designs for publication. It reads the controller's records and never writes
 // them. A Ledger holds everything it must remember between calls, as plain JSON the controller stores with its own
 // state. Nothing here starts a process other than Git, asks a model or publishes. Every decision is derived again from
 // the records on each call, so a caller holds no authority by keeping an earlier Report.
@@ -24,7 +24,7 @@ var (
 	ErrUnfinished = errors.New("result not recorded")
 )
 
-// Ref names a Candidate of a Design. An empty Design names an Assembly in the Ledger.
+// Ref names a Candidate of a Design. An empty Design names a merge in the Ledger.
 type Ref struct {
 	Design    string `json:"design,omitempty"`
 	Candidate string `json:"candidate"`
@@ -36,8 +36,8 @@ type Record struct {
 	Version int64
 }
 
-// Evidence is what the controller recorded about Assemblies, which belong to no single Design. A check's attempt
-// carries its Work ID. A Review and its subject carry the Assembly ID.
+// Evidence is what the controller recorded about Merges, which belong to no single Design. A check's attempt
+// carries its Work ID. A Review and its subject carry the merge ID.
 type Evidence struct {
 	Attempts     []*v1.CommandAttempt
 	Observations []*v1.Observation
@@ -60,7 +60,7 @@ type Environment struct {
 	preserved []string
 }
 
-// Policy pins the agreed Review contract. For an Assembly it is the tightest of its sources'.
+// Policy pins the Review contract. Only historical merges have their own bounded Review.
 type Policy struct {
 	Bounded bool `json:"bounded"`
 }
@@ -211,7 +211,9 @@ type InterfaceCheck struct {
 // Plan asks for a combination of accepted Candidates.
 type Plan struct {
 	ID string `json:"id"`
-	// Previous is the Assembly this one replaces.
+	// ContinueReview preserves an outstanding pre-upgrade Review through correction.
+	ContinueReview bool `json:"continueReview,omitempty"`
+	// Previous is the merge this one replaces.
 	Previous string `json:"previous,omitempty"`
 	Sources  []Ref  `json:"sources"`
 	// Base is the target revision observed now.
@@ -239,15 +241,15 @@ type Proposal struct {
 	Conflict *Conflict `json:"conflict,omitempty"`
 }
 
-// Assembly is a combination and where it came from. Its sources keep their own acceptance.
-type Assembly struct {
+// Merge is a combination and where it came from. Its sources keep their own acceptance.
+type Merge struct {
 	Plan    Plan    `json:"plan"`
 	Subject Subject `json:"subject"`
 	Key     string  `json:"key"`
 	Created int64   `json:"created"`
 	// Conflict is set instead of a revision when the sources did not merge.
 	Conflict *Conflict `json:"conflict,omitempty"`
-	// Successor is the Assembly that replaced this one.
+	// Successor is the merge that replaced this one.
 	Successor string `json:"successor,omitempty"`
 }
 
@@ -261,6 +263,6 @@ type Conflict struct {
 // Ledger is the durable state. Its zero value is ready to use, and it survives a JSON round trip. The caller
 // serializes access and stores it before dispatching what a call returned.
 type Ledger struct {
-	Assemblies []Assembly `json:"assemblies,omitempty"`
-	Work       []Work     `json:"work,omitempty"`
+	Merges []Merge `json:"assemblies,omitempty"`
+	Work   []Work  `json:"work,omitempty"`
 }

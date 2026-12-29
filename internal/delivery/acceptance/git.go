@@ -132,3 +132,26 @@ func merge(ctx context.Context, repo, tip string, source Source) (string, []stri
 	}
 	return strings.TrimSpace(commit), nil, nil
 }
+
+// Reapply merges a checked resolution onto a later target. The caller has
+// matched the ordered members and will check the resulting revision anew.
+// A conflict returns to the Shipper with the old resolution still pinned.
+func (r Report) Reapply(ctx context.Context, base string) (string, *Conflict, error) {
+	if !r.Accepted || !fullCommit(base) {
+		return "", nil, ErrNotAccepted
+	}
+	repo := r.Subject.Repository
+	advanced, err := workspace.Contains(ctx, repo, base, r.Subject.Base)
+	if err != nil || !advanced {
+		return "", nil, errors.Join(err)
+	}
+	src := Source{Ref: Ref{Design: "shipping", Candidate: r.Subject.Candidate}, Revision: r.Subject.Revision}
+	revision, paths, err := merge(ctx, repo, base, src)
+	if err != nil {
+		return "", nil, err
+	}
+	if revision == "" {
+		return "", &Conflict{Onto: base, Source: src.Ref, Paths: paths}, nil
+	}
+	return revision, nil, nil
+}

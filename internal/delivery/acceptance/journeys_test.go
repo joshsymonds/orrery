@@ -49,8 +49,8 @@ func TestJourney1AcceptedSingletonNeedsNoWork(t *testing.T) {
 	unchanged()
 }
 
-// Journey 2. Two Designs combine into a distinct Candidate that earns its own acceptance once.
-func TestJourney2CombinationEarnsItsOwnAcceptance(t *testing.T) {
+// Journey 2. The merged revision needs its checks once and keeps both source verdicts.
+func TestJourney2ChecksWithoutAnotherReview(t *testing.T) {
 	t.Parallel()
 	p := newProject(t)
 	a := p.accepted("alpha", p.emitter())
@@ -83,24 +83,24 @@ func TestJourney2CombinationEarnsItsOwnAcceptance(t *testing.T) {
 		kinds[string(w.Kind)]++
 	}
 	// Both Designs owe the same command in the same environment, so it runs once.
-	if len(first.Started) != 3 || kinds["check"] != 1 || kinds["interface"] != 1 ||
-		kinds["review"] != 1 {
+	if len(first.Started) != 2 || kinds["check"] != 1 || kinds["interface"] != 1 ||
+		kinds["review"] != 0 {
 		t.Fatalf("started %v", kinds)
 	}
 	if owed := first.Report.Subject.Obligations[0].Owed; len(owed) != 2 {
 		t.Fatalf("shared obligation owed by %v", owed)
 	}
 	again := p.request(id, "engineer")
-	if len(again.Started) != 0 || len(again.Joined) != 3 || again.Joined[0].ID != first.Started[0].ID ||
+	if len(again.Started) != 0 || len(again.Joined) != 2 || again.Joined[0].ID != first.Started[0].ID ||
 		!slices.Equal(again.Joined[0].RequestedBy, []string{"shipper", "engineer"}) {
 		t.Fatalf("a duplicate request started %d and joined %+v", len(again.Started), again.Joined)
 	}
 	for _, w := range first.Started {
 		p.perform(w)
 		p.settle(w)
-		p.accept(p.inspect(id), w.ID == first.Started[2].ID)
+		p.accept(p.inspect(id), w.ID == first.Started[1].ID)
 	}
-	p.counts(2, 1)
+	p.counts(2, 0)
 	r := p.inspect(id)
 	p.accept(r, true)
 	if got := p.request(id, "shipper"); len(got.Started)+len(got.Joined) != 0 {
@@ -161,14 +161,14 @@ func TestJourney4MovedBaseAndConflict(t *testing.T) {
 	next := p.plan("batch-3", b, a)
 	next.Base, next.Previous, next.Resolution = moved, "batch-1", fixed
 	repaired := p.assemble(next)
-	if repaired.Subject.Revision != fixed || p.ledger.Assemblies[0].Successor != "batch-3" {
-		t.Fatalf("correction not linked: %+v", p.ledger.Assemblies)
+	if repaired.Subject.Revision != fixed || p.ledger.Merges[0].Successor != "batch-3" {
+		t.Fatalf("correction not linked: %+v", p.ledger.Merges)
 	}
 	corrected := acceptance.Ref{Candidate: "batch-3"}
 	p.accept(p.inspect(corrected), false)
 	p.checks, p.review = 0, 0
 	p.accept(p.finish(corrected), true)
-	p.counts(2, 1)
+	p.counts(2, 0)
 	unchanged()
 }
 
@@ -263,7 +263,7 @@ func TestJourney9InterfaceFailure(t *testing.T) {
 	repaired := acceptance.Ref{Candidate: "batch-2"}
 	p.checks, p.review = 0, 0
 	p.accept(p.finish(repaired), true)
-	p.counts(2, 1)
+	p.counts(2, 0)
 	if len(p.request(repaired, "shipper").Started) != 0 {
 		t.Fatal("a duplicate acceptance request started work")
 	}

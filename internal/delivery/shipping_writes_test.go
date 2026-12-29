@@ -160,8 +160,6 @@ func TestApprovalCoversEveryMember(t *testing.T) {
 	y := newYard(t)
 	y.destination("app")["approvals"] = []string{"grant", "owner-publish"}
 	id := y.pair()
-	y.accept(id)
-	y.settle()
 	approve := func(design string) {
 		y.tell(design, "yes-"+design, &v1.ShippingInstruction{Text: "Go", Approve: []string{"owner-publish"}})
 	}
@@ -237,8 +235,6 @@ func TestPartialRollbackStaysOpen(t *testing.T) {
 		y.part(target, "rollback")["approvals"] = []string{"grant"}
 	}
 	id := y.pair("app", "second", "rest")
-	y.accept(id)
-	y.settle()
 	y.publish(id)
 	back := func(op, target string) {
 		t.Helper()
@@ -293,8 +289,6 @@ func TestOptionalDestinationReturns(t *testing.T) {
 			id := "list"
 			if c.combined {
 				id = y.pair("app", "away/laptop")
-				y.accept(id)
-				y.settle()
 			} else {
 				y.singleton(shippedList, "app", "away/laptop")
 			}

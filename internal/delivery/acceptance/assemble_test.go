@@ -23,7 +23,7 @@ func TestAssemblyIsRepeatable(t *testing.T) {
 	second := p.assemble(plan)
 	third := p.assemble(plan)
 	if first.Subject.Revision == "" || second.Subject.Revision != first.Subject.Revision || second.Key != first.Key ||
-		third.Key != first.Key || len(p.ledger.Assemblies) != 1 {
+		third.Key != first.Key || len(p.ledger.Merges) != 1 {
 		t.Fatalf("repeated assembly differs: %+v then %+v", first, second)
 	}
 	// Two runs within one second would also agree by accident.
@@ -31,7 +31,7 @@ func TestAssemblyIsRepeatable(t *testing.T) {
 		t.Fatalf("the combination is dated %s, not by its sources", at)
 	}
 	plan.Interface[0].Command = "true"
-	_, err := p.ledger.Assemble(t.Context(), p.in, plan, p.now)
+	_, err := p.ledger.Integrate(t.Context(), p.in, plan, p.now)
 	p.refused(err, acceptance.ErrInput)
 
 	reversed := p.plan("batch-2", b, a)
@@ -91,9 +91,9 @@ func TestAssembleRefusals(t *testing.T) {
 			a, b := p.in.Designs[0].Design, p.in.Designs[1].Design
 			plan := p.plan("batch-1", a, b)
 			tc.change(p, &plan, a)
-			_, err := p.ledger.Assemble(t.Context(), p.in, plan, p.now)
+			_, err := p.ledger.Integrate(t.Context(), p.in, plan, p.now)
 			p.refused(err, tc.want)
-			if len(p.ledger.Assemblies) != 0 {
+			if len(p.ledger.Merges) != 0 {
 				t.Fatal("a refusal left state")
 			}
 		})
@@ -116,7 +116,7 @@ func TestResolutionMayRepairOtherPaths(t *testing.T) {
 	}
 	other := p.plan("batch-3", a, b)
 	other.Previous = "batch-1"
-	_, err := p.ledger.Assemble(t.Context(), p.in, other, p.now)
+	_, err := p.ledger.Integrate(t.Context(), p.in, other, p.now)
 	p.refused(err, acceptance.ErrStale)
 }
 
@@ -149,7 +149,7 @@ func TestPreparedCommitIsTheSubject(t *testing.T) {
 	b := p.accepted("beta", p.change(p.base, map[string]string{"guide": "new guide\n"}))
 	plan := p.plan("batch-1", a, b)
 	proposal, err := p.ledger.Propose(t.Context(), p.in, plan)
-	if err != nil || proposal.Conflict != nil || len(p.ledger.Assemblies) != 0 {
+	if err != nil || proposal.Conflict != nil || len(p.ledger.Merges) != 0 {
 		t.Fatalf("a proposal should only describe the result: %+v %v", proposal, err)
 	}
 	plan.Prepared = p.sign(proposal.Tree, append([]string{proposal.Base}, proposal.Sources...)...)
@@ -161,7 +161,7 @@ func TestPreparedCommitIsTheSubject(t *testing.T) {
 	id := acceptance.Ref{Candidate: "batch-1"}
 	r := p.finish(id)
 	p.accept(r, true)
-	p.counts(2, 1)
+	p.counts(2, 0)
 	for _, w := range p.ledger.Work {
 		if w.Revision != plan.Prepared {
 			t.Fatalf("%s examined %s", w.ID, w.Revision)
@@ -193,7 +193,7 @@ func TestPreparedCommitOfOneSource(t *testing.T) {
 	plan.Prepared = p.sign(proposal.Tree, proposal.Base, proposal.Sources[0])
 	p.assemble(plan)
 	p.accept(p.finish(acceptance.Ref{Candidate: "batch-1"}), true)
-	p.counts(1, 1)
+	p.counts(1, 0)
 }
 
 func TestPreparedCommitRefusals(t *testing.T) {
@@ -218,9 +218,9 @@ func TestPreparedCommitRefusals(t *testing.T) {
 			p := shared.fork(t)
 			next := p.plan("batch-1", p.in.Designs[0].Design, p.in.Designs[1].Design)
 			next.Prepared = prepared
-			_, assembleErr := p.ledger.Assemble(t.Context(), p.in, next, p.now)
+			_, assembleErr := p.ledger.Integrate(t.Context(), p.in, next, p.now)
 			p.refused(assembleErr, acceptance.ErrInput)
-			if len(p.ledger.Assemblies) != 0 {
+			if len(p.ledger.Merges) != 0 {
 				t.Fatal("a refusal left state")
 			}
 		})
@@ -236,5 +236,5 @@ func TestAssemblyWithoutInterfaceCommand(t *testing.T) {
 	id := p.assemble(plan).Subject.Ref
 	p.accept(p.inspect(id), false)
 	p.accept(p.finish(id), true)
-	p.counts(1, 1)
+	p.counts(1, 0)
 }

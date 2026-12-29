@@ -620,8 +620,6 @@ func TestShipperRecordsRefused(t *testing.T) {
 func TestSharedReleaseSharesItsEvidence(t *testing.T) {
 	y := newYard(t)
 	id := y.pair()
-	y.accept(id)
-	y.settle()
 	do := func(op string, m *v1.ActRequest) {
 		t.Helper()
 		m.OperationId = op

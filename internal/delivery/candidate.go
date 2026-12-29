@@ -650,8 +650,20 @@ func (s *state) verifyInputs(ctx context.Context, i *v1.Invocation, k *v1.Candid
 	return nil
 }
 
+// integrated distinguishes a completed merge from a submission whose
+// worker is still running. Source acceptance and check receipts are
+// revalidated by authorizeCombination before publication.
+func (s *state) integrated(k *v1.Candidate) bool {
+	if s.combination() == nil || !s.current(k) || len(s.Reviews) != 0 || len(k.Sources) == 0 {
+		return false
+	}
+	ch := s.change(combinationChange)
+	return ch.GetCandidate() == k.Submission.Id && ch.Revision == k.Revision &&
+		(ch.Phase == accepted || ch.Phase == released)
+}
+
 func (s *state) publishable(k *v1.Candidate) bool {
-	if !s.reviewAccepted(k) {
+	if !s.integrated(k) && !s.reviewAccepted(k) {
 		return false
 	}
 	for _, id := range k.Submission.Changes {

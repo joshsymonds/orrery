@@ -183,7 +183,7 @@ func (p *releaseProject) switches(host, to, after string) fields {
 
 // Orrery's own kind of release, through its real helper and disposable
 // remotes. An unsigned Candidate that also replaces the helper gets one signed
-// commit, which is reviewed on its own. The Shipper proposes the push, the
+// commit with the same tree. The Shipper proposes the push, the
 // pin and the switches. The canary fails, so the published pin still offers the
 // version to the controller, and says so until the owner separately permits to
 // take it back, on a configuration that has moved on. A killed controller
@@ -215,19 +215,14 @@ func TestReleaseOfSignedSource(t *testing.T) {
 	}); len(d.Candidates) == 0 {
 		t.Fatalf("the signed commit is not prepared: %v", d.History)
 	}
-	// The packets carry the replaced helper.
-	for _, stage := range []string{"discovery", "discovery", "discovery", "discovery", "discovery", "materiality"} {
-		reviewer := p.nextPacket(t, "Reviewer", stage, 100_000)
-		reviewer.design = serves(t, reviewer)
-		reviewer.finish(t, "done", "The accepted files, signed")
-	}
 	shipper := p.role(t, batch.Id, "Shipper", "accepted")
 	if !strings.Contains(shipper.Prompt, `{\"transition\"`) || strings.Contains(shipper.Prompt, `{\"publish\"`) {
 		t.Fatalf("the Shipper is offered a file installation: %s", shipper.Prompt)
 	}
 	s := p.design(t, batch.Id)
 	signed := s.Candidates[0].Revision
-	if signed == unsigned || !strings.Contains(p.git(t, "cat-file", "commit", signed), "gpgsig ") ||
+	if len(s.Reviews) != 0 || signed == unsigned ||
+		!strings.Contains(p.git(t, "cat-file", "commit", signed), "gpgsig ") ||
 		p.git(t, "rev-parse", signed+"^{tree}") != p.git(t, "rev-parse", unsigned+"^{tree}") {
 		t.Fatalf("want the accepted files in a signed commit: %s", signed)
 	}

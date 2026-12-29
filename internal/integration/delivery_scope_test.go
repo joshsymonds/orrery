@@ -223,7 +223,6 @@ func TestScopeIndependent(t *testing.T) {
 	p.accepted(t, engineers["list"], repairList)
 	p.accepted(t, engineers["notes"], writeNotes)
 	batch := p.queue(t, batches(1)).Batches[0].Batch.Id
-	p.verdict(t, batch)
 	shipper := p.role(t, batch, "Shipper", "accepted")
 	shipper.act(t, "install", "publish", p.target)
 

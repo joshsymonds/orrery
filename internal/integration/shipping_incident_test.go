@@ -137,7 +137,6 @@ func (p *deliveryProject) installing(
 	p.accepted(t, list, repairList)
 	p.accepted(t, notes, writeNotes)
 	id = p.queue(t, batches(1)).Batches[0].Batch.Id
-	p.verdict(t, id)
 	shipper = p.role(t, id, "Shipper", "accepted")
 	shipper.send(t, fields{"tool": "delivery_act", "lose": lose, "input": fields{
 		"generation": 1, "operationId": "first", "designId": id, "publish": p.target,

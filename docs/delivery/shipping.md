@@ -214,7 +214,7 @@ stopped Release while the destination holds it and that resource does not. Name 
 
 A destination can also be a resource that only the project's own commands change:
 `{"path": "service:api", "publisher": "guarded-transition"}`. The queue then decides when work for it ships and with what,
-as for a file: companions, windows, holds, the moved base, the `integrator` and the combined Review all apply. Its
+as for a file: companions, windows, holds, the current base, the `integrator` and the checks all apply. Its
 Shipper plans [guarded operations](guarded-operations.md) instead of a `publish`, and each still needs its own permission. A
 policy has either such destinations or files, because one batch cannot have both. Name what the audience gets, such as
 each host's service. A push or a pin on the way there is an operation and no destination.
@@ -271,29 +271,26 @@ repository still owes, and `scopes` its audience, member by member, with what ea
 
 ## Combinations
 
-Two accepted Candidates that were never tried together become a new Candidate, with the batch as its record. Read it
-under the batch ID, such as `ship-1f0c…-batch-2`. It owes the project's local and interface checks
-with the longest source timeout. Each configured occurrence requires evidence on that revision. The Shipper judges
-what else to verify about the interaction. Even with no configured checks, the combined Candidate needs its own
-independent bounded Review. The sources keep their acceptance.
+The Shipper integrates the accepted Candidates with the target. The batch records the source revisions,
+target, result and evidence under its ID. A batch grants no authority. Each source must still be accepted,
+every required project check must pass on the revision to publish and the Release must satisfy all its grants.
+A new signature, a merge or a moving target does not commission another Review.
 
-Orrery can reuse a pass for the same command occurrence, revision and environment. The new Candidate gets an Observation
-that names the first one. The `checks` of a batch count only those that ran.
+Orrery prepares a clean merge directly. For a conflict or failed check the Shipper uses a writable Engineer
+turn to resolve the problem and submit the result. That turn cannot publish. The publication turn checks
+the integration, including affected interactions and the project's own instructions. Seek independent
+judgment on specific uncertainties. Directors resolve incompatible requirements and involve the owner for
+changes to intent or authority. A Review already under way at upgrade keeps its obligations.
 
-What agents measured or reported about the sources comes along as Observations named `DESIGN/ID`, with their output,
-inputs and original revision. An earlier combination of a source adds what its own agents recorded. The Reviewers that
-adjudicate, and the Engineer of a conflict, judge whether each still applies and give a reason when they rely on one. It
-never satisfies a check or a Review, and Reviewers in discovery do not see it.
+The frozen policy supplies local checks and, for multiple sources, interface checks. An identical command
+occurrence on the same revision in the same environment may reuse its passing receipt. Evidence from the
+sources and earlier attempts remains attributable to its original inputs and can inform focused testing.
+Only checks actually run are counted in the queue. A failed check blocks publication.
 
-A project that signs what it publishes names an [`integrator`](shipping-acceptance.md#a-commit-that-the-project-prepared).
-A Candidate that is suitable already ships unchanged. Otherwise the batch becomes a combination of that one Candidate, and
-the prepared commit is what gets checked, reviewed and published. While no commit can be prepared, the batch's
-`detail` says why, the owner gets one notice for each cause, whatever detail the tool prints, and Orrery asks again.
-
-A merge conflict or a failed check starts **one** Engineer on the combination. The sources' Engineers are not
-disturbed. The correction may touch any path, and needs its own checks and verdict. The checks are those of the policy
-under which the batch froze. Nobody directs a combination, so what its Engineer cannot decide goes to the owner and shows
-under the batch as `notices`.
+A project can name an [integrator](shipping-acceptance.md#a-commit-that-the-project-prepared) to prepare
+a signed commit with the proposed tree. Publish that exact checked revision. If the target advances, the
+queue replans against it. A checked correction for the same ordered sources can merge forward with it.
+The new result must still pass its checks. If the correction conflicts, the Shipper gets the retained revision.
 
 **A batch that nobody can move on now does not hold up other work.** It may wait for a correction, a hold, a decision
 about its Review or a stopped rollout, or sources that cannot be assembled. A build may have failed, a destination may be
@@ -444,5 +441,5 @@ of the revision and then follows it. Investigate failures in parallel with deplo
 - A moved base is noticed at the next record change or before a write. No ref is watched.
 - A destination that is offline is looked for once a minute. No incident says that its window is about to close.
 - An alert names its Release and Design. The clients have no Release page to open from it.
-- A changed revision gets fresh checks. No role can declare that earlier evidence covers a check or a Review.
+- A changed revision gets fresh checks. The existing Reviews of the sources stand.
 - Finished batches stay in the queue's record. Nothing prunes them, or the packages kept for rollback.

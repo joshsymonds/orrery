@@ -11,25 +11,25 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 )
 
-// Assemble integrates accepted Candidates, in the order given, on the target's current base. The result is a new
-// subject that inherits no acceptance. Its commits depend only on the sources and the base, so repeating an interrupted
+// Integrate merges accepted Candidates, in the order given, on the target's current base. The result is a new
+// revision that needs its own checks. Its commits depend only on the sources and the base, so repeating an interrupted
 // call finds the same revision. The result is retained and checked out alone in Plan.Directory. No existing checkout,
-// branch or source record is touched. When a source does not merge, the Assembly records the conflict.
+// branch or source record is touched. When a source does not merge, the merge records the conflict.
 // The caller may assemble other sources meanwhile.
-func (l *Ledger) Assemble(ctx context.Context, in Inputs, plan Plan, now time.Time) (Assembly, error) {
+func (l *Ledger) Integrate(ctx context.Context, in Inputs, plan Plan, now time.Time) (Merge, error) {
 	plan.Sources, plan.Interface = slices.Clone(plan.Sources), slices.Clone(plan.Interface)
 	x, err := l.gather(ctx, in, &plan)
 	if err != nil {
-		return Assembly{}, err
+		return Merge{}, err
 	}
-	if a := l.assembly(plan.ID); a != nil {
+	if a := l.merged(plan.ID); a != nil {
 		return a.repeat(ctx, plan)
 	}
 	err = l.admit(ctx, in, plan, x)
 	if err != nil {
-		return Assembly{}, err
+		return Merge{}, err
 	}
-	a := Assembly{Plan: plan, Created: now.UnixMilli()}
+	a := Merge{Plan: plan, Created: now.UnixMilli()}
 	a.Subject = x.subject
 	a.Subject.Revision, a.Conflict, err = x.combined(ctx, plan)
 	if err == nil && a.Conflict == nil && plan.Prepared != "" {
@@ -37,24 +37,24 @@ func (l *Ledger) Assemble(ctx context.Context, in Inputs, plan Plan, now time.Ti
 		a.Subject.Revision = plan.Prepared
 	}
 	if err != nil {
-		return Assembly{}, err
+		return Merge{}, err
 	}
 	if a.Conflict == nil {
 		err = a.materialize(ctx)
 		if err != nil {
-			return Assembly{}, err
+			return Merge{}, err
 		}
 	}
 	a.Key = a.Subject.key()
-	l.Assemblies = append(l.Assemblies, a)
-	if prior := l.assembly(plan.Previous); prior != nil {
+	l.Merges = append(l.Merges, a)
+	if prior := l.merged(plan.Previous); prior != nil {
 		prior.Successor = plan.ID
 	}
 	return a, nil
 }
 
 // Propose shows what a plan makes of its sources and records nothing, so that the commit to publish can be prepared
-// elsewhere before anything is checked or reviewed. It refuses what Assemble refuses. Name the result in Plan.Prepared.
+// elsewhere before anything is checked or reviewed. It refuses what Integrate refuses. Name the result in Plan.Prepared.
 func (l *Ledger) Propose(ctx context.Context, in Inputs, plan Plan) (Proposal, error) {
 	plan.Sources = slices.Clone(plan.Sources)
 	x, err := l.gather(ctx, in, &plan)
@@ -117,7 +117,7 @@ func (x examination) prepared(ctx context.Context, plan Plan, want string) error
 // gather pins the sources as they are now and fills in the plan's defaults.
 func (l *Ledger) gather(ctx context.Context, in Inputs, plan *Plan) (examination, error) {
 	if plan.ID == "" || len(plan.Sources) == 0 || !fullCommit(plan.Base) {
-		return examination{}, fmt.Errorf("%w: name an Assembly, its sources and the target's exact revision", ErrInput)
+		return examination{}, fmt.Errorf("%w: name a merge, its sources and the target's exact revision", ErrInput)
 	}
 	x := examination{ledger: l, in: in}
 	for n, id := range plan.Sources {
@@ -138,7 +138,7 @@ func (l *Ledger) gather(ctx context.Context, in Inputs, plan *Plan) (examination
 	for _, o := range x.origins {
 		x.subject.Sources = append(x.subject.Sources, o.pin)
 	}
-	x.subject.Policy = Policy{Bounded: true}
+	x.subject.Policy = Policy{Bounded: plan.ContinueReview}
 	x.subject.Obligations = append(obligations(x.origins), interfaces(plan.Interface, x.subject.Sources)...)
 	return x, nil
 }
@@ -161,13 +161,13 @@ func sharedRepository(ctx context.Context, origins []origin) (string, error) {
 }
 
 // repeat answers a plan that was already carried out.
-func (a *Assembly) repeat(ctx context.Context, plan Plan) (Assembly, error) {
+func (a *Merge) repeat(ctx context.Context, plan Plan) (Merge, error) {
 	if digest(a.Plan) != digest(plan) {
-		return Assembly{}, fmt.Errorf("%w: Assembly %s was made from another plan", ErrInput, plan.ID)
+		return Merge{}, fmt.Errorf("%w: merge %s was made from another plan", ErrInput, plan.ID)
 	}
 	if a.Conflict == nil && a.Successor == "" {
 		if err := a.materialize(ctx); err != nil {
-			return Assembly{}, err
+			return Merge{}, err
 		}
 	}
 	return *a, nil
@@ -181,12 +181,12 @@ func (l *Ledger) admit(ctx context.Context, in Inputs, plan Plan, x examination)
 	if err := validPlan(in, plan); err != nil {
 		return err
 	}
-	if prior := l.assembly(plan.Previous); plan.Previous != "" {
+	if prior := l.merged(plan.Previous); plan.Previous != "" {
 		if prior == nil {
-			return fmt.Errorf("%w: no Assembly %q to replace", ErrInput, plan.Previous)
+			return fmt.Errorf("%w: no merge %q to replace", ErrInput, plan.Previous)
 		}
 		if prior.Successor != "" {
-			return fmt.Errorf("%w: Assembly %s was replaced by %s", ErrStale, plan.Previous, prior.Successor)
+			return fmt.Errorf("%w: merge %s was replaced by %s", ErrStale, plan.Previous, prior.Successor)
 		}
 	}
 	proofs := l.proofs(in)
@@ -258,7 +258,7 @@ func (x examination) resolved(ctx context.Context, plan Plan) error {
 }
 
 // materialize retains the result and checks it out where nothing else works.
-func (a *Assembly) materialize(ctx context.Context) error {
+func (a *Merge) materialize(ctx context.Context) error {
 	s := a.Subject
 	if s.Revision == s.Base || len(s.Sources) == 1 && s.Revision == s.Sources[0].Revision {
 		return fmt.Errorf("%w: %s integrates nothing new; inspect the source itself", ErrInput, s.Revision)

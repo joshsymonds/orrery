@@ -48,7 +48,8 @@ func (c *Controller) planTransition(
 // its own Shipper can propose that.
 func (s *state) undoable(candidate string) bool {
 	k := s.candidate(candidate)
-	if k == nil || s.closed() || s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_ACCEPTED {
+	if k == nil || s.closed() ||
+		!s.integrated(k) && s.lastReview(k).GetConclusion() != v1.Conclusion_CONCLUSION_ACCEPTED {
 		return false
 	}
 	l, err := s.guarded(candidate)

@@ -99,8 +99,6 @@ func (y *yard) aside() string {
 	y.t.Helper()
 	y.part("app", "verify")["checks"] = []any{map[string]any{"name": "runs", "argv": []string{y.target("app")}}}
 	id := y.pair()
-	y.accept(id)
-	y.settle()
 	y.hold("list")
 	y.design("third", y.state("notes").Candidates[0].Revision, nil)
 	y.settle()
@@ -156,8 +154,8 @@ func TestResumedCombinationIsPlannedAgain(t *testing.T) {
 	}
 }
 
-// A combination that comes back during its Review ships only once accepted.
-func TestResumedCombinationAwaitsItsAcceptance(t *testing.T) {
+// Returning to the queue keeps the Release checks without repeating source Reviews.
+func TestResumedCombinationKeepsSourceAcceptance(t *testing.T) {
 	y := newYard(t)
 	id := y.pair()
 	y.hold("list")
@@ -168,10 +166,10 @@ func TestResumedCombinationAwaitsItsAcceptance(t *testing.T) {
 	y.settle()
 	y.unhold()
 	y.wantStates("active list notes; released third")
-	if n := len(y.state(id).Releases); n != 0 {
-		t.Fatalf("%d Releases without an acceptance", n)
+	if s := y.state(id); len(s.Reviews) != 0 || len(s.Releases) != 1 {
+		t.Fatal("expected one Release without an additional Review")
 	}
-	y.accept(id)
+
 	y.settle()
 	y.ships(id, shippedList)
 	if n := len(y.state(id).Releases); n != 1 {
@@ -203,8 +201,6 @@ func TestResumedCombinationStaysOpen(t *testing.T) {
 		map[string]any{"name": "smoke", "argv": []string{"/bin/sh", "-c", "grep -q good " + y.target("health")}},
 	}
 	id := y.pair()
-	y.accept(id)
-	y.settle()
 	y.hold("list")
 	y.design("third", y.state("notes").Candidates[0].Revision, nil)
 	y.settle()

@@ -191,7 +191,7 @@ func (y *yard) design(id, revision string, edit func(*v1.Design)) {
 	if err := y.save(y.t.Context(), s); err != nil {
 		y.t.Fatal(err)
 	}
-	y.accept(id)
+	y.acceptSource(id)
 }
 
 func (y *yard) state(id string) *state {
@@ -212,7 +212,7 @@ func (y *yard) edit(id string, apply func(*state)) {
 
 // accept records the accepting decision of an independent Review. Like the
 // controller, it offers the Candidate once.
-func (y *yard) accept(id string) {
+func (y *yard) acceptSource(id string) {
 	y.t.Helper()
 	y.edit(id, func(s *state) {
 		k := s.Candidates[len(s.Candidates)-1]
@@ -390,8 +390,8 @@ func TestLaneSharesOneRelease(t *testing.T) {
 	}
 	k := combined.Candidates[0]
 	view, err := y.acceptanceView(t.Context(), combined, k.Submission.Id)
-	if err != nil || view.Accepted || len(view.Sources) != 2 {
-		t.Fatalf("a new combination inherits no acceptance: %v %v", view, err)
+	if err != nil || !view.Accepted || len(view.Sources) != 2 || len(combined.Reviews) != 0 {
+		t.Fatalf("expected both source Reviews and passing integration checks to suffice: %v %v", view, err)
 	}
 	works := func() string { return string(y.state(batch.Id).record.Acceptance) }
 	before := works()
@@ -401,7 +401,6 @@ func TestLaneSharesOneRelease(t *testing.T) {
 	if works() != before {
 		t.Fatal("a repeated request started work")
 	}
-	y.accept(batch.Id)
 	y.settle()
 	if e := y.publish(batch.Id); !e.Confirmed {
 		t.Fatalf("the accepted combination was not published: %v", e)
@@ -428,7 +427,7 @@ func TestLaneSharesOneRelease(t *testing.T) {
 		t.Fatalf("hosted check ran %q", data)
 	}
 	shown := y.view("list")
-	if !shown.Batches[0].Released || shown.Batches[0].Checks == 0 || shown.Batches[0].Reviews != 1 ||
+	if !shown.Batches[0].Released || shown.Batches[0].Checks == 0 || shown.Batches[0].Reviews != 0 ||
 		slices.ContainsFunc(shown.Hosted, func(h *v1.HostedResult) bool { return h.State != failed }) {
 		t.Fatalf("the queue lost the Release: %v", shown.Batches[0])
 	}
@@ -455,8 +454,11 @@ func TestLaneConflictNeedsOneCorrection(t *testing.T) {
 	if y.placementHost(s) != "build" || s.Placement.GetObservedHost() != "" || s.Placement.GetReason() == "" {
 		t.Fatalf("want the shared host and reason for the new Engineer, without a prior run: %v", s.Placement)
 	}
-	if e := s.invocation(s.change(combinationChange).Engineer); e.GetCause() != assemblyConflict ||
-		len(s.Candidates) != 0 || !strings.Contains(s.Changes[0].Commission.Objective, "notes") {
+	if e := s.invocation(
+		s.change(combinationChange).Engineer,
+	); e.GetCause() != assemblyConflict || e.GetProfile() != "test" ||
+		len(s.Candidates) != 0 ||
+		!strings.Contains(s.Changes[0].Commission.Objective, "notes") {
 		t.Fatalf("want one Engineer with the conflict: %v", s.Changes)
 	}
 	correction := func(id, revision string) error {
@@ -468,8 +470,13 @@ func TestLaneConflictNeedsOneCorrection(t *testing.T) {
 				}
 				s.Candidates = append(s.Candidates, k)
 				s.change(combinationChange).Candidate = id
-				s.invocation(s.change(combinationChange).Engineer).State = ended
-				return y.resolve(t.Context(), s, k.Submission)
+				i := s.invocation(s.change(combinationChange).Engineer)
+				i.State, i.Status, i.Revision = ended, ready, revision
+				if err := y.resolve(t.Context(), s, k.Submission); err != nil {
+					return err
+				}
+				s.engineered(i, y.Controller.now())
+				return nil
 			})
 	}
 	refusedWith(t, correction("partial", second), "merge source first/first-candidate")
@@ -485,8 +492,10 @@ func TestLaneConflictNeedsOneCorrection(t *testing.T) {
 	if err := correction("merged", merged); err != nil {
 		t.Fatal(err)
 	}
-	y.accept(batch.Id)
 	y.settle()
+	if mergedState := y.state(batch.Id); len(mergedState.Reviews) != 0 || len(mergedState.Candidates[0].Checks) != 1 {
+		t.Fatal("the conflict resolution needs its interface check without another Review")
+	}
 	if y.publish(batch.Id); !y.state("first").release("first-candidate").GetReleased() {
 		y.settle()
 	}
@@ -674,8 +683,8 @@ func TestLaneDissolvesChangedBatches(t *testing.T) {
 		all[1].Host != all[1].Id {
 		t.Fatalf("want the moved batch combined again: %v", all)
 	}
-	if y.state("list").release("list-candidate") != nil {
-		t.Fatal("the dissolved batch kept its Release")
+	if next := y.state("list").release("list-candidate"); next.GetBatch() != all[1].Id || next.GetReleased() {
+		t.Fatal("expected a new Release held by the same window")
 	}
 	y.edit("list", func(s *state) { s.Execution = withdrawn })
 	y.settle()
@@ -786,8 +795,8 @@ func TestStartedReleaseWaitsForPolicy(t *testing.T) {
 	y.settle()
 	y.wantStates("active list notes")
 	id := y.lane().Batches[0].Id
-	refused("wait for admission to " + id)
-	y.accept(id)
+	refused("publish only the current accepted Candidate")
+
 	y.settle()
 	if e := y.publish(id); !e.Confirmed || e.Health != healthy {
 		t.Fatalf("want a verified installation under the new policy: %v", e)

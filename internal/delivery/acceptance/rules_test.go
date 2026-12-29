@@ -240,24 +240,27 @@ func TestHeldDesignStartsNothing(t *testing.T) {
 			p.refused(err, acceptance.ErrHeld)
 			_, err = p.ledger.Authorize(t.Context(), p.in, ref(a), r.Key, p.base)
 			p.refused(err, acceptance.ErrHeld)
-			_, err = p.ledger.Assemble(t.Context(), p.in, p.plan("batch-2", a, b), p.now)
+			_, err = p.ledger.Integrate(t.Context(), p.in, p.plan("batch-2", a, b), p.now)
 			p.refused(err, acceptance.ErrHeld)
 			p.accept(p.inspect(ref(a)), true)
 		})
 	}
 }
 
-func TestCombinationNeedsAnIndependentBoundedVerdict(t *testing.T) {
+func TestLegacyReviewStillRequiresAnIndependentBoundedVerdict(t *testing.T) {
 	t.Parallel()
 	shared := newProject(t)
 	a := shared.accepted("alpha", shared.emitter())
 	b := shared.accepted("beta", shared.change(shared.base, map[string]string{"guide": "new guide\n"}))
-	shared.assemble(shared.plan("batch-1", a, b))
+	plan := shared.plan("batch-1", a, b)
+	plan.ContinueReview = true
+	shared.assemble(plan)
 	id := acceptance.Ref{Candidate: "batch-1"}
 	for _, w := range shared.request(id, "shipper").Started {
 		shared.perform(w)
 	}
 	shared.accept(shared.inspect(id), true)
+	shared.counts(2, 1)
 	for name, change := range map[string]func(*v1.Review, *v1.Invocation){
 		"its own Engineer":  func(r *v1.Review, i *v1.Invocation) { r.Execution, i.Id = "beta-engineer", "beta-engineer" },
 		"another role":      func(_ *v1.Review, i *v1.Invocation) { i.Role = "Engineer" },

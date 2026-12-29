@@ -207,7 +207,7 @@ func TestDroppedServiceCompletesACombination(t *testing.T) {
 	}
 	id := w.lane().Batches[0].Id
 	w.placed = append(w.placed, id)
-	w.accept(id)
+
 	w.settle()
 	for _, design := range []string{"list", "notes"} {
 		w.permit(design, "go-"+design, &v1.ShippingInstruction{}, "deploy service canary")
@@ -260,7 +260,7 @@ func TestRepeatedLooksAreNoHistory(t *testing.T) {
 	w.settle()
 	id := w.lane().Batches[0].Id
 	w.placed = append(w.placed, id)
-	w.accept(id)
+
 	w.settle()
 	for _, design := range []string{"list", "notes"} {
 		w.permit(design, "go-"+design, &v1.ShippingInstruction{}, "deploy service canary")

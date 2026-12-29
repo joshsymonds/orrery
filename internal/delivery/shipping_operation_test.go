@@ -50,7 +50,7 @@ func TestOperationsShipACombination(t *testing.T) {
 		t.Fatalf("want one combination of both: %v", w.lane().Batches)
 	}
 	w.placed = append(w.placed, id)
-	w.accept(id)
+
 	w.settle()
 	r := w.released(id)
 	if r == nil || w.state(id).invocation(r.Execution).GetRole() != shipper || r.Digest != "" {
@@ -89,7 +89,7 @@ func TestOperationsShipACombination(t *testing.T) {
 	w.serves("later", map[string]string{"later": "later\n"}, "canary", "api")
 	w.settle()
 	next := w.lane().Batches[1]
-	if next.Host != next.Id || next.Base != k.Revision || w.state(next.Id).release(next.Id+"-1") != nil {
+	if next.Host != next.Id || next.Base != k.Revision || w.state(next.Id).release(next.Id+"-1") == nil {
 		t.Fatalf("stale work was not combined with what the services run: %v", next)
 	}
 }
@@ -129,7 +129,7 @@ func TestPrivateOperationInCombination(t *testing.T) {
 	w.wantStates("active list notes")
 	id := w.lane().Batches[0].Id
 	w.placed = append(w.placed, id)
-	w.accept(id)
+
 	w.settle()
 	w.permit("list", "wrong", &v1.ShippingInstruction{}, "deploy service api")
 	w.propose(id, w.plan("api", w.change("service", "api", "deploy", "v1", "v2")))

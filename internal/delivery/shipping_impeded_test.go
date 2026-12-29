@@ -175,8 +175,6 @@ func TestWithdrawnCombinationFreesTheTarget(t *testing.T) {
 func TestPausedCombinationLetsOtherWorkShip(t *testing.T) {
 	y := newYard(t)
 	id := y.pair()
-	y.accept(id)
-	y.settle()
 	y.edit(id, func(s *state) { s.Execution = paused })
 	y.design("third", y.state("notes").Candidates[0].Revision, nil)
 	y.settle()
@@ -195,8 +193,6 @@ func TestCombinationHasNoAuthorityOfItsOwn(t *testing.T) {
 	y := newYard(t)
 	y.staged("app", "rest")
 	id := y.pair("app", "rest")
-	y.accept(id)
-	y.settle()
 	k := y.state(id).Candidates[0].Submission.Id
 	for op, m := range map[string]*v1.ControlRequest{
 		"narrow": {Action: &v1.ControlRequest_Grant{
@@ -226,8 +222,6 @@ func TestSupersededReleaseDoesNotHoldTheTarget(t *testing.T) {
 	y := newYard(t)
 	y.shut()
 	id := y.pair()
-	y.accept(id)
-	y.settle()
 	if s := y.state(id); len(s.Releases) != 1 || s.Releases[0].Execution != "" {
 		t.Fatalf("want one Release that waits for the window: %v", s.Releases)
 	}
@@ -329,7 +323,7 @@ func TestCombinationStartsAfterItsBatchReturns(t *testing.T) {
 	if s := y.state(id); len(s.Candidates) != 1 {
 		t.Fatalf("the combination was never assembled: %v", s.History)
 	}
-	y.accept(id)
+
 	y.settle()
 	y.ships(id, shippedList)
 }

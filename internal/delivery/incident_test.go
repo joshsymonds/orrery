@@ -175,7 +175,6 @@ func TestSharedStopAlertsOnce(t *testing.T) {
 	y.staged("app", "rest")
 	y.fails()
 	id := y.pair("app", "rest")
-	y.accept(id)
 	y.settle()
 	y.publish(id)
 	// The Shipper still runs when the health check has failed.
@@ -225,7 +224,6 @@ func TestSharedRecoveryReachesEveryMember(t *testing.T) {
 	y.destination("app")["exposes"] = []any{map[string]string{"resource": y.target("rest"), "how": "a switch"}}
 	ready := y.fails()
 	id := y.pair("app", "rest")
-	y.accept(id)
 	y.settle()
 	y.publish(id)
 	y.settle()
@@ -258,7 +256,6 @@ func TestDissolvedBatchEndsItsIncident(t *testing.T) {
 	in := y.alerted()
 	y.destination("app")["approvals"] = []string{"grant", "announcement"}
 	id := y.pair()
-	y.accept(id)
 	y.settle()
 	if s := y.state(id); len(s.Releases) == 1 && s.Releases[0].Execution != "" {
 		if _, err := y.act(id, shipper, &v1.ActRequest{

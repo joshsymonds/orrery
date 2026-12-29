@@ -90,8 +90,11 @@ An Implementer does not staff a team. This limit is on the delivery role, not on
    one experimental Engineer. The Reviewer judges the results.
    Address conformance, security, performance, and reliability and engineering quality. Return concrete defects to the
    responsible Engineer. Preserve unaffected work, findings and observations through corrections.
-7. **Publish under authority.** The Shipper can propose grouping Changes. If grouping or a moving base changes the
-   Candidate, establish acceptance of the actual combination before publication. A [standing delivery mandate](delivery/operator.md#delegate-delivery) covers the means of delivering the
+7. **Publish under authority.** The Shipper integrates accepted Candidates with the current target.
+   Preserve each source Review. Run mandatory checks and test the affected interactions on the revision to publish.
+   Resolve integration defects, seek independent judgment on concrete risks and take conflicting requirements to
+   the Directors. Ask the owner only for a decision that changes intent or authority.
+   A [standing delivery mandate](delivery/operator.md#delegate-delivery) covers the means of delivering the
    agreed outcome within the owner's constraints. The Shipper selects commands, observes results independently
    and reconciles interruptions. Record what happened, including incomplete or uncertain effects.
 8. **Observe delivery.** The Director compares what reached the owner with the agreed revision across all relevant

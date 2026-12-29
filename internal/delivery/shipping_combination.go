@@ -229,8 +229,12 @@ func (c *Controller) combinedAgreement(
 			a.Blueprints = append(a.Blueprints, &v1.Blueprint{Id: "interface." + check.ID, Expected: check.Assertion})
 		}
 	}
+	// The Shipper gets a writable integration checkout only for a conflict
+	// or failed check. Keep that turn's Engineer permissions separate from
+	// the authority to publish the resulting Release.
+	a.Profiles[engineer] = profileFor(a, shipper)
 	a.Intent = "Ship these accepted Candidates as one: " + strings.Join(names, ", ")
-	a.Constraints = "Each source keeps its own acceptance. This verdict covers only the combination."
+	a.Constraints = "Preserve each accepted behavior. Verify interactions on the integrated revision."
 	a.DelegateDelivery = len(b.Members) > 0
 	for _, m := range b.Members {
 		d := find(designs, m.Design)
@@ -329,17 +333,29 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	if err != nil {
 		return err
 	}
-	made, err := c.integrate(ctx, s, l, acceptance.Plan{ID: b.Id + "-1", Base: s.agreement().Base})
+	earlier, err := c.earlier(ctx, s)
+	if err != nil {
+		return err
+	}
+	plan := acceptance.Plan{ID: b.Id + "-1", Base: s.agreement().Base}
+	resolution, conflict, err := c.previousResolution(ctx, s, earlier)
+	if err != nil {
+		return err
+	}
+	if conflict != nil {
+		if err := c.carryEvidence(ctx, s, earlier); err != nil {
+			return err
+		}
+		return c.conflicted(ctx, s, ch, earlier, conflictText(conflict))
+	}
+	plan.Resolution = resolution
+	made, err := c.integrate(ctx, s, l, plan)
 	if err != nil {
 		return c.notAssembled(ctx, s, err)
 	}
 	b.Detail = ""
 	if failure := s.keepLedger(l); failure != nil {
 		return failure
-	}
-	earlier, err := c.earlier(ctx, s)
-	if err != nil {
-		return err
 	}
 	if failure := c.carryEvidence(ctx, s, earlier); failure != nil {
 		return failure
@@ -358,7 +374,7 @@ func (c *Controller) assemble(ctx context.Context, s *state) error {
 	s.Candidates = append(s.Candidates, k)
 	ch.Candidate, ch.Revision = k.Submission.Id, k.Revision
 	c.history(s, controllerActor, "", "assembled", k.Revision, subject(candidateKind, k.Submission.Id))
-	s.beginReview(k, author.Id, "", c.now())
+	ch.Phase = accepted
 	return c.save(ctx, s)
 }
 
@@ -387,6 +403,35 @@ func (c *Controller) conflicted(ctx context.Context, s *state, ch *v1.Change, ea
 	c.history(s, controllerActor, "", assemblyConflict, text, subject(changeKind, ch.Commission.Id))
 	s.assign(ch, assemblyConflict)
 	return c.save(ctx, s)
+}
+
+// previousResolution preserves fixes across a fast-forward of the base.
+// Sharing just one member is enough for evidence, never for code.
+func (c *Controller) previousResolution(ctx context.Context, s, prior *state) (string, *acceptance.Conflict, error) {
+	if prior == nil || !slices.EqualFunc(prior.Sources, s.Sources, func(a, b *v1.ShippingMember) bool {
+		return proto.Equal(a, b)
+	}) {
+		return "", nil, nil
+	}
+	k := prior.Candidates[len(prior.Candidates)-1]
+	if !prior.publishable(k) || prior.agreement().Base == s.agreement().Base {
+		return "", nil, nil
+	}
+	ledger, err := prior.acceptances()
+	if err != nil {
+		return "", nil, err
+	}
+	if !slices.ContainsFunc(ledger.Merges, func(a acceptance.Merge) bool {
+		return a.Plan.ID == k.Submission.Id && a.Plan.Resolution != "" && a.Subject.Revision == k.Revision
+	}) {
+		return "", nil, nil
+	}
+	_, _, report, err := c.report(ctx, prior, ledger, k)
+	if err != nil || !report.Accepted {
+		return "", nil, errors.Join(err)
+	}
+	revision, conflict, err := report.Reapply(ctx, s.agreement().Base)
+	return revision, conflict, errors.Join(err)
 }
 
 // earlier is the last combination that shares a source with this one and got as far as a Candidate, if any. Its
@@ -506,28 +551,28 @@ func (c *Controller) integrate(
 	s *state,
 	l *acceptance.Ledger,
 	plan acceptance.Plan,
-) (acceptance.Assembly, error) {
+) (acceptance.Merge, error) {
 	in, err := c.sources(ctx, s.combination())
 	if err != nil {
-		return acceptance.Assembly{}, err
+		return acceptance.Merge{}, err
 	}
 	if plan.Interface, err = c.interfaces(ctx, s.agreement().Repository, s.combination()); err != nil {
-		return acceptance.Assembly{}, err
+		return acceptance.Merge{}, err
 	}
 	plan.Sources = members(s.combination())
 	plan.Directory = filepath.Join(c.root, "assembly-"+plan.ID)
 	if plan.Prepared, err = c.prepare(ctx, s, l, in, plan); err != nil {
-		return acceptance.Assembly{}, err
+		return acceptance.Merge{}, err
 	}
-	made, err := l.Assemble(ctx, in, plan, c.now())
+	made, err := l.Integrate(ctx, in, plan, c.now())
 	if err == nil && made.Conflict == nil {
 		c.cleanup(ctx, s.agreement().Repository, plan.Directory)
 	}
 	return made, errors.Join(err)
 }
 
-// resolve admits an Engineer's correction of the combination as a new
-// Assembly. It inherits no verdict and no check.
+// resolve pins a correction for Shipping. Keep unresolved pre-upgrade
+// Reviews on their existing closure path.
 func (c *Controller) resolve(ctx context.Context, s *state, m *v1.Submission) error {
 	if s.combination() == nil {
 		return nil
@@ -538,12 +583,15 @@ func (c *Controller) resolve(ctx context.Context, s *state, m *v1.Submission) er
 		return err
 	}
 	previous := ""
-	for _, a := range l.Assemblies {
+	for _, a := range l.Merges {
 		if a.Successor == "" {
 			previous = a.Plan.ID
 		}
 	}
-	plan := acceptance.Plan{ID: m.Id, Previous: previous, Base: s.agreement().Base, Resolution: k.Revision}
+	plan := acceptance.Plan{
+		ID: m.Id, Previous: previous, Base: s.agreement().Base, Resolution: k.Revision,
+		ContinueReview: len(s.Reviews) != 0,
+	}
 	made, err := c.integrate(ctx, s, l, plan)
 	if errors.Is(err, errUnprepared) {
 		return stale(err.Error() + "; submit again")
@@ -596,7 +644,7 @@ func (s *state) checkSlot(l *acceptance.Ledger, w acceptance.Work, command strin
 	if w.Kind != acceptance.KindInterface {
 		return nth(checks, command, w.Obligation.Occurrence)
 	}
-	for _, a := range l.Assemblies {
+	for _, a := range l.Merges {
 		if a.Plan.ID == w.Subject.Candidate && len(a.Plan.Interface) <= len(checks) {
 			start := len(checks) - len(a.Plan.Interface)
 			if n := nth(checks[start:], command, w.Obligation.Occurrence); n >= 0 {

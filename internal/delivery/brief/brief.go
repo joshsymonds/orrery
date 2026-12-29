@@ -309,8 +309,16 @@ func (p *page) shipper(v view) {
 		p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
 	}
 	p.blueprints(v.expected(c.GetSubmission().GetChanges()))
-	p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
-	p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
+	if v.integrating() {
+		p.line("Release revision", facts(id, c.GetRevision(), "target", v.agreement.GetBase()))
+		p.line("Integration", "Preserve the accepted sources. Inspect merge edits and affected interactions. "+
+			"Run mandatory checks and focused tests on this revision before publication. "+
+			"Ask the Director for independent judgment on a concrete risk or conflicting requirements. "+
+			"Explain the evidence and recommended resolution. Only owner decisions need the owner.")
+	} else {
+		p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
+		p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
+	}
 	p.line("Evidence", "Weigh failures and pending work before publishing. Reuse applicable results and verify gaps.")
 	var attempts []string
 	for _, a := range v.d.Attempts {
@@ -647,7 +655,7 @@ func (p *page) finish(v view) {
 		return
 	}
 	p.out.WriteString("\n## Return\nEnd with only status (" + strings.Join(statuses(v.i.GetRole()), ", ") +
-		") and summary, a short honest account of results, doubts and gaps. " + meaning(v.i.GetRole()) + "\n")
+		") and summary, a short honest account of results, doubts and gaps. " + v.meaning() + "\n")
 }
 
 // expected returns the agreed Blueprints that changes realize.

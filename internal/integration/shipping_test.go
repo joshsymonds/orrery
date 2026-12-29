@@ -252,15 +252,6 @@ func (p *deliveryProject) accepted(t *testing.T, e *deliveryPeer, script string)
 	return revision
 }
 
-// verdict runs the bounded Review of a combination to an accepting decision.
-func (p *deliveryProject) verdict(t *testing.T, batch string) {
-	t.Helper()
-	for range 5 {
-		p.role(t, batch, "Reviewer", "discovery").finish(t, "done", "Exercised the combination. No gaps.")
-	}
-	p.role(t, batch, "Reviewer", "materiality").finish(t, "done", "The combination works")
-}
-
 func members(b *v1.ShippingBatchView) string {
 	names := make([]string, 0, len(b.GetBatch().GetMembers()))
 	for _, m := range b.GetBatch().GetMembers() {
@@ -309,7 +300,7 @@ func TestShippingSingleton(t *testing.T) {
 }
 
 // Journey 2. Two Designs finish inside one wait. They ship as one frozen
-// combination that was accepted in its own right, and a third arrival cannot
+// revision after checking their interaction, and a third arrival cannot
 // change it.
 func TestShippingPair(t *testing.T) {
 	p := newDeliveryProject(t)
@@ -332,7 +323,6 @@ func TestShippingPair(t *testing.T) {
 	if frozen != "list/list-candidate list-change; notes/notes-candidate notes-change" {
 		t.Fatalf("both accepted Candidates belong in one batch: %s", frozen)
 	}
-	p.verdict(t, id)
 	shipper := p.role(t, id, "Shipper", "accepted")
 	for _, revision := range []string{first, second} {
 		if !strings.Contains(shipper.Prompt, revision) {
@@ -351,7 +341,8 @@ func TestShippingPair(t *testing.T) {
 	p.git(t, "merge-base", "--is-ancestor", first, combined)
 	p.git(t, "merge-base", "--is-ancestor", second, combined)
 	checks := host.Agreements[0].Checks
-	if len(host.Candidates[0].Checks) != len(checks) || !strings.Contains(strings.Join(checks, "\n"), "test -e notes") {
+	if len(host.Reviews) != 0 || len(host.Candidates[0].Checks) != len(checks) ||
+		!strings.Contains(strings.Join(checks, "\n"), "test -e notes") {
 		t.Fatalf("the interface check did not run on the combination: %v", host.Candidates[0])
 	}
 	for _, design := range []string{"list", "notes"} {
@@ -377,7 +368,6 @@ func TestShippingSharedReceipt(t *testing.T) {
 	p.accepted(t, list, repairList)
 	p.accepted(t, notes, writeNotes)
 	id := p.queue(t, batches(1)).Batches[0].Batch.Id
-	p.verdict(t, id)
 	shipper := p.role(t, id, "Shipper", "accepted")
 	shipper.act(t, "install", "publish", p.target)
 	before, err := os.Stat(p.target)
@@ -650,7 +640,7 @@ func checkMovedRefusal(t *testing.T, shipper *deliveryPeer, target, moved string
 
 // Journey 4. The target's base moves after approval and changes the same file.
 // The approved revision no longer ships, one Engineer gets the conflict, and
-// unrelated work goes ahead. The correction ships after its own acceptance.
+// unrelated work goes ahead. The correction ships with the source acceptance.
 func TestShippingMovedBase(t *testing.T) {
 	p := newDeliveryProject(t)
 	other := p.target + "-other"
@@ -690,7 +680,6 @@ func TestShippingMovedBase(t *testing.T) {
 printf '#!%s\necho "[$1]"\n' "`+p.shell+`" >list; git add list`)
 	e.act(t, "submit", "submit", fields{"id": "resolved"})
 	e.finish(t, "ready", "Resolved the format")
-	p.verdict(t, e.design)
 	again := p.role(t, e.design, "Shipper", "accepted")
 	if d := again.act(t, "install", "publish", p.target).GetEffect(); !d.GetConfirmed() {
 		t.Fatalf("the accepted correction should ship: %v", d)
@@ -1052,8 +1041,7 @@ func TestShippingLocalFailure(t *testing.T) {
 
 // Journey 9. Two Candidates pass alone and fail only together: the notes read
 // a field that the repaired list no longer prints. Nothing ships, the source
-// acceptances stand, one Engineer corrects the combination, and it needs a
-// verdict of its own. Asking again for acceptance starts nothing.
+// acceptances stand and the correction runs both checks again. Asking again for acceptance starts nothing.
 func TestShippingAbsentField(t *testing.T) {
 	p := newDeliveryProject(t)
 	policy := p.together()
@@ -1068,10 +1056,6 @@ func TestShippingAbsentField(t *testing.T) {
 	first := p.accepted(t, list, repairList)
 	second := p.accepted(t, notes, repairList+`; echo 'test "$(./list)" = "[null]"' >reader`)
 	id := p.queue(t, batches(1)).Batches[0].Batch.Id
-	for range 5 {
-		p.role(t, id, "Reviewer", "discovery").finish(t, "done", "Exercised the combination")
-	}
-	p.role(t, id, "Reviewer", "materiality").finish(t, "done", "Nothing beyond the failed check")
 	e := p.role(t, id, "Engineer", "shipping check failed")
 	if _, err := os.Stat(p.target); !os.IsNotExist(err) || len(p.requests) != 0 {
 		t.Fatal("published or started more than one correction")
@@ -1087,31 +1071,14 @@ func TestShippingAbsentField(t *testing.T) {
 	e.act(t, "ask", "request", "agreed")
 	e.act(t, "ask-again", "request", "agreed")
 	e.finish(t, "ready", "The reader accepts the empty list")
-	p.closure(t, id)
 	shipper := p.role(t, id, "Shipper", "accepted")
 	host := p.design(t, id)
-	if n := len(host.Candidates); n != 2 || len(host.Reviews) != 2 || len(host.Candidates[1].Checks) != 2 {
-		t.Fatalf("want one new verdict and one run of each check: %v", host.Reviews)
+	if n := len(host.Candidates); n != 2 || len(host.Reviews) != 0 || len(host.Candidates[1].Checks) != 2 {
+		t.Fatalf("want no additional Review and one run of each check: %v", host.Reviews)
 	}
 	shipper.act(t, "install", "publish", p.target)
 	shipper.finish(t, "released", "Installed the repaired combination")
 	p.directors(t, "released", "list", "notes")
-}
-
-// closure finishes the Review of a correction, whatever stages it needs.
-func (p *deliveryProject) closure(t *testing.T, batch string) {
-	t.Helper()
-	for {
-		r := p.next(t, "Reviewer", "")
-		if r.design = serves(t, r); r.design != batch {
-			t.Fatalf("want a Review of %s: %s", batch, r.Prompt)
-		}
-		if strings.Contains(r.Prompt, `\nCause: closure`) {
-			r.finish(t, "accepted", "The repaired combination works")
-			return
-		}
-		r.finish(t, "done", "Exercised the correction. No gaps.")
-	}
 }
 
 // A planned Release gives its place to other work. The Shipper that ran for it

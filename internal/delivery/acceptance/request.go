@@ -116,7 +116,7 @@ func (l *Ledger) start(x examination, i Item, by string, now time.Time) Work {
 func (l *Ledger) Command(in Inputs, w Work) (string, error) {
 	o := w.Obligation
 	command := ""
-	if a := l.assembly(w.Subject.Candidate); o.Kind == KindInterface && w.Subject.Design == "" && a != nil {
+	if a := l.merged(w.Subject.Candidate); o.Kind == KindInterface && w.Subject.Design == "" && a != nil {
 		for _, check := range a.Plan.Interface {
 			if check.ID == o.Interface {
 				command = check.Command

@@ -729,3 +729,22 @@ func TestShipperSeesOnlyItsDestinations(t *testing.T) {
 	contains(t, text, target)
 	omits(t, text, target+"-second")
 }
+
+func TestShipperIntegratesAcceptedSources(t *testing.T) {
+	d := record()
+	d.Sources = []*v1.ShippingMember{{Design: "notes", Candidate: "blue", Revision: "notes-rev"}}
+	d.Reviews = nil
+	for _, role := range []string{"Engineer", "Shipper"} {
+		i := call(role, "shipping check failed", v1.SubjectKind_SUBJECT_KIND_CHANGE, "render")
+		if role == "Shipper" {
+			i = call(role, "accepted", v1.SubjectKind_SUBJECT_KIND_RELEASE, "fixed")
+		}
+		text := brief.Prompt(d, i)
+		contains(t, text, "accepted sources", "test", "Director")
+		for _, obsolete := range []string{"own checks and Review", "Review decides acceptance", "For Review, submit"} {
+			if strings.Contains(text, obsolete) {
+				t.Errorf("%s asks to reopen discovery: %s", role, obsolete)
+			}
+		}
+	}
+}

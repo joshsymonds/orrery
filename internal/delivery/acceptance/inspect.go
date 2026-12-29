@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Inspect derives the acceptance of a source Candidate or an Assembly from the current records. It changes nothing and
+// Inspect derives the acceptance of a source Candidate or a merge from the current records. It changes nothing and
 // answers every reader alike.
 func (l *Ledger) Inspect(ctx context.Context, in Inputs, id Ref) (Report, error) {
 	x, items, err := l.examine(ctx, in, id)
@@ -26,7 +26,7 @@ func (x examination) report(items []Item) Report {
 func (l *Ledger) examine(ctx context.Context, in Inputs, id Ref) (examination, []Item, error) {
 	proofs := l.proofs(in)
 	if id.Design == "" {
-		return l.examineAssembly(ctx, in, id, proofs)
+		return l.examineMerge(ctx, in, id, proofs)
 	}
 	return l.examineCandidate(ctx, in, id, proofs)
 }
@@ -66,27 +66,27 @@ func (l *Ledger) examineCandidate(
 	return x, append(items, review), nil
 }
 
-func (l *Ledger) assembly(id string) *Assembly {
-	for n := range l.Assemblies {
-		if l.Assemblies[n].Plan.ID == id {
-			return &l.Assemblies[n]
+func (l *Ledger) merged(id string) *Merge {
+	for n := range l.Merges {
+		if l.Merges[n].Plan.ID == id {
+			return &l.Merges[n]
 		}
 	}
 	return nil
 }
 
-func (l *Ledger) examineAssembly(
+func (l *Ledger) examineMerge(
 	ctx context.Context, in Inputs, id Ref, proofs []proof,
 ) (examination, []Item, error) {
-	a := l.assembly(id.Candidate)
+	a := l.merged(id.Candidate)
 	if a == nil {
-		return examination{}, nil, fmt.Errorf("%w: no Assembly %q", ErrInput, id.Candidate)
+		return examination{}, nil, fmt.Errorf("%w: no merge %q", ErrInput, id.Candidate)
 	}
 	x := examination{ledger: l, in: in, subject: a.Subject, key: a.Key, proofs: proofs}
 	x.subject.Sources = slices.Clone(a.Subject.Sources)
-	submission := Item{Kind: KindSubmission, Source: id, Standing: Satisfied, Reason: "current Assembly"}
+	submission := Item{Kind: KindSubmission, Source: id, Standing: Satisfied, Reason: "current merge"}
 	if a.Successor != "" {
-		submission.Standing, submission.Reason = Superseded, "replaced by Assembly "+a.Successor
+		submission.Standing, submission.Reason = Superseded, "replaced by merge "+a.Successor
 	}
 	items := []Item{submission}
 	for n, pinned := range a.Subject.Sources {
@@ -116,7 +116,12 @@ func (l *Ledger) examineAssembly(
 	for _, obligation := range a.Subject.Obligations {
 		items = append(items, x.check(obligation))
 	}
-	return x, append(items, x.verdict()), nil
+	// Current integrations owe the pinned sources and the checks on the
+	// result. Do not approve an older, still disputed merge on upgrade.
+	if a.Subject.Policy.Bounded {
+		items = append(items, x.verdict())
+	}
+	return x, items, nil
 }
 
 // source compares a pinned source with its current record and requires it to be accepted still.

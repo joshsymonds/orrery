@@ -168,8 +168,8 @@ exposure on all three hosts, including any excluded from the [online audience](.
 
 Seed and refresh `refs/remotes/release/main` with `read main` in the dedicated checkout on Ultraviolet
 before agreement. Without it the policy's `base` cannot be read and all work waits. If main moved after
-a proposal, `source` stops and pushes nothing. Reading main then shows the queue the new base, and the work
-is combined and accepted again.
+a proposal, `source` stops and pushes nothing. Refresh the queue immediately after publication, including a direct push.
+A new integration needs checks on the resulting commit. Its source Reviews stand.
 
 ## What a caller must do
 
