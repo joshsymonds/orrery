@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/portable"
@@ -72,12 +74,27 @@ func (c *Controller) retainProject(ctx context.Context, host, dir, repo, base st
 	if err != nil {
 		return fmt.Errorf("retain the project's Git history: %w", err)
 	}
+	policy, err := loadPolicy(ctx, repo, base)
+	if err != nil || policy == nil || policy.Base == "" {
+		return err
+	}
+	if failure := portable.RetainBranch(ctx, origin, target, policy.Base); failure != nil {
+		return fmt.Errorf("retain shipping base: %w", failure)
+	}
 	return nil
+}
+
+func (c *Controller) refreshCheckout(s *state, saved *v1.ProjectEnvironment) bool {
+	if s.Checkout == nil || s.Checkout.Repository != s.agreement().Repository {
+		return false
+	}
+	var prior profile
+	return readPrivate(profilePath(c.root, saved.Version), &prior) == nil && prior.FromCheckout
 }
 
 // Use the agreed base even when the session has moved since the draft.
 // Explicitly configured profiles take precedence at discovery.
-func (c *Controller) configureCheckout(ctx context.Context, s *state) error {
+func (c *Controller) configureCheckout(ctx context.Context, s *state, previous string) error {
 	a := s.agreement()
 	data, id, err := workspace.File(ctx, a.Repository, a.Base, projectFile)
 	if err != nil || id == "" {
@@ -89,11 +106,25 @@ func (c *Controller) configureCheckout(ctx context.Context, s *state) error {
 	}
 	recipe := config.recipe()
 	recipe.ApprovedRevision = a.Base
-	if failure := c.configure(ctx, s, recipe, ""); failure != nil {
+	if prior := c.sourceProfile(sourceKey(s.Environment)); prior != nil && prior.FromCheckout {
+		var next profile
+		if failure := next.pinInputs(ctx, a.Repository, recipe); failure != nil {
+			return failure
+		}
+		next.Public = &v1.ProjectEnvironment{Recipe: recipe}
+		recipe.ApprovedRevision = ""
+		if withinProject(prior, &next) && proto.Equal(prior.Public.Recipe.Scheduling, recipe.Scheduling) {
+			s.Environment = prior.Public
+			return nil
+		}
+		recipe.ApprovedRevision = a.Base
+	}
+	if failure := c.configureProfile(ctx, s, recipe, true); failure != nil {
 		return failure
 	}
 	if s.publishProfile != nil {
 		s.publishProfile.automatic = true
+		s.publishProfile.replaces = previous
 	}
 	return nil
 }

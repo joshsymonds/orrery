@@ -30,6 +30,7 @@ func placedRun(
 	flags.SetOutput(io.Discard)
 	q := new(v1.RunCommandRequest)
 	flags.StringVar(&q.Host, "host", "", "execution host")
+	flags.StringVar(&q.OwnerInstruction, "owner-instruction", "", "current owner request to schedule this checkout")
 	defaults := flags.Bool("schedule", false, "schedule using .orrery.toml defaults")
 	schedule := new(v1.Schedule)
 	flags.Int64Var(&schedule.Cpus, "cpus", 0, "scheduled CPUs")

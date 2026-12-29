@@ -65,6 +65,16 @@ func TestRemoteProjectScheduling(t *testing.T) {
 		t.Fatal("accepted fabricated owner message")
 	}
 	q.OwnerInstruction = words
+	y.write("notes", "dirty")
+	if _, err := run(); err == nil {
+		t.Fatal("accepted undeclared edit")
+	}
+	y.write("notes", "original")
+	q.OwnerInstruction = ""
+	if _, err := run(); err == nil {
+		t.Fatal("a failed snapshot granted permission")
+	}
+	q.OwnerInstruction = words
 	worker, stop := context.WithCancel(ctx)
 	y.Start(worker)
 	t.Cleanup(func() { stop(); y.Wait() })
@@ -80,6 +90,19 @@ func TestRemoteProjectScheduling(t *testing.T) {
 	again, err := run()
 	if err != nil || again.Execution != got.Execution {
 		t.Fatalf("replay %v: %v", again, err)
+	}
+	other := t.TempDir()
+	y.git("worktree", "add", "--detach", other, "HEAD")
+	q.OperationId = "elsewhere"
+	if _, err = y.runCommand(
+		ctx,
+		"talk",
+		"desk",
+		other,
+		q,
+	); err == nil ||
+		!strings.Contains(err.Error(), "fresh owner") {
+		t.Fatalf("used the same instruction in another checkout: %v", err)
 	}
 	q.OwnerInstruction = ""
 	q.OperationId = "second"
@@ -100,6 +123,20 @@ func TestRemoteProjectScheduling(t *testing.T) {
 	if _, err = run(); err == nil {
 		t.Fatal("previous decision authorized expansion")
 	}
+	const expansion = "Schedule on desk too."
+	if err = y.db.ApplyEngine(ctx, []store.EngineOp{store.EnginePrompt{
+		ID: "talk", PromptID: "expand", Text: expansion, OwnerVerified: true, Sender: store.PromptSenderOwner,
+	}}, y.now()); err != nil {
+		t.Fatal(err)
+	}
+	q.OwnerInstruction = expansion
+	q.Host = "builder"
+	if next, failure := run(); failure != nil || next.Phase != passed {
+		t.Fatalf("authorized expansion %v: %v", next, failure)
+	}
+	if y.currentProject(order) {
+		t.Fatal("superseded grant still current")
+	}
 }
 
 func TestRemoteProjectShipping(t *testing.T) {
@@ -111,7 +148,7 @@ func TestRemoteProjectShipping(t *testing.T) {
 	y.write("notes", "original")
 	ctx := t.Context()
 	y.write(projectFile, projectTOML)
-	y.write(policyFile, `{"limit":2}`)
+	y.write(policyFile, `{"limit":2,"base":"refs/remotes/release/main"}`)
 	y.git("add", ".")
 	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "project")
 	y.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})
@@ -129,6 +166,7 @@ func TestRemoteProjectShipping(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := y.git("rev-parse", "HEAD")
+	y.git("update-ref", "refs/remotes/release/main", base)
 	start := func(id, revision string) error {
 		m := &v1.DesignSubmission{
 			DesignId:         id,
@@ -154,7 +192,7 @@ func TestRemoteProjectShipping(t *testing.T) {
 		t.Fatalf("unexpected configuration %v %v", s.agreement(), s.Environment)
 	}
 	policy, err := readPolicy(ctx, repo, base)
-	if err != nil || policy == nil || policy.Limit != 2 {
+	if err != nil || policy == nil || policy.Limit != 2 || policy.base() != base {
 		t.Fatalf("missing policy %v %v", policy, err)
 	}
 	d, err := y.directory(ctx)
@@ -174,5 +212,100 @@ func TestRemoteProjectShipping(t *testing.T) {
 	); next.agreement().Repository != repo ||
 		next.Environment.Version != s.Environment.Version {
 		t.Fatal("lost the project across Designs")
+	}
+	y.write(projectFile, strings.Replace(projectTOML, "builder", "desk", 1))
+	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qam", "change hosts")
+	y.git("update-ref", "refs/remotes/release/main", "HEAD")
+	head := y.git("rev-parse", "HEAD")
+	if err = start("third", head); err != nil {
+		t.Fatal(err)
+	}
+	next := y.state("third")
+	if hosts := next.Environment.Recipe.GetScheduling().GetHosts(); len(hosts) != 1 || hosts[0].Host != "desk" {
+		t.Fatalf("obsolete automatic grants: %v", hosts)
+	}
+	if policy, err = readPolicy(ctx, repo, head); err != nil || policy.base() != head {
+		t.Fatalf("stale branch: %v %v", policy, err)
+	}
+}
+
+func TestLocalProjectFlake(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	commit := func() {
+		y.git("add", ".")
+		y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "project")
+	}
+	config := strings.Replace(projectTOML, `"host"`, "\"flake\"\nshell = \"default\"", 1)
+	y.write(projectFile, config)
+	y.write("flake.nix", "{}")
+	commit()
+	if _, err := nodeProject(ctx, y.repo); err == nil || !strings.Contains(err.Error(), "flake.lock") {
+		t.Fatalf("missing lock: %v", err)
+	}
+	y.write("flake.lock", "original")
+	commit()
+	use := func(actor string) (*v1.ProjectEnvironment, error) {
+		env, _, err := y.sessionProject(ctx, actor, y.host, y.repo, &v1.RunCommandRequest{Schedule: &v1.Schedule{}})
+		return env, err
+	}
+	plan, err := y.planSession(ctx, "@run-local", "", y.host, y.repo, &v1.RunCommandRequest{
+		OperationId: "local", Argv: []string{"true"}, Schedule: &v1.Schedule{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := plan.Environment
+	if env.Recipe.Shell != "default" || env.Provenance != ownerCommand {
+		t.Fatalf("direct owner request: %v %v", env, err)
+	}
+	if verifyCheckout(ctx, y.repo, "another") == nil || verifyCheckout(ctx, y.repo, env.CheckoutId) != nil {
+		t.Fatal("checkout identity mismatch")
+	}
+	y.write(projectFile, strings.Replace(config, "1024", "2048", 1))
+	if _, err = nodeProject(ctx, y.repo); err == nil {
+		t.Fatal("accepted uncommitted configuration")
+	}
+	commit()
+	if next, failure := use("talk"); failure != nil || next.Version != env.Version {
+		t.Fatalf("resource change: %v %v", next, failure)
+	}
+	y.write("flake.lock", "changed")
+	commit()
+	if _, err = use("talk"); err == nil {
+		t.Fatal("trusted a different flake lock")
+	}
+}
+
+func TestInvalidProjectSettings(t *testing.T) {
+	t.Parallel()
+	for _, data := range []string{
+		projectTOML + "budget_micros = 123",
+		strings.Replace(projectTOML, "1024", "0", 1),
+		strings.Replace(projectTOML, `"builder"`, "", 1),
+		strings.Replace(projectTOML, `"builder"`, `"builder","builder"`, 1),
+	} {
+		if _, err := parseProject(data); err == nil {
+			t.Errorf("accepted %s", data)
+		}
+	}
+}
+
+func TestExistingProjectSchedule(t *testing.T) {
+	f := newCaptureFixture(t)
+	f.scheduledHost(
+		t,
+		fleettest.Options{RunCommand: idleNode},
+		&v1.FleetHost{Name: "existing", Cpus: 4, MemoryMib: 8192},
+	)
+	f.shell(t, "echo invalid > .orrery.toml")
+	q := &v1.RunCommandRequest{Host: "existing", Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+	env, _, err := f.sessionProject(t.Context(), "talk", f.host, f.repo, q)
+	if err != nil || env.CheckoutId != "" || env.Recipe.Scheduling.GetBudgetMicros() == 0 {
+		t.Fatalf("explicit grant lost: %v %v", env, err)
+	}
+	q.Host = "builder"
+	if _, _, err = f.sessionProject(t.Context(), "talk", f.host, f.repo, q); err == nil {
+		t.Fatal("bypassed explicit project policy")
 	}
 }

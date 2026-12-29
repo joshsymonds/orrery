@@ -65,7 +65,10 @@ boot has actually been lost. It retires the boot and can permit replacement. A m
 failure is insufficient evidence of loss. Watch the account for unresolved cleanup or budget holds.
 Disabling placement or sharing keeps history and existing work.
 
-Enrollment grants no access to a project. Approve the entire project recipe with
+Enrollment grants no access to a project. For ordinary commands use the
+[checkout configuration](../command-placement.md#schedule-from-a-new-project).
+It permits free placement on the named hosts and carries no private bindings.
+For an explicit Delivery environment, approve the entire project recipe with
 `orrery delivery control` on the owner socket. For example, given an existing locked flake
 and two already enrolled hosts, an approval could be
 
@@ -94,8 +97,9 @@ approve a command or host that cannot be trusted with the inputs.
 
 Run these calls through MCP or as JSON on stdin to `orrery tool run_command`.
 A session can use an existing project environment and its scheduling grants without a Design.
-Run from the configured Git workspace root. A remote checkout needs a recorded mapping
-to that project on the controller. Ordinary sessions receive no private Delivery bindings.
+Run from the Git workspace root. A committed `.orrery.toml` identifies a standalone project
+on the source node. Without that file a remote checkout needs a recorded mapping to a
+configured controller project. Ordinary sessions receive no private Delivery bindings.
 Use `quiet` to isolate measurements and request a fresh run for timing or external effects.
 
 ```json

@@ -195,3 +195,31 @@ const restore = `
  git read-tree "$2"
  echo "$1 $2 $3" > .git/orrery-copy
 `
+
+// RetainBranch mirrors only the branch selected by a project's shipping
+// policy. Never reset a divergent controller branch or follow a symbolic ref.
+func RetainBranch(ctx context.Context, from, to Location, ref string) error {
+	if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/remotes/") {
+		return fmt.Errorf("expected a shipping branch, got %q", ref)
+	}
+	data, err := from.run(ctx, nil, `
+ git check-ref-format "$1"
+ git show-ref --verify --hash "$1"`, ref)
+	if err != nil {
+		return err
+	}
+	head := strings.TrimSpace(string(data))
+	if _, err = to.run(ctx, nil, `git cat-file -e "$1^{commit}"`, head); err != nil {
+		if failure := Retain(ctx, from, to, head); failure != nil {
+			return failure
+		}
+	}
+	_, err = to.run(ctx, nil, `
+ git check-ref-format "$1"
+ old=$(git show-ref --verify --hash "$1" 2>/dev/null || :)
+ if test -n "$old"; then
+   git merge-base --is-ancestor "$old" "$2" || fail "shipping branch diverged: $1"
+ fi
+ git update-ref --no-deref "$1" "$2" "$old"`, ref, head)
+	return err
+}

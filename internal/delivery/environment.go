@@ -41,7 +41,8 @@ func sourceID(dir string) string {
 }
 
 type profile struct {
-	Instructions map[string]int64       `json:"instructions,omitempty"`
+	FromCheckout bool `json:"fromCheckout,omitempty"`
+	replaces     string
 	Public       *v1.ProjectEnvironment `json:"public"`
 	Values       map[string]string      `json:"values"`
 	Files        map[string][]byte      `json:"files"`
@@ -87,12 +88,12 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 		return
 	}
 	var saved v1.ProjectEnvironment
-	if readPrivate(profilePath(c.root, sourceKey(env)), &saved) == nil {
+	if readPrivate(profilePath(c.root, sourceKey(env)), &saved) == nil && !c.refreshCheckout(s, &saved) {
 		s.Environment = &saved
 		return
 	}
 	if s.GetCheckout().GetRepository() == repo && s.Checkout != nil {
-		if failure := c.configureCheckout(ctx, s); failure != nil {
+		if failure := c.configureCheckout(ctx, s, saved.Version); failure != nil {
 			c.prerequisite(s, failure.Error())
 		}
 		return
@@ -135,6 +136,10 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 	if r.Activate == reuseRelease {
 		return c.reuseRelease(ctx, s, r)
 	}
+	return c.configureProfile(ctx, s, r, false)
+}
+
+func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.ProjectRecipe, fromCheckout bool) error {
 	env := c.source(ctx, s)
 	if env.Repository == "" {
 		return invalid("source worktree unavailable")
@@ -150,7 +155,13 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 	if err := checkPolicy(r.Scheduling); err != nil {
 		return invalid(err.Error())
 	}
-	p := profile{Public: env, Values: map[string]string{}, Files: map[string][]byte{}, Source: sourceKey(env)}
+	p := profile{
+		FromCheckout: fromCheckout,
+		Public:       env,
+		Values:       map[string]string{},
+		Files:        map[string][]byte{},
+		Source:       sourceKey(env),
+	}
 	env.Provenance = "source approval"
 	if err := p.pinInputs(ctx, repo, r); err != nil {
 		return invalid(err.Error())
@@ -532,7 +543,7 @@ func inputRecipe(e *v1.ProjectEnvironment) *v1.ProjectRecipe {
 }
 
 func equivalentProfile(prev, next profile) bool {
-	return prev.Setup == next.Setup && prev.Source == next.Source &&
+	return prev.FromCheckout == next.FromCheckout && prev.Setup == next.Setup && prev.Source == next.Source &&
 		proto.Equal(inputRecipe(prev.Public), inputRecipe(next.Public)) &&
 		maps.Equal(prev.Trusted, next.Trusted) &&
 		maps.Equal(prev.Values, next.Values) &&
@@ -592,6 +603,9 @@ func (c *Controller) reconcileDiscovery(ctx context.Context, s *state) error {
 			return nil
 		}
 		return err
+	}
+	if s.publishProfile.replaces == current.Version && current.Version != "" {
+		return nil
 	}
 	s.publishProfile = nil
 	c.rebind(s, &current)
@@ -690,6 +704,14 @@ func (c *Controller) recoverSource(ctx context.Context, key string) error {
 // version available to another write. Later versions retain owner receipts.
 // Automatic discovery has no operation and creates a unique input version.
 func (p *sourcePublication) committed(ctx context.Context, c *Controller) (bool, error) {
+	if isPlan(p.Design) {
+		var plan sessionPlan
+		err := readPrivate(filepath.Join(c.planDir(p.Design), planFile), &plan)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return proto.Equal(plan.Environment, p.Next), err
+	}
 	row, _, err := c.db.Delivery(ctx, p.Design)
 	if err != nil {
 		return false, fmt.Errorf("read source decision: %w", err)

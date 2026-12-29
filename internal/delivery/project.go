@@ -144,41 +144,58 @@ func (c *Controller) inspectProject(ctx context.Context, source, dir string) (*w
 	return answer.Project, nil
 }
 
+type projectSelection struct {
+	*wire.CommandProject
+	grant    *profile
+	fresh    bool
+	previous *v1.ProjectEnvironment
+}
+
 func (c *Controller) sessionProject(
 	ctx context.Context,
 	actor, source, dir string,
 	q *v1.RunCommandRequest,
-) (*v1.ProjectEnvironment, *wire.CommandProject, error) {
+) (*v1.ProjectEnvironment, *projectSelection, error) {
+	// Existing explicit profiles own placement policy, including spending and
+	// output permissions. An explicit resource request needs no TOML discovery.
+	env, err := c.sessionEnvironment(ctx, source, dir, q.Host)
+	if err != nil && !errors.Is(err, errNoSchedulingProfile) {
+		return nil, nil, err
+	}
+	selection := &projectSelection{CommandProject: &wire.CommandProject{}}
+	if env != nil && (q.Schedule.Cpus != 0 || q.Schedule.MemoryMib != 0) {
+		return env, selection, nil
+	}
 	project, err := c.inspectProject(ctx, source, dir)
 	if err != nil {
 		return nil, nil, err
 	}
 	if project.CheckoutId == "" {
-		env, failure := c.sessionEnvironment(ctx, source, dir, q.Host)
-		return env, project, failure
+		if env != nil {
+			return env, selection, nil
+		}
+		return nil, nil, invalid(
+			"commit .orrery.toml with environment and scheduling.hosts or use a configured project environment",
+		)
 	}
+	selection.CommandProject = project
 	config, err := parseProject(project.Configuration)
 	if err != nil {
 		return nil, nil, err
 	}
-	if q.Host != "" && !slices.Contains(config.Scheduling.Hosts, q.Host) {
-		return nil, nil, denied("select a host listed in .orrery.toml")
-	}
 	if q.Schedule.Cpus == 0 && q.Schedule.MemoryMib == 0 {
 		q.Schedule.Cpus, q.Schedule.MemoryMib = config.Scheduling.CPUs, config.Scheduling.Memory
 	}
-	if failure := checkSchedule(q.Schedule); failure != nil {
-		return nil, nil, failure
+	if env != nil {
+		return env, selection, nil
 	}
-	env := &v1.ProjectEnvironment{
-		Host:       source,
-		Repository: dir,
-		CheckoutId: project.CheckoutId,
-		Recipe:     config.recipe(),
+	if q.Host != "" && !slices.Contains(config.Scheduling.Hosts, q.Host) {
+		return nil, nil, denied("select a host listed in .orrery.toml")
 	}
+	env = &v1.ProjectEnvironment{Host: source, Repository: dir, CheckoutId: project.CheckoutId, Recipe: config.recipe()}
 	p := &profile{Public: env, Source: sourceKey(env), Trusted: project.Inputs}
-	approved, failure := c.useProject(ctx, actor, q.OwnerInstruction, p, project.Revision)
-	return approved, project, failure
+	approved, failure := c.useProject(ctx, actor, q.OwnerInstruction, p, selection)
+	return approved, selection, failure
 }
 
 func (c *Controller) currentProject(o *order) bool {
@@ -195,10 +212,13 @@ func (c *Controller) useProject(
 	ctx context.Context,
 	actor, words string,
 	p *profile,
-	revision string,
+	selection *projectSelection,
 ) (*v1.ProjectEnvironment, error) {
 	c.sourceMu.Lock()
 	defer c.sourceMu.Unlock()
+	if err := c.recoverSource(ctx, p.Source); err != nil {
+		return nil, err
+	}
 	previous := c.sourceProfile(p.Source)
 	if previous != nil {
 		if withinProject(previous, p) {
@@ -207,17 +227,21 @@ func (c *Controller) useProject(
 			}
 			p.Public.Provenance = previous.Public.Provenance
 		}
-		p.Instructions = maps.Clone(previous.Instructions)
+		selection.previous = previous.Public
 	} else if exists(filepath.Join(c.root, "profiles"), p.Source) {
 		return nil, stale("restore the project's unreadable scheduling profile")
 	}
 	env := p.Public
 	if env.Provenance == "" {
+		selection.fresh = true
 		if failure := c.projectInstruction(ctx, actor, words, p); failure != nil {
 			return nil, failure
 		}
 	}
-	return c.publishProject(p, revision)
+	env.Version = rand.Text()
+	env.Recipe.ApprovedRevision = selection.Revision
+	selection.grant = p
+	return env, nil
 }
 
 func withinProject(previous, p *profile) bool {
@@ -239,36 +263,84 @@ func (c *Controller) projectInstruction(ctx context.Context, actor, words string
 		if err != nil {
 			return fmt.Errorf("read scheduling instruction: %w", err)
 		}
-		if seq <= p.Instructions[actor] || strings.TrimSpace(words) == "" ||
+		if seq == 0 || strings.TrimSpace(words) == "" ||
 			strings.TrimSpace(text) != strings.TrimSpace(words) {
 			return denied(
 				"for new hosts or activation inputs cite the current request to use this project's .orrery.toml in ownerInstruction",
 			)
 		}
-		if p.Instructions == nil {
-			p.Instructions = map[string]int64{}
-		}
-		p.Instructions[actor] = seq
 		env.Provenance = fmt.Sprintf("owner message %d in %s", seq, actor)
 	} else {
-		env.Provenance = "owner command"
+		env.Provenance = ownerCommand
 	}
 	return nil
 }
 
-func (c *Controller) publishProject(p *profile, revision string) (*v1.ProjectEnvironment, error) {
-	env := p.Public
-	env.Version = rand.Text()
-	env.Recipe.ApprovedRevision = revision
-	if err := holder.PrepareDir(filepath.Join(c.root, "profiles")); err != nil {
-		return nil, fmt.Errorf("prepare project profiles: %w", err)
+// A verified message can install one grant across all checkouts, including
+// after a session move. An interrupted attempt only counts if its plan exists.
+type projectDecision struct {
+	Plan    string
+	Version string
+}
+
+func (c *Controller) claimInstruction(id string, env *v1.ProjectEnvironment) error {
+	if env.Provenance == ownerCommand {
+		return nil
 	}
-	if err := persist(profilePath(c.root, env.Version), p); err != nil {
-		return nil, err
+	path := profilePath(c.root, "instruction-"+digestOf(env.Provenance))
+	var prior projectDecision
+	if err := readPrivate(path, &prior); err == nil {
+		var plan sessionPlan
+		err = readPrivate(filepath.Join(c.planDir(prior.Plan), planFile), &plan)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if plan.Environment.GetVersion() == prior.Version {
+			return denied("use a fresh owner request for this checkout or changed permissions")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	if err := persist(profilePath(c.root, p.Source), env); err != nil {
-		return nil, err
+	return persist(path, projectDecision{Plan: id, Version: env.Version})
+}
+
+const ownerCommand = "owner command"
+
+// The scheduled plan is the commit record. Until it exists the prior grant
+// remains effective. Recovery finishes the same publication after a restart.
+func (c *Controller) commitSession(ctx context.Context, s *state, selection *projectSelection) error {
+	path := filepath.Join(c.planDir(s.id), planFile)
+	p := selection.grant
+	if p == nil {
+		return persist(path, s.sessionPlan)
 	}
-	c.wakeFleet()
-	return env, nil
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	if err := c.recoverSource(ctx, p.Source); err != nil {
+		return err
+	}
+	if failure := holder.PrepareDir(filepath.Join(c.root, "profiles")); failure != nil {
+		return fmt.Errorf("prepare project profiles: %w", failure)
+	}
+	var current *v1.ProjectEnvironment
+	if err := readPrivate(profilePath(c.root, p.Source), &current); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if !proto.Equal(current, selection.previous) {
+		return stale("project grant changed during submission")
+	}
+	if selection.fresh {
+		if err := c.claimInstruction(s.id, p.Public); err != nil {
+			return err
+		}
+	}
+	if err := persist(profilePath(c.root, p.Public.Version), p); err != nil {
+		return err
+	}
+	intent := sourcePublication{Design: s.id, Previous: current, Next: p.Public}
+	if err := persist(profilePath(c.root, publicationPrefix+p.Source), intent); err != nil {
+		return err
+	}
+	err := persist(path, s.sessionPlan)
+	return errors.Join(err, c.recoverSource(ctx, p.Source))
 }
