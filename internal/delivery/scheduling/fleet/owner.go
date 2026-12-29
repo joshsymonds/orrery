@@ -199,9 +199,6 @@ func (s *state) editProject(m *member, c PolicyChange) error {
 	case excludeProject, "unexclude":
 		p.Excluded = membership(p.Excluded, id, c.Action == excludeProject)
 	case "only":
-		if p.Only != "" && p.Only != id {
-			return fmt.Errorf("%w: remove exclusive project %s first", ErrInvalid, p.Only)
-		}
 		p.Only = id
 	case "unonly":
 		if p.Only != id {

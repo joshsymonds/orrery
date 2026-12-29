@@ -20,14 +20,16 @@ Other projects can use idle capacity. Ask to stop preferring Common Frame on bui
 to remove just that preference. A preference grants no spending authority.
 
 “Make builder Common Frame only” keeps other scheduled work off builder even when idle.
-Common Frame can still run elsewhere. “Exclude Common Frame from builder” keeps that
-project off the host. Ask to end exclusivity or remove the named exclusion separately.
-Remove an incompatible restriction before setting its replacement. If a worker start
-is unconfirmed, check the reply and retry once it is resolved.
+Common Frame can still run elsewhere. “Replace builder’s exclusive project with Atlas”
+switches the rule in one edit. Other projects remain blocked throughout the switch.
+“Exclude Common Frame from builder” keeps that project off the host. Remove a project's
+exclusion before making it exclusive. End exclusivity before excluding the same project.
+If a worker start is unconfirmed, check the reply and retry once it is resolved.
 
 Use the familiar checkout name. Spaces, hyphens, underscores and case do not distinguish
-projects. If names overlap, repeat the instruction with the qualified name from the
-reply. If a checkout disappears, use the project ID shown on its rule to remove it.
+projects. Use the exact name for a checkout made up entirely of separators, such as
+`_`. If names overlap, repeat the instruction with the qualified name from the reply.
+If a checkout disappears, use the project ID shown on its rule to remove it.
 Quoting the project name is fine. Reporting someone else's instruction or
 quoting the whole request leaves policy unchanged.
 

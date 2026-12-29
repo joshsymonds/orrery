@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-type schedulerSend func(token, words, answer string, want ...string)
+type schedulerSend func(token, words, answer string, want ...string) string
 
 func projectThread(t *testing.T, y *yard) schedulerSend {
 	t.Helper()
@@ -41,7 +42,7 @@ func projectThread(t *testing.T, y *yard) schedulerSend {
 		t.Fatal(err)
 	}
 	var seq int64
-	return func(token, words, answer string, want ...string) {
+	return func(token, words, answer string, want ...string) string {
 		t.Helper()
 		seq++
 		answers <- answer
@@ -53,12 +54,15 @@ func projectThread(t *testing.T, y *yard) schedulerSend {
 				if item.Kind != "reply" {
 					continue
 				}
+				if len(answers) != 0 {
+					t.Fatalf("%s replied without consuming the scripted Scheduler answer", token)
+				}
 				for _, part := range want {
 					if !strings.Contains(item.Text, part) {
 						t.Errorf("%s wanted %q in %s", token, part, item.Text)
 					}
 				}
-				return
+				return item.Text
 			}
 		}
 	}
@@ -67,6 +71,31 @@ func projectThread(t *testing.T, y *yard) schedulerSend {
 func projectAnswer(action, project, intent string) string {
 	data, _ := json.Marshal(schedulerIntent{Action: action, Project: project, Host: "builder", Intent: intent})
 	return string(data)
+}
+
+func TestSchedulerProjectLiterals(t *testing.T) {
+	projects := projectNames(map[string]string{"one": "/Example", "two": "/_", "three": "/Said", "four": "/They Wrote"})
+	snap := fleet.Snapshot{Hosts: []fleet.HostStatus{{Host: schedulerBuilder()}}}
+	for _, tc := range []struct{ words, name, want string }{
+		{"Prefer “Example” on builder", "Example", "one"},
+		{"They said prefer “Example” on builder", "Example", ""},
+		{"Prefer “Said” on builder", "Said", "three"},
+		{"They said prefer “Said” on builder", "Said", ""},
+		{"They wrote: prefer “Example” on builder", "Example", ""},
+		{"Prefer “They Wrote” on builder", "They Wrote", "four"},
+		{"Prefer “They Wrote” on builder?", "They Wrote", ""},
+		{"Prefer “_” on builder", "_", "two"},
+		{"Prefer “-” on builder", "-", ""},
+	} {
+		c := Controller{Scheduler: scriptedScheduling(projectAnswer("prefer", tc.name, tc.words))}
+		d, err := c.decideScheduling(t.Context(), "turn", tc.words, "", snap, projects)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.want == "" && d.Change != nil || tc.want != "" && (d.Change == nil || d.Change.Project != tc.want) {
+			t.Errorf("%s got %+v, %q, want project %q", tc.words, d.Change, d.Reply, tc.want)
+		}
+	}
 }
 
 func TestThreadSchedulerProjects(t *testing.T) {
@@ -136,10 +165,10 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	}
 	edit("only", "Common Frame", "Make builder Common Frame only", "only for common-frame")
 	version = schedulerSnapshot(t, y.Controller).Version
-	const conflict = "Make builder repo only"
-	send("conflict", conflict, projectAnswer("only", "repo", conflict), "No change", "exclusive rule")
+	const conflict = "Exclude Common Frame from builder"
+	send("conflict", conflict, projectAnswer("exclude", "Common Frame", conflict), "No change", "exclusive rule")
 	if schedulerSnapshot(t, y.Controller).Version != version {
-		t.Fatal("replaced exclusive rule")
+		t.Fatal("excluded the exclusive project")
 	}
 	plan()
 	send("denied", "Why is repo waiting?", status, "test-repo", "only project common-frame")
@@ -153,7 +182,13 @@ func TestThreadSchedulerProjects(t *testing.T) {
 		strings.Contains(reply, "Prefer common-frame") {
 		t.Fatal("lost placement reason or replayed preference", reply, err)
 	}
-	edit("unonly", "Common Frame", "End exclusivity for Common Frame on builder", "no longer exclusive")
+	const replace = "Replace builder’s exclusive project with repo"
+	send("replace", replace, projectAnswer("only", "repo", replace), "only for repo")
+	repoID := gitProject(y.host, sourceID(filepath.Join(y.repo, ".git")))
+	if got := schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Only; got != repoID {
+		t.Errorf("exclusive project after replacement = %q", got)
+	}
+	edit("unonly", "repo", "End exclusivity for repo on builder", "no longer exclusive")
 	edit("light", "", "Keep builder lightly loaded", "Prefer light work")
 	send("reserve", "Give me builder for three hours", bookBuilder, "Reserved until")
 	edit("exclude", "repo", "Exclude repo from builder", "Exclude repo", "Prefer light work", "Reserved until")
@@ -179,13 +214,26 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	send("ambiguous", words, prefer, "Which project", "common-frame@", "common_frame@")
+	reply = send("ambiguous", words, prefer, "Which project", "common-frame@", "common_frame@")
 	if len(schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Preferred) != 0 {
 		t.Fatal("guessed which checkout")
 	}
-	qualified := y.schedulerProjects(ctx).label(gitProject(y.host, sourceID(filepath.Join(other, ".git"))))
+	line, _, _ := strings.Cut(reply, "\n")
+	var qualified string
+	for word := range strings.FieldsSeq(line) {
+		if strings.HasPrefix(word, "common_frame@") {
+			qualified = strings.TrimSuffix(word, ".")
+		}
+	}
+	if qualified == "" {
+		t.Fatal("missing common_frame choice", line)
+	}
 	clause := "Prefer " + qualified + " on builder"
 	send("qualified", clause, projectAnswer("prefer", qualified, clause), "Prefer "+qualified)
+	want := gitProject(y.host, sourceID(filepath.Join(other, ".git")))
+	if got := schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Preferred; !slices.Equal(got, []string{want}) {
+		t.Fatalf("choice %q saved %v, want %s", qualified, got, want)
+	}
 }
 
 func TestSchedulerMissingProject(t *testing.T) {

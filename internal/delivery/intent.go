@@ -36,10 +36,16 @@ func instructionWithProject(words, intent, target, project string) (string, bool
 	if quotedTurn(clause) || clause != intent && strings.Trim(strings.TrimPrefix(clause, target), ".,!") == "" {
 		return "", false
 	}
-	return checkInstruction(clause, target)
+	// A quoted project can contain a whole reporting phrase. Mask only
+	// the delimited name so the same words in a surrounding report count.
+	prose := clause
+	if project != "" {
+		prose = unquoteTarget(replaceQuotedTarget(intent, project, "_"), target)
+	}
+	return clause, checkInstruction(prose, target)
 }
 
-func checkInstruction(clause, target string) (string, bool) {
+func checkInstruction(clause, target string) bool {
 	tokens := strings.Fields(clause)
 	for j, token := range tokens {
 		// An enrolled name can itself be a reporting cue. Mask one
@@ -50,10 +56,10 @@ func checkInstruction(clause, target string) (string, bool) {
 			continue
 		}
 		if strings.Contains(token, "?") && !answerData(token) {
-			return "", false
+			return false
 		}
 	}
-	return clause, !reportedClause(strings.Join(tokens, " "))
+	return !reportedClause(strings.Join(tokens, " "))
 }
 
 func questionPrefix(before string) bool {
@@ -77,7 +83,8 @@ func questionSuffix(intent, after string) bool {
 }
 
 func reportedClause(clause string) bool {
-	normalized := " " + strings.ToLower(clause) + " "
+	// A reporting verb may introduce the instruction with a colon.
+	normalized := " " + strings.ToLower(strings.ReplaceAll(clause, ": ", " ")) + " "
 	for _, cue := range []string{" said ", " wrote ", " asked me to ", " example:", " example ", " or the other ", " told me to "} {
 		if strings.Contains(normalized, cue) {
 			return true
@@ -108,11 +115,15 @@ func quotedTurn(words string) bool {
 }
 
 func unquoteTarget(intent, target string) string {
+	return replaceQuotedTarget(intent, target, target)
+}
+
+func replaceQuotedTarget(intent, target, replacement string) string {
 	clause := intent
 	if target != "" {
 		for _, pair := range []string{"\"\"", "“”", "‘’", "''", "``", "«»", "「」", "『』"} {
 			marks := []rune(pair)
-			clause = strings.ReplaceAll(clause, string(marks[0])+target+string(marks[1]), target)
+			clause = strings.ReplaceAll(clause, string(marks[0])+target+string(marks[1]), replacement)
 		}
 	}
 	return clause
