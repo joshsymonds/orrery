@@ -4,6 +4,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -156,19 +157,27 @@ func TestGoalInterruptBetweenCodexTurns(t *testing.T) {
 	}
 }
 
-// A pre-upgrade bridge ignores message_uuid. A new Say must survive another
-// controller restart without shielding the current Goal or taking its stop.
-func TestGoalInterruptLegacyBridge(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
+const legacyGoalStart = `{"lifecycle":{"commandUuid":"goal","state":"started"}}` + "\n"
+
+func legacyBridgeFixture(t *testing.T) (*Goals, time.Time, *liveSession, *goalProcess) {
+	t.Helper()
 	c, g, _ := limitFixture(t)
 	m := c.Manager
 	m.writer = NewWriter(WriterConfig{Applier: c.DB, Now: fixedClock})
 	startRun(t, m.writer)
 	limitOps(t, c, store.EngineLaunch{ID: limitSession}, limitPrompt(g), limitStart("goal"))
-	const start = "{\"lifecycle\":{\"commandUuid\":\"goal\",\"state\":\"started\"}}\n"
 	live := m.sessions[limitSession]
-	p := readoptGoal(t, live, roles.HarnessMuse, start, "goal")
+	p := readoptGoal(t, live, roles.HarnessMuse, legacyGoalStart, "goal")
+	return c, g.Until, live, p
+}
+
+// A pre-upgrade bridge ignores message_uuid. A new Say must survive another
+// controller restart without shielding the current Goal or taking its stop.
+func TestGoalInterruptLegacyBridge(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, expiry, live, p := legacyBridgeFixture(t)
+	m := c.Manager
 	if err := m.Say(ctx, SayRequest{ID: live.id, PromptID: "ask", Text: "ordinary question"}); err != nil {
 		t.Fatal(err)
 	}
@@ -182,19 +191,56 @@ func TestGoalInterruptLegacyBridge(t *testing.T) {
 	}
 	live = &liveSession{id: live.id, turning: true}
 	m.sessions[live.id] = live
-	p = readoptGoal(t, live, roles.HarnessMuse, start, "goal")
+	p = readoptGoal(t, live, roles.HarnessMuse, legacyGoalStart, "goal")
 	if err = m.sendPending(ctx, live, pending, re, nil); err != nil {
 		t.Fatal(err)
 	}
-	if due, err := c.reconcile(ctx, live.id, g.Until); err != nil || !due.IsZero() {
+	if due, err := c.reconcile(ctx, live.id, expiry); err != nil || !due.IsZero() {
 		t.Errorf("expiry still pending: %v, %v", due, err)
 	}
-	if got := p.writes.String(); !strings.Contains(got, `"message_uuid":"goal"`) || strings.Contains(got, "ordinary question") {
+	if got := p.writes.String(); !strings.Contains(got, `"message_uuid":"goal"`) ||
+		strings.Contains(got, "ordinary question") {
 		t.Fatalf("expected only the Goal interrupt: %s", got)
 	}
 	end := p.feed(t, live, `{"end":{"answered":["goal"],"subtype":"interrupted"}}`)
 	m.recordLine(ctx, live, newRecorder(live.id), end, "")
-	if got := p.writes.String(); strings.Count(got, "ordinary question") != 1 || !strings.Contains(got, pending[0].WriteID) {
+	if got := p.writes.String(); strings.Count(got, "ordinary question") != 1 ||
+		!strings.Contains(got, pending[0].WriteID) {
 		t.Fatalf("missing or duplicated successor: %s", got)
+	}
+}
+
+// The reader already has the end when the owner takes back both queued
+// prompts. Neither should keep the session working or reappear on replay.
+func TestGoalInterruptLegacyBridgeCancel(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, _, live, p := legacyBridgeFixture(t)
+	m := c.Manager
+	for _, id := range []string{"withdraw", "interrupt"} {
+		if err := m.Say(ctx, SayRequest{ID: live.id, PromptID: id, Text: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := p.feed(t, live, `{"end":{"answered":["goal"],"subtype":"completed"}}`)
+	if p.writes.Len() != 0 {
+		t.Fatalf("prompts already sent: %s", p.writes.String())
+	}
+	texts, err := m.Withdraw(ctx, live.id, "withdraw")
+	if err != nil || len(texts) != 1 || texts[0] != "withdraw" {
+		t.Fatalf("withdrawal %v, %v", texts, err)
+	}
+	ids, err := m.recordOwnerInterrupt(ctx, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts, err = m.ownerTexts(ctx, live.id, ids)
+	if err != nil || len(texts) != 1 || texts[0] != "interrupt" {
+		t.Fatalf("interrupt %v, %v", texts, err)
+	}
+	m.recordLine(ctx, live, newRecorder(live.id), end, "")
+	pending, err := c.DB.HolderPrompts(ctx, live.id)
+	if err != nil || len(pending) != 0 || live.turning || p.writes.Len() != 0 {
+		t.Fatalf("pending %+v, turning %t, writes %s, err %v", pending, live.turning, p.writes.String(), err)
 	}
 }
