@@ -77,6 +77,12 @@ fail() { echo "$*" >&2; exit 1; }
 
 // Copy installs revision in a fresh repository. An empty revision includes HEAD and local edits.
 func Copy(ctx context.Context, from, to Location, revision string) error {
+	return CopyTracked(ctx, from, to, revision, nil)
+}
+
+// CopyTracked records the Git directory ID of a newly verified copy before
+// publishing it. Reusing an existing destination never establishes identity.
+func CopyTracked(ctx context.Context, from, to Location, revision string, record func(string) error) error {
 	if to.Host == nil || !filepath.IsAbs(to.Dir) || filepath.Clean(to.Dir) != to.Dir || to.Dir == "/" {
 		return fmt.Errorf("portable: invalid destination %q", to.Dir)
 	}
@@ -96,10 +102,10 @@ func Copy(ctx context.Context, from, to Location, revision string) error {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("inspect destination: %w", err)
 	}
-	return snap.install(ctx, source, to)
+	return snap.install(ctx, source, to, record)
 }
 
-func (snap snapshot) install(ctx context.Context, source area, to Location) (err error) {
+func (snap snapshot) install(ctx context.Context, source area, to Location, record func(string) error) (err error) {
 	const privateDir = 0700
 	const sha256Length = 64
 	parent := Location{Host: to.Host, Dir: filepath.Dir(to.Dir)}
@@ -111,8 +117,14 @@ func (snap snapshot) install(ctx context.Context, source area, to Location) (err
 	if len(snap.head) == sha256Length {
 		format = "sha256"
 	}
-	if _, err = parent.run(ctx, nil, `mkdir -m 700 -- "$1"
- git init -q --template= --object-format="$2" "$1"`, stage.Dir, format); err != nil {
+	create := `mkdir -m 700 -- "$1"
+ git init -q --template= --object-format="$2" "$1"`
+	if record != nil {
+		create += `
+ stat -c '%d-%i' -- "$1/.git"`
+	}
+	id, err := parent.run(ctx, nil, create, stage.Dir, format)
+	if err != nil {
 		return err
 	}
 	defer func() {
@@ -129,6 +141,11 @@ func (snap snapshot) install(ctx context.Context, source area, to Location) (err
 	}
 	if verifyErr := snap.verify(ctx, stage); verifyErr != nil {
 		return verifyErr
+	}
+	if record != nil {
+		if failure := record(strings.TrimSpace(string(id))); failure != nil {
+			return failure
+		}
 	}
 	_, err = parent.run(ctx, nil, `mv -nT -- "$1" "$2"
  test ! -e "$1" || fail "destination occupied: $2"`, stage.Dir, to.Dir)
@@ -195,3 +212,14 @@ const restore = `
  git read-tree "$2"
  echo "$1 $2 $3" > .git/orrery-copy
 `
+
+// AddWorktree reports the device and inode of the new Git registration
+// in the same host operation that creates it, before the caller moves it.
+func (l Location) AddWorktree(ctx context.Context, dir, revision string) (string, error) {
+	out, err := l.run(ctx, nil, `git worktree add -q --detach "$1" "$2"
+ stat -c '%d-%i' -- "$(git -C "$1" rev-parse --absolute-git-dir)"`, dir, revision)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}

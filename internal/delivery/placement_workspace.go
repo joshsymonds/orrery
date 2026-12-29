@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -58,8 +59,9 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 	dir := c.roleDir(s, i)
 	checkout := portable.Location{Host: h, Dir: dir}
 	a := s.latestPreparation(i, i.EnvironmentVersion)
+	track := c.trackRole(start.Host, dir, s.Environment)
 	if a == nil && staticReviewer(i) {
-		if failure := placeSnapshot(ctx, checkout, s.roleRepository(i), i.Base); failure != nil {
+		if failure := placeSnapshot(ctx, checkout, s.roleRepository(i), i.Base, track); failure != nil {
 			return failure
 		}
 		if failure := c.validateRole(ctx, checkout, start.Host, i.Base, s.Environment, true); failure != nil {
@@ -70,7 +72,7 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 	}
 	if a == nil {
 		source := portable.Location{Host: h, Dir: dir + "-source"}
-		if failure := copyRole(ctx, source, s.agreement().Repository, dir, i.Base); failure != nil {
+		if failure := copyRole(ctx, source, s.agreement().Repository, dir, i.Base, track); failure != nil {
 			return failure
 		}
 	} else if a.Host != start.Host || a.Status.Phase != passed {
@@ -146,14 +148,25 @@ func (c *Controller) sendInputs(ctx context.Context, s *state, i *v1.Invocation,
 	return s.sendAssignments(ctx, i, ch, to)
 }
 
-func copyRole(ctx context.Context, source portable.Location, repo, dir, base string) error {
+func copyRole(ctx context.Context, source portable.Location, repo, dir, base string, track roleTracking) error {
 	h := source.Host
-	if err := portable.Copy(ctx, localSource(repo), source, base); err != nil {
+	if err := portable.CopyTracked(ctx, localSource(repo), source, base, track.source()); err != nil {
 		return fmt.Errorf("copy role base: %w", err)
 	}
 	if _, err := h.Lstat(ctx, dir); errors.Is(err, fs.ErrNotExist) {
-		if _, err = roleCommand(ctx, source, "worktree", "add", "--detach", dir, base); err != nil {
-			return err
+		// Identify the new registration at its private staging path, before
+		// the public workspace name can refer to it.
+		stage := filepath.Join(filepath.Dir(dir), ".orrery-"+rand.Text())
+		admin, failure := source.AddWorktree(ctx, stage, base)
+		if failure != nil {
+			return fmt.Errorf("add role worktree: %w", failure)
+		}
+		if failure = track.link(admin); failure == nil {
+			_, failure = roleCommand(ctx, source, "worktree", "move", stage, dir)
+		}
+		if failure != nil {
+			_, cleanup := roleCommand(ctx, source, "worktree", "remove", stage)
+			return errors.Join(failure, cleanup)
 		}
 	} else if err != nil {
 		return fmt.Errorf("inspect role directory: %w", err)
@@ -204,4 +217,43 @@ func (s *state) sendAssignments(ctx context.Context, i *v1.Invocation, ch *v1.Ch
 		}
 	}
 	return nil
+}
+
+// Creation and validation can be separated by preparation or a restart.
+// Only the controller records the identities from the two staging paths.
+type roleTracking struct {
+	path      string
+	sourceKey string
+}
+
+type copiedRole struct {
+	Source, Common, Admin string
+}
+
+func (c *Controller) trackRole(host, dir string, env *v1.ProjectEnvironment) roleTracking {
+	if env.GetVersion() == "" {
+		return roleTracking{}
+	}
+	return roleTracking{path: profilePath(c.root, "copied-"+digestOf([]string{host, dir})), sourceKey: sourceKey(env)}
+}
+
+func (t roleTracking) source() func(string) error {
+	if t.path == "" {
+		return nil
+	}
+	return func(id string) error {
+		return persist(t.path, copiedRole{Source: t.sourceKey, Common: id, Admin: id})
+	}
+}
+
+func (t roleTracking) link(admin string) error {
+	if t.path == "" {
+		return nil
+	}
+	var copyID copiedRole
+	if err := readPrivate(t.path, &copyID); err != nil {
+		return err
+	}
+	copyID.Admin = admin
+	return persist(t.path, copyID)
 }

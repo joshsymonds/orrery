@@ -384,34 +384,44 @@ func TestScheduledSourceHistory(t *testing.T) {
 }
 
 func TestRoleReplacementDuringPlacement(t *testing.T) {
-	t.Run("standalone", func(t *testing.T) { checkRoleReplacement(t, false) })
-	t.Run("linked pair", func(t *testing.T) { checkRoleReplacement(t, true) })
+	t.Run("standalone", func(t *testing.T) { checkRoleReplacement(t, "standalone") })
+	t.Run("linked pair", func(t *testing.T) { checkRoleReplacement(t, "pair") })
+	t.Run("new registration", func(t *testing.T) { checkRoleReplacement(t, "link") })
 }
 
-func checkRoleReplacement(t *testing.T, pair bool) {
+func checkRoleReplacement(t *testing.T, swap string) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	ctx := t.Context()
 	replacement := t.TempDir()
 	f.shell(t, "git clone -q . "+replacement)
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
-		if q.Operation == wire.CommandOperation_COMMAND_OPERATION_CHECKOUT {
-			if err := os.Rename(q.Directory, q.Directory+"-old"); err != nil {
+		if q.Operation != wire.CommandOperation_COMMAND_OPERATION_CHECKOUT {
+			return idleNode(ctx, root, scope, q)
+		}
+		old := q.Directory + "-old"
+		source := localSource(q.Repository)
+		if swap == "link" {
+			if _, err := roleCommand(ctx, source, "worktree", "move", q.Directory, old); err != nil {
 				return nil, err
 			}
-			if pair {
-				if err := os.Rename(q.Repository, q.Repository+"-old"); err != nil {
-					return nil, err
-				}
-				if err := os.Rename(replacement, q.Repository); err != nil {
-					return nil, err
-				}
-				if _, err := roleCommand(ctx, localSource(q.Repository), "worktree", "add", "--detach", q.Directory, q.Comparison); err != nil {
-					return nil, err
-				}
-			} else if err := os.Rename(replacement, q.Directory); err != nil {
+		} else if err := os.Rename(q.Directory, old); err != nil {
+			return nil, err
+		}
+		if swap == "pair" {
+			if err := os.Rename(q.Repository, q.Repository+"-old"); err != nil {
 				return nil, err
 			}
+			if err := os.Rename(replacement, q.Repository); err != nil {
+				return nil, err
+			}
+		}
+		if swap == "standalone" {
+			if err := os.Rename(replacement, q.Directory); err != nil {
+				return nil, err
+			}
+		} else if _, err := roleCommand(ctx, source, "worktree", "add", "--detach", q.Directory, q.Comparison); err != nil {
+			return nil, err
 		}
 		return idleNode(ctx, root, scope, q)
 	}
@@ -430,11 +440,14 @@ func checkRoleReplacement(t *testing.T, pair bool) {
 	err := f.placeRole(ctx, s, i, &enginehost.StepStart{Host: "builder"})
 	id, failure := identifyCheckout(ctx, dir)
 	source := dir
-	if pair {
+	if swap != "standalone" {
 		source += "-source"
 	}
 	if failure != nil || id.Common != filepath.Join(source, ".git") {
 		t.Fatal("did not substitute checkout", id, failure)
+	}
+	if swap != "standalone" && (err == nil || !strings.Contains(err.Error(), "identity changed during placement")) {
+		t.Fatal("expected rejection of clean linked replacement", err)
 	}
 	if err == nil || exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("builder", id)) {
 		t.Fatal("replacement acquired the controller source", err)

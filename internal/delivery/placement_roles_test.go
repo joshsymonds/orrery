@@ -316,7 +316,7 @@ func TestPlacementTagCleanup(t *testing.T) {
 	roleGit(t, repo, "-c", "user.name=Example", "-c", "user.email=a@example.org", "tag", "-am", "release", "v1", base)
 	dir := filepath.Join(f.root, "writer")
 	src := localSource(dir + "-source")
-	if err := copyRole(ctx, src, repo, dir, base); err != nil {
+	if err := copyRole(ctx, src, repo, dir, base, roleTracking{}); err != nil {
 		t.Fatal(err)
 	}
 	original := strings.TrimSpace(roleGit(t, src.Dir, "rev-parse", "v1"))

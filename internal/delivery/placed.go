@@ -298,11 +298,13 @@ func (c *Controller) transfer(ctx context.Context, j *job, target commandTarget,
 	from := portable.Location{Host: hostexec.NewLocal(), Dir: j.Repo}
 	if j.Prepare {
 		j.Repo = j.Dir + "-source"
-	} else {
-		j.Disposable = true
-		j.Dir = filepath.Join(work, "checkout")
-		j.Repo = filepath.Join(work, "source")
+		source := portable.Location{Host: target.Host, Dir: j.Repo}
+		track := c.trackRole(j.Attempt.Host, j.Dir, j.Profile.Public)
+		return copyRole(ctx, source, from.Dir, j.Dir, j.Attempt.Manifest.Revision, track)
 	}
+	j.Disposable = true
+	j.Dir = filepath.Join(work, "checkout")
+	j.Repo = filepath.Join(work, "source")
 	if err := portable.Copy(
 		ctx,
 		from,

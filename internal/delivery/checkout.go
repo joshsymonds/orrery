@@ -86,12 +86,16 @@ func watchCheckoutChildren(w *inotify.Inotify, dir string) error {
 
 func checkoutChanged(w *inotify.Inotify) (bool, error) {
 	for {
-		if ready, err := w.Pending(); err != nil || !ready {
-			return false, err
+		ready, err := w.Pending()
+		if err != nil {
+			return false, fmt.Errorf("query checkout monitor: %w", err)
+		}
+		if !ready {
+			return false, nil
 		}
 		events, err := w.Read()
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("read checkout monitor: %w", err)
 		}
 		for _, e := range events {
 			// Self events and queue overflow have no entry name. Ignore

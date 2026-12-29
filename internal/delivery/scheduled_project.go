@@ -121,14 +121,7 @@ func (c *Controller) validateRole(
 		src := answer.GetSource()
 		id := src.GetCheckout()
 		if err == nil && src.GetRevision() == base && id.GetCommonId() != "" && id.GetAdminId() != "" {
-			p, failure := c.approvedProfile(env.Version)
-			if failure != nil {
-				return failure
-			}
-			return persist(
-				profilePath(c.root, "mapped-"+checkoutVersion(host, id)),
-				mappedSource{Workspace: l.Dir, Source: p.Source},
-			)
+			return c.bindRole(host, l.Dir, env, id)
 		}
 		if err != nil {
 			c.log.WarnContext(ctx, "could not bind remote checkout for ordinary scheduling", "error", err)
@@ -138,6 +131,24 @@ func (c *Controller) validateRole(
 		return cleanSource(ctx, l, base)
 	}
 	return validateRoleHead(ctx, l, base)
+}
+
+func (c *Controller) bindRole(host, dir string, env *v1.ProjectEnvironment, id *wire.CheckoutIdentity) error {
+	p, failure := c.approvedProfile(env.Version)
+	if failure != nil {
+		return failure
+	}
+	var copied copiedRole
+	if err := readPrivate(c.trackRole(host, dir, env).path, &copied); err != nil {
+		return err
+	}
+	if copied.Source != p.Source || copied.Common != id.CommonId || copied.Admin != id.AdminId {
+		return stale("remote workspace identity changed during placement")
+	}
+	return persist(
+		profilePath(c.root, "mapped-"+checkoutVersion(host, id)),
+		mappedSource{Workspace: dir, Source: p.Source},
+	)
 }
 
 func (c *Controller) sessionEnvironment(

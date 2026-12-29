@@ -46,10 +46,10 @@ func (c *Controller) lockSnapshot(dir string) func() {
 
 // The portable repository already has an exact detached checkout. Additional
 // readers need neither a second tree nor another transfer from the controller.
-func placeSnapshot(ctx context.Context, to portable.Location, repo, base string) error {
+func placeSnapshot(ctx context.Context, to portable.Location, repo, base string, track roleTracking) error {
 	info, err := to.Host.Lstat(ctx, to.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return errors.Join(portable.Copy(ctx, localSource(repo), to, base))
+		return errors.Join(portable.CopyTracked(ctx, localSource(repo), to, base, track.source()))
 	}
 	if err != nil {
 		return fmt.Errorf("inspect review snapshot %s: %w", to.Dir, err)
