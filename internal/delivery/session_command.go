@@ -60,6 +60,9 @@ func (c *Controller) runCommand(
 		return c.scheduleSession(ctx, id, actor, source, dir, q)
 	}
 	j, err := c.commandRequest(actor, source, dir, id, q)
+	if err == nil {
+		err = c.trackCommand(ctx, id, actor, q.OperationId, j.Notify, false)
+	}
 	gate.Unlock()
 	if err != nil {
 		return nil, err
@@ -74,11 +77,6 @@ func (c *Controller) runCommand(
 }
 
 func (c *Controller) driveCommand(ctx context.Context, spool, id string, q *v1.RunCommandRequest) error {
-	if q.Cancel {
-		if err := markOnce(spool, "cancel"); err != nil {
-			return err
-		}
-	}
 	select {
 	case c.commandWake <- struct{}{}:
 	default:
@@ -88,6 +86,8 @@ func (c *Controller) driveCommand(ctx context.Context, spool, id string, q *v1.R
 	}
 	return nil
 }
+
+const canceling = "canceling"
 
 func commandView(spool, id, operation, host string) (*v1.RunCommandResponse, error) {
 	out := &v1.RunCommandResponse{OperationId: operation, Execution: id, Host: host, Phase: pending}
@@ -111,7 +111,7 @@ func commandView(spool, id, operation, host string) (*v1.RunCommandResponse, err
 			out.Phase = failed
 		}
 	case exists(spool, "cancel"):
-		out.Phase = "canceling"
+		out.Phase = canceling
 	case exists(spool, "accepted") || exists(spool, "staged"):
 		out.Phase = running
 	}
@@ -129,6 +129,9 @@ func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunComm
 		if !j.matchesCommand(q, actor, id) {
 			return nil, invalid("command ID already used with different input")
 		}
+		if q.Cancel && !exists(spool, receiptFile) {
+			return &j, markOnce(spool, cancelFile)
+		}
 		return &j, nil
 	}
 	host := cmp.Or(q.Host, source, c.host)
@@ -142,6 +145,7 @@ func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunComm
 		return nil, fmt.Errorf("prepare command: %w", err)
 	}
 	j = job{
+		Notify:     actor != "" && !q.Await,
 		Root:       c.root,
 		Dir:        dir,
 		RequestDir: q.Directory,
@@ -192,31 +196,53 @@ func (c *Controller) finishCommand(ctx context.Context, dir, id string) error {
 	if j.Attempt.GetOrigin() != ordinary {
 		return errors.New("foreign command request")
 	}
+	g := c.gate(id)
+	g.Lock()
+	err := c.trackCommand(ctx, id, j.Attempt.Actor, j.Attempt.Id, j.Notify, false)
+	g.Unlock()
+	if err != nil {
+		return err
+	}
 	r, err := c.watch(ctx, dir, id, j.Attempt.Host)
 	if err != nil {
 		return err
 	}
-	if !exists(dir, "receipt") {
-		r.Execution = id
-		return persist(filepath.Join(dir, "receipt"), r)
+	g.Lock()
+	defer g.Unlock()
+	r.Execution = id
+	if failure := c.writeReceipt(dir, r); failure != nil {
+		return failure
 	}
-	return nil
+	return c.settleCommand(id, j.Attempt.Actor)
 }
 
 func (c *Controller) resumeCommand(ctx context.Context, id string) {
-	dir := filepath.Join(c.root, "commands", id)
-	if exists(dir, planFile) {
-		if !exists(dir, "settled") {
-			c.schedule(ctx, "@"+id)
-		}
+	if _, busy := c.checking.Load(id); busy {
 		return
 	}
-	if !exists(dir, "request") || exists(dir, "receipt") {
+	dir := c.planDir(id)
+	if exists(dir, "settled") {
+		c.liveCommands.Delete(id)
+		return
+	}
+	if exists(dir, planFile) {
+		c.liveCommands.Store(id, true)
+		c.schedule(ctx, "@"+id)
+		return
+	}
+	// A pre-upgrade receipt has no registration. A detached worker
+	// can also finish after registration but before the kick.
+	if !exists(dir, "request") {
+		return
+	}
+	if exists(dir, receiptFile) && !exists(dir, registeredFile) {
+		c.liveCommands.Delete(id)
 		return
 	}
 	if _, busy := c.checking.LoadOrStore(id, true); busy {
 		return
 	}
+	c.liveCommands.Store(id, false)
 	c.wg.Go(func() {
 		if err := c.finishCommand(ctx, dir, id); err != nil && ctx.Err() == nil {
 			c.log.WarnContext(ctx, "command recovery pending", "execution", id, "error", err)
@@ -224,6 +250,7 @@ func (c *Controller) resumeCommand(ctx context.Context, id string) {
 	})
 }
 
+// Only startup enumerates the spool. Subsequent retries visit live commands.
 func (c *Controller) resumeCommands(ctx context.Context) {
 	ids, err := filepath.Glob(filepath.Join(c.root, "commands", "run-*"))
 	if err != nil {
@@ -232,6 +259,16 @@ func (c *Controller) resumeCommands(ctx context.Context) {
 	for _, dir := range ids {
 		c.resumeCommand(ctx, filepath.Base(dir))
 	}
+}
+
+func (c *Controller) retryCommands(ctx context.Context, includePlans bool) {
+	c.liveCommands.Range(func(key, value any) bool {
+		id, ok := key.(string)
+		if ok && (includePlans || value == false) {
+			c.resumeCommand(ctx, id)
+		}
+		return true
+	})
 }
 
 func (c *Controller) commandSource(
@@ -256,9 +293,13 @@ func (c *Controller) commandSource(
 	return cmp.Or(row.Host, c.host), filepath.Join(row.Dir, r.Msg.Directory), nil
 }
 
-func (j *job) matchesCommand(q *v1.RunCommandRequest, actor, id string) bool {
+func (j *job) sessionCommand(actor, operation, id string) bool {
 	a := j.Attempt
-	return a.GetActor() == actor && a.GetId() == q.OperationId && a.GetExecution() == id &&
-		(len(q.Argv) == 0 || cmp.Or(q.Host, j.SourceHost) == a.Host &&
+	return a.GetOrigin() == ordinary && a.Actor == actor && a.Id == operation && a.Execution == id
+}
+
+func (j *job) matchesCommand(q *v1.RunCommandRequest, actor, id string) bool {
+	return j.sessionCommand(actor, q.OperationId, id) &&
+		(len(q.Argv) == 0 || cmp.Or(q.Host, j.SourceHost) == j.Attempt.Host &&
 			slices.Equal(q.Argv, j.Argv) && q.Directory == j.RequestDir)
 }
