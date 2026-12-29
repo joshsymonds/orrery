@@ -186,6 +186,9 @@ func TestGoalInterruptLegacyBridge(t *testing.T) {
 		t.Errorf("successor already at legacy bridge: %s", p.writes.String())
 	}
 	re := &readoption{row: store.EngineRow{ID: live.id}, written: []string{"goal"}}
+	if n, err := m.owedPrompts(ctx, live.id, nil); err != nil || n != 0 {
+		t.Fatalf("holder without applied writes owes %d answers: %v", n, err)
+	}
 	owed, err := m.owedPrompts(ctx, live.id, re.written)
 	if err != nil || owed != 1 {
 		t.Fatalf("holder owes %d answers, want only the Goal: %v", owed, err)
@@ -307,5 +310,10 @@ func TestGoalInterruptLegacyBridgeHeldSay(t *testing.T) {
 	m.recordLine(ctx, live, newRecorder(live.id), end, "")
 	if got := p.writes.String(); strings.Count(got, "during attach") != 1 || strings.Contains(got, "after attach") {
 		t.Fatalf("expected only the held Say to advance: %s", got)
+	}
+	end = p.feed(t, live, `{"end":{"answered":["`+pending[0].WriteID+`"],"subtype":"completed"}}`)
+	m.recordLine(ctx, live, newRecorder(live.id), end, "")
+	if got := p.writes.String(); strings.Count(got, "after attach") != 1 || strings.Count(got, "\n") != 3 {
+		t.Fatalf("expected the second Say once after the first ended: %s", got)
 	}
 }
