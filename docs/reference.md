@@ -2718,7 +2718,9 @@ two commands share an execution. Add an alternative time to reconsider if no bui
   finish, the reason reports `order unknown`. The wake still fires.
 - `at` is a one-shot RFC3339 time. Use it alone to schedule yourself. A conversation directing a
   Design can supply `designId` for a relevant change while it has access. These are alternatives
-  to a result match. Mandatory Design notices still apply.
+  to a result match. Mandatory Design notices still apply. A temporary Design pause holds
+  registered Director command and Design wakes. Resume rechecks access and completion. A linked
+  Goal can still reconsider on its deadline without receiving a paused Design result.
 - Completed results count even if registration came later. Pending waits cover only their selected
   results and can overlap. A combined wake can replace individual prompts. Unrelated events such as
   cron remain independent. Later uncovered completions report normally.
