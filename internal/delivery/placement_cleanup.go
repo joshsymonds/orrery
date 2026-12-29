@@ -104,6 +104,16 @@ func discardSource(ctx context.Context, source portable.Location, base string) e
 	if err != nil || strings.Count(list, "worktree ") != 1 {
 		return errors.New("other worktrees present")
 	}
+	if failure := checkSourceRefs(ctx, source); failure != nil {
+		return failure
+	}
+	if err = source.Host.RemoveAll(ctx, source.Dir); err != nil {
+		return fmt.Errorf("remove role source: %w", err)
+	}
+	return nil
+}
+
+func checkSourceRefs(ctx context.Context, source portable.Location) error {
 	// The transfer installs the original reachable tags, including annotated tag objects.
 	// Any other ref outside the retained namespace could represent local work.
 	tags, err := source.Host.ReadRooted(ctx, source.Dir, ".git/orrery-tags")
@@ -123,9 +133,6 @@ func discardSource(ctx context.Context, source portable.Location, base string) e
 	}
 	if refs != strings.TrimSuffix(string(tags), "\n") {
 		return errors.New("changed source references")
-	}
-	if err = source.Host.RemoveAll(ctx, source.Dir); err != nil {
-		return fmt.Errorf("remove role source: %w", err)
 	}
 	return nil
 }
