@@ -25,7 +25,10 @@ func (w WakeWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time
 	if w.Version == 1 {
 		n, err = q.InsertSchedulingRecord(ctx, sqlcgen.InsertSchedulingRecordParams{Key: w.Key, Data: w.Data})
 	} else {
-		n, err = q.ReplaceSchedulingRecord(ctx, sqlcgen.ReplaceSchedulingRecordParams{Key: w.Key, Data: w.Data, Version: w.Version})
+		n, err = q.ReplaceSchedulingRecord(
+			ctx,
+			sqlcgen.ReplaceSchedulingRecordParams{Key: w.Key, Data: w.Data, Version: w.Version},
+		)
 	}
 	if err == nil && n == 1 && w.Finished {
 		n, err = q.FinishWake(ctx, sqlcgen.FinishWakeParams{Key: w.Key, Version: w.Version})
@@ -37,7 +40,9 @@ func (w WakeWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time
 		return ErrSchedulingConflict
 	}
 	if len(w.Results) > 0 {
-		return errors.Join(q.MarkWakeResults(ctx, sqlcgen.MarkWakeResultsParams{Session: w.Session, Refs: w.Results, At: now.Unix()}))
+		return errors.Join(
+			q.MarkWakeResults(ctx, sqlcgen.MarkWakeResultsParams{Session: w.Session, Refs: w.Results, At: now.Unix()}),
+		)
 	}
 	return nil
 }
@@ -51,7 +56,8 @@ func (s *Store) OpenWakes(ctx context.Context) ([]sqlcgen.SchedulingRecord, erro
 // WakePromptStarted distinguishes an accepted event from an unstarted write
 // that a holder can still discard.
 func (s *Store) WakePromptStarted(ctx context.Context, id, prompt string) (bool, error) {
-	started, err := sqlcgen.New(s.read).WakePromptStarted(ctx, sqlcgen.WakePromptStartedParams{SessionID: id, PromptID: prompt})
+	started, err := sqlcgen.New(s.read).
+		WakePromptStarted(ctx, sqlcgen.WakePromptStartedParams{SessionID: id, PromptID: prompt})
 	return started, errors.Join(err)
 }
 
@@ -67,7 +73,21 @@ func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string) ([]S
 		if e != nil {
 			return nil, e
 		}
-		out = append(out, StepRow{ID: r.ID, Caller: caller, End: r.EndValue, Status: r.Status, DoneValue: r.DoneValue, Ended: unixTime(r.Ended), LoopHeld: r.LoopHeld, LoopLimited: r.LoopLimited, LoopRound: int(r.LoopRound), Checks: checks})
+		out = append(
+			out,
+			StepRow{
+				ID:          r.ID,
+				Caller:      caller,
+				End:         r.EndValue,
+				Status:      r.Status,
+				DoneValue:   r.DoneValue,
+				Ended:       unixTime(r.Ended),
+				LoopHeld:    r.LoopHeld,
+				LoopLimited: r.LoopLimited,
+				LoopRound:   int(r.LoopRound),
+				Checks:      checks,
+			},
+		)
 	}
 	return out, nil
 }

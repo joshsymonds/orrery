@@ -1358,6 +1358,7 @@ func (h *sessionHost) wireGoals(st *store.Store, stateDir string, logger *slog.L
 		StateDir:     stateDir,
 		Wake:         h.cron.Changed,
 		Command:      h.delivery.WakeCommand,
+		Design:       h.delivery.WakeDesign,
 		DeliverEvent: h.manager.Deliver,
 		WakeCaller:   h.callerEvents.Wake,
 		Logger:       logger,
@@ -1365,6 +1366,7 @@ func (h *sessionHost) wireGoals(st *store.Store, stateDir string, logger *slog.L
 	h.steps.Goals = h.cron.Goals
 	h.delivery.CommandPending = h.cron.Goals.CommandPending
 	h.delivery.CommandChanged = h.cron.Changed
+	h.delivery.DesignChanged = h.cron.Changed
 }
 
 // newDelivery returns the delivery controller over st, whose alerts reach the owner's inbox and devices.

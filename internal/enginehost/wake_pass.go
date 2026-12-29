@@ -117,7 +117,9 @@ func (c *Goals) advanceWake(ctx context.Context, w *wakeSchedule, now time.Time)
 	}
 	if w.Status == wakePending {
 		next, e := c.decideWake(ctx, w, now)
-		if e != nil || w.Status == wakePending || w.Reason == "covered by mandatory Design notice" || w.Status == wakeCancelled || w.Goal != "" {
+		if e != nil || w.Status == wakePending || w.Reason == "covered by mandatory Design notice" ||
+			w.Status == wakeCancelled ||
+			w.Goal != "" {
 			return next, e
 		}
 	}
@@ -192,7 +194,13 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time) 
 
 func (w *wakeSchedule) prompt() DeliverRequest {
 	id, kind := "wake:"+w.ID, "wake"
-	body := fmt.Sprintf("%s %s (%d results). Inspect with wake_inspect id %s.", w.Status, w.Reason, len(w.Results), w.ID)
+	body := fmt.Sprintf(
+		"%s %s (%d results). Inspect with wake_inspect id %s.",
+		w.Status,
+		w.Reason,
+		len(w.Results),
+		w.ID,
+	)
 	if refs := w.summary(); len(body)+len(refs) < store.StepEndBlockCap/2 {
 		body += " " + refs
 	}
@@ -202,12 +210,25 @@ func (w *wakeSchedule) prompt() DeliverRequest {
 		body = fmt.Sprintf("command:%s %s. Read run_command operationId %s.", w.ID, w.Results[0].Phase, w.ID)
 	case wakeDigest:
 		id, kind = "digest:"+w.ID, store.CallerKindStepEnd
-		body = fmt.Sprintf("%d steps ended. Read step_result by ID. All references: wake_inspect id %s.", len(w.Steps), w.ID)
+		body = fmt.Sprintf(
+			"%d steps ended. Read step_result by ID. All references: wake_inspect id %s.",
+			len(w.Steps),
+			w.ID,
+		)
 	}
 	return DeliverRequest{ID: w.Actor, PromptID: id, Text: store.CallerEventBlock(kind, id, nil, body)}
 }
 
 func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) error {
+	if w.DesignID != "" {
+		_, allowed, _, e := c.Design(ctx, w.Actor, w.DesignID)
+		if e != nil {
+			return fmt.Errorf("confirm Design access: %w", e)
+		}
+		if !allowed {
+			return c.withdrawWake(ctx, w, now, "Design authority ended")
+		}
+	}
 	r := w.prompt()
 	started, err := c.DB.WakePromptStarted(ctx, w.Actor, r.PromptID)
 	if err != nil {
@@ -240,4 +261,29 @@ func (w *wakeSchedule) summary() string {
 		states = append(states, r.Ref+" "+r.Phase)
 	}
 	return strings.Join(states, ", ")
+}
+
+// A step can yield without a structured return while it has an outstanding
+// wake. Final returns always pass through normal schema and checkout checks.
+func (c *Goals) awaitingWake(ctx context.Context, actor string) (bool, error) {
+	ws, err := c.openWakes(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, w := range ws {
+		if w.Actor != actor || w.Kind != wakeExplicit {
+			continue
+		}
+		if w.Status == wakePending {
+			return true, nil
+		}
+		started, e := c.DB.WakePromptStarted(ctx, actor, w.prompt().PromptID)
+		if e != nil {
+			return false, fmt.Errorf("read step wake: %w", e)
+		}
+		if !started {
+			return true, nil
+		}
+	}
+	return false, nil
 }

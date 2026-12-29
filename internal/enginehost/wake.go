@@ -89,7 +89,13 @@ func (w *wakeSchedule) write(finish bool) (store.WakeWrite, error) {
 	if err != nil {
 		return store.WakeWrite{}, fmt.Errorf("encode wake: %w", err)
 	}
-	op := store.WakeWrite{Session: w.Actor, Key: wakeKey(w.Actor, w.Kind, w.ID), Version: w.version + 1, Data: b, Finished: finish}
+	op := store.WakeWrite{
+		Session:  w.Actor,
+		Key:      wakeKey(w.Actor, w.Kind, w.ID),
+		Version:  w.version + 1,
+		Data:     b,
+		Finished: finish,
+	}
 	if w.Status != wakePending && w.Status != wakeCancelled {
 		for _, r := range w.Results {
 			if r.Terminal {
@@ -100,7 +106,13 @@ func (w *wakeSchedule) write(finish bool) (store.WakeWrite, error) {
 	return op, nil
 }
 
-func (c *Goals) saveWake(ctx context.Context, w *wakeSchedule, now time.Time, finish bool, extra ...store.EngineOp) error {
+func (c *Goals) saveWake(
+	ctx context.Context,
+	w *wakeSchedule,
+	now time.Time,
+	finish bool,
+	extra ...store.EngineOp,
+) error {
 	op, err := w.write(finish)
 	if err != nil {
 		return err
@@ -112,7 +124,11 @@ func (c *Goals) saveWake(ctx context.Context, w *wakeSchedule, now time.Time, fi
 	return nil
 }
 
-func (c *Goals) wakeRPC(ctx context.Context, actor string, msg *v1.ApplyGoalRequest) (*connect.Response[v1.ApplyGoalResponse], error) {
+func (c *Goals) wakeRPC(
+	ctx context.Context,
+	actor string,
+	msg *v1.ApplyGoalRequest,
+) (*connect.Response[v1.ApplyGoalResponse], error) {
 	var r wake.Request
 	d := json.NewDecoder(strings.NewReader(msg.Arguments))
 	d.DisallowUnknownFields()
@@ -285,7 +301,11 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 	if prior != nil || err != nil {
 		return err
 	}
-	w := &wakeSchedule{Actor: actor, Kind: wakeCommand, wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending}}
+	w := &wakeSchedule{
+		Actor:    actor,
+		Kind:     wakeCommand,
+		wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending},
+	}
 	if err = c.saveWake(ctx, w, time.Now(), false); err != nil {
 		return err
 	}

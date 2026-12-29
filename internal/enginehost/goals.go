@@ -58,14 +58,14 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 	g.Revision = version + 1
 	data, err := json.Marshal(g)
 	return store.GoalWrite{
-			ID:      g.Session,
-			Version: g.Revision,
-			Active:  g.Open() || g.Settling,
-			Resumed: g.Resumed,
-			Data:    data,
-		}, errors.Join(
-			err,
-		)
+		ID:      g.Session,
+		Version: g.Revision,
+		Active:  g.Open() || g.Settling,
+		Resumed: g.Resumed,
+		Data:    data,
+	}, errors.Join(
+		err,
+	)
 }
 
 func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {

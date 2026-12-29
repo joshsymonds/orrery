@@ -408,6 +408,16 @@ func (r *stepRun) awaitingWork(ctx context.Context, value json.RawMessage) bool 
 	if r.Done(session.TurnEnded{StructuredOutput: value}) {
 		return false
 	}
+	if r.goals != nil && !r.delivery && len(value) == 0 {
+		waiting, e := r.goals.awaitingWake(ctx, r.id)
+		if e != nil {
+			r.logger.ErrorContext(ctx, "read step wakes", "step", r.id, "err", e)
+			return true
+		}
+		if waiting {
+			return true
+		}
+	}
 	open, err := r.store.PendingSteps(ctx, r.id)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read open work of step", "step", r.id, "err", err)

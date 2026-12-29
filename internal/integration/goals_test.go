@@ -485,7 +485,14 @@ func TestGoalIndependentEnds(t *testing.T) {
 	)
 	p.yieldWake(t, d, "waiting")
 	for _, child := range []*deliveryPeer{other, first} {
-		child.run(t, fields{"tool": "goal_update", "input": fields{"operationId": "done", "status": "complete", "evidence": "passed"}}, true)
+		child.run(
+			t,
+			fields{
+				"tool":  "goal_update",
+				"input": fields{"operationId": "done", "status": "complete", "evidence": "passed"},
+			},
+			true,
+		)
 		child.send(t, fields{"return": fields{"status": "done", "result": "ok"}})
 		if child == other {
 			next := p.wakeEvent(t, d.Session, "step_end", other.Session)
@@ -498,7 +505,8 @@ func TestGoalIndependentEnds(t *testing.T) {
 		}
 	}
 	receipt := p.goalPeer(t)
-	if receipt.Session != d.Session || !strings.Contains(receipt.Prompt, first.Session) || strings.Contains(receipt.Prompt, other.Session) {
+	if receipt.Session != d.Session || !strings.Contains(receipt.Prompt, first.Session) ||
+		strings.Contains(receipt.Prompt, other.Session) {
 		t.Fatal(receipt.Prompt)
 	}
 	p.assertGoalTurns(t, 5)
