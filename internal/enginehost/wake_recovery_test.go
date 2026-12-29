@@ -448,7 +448,12 @@ func TestWakeMissingAggregateProof(t *testing.T) {
 	}
 	// Only the independent proof is lost. The ordinary mark still hides
 	// this end from pending_steps until the individual write is discarded.
-	pgtest.Exec(t, openStoreDB(t, path), "DELETE FROM caller_events WHERE session=$1 AND event='aggregate/step:a'", actor)
+	pgtest.Exec(
+		t,
+		openStoreDB(t, path),
+		"DELETE FROM caller_events WHERE session=$1 AND event='aggregate/step:a'",
+		actor,
+	)
 	c = &Goals{DB: db, Wake: func() {}, DeliverEvent: deliver}
 	if err := c.PrepareWakes(ctx); err != nil {
 		t.Fatal(err)
