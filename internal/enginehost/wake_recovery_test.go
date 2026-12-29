@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -402,5 +403,66 @@ func TestWakeRollback(t *testing.T) {
 	}
 	if _, err := c.passWakes(ctx, now); err != nil || len(sent) != 1 || sent[0] != "wake:test" {
 		t.Fatalf("retry sent %v: %v", sent, err)
+	}
+}
+
+func TestWakeMissingAggregateProof(t *testing.T) {
+	t.Parallel()
+	db, path := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	const actor = "caller"
+	apply := func(ops ...store.EngineOp) {
+		t.Helper()
+		if err := db.ApplyEngine(ctx, ops, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(store.EngineAdd{ID: actor, ManagedGoals: true},
+		store.StepAdd{ID: "a", Caller: store.Caller{Session: actor}},
+		store.StepAdd{ID: "b", Caller: store.Caller{Session: actor}},
+		store.StepEnd{ID: "a", End: "done"})
+	var sent []string
+	deliver := func(_ context.Context, r DeliverRequest) error {
+		sent = append(sent, r.PromptID)
+		apply(store.EnginePrompt{
+			ID: actor, PromptID: r.PromptID, WriteID: r.PromptID, Text: r.Text, Sender: store.PromptSenderEvent,
+		}, store.EnginePromptState{ID: actor, WriteID: r.PromptID, State: store.PromptQueued})
+		return nil
+	}
+	c := &Goals{DB: db, Wake: func() {}, DeliverEvent: deliver}
+	events := StepEndEvents{Store: db, Goals: func() *Goals { return c }, Sender: deliverSender(t, db, deliver)}
+	if err := events.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	req := wake.Request{ID: "both", Mode: "all", Steps: []string{"a", "b"}}
+	if _, err := c.registerWake(ctx, actor, req, now); err != nil {
+		t.Fatal(err)
+	}
+	apply(store.StepEnd{ID: "b", End: "done"})
+	if _, err := c.passWakes(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	apply(store.EnginePromptState{ID: actor, WriteID: "wake:both", State: store.PromptStarted})
+	if _, err := c.passWakes(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	// Only the independent proof is lost. The ordinary mark still hides
+	// this end from pending_steps until the individual write is discarded.
+	pgtest.Exec(
+		t,
+		openStoreDB(t, path),
+		"DELETE FROM caller_events WHERE session=$1 AND event='aggregate/step:a'",
+		actor,
+	)
+	c = &Goals{DB: db, Wake: func() {}, DeliverEvent: deliver}
+	if err := c.PrepareWakes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	apply(store.EnginePromptState{ID: actor, WriteID: "step:a", State: store.PromptDiscarded})
+	if err := events.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sent, []string{"step:a", "wake:both"}) {
+		t.Fatalf("deliveries after restart and discard %v", sent)
 	}
 }

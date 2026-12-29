@@ -3,11 +3,15 @@ package enginehost
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/goal"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/wake"
 )
@@ -102,18 +106,14 @@ func (c *Goals) routeSteps(ctx context.Context, rows []store.OwedStepEnd) ([]sto
 	if len(rows) == 0 {
 		return nil, nil
 	}
+	absorbed, err := c.absorbedSteps(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
 	var ready []store.OwedStepEnd
 	for _, row := range rows {
-		if row.Caller.Kind == "" {
-			ready = append(ready, row)
-			continue
-		}
-		skip, e := c.Absorb(ctx, DeliverRequest{ID: row.Caller.ID, PromptID: row.Step.Event}, false)
-		if e != nil {
-			return nil, e
-		}
-		if skip {
-			if e = c.DB.MarkCallerEvent(ctx, row.Step.Event, row.Caller.ID, time.Now()); e != nil {
+		if absorbed[row.Step.ID] {
+			if e := c.DB.MarkCallerEvent(ctx, row.Step.Event, row.Caller.ID, time.Now()); e != nil {
 				return nil, fmt.Errorf("mark step receipt: %w", e)
 			}
 			continue
@@ -121,6 +121,75 @@ func (c *Goals) routeSteps(ctx context.Context, rows []store.OwedStepEnd) ([]sto
 		ready = append(ready, row)
 	}
 	return c.filterPriorSteps(ctx, ready)
+}
+
+// Apply Absorb's step rules to one locked pass. Only steps outside the
+// caller's existing receipts and dependency need a child Goal lookup.
+func (c *Goals) absorbedSteps(ctx context.Context, rows []store.OwedStepEnd) (map[string]bool, error) {
+	groups := make(map[string][]string)
+	for _, row := range rows {
+		if row.Caller.Kind != "" {
+			groups[row.Caller.ID] = append(groups[row.Caller.ID], row.Step.ID)
+		}
+	}
+	callers, err := c.stepGoals(ctx, slices.Collect(maps.Keys(groups)))
+	if err != nil {
+		return nil, err
+	}
+	absorbed := make(map[string]bool)
+	parents := make(map[string]*goal.State)
+	for actor, ids := range groups {
+		if g := callers[actor]; g != nil && g.ID != "" {
+			classifyGoalSteps(g, ids, absorbed, parents)
+		} else if protocol.DeliverySession(actor) && !c.permitted(ctx, actor) {
+			for _, id := range ids {
+				absorbed[id] = true
+			}
+		}
+	}
+	children, err := c.stepGoals(ctx, slices.Collect(maps.Keys(parents)))
+	if err != nil {
+		return nil, err
+	}
+	for id, child := range children {
+		g := parents[id]
+		if child.Parent != "" && (child.Parent != g.ID || !g.Open()) {
+			absorbed[id] = true
+		}
+	}
+	return absorbed, nil
+}
+
+func classifyGoalSteps(g *goal.State, ids []string, absorbed map[string]bool, parents map[string]*goal.State) {
+	received := make(map[string]bool, len(g.Received))
+	for _, id := range g.Received {
+		received[id] = true
+	}
+	for _, id := range ids {
+		if received[id] || g.Open() && g.Dependency == id {
+			absorbed[id] = true
+		} else {
+			parents[id] = g
+		}
+	}
+}
+
+func (c *Goals) stepGoals(ctx context.Context, ids []string) (map[string]*goal.State, error) {
+	rows, err := c.DB.GoalSnapshots(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("step Goals: %w", err)
+	}
+	states := make(map[string]*goal.State, len(rows))
+	for _, row := range rows {
+		var g goal.State
+		if len(row.Data) > 0 {
+			if e := json.Unmarshal(row.Data, &g); e != nil {
+				return nil, fmt.Errorf("step Goal %q: %w", row.SessionID, e)
+			}
+		}
+		states[row.SessionID] = &g
+	}
+	return states, nil
 }
 
 // A single prompt may already have committed before its mark was lost.

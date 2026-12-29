@@ -14,7 +14,8 @@ import (
 
 // WakeReceipt checks event writes strictly after the decision cursor in one
 // snapshot. A queued write suppresses another send until discarded or canceled.
-// Once any write starts, the wake is consumed even if a later write is lost.
+// Once any write starts or a turn explicitly answers it, the wake is
+// consumed even if a later write is lost.
 func (s *Store) WakeReceipt(ctx context.Context, id, prompt string, after int64) (sent, started bool, err error) {
 	row, err := sqlcgen.New(s.read).WakeReceipt(ctx, sqlcgen.WakeReceiptParams{
 		SessionID: id, PromptID: prompt, AfterSeq: after,
@@ -59,6 +60,7 @@ func (s *Store) RestoreStepReceipts(
 	for _, row := range rows {
 		args.Prompts = append(args.Prompts, row.PromptID)
 		args.Writes = append(args.Writes, row.WriteID)
+		args.Seqs = append(args.Seqs, row.Seq)
 	}
 	var marked []string
 	err = s.write(ctx, func(q *sqlcgen.Queries) error {
