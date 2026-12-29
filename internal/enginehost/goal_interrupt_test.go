@@ -24,11 +24,11 @@ func (p *goalProcess) Stdout() io.ReadCloser {
 	}{io.MultiReader(strings.NewReader(p.prefix), p.pr), p.pr}
 }
 
-func readoptGoal(t *testing.T, live *liveSession, harness, prefix string, written ...string) *goalProcess {
+func readoptGoal(t *testing.T, live *liveSession, harness, prefix string, owed int, written ...string) *goalProcess {
 	t.Helper()
 	p := &goalProcess{&cronCodexProcess{cursorProcess: newCursorProcess(nil)}, prefix}
 	row := store.EngineRow{ID: live.id, Harness: harness, NativeThread: "thread"}
-	opts := session.ReadoptOptions{From: 1, Consumed: 1 + int64(len(prefix)), Written: written, Owed: len(written)}
+	opts := session.ReadoptOptions{From: 1, Consumed: 1 + int64(len(prefix)), Written: written, Owed: owed}
 	s, lines, err := savedSelection(row).readopt(t.Context(), p, row, opts, false)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestGoalInterruptAfterReadopt(t *testing.T) {
 			limitOps(t, c, limitPrompt(g), limitStart("goal"),
 				store.EnginePrompt{ID: limitSession, WriteID: "ordinary", Sender: store.PromptSenderOwner})
 			live := c.Manager.sessions[limitSession]
-			p := readoptGoal(t, live, tc.harness, tc.start+"\n", "goal", "ordinary")
+			p := readoptGoal(t, live, tc.harness, tc.start+"\n", 2, "goal", "ordinary")
 			for _, raw := range []string{tc.end, tc.next} {
 				line := p.feed(t, live, raw)
 				if len(line.Events) == 0 {
@@ -124,7 +124,7 @@ func TestGoalInterruptBetweenCodexTurns(t *testing.T) {
 	if err != nil || due.IsZero() {
 		t.Fatalf("waiting for attachment: due=%v err=%v", due, err)
 	}
-	p := readoptGoal(t, live, roles.HarnessCodex, "")
+	p := readoptGoal(t, live, roles.HarnessCodex, "", 0)
 	c.Manager.sessions[limitSession] = live
 	if err = c.Manager.sendUnwritten(ctx, live, []store.HolderPrompt{{WriteID: "goal", Text: "verify"}}); err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func legacyBridgeFixture(t *testing.T) (*Goals, time.Time, *liveSession, *goalPr
 	startRun(t, m.writer)
 	limitOps(t, c, store.EngineLaunch{ID: limitSession}, limitPrompt(g), limitStart("goal"))
 	live := m.sessions[limitSession]
-	p := readoptGoal(t, live, roles.HarnessMuse, legacyGoalStart, "goal")
+	p := readoptGoal(t, live, roles.HarnessMuse, legacyGoalStart, 1, "goal")
 	return c, g.Until, live, p
 }
 
@@ -186,7 +186,8 @@ func TestGoalInterruptLegacyBridge(t *testing.T) {
 		t.Errorf("successor already at legacy bridge: %s", p.writes.String())
 	}
 	re := &readoption{row: store.EngineRow{ID: live.id}, written: []string{"goal"}}
-	if owed, err := m.owedPrompts(ctx, live.id, re.written); err != nil || owed != 1 {
+	owed, err := m.owedPrompts(ctx, live.id, re.written)
+	if err != nil || owed != 1 {
 		t.Fatalf("holder owes %d answers, want only the Goal: %v", owed, err)
 	}
 	pending, err := m.sealPrompts(ctx, re)
@@ -195,7 +196,7 @@ func TestGoalInterruptLegacyBridge(t *testing.T) {
 	}
 	live = &liveSession{id: live.id, turning: true}
 	m.sessions[live.id] = live
-	p = readoptGoal(t, live, roles.HarnessMuse, legacyGoalStart, "goal")
+	p = readoptGoal(t, live, roles.HarnessMuse, legacyGoalStart, owed, re.written...)
 	if err = m.sendPending(ctx, live, pending, re, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -248,5 +249,63 @@ func TestGoalInterruptLegacyBridgeCancel(t *testing.T) {
 	pending, err := m.sealPrompts(ctx, &readoption{row: store.EngineRow{ID: live.id}, written: []string{"goal"}})
 	if err != nil || len(pending) != 0 || live.turning || p.writes.Len() != 0 {
 		t.Fatalf("pending %+v, turning %t, writes %s, err %v", pending, live.turning, p.writes.String(), err)
+	}
+}
+
+type sayAfterCount struct {
+	Store
+	say func() error
+}
+
+func (s sayAfterCount) HolderPromptsUnanswered(ctx context.Context, id string) (int, error) {
+	n, err := s.Store.HolderPromptsUnanswered(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	return n, s.say()
+}
+
+// A held attachment accepts a Say just after counting the Goal. Another
+// Say arrives once live. Neither can precede the stop on legacy stdin.
+func TestGoalInterruptLegacyBridgeHeldSay(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, g := attachGoal(t)
+	m := c.Manager
+	limitOps(t, c, store.EngineLaunch{ID: limitSession}, limitPrompt(g), limitStart("goal"))
+	ado := &adoption{id: g.Session, left: make(chan struct{})}
+	m.attachWaits[g.Session] = ado
+	re := &readoption{row: store.EngineRow{ID: g.Session}, written: []string{"goal"}, ado: ado}
+	m.store = sayAfterCount{m.store, func() error {
+		return m.Say(ctx, SayRequest{ID: g.Session, Text: "during attach"})
+	}}
+	owed, err := m.owedPrompts(ctx, g.Session, re.written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := &liveSession{id: g.Session, turning: true}
+	p := readoptGoal(t, live, roles.HarnessMuse, legacyGoalStart, owed, re.written...)
+	pending, err := m.sealPrompts(ctx, re)
+	if err != nil || len(pending) != 1 || pending[0].Text != "during attach" {
+		t.Fatalf("held prompts %+v, %v", pending, err)
+	}
+	if err = m.sendPending(ctx, live, pending, re, nil); err != nil {
+		t.Fatal(err)
+	}
+	m.sessions[live.id] = live
+	m.leaveAttachWait(ado)
+	if err = m.Say(ctx, SayRequest{ID: live.id, Text: "after attach"}); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := c.reconcile(ctx, live.id, g.Until); err != nil || !due.IsZero() {
+		t.Fatalf("expiry still pending: %v, %v", due, err)
+	}
+	if got := p.writes.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, `"message_uuid":"goal"`) {
+		t.Fatalf("holder owed %d, expected only the Goal interrupt: %s", owed, got)
+	}
+	end := p.feed(t, live, `{"end":{"answered":["goal"],"subtype":"interrupted"}}`)
+	m.recordLine(ctx, live, newRecorder(live.id), end, "")
+	if got := p.writes.String(); strings.Count(got, "during attach") != 1 || strings.Contains(got, "after attach") {
+		t.Fatalf("expected only the held Say to advance: %s", got)
 	}
 }
