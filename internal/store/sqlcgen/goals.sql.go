@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const createGoal = `-- name: CreateGoal :execrows
@@ -51,7 +52,7 @@ func (q *Queries) GoalCursor(ctx context.Context, sessionID string) (int64, erro
 }
 
 const goalEvents = `-- name: GoalEvents :many
-SELECT seq, kind, payload FROM events WHERE session_id = $1 AND seq > $2
+SELECT seq, kind, payload, write_id, answered FROM events WHERE session_id = $1 AND seq > $2
 AND kind IN ('engine_turn_ended','engine_interrupt','engine_prompt') ORDER BY seq
 `
 
@@ -61,9 +62,11 @@ type GoalEventsParams struct {
 }
 
 type GoalEventsRow struct {
-	Seq     int64
-	Kind    string
-	Payload string
+	Seq      int64
+	Kind     string
+	Payload  string
+	WriteID  string
+	Answered sql.NullString
 }
 
 func (q *Queries) GoalEvents(ctx context.Context, arg GoalEventsParams) ([]GoalEventsRow, error) {
@@ -75,7 +78,13 @@ func (q *Queries) GoalEvents(ctx context.Context, arg GoalEventsParams) ([]GoalE
 	var items []GoalEventsRow
 	for rows.Next() {
 		var i GoalEventsRow
-		if err := rows.Scan(&i.Seq, &i.Kind, &i.Payload); err != nil {
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.Payload,
+			&i.WriteID,
+			&i.Answered,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -118,6 +127,74 @@ func (q *Queries) GoalSessions(ctx context.Context, includeAll bool) ([]string, 
 			return nil, err
 		}
 		items = append(items, session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const goalTurnWrites = `-- name: GoalTurnWrites :many
+WITH established AS (
+    SELECT seq FROM events
+    WHERE session_id = $1 AND kind = 'engine_changed'
+      AND orrery_internal.project_json(payload) #>> '{fields,goalRevision}' = $2::text
+    ORDER BY seq LIMIT 1
+)
+SELECT e.write_id, e.answered,
+       COALESCE(orrery_internal.project_json(e.payload) #>> '{sender}', '')::text AS sender,
+       COALESCE(orrery_internal.project_json(e.payload) #>> '{promptId}', '')::text AS prompt_id,
+       COALESCE(e.seq < (SELECT seq FROM established), false)::boolean AS opening,
+       COALESCE((SELECT p.state FROM prompt_states p
+                 WHERE p.session_id = e.session_id AND p.write_id = e.write_id
+                 ORDER BY p.seq DESC LIMIT 1), '')::text AS state
+FROM events e
+WHERE e.session_id = $1 AND e.kind IN ('engine_prompt', 'engine_turn_ended')
+  AND e.seq > COALESCE((SELECT max(t.seq) FROM events t WHERE t.session_id = $1
+                       AND t.kind = 'engine_turn_ended' AND t.seq < (SELECT seq FROM established)), 0)
+ORDER BY e.seq
+`
+
+type GoalTurnWritesParams struct {
+	SessionID string
+	Revision  string
+}
+
+type GoalTurnWritesRow struct {
+	WriteID  string
+	Answered sql.NullString
+	Sender   string
+	PromptID string
+	Opening  bool
+	State    string
+}
+
+// A Goal can start with its opening prompt or during an existing turn.
+// The first saved revision of this identity is the durable boundary in
+// either case. Only return write metadata, never historical prompt text.
+func (q *Queries) GoalTurnWrites(ctx context.Context, arg GoalTurnWritesParams) ([]GoalTurnWritesRow, error) {
+	rows, err := q.db.QueryContext(ctx, goalTurnWrites, arg.SessionID, arg.Revision)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GoalTurnWritesRow
+	for rows.Next() {
+		var i GoalTurnWritesRow
+		if err := rows.Scan(
+			&i.WriteID,
+			&i.Answered,
+			&i.Sender,
+			&i.PromptID,
+			&i.Opening,
+			&i.State,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
