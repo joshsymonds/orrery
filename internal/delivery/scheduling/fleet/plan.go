@@ -15,6 +15,8 @@ const (
 	window = 10
 	// searchLimit bounds the joint search in steps, so a plan depends only on its inputs.
 	searchLimit = 4000
+	// Reserve most of the search for ranked starts when a simultaneous start is infeasible.
+	startAllLimit = window * window
 	// estimated is how many waiting requests get an estimated start.
 	estimated = 64
 )
@@ -577,15 +579,25 @@ func lostStarts(peers []start, plans []*planner) int64 {
 func (pl *planner) solve(order []*job, free bool) *plan {
 	pl.order, pl.free = order, free
 	pl.best, pl.cur, pl.protected, pl.steps = nil, plan{}, nil, 0
-	pl.search(0)
+	// Backtrack at the first wait before spending the budget on placements
+	// of later, flexible jobs. Once everyone starts, no plan with a wait
+	// can improve the result, so keep comparing only complete starts.
+	pl.search(0, true)
+	if pl.best == nil {
+		pl.search(0, false)
+	}
 	return pl.best
 }
 
-func (pl *planner) search(i int) {
-	if pl.steps++; pl.steps > searchLimit && pl.best != nil {
+func (pl *planner) search(i int, startAll bool) {
+	if pl.steps >= searchLimit {
 		pl.truncated = true
 		return
 	}
+	if startAll && pl.best == nil && pl.steps >= startAllLimit {
+		return
+	}
+	pl.steps++
 	if pl.best != nil && compareStarted(pl.cur.started, pl.best.started[:i]) > 0 {
 		return
 	}
@@ -601,17 +613,17 @@ func (pl *planner) search(i int) {
 		}
 		placed = true
 		pl.take(j, st)
-		pl.search(i + 1)
+		pl.search(i+1, startAll)
 		pl.undo(j, st)
 		pl.cur.score = before
 	}
-	if !placed {
+	if !placed && !startAll {
 		held := pl.hold(j)
 		if held {
 			pl.cur.score[headStart] += int64(pl.protected.until.Sub(pl.now) / time.Second)
 		}
 		pl.cur.started = append(pl.cur.started, false)
-		pl.search(i + 1)
+		pl.search(i+1, false)
 		pl.cur.started = pl.cur.started[:len(pl.cur.started)-1]
 		if held {
 			pl.unhold()

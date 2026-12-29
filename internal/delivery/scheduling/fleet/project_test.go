@@ -143,6 +143,46 @@ func TestPreferenceLeavesDeviceAvailable(t *testing.T) {
 	}
 }
 
+func TestPreferenceLeavesDeviceDuringFlexibleBurst(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		guestGPU, frameGPU int64
+		wantStarts         int
+		wantA              string
+	}{
+		{0, 0, 10, "frame"},
+		{1, 0, 10, "guest"},
+		{1, 1, 9, "frame"},
+	} {
+		y := newYard(t)
+		a := hostA()
+		a.Capacity = size(4, 8, 1)
+		y.join(a)
+		for _, id := range []string{"b", "c", "d"} {
+			h := hostB()
+			h.ID, h.Capacity = id, size(8, 16, 0)
+			y.join(h)
+		}
+		y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "frame")))
+		y.enqueue(job("guest", size(4, 4, tc.guestGPU), project("guest")),
+			job("frame", size(4, 4, tc.frameGPU), project("frame")))
+		// With Frame on A and Guest waiting for the GPU, the eight
+		// flexible jobs alone have 3^8 placements on the other hosts.
+		for i := range 8 {
+			small := job(fmt.Sprint(i), size(1, 1, 0), project("other"))
+			if tc.frameGPU == 1 {
+				// Put the flexible jobs first to exhaust the simultaneous
+				// start search before resolving genuine GPU contention.
+				urgentJob(&small)
+			}
+			y.enqueue(small)
+		}
+		if got := placed(y.round()); len(got) != tc.wantStarts || got[tc.wantA] != "a" {
+			t.Errorf("%+v, got %v", tc, got)
+		}
+	}
+}
+
 func TestPreferredSoleFitIsNotATie(t *testing.T) {
 	t.Parallel()
 	y := newYard(t)
