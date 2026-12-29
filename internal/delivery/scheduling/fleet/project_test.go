@@ -514,3 +514,22 @@ func TestPinnedProjectDenialSurvivesSummary(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestPreferredTurnAfterJointStarts(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{9, 10} {
+		y := newYard(t)
+		z := hostB()
+		z.ID, z.Capacity = "z", size(10, 10, 0)
+		y.join(hostB(), z)
+		y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "prefer", "frame")))
+		for i := range n {
+			y.enqueue(job(fmt.Sprint(i), size(1, 1, 0), urgentJob, pinnedTo("z")))
+		}
+		y.enqueue(job("guest", size(4, 8, 0)), job("frame", size(4, 8, 0), project("frame")))
+		r := y.round()
+		if len(r.Admitted) != n+1 || placed(r)["frame"] != "b" || !strings.Contains(admitted(t, r, "frame").Why, "prefer") {
+			t.Errorf("%d prior starts, got %v", n, placed(r))
+		}
+	}
+}
