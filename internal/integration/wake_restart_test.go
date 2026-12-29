@@ -3,6 +3,7 @@ package integration_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,9 +37,11 @@ func TestWakeInterruptedRestart49(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := make([]store.EngineOp, 0, 49*3)
-	for i := range 49 {
+	want := make([]string, 49)
+	ops := make([]store.EngineOp, 0, len(want)*3)
+	for i := range want {
 		id := fmt.Sprintf("research-%02d", i)
+		want[i] = id
 		ops = append(
 			ops,
 			store.StepAdd{ID: id, Caller: store.Caller{Session: d.Session}, Agent: "research", Prompt: "check"},
@@ -60,9 +63,16 @@ func TestWakeInterruptedRestart49(t *testing.T) {
 	}
 	key, _, _ = strings.Cut(key, `\`)
 	packet := next.run(t, fields{"tool": "wake_inspect", "input": fields{"id": key}}, true)
-	var receipt struct{ Steps []string }
-	if err = json.Unmarshal([]byte(packet), &receipt); err != nil || len(receipt.Steps) != 49 {
+	var receipt struct {
+		ID    string
+		Steps []string
+	}
+	if err = json.Unmarshal([]byte(packet), &receipt); err != nil || receipt.ID != key {
 		t.Fatalf("%s %v", packet, err)
+	}
+	slices.Sort(receipt.Steps)
+	if !slices.Equal(receipt.Steps, want) {
+		t.Fatalf("restart digest %s has steps %v, want %v", key, receipt.Steps, want)
 	}
 	view := next.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
 	var g struct {
@@ -84,6 +94,7 @@ func TestWakeGoalReconsider(t *testing.T) {
 	wantExit(t, p.orrery(t, "goal", "set", d.Session, "inspect"), 0)
 	child := p.wakeStep(t, d)
 	const id = "revisit"
+	deadline := time.Now().UTC().Add(2 * time.Second)
 	checkWake(
 		t,
 		d,
@@ -92,17 +103,42 @@ func TestWakeGoalReconsider(t *testing.T) {
 		fields{
 			"id":           id,
 			"steps":        []string{child.Session},
-			"reconsiderAt": time.Now().Add(2 * time.Second).Format(time.RFC3339Nano),
+			"reconsiderAt": deadline.Format(time.RFC3339Nano),
 		},
 		"pending",
 	)
 	p.yieldWake(t, d, "sleeping")
 	next := p.startedConversation(t, d.Session)
+	if now := time.Now().UTC(); now.Before(deadline) {
+		t.Fatalf("received reconsideration at %v before deadline %v", now, deadline)
+	}
 	if !strings.Contains(next.Prompt, "reconsider") || !strings.Contains(next.Prompt, child.Session) ||
 		!strings.Contains(next.Prompt, "running") {
 		t.Fatal(next.Prompt)
 	}
 	checkWake(t, next, "tool", "wake_inspect", fields{"id": id}, "fired")
+	// A slow peer could receive the prompt after the deadline even if the Goal woke early.
+	view := next.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+	var g struct {
+		History []struct {
+			At     time.Time
+			Status string
+			Reason string
+		}
+	}
+	if err := json.Unmarshal([]byte(view), &g); err != nil {
+		t.Fatal(err)
+	}
+	var woke time.Time
+	for _, entry := range g.History {
+		if entry.Status == "active" && strings.Contains(entry.Reason, "reconsider") {
+			woke = entry.At
+			break
+		}
+	}
+	if woke.Before(deadline) {
+		t.Fatalf("want reconsideration at or after %v, got history %+v", deadline, g.History)
+	}
 	next.run(
 		t,
 		fields{
