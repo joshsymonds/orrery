@@ -551,6 +551,10 @@ func (c *Goals) report(ctx context.Context, g *goal.State, actor string, a goal.
 		return nil
 	}
 	g.Settling = g.Status == "complete"
+	// An owner tool call with an explicit target has no reporting turn.
+	if actor == "" {
+		return nil
+	}
 	var err error
 	g.WorkWrites, err = c.claimGoalTurn(ctx, g, g.WorkWrites)
 	return err

@@ -235,8 +235,9 @@ func (t *goalTurns) end(answer string) error {
 // claimGoalTurn is called while accepting a worker report. An otherwise
 // independent turn doing explicit Goal work now belongs to it too. Prefer
 // a started write. A provider report can outrun the start receipt on the
-// holder stream. In that case a live turn with exactly one outstanding write
-// identifies the reporter. Only a start or answer can charge its usage.
+// holder stream. Before the first start, the oldest queued write for
+// this holder leads the turn. Later prompts may still be waiting behind
+// it. Only a start or answer can charge its usage.
 func (c *Goals) claimGoalTurn(ctx context.Context, g *goal.State, claimed []string) ([]string, error) {
 	if g.Caller != goalOwner {
 		return claimed, nil
@@ -259,8 +260,14 @@ func (c *Goals) claimGoalTurn(ctx context.Context, g *goal.State, claimed []stri
 	if len(turns.running) > 0 {
 		return append(claimed, turns.running[0]), nil
 	}
-	if c.Manager != nil && len(turns.queued) == 1 && !turns.owns(turns.queued[0]) {
-		return append(claimed, turns.queued[0]), nil
+	if c.Manager != nil && len(turns.queued) > 0 {
+		first := slices.MinFunc(
+			turns.queued,
+			func(a, b string) int { return cmp.Compare(turns.pending[a], turns.pending[b]) },
+		)
+		if !turns.owns(first) {
+			return append(claimed, first), nil
+		}
 	}
 	return claimed, nil
 }
