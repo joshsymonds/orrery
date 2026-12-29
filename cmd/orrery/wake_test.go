@@ -83,3 +83,25 @@ func TestWakeVisibility(t *testing.T) {
 		}
 	}
 }
+
+func TestWakeInvalidArguments(t *testing.T) {
+	t.Parallel()
+	fake := new(toolFake)
+	socket := startToolDaemon(t, fake)
+	getenv := envFrom(map[string]string{protocol.EnvSession: "conversation"})
+	for _, tc := range []struct{ name, input string }{
+		{"wake_when", `{"steps":["a"]}`},
+		{"wake_when", `{"id":"a","session":"other","steps":["b"]}`},
+		{"wake_when", `{"id":"a","id":"b","steps":["b"]}`},
+		{"wake_inspect", `{"commands":["build"]}`},
+		{"wake_cancel", `{}`},
+		{"wake_cancel", `{"id":"a","steps":["b"]}`},
+	} {
+		if got := runToolCommand(t, getenv, socket, tc.input, tc.name); got.code != exitFailure || got.stderr == "" {
+			t.Errorf("%s accepted invalid arguments or failed without explanation, code %d", tc.name, got.code)
+		}
+	}
+	if calls := fake.take(); len(calls) != 0 {
+		t.Errorf("sent %d invalid wake requests", len(calls))
+	}
+}
