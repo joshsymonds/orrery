@@ -61,6 +61,12 @@ func (s *scheduledStorage) needsUpgrade() bool {
 	return false
 }
 
+// UnresolvedProject identifies pre-upgrade keys left in the loaded ledger.
+// Only the controller storage knows the legacy naming convention.
+func (*scheduledStorage) UnresolvedProject(key string) bool {
+	return legacyProject(key)
+}
+
 func legacyProject(key string) bool {
 	return strings.HasPrefix(key, "source-") && filepath.Base(key) == key
 }

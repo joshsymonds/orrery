@@ -51,6 +51,13 @@ func (l *Ledger) ApplyPolicy(ctx context.Context, change PolicyChange) error {
 		if m.Owner.Revision != change.Revision {
 			return fmt.Errorf("%w: policy changed on %s", ErrStale, change.Host)
 		}
+		if change.Action == excludeProject || change.Action == "only" {
+			for _, t := range s.pendingProbes(m) {
+				if l.unresolved(s.Live[t.Request].Request.Project) {
+					return fmt.Errorf("%w: unconfirmed project on %s", ErrBusy, change.Host)
+				}
+			}
+		}
 		return s.editPolicy(m, change, now)
 	})
 }
@@ -151,6 +158,14 @@ func (s *state) pendingProbes(m *member) []Ticket {
 	})
 }
 
+// A storage upgrade can leave some identities unresolved while the
+// rest of the fleet continues to operate. An unknown project cannot
+// establish that a new exclusion and a worker start are disjoint.
+func (l *Ledger) unresolved(project string) bool {
+	u, ok := l.storage.(interface{ UnresolvedProject(string) bool })
+	return ok && u.UnresolvedProject(project)
+}
+
 // BeginProbe orders a potentially starting RPC against owner reservations.
 // Unlike CheckStart, this commits the decision before sending. If the reply
 // is lost, a reservation must wait for acknowledgment or a fenced stop.
@@ -161,7 +176,7 @@ func (l *Ledger) BeginProbe(ctx context.Context, t Ticket) error {
 			return err
 		}
 		m := s.Hosts[r.Host]
-		if r.Phase != Launched || m == nil || m.Boot != r.Boot {
+		if r.Phase != Launched || m == nil || m.Boot != r.Boot || l.unresolved(r.Request.Project) {
 			return ErrFenced
 		}
 		if reasons := s.refusals(l.policy, m, r.Request, r.Held, now); len(reasons) > 0 {

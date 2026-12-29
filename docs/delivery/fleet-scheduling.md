@@ -135,7 +135,10 @@ is a separate project. A remote role workspace must match the checkout recorded 
 placement to use the controller's public approval. If the workspace was replaced or
 predates identity tracking, use a fresh checkout or place the role again. When an
 unstarted host-tools request predates a new approval, cancel it and resubmit with a
-new operation ID to use the approved environment.
+new operation ID to use the approved environment. If a worker start is still unconfirmed,
+retry the first approval once the worker confirms a start or cancellation. An unresolved
+pre-upgrade project with an outstanding start also holds up new hard restrictions on
+that worker. Restore the source approval so the Scheduler can identify the project again.
 Use `quiet` to isolate measurements and request a fresh run for timing or external effects.
 
 ```json

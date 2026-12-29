@@ -122,6 +122,9 @@ func checkLegacyProbe(t *testing.T, action string, restore bool) {
 		if err := os.Rename(path, path+".saved"); err != nil {
 			t.Fatal(err)
 		}
+		if err := c.ledger.BeginProbe(ctx, fl.Reservation.Ticket); !errors.Is(err, fleet.ErrFenced) {
+			t.Fatalf("restarted an unresolved probe: %v", err)
+		}
 		if err := c.ledger.ApplyPolicy(ctx, change); !errors.Is(err, fleet.ErrBusy) {
 			t.Fatalf("exclusion bypassed unresolved probe: %v", err)
 		}
