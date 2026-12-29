@@ -92,8 +92,8 @@ var ErrCallerStopped = errors.New("session was stopped")
 // liveSession). Deliver stores and sends nothing for it.
 var ErrCallerQuiet = errors.New("session was interrupted by its owner")
 
-// ErrCallerFailed reports a DeliverCron to a session whose row is failed. The session waits for its owner's next
-// message, so DeliverCron resumes nothing and sends nothing to it.
+// ErrCallerFailed holds cron fires and explicit Daybreak caller events while a failed
+// conversation waits for its owner's next message.
 var ErrCallerFailed = errors.New("session failed and waits for its owner's next message")
 
 // errManagerClosed reports a Start on a manager that Close has begun closing.
@@ -1429,9 +1429,12 @@ func awaitEnded(ctx context.Context, ado *adoption) error {
 	}
 }
 
-// admitEvent returns ErrCallerStopped for a row the owner's Stop recorded stopped, and whatever admitQuiet returns
-// otherwise, so a delivery resumes nothing for either.
+// A failed Daybreak handshake must wait for the owner even if the event
+// that prompted the resume has not yet reached the holder.
 func (m *Manager) admitEvent(row store.EngineRow) error {
+	if solDaybreak(row.Harness, row.Model) {
+		return m.admitCron(row)
+	}
 	if row.State == stateStopped {
 		return ErrCallerStopped
 	}

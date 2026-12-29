@@ -246,3 +246,16 @@ func TestSolDaybreakEventRefusalIsFinal(t *testing.T) {
 		t.Errorf("owner refusal: %+v, %v", states, err)
 	}
 }
+
+func TestSolDaybreakFailedResumeHoldsEvents(t *testing.T) {
+	t.Parallel()
+	m := &Manager{}
+	row := store.EngineRow{ID: stepA, State: stateFailed, Harness: "codex", Model: "gpt-6-sol+daybreak"}
+	if err := m.admitEvent(row); !errors.Is(err, ErrCallerFailed) {
+		t.Errorf("automatic resume allowed: %v", err)
+	}
+	row.Model = "gpt-6-sol"
+	if err := m.admitEvent(row); err != nil {
+		t.Errorf("changed plain Sol: %v", err)
+	}
+}

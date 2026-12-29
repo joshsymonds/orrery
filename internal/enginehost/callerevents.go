@@ -88,7 +88,8 @@ func (s *CallerSender) Send(ctx context.Context, caller store.CallerSession, eve
 		return s.mark(ctx, caller.ID, event)
 	case store.KindEngine:
 		err := s.deliver(ctx, DeliverRequest{ID: caller.ID, Text: text, PromptID: event})
-		if errors.Is(err, ErrSessionBusy) || errors.Is(err, ErrCallerStopped) || errors.Is(err, ErrCallerQuiet) {
+		if errors.Is(err, ErrSessionBusy) || errors.Is(err, ErrCallerStopped) || errors.Is(err, ErrCallerQuiet) ||
+			errors.Is(err, ErrCallerFailed) {
 			return false, nil
 		}
 		if err != nil {

@@ -105,6 +105,10 @@ func (d *Driver) report(msg envelope, note notification, raw []byte) []session.E
 	switch msg.Method {
 	case tokenUpdate:
 		total := note.TokenUsage.Total
+		model := d.model
+		if d.cfg.Model == SolDaybreak && note.TurnID != d.reroutedTurn {
+			model = SolModel
+		}
 		return []session.Event{
 			session.Usage{
 				MissingInput:     total.Input == nil,
@@ -114,7 +118,7 @@ func (d *Driver) report(msg envelope, note notification, raw []byte) []session.E
 				QuotaKey:         msg.quotaKey(),
 				ThreadID:         note.ThreadID,
 				TurnID:           note.TurnID,
-				Model:            d.model,
+				Model:            model,
 				InputTokens:      countValue(total.Input),
 				CachedTokens:     countValue(total.Cached),
 				OutputTokens:     countValue(total.Output),
@@ -124,9 +128,16 @@ func (d *Driver) report(msg envelope, note notification, raw []byte) []session.E
 	case limitUpdate:
 		return note.limits(msg.quotaKey())
 	case "model/rerouted":
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		if note.ToModel != "" && note.ToModel != d.model && d.thread != "" {
+		if note.ToModel == "" || d.thread == "" {
+			return nil
+		}
+		// The program is an explicit per-turn choice. A provider notification
+		// changes attribution for this turn only, never the saved selection.
+		if d.cfg.Model == SolDaybreak {
+			d.reroutedTurn, d.model = note.TurnID, note.ToModel
+			return nil
+		}
+		if note.ToModel != d.model {
 			d.model = note.ToModel
 			return []session.Event{session.Started{SessionID: d.thread, Model: d.model}}
 		}

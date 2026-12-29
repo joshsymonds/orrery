@@ -515,3 +515,38 @@ func TestSolDaybreakRejectsOtherThreadModel(t *testing.T) {
 		t.Fatalf("unexpected error %v or retry %v", err, p.ids)
 	}
 }
+
+func TestSolDaybreakRerouteIsTurnLocal(t *testing.T) {
+	cfg := config()
+	cfg.Model = "gpt-6-sol+daybreak"
+	p := held(t, strings.ReplaceAll(boot, "astra", "gpt-6-sol"))
+	d, err := codex.New(t.Context(), p, cfg)
+	must(t, err)
+	defer d.Stop()
+	next(t, d)
+	next(t, d)
+	must(t, d.Prompt("p1", "first"))
+	feed(t, p, d, accepted)
+	change := feed(t, p, d, `{"method":"model/rerouted","params":{"threadId":"th","turnId":"t1","toModel":"other"}}`)
+	for _, ev := range change {
+		if identity, ok := ev.(session.Started); ok && identity.Model != cfg.Model {
+			t.Errorf("changed saved selector: %v", identity)
+		}
+	}
+	const usage = `{"method":"thread/tokenUsage/updated","params":{"threadId":"th","turnId":"t1","tokenUsage":{"total":{"inputTokens":20}}}}`
+	if got := event[session.Usage](t, feed(t, p, d, usage)).Model; got != "other" {
+		t.Errorf("rerouted usage model = %q", got)
+	}
+	feed(t, p, d, completed)
+	if len(p.writes) != 4 {
+		t.Fatal("unexpected resubmission")
+	}
+	must(t, d.Prompt("p2", "second"))
+	params := field(t, p.write(t, 4, "p2"), "params")
+	if params["model"] != "gpt-6-sol" || params["cyberAccessProgram"] != "daybreakBlue" {
+		t.Errorf("next turn %v", params)
+	}
+	if got := event[session.Usage](t, feed(t, p, d, strings.Replace(usage, "t1", "t2", 1))).Model; got != "gpt-6-sol" {
+		t.Errorf("next usage model = %q", got)
+	}
+}

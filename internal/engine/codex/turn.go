@@ -116,7 +116,6 @@ func (d *Driver) Prompt(id, text string) error {
 		return nil
 	}
 	active := d.active
-	daybreak := d.cfg.Model == SolDaybreak && d.model == SolModel
 	kind := startTurn
 	if active != "" {
 		kind = steerTurn
@@ -127,7 +126,7 @@ func (d *Driver) Prompt(id, text string) error {
 	if active != "" {
 		params["expectedTurnId"] = active
 	} else {
-		d.setTurnOptions(params, daybreak)
+		d.setTurnOptions(params)
 	}
 	if err := d.rpc(id, kind+":"+id, "turn/"+kind, params); err != nil {
 		d.DropPrompt(id)
@@ -136,12 +135,13 @@ func (d *Driver) Prompt(id, text string) error {
 	return nil
 }
 
-func (d *Driver) setTurnOptions(params object, daybreak bool) {
+func (d *Driver) setTurnOptions(params object) {
 	// A held thread may predate the current launch policy. A steer joins
 	// work in flight; only a new turn can apply the controller's policy.
 	params["sandboxPolicy"] = object{"type": d.cfg.sandboxType()}
 	params["approvalPolicy"] = ApprovalPolicy
-	if daybreak {
+	if d.cfg.Model == SolDaybreak {
+		params["model"] = SolModel
 		params["cyberAccessProgram"] = "daybreakBlue"
 	}
 	if d.cfg.Effort != "" {

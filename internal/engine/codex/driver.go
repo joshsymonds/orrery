@@ -37,6 +37,7 @@ type Driver struct {
 	written       map[string]bool
 	initialized   bool
 	thread, model string
+	reroutedTurn  string // Reader-only attribution for a turn with an explicit model override.
 	replaying     bool
 	heldThread    bool
 	history       historyScan
