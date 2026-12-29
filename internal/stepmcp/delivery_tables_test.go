@@ -141,6 +141,9 @@ func withheld(role string) map[string]string {
 	case "assessment":
 		fields["delivery_act.verdict"] = "sameAs"
 	}
+	if role != "" {
+		fields["run_command"] += " ownerInstruction"
+	}
 	return fields
 }
 
@@ -150,6 +153,8 @@ const retiredActions = "retryCheck retryChecks capture"
 // mustSupply returns the inputs a call must supply for the message at path.
 func mustSupply(role, path string, message protoreflect.Name) string {
 	switch {
+	case path == "run_command.schedule" && role == "":
+		return ""
 	case path == "delivery_act.ask", path == "delivery_act.answer" && role == "":
 		return "event detail"
 	case path == "delivery_act.verdict" && (role == "materiality" || role == "assessment"):
@@ -259,7 +264,7 @@ func tableProblems(role, tool string, schema map[string]any, message protoreflec
 		}
 		got := slices.Sorted(slices.Values(texts(schema["required"])))
 		need := sortedFields(mustSupply(role, path, message.Name()))
-		if len(need) == 0 || !slices.Equal(got, need) {
+		if len(need) == 0 && (path != "run_command.schedule" || role != "") || !slices.Equal(got, need) {
 			report(path, "requires %v, want %v", got, need)
 		}
 		for name, field := range want {

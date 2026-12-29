@@ -153,7 +153,7 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	if o.Request.Project != a.Boundary || !o.Schedule.GetReuse() || !p.compatibleLaunch(o, a) {
 		return reuse.ErrDenied
 	}
-	if !p.c.stillGranted(o, a.Attempt) || !sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
+	if !p.c.currentProject(o) || !p.c.stillGranted(o, a.Attempt) || !sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
 		return fmt.Errorf("%w: the project no longer grants access to this result", reuse.ErrDenied)
 	}
 	return nil

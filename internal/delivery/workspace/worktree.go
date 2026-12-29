@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -287,4 +288,38 @@ func ProjectRoot(root string) string {
 	// A separate Git directory is the shared identity, not a grant of
 	// access to any of its worktrees.
 	return common
+}
+
+// CheckoutID binds a checkout to both its Git directory and its worktree
+// registration. It needs no subprocess on the heartbeat path.
+func CheckoutID(root string) string {
+	dir, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return ""
+	}
+	admin := filepath.Join(dir, ".git")
+	common := admin
+	info, err := os.Lstat(admin)
+	if err != nil {
+		return ""
+	}
+	if info.Mode().IsRegular() {
+		admin, common, err = registrationAt(localGitPath, dir, "")
+		if err != nil {
+			return ""
+		}
+	}
+	h := sha256.New()
+	for _, path := range []string{common, admin} {
+		st, failure := os.Stat(path)
+		if failure != nil || !st.IsDir() {
+			return ""
+		}
+		stat, ok := st.Sys().(*syscall.Stat_t)
+		if !ok {
+			return ""
+		}
+		fmt.Fprintf(h, "%s\x00%d-%d\x00", path, stat.Dev, stat.Ino)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
 }

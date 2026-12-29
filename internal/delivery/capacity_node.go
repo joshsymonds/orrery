@@ -145,6 +145,9 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 	if err != nil {
 		return err
 	}
+	if identityErr := verifyCheckout(ctx, q.Directory, q.CheckoutId); identityErr != nil {
+		return identityErr
+	}
 	if leaseErr := leaseSnapshot(dir); leaseErr != nil {
 		return leaseErr
 	}
@@ -176,8 +179,30 @@ func (c *Controller) snapshotWorkspace(
 	n *v1.Schedule,
 	comparison, pack string,
 ) (transport.Source, error) {
+	return c.snapshotCheckout(ctx, i, n, comparison, pack, "")
+}
+
+func verifyCheckout(ctx context.Context, dir, key string) error {
+	if key == "" {
+		return nil
+	}
+	if ctx.Err() != nil || workspace.CheckoutID(dir) != key {
+		return errors.New("source checkout changed during snapshot")
+	}
+	return nil
+}
+
+func (c *Controller) snapshotCheckout(
+	ctx context.Context,
+	i *v1.Invocation,
+	n *v1.Schedule,
+	comparison, pack, key string,
+) (transport.Source, error) {
 	if i.Host == "" || i.Host == c.host {
 		src, err := localSnapshot(ctx, i.Workspace, n, comparison, pack, false)
+		if err == nil {
+			err = verifyCheckout(ctx, i.Workspace, key)
+		}
 		if err == nil && src.Pack == "" {
 			err = workspace.Pin(ctx, i.Workspace, src.Revision)
 		}
@@ -189,8 +214,8 @@ func (c *Controller) snapshotWorkspace(
 		return src, err
 	}
 	q := &wire.CommandWork{
-		Execution:  rand.Text(),
-		Operation:  snapshotCommand,
+		Execution: rand.Text(),
+		Operation: snapshotCommand, CheckoutId: key,
 		Snapshot:   n,
 		Directory:  i.Workspace,
 		Comparison: comparison,

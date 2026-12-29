@@ -22,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/portable"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -41,18 +42,24 @@ func sourceID(dir string) string {
 }
 
 type profile struct {
-	Public    *v1.ProjectEnvironment `json:"public"`
-	Values    map[string]string      `json:"values"`
-	Files     map[string][]byte      `json:"files"`
-	Approved  []map[string]string    `json:"approved"`
-	Trusted   map[string]string      `json:"trusted"`
-	Source    string                 `json:"source"`
-	Setup     string                 `json:"setup"`
-	automatic bool                   // Discovery may only install the first source profile.
+	FromHost     bool `json:"fromHost,omitempty"`
+	FromCheckout bool `json:"fromCheckout,omitempty"`
+	replaces     string
+	Public       *v1.ProjectEnvironment `json:"public"`
+	Values       map[string]string      `json:"values"`
+	Files        map[string][]byte      `json:"files"`
+	Approved     []map[string]string    `json:"approved"`
+	Trusted      map[string]string      `json:"trusted"`
+	Source       string                 `json:"source"`
+	Setup        string                 `json:"setup"`
+	automatic    bool                   // Discovery may only install the first source profile.
 }
 
 func profilePath(root, version string) string { return filepath.Join(root, "profiles", version) }
 func sourceKey(e *v1.ProjectEnvironment) string {
+	if e.CheckoutId != "" {
+		return projectPrefix + digestOf([]string{e.Host, e.CheckoutId})
+	}
 	return fmt.Sprintf(
 		"source-%x",
 		sha256.Sum256(
@@ -65,6 +72,14 @@ func sourceKey(e *v1.ProjectEnvironment) string {
 
 func (c *Controller) source(ctx context.Context, s *state) *v1.ProjectEnvironment {
 	repo := s.agreement().Repository
+	// Retention isolates the release queue. The local checkout's existing
+	// environment remains authoritative for commands and owner controls.
+	if src := s.Checkout; src != nil && src.Host == c.host && src.Repository == repo {
+		if src.CheckoutId == "" || workspace.CheckoutID(src.Directory) != src.CheckoutId {
+			return &v1.ProjectEnvironment{Host: c.host}
+		}
+		repo = src.Directory
+	}
 	common, admin, err := workspace.Source(ctx, repo)
 	if err != nil {
 		admin = repo
@@ -76,6 +91,10 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 	env := c.source(ctx, s)
 	repo := s.agreement().Repository
 	s.Environment = env
+	if env.Repository == "" {
+		c.prerequisite(s, "restore the agreed project checkout")
+		return
+	}
 	c.sourceMu.Lock()
 	defer c.sourceMu.Unlock()
 	if err := c.recoverSource(ctx, sourceKey(env)); err != nil {
@@ -83,12 +102,21 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 		return
 	}
 	var saved v1.ProjectEnvironment
-	if readPrivate(profilePath(c.root, sourceKey(env)), &saved) == nil {
+	if readPrivate(profilePath(c.root, sourceKey(env)), &saved) == nil && !c.refreshCheckout(s, &saved) {
 		s.Environment = &saved
+		if s.Checkout != nil {
+			s.observedSource = &saved
+		}
+		return
+	}
+	if s.GetCheckout().GetRepository() == repo && s.Checkout != nil {
+		if failure := c.configureCheckout(ctx, s, saved.Version); failure != nil {
+			c.prerequisite(s, failure.Error())
+		}
 		return
 	}
 	if workspace.HostProfile(ctx, repo) {
-		if c.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, "") == nil {
+		if c.configureProfile(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, hostTools) == nil {
 			if s.publishProfile != nil {
 				s.publishProfile.automatic = true
 			}
@@ -125,11 +153,20 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 	if r.Activate == reuseRelease {
 		return c.reuseRelease(ctx, s, r)
 	}
+	return c.configureProfile(ctx, s, r, "")
+}
+
+func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.ProjectRecipe, discovery string) error {
 	env := c.source(ctx, s)
 	if env.Repository == "" {
 		return invalid("source worktree unavailable")
 	}
 	repo := s.agreement().Repository
+	// Explicit local approvals include the owner's current inputs and private
+	// files. Automatic discovery reads only the retained agreed base.
+	if src := s.Checkout; discovery == "" && src != nil && src.Host == c.host && src.Repository == repo {
+		repo = src.Directory
+	}
 	if r.Recipe != "" {
 		merged, err := sourceRecipe(ctx, repo, r)
 		if err != nil {
@@ -140,7 +177,13 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 	if err := checkPolicy(r.Scheduling); err != nil {
 		return invalid(err.Error())
 	}
-	p := profile{Public: env, Values: map[string]string{}, Files: map[string][]byte{}, Source: sourceKey(env)}
+	p := profile{
+		FromCheckout: discovery == projectFile, FromHost: discovery == hostTools,
+		Public: env,
+		Values: map[string]string{},
+		Files:  map[string][]byte{},
+		Source: sourceKey(env),
+	}
 	env.Provenance = "source approval"
 	if err := p.pinInputs(ctx, repo, r); err != nil {
 		return invalid(err.Error())
@@ -250,7 +293,7 @@ func (p *profile) pinInputs(ctx context.Context, repo string, r *v1.ProjectRecip
 	inputs := slices.Clone(r.Inputs)
 	switch r.Activate {
 	case hostTools:
-	case "flake":
+	case flakeTools:
 		inputs = append(inputs, "flake.nix", "flake.lock")
 	case devenvTools:
 		inputs = append(inputs, "devenv.nix", "devenv.yaml", "devenv.lock")
@@ -446,6 +489,7 @@ func closeRoot(root *os.Root) {
 }
 
 const (
+	flakeTools       = "flake"
 	hostTools        = "host"
 	shellFlags       = "-ec"
 	direnvTools      = "direnv"
@@ -521,7 +565,8 @@ func inputRecipe(e *v1.ProjectEnvironment) *v1.ProjectRecipe {
 }
 
 func equivalentProfile(prev, next profile) bool {
-	return prev.Setup == next.Setup && prev.Source == next.Source &&
+	return prev.FromHost == next.FromHost && prev.FromCheckout == next.FromCheckout && prev.Setup == next.Setup &&
+		prev.Source == next.Source &&
 		proto.Equal(inputRecipe(prev.Public), inputRecipe(next.Public)) &&
 		maps.Equal(prev.Trusted, next.Trusted) &&
 		maps.Equal(prev.Values, next.Values) &&
@@ -558,6 +603,7 @@ func (c *Controller) retainTrust(s *state, p *profile) {
 // the controller. Journal both outcomes and durably remove it before commit.
 // Keep the journal outside the source- namespace scanned by syncGrants.
 type sourcePublication struct {
+	Branch         *v1.ProjectCheckout `json:"branch,omitempty"`
 	Design         string
 	Version        int64
 	Snapshot       [sha256.Size]byte
@@ -567,10 +613,30 @@ type sourcePublication struct {
 
 const publicationPrefix = ".pending-"
 
+func (c *Controller) checkObservedSource(ctx context.Context, prior *v1.ProjectEnvironment) error {
+	key := sourceKey(prior)
+	if err := c.recoverSource(ctx, key); err != nil {
+		return err
+	}
+	current := c.sourceProfile(key)
+	if current == nil || !proto.Equal(prior, current.Public) {
+		return stale("project policy changed before commit; retry the submission")
+	}
+	return nil
+}
+
 // Another Design may have approved the source since discovery. Resolve any
 // interrupted approval and adopt the winner before encoding our snapshot.
 // The caller holds sourceMu through publication.
 func (c *Controller) reconcileDiscovery(ctx context.Context, s *state) error {
+	if prior := s.observedSource; prior != nil {
+		if err := c.checkObservedSource(ctx, prior); err != nil {
+			return err
+		}
+	}
+	if s.publishProfile == nil || !s.publishProfile.automatic {
+		return nil
+	}
 	key := s.publishProfile.Source
 	if err := c.recoverSource(ctx, key); err != nil {
 		return err
@@ -581,6 +647,12 @@ func (c *Controller) reconcileDiscovery(ctx context.Context, s *state) error {
 			return nil
 		}
 		return err
+	}
+	if s.publishProfile.replaces == current.Version && current.Version != "" {
+		return nil
+	}
+	if s.publishProfile.FromCheckout {
+		return stale("project policy changed while agreeing this base; retry the submission")
 	}
 	s.publishProfile = nil
 	c.rebind(s, &current)
@@ -666,6 +738,17 @@ func (c *Controller) recoverSource(ctx context.Context, key string) error {
 	env := pending.Previous
 	if committed {
 		env = pending.Next
+		if b := pending.Branch; b != nil {
+			if failure := portable.AdvanceBranch(
+				ctx,
+				localSource(b.Repository),
+				b.Branch,
+				b.Tip,
+				true,
+			); failure != nil {
+				return fmt.Errorf("publish shipping branch: %w", failure)
+			}
+		}
 	}
 	if failure := c.finishSource(key, env); failure != nil {
 		return failure
@@ -679,6 +762,14 @@ func (c *Controller) recoverSource(ctx context.Context, key string) error {
 // version available to another write. Later versions retain owner receipts.
 // Automatic discovery has no operation and creates a unique input version.
 func (p *sourcePublication) committed(ctx context.Context, c *Controller) (bool, error) {
+	if isPlan(p.Design) {
+		var plan sessionPlan
+		err := readPrivate(filepath.Join(c.planDir(p.Design), planFile), &plan)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return proto.Equal(plan.Environment, p.Next), err
+	}
 	row, _, err := c.db.Delivery(ctx, p.Design)
 	if err != nil {
 		return false, fmt.Errorf("read source decision: %w", err)

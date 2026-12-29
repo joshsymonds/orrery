@@ -18,6 +18,22 @@ still judges fulfillment alone.
 | [Guarded operations](guarded-operations.md) | Commands of the project whose effects are no file on this host |
 | [Journeys](journeys.md#shipping-acceptance--24-december-2026) | The evidence |
 
+## Start from the conversation's checkout
+
+With a committed [project configuration](../command-placement.md#schedule-from-a-new-project),
+use `repository: "."` and the full current HEAD as `base` in `delivery_submit` from the checkout
+root. For both local and remote projects the controller retains that commit and its history on submission,
+including drafts. Later submissions from the same checkout add their bases to the same repository.
+The Shipper associates the original location with that repository's queue when the
+node reports the same Git checkout identity. A replacement at that path gets its own identity.
+
+The agreed base supplies the environment and scheduling hosts. Later Designs refresh that
+automatic configuration. An explicit Delivery environment takes precedence and remains under
+owner control. When the policy names a branch under `refs/heads/` or `refs/remotes/`, Orrery
+stages the branch tip on submission and advances the shared ref only upon agreement. A divergent branch requires reconciliation. The optional
+`.orrery/shipping.json` still controls queue policy. Neither configuration file grants publication
+authority. Starting a Design and delegating publication retain their existing owner controls.
+
 ## Talking to the Shipper
 
 The inbox shows a Shipper while the project has an open, unarchived

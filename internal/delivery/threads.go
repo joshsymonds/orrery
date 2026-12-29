@@ -80,6 +80,7 @@ type projectView struct {
 }
 
 type threadDirectory struct {
+	retained     map[projectLocation]map[string]string
 	projects     map[string]*projectView
 	aliases      map[string]projectLocation
 	roots        map[projectLocation]projectLocation
@@ -142,6 +143,7 @@ func workspaceRecord(design *v1.Design) *v1.DeliveryRecord {
 	d := &v1.Design{}
 	if agreements := design.GetAgreements(); len(agreements) > 0 {
 		d.Agreements = []*v1.AgreeRequest{{Repository: agreements[len(agreements)-1].Repository}}
+		d.Checkout = design.Checkout
 		for _, inv := range design.Invocations {
 			if inv.Workspace != "" {
 				d.Invocations = append(d.Invocations, &v1.Invocation{Host: inv.Host, Workspace: inv.Workspace})
@@ -183,6 +185,7 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		return nil, err
 	}
 	d := &threadDirectory{
+		retained:     map[projectLocation]map[string]string{},
 		projects:     map[string]*projectView{},
 		aliases:      map[string]projectLocation{},
 		roots:        map[projectLocation]projectLocation{},
@@ -253,6 +256,7 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 			continue
 		}
 		if report.Host != c.host && report.Host != "" {
+			d.indexRetained(report.Host, &hb)
 			d.indexCheckouts(report.Host, hb.Checkouts)
 		}
 		if panes {
@@ -468,7 +472,24 @@ func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadR
 	// A reused workspace is ambiguous if the records disagree. Never
 	// let iteration order choose which project inherits its conversation.
 	for _, id := range ids {
-		d.indexWorkspaces(c, sources[id])
+		r := sources[id]
+		d.indexWorkspaces(c, r)
+		d.indexRetainedSource(c, r.record.Design)
+	}
+}
+
+func (d *threadDirectory) indexRetainedSource(c *Controller, design *v1.Design) {
+	if loc, repo, ok := c.checkoutLocation(design); ok {
+		if loc.host == "" {
+			if workspace.CheckoutID(loc.dir) == design.Checkout.CheckoutId {
+				d.mapWorkspace(loc, localProject(repo))
+			}
+			return
+		}
+		if d.retained[loc] == nil {
+			d.retained[loc] = map[string]string{}
+		}
+		d.retained[loc][design.Checkout.CheckoutId] = repo
 	}
 }
 
@@ -523,6 +544,15 @@ func (d *threadDirectory) indexRows(c *Controller, rows []store.ConversationProj
 	}
 }
 
+func (d *threadDirectory) indexRetained(host string, hb *fleetv1.Heartbeat) {
+	for dir, id := range hb.CheckoutIds {
+		loc := projectLocation{host, dir}
+		if repo := d.retained[loc][id]; id != "" && repo != "" && hb.Checkouts[dir] != "" {
+			d.mapWorkspace(loc, localProject(repo))
+		}
+	}
+}
+
 func (d *threadDirectory) indexCheckouts(host string, checkouts map[string]string) {
 	for path, root := range checkouts {
 		loc := projectLocation{host, path}
@@ -550,19 +580,22 @@ func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
 	loc := localProject(repo)
 	for _, inv := range design.Invocations {
 		if inv.Workspace != "" {
-			at := c.location(inv.Host, inv.Workspace)
-			if existing, ok := d.roots[at]; ok && existing != loc {
-				d.roots[at] = at
-				delete(d.aliases, at.threadID())
-				continue
-			}
-			d.roots[at] = loc
-			// The owner may have opened the reported root between discovery
-			// and association, without sending from that address.
-			if at.host != "" {
-				d.aliases[at.threadID()] = at
-			}
+			d.mapWorkspace(c.location(inv.Host, inv.Workspace), loc)
 		}
+	}
+}
+
+func (d *threadDirectory) mapWorkspace(at, loc projectLocation) {
+	if existing, ok := d.roots[at]; ok && existing != loc {
+		d.roots[at] = at
+		delete(d.aliases, at.threadID())
+		return
+	}
+	d.roots[at] = loc
+	// The owner may have opened the reported root between discovery
+	// and association, without sending from that address.
+	if at.host != "" {
+		d.aliases[at.threadID()] = at
 	}
 }
 

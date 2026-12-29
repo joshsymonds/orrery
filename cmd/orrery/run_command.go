@@ -30,6 +30,8 @@ func placedRun(
 	flags.SetOutput(io.Discard)
 	q := new(v1.RunCommandRequest)
 	flags.StringVar(&q.Host, "host", "", "execution host")
+	flags.StringVar(&q.OwnerInstruction, "owner-instruction", "", "current owner request to schedule this checkout")
+	defaults := flags.Bool("schedule", false, "schedule using .orrery.toml defaults")
 	schedule := new(v1.Schedule)
 	flags.Int64Var(&schedule.Cpus, "cpus", 0, "scheduled CPUs")
 	flags.Int64Var(&schedule.MemoryMib, "memory-mib", 0, "scheduled memory in MiB")
@@ -49,6 +51,12 @@ func placedRun(
 			q.Schedule = schedule
 		}
 	})
+	if q.Schedule != nil && (schedule.Cpus < 1 || schedule.MemoryMib < 1) {
+		return usagef("run: supply positive --cpus and --memory-mib together")
+	}
+	if *defaults {
+		q.Schedule = schedule
+	}
 	q.Argv = flags.Args()
 	if err := completeRun(q, *async, stderr, getenv); err != nil {
 		return err

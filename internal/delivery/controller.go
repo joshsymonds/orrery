@@ -135,7 +135,9 @@ type state struct {
 	savedEntries   int
 	retiring       []string // shelved ledgers whose claims must end before this save
 	operation      string
+	observedSource *v1.ProjectEnvironment
 	publishProfile *profile
+	publishBranch  *v1.ProjectCheckout
 	project        *v1.ShippingInstruction // current lane mandate, never saved on another Design
 	pendingLane    bool                    // repository instructions the lane has yet to retain
 	rowClosed      bool                    // PostgreSQL has closed this row
@@ -254,13 +256,11 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 			i.State = retired
 		}
 	}
-	if s.publishProfile != nil {
+	if s.publishProfile != nil || s.publishBranch != nil || s.observedSource != nil {
 		c.sourceMu.Lock()
 		defer c.sourceMu.Unlock()
-		if s.publishProfile.automatic {
-			if err := c.reconcileDiscovery(ctx, s); err != nil {
-				return fmt.Errorf("resolve discovered source: %w", err)
-			}
+		if err := c.reconcileDiscovery(ctx, s); err != nil {
+			return fmt.Errorf("resolve discovered source: %w", err)
 		}
 	}
 	history, err := s.newHistory()
@@ -288,7 +288,19 @@ func (c *Controller) commitSnapshot(
 	history []byte,
 	outputs map[string][]byte,
 	record *v1.DeliveryRecord,
-) error {
+) (result error) {
+	if b := s.publishBranch; b != nil {
+		if err := c.stageBranch(ctx, s, row, history); err != nil {
+			return err
+		}
+		defer func() {
+			result = errors.Join(result, c.recoverSource(context.WithoutCancel(ctx), branchKey(b)))
+			if result != nil && s.version == row.Version {
+				result = errors.Join(store.ErrCommitUnknown, result)
+			}
+			s.publishBranch = nil
+		}()
+	}
 	if s.publishProfile != nil {
 		if err := c.stageSource(ctx, s, row, history); err != nil {
 			return fmt.Errorf("stage approved source: %w", err)
@@ -303,6 +315,7 @@ func (c *Controller) commitSnapshot(
 	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil
 	s.record.Outputs = record.Outputs
 	s.version++
+	s.observedSource = nil
 	s.rowClosed = row.Closed
 	c.indexDirector(s)
 	s.cancelObsoleteNotice()
@@ -610,6 +623,11 @@ func (c *Controller) replay(
 	m mutation,
 	out proto.Message,
 ) error {
+	if s.GetCheckout().GetBranch() != "" {
+		if failure := c.resumeSource(ctx, branchKey(s.Checkout)); failure != nil {
+			return errors.Join(store.ErrCommitUnknown, failure)
+		}
+	}
 	if control, ok := m.(*v1.ControlRequest); ok && control.GetEnvironment() != nil {
 		if failure := c.resumeSource(ctx, sourceKey(c.source(ctx, s))); failure != nil {
 			return failure

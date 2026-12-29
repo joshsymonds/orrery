@@ -33,6 +33,9 @@ func (c *Controller) commissionedCommand(
 	if !validID(q.DesignId) || !validID(q.OperationId) {
 		return nil, invalid("supply stable Design and operation identifiers")
 	}
+	if q.OwnerInstruction != "" {
+		return nil, invalid("project setup is only for ordinary conversations")
+	}
 	if q.Directory != "" {
 		return nil, invalid("omit directory; the commission selects the working directory")
 	}

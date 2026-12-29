@@ -330,13 +330,20 @@ func (r *reporter) buildHeartbeat(ctx context.Context, scan checkoutScan) (*flee
 			scan.paneDirs[dir] = true
 		}
 	}
+	identities := map[string]string{}
+	for dir := range checkouts {
+		if id := workspace.CheckoutID(dir); id != "" {
+			identities[dir] = id
+		}
+	}
 	return &fleetv1.Heartbeat{
-		Checkouts: checkouts,
-		Panes:     panes,
-		Folders:   scan.folders,
-		Roots:     r.cfg.Roots,
-		Build:     r.cfg.Build,
-		Protocol:  fleetctl.ProtocolVersion,
+		CheckoutIds: identities,
+		Checkouts:   checkouts,
+		Panes:       panes,
+		Folders:     scan.folders,
+		Roots:       r.cfg.Roots,
+		Build:       r.cfg.Build,
+		Protocol:    fleetctl.ProtocolVersion,
 	}, nil
 }
 

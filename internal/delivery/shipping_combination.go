@@ -141,6 +141,7 @@ func (c *Controller) combine(ctx context.Context, b *v1.ShippingBatch, designs [
 	s.record.Combination.Detail = ""
 	s.Sources = s.record.Combination.Members
 	s.Environment = proto.CloneOf(lead.Environment)
+	s.Checkout = proto.CloneOf(lead.Checkout)
 	for _, m := range slices.Backward(b.Members) {
 		if id := find(designs, m.Design).DirectorSession; id != "" && !protocol.DeliverySession(id) {
 			s.DirectorSession = id

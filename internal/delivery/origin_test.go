@@ -170,11 +170,17 @@ func TestCombinationUsesConversationForReview(t *testing.T) {
 	y := newYard(t)
 	y.together()
 	y.agree()
-	placed := func(d *v1.Design) { d.DirectorSession = "origin" }
+	placed := func(d *v1.Design) {
+		d.DirectorSession = "origin"
+		d.Checkout = &v1.ProjectCheckout{Host: "desk", Directory: "/work", Repository: y.repo, CheckoutId: "checkout"}
+	}
 	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), placed)
 	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), placed)
 	y.settle()
 	s := y.state(y.lane().Batches[0].Id)
+	if s.GetCheckout().GetCheckoutId() != "checkout" {
+		t.Fatal("combination lost its source checkout")
+	}
 	if s.DirectorSession != "origin" || s.record.Conversation != "origin" {
 		t.Fatal("combination lost its Director", s.DirectorSession)
 	}
