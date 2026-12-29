@@ -74,13 +74,16 @@ func projectAnswer(action, project, intent string) string {
 }
 
 func TestSchedulerProjectLiterals(t *testing.T) {
-	projects := projectNames(map[string]string{"one": "/Example", "two": "/_", "three": "/Said"})
+	projects := projectNames(map[string]string{"one": "/Example", "two": "/_", "three": "/Said", "four": "/They Wrote"})
 	snap := fleet.Snapshot{Hosts: []fleet.HostStatus{{Host: schedulerBuilder()}}}
 	for _, tc := range []struct{ words, name, want string }{
 		{"Prefer “Example” on builder", "Example", "one"},
 		{"They said prefer “Example” on builder", "Example", ""},
 		{"Prefer “Said” on builder", "Said", "three"},
 		{"They said prefer “Said” on builder", "Said", ""},
+		{"They wrote: prefer “Example” on builder", "Example", ""},
+		{"Prefer “They Wrote” on builder", "They Wrote", "four"},
+		{"Prefer “They Wrote” on builder?", "They Wrote", ""},
 		{"Prefer “_” on builder", "_", "two"},
 		{"Prefer “-” on builder", "-", ""},
 	} {
