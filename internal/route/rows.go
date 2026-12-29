@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -17,8 +18,7 @@ import (
 // returns is late, and is retried.
 const storeDeadline = 200 * time.Millisecond
 
-// RowRetry is how long after a row write fails the Router retries the failed writes, and again after each retry that
-// still fails, until they land or Close runs.
+// RowRetry is the delay between attempts to attach the store or retry failed writes, until success or Close.
 const RowRetry = 5 * time.Second
 
 // The phases a row records: the wait its notice is in, or raised once its alert was handed to the Inbox.
@@ -44,25 +44,44 @@ type Rows interface {
 	NoticeIDFloor(context.Context) (int64, error)
 }
 
-// Attach keeps rows in rows from now on. Each notice with a source that is already pending gets its row at once, with an
-// id above the store's id floor. Then each stored row is restored in ascending id: a row whose key saw a Notify before
-// Attach, or that a later row for its key replaces, ends `changed`; a row that cannot be restored ends `not restored`;
-// and the others resume from their phase. A failed floor read is logged and leaves the Router without a store. A failed
-// read of the rows is logged and restores nothing. The restored notices outlive the start, so they run on
-// startctx.Leave of ctx: a host call they make, such as a remote pane's judge reading its host's files, waits for its
-// host as it does outside the start.
+// Attach assigns rows to pending notices above the store's id floor and restores older rows.
+// Either read can fail independently. Once the floor is known, writes can proceed even if
+// listing fails. Keep the original floor across retries so we never replay those new writes.
 func (r *Router) Attach(ctx context.Context, rows Rows) {
-	floorCtx, done := r.armed(context.WithoutCancel(ctx))
-	floor, err := rows.NoticeIDFloor(floorCtx)
-	done()
-	// Every row write and restore runs on ctx without its cancel, so a stopping caller never cuts one short.
-	base := context.WithoutCancel(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	beforeAttach := r.beforeAttach
-	r.beforeAttach = nil
+	if !r.closed && r.putRow == nil && r.attachRetry == nil {
+		r.attachLocked(context.WithoutCancel(ctx), rows)
+	}
+}
+
+// attachRetry retries one failed read. An event needing a row id can run a floor retry
+// before the timer fires. Only the current retry may proceed, even if its timer already fired.
+type attachRetry struct {
+	run  func()
+	stop func() bool
+}
+
+func (r *Router) retryReadLocked(run func()) {
+	retry := &attachRetry{run: run}
+	r.attachRetry = retry
+	retry.stop = r.cfg.After(RowRetry, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.attachRetry == retry {
+			r.attachRetry = nil
+			run()
+		}
+	})
+}
+
+func (r *Router) attachLocked(base context.Context, rows Rows) {
+	floorCtx, done := r.armed(base)
+	floor, err := rows.NoticeIDFloor(floorCtx)
+	done()
 	if err != nil {
-		r.cfg.Logger.ErrorContext(ctx, "read notice id floor", "error", err)
+		r.cfg.Logger.ErrorContext(base, "read notice id floor", "error", err)
+		r.retryReadLocked(func() { r.attachLocked(base, rows) })
 		return
 	}
 	r.putRow = func(row store.NoticeRow) error {
@@ -75,33 +94,40 @@ func (r *Router) Attach(ctx context.Context, rows Rows) {
 	for _, ent := range r.sortedPendingLocked() {
 		r.rowLocked(ent)
 	}
-	r.restoreLocked(startctx.Leave(base), rows, floor, beforeAttach)
+	r.restoreLocked(startctx.Leave(base), rows, floor)
 }
 
 // restoreLocked restores the stored rows, in ascending id. A row above floor is one this Attach wrote for a notice
 // already pending, so it is not restored. Of the rows of one key, only the highest id resumes: the others end
 // `changed`, as does every row of a key that saw a Notify before Attach. The caller holds r.mu.
-func (r *Router) restoreLocked(ctx context.Context, rows Rows, floor int64, beforeAttach map[notice.Key]bool) {
+func (r *Router) restoreLocked(ctx context.Context, rows Rows, floor int64) {
 	readCtx, done := r.armed(ctx)
 	stored, err := rows.Notices(readCtx)
 	done()
 	if err != nil {
 		r.cfg.Logger.ErrorContext(ctx, "read notices", "error", err)
+		r.retryReadLocked(func() { r.restoreLocked(ctx, rows, floor) })
 		return
 	}
 	stored = slices.DeleteFunc(stored, func(row store.NoticeRow) bool { return row.ID > floor })
 	newest := make(map[notice.Key]int64, len(stored))
 	for _, row := range stored {
-		newest[pendingKey(keyOf(row), row.AlertID)] = row.ID
+		newest[alertinbox.SupersessionKey(keyOf(row), row.AlertID)] = row.ID
 	}
 	for _, row := range stored {
-		key := pendingKey(keyOf(row), row.AlertID)
-		if beforeAttach[key] || newest[key] != row.ID {
-			r.endLocked(&entry{n: Notice{Key: key, State: row.State}, row: row.ID}, None, reasonChanged)
+		key := alertinbox.SupersessionKey(keyOf(row), row.AlertID)
+		if seen, ok := r.seenBeforeAttach[keyOf(row)]; ok && seen >= row.Time {
+			r.endLocked(storedEntry(row), None, reasonSeen)
+			continue
+		}
+		if r.beforeAttach[key] || newest[key] != row.ID {
+			r.endLocked(storedEntry(row), None, reasonChanged)
 			continue
 		}
 		r.restoreRowLocked(ctx, row)
 	}
+	r.beforeAttach = nil
+	r.seenBeforeAttach = nil
 }
 
 // restoreRowLocked resumes the notice that row holds, or ends the row when the notice cannot be rebuilt: `changed`
@@ -114,7 +140,7 @@ func (r *Router) restoreRowLocked(ctx context.Context, row store.NoticeRow) {
 	}
 	r.seq++
 	ent.seq = r.seq
-	r.pending[pendingKey(ent.n.Key, ent.alertID)] = ent
+	r.pending[alertinbox.SupersessionKey(ent.n.Key, ent.alertID)] = ent
 	r.resumeLocked(ctx, ent)
 }
 

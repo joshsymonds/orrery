@@ -11,7 +11,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/engine/session"
-
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/route"
@@ -248,6 +247,14 @@ func checkWakeNoticeRestart(t *testing.T, failure string) {
 	if err = restored.Close(); err != nil {
 		t.Fatal(err)
 	}
+	checkSettledSession(t, path, id, rows[0].AlertID, clock.Now().Unix())
+}
+
+// Reopen after both alerts have settled, when the router has no pending rows
+// to tell it which session owns the blocker.
+func checkSettledSession(t *testing.T, path, id, eventID string, seen int64) {
+	t.Helper()
+	ctx := t.Context()
 	restarted := openRestartStore(t, path)
 	again := newRestartRig(t, restarted)
 	defer again.router.Close()
@@ -265,7 +272,11 @@ func checkWakeNoticeRestart(t *testing.T, failure string) {
 			t.Errorf("web Open needs the session key, got %q", alert.GetKey())
 		}
 	}
-	again.router.Seen(ctx, notice.Key{Session: id}, clock.Now().Unix())
+	item, err := again.inbox.inbox.Item(ctx, clientinbox.ItemAlert, eventID)
+	if err != nil || item.GetAlert().GetKey() != "session:"+id {
+		t.Errorf("streamed blocker %v, err %v", item, err)
+	}
+	again.router.Seen(ctx, notice.Key{Session: id}, seen)
 	if open, readErr := restarted.OpenAlerts(ctx); readErr != nil || len(open) != 0 {
 		t.Fatalf("alerts after viewing session %v, err %v", open, readErr)
 	}
@@ -294,7 +305,8 @@ func TestWakeNoticeExpiryAfterFloorFailure(t *testing.T) {
 	m.sessions[id] = &liveSession{id: id, turning: true, sess: &session.Attached{Driver: driver}}
 	c := Goals{DB: db, Manager: m, Now: clock.Now, Logger: slog.New(slog.DiscardHandler)}
 	var g goal.State
-	if err := g.Set(id, goalOwner, goal.Spec{Objective: "build", Duration: "1h"}, clock.Now().Add(-time.Hour)); err != nil {
+	spec := goal.Spec{Objective: "build", Duration: "1h"}
+	if err := g.Set(id, goalOwner, spec, clock.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.save(ctx, &g, 0); err != nil {
@@ -316,7 +328,8 @@ func TestWakeNoticeExpiryAfterFloorFailure(t *testing.T) {
 	c.Pass(ctx, clock.Now())
 	router.Wait()
 	inbox.inbox.Wait()
-	if posts := desk.got(); len(posts) != 1 || !strings.Contains(posts[0].Body, "deadline reached") || len(inbox.pushes()) != 1 || driver.sent != 1 {
-		t.Fatalf("limit posts %v, pushes %v, interrupts %d", posts, inbox.pushes(), driver.sent)
+	posts, pushes := desk.got(), inbox.pushes()
+	if len(posts) != 1 || len(pushes) != 1 || !strings.Contains(posts[0].Body, "deadline reached") || driver.sent != 1 {
+		t.Fatalf("limit posts %v, pushes %v, interrupts %d", posts, pushes, driver.sent)
 	}
 }

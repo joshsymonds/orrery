@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -117,9 +118,10 @@ func (in *Inbox) clearSuperseded(ctx context.Context, row store.AlertRow) error 
 	if err != nil {
 		return fmt.Errorf("alertinbox: list open alerts: %w", err)
 	}
+	key := SupersessionKey(notice.Key(row.Key), row.ID)
 	var errs []error
 	for _, other := range open {
-		if other.ID == row.ID || other.Key != row.Key {
+		if other.ID == row.ID || SupersessionKey(notice.Key(other.Key), other.ID) != key {
 			continue
 		}
 		if err = in.clear(ctx, other.ID, supersededReason, ""); err != nil {
