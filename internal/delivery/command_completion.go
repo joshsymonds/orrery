@@ -142,8 +142,8 @@ func (c *Controller) checkDirectorCommand(ctx context.Context, id string, j *job
 	if s.DirectorSession != a.Actor || s.closed() || s.Generation != a.Agreement {
 		return true, c.settleCommand(id, "")
 	}
-	if err = c.trackCommand(ctx, id, a.Actor, j.Attempt.Id, j.Notify, false); err != nil {
-		return false, err
+	if failure := c.trackCommand(ctx, id, a.Actor, j.Attempt.Id, j.Notify, false); failure != nil {
+		return false, failure
 	}
 	if a.Ended == 0 {
 		return false, nil

@@ -98,8 +98,11 @@ func TestDirectorCommandRecovery(t *testing.T) {
 	var calls []string
 	for range 2 {
 		c := f.restarted()
-		c.CommandPending = func(_ context.Context, session, op string) error {
-			checkCommandResult(t, c, session, op, passed, time.UnixMilli(r.Ended))
+		c.CommandPending = func(ctx context.Context, session, op string) error {
+			phase, at, err := c.WakeCommandResult(ctx, session, op)
+			if err != nil || phase != passed || at.UnixMilli() != r.Ended {
+				t.Errorf("recovered %s at %v: %v", phase, at, err)
+			}
 			calls = append(calls, session+"/"+op)
 			return nil
 		}
@@ -114,7 +117,8 @@ func TestDirectorCommandRecovery(t *testing.T) {
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.RunCommand(ctx, commissionedRequest(actor, &v1.RunCommandRequest{OperationId: q.OperationId})); err == nil {
+	read := commissionedRequest(actor, &v1.RunCommandRequest{OperationId: q.OperationId})
+	if _, err := f.RunCommand(ctx, read); err == nil {
 		t.Fatal("bare read bypassed Director transfer")
 	}
 	for _, session := range []string{actor, s.DirectorSession} {
