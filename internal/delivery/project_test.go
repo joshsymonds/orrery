@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -82,10 +83,12 @@ func TestRemoteProjectScheduling(t *testing.T) {
 		t.Fatal("a failed snapshot granted permission")
 	}
 	q.OwnerInstruction = words
+	var registrations atomic.Int32
 	y.CommandPending = func(_ context.Context, actor, operation string) error {
 		if actor != "talk" || operation != "third" {
 			t.Errorf("unexpected command wake for %s/%s", actor, operation)
 		}
+		registrations.Add(1)
 		return nil
 	}
 	worker, stop := context.WithCancel(ctx)
@@ -146,12 +149,21 @@ func TestRemoteProjectScheduling(t *testing.T) {
 	q.Host = "builder"
 	q.Schedule = &v1.Schedule{}
 	q.Await = false
+	if n := registrations.Load(); n != 0 {
+		t.Fatalf("got %d wake registrations before async submission, want 0", n)
+	}
 	if _, failure := run(); failure != nil {
 		t.Fatal(failure)
+	}
+	if n := registrations.Load(); n != 1 {
+		t.Fatalf("got %d wake registrations on async return, want 1", n)
 	}
 	q.Await = true
 	if next, failure := run(); failure != nil || next.Phase != passed {
 		t.Fatalf("authorized expansion %v: %v", next, failure)
+	}
+	if n := registrations.Load(); n != 1 {
+		t.Fatalf("got %d wake registrations after awaited replay, want 1", n)
 	}
 	if !exists(y.planDir(sessionCommandID("talk", "third")), registeredFile) {
 		t.Fatal("missing async command wake after replay with project defaults")
