@@ -6,7 +6,7 @@ In his words, lightly ordered. Look at the live page yourself: on Vermissian in 
 - Right now the web UI is very confused and unusable. At the top are questions from an old agent that he wants to dismiss, a random parked notification below that.
 - It should be an inbox on the left, sort of like Claude.ai's or ChatGPT's sites, organized by the directory where the agent is working.
 - Filtering and organizing at the top is confusing and misplaced on the inbox.
-- The triple dots next to conversations in the inbox, the number next to Orrery, and the back and forward carets are unclear.
+- The triple dots next to conversations in the inbox, the number next to the app name, and the back and forward carets are unclear.
 
 ## Chat
 - Chat is okay, except "working" sits in the upper right instead of over the conversation. Android is much more usable here.

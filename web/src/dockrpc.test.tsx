@@ -78,7 +78,7 @@ class FakeServer {
   };
 
   readonly clients: Clients = {
-    ...createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch })),
+    ...createClients(createTransport({ baseUrl: "https://vada.test", fetch: this.fetch })),
     outbox: outboxThrough(this.inbox),
   };
 

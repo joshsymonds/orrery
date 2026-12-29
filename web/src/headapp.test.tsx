@@ -130,7 +130,7 @@ async function withHead(signal: AbortSignal, setup: Setup, check: (harness: Harn
   const container = document.createElement("div");
   document.body.append(container);
   const transport = fakeTransport(new Set(setup.refused ?? []));
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: transport.fetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: transport.fetch }));
   // Under 760px the inbox is the home page and a conversation draws only once its row is opened, so at a phone's width
   // each draw then taps the cursor's row open, as the owner does. The tap opens the row into its reply box, which is left
   // again, so the list keys a check presses move the cursor rather than type into the box.
@@ -397,7 +397,7 @@ test("PhoneHead: a folded head draws no line of asks or badges, though its agent
     t.signal,
     {
       width: phoneWidth,
-      rows: [row({ key: "sess", kind: "session", label: "api", state: "waiting", archiveKind: "session", archiveId: "orr-api" })],
+      rows: [row({ key: "sess", kind: "session", label: "api", state: "waiting", archiveKind: "session", archiveId: "sess-api" })],
     },
     async ({ container, transport }) => {
       await showRow(container, "api");

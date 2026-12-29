@@ -158,7 +158,7 @@ test("a project whose schedules are over is found under Archived", async (t) => 
 });
 
 test("a tmux conversation schedules work in its project with the defaults, since only a headless one passes on its selection", async (t) => {
-  const pane = row("orrery-id", { key: "pane:halyard:%3", id: "%3", kind: "pane", archiveKind: "session", harness: undefined, model: undefined });
+  const pane = row("session-id", { key: "pane:halyard:%3", id: "%3", kind: "pane", archiveKind: "session", harness: undefined, model: undefined });
   await withApp(t, [pane], {}, async ({ root, press, type, shows }) => {
     await press(".btn.more");
     await press('.head-menu [role="menuitem"]', "Schedule work");

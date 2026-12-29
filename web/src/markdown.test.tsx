@@ -218,7 +218,8 @@ test("workspace links and images use the conversation and release their object U
   try {
     window.localStorage.setItem("orrery.device", "test-device");
     Object.defineProperty(window, "fetch", { value: async (path: string, options: RequestInit) => {
-      requests.push(new URL(path, "https://orrery.test/"));
+      requests.push(new URL(path, "https://vada.test/"));
+      assert.equal(new Headers(options.headers).get("X-Orrery-Client"), "orrery web");
       assert.equal(new Headers(options.headers).get("X-Orrery-Device"), "test-device");
       return new Response(new Blob(["bytes"], { type: "image/png" }));
     } });

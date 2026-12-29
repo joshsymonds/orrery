@@ -88,7 +88,7 @@ sessionStreams.set(buoyFeedsId, create(SessionsWatchConversationResponseSchema, 
   },
 }));
 
-// sessions is the Sessions.List answer: pane %12's Session, which its orrery_id names and which is not archived, so the
+// sessions is the Sessions.List answer: pane %12's Session, which its session ID names and which is not archived, so the
 // pane's row can archive; the other rows come from the panes and the headless sessions.
 export const sessions = create(ListResponseSchema, {
   sessions: [{
@@ -98,7 +98,7 @@ export const sessions = create(ListResponseSchema, {
   seq: 0n,
 });
 
-// headless is the Sessions.ListHeadless answer: the headless sessions orreryd holds, in id order.
+// headless is the Sessions.ListHeadless answer: the headless sessions vadad holds, in id order.
 export const headless = create(ListHeadlessResponseSchema, {
   sessions: [
     {

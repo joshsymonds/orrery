@@ -20,7 +20,7 @@ import { turn, until as waitUntil } from "./testwait";
 // test's name carries the token ReceiptClearsSendingWeb. Each test runs on a fake clock, so none waits on the real one.
 
 const now = 1000;
-const origin = "https://orrery.test";
+const origin = "https://vada.test";
 const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
 const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
 const sentText = "keep going";

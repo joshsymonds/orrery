@@ -65,7 +65,7 @@ test("Ask: a pane AskUserQuestion draws its options with descriptions and questi
     ],
   });
 
-  const model = conversationAsk(paneRow({ id: "%3", orreryId: "orr-1", question: stored, questionHash: "h1" }), null);
+  const model = conversationAsk(paneRow({ id: "%3", orreryId: "sess-1", question: stored, questionHash: "h1" }), null);
 
   assert.deepEqual(model, {
     kind: "pane",
@@ -78,7 +78,7 @@ test("Ask: a pane AskUserQuestion draws its options with descriptions and questi
       { n: 2, name: "Postgres", does: "", answerable: true },
     ],
     putOff: false,
-    archive: { kind: "session", id: "orr-1" },
+    archive: { kind: "session", id: "sess-1" },
     target: { kind: "pane", id: "%3", host: "box", questionHash: "h1", changed: 1794700000 },
   });
 });
@@ -86,7 +86,7 @@ test("Ask: a pane AskUserQuestion draws its options with descriptions and questi
 test("Ask: a pane Bash permission reads its question and command with the three permission options", () => {
   const stored = JSON.stringify({ tool: "Bash", input: { command: "make test" } });
 
-  const model = conversationAsk(paneRow({ id: "%3", orreryId: "orr-1", question: stored, questionHash: "h2" }), null);
+  const model = conversationAsk(paneRow({ id: "%3", orreryId: "sess-1", question: stored, questionHash: "h2" }), null);
 
   assert.deepEqual(model, {
     kind: "permission",
@@ -96,7 +96,7 @@ test("Ask: a pane Bash permission reads its question and command with the three 
     command: { tool: "Bash", text: "make test" },
     options: permissionOptions,
     putOff: false,
-    archive: { kind: "session", id: "orr-1" },
+    archive: { kind: "session", id: "sess-1" },
     target: { kind: "pane", id: "%3", host: "box", questionHash: "h2", changed: 1794700000 },
   });
 });
@@ -178,7 +178,7 @@ test("Ask: a pane AskUserQuestion option is drawn with its served label verbatim
     ],
   });
 
-  const model = conversationAsk(paneRow({ id: "%3", orreryId: "orr-1", question: stored, questionHash: "h1" }), null);
+  const model = conversationAsk(paneRow({ id: "%3", orreryId: "sess-1", question: stored, questionHash: "h1" }), null);
 
   assert.deepEqual(model?.options, [
     { n: 1, name: "SQLite (Recommended)", does: "Embedded, one file", answerable: true },
@@ -223,11 +223,11 @@ test("Ask: putOff comes from the stream's open request or from its pane", () => 
   assert.equal(conversationAsk(pane, null)?.putOff, false);
 });
 
-test("Ask: the archive target is the row's session, and none for a pane with no orrery id", () => {
-  const withId = conversationAsk(paneRow({ id: "%3", orreryId: "orr-9", question: "{}" }), null);
+test("Ask: the archive target is the row's session, and none for a pane with no session ID", () => {
+  const withId = conversationAsk(paneRow({ id: "%3", orreryId: "sess-9", question: "{}" }), null);
   const withoutId = conversationAsk(paneRow({ id: "%5", orreryId: "", question: JSON.stringify({ tool: "Bash", input: { command: "ls" } }) }), null);
 
-  assert.deepEqual(withId?.archive, { kind: "session", id: "orr-9" });
+  assert.deepEqual(withId?.archive, { kind: "session", id: "sess-9" });
   assert.equal(withoutId?.archive, null);
 });
 

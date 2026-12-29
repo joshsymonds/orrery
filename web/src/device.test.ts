@@ -6,7 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { createClients, createTransport } from "./client";
 import { type DeviceIdentity, type DeviceStorage, deviceIdentity, deviceName, deviceStorageKey, register } from "./device";
 
-const origin = "https://orrery.test";
+const origin = "https://vada.test";
 const firefoxLinux = "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0";
 const deviceHeader = "X-Orrery-Device";
 const registerPath = "/orrery.v1.Devices/Register";
@@ -108,6 +108,17 @@ test("DeviceWeb registers the page's device on its first load", async () => {
   assert.match(device.id, uuidPattern, "the id was not minted as a random UUID");
   assert.equal(storage.getItem(deviceStorageKey), device.id, "the id was not kept in local storage");
   assert.deepEqual(server.registrations, [{ id: device.id, kind: "DEVICE_KIND_WEB", name: "Firefox on Linux" }]);
+});
+
+test("DeviceWeb registers with the ID saved by an earlier release", async () => {
+  const storage = memoryStorage();
+  const server = deviceServer();
+  const id = "61ee0853-4c57-4895-94d7-617f2b9adf4c";
+  storage.setItem("orrery.device", id);
+  const { clients } = await load(storage, server);
+  await clients.panes.list({});
+  assert.deepEqual(server.registrations.map((registration) => registration.id), [id]);
+  assert.deepEqual(server.calls.map((call) => call.device), [id, id]);
 });
 
 test("DeviceWeb registers again on a second load with the same id", async () => {

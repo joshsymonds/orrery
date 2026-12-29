@@ -7,7 +7,7 @@ import { mockTimers } from "./testclock";
 import { turn, until } from "./testwait";
 
 // childEnv marks the run of this file that holds a wait open. Without it the file runs the test that starts that run.
-const childEnv = "ORRERY_TESTWAIT_CHILD";
+const childEnv = "VADA_TESTWAIT_CHILD";
 
 // childTimeoutMs is the --test-timeout of the child run: short, since its one test can only end by timing out.
 const childTimeoutMs = 200;

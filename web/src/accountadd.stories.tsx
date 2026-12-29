@@ -17,11 +17,11 @@ const clients = createFixtureTransport().clients;
 // oatToken is an invented setup-token, which the form takes.
 const oatToken = "sk-ant-oat01-invented-story-token";
 
-// refusedToken is an invented setup-token the refusing fake answers with orreryd's refusal for an API key. The fake refuses by
+// refusedToken is an invented setup-token the refusing fake answers with vadad's refusal for an API key. The fake refuses by
 // its queued answer, not by the token's text, so the token starts sk-ant-oat01- as every story's token does.
 const refusedToken = "sk-ant-oat01-invented-refused-story-token";
 
-// apiKeyRefusal is what orreryd says when an API key is pasted for a setup-token.
+// apiKeyRefusal is what vadad says when an API key is pasted for a setup-token.
 const apiKeyRefusal = "That is an API key, not a setup-token. A setup-token starts sk-ant-oat.";
 
 const noop = () => {};
@@ -29,7 +29,7 @@ const noop = () => {};
 // rereadsTo answers the registry the fixture holds, so a re-read draws what the fixture stands on.
 const rereadsTo = () => Promise.resolve(registry);
 
-// refusingClients are the clients of a fake whose next Accounts.Add is refused as orreryd refuses an API key. Each call makes
+// refusingClients are the clients of a fake whose next Accounts.Add is refused as vadad refuses an API key. Each call makes
 // its own fake, so a story mounted again is refused again.
 function refusingClients(): ReturnType<typeof createClients> {
   const fake = accountsServe({ accounts, registry });

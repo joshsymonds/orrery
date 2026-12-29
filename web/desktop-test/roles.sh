@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
-root=$(mktemp -d /tmp/orrery-roles.XXXXXXXX)
+root=$(mktemp -d /tmp/vada-roles.XXXXXXXX)
 trap 'rm -rf "$root"' EXIT
 if [[ ${1-} == early || ${1-} == ask || ${1-} == lift || ${1-} == detach ]]; then
   # The assembler may supply a path in this journey's private temporary
@@ -18,7 +18,7 @@ if [[ ${1-} == early || ${1-} == ask || ${1-} == lift || ${1-} == detach ]]; the
   exit
 fi
 [[ $# == 0 ]] || { echo "usage: $0 [early|ask|lift|detach]" >&2; exit 2; }
-export ARTIFACTS=${ARTIFACTS:-$(mktemp -d /tmp/orrery-role-shots.XXXXXXXX)}
+export ARTIFACTS=${ARTIFACTS:-$(mktemp -d /tmp/vada-role-shots.XXXXXXXX)}
 echo "Synthetic Electron captures in $ARTIFACTS"
 scripts/build-web.sh "$root/page"
 go build -o "$root/service" ./scripts/desktop-service

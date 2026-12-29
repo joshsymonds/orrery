@@ -250,7 +250,7 @@ test("a list that fails says so and keeps the last one that answered", async (t)
   await withPage(t, schedulesServe([makeSchedule({ id: "one", title: "Kept" })]), async (page) => {
     await page.draw(<Held page={page} open="" />);
     await page.shows("Kept");
-    page.fake.failNext("list", Code.Unavailable, "orreryd is restarting");
+    page.fake.failNext("list", Code.Unavailable, "vadad is restarting");
     await page.draw(<Held page={page} open="" beat={1} />);
     await page.shows("Scheduled work could not be read");
     assert.ok(page.root.textContent.includes("Kept"), "the last list stands");

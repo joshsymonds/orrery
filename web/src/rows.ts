@@ -1,8 +1,7 @@
 import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/orrery/v1/orrery_pb";
 
-// The kind Control.Archive takes to archive a row: session for a Sessions.List row, and for a pane with an orrery_id,
-// which archives as the session that id names; headless for a headless session; and none for a pane with no
-// orrery_id, which has no archive control.
+// Control.Archive takes "session" for a listed session or a pane linked to one, and "headless" for a headless
+// session. A pane with no session ID has no archive control.
 export type ArchiveKind = "session" | "headless" | "none";
 
 export function serviceName(role?: string) {
@@ -15,8 +14,8 @@ export interface Row {
   key: string;
   // The pane's id (such as %3) for a pane row, the session's id for a session row.
   id: string;
-  // The id Control.Archive and Control.Unarchive take with archiveKind: the pane's orrery_id for a pane row, the
-  // session's id for a session or headless row, and empty for a pane with no orrery_id.
+  // The session ID passed to Control.Archive and Control.Unarchive. For panes this comes from Pane.orreryId
+  // and is empty when the pane has no linked session.
   archiveId: string;
   kind: "pane" | "session";
   // The conversation's name, which its title draws after its directory: a pane's Pane.label, its stored title, which is
@@ -51,21 +50,19 @@ export interface Row {
   changed: number;
   seen: number;
   unseen: boolean;
-  // Whether the owner archived the row. A pane is archived when the Session with its orrery_id is archived, and a pane
-  // with no orrery_id, or whose Session is not in the answer, is not.
+  // A pane is archived only if its linked session is listed and archived.
   archived: boolean;
   // Whether the owner put the row's question off: a pane's Pane.putOff, a headless session's HeadlessSession.putOff,
   // and always false for a Sessions.List row. A new question reads false again.
   putOff: boolean;
   archiveKind: ArchiveKind;
-  // Whether serve reports the row's session as ended: a pane's Session with its orrery_id, a Sessions.List row's
-  // Session, or a headless session's HeadlessSession. Absent reads as false.
+  // Whether serve reports the session as ended. Panes inherit this from their linked session. Absent reads as false.
   ended?: boolean;
   // The unix seconds serve's ended_at gives when the session ended, or 0 while it runs or when unknown.
   // Absent reads as 0.
   endedAt?: number;
-  // The unix seconds the row's conversation started: a pane's Session with its orrery_id, a Sessions.List row's Session, or
-  // a headless session's HeadlessSession. 0 when unknown, and a pane with no orrery_id reads 0. Absent reads as 0.
+  // When the conversation started, in Unix seconds. Panes inherit this from their linked session.
+  // A missing session or unknown start time reads as 0.
   started?: number;
   // Whether the pane is unbound (Pane.unbound). Absent reads as false, and always false for a session or headless row.
   unbound?: boolean;
@@ -87,13 +84,13 @@ function figureOf(figure: ConversationContext | undefined): { contextFigure?: Co
   return figure === undefined ? {} : { contextFigure: figure };
 }
 
-// Panes in a tmux session with this prefix are internal to orrery and are not listed.
+// Panes in a tmux session with this prefix are internal to Vada and are not listed.
 const shellSessionPrefix = "_orrery-shell-";
 
 // A Sessions.List row with no label reads this word as its line.
 const sessionLabel = "session";
 
-// rowsFrom makes a row of each pane outside orrery's own shells that has a conversation or is unbound, of each session
+// rowsFrom makes a row of each pane outside Vada's own shells that has a conversation or is unbound, of each session
 // that names no pane, and of each headless session. A pane with no claudeSession and not unbound is a plain shell and
 // makes no row. A row's project is its directory and its label is its name: a pane's stored title, a headless session's
 // label, or a Sessions.List row's label. A session row is driven by its id, through the session row path,

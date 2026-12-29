@@ -37,7 +37,7 @@ test("Empty windows show the live Inbox without writing a tab, including after c
   document.body.append(root);
   t.after(() => { render(null,root); removeTestDom(dom); });
   const {app,state,bridge,commands,emit,event} = fixture();
-  app.rows[0].project = "/home/user/Personal/orrery/";
+  app.rows[0].project = "/home/user/Personal/vada/";
   const win = state.windows[0];
   win.recent = win.tabs.splice(0);
   win.selected = null;
@@ -66,7 +66,7 @@ test("Empty windows show the live Inbox without writing a tab, including after c
   assert.deepEqual(conversation.panes[0].target,rowTarget(app.rows[0]));
   assert.equal(root.querySelectorAll("[data-tab]").length,1);
   const tab = root.querySelector<HTMLElement>("[data-tab]")!;
-  assert.equal(tab.querySelector(".dt-lines small")?.textContent,"orrery");
+  assert.equal(tab.querySelector(".dt-lines small")?.textContent,"vada");
   assert.ok(tab.title.endsWith(app.rows[0].project));
   await click("[aria-label='Close tab']");
   home();

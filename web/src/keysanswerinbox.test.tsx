@@ -51,7 +51,7 @@ class FakeServer {
   constructor(manual: boolean) {
     this.inbox = new FakeInbox(accepting, { manual });
     this.clients = clientsOver(
-      createTransport({ baseUrl: "https://orrery.test", fetch: (input, init) => this.fetch(input, init) }),
+      createTransport({ baseUrl: "https://vada.test", fetch: (input, init) => this.fetch(input, init) }),
       this.inbox,
     );
   }

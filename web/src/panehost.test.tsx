@@ -55,9 +55,9 @@ function pane(host: string): object {
   return {
     id: "%1",
     host,
-    session: "orrery",
-    label: "Orrery host capacity fix",
-    cwd: "/work/orrery",
+    session: "vada",
+    label: "Vada host capacity fix",
+    cwd: "/work/vada",
     state: "done",
     summary: "",
     question: "",
@@ -108,7 +108,7 @@ async function withPage(
   const serve = fakeServe(host);
   const stop = start(
     root,
-    createClients(createTransport({ baseUrl: "https://orrery.test", fetch: serve.fetch })),
+    createClients(createTransport({ baseUrl: "https://vada.test", fetch: serve.fetch })),
     longPollMs,
     retryMs,
   );

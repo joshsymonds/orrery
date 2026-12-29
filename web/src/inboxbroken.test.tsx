@@ -134,7 +134,7 @@ function neverFetch(): Promise<Response> {
   return new Promise(() => {});
 }
 
-const clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: neverFetch }));
+const clients: Clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: neverFetch }));
 
 // conversation is a conversation the stream holds no state for and no item of.
 function conversation(): Conversation {

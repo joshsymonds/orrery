@@ -65,12 +65,12 @@ function notice(fields: Partial<NoticeFields>): NoticeFields {
 }
 
 test("NoticeStack: a pane leads with its state glyph, names its directory's last element and its state in words", () => {
-  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/orrery", state: "waiting" })];
+  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/vada", state: "waiting" })];
   const head = noticeHead(
-    notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "orrery · fix the build" }),
+    notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "vada · fix the build" }),
     rows,
   );
-  assert.deepEqual(head, { lead: { kind: "glyph", state: "waiting" }, dir: "orrery", what: "waiting on you", tone: "attention" });
+  assert.deepEqual(head, { lead: { kind: "glyph", state: "waiting" }, dir: "vada", what: "waiting on you", tone: "attention" });
 });
 
 test("NoticeStack: a session names its listed directory and never its id", () => {
@@ -92,7 +92,7 @@ test("NoticeStack: a pane's notice words its failed, cut off and stopped states 
   ];
   for (const [state, want] of states) {
     const head = noticeHead(
-      notice({ key: noticeKeyOf({ pane: "%3" }), state, title: "orrery · fix the build" }),
+      notice({ key: noticeKeyOf({ pane: "%3" }), state, title: "vada · fix the build" }),
       [],
     );
     assert.equal(head.what, want, `state ${state}`);
@@ -101,10 +101,10 @@ test("NoticeStack: a pane's notice words its failed, cut off and stopped states 
 
 test("NoticeStack: a row that is not listed takes its directory from the title before the separator, and a title with none is the notice's own words", () => {
   const withSeparator = noticeHead(
-    notice({ key: noticeKeyOf({ pane: "%9" }), state: "working", title: "orrery · tidying the tests" }),
+    notice({ key: noticeKeyOf({ pane: "%9" }), state: "working", title: "vada · tidying the tests" }),
     [],
   );
-  assert.deepEqual(withSeparator, { lead: { kind: "glyph", state: "working" }, dir: "orrery", what: "working", tone: "" });
+  assert.deepEqual(withSeparator, { lead: { kind: "glyph", state: "working" }, dir: "vada", what: "working", tone: "" });
 
   const withoutSeparator = noticeHead(
     notice({ key: noticeKeyOf({ session: "sess-2" }), state: "waiting", title: "Claude asks 4 questions about tide-alerts" }),
@@ -139,7 +139,7 @@ test("NoticeStack: a pane's or session's failure is bad, and a done notice takes
     ["interrupted", ""],
   ];
   for (const [state, tone] of tones) {
-    assert.equal(noticeHead(notice({ key: noticeKeyOf({ pane: "%3" }), state, title: "orrery · fix the build" }), []).tone, tone, state);
+    assert.equal(noticeHead(notice({ key: noticeKeyOf({ pane: "%3" }), state, title: "vada · fix the build" }), []).tone, tone, state);
   }
 });
 
@@ -160,11 +160,11 @@ test("NoticeStack: a waiting pane or session opens its conversation, any other i
 });
 
 test("NoticeStack: a waiting pane notice whose listed row is put off leads with idle, says so in words, and is opened", () => {
-  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/orrery", state: "waiting", putOff: true })];
-  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "orrery · fix the build" });
+  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/vada", state: "waiting", putOff: true })];
+  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "vada · fix the build" });
   assert.deepEqual(noticeHead(fields, rows), {
     lead: { kind: "glyph", state: "idle" },
-    dir: "orrery",
+    dir: "vada",
     what: "waiting on a question you put off",
     tone: "",
   });
@@ -172,11 +172,11 @@ test("NoticeStack: a waiting pane notice whose listed row is put off leads with 
 });
 
 test("NoticeStack: a waiting pane notice whose listed row is archived leads with idle, says idle, and is opened", () => {
-  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/orrery", state: "waiting", archived: true })];
-  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "orrery · fix the build" });
+  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/vada", state: "waiting", archived: true })];
+  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "vada · fix the build" });
   assert.deepEqual(noticeHead(fields, rows), {
     lead: { kind: "glyph", state: "idle" },
-    dir: "orrery",
+    dir: "vada",
     what: "idle",
     tone: "",
   });
@@ -185,12 +185,12 @@ test("NoticeStack: a waiting pane notice whose listed row is archived leads with
 
 test("NoticeStack: a waiting row both archived and put off reads put off, and is opened", () => {
   const rows = [
-    row({ kind: "pane", id: "%3", project: "/home/owner/code/orrery", state: "waiting", archived: true, putOff: true }),
+    row({ kind: "pane", id: "%3", project: "/home/owner/code/vada", state: "waiting", archived: true, putOff: true }),
   ];
-  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "orrery · fix the build" });
+  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "vada · fix the build" });
   assert.deepEqual(noticeHead(fields, rows), {
     lead: { kind: "glyph", state: "idle" },
-    dir: "orrery",
+    dir: "vada",
     what: "waiting on a question you put off",
     tone: "",
   });
@@ -198,11 +198,11 @@ test("NoticeStack: a waiting row both archived and put off reads put off, and is
 });
 
 test("NoticeStack: a done notice keeps its done glyph and word when its listed pane is waiting and put off, and is opened", () => {
-  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/orrery", state: "waiting", putOff: true })];
-  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "done", title: "orrery · fix the build" });
+  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/vada", state: "waiting", putOff: true })];
+  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "done", title: "vada · fix the build" });
   assert.deepEqual(noticeHead(fields, rows), {
     lead: { kind: "glyph", state: "done" },
-    dir: "orrery",
+    dir: "vada",
     what: "done",
     tone: "",
   });
@@ -210,11 +210,11 @@ test("NoticeStack: a done notice keeps its done glyph and word when its listed p
 });
 
 test("NoticeStack: a waiting row that waits on you keeps waiting on you, in attention, and opens its conversation", () => {
-  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/orrery", state: "waiting" })];
-  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "orrery · fix the build" });
+  const rows = [row({ kind: "pane", id: "%3", project: "/home/owner/code/vada", state: "waiting" })];
+  const fields = notice({ key: noticeKeyOf({ pane: "%3" }), state: "waiting", title: "vada · fix the build" });
   assert.deepEqual(noticeHead(fields, rows), {
     lead: { kind: "glyph", state: "waiting" },
-    dir: "orrery",
+    dir: "vada",
     what: "waiting on you",
     tone: "attention",
   });

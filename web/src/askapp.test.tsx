@@ -89,7 +89,7 @@ class FakeServer {
   // inbox serves the page's Inbox.Send, which carries each answer and key the page sends.
   readonly inbox = new FakeInbox(accepting);
 
-  readonly clients = clientsOver(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }), this.inbox);
+  readonly clients = clientsOver(createTransport({ baseUrl: "https://vada.test", fetch: this.fetch }), this.inbox);
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -206,7 +206,7 @@ const paneQuestion = JSON.stringify({
   ],
 });
 
-// pane is a waiting pane with paneQuestion, which carries no orrery id and so no archive kind.
+// pane is a waiting pane with paneQuestion, which carries no session ID and so no archive kind.
 function pane(init: Partial<Row> & Pick<Row, "key">): Row {
   return row({
     label: "api",
@@ -776,7 +776,7 @@ test("Decline: Archive this session on a stale question calls Control.Archive wi
     assert.deepEqual(fake.callsTo(archivePath)[0].body, { kind: "session", id: "s1" });
   }));
 
-test("Decline: a pane with no orrery id draws its stale note and no Archive this session button", (t) =>
+test("Decline: a pane with no session ID draws its stale note and no Archive this session button", (t) =>
   withApp(t.signal, [pane({ key: "a", changed: now - 2 * day, seen: now - 2 * day })], async (container, fake) => {
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
     fake.emit(fake.callsTo(paneWatchPath)[0], { transcript: "t1", seq: "1", reset: true, items: [] });

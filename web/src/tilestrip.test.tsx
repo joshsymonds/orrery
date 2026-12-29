@@ -57,7 +57,7 @@ class FakeServer {
     return new Response(stream, { status: 200, headers: { "content-type": "application/connect+json" } });
   };
 
-  readonly clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients: Clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: this.fetch }));
 
   send(id: string, message: object): void {
     const controller = this.streams.get(id);

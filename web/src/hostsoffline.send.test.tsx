@@ -118,7 +118,7 @@ function recording(answers: Answers): Recording {
     });
   };
   const clients = {
-    ...createClients(createTransport({ baseUrl: "https://orrery.test", fetch })),
+    ...createClients(createTransport({ baseUrl: "https://vada.test", fetch })),
     outbox: outboxThrough(inbox),
   };
   return { inbox, clients };

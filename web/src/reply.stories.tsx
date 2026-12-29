@@ -23,7 +23,7 @@ const diagram = [
   '  Models["Model adapters<br/>Scripted · Replay · Live"]',
   '  subgraph World["Disposable experiment environment"]',
   '    subgraph Controller["Controller"]',
-  '      D["orreryd"] --> DB[("SQLite")]',
+  '      D["vadad"] --> DB[("SQLite")]',
   "    end",
   '    D <--> Network["Controllable network"]',
   "  end",

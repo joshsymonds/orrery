@@ -126,7 +126,7 @@ async function withHostsApp(
   mockTimers(t, ["setTimeout", "setInterval"]);
   const window = installTestDom();
   window.innerWidth = options.width;
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: fakeFetch }));
   const reports: Report[] = [];
   const container = document.createElement("div");
   document.body.append(container);

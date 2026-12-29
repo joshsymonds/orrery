@@ -250,7 +250,7 @@ function failing(server: FakeServer, failed: string[]): typeof globalThis.fetch 
 }
 
 function clientsFor(server: FakeServer): ReturnType<typeof createClients> {
-  return createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
+  return createClients(createTransport({ baseUrl: "https://vada.test", fetch: server.fetch }));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -438,7 +438,7 @@ test("InboxTree: a failed Panes.List draws the server did not answer and Try now
       }
       return json(sessionBody);
     };
-    const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: failing }));
+    const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: failing }));
     const stop = start(root, clients, intervalMs);
     try {
       await until(t.signal, () => blankText(root).includes("The server did not answer."), "the server did not answer");
@@ -490,10 +490,10 @@ test("an engine_added on the open stream adds the new headless session's row wit
       );
       // The poll waits longPollMs, longer than the suite lets a test run, so the row this wait sees can only come from
       // the event's reload.
-      const added = headlessSession("cfe64ee3aa00bb11cc22dd33ee44ff55", "orrery");
+      const added = headlessSession("cfe64ee3aa00bb11cc22dd33ee44ff55", "vada");
       server.headless = [...server.headless, added];
       sendEngineAdded(server.watches[0], 8, added.id, added.dir);
-      await until(t.signal, () => labels(root).includes("orrery"), "the added session's row");
+      await until(t.signal, () => labels(root).includes("vada"), "the added session's row");
       assert.ok(labels(root).includes("gatehouse"), "the first headless session's row went away");
     } finally {
       stop();
@@ -502,7 +502,7 @@ test("an engine_added on the open stream adds the new headless session's row wit
 
 // childEnv marks the run of this file that holds a page open past its test's timeout. Only that run defines the two
 // tests named with childPrefix, and it runs only those.
-const childEnv = "ORRERY_MAIN_TEST_CHILD";
+const childEnv = "VADA_MAIN_TEST_CHILD";
 const childPrefix = "child run: ";
 // childTimeoutMs is the child run's --test-timeout, short, as testwait's is: its first test can only end by timing out,
 // and its second carries its own longer timeout, because a page's first load against a fake server can take longer
@@ -784,7 +784,7 @@ test("InboxTree: a failed Panes.List keeps the error until a load answers", (t) 
     const server = fakeServer("api");
     const failedPaths = [panesPath];
     const fetch: typeof globalThis.fetch = (input, init) => failing(server, failedPaths)(input, init);
-    const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
+    const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch }));
     const stop = start(root, clients, intervalMs);
     try {
       await until(t.signal, () => blankText(root).includes("The server did not answer."), "the server did not answer");
@@ -829,7 +829,7 @@ test("InboxTree: Try now loads the rows at once, and the tree returns once they 
       return failing(server, failedPaths)(input, init);
     };
     const panesAsked = () => asked.filter((path) => path === panesPath).length;
-    const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
+    const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch }));
     const stop = start(root, clients, longPollMs);
     try {
       await until(t.signal, () => tryNow(root) !== null, "the error with Try now");
@@ -860,7 +860,7 @@ test("InboxTree: nothing listed draws Nothing is running.", (t) =>
       }
       return server.fetch(input, init);
     };
-    const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
+    const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch }));
     const stop = start(root, clients, longPollMs);
     try {
       await until(t.signal, () => blankText(root).includes("Nothing is running."), "the empty inbox");
@@ -1271,7 +1271,7 @@ test("A restart cannot replace a window's session with a neighbouring conversati
     window.history.replaceState(null, "", hash);
     server.headless = [headlessSession("my-work", "Widget fixes")];
     const failed = [headlessPath];
-    const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: failing(server, failed) }));
+    const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: failing(server, failed) }));
     start(root, clients, intervalMs);
     await until(t.signal, () => server.panesCalls >= 2, "the second read");
     assert.equal(window.location.hash, hash);

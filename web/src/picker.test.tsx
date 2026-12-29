@@ -130,7 +130,7 @@ class FakeServer {
     });
   };
 
-  readonly clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: this.fetch }));
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);

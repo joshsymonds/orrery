@@ -13,8 +13,7 @@ import { Usage } from "./gen/orrery/v1/usage_pb";
 import { createOutbox, type OutboxClock } from "./outbox";
 import { realClock } from "./seen";
 
-// The header internal/server/server.go requires on every request, so the serve guard admits it. Its value only has
-// to be non-empty.
+// The server requires a client header and records its value on prompts. Keep the same wire identity across releases.
 const clientHeader = "X-Orrery-Client";
 const clientValue = "orrery web";
 

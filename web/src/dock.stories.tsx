@@ -84,7 +84,7 @@ export const Dock: Stories = {
       facts={facts({
         state: "working",
         turnSince: now - 83,
-        tool: { name: "mcp__orrery__step_start", arg: "deploy", start: now - 10 },
+        tool: { name: "mcp__vada__step_start", arg: "deploy", start: now - 10 },
       })}
       onInterrupt={() => {}}
     />

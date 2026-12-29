@@ -43,15 +43,15 @@ test("TypeFaces: style.css declares Inter at 400 normal, 700 normal and 400 ital
   assertFace("Inter", "400", "italic", "inter_italic.ttf");
 });
 
-test("TypeFaces: style.css declares Orrery Mono at 400 normal, 700 normal and 400 italic, each loading its orrery_mono_* file from android/app/src/main/res/font", () => {
-  assertFace("Orrery Mono", "400", "normal", "orrery_mono_regular.ttf");
-  assertFace("Orrery Mono", "700", "normal", "orrery_mono_bold.ttf");
-  assertFace("Orrery Mono", "400", "italic", "orrery_mono_italic.ttf");
+test("TypeFaces: style.css declares Vada Mono at 400 normal, 700 normal and 400 italic, each loading its vada_mono_* file from android/app/src/main/res/font", () => {
+  assertFace("Vada Mono", "400", "normal", "vada_mono_regular.ttf");
+  assertFace("Vada Mono", "700", "normal", "vada_mono_bold.ttf");
+  assertFace("Vada Mono", "400", "italic", "vada_mono_italic.ttf");
 });
 
 const systemUrl = new URL("../visual/system/SYSTEM.md", import.meta.url);
 
-// codeLevel is the font code text takes: the --o-type-code token, Orrery Mono at 13/18.
+// codeLevel is the font code text takes: the --o-type-code token, Vada Mono at 13/18.
 const codeLevel = "var(--o-type-code)";
 
 // styleRules is every rule of style.css with comments removed: its selectors, and its declarations by property.
@@ -137,7 +137,7 @@ test("TypeFaces: SYSTEM.md's type section names the reading, code and heading fa
   const section = typeSection();
   assert.match(section, /\*\*DM Sans\*\* sets web and desktop headings at weight 900/);
   assert.match(section, /\*\*Inter\*\* sets the reading text: `small`, `body`, `title` and `display`\./);
-  assert.match(section, /\*\*Orrery Mono\*\* \(Maple Mono\) sets the label and the code level: `label` and `code`\./);
+  assert.match(section, /\*\*Vada Mono\*\* \(Maple Mono\) sets the label and the code level: `label` and `code`\./);
 });
 
 test("TypeFaces: SYSTEM.md's type table sets label 12 / 16, small 13 / 18, code 13 / 18 mono, body 15 / 22, title 18 / 24 and display 28 / 34", () => {

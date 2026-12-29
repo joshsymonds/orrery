@@ -208,7 +208,7 @@ test("a row carries serve's ended and endedAt from its session, and a pane's unb
   );
 });
 
-test("a row carries its conversation's started: a pane's from the session with its orrery id, a session's and a headless session's own, and zero with no owner", () => {
+test("a pane inherits its linked session's start time or zero with no owner, and sessions and headless sessions keep their own", () => {
   const rows = rowsFrom(
     [
       makePane({ id: "%22", orreryId: "sess-owned" }),
@@ -266,7 +266,7 @@ test("TitleParts: a headless row's line is its stored title and its project its 
   );
 });
 
-test("ArchiveView: rowsFrom marks archived session and headless rows with their archive kinds, and a pane with no orrery_id has no archive kind", () => {
+test("ArchiveView: rowsFrom marks archived session and headless rows with their archive kinds, and a pane with no session ID has no archive kind", () => {
   const rows = rowsFrom(
     [makePane({ id: "%3", orreryId: "" })],
     [makeSession({ id: "sess-archived", pane: "", archived: true }), makeSession({ id: "sess-live", pane: "" })],
@@ -285,7 +285,7 @@ test("ArchiveView: rowsFrom marks archived session and headless rows with their 
   );
 });
 
-test("ArchivePaneRow: a pane with an orrery_id archives as the session that id names, and reads archived from that session, or not when the session is missing", () => {
+test("ArchivePaneRow: a pane with a session ID archives as the session that id names, and reads archived from that session, or not when the session is missing", () => {
   const rows = rowsFrom(
     [
       makePane({ id: "%1", orreryId: "sess-archived" }),

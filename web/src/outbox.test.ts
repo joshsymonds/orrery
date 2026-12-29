@@ -98,6 +98,17 @@ test("send: an id and a device_seq rising across outboxes sharing storage", asyn
   assert.equal(storage.getItem(seqStorageKey), "3");
 });
 
+test("send continues the device sequence shared with earlier releases", async () => {
+  const fake = new FakeInbox(answering);
+  const storage = memoryStorage();
+  storage.setItem("orrery.device.seq", "41");
+  const outbox = outboxOf(fake, storage);
+  fake.attach(outbox);
+  await outbox.send(say("next"));
+  assert.equal(fake.messages[0].deviceSeq, 42n);
+  assert.equal(storage.getItem("orrery.device.seq"), "42");
+});
+
 test("InboxSendWeb: a repeat of an equal body after a Send with no answer carries the same id and device_seq", async () => {
   const fake = new FakeInbox(answering);
   fake.refuseNext(new ConnectError("the host is not answering", Code.Unavailable));

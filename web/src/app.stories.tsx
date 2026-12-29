@@ -259,9 +259,9 @@ export const Page: Stories = {
     <PageStory
       address={inbox}
       after={async (root) => {
-        await clickWhen(root, 'button.fold[aria-label="Fold orrery"]');
+        await clickWhen(root, 'button.fold[aria-label="Fold vada"]');
         await nextRound();
-        (await drawnWhen(root, 'section.dir[aria-label="orrery"]')).scrollIntoView({ block: "nearest" });
+        (await drawnWhen(root, 'section.dir[aria-label="vada"]')).scrollIntoView({ block: "nearest" });
       }}
     />
   ),

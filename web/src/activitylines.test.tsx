@@ -348,7 +348,7 @@ async function withApp(
   const container = document.createElement("div");
   document.body.append(container);
   const transport = fakeTransport();
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: transport.fetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: transport.fetch }));
   // The page's dwell clock never fires, and its window reports no input, so no seen write is made.
   const seenClock: SeenClock = { now: () => now, setTimeout: () => null, clearTimeout: () => {} };
   const seenWindow: SeenWindow = {

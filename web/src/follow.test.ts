@@ -116,7 +116,7 @@ function envelope(flag: number, message: object): Uint8Array {
 }
 
 function clientsFor(fake: FakeConnect): ReturnType<typeof createClients> {
-  return createClients(createTransport({ baseUrl: "https://orrery.test", fetch: fake.fetch }));
+  return createClients(createTransport({ baseUrl: "https://vada.test", fetch: fake.fetch }));
 }
 
 // Ask is one Older request follow has made, and the signal it was given.

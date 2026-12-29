@@ -136,7 +136,7 @@ function fakeClients(reply: (path: string) => Response = (path) => okJSON(path =
     });
     return reply(path);
   };
-  const transport = createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch });
+  const transport = createTransport({ baseUrl: "https://vada.test", fetch: fakeFetch });
   const inbox = new FakeInbox(accepting);
   return { clients: clientsOver(transport, inbox), calls, inbox };
 }

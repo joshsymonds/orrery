@@ -34,7 +34,7 @@ type Dom = ReturnType<typeof installTestDom>;
 // FakeServer answers each unary call with an empty message, and holds each conversation stream open once it has sent the
 // conversation's state, with the running things every test opens.
 class FakeServer {
-  readonly clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: (input, init) => this.fetch(input, init) }));
+  readonly clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: (input, init) => this.fetch(input, init) }));
 
   private async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const path = new URL(new Request(input, init).url).pathname;

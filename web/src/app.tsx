@@ -807,7 +807,7 @@ function LiveApp({
     if (archived) closeArchived.current?.(row);
   };
 
-  // setArchive archives a row, or unarchives it in the Archived view, through actions.setArchived. A pane with no orrery_id
+  // setArchive archives a row, or unarchives it in the Archived view, through actions.setArchived. A pane with no session ID
   // has no archive kind, so it does nothing. A landed call marks the row as the call left it until the next list answer; a
   // failed call leaves the row where it was. A refused call goes to refused with the server's reason when refused is given,
   // and otherwise to the list's line.
@@ -1641,7 +1641,7 @@ function LiveApp({
       showRun(row);
     }
   }, [view]);
-  // scheduleFrom opens the form for a schedule that inherits a headless conversation's host and model. orreryd takes no
+  // scheduleFrom opens the form for a schedule that inherits a headless conversation's host and model. vadad takes no
   // selection from a tmux conversation, so work left from one gets the project's host and the defaults.
   const scheduleFrom = (row: Row) => {
     const headless = row.archiveKind === "headless";

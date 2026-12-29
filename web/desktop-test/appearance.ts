@@ -10,7 +10,7 @@ const scenario: Scenario = {
     const rows = ["Desktop workspace", "Verify release and restart recovery", "Conversation history", "Routing updates"]
       .map((label, i) => ({
         kind:"session" as const, id:"demo"+i, key:"session:demo"+i, archiveId:"demo"+i,
-        archiveKind:"headless" as const, label, project:i < 3 ? "/work/orrery" : "/work/atlas", host:"local",
+        archiveKind:"headless" as const, label, project:i < 3 ? "/work/vada" : "/work/atlas", host:"local",
         state:"idle" as const, summary:["Both tabs kept their drafts and reading positions.", "Checking the release on both machines.", "Earlier messages are ready.", "The routes are up to date."][i], question:"", questionHash:"", tool:"",
         changed:now-(i+1)*600, seen:0, unseen:i>0, archived:false, putOff:false,
       }));
@@ -189,7 +189,7 @@ const scenario: Scenario = {
     await page.getByRole("tab", {name:/Inbox/}).click();
     // Start through the real form. The service publishes the new session after Control.Start answers.
     const foldersRPC = "**/orrery.v1.Host/Status";
-    const projects = ["/work/orrery", "/archive/orrery", "/work/"+ "long-name-".repeat(12),
+    const projects = ["/work/vada", "/archive/vada", "/work/"+ "long-name-".repeat(12),
       ...Array.from({length:12},(_,i) => "/work/project-"+i)];
     await page.route(foldersRPC, route => route.fulfill({json:{
       host:"capture", hosts:[{name:"capture",reachable:true,folders:projects}],
@@ -214,7 +214,7 @@ const scenario: Scenario = {
     const prompt = page.getByLabel("Prompt", {exact:true});
     await prompt.fill("Check the new session layout");
     await prompt.press("Enter");
-    await page.getByLabel("Folder", {exact:true}).fill("/work/orrery");
+    await page.getByLabel("Folder", {exact:true}).fill("/work/vada");
     await page.getByLabel("Folder", {exact:true}).blur();
     await button("Start the session").click();
     await prompt.waitFor({state:"detached"});
@@ -326,7 +326,7 @@ const scenario: Scenario = {
       throw Error("Tab labels or directory did not match the automatic colors");
     }
     const folders = await page.locator(".dt-flow .dt-lines small").allTextContents();
-    if (folders.join(",") !== "orrery,orrery,atlas") throw Error("Missing tab directories: " + folders);
+    if (folders.join(",") !== "vada,vada,atlas") throw Error("Missing tab directories: " + folders);
     await shot("colored");
     await button("Search open tabs").click();
     await shot("many");

@@ -50,7 +50,7 @@ test("FixtureWorld: every pane sits on host halyard but kelp's, which sits on ho
   assert.deepEqual(elsewhere, [["brine", "Kelp bed survey importer"]]);
 });
 
-test("FixtureWorld: the conversations sit in the directories lighthouse, tidepool, commonframe, almanac, orrery, orchard, kelp and the home directory", () => {
+test("FixtureWorld: the conversations sit in the directories lighthouse, tidepool, commonframe, almanac, vada, orchard, kelp and the home directory", () => {
   const projects = [...new Set(rows.map((row) => row.project))].sort();
   assert.deepEqual(projects, [
     "/home/owner",
@@ -58,8 +58,8 @@ test("FixtureWorld: the conversations sit in the directories lighthouse, tidepoo
     "/home/owner/code/kelp",
     "/home/owner/code/lighthouse",
     "/home/owner/code/orchard",
-    "/home/owner/code/orrery",
     "/home/owner/code/tidepool",
+    "/home/owner/code/vada",
     "/home/owner/work/commonframe",
   ]);
 });
@@ -82,7 +82,7 @@ const conversations: [title: string, state: string, dir: string, project: string
   ["Merging main into the story-out client branch", "waiting", "commonframe", "/home/owner/work/commonframe"],
   ["Phase endpoint returns ISO dates", "done", "almanac", "/home/owner/code/almanac"],
   ["The 2027 ephemeris import", "interrupted", "almanac", "/home/owner/code/almanac"],
-  ["Follow-ups from the round-5 review", "done", "orrery", "/home/owner/code/orrery"],
+  ["Follow-ups from the round-5 review", "done", "vada", "/home/owner/code/vada"],
   ["Parser tests for nested scion grafting", "done", "orchard", "/home/owner/code/orchard"],
   ["Kelp bed survey importer", "failed", "kelp", "/home/owner/code/kelp"],
   ["Swapping the phone’s font for a subset", "waiting", "the home directory", "/home/owner"],
@@ -116,11 +116,11 @@ for (const [title, changed, summary] of archivedSessions) {
   });
 }
 
-test('FixtureWorld: "zsh" is a terminal pane with no state in orrery', () => {
+test('FixtureWorld: "zsh" is a terminal pane with no state in vada', () => {
   const row = titled("zsh");
   assert.equal(row.kind, "pane");
   assert.equal(row.state, "");
-  assert.equal(row.project, "/home/owner/code/orrery");
+  assert.equal(row.project, "/home/owner/code/vada");
 });
 
 test("FixtureWorld: \"Why the roster page is slow past forty shifts\" changed four minutes before the fixtures' instant", () => {
@@ -158,9 +158,9 @@ test("InboxTree: Tide table cache warm-up is listed in the inbox and not in the 
   assert.deepEqual([listed(inboxTree), listed(archivedTree)], [true, false]);
 });
 
-test("InboxTree: pane %12 has the orrery_id sess-beacon-12, whose Session is listed unarchived, so its row archives as that session", () => {
+test("InboxTree: pane %12 has the session ID sess-beacon-12, whose Session is listed unarchived, so its row archives as that session", () => {
   const session = sampleSlices.sessions.sessions.find((candidate) => candidate.id === "sess-beacon-12");
   const row = rows.find((candidate) => candidate.key === "pane:halyard:%12");
-  assert.deepEqual([session?.pane, session?.archived], ["%12", false], "the Session of the orrery_id is listed for pane %12");
+  assert.deepEqual([session?.pane, session?.archived], ["%12", false], "pane %12's session is listed and unarchived");
   assert.deepEqual([row?.archiveId, row?.archiveKind, row?.archived], ["sess-beacon-12", "session", false]);
 });

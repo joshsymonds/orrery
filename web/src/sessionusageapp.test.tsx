@@ -111,8 +111,8 @@ function emit(stream: Stream, message: object): void {
 }
 
 // sessionRow is the pane row the middle conversation draws, whose session is archiveId and whose state is state. Its usage
-// is read by archiveId, which is the orrery session id, not the pane's own id.
-function sessionRow(state: string, archiveId = "orr-api"): Row {
+// is read by archiveId, which is the session ID, not the pane's own id.
+function sessionRow(state: string, archiveId = "sess-api"): Row {
   return {
     key: "api",
     id: "api",
@@ -138,7 +138,7 @@ function sessionRow(state: string, archiveId = "orr-api"): Row {
 // sessionListRow is a Sessions.List row, whose conversation is the session's own: its activity lines, and so its list
 // panels, are drawn, which a pane's are not. Its stream is watched by its session id, and its usage by the same id.
 function sessionListRow(): Row {
-  return { ...sessionRow("working"), key: "sess", id: "orr-api", kind: "session", label: "api" };
+  return { ...sessionRow("working"), key: "sess", id: "sess-api", kind: "session", label: "api" };
 }
 
 interface Setup {
@@ -166,13 +166,13 @@ async function withApp(signal: AbortSignal, setup: Setup, check: (harness: Harne
   const container = document.createElement("div");
   document.body.append(container);
   const transport = fakeTransport(setup.answers);
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: transport.fetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: transport.fetch }));
   const draw = async (rows: Row[]) => {
     await act(() => {
       render(<App rows={rows} now={now} clients={clients} host={denHost} />, container);
     });
   };
-  const rows = [setup.row ?? sessionRow("working", setup.archiveId ?? "orr-api")];
+  const rows = [setup.row ?? sessionRow("working", setup.archiveId ?? "sess-api")];
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
       render(null, container);
@@ -328,7 +328,7 @@ test("SessionUsageReadout", async (t) => {
       await answered(st.signal, transport, 0);
       assert.ok(readoutOf(container) !== null, "the readout is drawn once the read answers");
       assert.equal(transport.reads.length, 1, "opening the conversation reads its totals once");
-      assert.equal(transport.reads[0].session, "orr-api", "the read names the row's archiveId");
+      assert.equal(transport.reads[0].session, "sess-api", "the read names the row's archiveId");
     }));
 
   await t.test("a turn's end reads the totals again, and the readout shows that read", (st) =>
@@ -340,7 +340,7 @@ test("SessionUsageReadout", async (t) => {
       await setRows([sessionRow("idle")]);
       await answered(st.signal, transport, 1);
       assert.equal(transport.reads.length, 2, "the turn's end is a second read, and no more");
-      assert.equal(transport.reads[1].session, "orr-api");
+      assert.equal(transport.reads[1].session, "sess-api");
       assert.equal(readoutOf(container)?.textContent, "usage $1.40", "the readout shows the second read's total");
     }));
 
@@ -411,7 +411,7 @@ test("SessionUsagePanel", async (t) => {
         container,
         transport,
         { background: [{ id: "a1", type: "agent", status: "running" }] },
-        "orr-api",
+        "sess-api",
       );
       await answered(st.signal, transport, 0);
       const card = () => container.querySelector('article.held-card:not([data-move="leave"])');

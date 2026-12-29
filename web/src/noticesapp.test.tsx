@@ -139,7 +139,7 @@ function json(body: unknown): Response {
 }
 
 function clientsFor(server: FakeServer): ReturnType<typeof createClients> {
-  return createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
+  return createClients(createTransport({ baseUrl: "https://vada.test", fetch: server.fetch }));
 }
 
 // itemSeq numbers the items the tests send on the inbox stream, in the order they are sent.

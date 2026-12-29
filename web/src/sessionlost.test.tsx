@@ -96,11 +96,11 @@ test("SessionLost: a session notice whose state is lost leads with a lost glyph 
   const fields: NoticeFields = {
     key: create(NoticeKeySchema, { session: "sess-7" }),
     state: "lost",
-    title: "orrery · widgets",
+    title: "vada · widgets",
   };
   assert.deepEqual(noticeHead(fields, []), {
     lead: { kind: "glyph", state: "lost" },
-    dir: "orrery",
+    dir: "vada",
     what: "lost its process",
     tone: "",
   });

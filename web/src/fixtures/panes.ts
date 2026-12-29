@@ -53,11 +53,11 @@ export const reply = (time: bigint, text: string): ItemInit => ({ kind: "reply",
 
 // donePane is a pane whose turn has ended: its state is done, and its summary is the line its row draws as its title.
 const donePane = (
-  n: number, session: string, cwd: string, summary: string, changed: bigint, seen: bigint, orreryId = "",
+  n: number, session: string, cwd: string, summary: string, changed: bigint, seen: bigint, sessionId = "",
 ): PaneInit => ({
   id: `%${n}`, host: "halyard", session, pane: n, cwd, command: "claude", state: "done", summary, label: summary,
   changed, seen, question: "", context: "", activity: changed, tool: "", claudeSession: claudeSession(n),
-  questionHash: "", newestReply: changed, lastTurnEnd: changed, orreryId,
+  questionHash: "", newestReply: changed, lastTurnEnd: changed, orreryId: sessionId,
 });
 
 const lampPrompt = "The uploader loses readings whenever the collector is unreachable. Make it retry, and spool to disk when retrying is not enough.";
@@ -232,11 +232,11 @@ const paneStale: PaneInit = {
   seen: at("@-5d 14:42"), question: staleQuestion, context: "", activity: at("@-5d 14:41"), tool: "",
   claudeSession: claudeSession(21), questionHash: "qh-stale-1", newestReply: at("@-5d 14:20"), lastTurnEnd: at("@-5d 14:20"),
 };
-const paneFollow = donePane(22, "orrery", "/home/owner/code/orrery", "Follow-ups from the round-5 review", at("@14:21"), at("@14:22"), "sess-follow-22");
+const paneFollow = donePane(22, "vada", "/home/owner/code/vada", "Follow-ups from the round-5 review", at("@14:21"), at("@14:22"), "sess-follow-22");
 // A terminal pane with no state: its command is zsh, and it has a Claude session, so the inbox keeps its row with no
 // second line. A pane with no Claude session and no unbound mark makes no row at all.
 const paneShell: PaneInit = {
-  id: "%23", host: "halyard", session: "orrery", pane: 23, cwd: "/home/owner/code/orrery", command: "zsh",
+  id: "%23", host: "halyard", session: "vada", pane: 23, cwd: "/home/owner/code/vada", command: "zsh",
   state: "", summary: "zsh", label: "zsh", changed: at("@11:41"), seen: at("@11:41"), question: "", context: "",
   activity: at("@11:41"), tool: "", claudeSession: claudeSession(23), questionHash: "", newestReply: 0n, lastTurnEnd: 0n,
 };

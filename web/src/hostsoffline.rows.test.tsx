@@ -84,7 +84,7 @@ function clients(): ReturnType<typeof createClients> {
     }
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
   };
-  return createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
+  return createClients(createTransport({ baseUrl: "https://vada.test", fetch }));
 }
 
 // drawn mounts the App at a desk width over the rows, with den heard heardAgo seconds before now, in a fresh

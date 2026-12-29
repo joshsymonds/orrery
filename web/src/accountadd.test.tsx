@@ -68,11 +68,11 @@ async function withPage(
 // seed is the fixture's accounts and registry.
 const seed: AccountsSeed = { accounts: seedAccounts, registry: seedRegistry };
 
-// oatToken is an invented setup-token, which the form takes. apiKeyToken is an invented API key, which orreryd refuses.
+// oatToken is an invented setup-token, which the form takes. apiKeyToken is an invented API key, which vadad refuses.
 const oatToken = "sk-ant-oat01-invented-token-one";
 const apiKeyToken = "sk-ant-api03-invented-token-two";
 
-// apiKeyRefusal is orreryd's message for an API key pasted where a setup-token belongs, which serve passes through.
+// apiKeyRefusal is vadad's message for an API key pasted where a setup-token belongs, which serve passes through.
 const apiKeyRefusal = "That is an API key, not a setup-token. A setup-token starts sk-ant-oat.";
 
 // newId is the id the fake gives the first account added to it: 32 hex digits, ending in 1.
@@ -328,7 +328,7 @@ test("AccountsWebAdd: Cancel closes the form, empties every field and sends noth
   });
 });
 
-test("AccountsWebAdd: an Add refused for an invented API key draws Not added with orreryd's reason and Nothing changed, and keeps the form as drawn", async (t) => {
+test("AccountsWebAdd: an Add refused for an invented API key draws Not added with vadad's reason and Nothing changed, and keeps the form as drawn", async (t) => {
   await withPage(t, seed, async ({ container, fake, settle }) => {
     fake.refuseNext("Accounts.Add", Code.InvalidArgument, apiKeyRefusal);
     await press(headAddButton(container));

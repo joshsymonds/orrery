@@ -80,7 +80,7 @@ interface Setup {
 
 // draw renders App over the setup into container.
 function draw(container: HTMLElement, setup: Setup): Promise<void> {
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: fakeFetch }));
   return act(() => {
     render(
       <App

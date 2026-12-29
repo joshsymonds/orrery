@@ -1,4 +1,4 @@
-# Orrery desktop tabs
+# Vada desktop tabs
 
 A browser wireframe for the Linux shell. Open `index.html` through a server rooted at `web/visual`.
 The tab strip lives outside the page. The Inbox is a facsimile with example conversations.

@@ -10,10 +10,10 @@ const paths={
   undo:'M4 12a8 8 0 1 1 2 6M4 5v7h7M12 8v5l3 2', more:'M5 12h.2M12 12h.2M19 12h.2',
   down:'M6 9l6 6 6-6', check:'M4 12l5 5 11-11', duplicate:'M8 8h12v12H8zM4 15V4h11',
   folder:'M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM3 10h18',
-  mark:'M7 13a5 5 0 1 0 10-2 5 5 0 1 0-10 2 M3 18C-2 10 16-2 21 6S6 26 3 18 M18 16h.2',
   grip:'M9 6h.1m6 0h.1M9 12h.1m6 0h.1M9 18h.1m6 0h.1', left:'M14 6l-6 6 6 6',
 }
 function icon(name){
+ if(name==='mark')return $('#ribbon').innerHTML
  return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="'+(['more','grip'].includes(name)?3:1.7)+'">'+
     '<path d="'+paths[name]+'"/></svg>'
 }
@@ -255,7 +255,7 @@ function reader(w,t){
  }
  const side='<aside><div class="mast">'+icon('mark')+'Inbox'+btn('find','Find a conversation','search')+'</div>'+
  projects.map(pr=>'<h3>'+icon('folder')+pr+'<small>'+current.filter(k=>info(k).project===pr).length+'</small></h3>'+current.filter(k=>info(k).project===pr).map(preview).join('')).join('')+'</aside>'
- const msgs=examples[key]||[['You','How’s it going with '+p.title.toLowerCase()+'?'],['Orrery',cases[key][4]]]
+ const msgs=examples[key]||[['You','How’s it going with '+p.title.toLowerCase()+'?'],['Vada',cases[key][4]]]
  v.innerHTML='<div class="reader">'+(home?side:'')+'<section class="convo"><header>'+
  (!home?btn('home','Go to Inbox','inbox'):'')+'<div><h1 data-title="'+key+'">'+txt(sharedTitle(p))+'</h1><div class="meta"><span class="state '+p.status.split(' ')[0]+'"></span>'+p.status+'<span>~/Personal/'+p.project+'</span><span>'+p.source+'</span></div></div>'+
  '<div class="meters"><small>CPU <b>24%</b></small><small>RAM <b>18 GB</b></small></div>'+btn('copy','Open this conversation in a new tab','duplicate')+'</header>'+

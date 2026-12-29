@@ -1076,21 +1076,21 @@ test("InboxTree page/inbox-row-menu draws pane %12's row with its More menu open
       const labels = [...root.querySelectorAll('[data-key="pane:halyard:%12"] .row-menu-list [role="menuitem"] span')];
       assert.ok(
         labels.some((label) => label.textContent === "Archive"),
-        "pane %12's More menu offers Archive, since its row has an orrery_id",
+        "pane %12's More menu offers Archive, since its row has a session ID",
       );
     },
   );
 });
 
-test("InboxTree page/inbox-folded folds the orrery directory", (t) => {
+test("InboxTree page/inbox-folded folds the vada directory", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
     Page["inbox-folded"],
-    (root) => root.querySelector('button.fold[aria-label="Unfold orrery"]') !== null,
+    (root) => root.querySelector('button.fold[aria-label="Unfold vada"]') !== null,
     (root) => {
       assertNoFailure(root);
-      assertNone(root.querySelector('section.dir[aria-label="orrery"] .dir-kids'));
+      assertNone(root.querySelector('section.dir[aria-label="vada"] .dir-kids'));
     },
   );
 });

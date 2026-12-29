@@ -6,7 +6,7 @@ import type { DeviceStorage } from "./device";
 import { ackDelayMs, ackedStorageKey, retryDelayMs, watchInbox } from "./inboxtake";
 import { turn, until } from "./testwait";
 
-const origin = "https://orrery.test";
+const origin = "https://vada.test";
 const takePath = "/orrery.v1.Inbox/Take";
 const ackPath = "/orrery.v1.Inbox/Ack";
 

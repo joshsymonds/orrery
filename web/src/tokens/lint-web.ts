@@ -42,7 +42,7 @@ function tokens(): TokenSet {
 }
 
 // A font-family names one of the two faces, quoted. Any other family fails, in a declaration and in a face.
-const FAMILY = /\bfont-family\s*:(?!\s*"(?:Inter|Orrery Mono)")/;
+const FAMILY = /\bfont-family\s*:(?!\s*"(?:Inter|Vada Mono)")/;
 
 // What a sheet may not hold, each with the reason printed beside the line.
 const STRICT: readonly (readonly [RegExp, string])[] = [
@@ -52,7 +52,7 @@ const STRICT: readonly (readonly [RegExp, string])[] = [
   [/(?<![\w-])\d*\.?\d+r?em\b/, "an em or rem length: use a token"],
   [/(?<![\w-])\d*\.?\d+m?s\b/, "a duration: use a move or loop token"],
   [/\bfont-size\s*:/, "font-size: set font to a type token"],
-  [FAMILY, "font-family: set font to a type token, whose family is Inter or Orrery Mono"],
+  [FAMILY, "font-family: set font to a type token, whose family is Inter or Vada Mono"],
   [/\bline-height\s*:/, "line-height: the type token carries it"],
   [/\bfont-weight\s*:(?!\s*var\()/, "a raw font-weight: use --o-font-weight-*"],
   [/\bletter-spacing\s*:(?!\s*(var\(|0(?![.\d])|normal))/, "raw letter-spacing: use the label's tracking"],
@@ -79,7 +79,7 @@ export function lintCss(file: string, css: string): Problem[] {
     // A face names its family, which is one of the two faces; its weight and source are not component values.
     if (/^\s*@font-face/.test(text)) {
       if (FAMILY.test(text)) {
-        fail(line, "@font-face names a family other than Inter or Orrery Mono: a face is one of the two");
+        fail(line, "@font-face names a family other than Inter or Vada Mono: a face is one of the two");
       }
       return;
     }

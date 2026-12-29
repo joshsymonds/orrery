@@ -95,7 +95,7 @@ class FakeServer {
   );
 
   readonly clients: Clients = clientsOver(
-    createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }),
+    createTransport({ baseUrl: "https://vada.test", fetch: this.fetch }),
     this.inbox,
   );
 

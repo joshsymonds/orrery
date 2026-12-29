@@ -128,7 +128,7 @@ async function withApp(t: TestContext, setup: Setup, check: (shown: Shown) => vo
   window.happyDOM.setViewport({ width: setup.width ?? wideWidth, height: 800 });
   const container = document.createElement("div");
   document.body.append(container);
-  const transport = createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch });
+  const transport = createTransport({ baseUrl: "https://vada.test", fetch: fakeFetch });
   const clients = createClients(transport);
   const reports: Report[] = [];
   const teardown = teardownOnce(t.signal, async () => {

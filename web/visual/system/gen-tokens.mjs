@@ -3,7 +3,7 @@
 //   node gen-tokens.mjs --check         exit 1, naming each output that differs or is missing
 //   node gen-tokens.mjs --root <dir>    read <dir>/web/visual/system/tokens.json; write or check the five under <dir>
 // Outputs: tokens.css beside this file; web/src/tokens.css, the same variables for the web app;
-// web/src/tokens/rules.ts; desktop/accents.json; and the Android OrreryTokens.kt.
+// web/src/tokens/rules.ts; desktop/accents.json; and the Android VadaTokens.kt.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -196,7 +196,7 @@ function kotlinText() {
     `val alpha: Float = ${float(resolve(e.alpha))}`,
   ]));
   const typeBody = Object.entries(tokens.type).flatMap(([k, t]) => [
-    `val ${name(k)}: TextStyle = TextStyle(fontFamily = ${faceOf(k, t) === 'inter' ? 'OrreryInter' : 'OrreryMono'}, fontWeight = ${weightRef(t.weight)}, fontSize = ${t.size}.sp, lineHeight = ${t.line}.sp, letterSpacing = ${float(t.tracking)}.em)`,
+    `val ${name(k)}: TextStyle = TextStyle(fontFamily = ${faceOf(k, t) === 'inter' ? 'VadaInter' : 'VadaMono'}, fontWeight = ${weightRef(t.weight)}, fontSize = ${t.size}.sp, lineHeight = ${t.line}.sp, letterSpacing = ${float(t.tracking)}.em)`,
     `const val ${name(k)}Caps: Boolean = ${t.caps}`,
   ]);
   const ease = Object.entries(m.ease).map(([k, pts]) => `val ${name(k)}: Easing = CubicBezierEasing(${pts.map(float).join(', ')})`);
@@ -207,7 +207,7 @@ function kotlinText() {
     ...Object.entries(l).filter(([f]) => f !== 'ms').map(([f, v]) => `val ${name(k)}${cap(f)}: Float = ${float(v)}`),
   ]);
 
-  const top = block('object OrreryTokens', siblings([
+  const top = block('object VadaTokens', siblings([
     block('object Palette', colours(tokens.palette)),
     block('object Surface', colours(tokens.surface)),
     block('object Line', colours(tokens.line)),
@@ -301,7 +301,7 @@ const outputs = [
   ['web/visual/system/tokens.css', cssText(SYSTEM_HEAD)],
   ['web/src/tokens.css', cssText(`/* ${NOTE} */`)],
   ['web/src/tokens/rules.ts', rulesText()],
-  ['android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/theme/OrreryTokens.kt', kotlinText()],
+  ['android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/theme/VadaTokens.kt', kotlinText()],
 ];
 
 const matches = (file, text) => fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text;

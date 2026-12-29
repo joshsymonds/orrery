@@ -65,7 +65,7 @@ for index, interface in enumerate(("wl_compositor", "wl_shm", "zwlr_layer_shell_
 
 width, height = map(int, sys.argv[1:])
 send(4, 0, 7)  # create_surface
-send(6, 0, 8, 7, 0, 0, "orrery-test-bands")  # background, default output
+send(6, 0, 8, 7, 0, 0, "vada-test-bands")  # background, default output
 send(8, 0, width * 2, height)
 send(8, 1, 5)  # anchor top left
 send(8, 2, -1)  # ignore exclusive zones

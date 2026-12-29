@@ -65,7 +65,7 @@ class FakeServer {
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
   };
 
-  readonly clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: this.fetch }));
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -345,7 +345,7 @@ test("InboxTree: RowMenu: the Archived view's menu holds Unarchive and sends Con
     },
   ));
 
-test("ArchivePaneRow: a pane with no orrery_id opens a More menu with no Archive item, and A on it sends nothing", (t) =>
+test("ArchivePaneRow: a pane with no session ID opens a More menu with no Archive item, and A on it sends nothing", (t) =>
   withArchive(t.signal, { rows: [row({ key: "p", label: "pane", archiveId: "" })] }, async (container, fake) => {
     await openMenu(container, "p");
     assert.deepEqual(menuLabels(container, "p"), ["Open in a new window"], "the pane's menu holds no Archive");
@@ -355,7 +355,7 @@ test("ArchivePaneRow: a pane with no orrery_id opens a More menu with no Archive
     assert.deepEqual(rowKeys(container), ["p"]);
   }));
 
-test("ArchivePaneRow: a pane row with an orrery_id draws a ⋯ menu whose Archive sends Control.Archive with kind session and that id", (t) =>
+test("ArchivePaneRow: a pane row with a session ID draws a ⋯ menu whose Archive sends Control.Archive with kind session and that id", (t) =>
   withArchive(
     t.signal,
     { rows: [row({ key: "p1", id: "%3", archiveId: "sess-7", archiveKind: "session", label: "api" })] },
@@ -368,7 +368,7 @@ test("ArchivePaneRow: a pane row with an orrery_id draws a ⋯ menu whose Archiv
     },
   ));
 
-test("ArchivePaneRow: a pane whose Session is archived leaves the inbox, and shows in Archived with Unarchive that sends kind session and its orrery_id", (t) => {
+test("ArchivePaneRow: a pane whose Session is archived leaves the inbox, and shows in Archived with Unarchive that sends kind session and its session ID", (t) => {
   const rows = rowsFrom(
     [
       create(PaneSchema, {

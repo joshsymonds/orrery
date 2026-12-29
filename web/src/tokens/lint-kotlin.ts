@@ -13,10 +13,10 @@ export interface Problem {
 }
 
 // The Kotlin linted, repository-relative. theme/ holds the tokens and their motion, so it may name a Palette, a
-// MaterialTheme and a tween; the generated OrreryTokens.kt is exempt.
+// MaterialTheme and a tween; the generated VadaTokens.kt is exempt.
 const ui = "android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/";
 const theme = `${ui}theme/`;
-const generated = `${theme}OrreryTokens.kt`;
+const generated = `${theme}VadaTokens.kt`;
 
 const inScope = (path: string): boolean => path.startsWith(ui) && path.endsWith(".kt");
 
@@ -35,7 +35,7 @@ const rules: Rule[] = [
   { pattern: /\bColor\(/, why: "a colour literal; take the colour from a token" },
   { pattern: /\bMocha\w*/, why: "a hue; a component names a role" },
   {
-    pattern: /\bOrreryTokens\.Palette\b|\bPalette\./,
+    pattern: /\bVadaTokens\.Palette\b|\bPalette\./,
     why: "a hue outside ui/theme; a component names a role",
     applies: outsideTheme,
   },
@@ -56,12 +56,12 @@ const rules: Rule[] = [
   },
   {
     pattern: /\bFontFamily\(/,
-    why: "a font family built outside ui/theme; take Vada Sans, Orrery Mono or Inter from the theme",
+    why: "a font family built outside ui/theme; take Vada Sans, Vada Mono or Inter from the theme",
     applies: outsideTheme,
   },
   {
-    pattern: /\bR\.font\.(?!(?:orrery_mono|inter)_|vada_(?:black|bold)\b)\w+/,
-    why: "a font resource outside the approved Vada Sans, Orrery Mono and Inter faces",
+    pattern: /\bR\.font\.(?!(?:vada_mono|inter)_|vada_(?:black|bold)\b)\w+/,
+    why: "a font resource outside the approved Vada Sans, Vada Mono and Inter faces",
   },
   {
     pattern: /\bMaterialTheme\.(?:typography|colorScheme)\b/,
@@ -70,7 +70,7 @@ const rules: Rule[] = [
   },
 ];
 
-// The problems in a Kotlin text at a repository-relative path. A line wholly a // comment is skipped. OrreryTokens.kt
+// The problems in a Kotlin text at a repository-relative path. A line wholly a // comment is skipped. VadaTokens.kt
 // has none, since it is generated from the tokens. A path outside the ui is refused rather than passed.
 export function lintKotlin(path: string, text: string): Problem[] {
   if (!inScope(path)) throw new RangeError(`${path} is not a Kotlin file under the Android ui`);

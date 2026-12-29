@@ -110,7 +110,7 @@ function json(body: unknown): Response {
 }
 
 function clientsFor(server: FakeServer): ReturnType<typeof createClients> {
-  return createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
+  return createClients(createTransport({ baseUrl: "https://vada.test", fetch: server.fetch }));
 }
 
 // alertJson is an alert as the inbox holds it and sends it: under id, keyed by key as the inbox writes a key, titled

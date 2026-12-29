@@ -11,7 +11,7 @@ import { context } from "./rules";
 // The repository root. This file is bundled to web/build/tokens/, three directories below it.
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const tokens = JSON.parse(readFileSync(join(repo, "web/visual/system/tokens.json"), "utf8"));
-const kotlinPath = "android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/theme/OrreryTokens.kt";
+const kotlinPath = "android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/theme/VadaTokens.kt";
 
 const read = (rel: string): string => readFileSync(join(repo, rel), "utf8");
 const run = (args: string[]) =>
@@ -124,20 +124,21 @@ test("Shared tab colors on Android match the desktop swatches", () => {
   }
 });
 
-test("TokenGen: OrreryTokens has one nested object per top-level group of tokens.json, named for it, and no other at its top level", () => {
+test("TokenGen: VadaTokens has one nested object per top-level group of tokens.json, named for it, and no other at its top level", () => {
   const groups = Object.keys(tokens).filter((key) => key !== "meta").map((key) => key[0].toUpperCase() + key.slice(1));
-  const nested = [...kotlin().matchAll(/^ {4}object (\w+) \{$/gm)].map((m) => m[1]);
+  const top = bodyOf(kotlin(), "object VadaTokens {");
+  const nested = [...top.matchAll(/^ {4}object (\w+) \{$/gm)].map((m) => m[1]);
   assert.deepEqual(nested.sort(), groups.sort());
 });
 
-test("TokenGen: OrreryTokens.Ink holds ink.1 as one, every ink as a Color, and no other member", () => {
+test("TokenGen: VadaTokens.Ink holds ink.1 as one, every ink as a Color, and no other member", () => {
   const ink = members(bodyOf(kotlin(), "object Ink {"));
   assert.equal(ink.length, Object.keys(tokens.ink).length);
   assert.ok(ink.includes(`val one: Color = ${colour(tokens.palette[refName(tokens.ink["1"])])}`));
   for (const line of ink) assert.match(line, /^val \w+: Color = Color\(0xFF[0-9A-F]{6}\)$/);
 });
 
-test("TokenGen: every colour in OrreryTokens is a Color: Palette, Surface, Line, State, Level, Prose, Syntax and the solid Role and Series colours equal tokens.json's after its references", () => {
+test("TokenGen: every colour in VadaTokens is a Color: Palette, Surface, Line, State, Level, Prose, Syntax and the solid Role and Series colours equal tokens.json's after its references", () => {
   const kt = kotlin();
   for (const [objectName, group] of [
     ["Palette", "palette"],
@@ -163,7 +164,7 @@ test("TokenGen: every colour in OrreryTokens is a Color: Palette, Surface, Line,
   }
 });
 
-test("TokenGen: lengths are Dp: OrreryTokens.Space holds space.24 as twentyFour, and each space is a .dp equal to tokens.json's", () => {
+test("TokenGen: lengths are Dp: VadaTokens.Space holds space.24 as twentyFour, and each space is a .dp equal to tokens.json's", () => {
   const space = members(bodyOf(kotlin(), "object Space {"));
   assert.ok(space.includes(`val twentyFour: Dp = ${tokens.space["24"]}.dp`));
   const values = space.map((line) => {
@@ -174,7 +175,7 @@ test("TokenGen: lengths are Dp: OrreryTokens.Space holds space.24 as twentyFour,
   assert.deepEqual(values.sort((a, b) => a - b), (Object.values(tokens.space) as number[]).sort((a, b) => a - b));
 });
 
-test("TokenGen: every length in OrreryTokens is Dp: Radius, Size, Layout and Elevation's x, y and blur are .dp equal to tokens.json's, a Layout ...Ch is an Int, and each Z is a Float", () => {
+test("TokenGen: every length in VadaTokens is Dp: Radius, Size, Layout and Elevation's x, y and blur are .dp equal to tokens.json's, a Layout ...Ch is an Int, and each Z is a Float", () => {
   const kt = kotlin();
   for (const [objectName, group] of [["Radius", "radius"], ["Size", "size"]]) {
     const lengths = members(bodyOf(kt, `object ${objectName} {`)).map(dpOf);
@@ -210,12 +211,12 @@ test("TokenGen: every length in OrreryTokens is Dp: Radius, Size, Layout and Ele
   assert.deepEqual(z.sort(numeric), (Object.values(tokens.z) as number[]).sort(numeric), "Z is not tokens.json's z");
 });
 
-test("TokenGen: each type is a TextStyle in its face, OrreryInter or OrreryMono, with its size and line height in sp, weight and tracking, and its Caps Boolean beside it", () => {
+test("TokenGen: each type is a TextStyle in its face, VadaInter or VadaMono, with its size and line height in sp, weight and tracking, and its Caps Boolean beside it", () => {
   const lines = members(bodyOf(kotlin(), "object Type {"));
   for (const [name, t] of Object.entries(tokens.type) as [string, any][]) {
     const style = lines.find((line) => line.startsWith(`val ${name}: TextStyle = TextStyle(`));
     assert.ok(style, `${name} is not a TextStyle`);
-    assert.equal(argument(style, "fontFamily"), t.face === "inter" ? "OrreryInter" : "OrreryMono");
+    assert.equal(argument(style, "fontFamily"), t.face === "inter" ? "VadaInter" : "VadaMono");
     assert.equal(argument(style, "fontWeight"), `Font.Weight.${refName(t.weight)}`);
     assert.equal(argument(style, "fontSize"), `${t.size}.sp`);
     assert.equal(argument(style, "lineHeight"), `${t.line}.sp`);
@@ -281,7 +282,7 @@ test("TokenGen: each role and series colour has a Fill at alpha.tintFill and a L
   }
 });
 
-test("TokenGen: rule.context's limits and blocks are the same in rules.ts and in OrreryTokens.Rule, and equal tokens.json's", () => {
+test("TokenGen: rule.context's limits and blocks are the same in rules.ts and in VadaTokens.Rule, and equal tokens.json's", () => {
   const { limits, blocks } = tokens.rule.context;
   assert.deepEqual([...context.limits], limits);
   assert.equal(context.blocks, blocks);
@@ -308,7 +309,7 @@ test("TokenGen: a type whose face is neither inter nor mono stops the generator 
 // The custom properties of a generated stylesheet at rel, by name.
 const cssVars = (rel: string): Map<string, string> =>
   new Map([...read(rel).matchAll(/(--o-[a-z0-9-]+):\s*([^;]+);/g)].map((m): [string, string] => [m[1], m[2].trim()]));
-// The first family a font stack names, without its quotes: "Orrery Mono", ui-monospace names Orrery Mono.
+// The first family a font stack names, without its quotes: "Vada Mono", ui-monospace names Vada Mono.
 const firstFamily = (stack: string): string => stack.split(",")[0].trim().replace(/^"(.*)"$/, "$1");
 // The font resources a FontFamily val in Type.kt is built from, such as inter_regular.
 function fontsOf(family: string): string[] {
@@ -334,15 +335,15 @@ test("TypeScale: web/src/tokens.css sets label 12/16, small 13/18, body 15/22, t
   assert.deepEqual([...css.keys()].filter((name) => name.endsWith("-tracking")), ["--o-type-label-tracking"]);
 });
 
-test("TypeScale: OrreryTokens.Type sets label 12/16, small 13/18, body 15/22, title 18/24, display 28/34 and code 13/18 in sp, with no tracking but the label's, and code in OrreryMono", () => {
+test("TypeScale: VadaTokens.Type sets label 12/16, small 13/18, body 15/22, title 18/24, display 28/34 and code 13/18 in sp, with no tracking but the label's, and code in VadaMono", () => {
   const type = members(bodyOf(kotlin(), "object Type {"));
   const scale: [string, string, string, string, string][] = [
-    ["label", "12", "16", "OrreryMono", "0.06f.em"],
-    ["small", "13", "18", "OrreryInter", "0f.em"],
-    ["body", "15", "22", "OrreryInter", "0f.em"],
-    ["title", "18", "24", "OrreryInter", "0f.em"],
-    ["display", "28", "34", "OrreryInter", "0f.em"],
-    ["code", "13", "18", "OrreryMono", "0f.em"],
+    ["label", "12", "16", "VadaMono", "0.06f.em"],
+    ["small", "13", "18", "VadaInter", "0f.em"],
+    ["body", "15", "22", "VadaInter", "0f.em"],
+    ["title", "18", "24", "VadaInter", "0f.em"],
+    ["display", "28", "34", "VadaInter", "0f.em"],
+    ["code", "13", "18", "VadaMono", "0f.em"],
   ];
   for (const [name, size, line, family, tracking] of scale) {
     const style = type.find((l) => l.startsWith(`val ${name}: TextStyle = TextStyle(`));
@@ -354,7 +355,7 @@ test("TypeScale: OrreryTokens.Type sets label 12/16, small 13/18, body 15/22, ti
   }
 });
 
-test("TypeScale: layout meterCell is 160 and meterCellLine 136, in web/src/tokens.css and in OrreryTokens.Layout", () => {
+test("TypeScale: layout meterCell is 160 and meterCellLine 136, in web/src/tokens.css and in VadaTokens.Layout", () => {
   const css = cssVars("web/src/tokens.css");
   assert.equal(css.get("--o-layout-meter-cell"), "160px");
   assert.equal(css.get("--o-layout-meter-cell-line"), "136px");
@@ -380,25 +381,25 @@ test("TypeScale: the read measure is 70ch, and .running-brief and .ctx-note take
   }
 });
 
-test("TypeFaces: web/src/tokens.css resolves small, body, title and display through their var to the Inter family, and label and code to Orrery Mono", () => {
+test("TypeFaces: web/src/tokens.css resolves small, body, title and display through their var to the Inter family, and label and code to Vada Mono", () => {
   const css = cssVars("web/src/tokens.css");
   assert.equal(css.get("--o-font-inter"), '"Inter", system-ui, sans-serif');
-  for (const [level, family] of [["small", "Inter"], ["body", "Inter"], ["title", "Inter"], ["display", "Inter"], ["label", "Orrery Mono"], ["code", "Orrery Mono"]]) {
+  for (const [level, family] of [["small", "Inter"], ["body", "Inter"], ["title", "Inter"], ["display", "Inter"], ["label", "Vada Mono"], ["code", "Vada Mono"]]) {
     const face = /var\((--o-font-[a-z]+)\)$/.exec(css.get(`--o-type-${level}`) ?? "");
     assert.ok(face, `--o-type-${level} names no font family`);
     assert.equal(firstFamily(css.get(face[1]) ?? ""), family, `${level} does not resolve to ${family}`);
   }
 });
 
-test("TypeFaces: OrreryTokens.Type gives small, body, title and display OrreryInter and label and code OrreryMono, and Type.kt builds each family from its own files", () => {
+test("TypeFaces: VadaTokens.Type gives small, body, title and display VadaInter and label and code VadaMono, and Type.kt builds each family from its own files", () => {
   const type = members(bodyOf(kotlin(), "object Type {"));
   for (const [level, family, prefix] of [
-    ["small", "OrreryInter", "inter_"],
-    ["body", "OrreryInter", "inter_"],
-    ["title", "OrreryInter", "inter_"],
-    ["display", "OrreryInter", "inter_"],
-    ["label", "OrreryMono", "orrery_mono_"],
-    ["code", "OrreryMono", "orrery_mono_"],
+    ["small", "VadaInter", "inter_"],
+    ["body", "VadaInter", "inter_"],
+    ["title", "VadaInter", "inter_"],
+    ["display", "VadaInter", "inter_"],
+    ["label", "VadaMono", "vada_mono_"],
+    ["code", "VadaMono", "vada_mono_"],
   ]) {
     const style = type.find((l) => l.startsWith(`val ${level}: TextStyle = TextStyle(`));
     assert.ok(style, `${level} is not a TextStyle`);

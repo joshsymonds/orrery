@@ -19,7 +19,7 @@ const globalNames = [
 // message instead of walking the whole window and document until memory runs out.
 export function installTestDom(): Window {
   guardNodeAsserts();
-  const window = new Window({ url: "https://orrery.test/" });
+  const window = new Window({ url: "https://vada.test/" });
   const target = globalThis as unknown as Record<string, unknown>;
   target.window = window;
   target.document = window.document;
@@ -216,7 +216,7 @@ function nodeComparisons(loose: boolean): Record<string, NodeComparison> {
 }
 
 // guarded marks a node:assert module whose equal family guardNodeAsserts has wrapped.
-const guarded = Symbol("orrery.guardNodeAsserts");
+const guarded = Symbol("vada.guardNodeAsserts");
 
 // An assert function of the equal family, as node:assert declares it.
 type EqualFamily = (actual: unknown, expected: unknown, message?: string | Error) => void;

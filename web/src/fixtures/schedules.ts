@@ -1,4 +1,4 @@
-// The schedules a fixture serves, held in memory and changed as orreryd changes them: enough of the Schedules service to
+// The schedules a fixture serves, held in memory and changed as vadad changes them: enough of the Schedules service to
 // draw and drive the page. It starts no conversation and resolves no real timing.
 
 import { clone, create } from "@bufbuild/protobuf";

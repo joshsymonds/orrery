@@ -5,7 +5,7 @@ import { rowsFrom, type Row } from "./rows";
 // The fixed message shown when Panes.List fails. It never carries server text.
 const panesUnavailable = "panes unavailable";
 
-// loadRows reads the lists at once: the panes, the pane sessions, and the headless sessions orreryd runs, which only
+// loadRows reads the lists at once: the panes, the pane sessions, and the headless sessions vadad runs, which only
 // Sessions.ListHeadless lists. A failed Sessions.List leaves the panes and reports seq 0; a failed
 // Sessions.ListHeadless leaves the rest, as a failed Sessions.List does; a failed Panes.List is reported and leaves
 // the sessions. seq is the store position Sessions.List reported with its sessions, where a later Events.Watch resumes.

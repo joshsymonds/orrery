@@ -95,7 +95,7 @@ function projectOfTree(): Project {
       archiveId: "conv-work",
       label: "Lamp",
       state: "working",
-      tool: JSON.stringify({ name: "mcp__orrery__step_start", input: "scout", start: 900 }),
+      tool: JSON.stringify({ name: "mcp__vada__step_start", input: "scout", start: 900 }),
       changed: 990,
     }),
     makeRow({

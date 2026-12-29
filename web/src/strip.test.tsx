@@ -125,7 +125,7 @@ async function withStrip(
   const container = document.createElement("div");
   document.body.append(container);
   const transport = fakeTransport();
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: transport.fetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: transport.fetch }));
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
       render(null, container);

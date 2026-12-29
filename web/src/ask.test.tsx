@@ -347,7 +347,7 @@ test("Decline: Archive this session only with an archive target", async () => {
       },
     },
     async (container) => {
-      assert.equal(findButton(container, "Archive this session"), undefined, "a pane with no orrery id draws Archive");
+      assert.equal(findButton(container, "Archive this session"), undefined, "a pane with no session ID draws Archive");
       assert.equal(archives, 1);
     },
   );

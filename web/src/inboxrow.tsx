@@ -228,7 +228,7 @@ export function waitingText(row: Row): string {
   return row.kind === "session" && row.summary !== "" ? row.summary : "waits on you";
 }
 
-// shortName reads a tool name by the part after its last "__", so mcp__orrery__step_start reads as step_start.
+// shortName reads a tool name by the part after its last "__", so mcp__vada__step_start reads as step_start.
 export function shortName(name: string): string {
   const at = name.lastIndexOf("__");
   return at < 0 ? name : name.slice(at + 2);

@@ -167,7 +167,7 @@ async function withDesk(
   const container = document.createElement("div");
   document.body.append(container);
   const server = fakeServer();
-  const clients = clientsOver(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }), server.inbox);
+  const clients = clientsOver(createTransport({ baseUrl: "https://vada.test", fetch: server.fetch }), server.inbox);
   // The page holds the alert book, and a report of seen alerts is applied to it and drawn, as main.tsx applies it.
   let book: AlertBook = listAlerts(emptyBook, setup.alerts ?? listed());
   const draw = () => {

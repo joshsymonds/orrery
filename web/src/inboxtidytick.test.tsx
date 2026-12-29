@@ -199,7 +199,7 @@ test("InboxTidyRowTick: with the event stream open, each tick lists the conversa
   const window = installTestDom();
   const root = document.createElement("div");
   const serve = fakeServe();
-  serve.setHeadless([headless(firstId, "gatehouse", false), headless(secondId, "orrery", false)]);
+  serve.setHeadless([headless(firstId, "gatehouse", false), headless(secondId, "vada", false)]);
   let stop: () => void = () => {};
   const teardown = teardownOnce(t.signal, async () => {
     stop();
@@ -230,7 +230,7 @@ test("InboxTidyRowTick: a row whose answer turns archived leaves the inbox on th
   const window = installTestDom();
   const root = document.createElement("div");
   const serve = fakeServe();
-  serve.setHeadless([headless(firstId, "gatehouse", false), headless(secondId, "orrery", false)]);
+  serve.setHeadless([headless(firstId, "gatehouse", false), headless(secondId, "vada", false)]);
   let stop: () => void = () => {};
   const teardown = teardownOnce(t.signal, async () => {
     stop();
@@ -239,7 +239,7 @@ test("InboxTidyRowTick: a row whose answer turns archived leaves the inbox on th
   try {
     stop = await openInbox(t, serve, root);
     await leaveFirst(root);
-    serve.setHeadless([headless(firstId, "gatehouse", true), headless(secondId, "orrery", false)]);
+    serve.setHeadless([headless(firstId, "gatehouse", true), headless(secondId, "vada", false)]);
     t.mock.timers.tick(pollMs);
     await calm(t, serve);
     assert.equal(rowOf(root, firstId), null, "the archived row is still in the inbox");
@@ -258,7 +258,7 @@ for (const failed of ["sessions", "headless"] as const) {
     const window = installTestDom();
     const root = document.createElement("div");
     const serve = fakeServe();
-    serve.setHeadless([headless(firstId, "gatehouse", false), headless(secondId, "orrery", false)]);
+    serve.setHeadless([headless(firstId, "gatehouse", false), headless(secondId, "vada", false)]);
     let stop: () => void = () => {};
     const teardown = teardownOnce(t.signal, async () => {
       stop();
@@ -267,7 +267,7 @@ for (const failed of ["sessions", "headless"] as const) {
     try {
       stop = await openInbox(t, serve, root);
       await leaveFirst(root);
-      serve.setHeadless([headless(firstId, "gatehouse", true), headless(secondId, "orrery", false)]);
+      serve.setHeadless([headless(firstId, "gatehouse", true), headless(secondId, "vada", false)]);
       serve.failing[failed] = true;
       t.mock.timers.tick(pollMs);
       await calm(t, serve);

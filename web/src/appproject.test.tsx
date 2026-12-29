@@ -104,7 +104,7 @@ async function withApp(
   const sent: string[] = [];
   const clients = createClients(
     createTransport({
-      baseUrl: "https://orrery.test",
+      baseUrl: "https://vada.test",
       fetch: (input, init) => {
         sent.push(new URL(new Request(input, init).url).pathname);
         return quietFetch(input, init);

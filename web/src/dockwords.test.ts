@@ -67,7 +67,7 @@ test("DockState: working shows the tool's short name and its arg, and the turn's
   const line = stateLine(
     facts({
       state: "working",
-      tool: { name: "mcp__orrery__step_start", arg: "go test", start: now - 20 },
+      tool: { name: "mcp__vada__step_start", arg: "go test", start: now - 20 },
       turnSince: now - 200,
       changed: now - 400,
     }),

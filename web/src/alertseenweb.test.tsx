@@ -97,7 +97,7 @@ function json(body: unknown): Response {
 }
 
 function clientsFor(server: FakeServer): ReturnType<typeof createClients> {
-  return createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
+  return createClients(createTransport({ baseUrl: "https://vada.test", fetch: server.fetch }));
 }
 
 // listenerSet is the listeners added for each event type, which emit calls in the order they were added.

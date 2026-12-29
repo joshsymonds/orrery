@@ -12,7 +12,7 @@ import type { QuotaKey } from "../usagequota";
 import type { QuotaView } from "../usagequotaview";
 
 const now = Number(at("@14:41"));
-const accounts = ["Personal","Studio","Research","Orrery","Projects","Sandbox","Archive","Lab","Writing","Backup"]
+const accounts = ["Personal","Studio","Research","Vada","Projects","Sandbox","Archive","Lab","Writing","Backup"]
   .map((name,i) => create(AccountSchema,{name,id:name,provider:"anthropic",plan:i%3 ? "Max" : "Pro",
     accessStatus:[2,6].includes(i) ? "expired" : i===8 ? "unknown" : "active", lastPingAt:BigInt(now-60*(i+1))}));
 const rows = bandRows({...noUsage,accounts,defaultAccount:accounts[0].id},now);

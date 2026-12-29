@@ -93,12 +93,12 @@ test("DockState: interrupting_since and turn_since are read from the stream as u
 
 test("DockState: a session's running call is its newest tool item that no later result answers", () => {
   const items = [
-    item({ kind: "tool", id: "call-a", tool: "mcp__orrery__step_start", input: "deploy", time: 10n }),
+    item({ kind: "tool", id: "call-a", tool: "mcp__vada__step_start", input: "deploy", time: 10n }),
     item({ kind: "tool", id: "call-b", tool: "Bash", input: "ls", time: 20n }),
     item({ kind: "result", id: "call-b", text: "ok" }),
   ];
   const facts = rowFacts(row({ kind: "session" }), conversation({ items }), false);
-  assert.deepEqual(facts.tool, { name: "mcp__orrery__step_start", arg: "deploy", start: 10 });
+  assert.deepEqual(facts.tool, { name: "mcp__vada__step_start", arg: "deploy", start: 10 });
 });
 
 test("DockState: a session has no running call once a result follows its tool item", () => {
@@ -111,9 +111,9 @@ test("DockState: a session has no running call once a result follows its tool it
 });
 
 test("DockState: a pane's tool is read from its tool JSON", () => {
-  const tool = JSON.stringify({ name: "mcp__orrery__step_start", input: "deploy the thing", start: 1234 });
+  const tool = JSON.stringify({ name: "mcp__vada__step_start", input: "deploy the thing", start: 1234 });
   const facts = rowFacts(row({ kind: "pane" }), conversation({ state: state({ pane: pane({ tool }) }) }), false);
-  assert.deepEqual(facts.tool, { name: "mcp__orrery__step_start", arg: "deploy the thing", start: 1234 });
+  assert.deepEqual(facts.tool, { name: "mcp__vada__step_start", arg: "deploy the thing", start: 1234 });
 });
 
 test("DockState: a pane's tool has an empty arg when its input is not a string", () => {

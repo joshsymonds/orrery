@@ -72,7 +72,7 @@ function answersFor(answers: Record<string, Answer>, unexpected: string[]): type
 
 function clientsWith(answers: Record<string, Answer>): { clients: ReturnType<typeof createClients>; unexpected: string[] } {
   const unexpected: string[] = [];
-  const transport = createTransport({ baseUrl: "https://orrery.test", fetch: answersFor(answers, unexpected) });
+  const transport = createTransport({ baseUrl: "https://vada.test", fetch: answersFor(answers, unexpected) });
   return { clients: createClients(transport), unexpected };
 }
 
@@ -200,7 +200,7 @@ test("both calls are in flight at once: the panes answer waits for the sessions 
     unexpected.push(path);
     return new Response("{}", { status: 404, headers: { "content-type": "application/json" } });
   };
-  const transport = createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch });
+  const transport = createTransport({ baseUrl: "https://vada.test", fetch: fakeFetch });
 
   const result = await loadRows(createClients(transport));
 

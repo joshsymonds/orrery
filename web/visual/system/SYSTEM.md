@@ -3,7 +3,7 @@
 One spec, three clients: the web at the desk, the web under 760 px, and the Android app. Lengths are px on the web and
 dp (sp for type) on Android, with the same numbers. `tokens.json` is the source; `gen-tokens.mjs` writes `tokens.css`.
 `just tokens` runs it and writes four files: `tokens.css`, `web/src/tokens.css`, `web/src/tokens/rules.ts` and
-`OrreryTokens.kt` in the Android theme package.
+`VadaTokens.kt` in the Android theme package.
 
 ## 0. The moves
 
@@ -107,7 +107,7 @@ series colour, and at warn or crit its value and bar take the level's. The conte
 
 ## 2. Type
 
-**Inter** sets the reading text: `small`, `body`, `title` and `display`. **Orrery Mono** (Maple Mono) sets the label and the code level: `label` and `code`. Italic is for emphasis and thoughts.
+**Inter** sets the reading text: `small`, `body`, `title` and `display`. **Vada Mono** (Maple Mono) sets the label and the code level: `label` and `code`. Italic is for emphasis and thoughts.
 
 **DM Sans** sets web and desktop headings at weight 900. Tab titles use 700 and switch to 900 on selection.
 The heading face keeps the size and line height of the underlying type level.

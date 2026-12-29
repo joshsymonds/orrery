@@ -19,7 +19,7 @@ import { turn, until as waitUntil } from "./testwait";
 // name carries the token SendingClearsOffScreen. Each test runs on a fake clock, so none waits on the real one.
 
 const now = 1000;
-const origin = "https://orrery.test";
+const origin = "https://vada.test";
 const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
 const sentText = "keep going";
 

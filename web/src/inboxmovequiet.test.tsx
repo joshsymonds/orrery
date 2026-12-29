@@ -100,7 +100,7 @@ async function withApp(t: TestContext, width: number, rows: Row[], check: (shown
   const container = document.createElement("div");
   document.body.append(container);
   const calls: Call[] = [];
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch(calls) }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: fakeFetch(calls) }));
   const teardown = teardownOnce(t.signal, async () => {
     await act(() => {
       render(null, container);

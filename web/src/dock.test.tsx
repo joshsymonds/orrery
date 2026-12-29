@@ -715,7 +715,7 @@ test("DockState: working shows the tool's short name, its arg and the turn's ela
   const facts = dockFacts({
     state: "working",
     turnSince: now - 85,
-    tool: { name: "mcp__orrery__step_start", arg: "deploy", start: now - 10 },
+    tool: { name: "mcp__vada__step_start", arg: "deploy", start: now - 10 },
   });
   await withDock(
     {

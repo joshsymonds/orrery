@@ -45,7 +45,7 @@ async function main(){
       assert:results.assert,trace,redact
     };
     stage="assertions";
-    if(mode==="combined") console.log("Revision",process.env.REVISION,"package",realpathSync(process.env.HOME+"/profile/bin/orrery-desktop"));
+    if(mode==="combined") console.log("Revision",process.env.REVISION,"package",realpathSync(process.env.HOME+"/profile/bin/vada-desktop"));
     await scenario.run(capture);
     results.finish();
     stage="controls";

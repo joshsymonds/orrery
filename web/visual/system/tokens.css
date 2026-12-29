@@ -160,7 +160,7 @@
   --o-group-rosewater: var(--o-palette-rosewater);
 
   /* type: one font shorthand per level, and the label's tracking */
-  --o-font-mono: "Orrery Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+  --o-font-mono: "Vada Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
   --o-font-inter: "Inter", system-ui, sans-serif;
   --o-font-weight-regular: 400;
   --o-font-weight-bold: 700;

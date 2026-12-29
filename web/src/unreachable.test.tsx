@@ -167,7 +167,7 @@ async function withApp(rows: Row[], check: (container: HTMLElement) => Promise<v
   const container = document.createElement("div");
   document.body.append(container);
   const calls = recording();
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: calls.fetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: calls.fetch }));
   try {
     await act(() => {
       render(<App rows={rows} now={now} clients={clients} host={status} />, container);

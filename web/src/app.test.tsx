@@ -140,7 +140,7 @@ class FakeServer {
     return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
   };
 
-  readonly clients: Clients = this.inbox.clients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients: Clients = this.inbox.clients(createTransport({ baseUrl: "https://vada.test", fetch: this.fetch }));
 
   // carry answers a message the inbox carries to the old call at path, once the gate the test holds for path opens.
   private async carry(path: string): Promise<object> {
@@ -3216,7 +3216,7 @@ function toastButton(container: HTMLElement): HTMLButtonElement {
   return button;
 }
 
-// paneArchiveRow is a waiting pane row whose archive id is its orrery_id, which its own id does not hold.
+// paneArchiveRow is a waiting pane row whose archive id is its session ID, which its own id does not hold.
 function paneArchiveRow(): Row {
   return row({
     key: "pane:box:%3",
@@ -3229,11 +3229,11 @@ function paneArchiveRow(): Row {
     changed: now - 240,
     seen: now - 240,
     archiveKind: "session",
-    archiveId: "orr-p",
+    archiveId: "sess-p",
   });
 }
 
-test("InboxTree: under 760px Archive from a pane row's sheet archives the pane's orrery_id, and Undo unarchives that id", (t) =>
+test("InboxTree: under 760px Archive from a pane row's sheet archives the pane's session ID, and Undo unarchives that id", (t) =>
   withApp(
     t.signal,
     { rows: [paneArchiveRow()] },
@@ -3241,11 +3241,11 @@ test("InboxTree: under 760px Archive from a pane row's sheet archives the pane's
       assert.equal(cursorKey(container), "pane:box:%3", "the cursor rests on the pane row");
       await archiveFromMore(container, "pane:box:%3");
       await until(t.signal, () => fake.callsTo(archivePath).length === 1, "the Archive call");
-      assert.deepEqual(fake.callsTo(archivePath)[0].body, { kind: "session", id: "orr-p" }, "Archive names the pane's archive id");
+      assert.deepEqual(fake.callsTo(archivePath)[0].body, { kind: "session", id: "sess-p" }, "Archive names the pane's archive id");
       await until(t.signal, () => toastText(container) === "Archived “pane work”.", "the toast");
       await clickElement(toastButton(container));
       await until(t.signal, () => fake.callsTo(unarchivePath).length === 1, "the Unarchive call");
-      assert.deepEqual(fake.callsTo(unarchivePath)[0].body, { kind: "session", id: "orr-p" }, "Undo names the same id");
+      assert.deepEqual(fake.callsTo(unarchivePath)[0].body, { kind: "session", id: "sess-p" }, "Undo names the same id");
       await until(t.signal, () => container.querySelector('[data-key="pane:box:%3"]') !== null, "the row back in the list");
     },
     600,

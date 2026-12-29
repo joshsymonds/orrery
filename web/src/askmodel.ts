@@ -141,7 +141,7 @@ function permissionQuestion(tool: string, detail: string): string {
   return tool === "Bash" && detail !== "" ? "Run this command?" : `Use ${tool}?`;
 }
 
-// archiveOf is the archive target of a row: none for a pane with no orrery id.
+// archiveOf is the archive target of a row: none for a pane with no session ID.
 function archiveOf(row: Row): AskModel["archive"] {
   return row.archiveKind === "none" ? null : { kind: row.archiveKind, id: row.archiveId };
 }

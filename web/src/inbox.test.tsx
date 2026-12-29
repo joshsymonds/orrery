@@ -76,7 +76,7 @@ async function withInbox(
   const window = installTestDom();
   const container = document.createElement("div");
   document.body.append(container);
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: quietFetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: quietFetch }));
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
       render(null, container);

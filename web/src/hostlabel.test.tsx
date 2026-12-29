@@ -53,8 +53,8 @@ const status: HostStatusResponse = create(HostStatusResponseSchema, {
   ],
 });
 
-// pane is an invented pane on host, running in cwd ("" for no directory), whose conversation is orreryId.
-function pane(id: string, host: string, cwd: string, orreryId = `conv-${id}`): Pane {
+// pane is an invented pane on host, running in cwd ("" for no directory), whose conversation is sessionId.
+function pane(id: string, host: string, cwd: string, sessionId = `conv-${id}`): Pane {
   return create(PaneSchema, {
     id,
     host,
@@ -65,7 +65,7 @@ function pane(id: string, host: string, cwd: string, orreryId = `conv-${id}`): P
     summary: `pane ${id}`,
     changed: BigInt(now - 60),
     seen: BigInt(now - 60),
-    orreryId,
+    orreryId: sessionId,
   });
 }
 

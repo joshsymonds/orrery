@@ -478,11 +478,31 @@ test("a prompt draws its markdown as elements inside its YOU block", () =>
     },
   ));
 
+test("only the Android client marks a saved prompt as coming from your phone", () =>
+  withReader(
+    {
+      conversation: conversation({
+        items: [
+          item({ kind: "prompt", time: 100n, client: "orrery-android", text: "From the phone" }),
+          item({ kind: "prompt", time: 101n, client: "orrery web", text: "From the browser" }),
+        ],
+      }),
+      seenAt: 0,
+      open: false,
+    },
+    (container) => {
+      const prompts = container.querySelectorAll(".block.you");
+      assert.equal(prompts.length, 2);
+      assert.equal(prompts[0].querySelector(".words")?.textContent, "· from your phone");
+      assertNone(prompts[1].querySelector(".words"));
+    },
+  ));
+
 test("an event prompt draws as an EVENT row with its text, and not as YOU", () =>
   withReader(
     {
       conversation: conversation({
-        items: [item({ kind: "prompt", time: 100n, sender: "event", text: "**orrery** build finished" })],
+        items: [item({ kind: "prompt", time: 100n, sender: "event", text: "**Vada** build finished" })],
       }),
       seenAt: 10_000,
       open: false,
@@ -491,7 +511,7 @@ test("an event prompt draws as an EVENT row with its text, and not as YOU", () =
       const event = container.querySelector<HTMLElement>(".t > .body > .event");
       assert.ok(event !== null, "the event is an event block");
       assert.equal(event.querySelector(".label")?.textContent, "EVENT");
-      assert.equal(event.querySelector("p > strong")?.textContent, "orrery", "the text draws as Markdown");
+      assert.equal(event.querySelector("p > strong")?.textContent, "Vada", "the text draws as Markdown");
       assert.equal(event.textContent?.includes("build finished"), true, "the whole text is shown");
       assert.equal(container.querySelector(".you") === null, true, "the event is not YOU");
     },
@@ -501,7 +521,7 @@ test("CronDeliver: a sender cron prompt draws as a labelled CRON row", () =>
   withReader(
     {
       conversation: conversation({
-        items: [item({ kind: "prompt", time: 100n, sender: "cron", text: "**orrery** check the build" })],
+        items: [item({ kind: "prompt", time: 100n, sender: "cron", text: "**Vada** check the build" })],
       }),
       seenAt: 10_000,
       open: false,
@@ -511,7 +531,7 @@ test("CronDeliver: a sender cron prompt draws as a labelled CRON row", () =>
       assert.ok(cron !== null, "the cron prompt is an event block");
       assert.equal(cron.querySelector(".label")?.textContent, "CRON");
       assertNone(cron.querySelector(".words"), "a cron names no words");
-      assert.equal(cron.querySelector("p > strong")?.textContent, "orrery", "the text draws as Markdown");
+      assert.equal(cron.querySelector("p > strong")?.textContent, "Vada", "the text draws as Markdown");
       assert.equal(cron.textContent?.includes("check the build"), true, "the whole text is shown");
       assertNone(container.querySelector(".you"), "the cron prompt is not YOU");
     },
@@ -2153,7 +2173,7 @@ test("TranscriptSearch: a match that Markdown splits across elements is marked o
 
 test("Find: an EVENT block's text is marked under a find query it contains, as the reply in the same transcript is", () => {
   const items = [
-    item({ kind: "prompt", time: 100n, sender: "event", text: "**orrery** build passed" }),
+    item({ kind: "prompt", time: 100n, sender: "event", text: "**Vada** build passed" }),
     item({ kind: "reply", time: 200n, text: "the build is green" }),
   ];
   return withReader(

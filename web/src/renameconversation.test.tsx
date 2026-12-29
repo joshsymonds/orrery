@@ -65,7 +65,7 @@ class FakeServer {
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
   };
 
-  readonly clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: this.fetch }));
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -147,9 +147,9 @@ function row(init: Partial<Row> & Pick<Row, "key">): Row {
   };
 }
 
-// withOrreryId is a pane row whose pane has an orrery_id, so it archives as its session and renames as its pane.
-function withOrreryId(init: Partial<Row> & Pick<Row, "key">): Row {
-  return row({ archiveKind: "session", archiveId: `orr-${init.key}`, ...init });
+// withSessionId is a pane row whose pane has a session ID, so it archives as its session and renames as its pane.
+function withSessionId(init: Partial<Row> & Pick<Row, "key">): Row {
+  return row({ archiveKind: "session", archiveId: `sess-${init.key}`, ...init });
 }
 
 // headless is a headless session row, which archives as a headless session and renames as its session.
@@ -265,11 +265,11 @@ const headKey = "session:h1";
 const plainKey = "pane:box:%4";
 const listedKey = "session:s1";
 
-test("RenameConversation: the More menu of a pane row with an orrery_id and of a headless row holds Rename", (t) =>
+test("RenameConversation: the More menu of a pane row with a session ID and of a headless row holds Rename", (t) =>
   withInbox(
     t.signal,
     [
-      withOrreryId({ key: paneKey, id: "%3", label: "notes" }),
+      withSessionId({ key: paneKey, id: "%3", label: "notes" }),
       headless({ key: headKey, id: "h1", label: "docs" }),
     ],
     async (container) => {
@@ -280,7 +280,7 @@ test("RenameConversation: the More menu of a pane row with an orrery_id and of a
     },
   ));
 
-test("RenameConversation: a pane row with no orrery_id, and a Sessions.List row, have no Rename", (t) =>
+test("RenameConversation: a pane row with no session ID, and a Sessions.List row, have no Rename", (t) =>
   withInbox(
     t.signal,
     [
@@ -298,7 +298,7 @@ test("RenameConversation: a pane row with no orrery_id, and a Sessions.List row,
   ));
 
 test("RenameConversation: Rename opens the field holding the current title", (t) =>
-  withInbox(t.signal, [withOrreryId({ key: paneKey, id: "%3", label: "notes" })], async (container) => {
+  withInbox(t.signal, [withSessionId({ key: paneKey, id: "%3", label: "notes" })], async (container) => {
     await openMenu(container, paneKey);
     await click(menuItem(container, paneKey, "Rename"));
     assert.equal(fieldInput(container).value, "notes");
@@ -306,7 +306,7 @@ test("RenameConversation: Rename opens the field holding the current title", (t)
   }));
 
 test("RenameConversation: saving a pane's Rename calls Panes.Rename with its pane, host and title, and the row draws the new title", (t) =>
-  withInbox(t.signal, [withOrreryId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake, lists) => {
+  withInbox(t.signal, [withSessionId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake, lists) => {
     await openMenu(container, paneKey);
     await click(menuItem(container, paneKey, "Rename"));
     await typeTitle(container, "renamed notes");
@@ -330,7 +330,7 @@ test("RenameConversation: saving a headless session's Rename calls Control.Renam
   }));
 
 test("RenameConversation: a refused call shows its reason in the field, which stays open, and the row keeps its title", (t) =>
-  withInbox(t.signal, [withOrreryId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake, lists) => {
+  withInbox(t.signal, [withSessionId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake, lists) => {
     fake.refuse.set(panesRenamePath, refusedText);
     await openMenu(container, paneKey);
     await click(menuItem(container, paneKey, "Rename"));
@@ -344,7 +344,7 @@ test("RenameConversation: a refused call shows its reason in the field, which st
   }));
 
 test("RenameConversation: a call with no answer says it could not tell, keeps the field open, and lists the rows again", (t) =>
-  withInbox(t.signal, [withOrreryId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake, lists) => {
+  withInbox(t.signal, [withSessionId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake, lists) => {
     fake.dropNext.add(panesRenamePath);
     await openMenu(container, paneKey);
     await click(menuItem(container, paneKey, "Rename"));
@@ -356,7 +356,7 @@ test("RenameConversation: a call with no answer says it could not tell, keeps th
   }));
 
 test("RenameConversation: a blank title cannot be saved, and Enter in it sends nothing", (t) =>
-  withInbox(t.signal, [withOrreryId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake) => {
+  withInbox(t.signal, [withSessionId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake) => {
     await openMenu(container, paneKey);
     await click(menuItem(container, paneKey, "Rename"));
     await typeTitle(container, "   ");
@@ -368,7 +368,7 @@ test("RenameConversation: a blank title cannot be saved, and Enter in it sends n
   }));
 
 test("RenameConversation: Enter in the field saves its title", (t) =>
-  withInbox(t.signal, [withOrreryId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake) => {
+  withInbox(t.signal, [withSessionId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake) => {
     await openMenu(container, paneKey);
     await click(menuItem(container, paneKey, "Rename"));
     await typeTitle(container, "  entered  ");
@@ -378,7 +378,7 @@ test("RenameConversation: Enter in the field saves its title", (t) =>
   }));
 
 test("RenameConversation: Escape cancels the field with no call, and the row keeps its title", (t) =>
-  withInbox(t.signal, [withOrreryId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake) => {
+  withInbox(t.signal, [withSessionId({ key: paneKey, id: "%3", label: "notes" })], async (container, fake) => {
     await openMenu(container, paneKey);
     await click(menuItem(container, paneKey, "Rename"));
     await typeTitle(container, "dropped");

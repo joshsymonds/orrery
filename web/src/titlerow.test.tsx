@@ -30,7 +30,7 @@ function countOf(root: ParentNode, selector: string): number {
 test("‹ is a button labelled back that calls onBack once, and calls no crumb", async () => {
   let backs = 0;
   let goes = 0;
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => (goes += 1) }, { label: "Rota export" }];
+  const crumbs: Crumb[] = [{ label: "vada", onGo: () => (goes += 1) }, { label: "Rota export" }];
   await withRow(
     <TitleRow
       crumbs={crumbs}
@@ -54,7 +54,7 @@ test("each crumb but the last calls its own onGo, and the last crumb calls nothi
   const went: string[] = [];
   let backs = 0;
   const crumbs: Crumb[] = [
-    { label: "orrery", onGo: () => went.push("orrery") },
+    { label: "vada", onGo: () => went.push("vada") },
     { label: "Rota export", onGo: () => went.push("Rota export") },
     { label: "Usage", onGo: () => went.push("Usage") },
   ];
@@ -69,16 +69,16 @@ test("each crumb but the last calls its own onGo, and the last crumb calls nothi
       const buttons = container.querySelectorAll<HTMLButtonElement>(".crumbs button.crumb");
       assert.equal(buttons.length, 2);
       buttons[0]?.click();
-      assert.deepEqual(went, ["orrery"]);
+      assert.deepEqual(went, ["vada"]);
       buttons[1]?.click();
-      assert.deepEqual(went, ["orrery", "Rota export"]);
+      assert.deepEqual(went, ["vada", "Rota export"]);
       assert.equal(backs, 0);
     },
   );
 });
 
 test("the last crumb is the page: a span marked aria-current page, not a button", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
+  const crumbs: Crumb[] = [{ label: "vada", onGo: () => {} }, { label: "Usage" }];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} />, (container) => {
     assert.equal(textOf(container, ".crumbs .here"), "Usage");
     assert.equal(container.querySelector(".crumbs .here")?.tagName ?? null, "SPAN");
@@ -98,12 +98,12 @@ test("a crumb with no handler is a plain label, and a crumb with one is a button
 
 test("the crumbs read as one line, a › between each", async () => {
   const crumbs: Crumb[] = [
-    { label: "orrery", onGo: () => {} },
+    { label: "vada", onGo: () => {} },
     { label: "Rota export", onGo: () => {} },
     { label: "Usage" },
   ];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} />, (container) => {
-    assert.equal(textOf(container, ".crumbs")?.replace(/\s+/g, " ").trim(), "orrery › Rota export › Usage");
+    assert.equal(textOf(container, ".crumbs")?.replace(/\s+/g, " ").trim(), "vada › Rota export › Usage");
     assert.equal(countOf(container, ".crumbs .sep"), 2);
     assert.equal(textOf(container, ".crumbs .sep"), "›");
   });
@@ -125,7 +125,7 @@ test("the page crumb carries its whole text as its title, so a title cut short r
 });
 
 test("the state shows when it is given, with its glyph before it when one is", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
+  const crumbs: Crumb[] = [{ label: "vada", onGo: () => {} }, { label: "Usage" }];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="running" glyph="working" />, (container) => {
     assert.equal(textOf(container, ".state"), "running");
     assert.equal(container.querySelector(".state")?.previousElementSibling?.getAttribute("data-state") ?? null, "working");
@@ -133,7 +133,7 @@ test("the state shows when it is given, with its glyph before it when one is", a
 });
 
 test("the state shows nothing when it is empty or not given", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
+  const crumbs: Crumb[] = [{ label: "vada", onGo: () => {} }, { label: "Usage" }];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="" />, (container) => {
     assert.equal(container.querySelector(".state") !== null, false);
   });
@@ -143,7 +143,7 @@ test("the state shows nothing when it is empty or not given", async () => {
 });
 
 test("children show inside .acts", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
+  const crumbs: Crumb[] = [{ label: "vada", onGo: () => {} }, { label: "Usage" }];
   await withRow(
     <TitleRow crumbs={crumbs} onBack={() => {}}>
       <button type="button" class="pause">
@@ -163,7 +163,7 @@ test("children show inside .acts", async () => {
 });
 
 test("the row holds its parts in order on its first line, under a header, and the strip on a line of its own", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
+  const crumbs: Crumb[] = [{ label: "vada", onGo: () => {} }, { label: "Usage" }];
   await withRow(
     <TitleRow crumbs={crumbs} onBack={() => {}} state="running" strip={<div class="pane-strip" />}>
       <button type="button">Pause</button>
@@ -184,9 +184,9 @@ test("the row holds its parts in order on its first line, under a header, and th
 });
 
 test("markup in a label or a state shows as text, not as elements", async () => {
-  const crumbs: Crumb[] = [{ label: "<b>orrery</b>", onGo: () => {} }, { label: "<i>usage</i>" }];
+  const crumbs: Crumb[] = [{ label: "<b>vada</b>", onGo: () => {} }, { label: "<i>usage</i>" }];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="<u>running</u>" />, (container) => {
-    assert.equal(textOf(container, ".crumb"), "<b>orrery</b>");
+    assert.equal(textOf(container, ".crumb"), "<b>vada</b>");
     assert.equal(textOf(container, ".here"), "<i>usage</i>");
     assert.equal(textOf(container, ".state"), "<u>running</u>");
     assert.equal(countOf(container, "b, i, u"), 0);

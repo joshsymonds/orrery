@@ -16,7 +16,7 @@ const cli = join(repo, "web/src/tokens/lint-kotlin.ts");
 const ui = "android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/";
 const screen = `${ui}Screen.kt`;
 const theme = `${ui}theme/Motion.kt`;
-const generated = `${ui}theme/OrreryTokens.kt`;
+const generated = `${ui}theme/VadaTokens.kt`;
 
 const fixture = (...lines: string[]): string => lines.join("\n");
 // The "path:line" of each problem lintKotlin finds in a fixture.
@@ -45,9 +45,13 @@ test("TokenLint: a Mocha. name and a MochaX identifier fail on their lines", () 
   assert.deepEqual(where(screen, text), [`${screen}:1`, `${screen}:2`]);
 });
 
-test("TokenLint: OrreryTokens.Palette and Palette. fail outside ui/theme, and pass inside it", () => {
-  const text = fixture("val red = OrreryTokens.Palette.red", "val pink = Palette.pink");
-  assert.deepEqual(where(screen, text), [`${screen}:1`, `${screen}:2`]);
+test("TokenLint: VadaTokens.Palette and Palette. fail outside ui/theme, and pass inside it", () => {
+  const text = fixture(
+    "import io.github.joshsymonds.orrery.ui.theme.VadaTokens.Palette",
+    "val red = VadaTokens.Palette.red",
+    "val pink = Palette.pink",
+  );
+  assert.deepEqual(where(screen, text), [`${screen}:1`, `${screen}:2`, `${screen}:3`]);
   assert.deepEqual(where(theme, text), []);
 });
 
@@ -71,7 +75,7 @@ test("TokenLint: alpha = 0.4f and .alpha(0.3f) fail on their lines", () => {
 });
 
 test("TokenLint: a const named FOO_ALPHA bound to a number fails on its line, and one bound to a token passes", () => {
-  const text = fixture("const val FOO_ALPHA = 0.7f", "val BAR_ALPHA = OrreryTokens.Alpha.tintFill");
+  const text = fixture("const val FOO_ALPHA = 0.7f", "val BAR_ALPHA = VadaTokens.Alpha.tintFill");
   assert.deepEqual(where(screen, text), [`${screen}:1`]);
 });
 
@@ -90,7 +94,7 @@ test("TokenLint: tween( fails outside ui/theme and passes inside ui/theme/Motion
   assert.deepEqual(where(theme, text), []);
 });
 
-test("TokenLint: inside ui/theme, outside the generated OrreryTokens.kt, a Color( literal, a Mocha name, a literal .sp, a literal .dp, a literal alpha, an ALPHA constant bound to a number, a literal duration and FontFamily.Monospace each fail, in Theme.kt, Type.kt and Motion.kt", () => {
+test("TokenLint: inside ui/theme, outside the generated VadaTokens.kt, a Color( literal, a Mocha name, a literal .sp, a literal .dp, a literal alpha, an ALPHA constant bound to a number, a literal duration and FontFamily.Monospace each fail, in Theme.kt, Type.kt and Motion.kt", () => {
   const text = fixture(
     "val edge = Color(0xFF112233)",
     "val hue = Mocha.Peach",
@@ -135,7 +139,7 @@ test("TypeFaces: only the three approved font families pass", () => {
     "Font(R.font.roboto_regular)",
     "Font(R.font.vada_black)",
     "Font(R.font.vada_bold)",
-    "Font(R.font.orrery_mono_bold)",
+    "Font(R.font.vada_mono_bold)",
     "ResourcesCompat.getFont(context, R.font.inter_italic)",
   );
   assert.deepEqual(where(screen, text), [`${screen}:1`]);
@@ -154,7 +158,7 @@ test("TokenLint: MaterialTheme.typography and MaterialTheme.colorScheme fail out
   assert.deepEqual(where(theme, text), []);
 });
 
-test("TokenLint: OrreryTokens.kt passes though it is full of Color( and .dp", () => {
+test("TokenLint: VadaTokens.kt passes though it is full of Color( and .dp", () => {
   const text = fixture("val crust: Color = Color(0xFF11111B)", "val gap = 4.dp", "val rim = Color(0xFF181825)");
   assert.deepEqual(where(generated, text), []);
 });
@@ -168,9 +172,9 @@ test("TokenLint: a fully tokenized fixture passes, and a line wholly a // commen
     "fun Row(label: String) {",
     "    Text(",
     "        text = label,",
-    "        style = OrreryTokens.Type.body,",
-    "        color = OrreryTokens.Ink.two,",
-    "        modifier = Modifier.padding(OrreryTokens.Space.s8).alpha(OrreryTokens.Alpha.tintFill),",
+    "        style = VadaTokens.Type.body,",
+    "        color = VadaTokens.Ink.two,",
+    "        modifier = Modifier.padding(VadaTokens.Space.s8).alpha(VadaTokens.Alpha.tintFill),",
     "    )",
     "}",
   );

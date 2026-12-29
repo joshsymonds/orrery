@@ -105,7 +105,7 @@ async function withApp(
   const window = installTestDom();
   const container = document.createElement("div");
   document.body.append(container);
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch }));
+  const clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: fakeFetch }));
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
       render(null, container);

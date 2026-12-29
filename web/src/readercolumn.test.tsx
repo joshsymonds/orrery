@@ -25,7 +25,7 @@ function neverFetch(): Promise<Response> {
   return new Promise(() => {});
 }
 
-const clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: neverFetch }));
+const clients: Clients = createClients(createTransport({ baseUrl: "https://vada.test", fetch: neverFetch }));
 
 // bareHead is a column's head with no strip and no note, and a More menu that does nothing.
 const bareHead: ColumnHead = {
@@ -141,7 +141,7 @@ function blankWords(section: HTMLElement): (string | null)[] {
 }
 
 test("Shapes: a terminal pane with no Claude session says so in its empty reader", async () => {
-  const shellRow = row({ key: "%5", label: "zsh", project: "/work/orrery" });
+  const shellRow = row({ key: "%5", label: "zsh", project: "/work/vada" });
   const shellState = create(ConversationStateSchema, { pane: create(PaneSchema, { claudeSession: "" }) });
   await withColumn(
     columnProps({ column: "cursor", row: shellRow, conversation: conversation({ state: shellState }), rows: [shellRow] }),
@@ -155,7 +155,7 @@ test("Shapes: a terminal pane with no Claude session says so in its empty reader
 });
 
 test("Shapes: a pane with a Claude session asks for something below in its empty reader", async () => {
-  const paneRow = row({ key: "%6", label: "claude", project: "/work/orrery" });
+  const paneRow = row({ key: "%6", label: "claude", project: "/work/vada" });
   const paneState = create(ConversationStateSchema, { pane: create(PaneSchema, { claudeSession: "session-1" }) });
   await withColumn(
     columnProps({ column: "cursor", row: paneRow, conversation: conversation({ state: paneState }), rows: [paneRow] }),
@@ -167,7 +167,7 @@ test("Shapes: a pane with a Claude session asks for something below in its empty
 
 test("AppSplit: the cursor column draws its row's reader, head, item and reply box", async () => {
   // seen is at the item's time, so the item is read and draws no since-you-looked rule.
-  const cursorRow = row({ key: "%3", label: "reviewing the split", project: "/work/orrery", seen: 100 });
+  const cursorRow = row({ key: "%3", label: "reviewing the split", project: "/work/vada", seen: 100 });
   const transcript = conversation({ items: [item({ kind: "reply", time: 100n, text: "hello from the worker" })] });
   await withColumn(
     columnProps({ column: "cursor", row: cursorRow, conversation: transcript, rows: [cursorRow] }),
@@ -194,7 +194,7 @@ test("AppSplit: the cursor column draws its row's reader, head, item and reply b
 });
 
 test("AppSplit: the pinned column draws the pinned reader section, with its reply box under pin-reply", async () => {
-  const pinnedRow = row({ key: "%7", label: "watching the build", project: "/work/orrery", seen: 100 });
+  const pinnedRow = row({ key: "%7", label: "watching the build", project: "/work/vada", seen: 100 });
   const transcript = conversation({ items: [item({ kind: "reply", time: 100n, text: "pinned transcript" })] });
   const props = columnProps({ column: "pinned", row: pinnedRow, conversation: transcript, rows: [pinnedRow] });
   await withColumn(props, (section) => {
@@ -243,7 +243,7 @@ test("ReaderColumn: a step's end reads its return through Steps.Result, and a he
   const calls: { path: string; body: unknown }[] = [];
   const answering = createClients(
     createTransport({
-      baseUrl: "https://orrery.test",
+      baseUrl: "https://vada.test",
       fetch: async (input, init) => {
         const request = new Request(input, init);
         calls.push({ path: new URL(request.url).pathname, body: await request.json() });

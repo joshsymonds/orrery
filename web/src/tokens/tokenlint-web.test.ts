@@ -18,7 +18,7 @@ const located = (problems: Problem[]): string[] => [...new Set(problems.map((p) 
 const reasonsAt = (problems: Problem[], line: number): string => problems.filter((p) => p.line === line).map((p) => p.reason).join("\n");
 
 // A sheet that is tokenized throughout, and so passes.
-const CLEAN_SHEET = `@font-face { font-family: "Orrery Mono"; src: url("orrery_mono_regular.ttf") format("truetype"); font-weight: 400; }
+const CLEAN_SHEET = `@font-face { font-family: "Vada Mono"; src: url("vada_mono_regular.ttf") format("truetype"); font-weight: 400; }
 .card {
   --gap: var(--o-space-8);
   display: grid;
@@ -29,7 +29,7 @@ const CLEAN_SHEET = `@font-face { font-family: "Orrery Mono"; src: url("orrery_m
   background: var(--o-role-you-fill);
   color: var(--o-ink-1);
   font: var(--o-type-body);
-  font-family: "Orrery Mono";
+  font-family: "Vada Mono";
   letter-spacing: var(--o-type-label-tracking);
   opacity: 1;
 }
@@ -97,27 +97,27 @@ test("TokenLint: font-size fails on its line, named by file and line", () => {
   assert.match(reasonsAt(problems, 2), /font-size/);
 });
 
-test("TypeFaces: a font-family of Inter or of Orrery Mono passes", () => {
-  const problems = lintCss("fixture.css", '.a {\n  font-family: "Inter";\n  font-family: "Orrery Mono";\n}\n');
+test("TypeFaces: a font-family of Inter or of Vada Mono passes", () => {
+  const problems = lintCss("fixture.css", '.a {\n  font-family: "Inter";\n  font-family: "Vada Mono";\n}\n');
   assert.deepEqual(problems, []);
 });
 
-test("TypeFaces: a font-family other than Inter or Orrery Mono fails on its line, named by file and line", () => {
+test("TypeFaces: a font-family other than Inter or Vada Mono fails on its line, named by file and line", () => {
   const problems = lintCss("fixture.css", '.a {\n  font-family: monospace;\n  font-family: "Comic Sans MS";\n}\n');
   assert.deepEqual(located(problems), ["fixture.css:2", "fixture.css:3"]);
   assert.match(reasonsAt(problems, 2), /font-family/);
   assert.match(reasonsAt(problems, 3), /font-family/);
 });
 
-test("TypeFaces: an @font-face naming another family fails on its line, and the Inter and Orrery Mono faces pass", () => {
+test("TypeFaces: an @font-face naming another family fails on its line, and the Inter and Vada Mono faces pass", () => {
   const problems = lintCss(
     "fixture.css",
     '@font-face { font-family: "Inter"; src: url("inter.ttf") format("truetype"); font-weight: 400; }\n' +
       '@font-face { font-family: "Comic Sans MS"; src: url("comic.ttf") format("truetype"); font-weight: 400; }\n' +
-      '@font-face { font-family: "Orrery Mono"; src: url("mono.ttf") format("truetype"); font-weight: 400; }\n',
+      '@font-face { font-family: "Vada Mono"; src: url("mono.ttf") format("truetype"); font-weight: 400; }\n',
   );
   assert.deepEqual(located(problems), ["fixture.css:2"]);
-  assert.match(reasonsAt(problems, 2), /@font-face names a family other than Inter or Orrery Mono/);
+  assert.match(reasonsAt(problems, 2), /@font-face names a family other than Inter or Vada Mono/);
 });
 
 test("TokenLint: line-height fails on its line, named by file and line", () => {
@@ -253,7 +253,7 @@ test("MeterGrid: an @container query at another width, 137px, fails on its line,
 test("TokenLint: @font-face lines are exempt, so a face's raw weight passes", () => {
   const problems = lintCss(
     "fixture.css",
-    '@font-face { font-family: "Orrery Mono"; src: url("mono.ttf") format("truetype"); font-weight: 400; }\n',
+    '@font-face { font-family: "Vada Mono"; src: url("mono.ttf") format("truetype"); font-weight: 400; }\n',
   );
   assert.deepEqual(problems, []);
 });

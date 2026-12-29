@@ -134,7 +134,7 @@ function recording(): Recording {
       headers: { "content-type": "application/json" },
     });
   };
-  const clients = clientsOver(createTransport({ baseUrl: "https://orrery.test", fetch }), inbox);
+  const clients = clientsOver(createTransport({ baseUrl: "https://vada.test", fetch }), inbox);
   return { calls, inbox, clients, callsTo: (path) => calls.filter((call) => call.path === path) };
 }
 
