@@ -20,7 +20,9 @@ const (
 )
 
 func (b *bridge) lifecycle(id string, state session.LifecycleState) error {
-	return b.emit(session.BridgeFrame{Lifecycle: &session.Lifecycle{CommandUUID: id, State: state}})
+	return b.emit(session.BridgeFrame{Lifecycle: &session.Lifecycle{
+		CommandUUID: id, State: state, TargetedInterrupt: state == session.LifecycleStarted,
+	}})
 }
 
 func (b *bridge) handle(c command) error {
@@ -42,6 +44,10 @@ func (b *bridge) control(c command) error {
 	var reply any
 	switch c.Request.Subtype {
 	case "interrupt":
+		// finish can start the next prompt before a buffered control reaches us.
+		if target := c.Request.MessageUUID; target != "" && target != b.active {
+			break
+		}
 		if b.active != "" && !b.cancel {
 			b.cancel = true
 			if err := b.interrupt(); err != nil {

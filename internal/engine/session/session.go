@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"sync"
 
 	"github.com/joshsymonds/orrery/internal/engine/transport"
@@ -285,10 +284,11 @@ func (s *Session) UnansweredPrompts() int {
 // that answers it is read after it is counted; the early set still holds an answer to a uuid not counted, so a send of
 // that uuid recorded after it is not counted.
 type unansweredPrompts struct {
-	mu     sync.Mutex
-	open   map[string]bool
-	early  map[string]bool
-	active map[string]bool // started in this turn, including starts recovered by replay
+	mu                sync.Mutex
+	open              map[string]bool
+	early             map[string]bool
+	active            map[string]bool // started in this turn, including starts recovered by replay
+	targetedInterrupt bool
 	// expected holds the messages counted before their send began (see expect), until the send has written them.
 	expected map[string]bool
 	owed     int
@@ -395,6 +395,7 @@ func (u *unansweredPrompts) observeTurn(event Event) {
 		switch ev.State {
 		case LifecycleStarted:
 			u.active[ev.CommandUUID] = true
+			u.targetedInterrupt = ev.TargetedInterrupt
 		case LifecycleCompleted, LifecycleCancelled, LifecycleDiscarded:
 			delete(u.active, ev.CommandUUID)
 		case LifecycleQueued:
@@ -404,12 +405,20 @@ func (u *unansweredPrompts) observeTurn(event Event) {
 	}
 }
 
-// A plain interrupt leaves queued prompts intact. Only started writes
-// identify the current turn, even if the holder owes other answers.
-func (u *unansweredPrompts) interruptible(writes []string) bool {
+// A bridge runs one write at a time. Older bridges ignore the target,
+// so only send to those when no successor could already be in their queue.
+func (u *unansweredPrompts) interruptTarget(writes []string, bridge bool) string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return slices.ContainsFunc(writes, func(id string) bool { return u.active[id] })
+	if bridge && !u.targetedInterrupt && len(u.open)+u.owed != 1 {
+		return ""
+	}
+	for _, id := range writes {
+		if u.active[id] {
+			return id
+		}
+	}
+	return ""
 }
 
 // Interrupt writes an interrupt request for the turn in progress, under a fresh random id.
@@ -432,8 +441,15 @@ func (s *Session) interrupt(writes []string) (bool, error) {
 	sent := false
 	if err == nil {
 		err = s.write(id, func() error {
-			if writes != nil && !s.unanswered.interruptible(writes) {
-				return nil
+			if writes != nil {
+				target := s.unanswered.interruptTarget(writes, s.bridge)
+				if target == "" {
+					return nil
+				}
+				if s.bridge {
+					sent = true
+					return s.transport.SendBridgeInterrupt(id, target)
+				}
 			}
 			sent = true
 			return s.transport.SendInterrupt(id)

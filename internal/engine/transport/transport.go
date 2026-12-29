@@ -266,24 +266,33 @@ func (transport *Transport) SendInterruptCancelQueued(requestID string) error {
 	return transport.writeLocked(envelope)
 }
 
+// SendBridgeInterrupt identifies the active write to check when the bridge processes the control.
+func (transport *Transport) SendBridgeInterrupt(requestID, messageUUID string) error {
+	return transport.sendMessageControl(requestID, "interrupt", messageUUID)
+}
+
 // SendCancelAsyncMessage writes one caller-correlated control request that cancels the queued user message
 // messageUUID.
 func (transport *Transport) SendCancelAsyncMessage(requestID, messageUUID string) error {
+	return transport.sendMessageControl(requestID, "cancel_async_message", messageUUID)
+}
+
+func (transport *Transport) sendMessageControl(requestID, subtype, messageUUID string) error {
 	transport.writeMu.Lock()
 	defer transport.writeMu.Unlock()
 
 	encodedID, err := json.Marshal(requestID)
 	if err != nil {
-		return fmt.Errorf("transport: marshal cancel request ID: %w", err)
+		return fmt.Errorf("transport: marshal control request ID: %w", err)
 	}
 	encodedUUID, err := json.Marshal(messageUUID)
 	if err != nil {
-		return fmt.Errorf("transport: marshal cancel message UUID: %w", err)
+		return fmt.Errorf("transport: marshal control message UUID: %w", err)
 	}
 	envelope := make([]byte, 0, len(encodedID)+len(encodedUUID)+128)
 	envelope = append(envelope, `{"type":"control_request","request_id":`...)
 	envelope = append(envelope, encodedID...)
-	envelope = append(envelope, `,"request":{"subtype":"cancel_async_message","message_uuid":`...)
+	envelope = append(envelope, `,"request":{"subtype":"`+subtype+`","message_uuid":`...)
 	envelope = append(envelope, encodedUUID...)
 	envelope = append(envelope, '}', '}', '\n')
 	return transport.writeLocked(envelope)
