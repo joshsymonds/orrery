@@ -66,7 +66,7 @@ func TestLegacyStagedPolicy(t *testing.T) {
 
 // The fleet must remain usable while one approval is unavailable. Restoring
 // it must repair the existing ledger without another controller restart.
-func restoreLegacyApproval(t *testing.T, c *Controller, key string) {
+func restoreLegacyApproval(t *testing.T, c *Controller, key string, check func()) {
 	t.Helper()
 	path := profilePath(c.root, key)
 	if err := os.Rename(path, path+".saved"); err != nil {
@@ -74,6 +74,9 @@ func restoreLegacyApproval(t *testing.T, c *Controller, key string) {
 	}
 	if _, err := c.ledger.Active(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if check != nil {
+		check()
 	}
 	if err := os.Rename(path+".saved", path); err != nil {
 		t.Fatal(err)
@@ -117,22 +120,18 @@ func checkLegacyProbe(t *testing.T, action string, restore bool) {
 		Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "rule",
 		Action: "exclude", Project: projectOf(f.state(t).Environment),
 	}
-	if restore && action == "pending" {
-		path := profilePath(c.root, old.Project)
-		if err := os.Rename(path, path+".saved"); err != nil {
-			t.Fatal(err)
-		}
-		if err := c.ledger.BeginProbe(ctx, fl.Reservation.Ticket); !errors.Is(err, fleet.ErrFenced) {
-			t.Fatalf("restarted an unresolved probe: %v", err)
-		}
-		if err := c.ledger.ApplyPolicy(ctx, change); !errors.Is(err, fleet.ErrBusy) {
-			t.Fatalf("exclusion bypassed unresolved probe: %v", err)
-		}
-		if err := os.Rename(path+".saved", path); err != nil {
-			t.Fatal(err)
-		}
-	} else if restore {
-		restoreLegacyApproval(t, c, old.Project)
+	if restore {
+		restoreLegacyApproval(t, c, old.Project, func() {
+			if action != "pending" {
+				return
+			}
+			if err := c.ledger.BeginProbe(ctx, fl.Reservation.Ticket); !errors.Is(err, fleet.ErrFenced) {
+				t.Fatalf("restarted an unresolved probe: %v", err)
+			}
+			if err := c.ledger.ApplyPolicy(ctx, change); !errors.Is(err, fleet.ErrBusy) {
+				t.Fatalf("exclusion bypassed unresolved probe: %v", err)
+			}
+		})
 	}
 	if action == "pending" {
 		if err := c.ledger.ApplyPolicy(ctx, change); !errors.Is(err, fleet.ErrBusy) {
@@ -223,7 +222,7 @@ func checkLegacyAccount(t *testing.T, phase string, restore bool) {
 		c := f.restarted()
 		c.steps = f.steps
 		if restore && i == 0 {
-			restoreLegacyApproval(t, c, old.Project)
+			restoreLegacyApproval(t, c, old.Project, nil)
 		}
 		if phase == "queued" || phase == "reserved" {
 			submit(c, "one")
@@ -354,7 +353,7 @@ func TestLegacyPartialRecovery(t *testing.T) {
 	}
 
 	c := f.restarted()
-	restoreLegacyApproval(t, c, key)
+	restoreLegacyApproval(t, c, key, nil)
 	stop := errors.New("lost migration write")
 	f.writes.FailStatement(func(query string) bool { return query == "ReplaceSchedulingRecord" }, stop)
 	if _, err := c.ledger.Active(ctx); !errors.Is(err, stop) {

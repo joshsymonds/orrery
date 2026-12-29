@@ -753,13 +753,13 @@ func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTa
 	if err := c.verifyTarget(ctx, target, j.scheduledTarget(), root, true); err != nil {
 		return err
 	}
-	if err := c.checkScheduledGrant(j.Attempt.Host, j.Profile); err != nil {
-		return err
-	}
 	return c.transferPermission(ctx, j)
 }
 
 func (c *Controller) transferPermission(ctx context.Context, j *job) error {
+	if err := c.checkScheduledGrant(j.Attempt.Host, j.Profile); err != nil {
+		return err
+	}
 	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host, projectOf(j.Profile.Public))
 	if errors.Is(err, fleet.ErrFenced) {
 		return errors.Join(err, markOnce(c.spool(j.Attempt), "reserved"))

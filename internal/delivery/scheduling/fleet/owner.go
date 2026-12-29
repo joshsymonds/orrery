@@ -51,7 +51,7 @@ func (l *Ledger) ApplyPolicy(ctx context.Context, change PolicyChange) error {
 		if m.Owner.Revision != change.Revision {
 			return fmt.Errorf("%w: policy changed on %s", ErrStale, change.Host)
 		}
-		if change.Action == excludeProject || change.Action == "only" {
+		if change.Action == excludeProject || change.Action == onlyProject {
 			for _, t := range s.pendingProbes(m) {
 				if l.unresolved(s.Live[t.Request].Request.Project) {
 					return fmt.Errorf("%w: unconfirmed project on %s", ErrBusy, change.Host)
@@ -201,7 +201,10 @@ func (p OwnerPolicy) ProjectReason(project string) *Reason {
 	return nil
 }
 
-const excludeProject = "exclude"
+const (
+	excludeProject = "exclude"
+	onlyProject    = "only"
+)
 
 func (s *state) editProject(m *member, c PolicyChange) error {
 	p, id := &m.Owner, c.Project
@@ -213,7 +216,7 @@ func (s *state) editProject(m *member, c PolicyChange) error {
 		p.Preferred = membership(p.Preferred, id, c.Action == "prefer")
 	case excludeProject, "unexclude":
 		p.Excluded = membership(p.Excluded, id, c.Action == excludeProject)
-	case "only":
+	case onlyProject:
 		p.Only = id
 	case "unonly":
 		if p.Only != id {
@@ -226,7 +229,7 @@ func (s *state) editProject(m *member, c PolicyChange) error {
 	if p.Only != "" && slices.Contains(p.Excluded, p.Only) {
 		return fmt.Errorf("%w: exclusive project %s is excluded", ErrInvalid, p.Only)
 	}
-	if c.Action != "only" && c.Action != excludeProject {
+	if c.Action != onlyProject && c.Action != excludeProject {
 		return nil
 	}
 	return s.enforceProjects(m)

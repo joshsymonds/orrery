@@ -76,7 +76,7 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 	} else if a.Host != start.Host || a.Status.Phase != passed {
 		return errors.New("preparation belongs to another host or did not pass")
 	}
-	if err := c.validateRole(ctx, checkout, start.Host, i.Base, s.Environment, false); err != nil {
+	if err = c.validateRole(ctx, checkout, start.Host, i.Base, s.Environment, false); err != nil {
 		return err
 	}
 	start.Workspace = dir

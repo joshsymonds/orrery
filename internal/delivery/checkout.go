@@ -26,23 +26,23 @@ func withCheckout(ctx context.Context, dir string, use func(string) error) (*wir
 	if err != nil {
 		return nil, fmt.Errorf("monitor checkout: %w", err)
 	}
-	defer w.Close()
-	if err := watchWorktree(w, root); err != nil {
+	defer func() { _ = w.Close() }()
+	if err = watchWorktree(w, root); err != nil {
 		return nil, err
 	}
 	before, err := identifyCheckout(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	if err := watchCheckoutPath(w, before.Common); err != nil {
+	if err = watchCheckoutPath(w, before.Common); err != nil {
 		return nil, err
 	}
 	if before.Admin != before.Common {
-		if err := watchCheckoutPath(w, filepath.Join(before.Admin, "commondir")); err != nil {
+		if err = watchCheckoutPath(w, filepath.Join(before.Admin, "commondir")); err != nil {
 			return nil, err
 		}
 	}
-	if err := use(root); err != nil {
+	if err = use(root); err != nil {
 		return nil, err
 	}
 	after, err := identifyCheckout(ctx, dir)
@@ -85,7 +85,7 @@ func watchCheckoutEntry(w *inotify.Inotify, path string) error {
 	if !info.IsDir() {
 		mask |= unix.IN_MODIFY
 	}
-	if _, err := w.Add(path, mask); err != nil {
+	if _, err = w.Add(path, mask); err != nil {
 		return fmt.Errorf("monitor checkout: %w", err)
 	}
 	return nil
