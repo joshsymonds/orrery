@@ -19,8 +19,9 @@ import (
 
 type noticeReadFailure struct {
 	Store
-	failures int
-	prompts  []store.NoticePrompt
+	failures  int
+	recovered bool
+	prompts   []store.NoticePrompt
 }
 
 func (s *noticeReadFailure) NoticePrompts(context.Context, string) ([]store.NoticePrompt, error) {
@@ -28,6 +29,7 @@ func (s *noticeReadFailure) NoticePrompts(context.Context, string) ([]store.Noti
 		s.failures--
 		return nil, errors.New("unavailable")
 	}
+	s.recovered = true
 	return s.prompts, nil
 }
 
@@ -49,10 +51,21 @@ func TestWakeNoticeReadFailure(t *testing.T) {
 				failures: tc.failures,
 				prompts:  []store.NoticePrompt{{Sender: tc.sender, PromptID: "wake:one"}},
 			}
-			m := &Manager{store: db, notifier: sink, logger: slog.New(slog.DiscardHandler)}
+			clock := newSessionClock(fixedClock())
+			m := NewManager(Config{Store: db, Notifier: sink, AfterFunc: clock.AfterFunc})
+			defer m.Close()
 			m.notifyDone(t.Context(), &liveSession{id: "s"}, "reply")
 			if got := sink.got(); len(got) != tc.want || tc.want == 1 && got[0].Body != "reply" {
 				t.Fatalf("notices after read failure %v", got)
+			}
+			for range tc.failures {
+				clock.advance(time.Second)
+			}
+			if !db.recovered {
+				t.Fatal("notice retries never reached a successful read")
+			}
+			if got := sink.got(); len(got) != tc.want {
+				t.Fatalf("unexpected notices during retry or recovery %v", got)
 			}
 		})
 	}
