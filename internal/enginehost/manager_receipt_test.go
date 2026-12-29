@@ -58,15 +58,16 @@ func TestManagerReceiptSeparatesOwnerAndEvent(t *testing.T) {
 // must not turn the refusal into a permanent answer for this prompt.
 type interruptedReceiptStore struct {
 	*store.Store
-	reads int
+	reads  int
+	moving bool
 }
 
-func (s *interruptedReceiptStore) EnginePromptSent(ctx context.Context, id, prompt string) (bool, error) {
+func (s *interruptedReceiptStore) WakeReceipt(ctx context.Context, id, prompt string, after int64) (bool, bool, error) {
 	s.reads++
-	if s.reads == 2 {
-		return false, errors.New("temporary receipt read failure")
+	if s.moving && s.reads == 2 {
+		return false, false, errors.New("temporary receipt read failure")
 	}
-	return s.Store.EnginePromptSent(ctx, id, prompt)
+	return s.Store.WakeReceipt(ctx, id, prompt, after)
 }
 
 func TestManagerReceiptRetriesBusyAfterMove(t *testing.T) {
@@ -75,7 +76,8 @@ func TestManagerReceiptRetriesBusyAfterMove(t *testing.T) {
 	db, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: db})
 	startRun(t, writer)
-	m := newReconcileManager(t, &interruptedReceiptStore{Store: db}, writer, &fakeSink{})
+	receipts := &interruptedReceiptStore{Store: db, moving: true}
+	m := newReconcileManager(t, receipts, writer, &fakeSink{})
 	id, err := m.Start(ctx, StartRequest{Dir: t.TempDir(), Prompt: "hi"})
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +88,7 @@ func TestManagerReceiptRetriesBusyAfterMove(t *testing.T) {
 		t.Fatalf("during move: %v", err)
 	}
 	m.moving.Delete(id)
+	receipts.moving = false
 	for range 2 {
 		if err = m.Deliver(ctx, req); err != nil {
 			t.Fatalf("after move: %v", err)
@@ -93,5 +96,37 @@ func TestManagerReceiptRetriesBusyAfterMove(t *testing.T) {
 	}
 	if got := promptIDsOf(t, historyOf(t, path, id)); !slices.Equal(got, []string{"", req.PromptID}) {
 		t.Fatalf("prompt IDs after move: %q", got)
+	}
+}
+
+func TestManagerReceiptUsesDecisionCursor(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	m, _ := newTestManager(t, fakeClaudePath(t))
+	db := storeOf(t, m)
+	req := DeliverRequest{ID: "caller", PromptID: "wake:later", Text: "wake"}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: req.ID, Dir: t.TempDir(), State: "stopped"},
+		store.EnginePrompt{
+			ID: req.ID, Text: "prior", PromptID: req.PromptID, WriteID: "first", Sender: store.PromptSenderEvent,
+		},
+		store.EnginePromptState{ID: req.ID, WriteID: "first", State: store.PromptStarted},
+	}, fixedClock()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Deliver(ctx, req); err != nil {
+		t.Fatalf("unbounded retry should find the prior event: %v", err)
+	}
+	after, err := db.GoalCursor(ctx, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.After = after
+	if err = m.Deliver(ctx, req); !errors.Is(err, ErrCallerStopped) {
+		t.Fatalf("prior event suppressed the new wake: %v", err)
+	}
+	req.After = 0
+	if err = m.DeliverCron(ctx, req); !errors.Is(err, ErrCallerStopped) {
+		t.Fatalf("prior event suppressed a cron fire: %v", err)
 	}
 }
