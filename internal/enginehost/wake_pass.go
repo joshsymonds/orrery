@@ -244,7 +244,7 @@ func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time
 	if err != nil {
 		return time.Time{}, err
 	}
-	updated := !slices.Equal(w.Results, results)
+	updated := w.commandsChanged(results)
 	w.Results = results
 	w.Status, w.Reason = wake.Evaluate(w.Request, now, results, d.changed)
 	if d.mandatory && w.Goal != "" {
@@ -371,6 +371,11 @@ func (c *Goals) confirmWake(ctx context.Context, w *wakeSchedule, now time.Time,
 }
 
 func (c *Goals) visibleResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
+	if w.Status == wakePending && len(w.Steps) > 0 {
+		if err := c.refreshPendingSteps(ctx, w); err != nil {
+			return nil, err
+		}
+	}
 	if len(w.Scoped) == 0 {
 		return w.Results, nil
 	}
@@ -448,31 +453,6 @@ func (c *Goals) awaitingWake(ctx context.Context, actor string) (bool, error) {
 	return false, nil
 }
 
-func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule, ids []string) ([]wake.Result, error) {
-	out := make([]wake.Result, 0, len(ids))
-	rows, err := c.DB.WakeSteps(ctx, w.Actor, ids)
-	if err != nil {
-		return nil, fmt.Errorf("wake results: %w", err)
-	}
-	if len(rows) != len(ids) {
-		return nil, errors.New("select steps you commissioned")
-	}
-	for _, row := range rows {
-		result := wake.StepResult(row)
-		if !result.Terminal && !row.LoopHeld && !row.LoopLimited && (w.OrBlocked || w.Outcome == goalBlocked) {
-			child, e := c.load(ctx, row.ID)
-			if e != nil {
-				return nil, e
-			}
-			if child.Status == goalBlocked {
-				result.Blocked, result.Phase = true, goalBlocked
-			}
-		}
-		out = append(out, result)
-	}
-	return out, nil
-}
-
 func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, updated, paused bool) (time.Time, error) {
 	var reconsider time.Time
 	if w.Goal != "" {
@@ -485,6 +465,10 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, up
 			w.Status, w.Reason = wakeFired, "reconsider: "+w.summary(paused)
 			return time.Time{}, c.saveWake(ctx, w, now, true)
 		}
+	}
+	if !updated && len(w.Steps) > 0 && c.wakeCache != nil {
+		// Keep immutable ends across passes without rewriting the schedule.
+		c.wakeCache[wakeKey(w.Actor, w.Kind, w.ID)] = *w
 	}
 	if updated {
 		if err := c.saveWake(ctx, w, now, false); err != nil {
