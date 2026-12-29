@@ -9,16 +9,21 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 func TestInterruptedGoalOrdinary49(t *testing.T) {
 	t.Parallel()
-	db, _ := openStore(t)
+	db, path := openStore(t)
 	const id = "returned"
 	ctx := t.Context()
 	now := fixedClock()
 	addSessions(t, db, id)
 	c := Goals{DB: db}
+	// Complete the one-time upgrade before any ordinary ends can be held as old debt.
+	if err := c.PrepareWakes(ctx); err != nil {
+		t.Fatal(err)
+	}
 	var g goal.State
 	if err := g.Set(id, goalOwner, goal.Spec{Objective: "blocked work"}, now); err != nil {
 		t.Fatal(err)
@@ -122,6 +127,17 @@ func TestInterruptedGoalOrdinary49(t *testing.T) {
 			t.Fatalf("digest has step %q and result %q, want both for %s", digest.Steps[i], refs[i], step)
 		}
 	}
+
+	// Lose one member's mark after the automatic digest has settled.
+	pgtest.Exec(t, openStoreDB(t, path), "DELETE FROM caller_events WHERE session=$1 AND event=$2", id, refs[0])
+	if owed, err := db.OwedStepEnds(ctx); err != nil || len(owed) != 1 || owed[0].Step.Event != refs[0] {
+		t.Fatalf("before repair of %s, owed %v, err %v", refs[0], owed, err)
+	}
+	restarted := Goals{DB: db}
+	if err := restarted.PrepareWakes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pass(1)
 
 	addEndedCallerStep(t, db, caller, "green")
 	pass(2)
