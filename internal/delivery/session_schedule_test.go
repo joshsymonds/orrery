@@ -160,7 +160,7 @@ func TestConversationSharesWithEngineer(t *testing.T) {
 func TestScheduledRemoteSession(t *testing.T) {
 	f := newCaptureFixture(t)
 	ctx := t.Context()
-	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "builder")
+	nodes := fleettest.StartHosts(t, fleettest.Options{RunCommand: idleNode}, "builder")
 	f.root = filepath.Join(nodes.Roots["builder"], "delivery")
 	f.steps = placementSteps(nodes.Hosts)
 	q := &v1.RunCommandRequest{
@@ -393,8 +393,11 @@ func checkRoleReplacement(t *testing.T, swap string) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	ctx := t.Context()
-	replacement := t.TempDir()
-	f.shell(t, "git clone -q . "+replacement)
+	var replacement string
+	if swap != "link" {
+		replacement = t.TempDir()
+		f.shell(t, "git clone -q . "+replacement)
+	}
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		if q.Operation != wire.CommandOperation_COMMAND_OPERATION_CHECKOUT {
 			return idleNode(ctx, root, scope, q)
@@ -425,7 +428,7 @@ func checkRoleReplacement(t *testing.T, swap string) {
 		}
 		return idleNode(ctx, root, scope, q)
 	}
-	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: run}, "builder")
+	nodes := fleettest.StartHosts(t, fleettest.Options{RunCommand: run}, "builder")
 	f.root = filepath.Join(nodes.Roots["builder"], "delivery")
 	f.steps = placementSteps(nodes.Hosts)
 	s := f.state(t)

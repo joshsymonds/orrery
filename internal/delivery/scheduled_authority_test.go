@@ -411,7 +411,7 @@ func stageJointDelivery(t *testing.T, earlyAdoption bool) (*yard, *order, *fligh
 	id := y.lane().Batches[0].Id
 	y.accept(id)
 	y.settle()
-	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "builder")
+	nodes := fleettest.StartHosts(t, fleettest.Options{RunCommand: idleNode}, "builder")
 	steps := enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})
 	y.steps = steps
 	host := &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192}
