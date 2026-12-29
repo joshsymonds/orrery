@@ -276,6 +276,7 @@ WHERE NOT EXISTS (
       AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = $1
       AND prompts.seq = (SELECT MAX(newest.seq) FROM events AS newest
                          WHERE newest.session_id = prompts.session_id AND newest.kind = 'engine_prompt'
+                           AND orrery_internal.project_json(newest.payload)->>'sender' = 'event'
                            AND (orrery_internal.project_json(newest.payload) #>> '{promptId}') = $1)
       AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
       AND EXISTS (
