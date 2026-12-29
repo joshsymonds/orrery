@@ -9,6 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/cli"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -252,29 +257,56 @@ func TestGoalEmpty(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
 	wantExit(t, p.orrery(t, "goal", "set", d.Session, "objective"), 0)
-	// The owner set this Goal during an ordinary turn. Only the following
-	// three Goal turns count towards the empty-turn limit.
-	var g struct {
+	goals := enginev1connect.NewGoalsClient(p.client, cli.SessionBaseURL)
+	args, err := json.Marshal(fields{"session": d.Session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readGoal := func() string {
+		t.Helper()
+		req := connect.NewRequest(&v1.ApplyGoalRequest{Tool: "goal_get", Arguments: string(args)})
+		resp, err := goals.ApplyGoal(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.Msg.GetResult()
+	}
+	type snapshot struct {
 		Status, Reason string
 		Empty          int
 	}
+	decode := func(view string) snapshot {
+		t.Helper()
+		g := snapshot{Empty: -1}
+		if err := json.Unmarshal([]byte(view), &g); err != nil {
+			t.Fatalf("invalid Goal %q: %v", view, err)
+		}
+		return g
+	}
+	// The owner set this Goal during an ordinary turn. Only the following
+	// three Goal turns count towards the empty-turn limit.
 	for empty := range 3 {
 		d.send(t, fields{"prose": ""})
 		d = p.startedConversation(t, d.Session)
-		view := d.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
-		if err := json.Unmarshal([]byte(view), &g); err != nil || g.Status != "active" || g.Empty != empty {
-			t.Fatalf("want active Goal after %d empty Goal turns, got %s: %v", empty, view, err)
+		var view string
+		if empty == 0 {
+			view = d.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+		} else {
+			view = readGoal()
+		}
+		if g := decode(view); g.Status != "active" || g.Empty != empty {
+			t.Fatalf("want active Goal after %d empty Goal turns, got %s", empty, view)
 		}
 	}
 	d.send(t, fields{"prose": ""})
 	waittest.Until(t, nil, "goal stops on repeated empty turns", func() bool {
-		out := p.orrery(t, "goal", "get", d.Session)
-		if err := json.Unmarshal([]byte(out.stdout), &g); err != nil {
-			t.Fatal(err)
-		}
-		return g.Status == "blocked"
+		return decode(readGoal()).Status == "blocked"
 	})
-	if g.Empty != 3 || !regexp.MustCompile(`(?i)\b(no|without)\s+progress\b`).MatchString(g.Reason) {
+	out := p.orrery(t, "goal", "get", d.Session)
+	wantExit(t, out, 0)
+	g := decode(out.stdout)
+	if g.Status != "blocked" || g.Empty != 3 ||
+		!regexp.MustCompile(`(?i)\b(no|without)\s+progress\b`).MatchString(g.Reason) {
 		t.Fatal(g)
 	}
 	p.assertGoalTurns(t, 4)
