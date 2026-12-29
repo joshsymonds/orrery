@@ -234,13 +234,14 @@ func recoverRoleStage(ctx context.Context, source portable.Location, base string
 	if len(entries) == 1 && saved.Common == saved.Admin {
 		if saved.Stage == "" { // Source copied before stage names were recorded.
 			saved.Stage = ".orrery-" + rand.Text()
-			if err = persist(track.path, saved); err != nil {
-				return "", err
+			if failure := persist(track.path, saved); failure != nil {
+				return "", failure
 			}
 		}
 		return addRoleStage(ctx, source, base, track, saved.Stage)
 	}
-	if len(entries) != 2 {
+	const sourceAndStage = 2
+	if len(entries) != sourceAndStage {
 		return "", errors.New("unexpected role worktree registrations")
 	}
 	if saved.Common != saved.Admin {
@@ -255,7 +256,7 @@ func recoverStageReply(
 	var err error
 	saved.Admin, err = source.StageIdentity(ctx, saved.Stage)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("recover role stage: %w", err)
 	}
 	stage, err := verifyRoleStage(ctx, source, entry, base, saved)
 	if err == nil {
@@ -370,7 +371,7 @@ type roleTracking struct {
 
 type copiedRole struct {
 	Source, Common, Admin string
-	Stage                 string `json:",omitempty"`
+	Stage                 string `json:"stage,omitempty"`
 }
 
 func (c *Controller) roleRecord(host, dir string) string {

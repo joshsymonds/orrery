@@ -74,7 +74,8 @@ func checkStageRetry(t *testing.T, loseAdd bool) {
 	first := src
 	first.Host = h
 	err := copyRole(lost, first, repo, dir, base, c.trackRole("build", dir, env))
-	if !errors.Is(err, context.Canceled) || h.stage == "" || loseAdd && !strings.Contains(err.Error(), "add role worktree") {
+	if !errors.Is(err, context.Canceled) || h.stage == "" ||
+		loseAdd && !strings.Contains(err.Error(), "add role worktree") {
 		t.Fatalf("expected interrupted staging, got %v", err)
 	}
 	before, err := identifyCheckout(ctx, h.stage)
@@ -82,6 +83,9 @@ func checkStageRetry(t *testing.T, loseAdd bool) {
 		t.Fatal(err)
 	}
 	retry := func() error { return copyRole(ctx, src, repo, dir, base, c.trackRole("build", dir, env)) }
+	if loseAdd {
+		checkMissingStageReceipt(t, src.Dir, retry)
+	}
 	checkStagePreserved(t, h.stage, before.Admin, retry)
 	if err = retry(); err != nil {
 		t.Fatal(err)
@@ -100,6 +104,21 @@ func checkStageRetry(t *testing.T, loseAdd bool) {
 		if _, err = os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("left %s: %v", path, err)
 		}
+	}
+}
+
+// A lone clean registration still requires its creation receipt.
+func checkMissingStageReceipt(t *testing.T, source string, retry func() error) {
+	t.Helper()
+	receipt := filepath.Join(source, ".git", "orrery-stage")
+	if err := os.Rename(receipt, receipt+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := retry(); err == nil {
+		t.Fatal("accepted an unrecorded stage")
+	}
+	if err := os.Rename(receipt+".saved", receipt); err != nil {
+		t.Fatal(err)
 	}
 }
 
