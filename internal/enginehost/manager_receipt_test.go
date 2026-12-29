@@ -130,3 +130,27 @@ func TestManagerReceiptUsesDecisionCursor(t *testing.T) {
 		t.Fatalf("prior event suppressed a cron fire: %v", err)
 	}
 }
+
+// A failed owner attempt with an uncertain write keeps its result. The event
+// must make its own attempt, including a fresh receipt read on each retry.
+func TestManagerReceiptIsolatesRetainedOwnerError(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	ownerErr := errors.New("owner lookup")
+	db := &failingStore{err: ownerErr}
+	m := newReconcileManager(t, db, NewWriter(WriterConfig{}), &fakeSink{})
+	owner := SayRequest{ID: "caller", PromptID: "wake:shared", Text: "owner"}
+	event := DeliverRequest{ID: owner.ID, PromptID: owner.PromptID, Text: "event"}
+	if err := m.Say(ctx, owner); !errors.Is(err, ownerErr) {
+		t.Fatalf("owner attempt: %v", err)
+	}
+	for _, failure := range []error{errors.New("event lookup"), errors.New("event retry")} {
+		db.err = failure
+		if err := m.Deliver(ctx, event); !errors.Is(err, failure) {
+			t.Fatalf("event attempt: got %v, want %v", err, failure)
+		}
+	}
+	if err := m.Say(ctx, owner); !errors.Is(err, ownerErr) {
+		t.Fatalf("lost retained owner result: %v", err)
+	}
+}
