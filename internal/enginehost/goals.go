@@ -32,13 +32,17 @@ const goalWaiting = "waiting"
 
 // Goals serializes decisions with dispatch. Prompt IDs survive lost acknowledgments.
 type Goals struct {
-	mu       sync.Mutex
-	DB       *store.Store
-	Manager  *Manager
-	StateDir string
-	Wake     func()
-	Logger   *slog.Logger
-	Steps    *Steps
+	mu           sync.Mutex
+	Command      func(context.Context, string, string) (string, error)
+	Design       func(context.Context, string, string) (string, bool, bool, error)
+	DeliverEvent func(context.Context, DeliverRequest) error
+	WakeCaller   func()
+	DB           *store.Store
+	Manager      *Manager
+	StateDir     string
+	Wake         func()
+	Logger       *slog.Logger
+	Steps        *Steps
 }
 
 func (c *Goals) load(ctx context.Context, id string) (goal.State, error) {
@@ -130,6 +134,10 @@ func (c *Goals) ApplyGoal(
 		}
 	} else if row, err := c.DB.EngineSession(ctx, actor); err != nil || row.Host != host {
 		return nil, errors.New("wrong session host")
+	}
+	switch r.Msg.Tool {
+	case "wake_when", "wake_inspect", "wake_cancel":
+		return c.wakeRPC(ctx, actor, r.Msg)
 	}
 	var a goal.Command
 	decoder := json.NewDecoder(strings.NewReader(r.Msg.Arguments))

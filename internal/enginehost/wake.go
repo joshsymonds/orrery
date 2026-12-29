@@ -1,0 +1,279 @@
+package enginehost
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"reflect"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/goal"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/wake"
+)
+
+const (
+	wakePending   = "pending"
+	wakeFired     = "fired"
+	wakeCancelled = "cancelled"
+	wakeExplicit  = "wake"
+	wakeCommand   = "command"
+	wakeDigest    = "digest"
+	wakeRecovery  = "recovery"
+)
+
+// A schedule owns a stable prompt ID. Keep it live through enqueue: a holder
+// can discard a queued write. After start, only inspection and retries read it.
+type wakeView struct {
+	wake.Request
+	Status  string        `json:"status"`
+	Reason  string        `json:"reason,omitempty"`
+	Results []wake.Result `json:"results,omitempty"`
+}
+type schedule struct {
+	wakeView
+	Actor, Kind, Goal, Design string
+	version                   int64
+}
+
+func wakeKey(actor, kind, id string) string {
+	return fmt.Sprintf("wake/%x/%s/%x", sha256.Sum256([]byte(actor)), kind, sha256.Sum256([]byte(id)))
+}
+
+func (c *Goals) readWake(ctx context.Context, actor, kind, id string) (*schedule, error) {
+	key := wakeKey(actor, kind, id)
+	v, b, err := c.DB.SchedulingRecord(ctx, key)
+	if err == nil && v == 0 {
+		v, b, err = c.DB.SchedulingRecord(ctx, "settled/"+key)
+	}
+	if err != nil || v == 0 {
+		return nil, errors.Join(err)
+	}
+	return decodeWake(v, b)
+}
+
+func decodeWake(version int64, b []byte) (*schedule, error) {
+	w := &schedule{version: version}
+	if err := json.Unmarshal(b, w); err != nil {
+		return nil, fmt.Errorf("read wake: %w", err)
+	}
+	return w, nil
+}
+
+func (c *Goals) openWakes(ctx context.Context) ([]*schedule, error) {
+	rows, err := c.DB.OpenWakes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("open wakes: %w", err)
+	}
+	out := make([]*schedule, 0, len(rows))
+	for _, row := range rows {
+		w, e := decodeWake(row.Version, row.Data)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+
+func (w *schedule) write(finish bool) (store.WakeWrite, error) {
+	b, err := json.Marshal(w)
+	if err != nil {
+		return store.WakeWrite{}, fmt.Errorf("encode wake: %w", err)
+	}
+	op := store.WakeWrite{Session: w.Actor, Key: wakeKey(w.Actor, w.Kind, w.ID), Version: w.version + 1, Data: b, Finished: finish}
+	if w.Status != wakePending && w.Status != wakeCancelled {
+		for _, r := range w.Results {
+			if r.Terminal {
+				op.Results = append(op.Results, r.Ref)
+			}
+		}
+	}
+	return op, nil
+}
+
+func (c *Goals) saveWake(ctx context.Context, w *schedule, now time.Time, finish bool, extra ...store.EngineOp) error {
+	op, err := w.write(finish)
+	if err != nil {
+		return err
+	}
+	if err = c.DB.ApplyEngine(ctx, append(extra, op), now); err != nil {
+		return fmt.Errorf("commit wake: %w", err)
+	}
+	w.version++
+	return nil
+}
+
+func (c *Goals) wakeRPC(ctx context.Context, actor string, msg *v1.ApplyGoalRequest) (*connect.Response[v1.ApplyGoalResponse], error) {
+	var r wake.Request
+	d := json.NewDecoder(strings.NewReader(msg.Arguments))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&r); err != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
+		return nil, errors.New("supply one wake request")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out, err := c.wakeAction(ctx, actor, msg.Tool, r)
+	if err != nil {
+		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("wake response: %w", err)
+	}
+	return connect.NewResponse(&v1.ApplyGoalResponse{Result: string(b)}), nil
+}
+
+func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Request) (any, error) {
+	if actor == "" || protocol.DeliverySession(actor) {
+		return nil, errors.New("use a conversation or an ordinary step that can yield")
+	}
+	row, err := c.DB.EngineSession(ctx, actor)
+	if err != nil {
+		return nil, fmt.Errorf("wake session: %w", err)
+	}
+	switch row.Kind {
+	case store.KindEngine:
+		if ok, e := c.DB.ManagedGoals(ctx, actor); e != nil || !ok {
+			return nil, errors.New("use a managed conversation")
+		}
+	case store.KindStep:
+		step, e := c.DB.Step(ctx, actor)
+		if e != nil || step.End != "" {
+			return nil, errors.New("use an open ordinary step")
+		}
+	default:
+		return nil, errors.New("this session cannot yield")
+	}
+	now := time.Now()
+	if tool == "wake_when" {
+		return c.registerWake(ctx, actor, r, now)
+	}
+	if !reflect.DeepEqual(r, wake.Request{ID: r.ID}) {
+		return nil, errors.New("supply only the wake id")
+	}
+	if tool == "wake_cancel" {
+		return c.cancelWake(ctx, actor, r.ID, now)
+	}
+	if r.ID != "" {
+		w, e := c.readWake(ctx, actor, wakeExplicit, r.ID)
+		if e != nil || w == nil {
+			return nil, errors.New("unknown wake id")
+		}
+		return w.wakeView, nil
+	}
+	ws, err := c.openWakes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	views := []wakeView{}
+	for _, w := range ws {
+		if w.Actor == actor && (w.Kind == wakeExplicit && w.Status == wakePending || w.Kind == wakeRecovery) {
+			views = append(views, w.wakeView)
+		}
+	}
+	return map[string]any{"waits": views}, nil
+}
+
+func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, now time.Time) (wakeView, error) {
+	if err := wake.Validate(r); err != nil {
+		return wakeView{}, fmt.Errorf("wake: %w", err)
+	}
+	prior, err := c.readWake(ctx, actor, wakeExplicit, r.ID)
+	if err != nil {
+		return wakeView{}, err
+	}
+	if prior != nil {
+		if !reflect.DeepEqual(prior.Request, r) {
+			return wakeView{}, errors.New("wake id already used with other arguments")
+		}
+		return prior.wakeView, nil
+	}
+	w := &schedule{Actor: actor, Kind: wakeExplicit, wakeView: wakeView{Request: r, Status: wakePending}}
+	if r.DesignID != "" {
+		fingerprint, allowed, _, e := c.Design(ctx, actor, r.DesignID)
+		if e != nil || !allowed {
+			return wakeView{}, errors.New("select a Design you direct")
+		}
+		w.Design = fingerprint
+	}
+	results, err := c.wakeResults(ctx, w)
+	if err != nil {
+		return wakeView{}, err
+	}
+	w.Results = results
+	var ops []store.EngineOp
+	if r.ReconsiderAt != "" {
+		g, e := c.load(ctx, actor)
+		if e != nil {
+			return wakeView{}, e
+		}
+		version := g.Revision
+		if g.Status != goalActive || g.Expire(now) {
+			return wakeView{}, errors.New("reconsiderAt needs an active Goal")
+		}
+		if e = g.Report(goal.Command{Status: goalWaiting, WakeID: r.ID, ReconsiderAt: r.ReconsiderAt}, now); e != nil {
+			return wakeView{}, fmt.Errorf("goal wait: %w", e)
+		}
+		op, e := goalWrite(&g, version)
+		if e != nil {
+			return wakeView{}, e
+		}
+		w.Goal = g.ID
+		ops = append(ops, op)
+	}
+	if err = c.saveWake(ctx, w, now, false, ops...); err != nil {
+		return wakeView{}, err
+	}
+	c.Wake()
+	return w.wakeView, nil
+}
+
+func (c *Goals) cancelWake(ctx context.Context, actor, id string, now time.Time) (wakeView, error) {
+	w, err := c.readWake(ctx, actor, wakeExplicit, id)
+	if err != nil {
+		return wakeView{}, err
+	}
+	if w == nil {
+		return wakeView{}, errors.New("unknown wake id")
+	}
+	if w.Status == wakePending {
+		w.Status, w.Reason = wakeCancelled, "wait cancelled"
+		if err = c.saveWake(ctx, w, now, true); err != nil {
+			return wakeView{}, err
+		}
+		c.Wake()
+		if c.WakeCaller != nil {
+			c.WakeCaller()
+		}
+	}
+	return w.wakeView, nil
+}
+
+// CommandPending registers only the original asynchronous obligation. A
+// recovered submission and a later command read cannot create a second one.
+func (c *Goals) CommandPending(ctx context.Context, actor, operation string) error {
+	if actor == "" || protocol.DeliverySession(actor) {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	prior, err := c.readWake(ctx, actor, wakeCommand, operation)
+	if prior != nil || err != nil {
+		return err
+	}
+	w := &schedule{Actor: actor, Kind: wakeCommand, wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending}}
+	if err = c.saveWake(ctx, w, time.Now(), false); err != nil {
+		return err
+	}
+	c.Wake()
+	return nil
+}
