@@ -368,7 +368,7 @@ func (c *Controller) sendScheduled(
 	case f.Launch != "":
 		op = waitCommand
 	default:
-		if err := c.beginScheduledProbe(ctx, f.Reservation); err != nil {
+		if err := c.beginScheduledProbe(ctx, f.Reservation, a.Manifest.Environment); err != nil {
 			return c.withdrawDispatch(ctx, dir, a, target, f, err)
 		}
 	}
@@ -379,11 +379,27 @@ func (c *Controller) sendScheduled(
 	return c.observeScheduled(ctx, dir, f, a, answer)
 }
 
-func (c *Controller) beginScheduledProbe(ctx context.Context, r fleet.Reservation) error {
-	if version := policyKey(r.Request); strings.HasPrefix(version, "git-") {
+// Serialize the launch decision with source publication. The fleet's trust
+// snapshot can still reflect both private consents after either was revoked.
+func (c *Controller) beginScheduledProbe(ctx context.Context, r fleet.Reservation, environment string) error {
+	key := policyKey(r.Request)
+	switch {
+	case strings.HasPrefix(key, "git-"):
 		c.sourceMu.Lock()
 		defer c.sourceMu.Unlock()
-		if err := c.hostToolsCurrent(version); err != nil {
+		if err := c.hostToolsCurrent(key); err != nil {
+			return err
+		}
+	case len(r.Request.Trust) > 0:
+		// Read the immutable inputs before locking, then verify their
+		// version and the current scheduling grant through BeginProbe.
+		p, err := c.approvedProfile(environment)
+		if err != nil || p.Source != key || len(p.Values)+len(p.Files) == 0 {
+			return transport.ErrDenied
+		}
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if err := c.checkScheduledGrant(r.Host, p); err != nil {
 			return err
 		}
 	}
