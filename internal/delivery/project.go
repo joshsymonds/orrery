@@ -76,20 +76,6 @@ func (p *projectConfig) recipe() *v1.ProjectRecipe {
 	return &v1.ProjectRecipe{Activate: e.Activate, Shell: e.Shell, Inputs: e.Inputs, Scheduling: policy}
 }
 
-// Resolve filesystem identity on the machine owning the checkout. The
-// controller adds the authenticated host to the key, even for identical paths.
-func checkoutIdentity(ctx context.Context, dir string) (string, error) {
-	common, admin, err := workspace.Source(ctx, dir)
-	if err != nil {
-		return "", fmt.Errorf("identify project checkout: %w", err)
-	}
-	repoID, treeID := sourceID(common), sourceID(admin)
-	if repoID == "" || treeID == "" {
-		return "", errors.New("cannot identify project checkout")
-	}
-	return digestOf([]string{common, admin, repoID, treeID}), nil
-}
-
 func nodeProject(ctx context.Context, dir string) (*wire.CommandProject, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("select an absolute project checkout")
@@ -98,9 +84,13 @@ func nodeProject(ctx context.Context, dir string) (*wire.CommandProject, error) 
 	if err != nil {
 		return nil, fmt.Errorf("select the root of a committed checkout: %w", err)
 	}
+	key := workspace.CheckoutID(dir)
+	if key == "" {
+		return nil, errors.New("cannot identify project checkout")
+	}
 	data, err := privateFile(dir, projectFile)
 	if errors.Is(err, os.ErrNotExist) {
-		return &wire.CommandProject{}, nil
+		return &wire.CommandProject{CheckoutId: key}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read .orrery.toml: %w", err)
@@ -118,10 +108,6 @@ func nodeProject(ctx context.Context, dir string) (*wire.CommandProject, error) 
 	var p profile
 	if failure := p.pinInputs(ctx, dir, recipe); failure != nil {
 		return nil, failure
-	}
-	key, err := checkoutIdentity(ctx, dir)
-	if err != nil {
-		return nil, err
 	}
 	return &wire.CommandProject{CheckoutId: key, Revision: head, Configuration: string(data), Inputs: p.Trusted}, nil
 }
@@ -151,6 +137,10 @@ type projectSelection struct {
 	previous *v1.ProjectEnvironment
 }
 
+func projectDefaults(schedule *v1.Schedule) bool {
+	return schedule.Cpus == 0 && schedule.MemoryMib == 0
+}
+
 func (c *Controller) sessionProject(
 	ctx context.Context,
 	actor, source, dir string,
@@ -163,14 +153,21 @@ func (c *Controller) sessionProject(
 		return nil, nil, err
 	}
 	selection := &projectSelection{CommandProject: &wire.CommandProject{}}
-	if env != nil && (q.Schedule.Cpus != 0 || q.Schedule.MemoryMib != 0) {
+	if env != nil && !projectDefaults(q.Schedule) {
 		return env, selection, nil
 	}
 	project, err := c.inspectProject(ctx, source, dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	if project.CheckoutId == "" {
+	if env == nil {
+		env, err = c.retainedEnvironment(source, project.CheckoutId, q.Host)
+		if err != nil && !errors.Is(err, errNoSchedulingProfile) {
+			return nil, nil, err
+		}
+	}
+	selection.CommandProject = project
+	if project.Configuration == "" {
 		if env != nil {
 			return env, selection, nil
 		}
@@ -178,22 +175,46 @@ func (c *Controller) sessionProject(
 			"commit .orrery.toml with environment and scheduling.hosts or use a configured project environment",
 		)
 	}
-	selection.CommandProject = project
 	config, err := parseProject(project.Configuration)
 	if err != nil {
 		return nil, nil, err
 	}
-	if q.Schedule.Cpus == 0 && q.Schedule.MemoryMib == 0 {
+	if projectDefaults(q.Schedule) {
 		q.Schedule.Cpus, q.Schedule.MemoryMib = config.Scheduling.CPUs, config.Scheduling.Memory
 	}
 	if env != nil {
 		return env, selection, nil
 	}
+	return c.standaloneProject(ctx, actor, source, dir, q, config, selection)
+}
+
+func (c *Controller) retainedEnvironment(source, checkout, host string) (*v1.ProjectEnvironment, error) {
+	if source == c.host || checkout == "" {
+		return nil, errNoSchedulingProfile
+	}
+	key := sourceKey(&v1.ProjectEnvironment{Host: source, CheckoutId: checkout})
+	return c.explicitEnvironment(c.retainedSource(key), host)
+}
+
+func (c *Controller) standaloneProject(ctx context.Context, actor, source, dir string, q *v1.RunCommandRequest,
+	config *projectConfig, selection *projectSelection) (*v1.ProjectEnvironment, *projectSelection, error) {
 	if q.Host != "" && !slices.Contains(config.Scheduling.Hosts, q.Host) {
 		return nil, nil, denied("select a host listed in .orrery.toml")
 	}
-	env = &v1.ProjectEnvironment{Host: source, Repository: dir, CheckoutId: project.CheckoutId, Recipe: config.recipe()}
-	p := &profile{Public: env, Source: sourceKey(env), Trusted: project.Inputs}
+	env := &v1.ProjectEnvironment{
+		Host:       source,
+		Repository: dir,
+		CheckoutId: selection.CheckoutId,
+		Recipe:     config.recipe(),
+	}
+	if source == c.host {
+		common, admin, failure := workspace.Source(ctx, dir)
+		if failure != nil {
+			return nil, nil, invalid("identify local checkout")
+		}
+		env.Repository, env.Worktree = common, admin
+	}
+	p := &profile{Public: env, Source: sourceKey(env), Trusted: selection.Inputs}
 	approved, failure := c.useProject(ctx, actor, q.OwnerInstruction, p, selection)
 	return approved, selection, failure
 }
@@ -203,7 +224,25 @@ func (c *Controller) currentProject(o *order) bool {
 		return true
 	}
 	var current v1.ProjectEnvironment
-	return readPrivate(profilePath(c.root, o.Request.Project), &current) == nil && current.Version == o.Environment
+	if readPrivate(profilePath(c.root, o.Request.Project), &current) != nil || current.Version != o.Environment {
+		return false
+	}
+	key := c.retainedSource(o.Request.Project)
+	if current.Host == c.host {
+		if workspace.CheckoutID(o.Repository) != current.CheckoutId {
+			return false
+		}
+		current.CheckoutId = ""
+		key = sourceKey(&current)
+	}
+	if exists(filepath.Join(c.root, "profiles"), publicationPrefix+key) {
+		return false
+	}
+	p := c.sourceProfile(key)
+	if p == nil {
+		return !exists(filepath.Join(c.root, "profiles"), key)
+	}
+	return p.FromCheckout || p.FromHost
 }
 
 // Resource defaults belong to the request. Changes to the selected shell,

@@ -1927,6 +1927,9 @@ message FleetResponse {
 
 // Conversation checkout that supplied the agreed repository.
 message ProjectCheckout {
+  string checkout_id = 4;
+  string branch = 5;
+  string tip = 6;
   string host = 1;
   string directory = 2;
   string repository = 3;

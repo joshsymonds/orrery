@@ -15376,6 +15376,9 @@ func (x *FleetResponse) GetCostMicros() int64 {
 // Conversation checkout that supplied the agreed repository.
 type ProjectCheckout struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	CheckoutId    string                 `protobuf:"bytes,4,opt,name=checkout_id,json=checkoutId,proto3" json:"checkout_id,omitempty"`
+	Branch        string                 `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	Tip           string                 `protobuf:"bytes,6,opt,name=tip,proto3" json:"tip,omitempty"`
 	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	Directory     string                 `protobuf:"bytes,2,opt,name=directory,proto3" json:"directory,omitempty"`
 	Repository    string                 `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
@@ -15411,6 +15414,27 @@ func (x *ProjectCheckout) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ProjectCheckout.ProtoReflect.Descriptor instead.
 func (*ProjectCheckout) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{142}
+}
+
+func (x *ProjectCheckout) GetCheckoutId() string {
+	if x != nil {
+		return x.CheckoutId
+	}
+	return ""
+}
+
+func (x *ProjectCheckout) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *ProjectCheckout) GetTip() string {
+	if x != nil {
+		return x.Tip
+	}
+	return ""
 }
 
 func (x *ProjectCheckout) GetHost() string {
@@ -16992,8 +17016,12 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\awaiting\x18\x04 \x03(\tR\awaiting\x12\x1a\n" +
 	"\blaunches\x18\x05 \x01(\x03R\blaunches\x12\x1f\n" +
 	"\vcost_micros\x18\x06 \x01(\x03R\n" +
-	"costMicros\"c\n" +
-	"\x0fProjectCheckout\x12\x12\n" +
+	"costMicros\"\xae\x01\n" +
+	"\x0fProjectCheckout\x12\x1f\n" +
+	"\vcheckout_id\x18\x04 \x01(\tR\n" +
+	"checkoutId\x12\x16\n" +
+	"\x06branch\x18\x05 \x01(\tR\x06branch\x12\x10\n" +
+	"\x03tip\x18\x06 \x01(\tR\x03tip\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1c\n" +
 	"\tdirectory\x18\x02 \x01(\tR\tdirectory\x12\x1e\n" +
 	"\n" +

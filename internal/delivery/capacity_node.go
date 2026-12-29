@@ -186,8 +186,7 @@ func verifyCheckout(ctx context.Context, dir, key string) error {
 	if key == "" {
 		return nil
 	}
-	current, err := checkoutIdentity(ctx, dir)
-	if err != nil || current != key {
+	if ctx.Err() != nil || workspace.CheckoutID(dir) != key {
 		return errors.New("source checkout changed during snapshot")
 	}
 	return nil

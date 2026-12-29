@@ -196,30 +196,39 @@ const restore = `
  echo "$1 $2 $3" > .git/orrery-copy
 `
 
-// RetainBranch mirrors only the branch selected by a project's shipping
+// RetainBranch stages only the branch selected by a project's shipping
 // policy. Never reset a divergent controller branch or follow a symbolic ref.
-func RetainBranch(ctx context.Context, from, to Location, ref string) error {
+func RetainBranch(ctx context.Context, from, to Location, ref string) (string, error) {
 	if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/remotes/") {
-		return fmt.Errorf("expected a shipping branch, got %q", ref)
+		return "", fmt.Errorf("expected a shipping branch, got %q", ref)
 	}
 	data, err := from.run(ctx, nil, `
  git check-ref-format "$1"
  git show-ref --verify --hash "$1"`, ref)
 	if err != nil {
-		return err
+		return "", err
 	}
 	head := strings.TrimSpace(string(data))
 	if _, err = to.run(ctx, nil, `git cat-file -e "$1^{commit}"`, head); err != nil {
 		if failure := Retain(ctx, from, to, head); failure != nil {
-			return failure
+			return "", failure
 		}
 	}
-	_, err = to.run(ctx, nil, `
+	return head, nil
+}
+
+// AdvanceBranch checks the expected fast-forward before agreement. Only
+// publication of a committed agreement may move the shared reference.
+func AdvanceBranch(ctx context.Context, to Location, ref, head string, publish bool) error {
+	if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/remotes/") {
+		return errors.New("invalid retained branch")
+	}
+	_, err := to.run(ctx, nil, `
  git check-ref-format "$1"
  old=$(git show-ref --verify --hash "$1" 2>/dev/null || :)
  if test -n "$old"; then
    git merge-base --is-ancestor "$old" "$2" || fail "shipping branch diverged: $1"
  fi
- git update-ref --no-deref "$1" "$2" "$old"`, ref, head)
+ if test "$3" = true; then git update-ref --no-deref "$1" "$2" "$old"; fi`, ref, head, fmt.Sprint(publish))
 	return err
 }

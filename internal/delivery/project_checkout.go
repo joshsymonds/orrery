@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -10,7 +11,9 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/portable"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func (c *Controller) resolveSubmission(
@@ -21,7 +24,13 @@ func (c *Controller) resolveSubmission(
 	a *v1.AgreeRequest,
 ) error {
 	if m.Repository == "." {
-		return c.selectCheckout(ctx, s, actor, a)
+		if err := c.selectCheckout(ctx, s, actor, a); err != nil {
+			return err
+		}
+	}
+	if m.Decision != draftDecision && s.GetCheckout().GetBranch() != "" && a.Repository == s.Checkout.Repository &&
+		(m.Repository == "." || s.Draft != nil) {
+		s.publishBranch = s.Checkout
 	}
 	if s.Generation == 0 && a.Repository != s.GetCheckout().GetRepository() {
 		s.Checkout = nil
@@ -43,21 +52,32 @@ func (c *Controller) selectCheckout(ctx context.Context, s *state, actor string,
 	if project.CheckoutId == "" || project.Revision != a.Base {
 		return invalid("supply the checkout's full HEAD commit with .orrery.toml")
 	}
-	repo := row.Dir
+	checkout := &v1.ProjectCheckout{
+		Host:       row.Host,
+		Directory:  row.Dir,
+		CheckoutId: project.CheckoutId,
+		Repository: row.Dir,
+	}
 	if row.Host != c.host {
 		key := sourceKey(&v1.ProjectEnvironment{Host: row.Host, CheckoutId: project.CheckoutId})
-		repo = filepath.Join(c.root, "projects", key)
-		if failure := c.retainProject(ctx, row.Host, row.Dir, repo, a.Base); failure != nil {
+		checkout.Repository = filepath.Join(c.root, "projects", key)
+		if failure := c.retainProject(ctx, checkout, a.Base); failure != nil {
 			return failure
 		}
 	}
-	a.Repository = repo
-	s.Checkout = &v1.ProjectCheckout{Host: row.Host, Directory: row.Dir, Repository: repo}
+	a.Repository = checkout.Repository
+	s.Checkout = checkout
 	return nil
 }
 
-func (c *Controller) retainProject(ctx context.Context, host, dir, repo, base string) error {
-	h, err := c.placementFiles(host)
+func (c *Controller) retainedSource(key string) string {
+	admin := filepath.Join(c.root, "projects", key, ".git")
+	return sourceKey(&v1.ProjectEnvironment{Host: c.host, Repository: admin, Worktree: admin})
+}
+
+func (c *Controller) retainProject(ctx context.Context, checkout *v1.ProjectCheckout, base string) error {
+	dir, repo := checkout.Directory, checkout.Repository
+	h, err := c.placementFiles(checkout.Host)
 	if err != nil {
 		return err
 	}
@@ -78,8 +98,10 @@ func (c *Controller) retainProject(ctx context.Context, host, dir, repo, base st
 	if err != nil || policy == nil || policy.Base == "" {
 		return err
 	}
-	if failure := portable.RetainBranch(ctx, origin, target, policy.Base); failure != nil {
-		return fmt.Errorf("retain shipping base: %w", failure)
+	checkout.Branch = policy.Base
+	checkout.Tip, err = portable.RetainBranch(ctx, origin, target, policy.Base)
+	if err != nil {
+		return fmt.Errorf("retain shipping base: %w", err)
 	}
 	return nil
 }
@@ -119,7 +141,7 @@ func (c *Controller) configureCheckout(ctx context.Context, s *state, previous s
 		}
 		recipe.ApprovedRevision = a.Base
 	}
-	if failure := c.configureProfile(ctx, s, recipe, true); failure != nil {
+	if failure := c.configureProfile(ctx, s, recipe, projectFile); failure != nil {
 		return failure
 	}
 	if s.publishProfile != nil {
@@ -138,4 +160,31 @@ func (c *Controller) checkoutLocation(d *v1.Design) (projectLocation, string, bo
 		return projectLocation{}, "", false
 	}
 	return c.location(src.Host, src.Directory), src.Repository, true
+}
+
+func branchKey(checkout *v1.ProjectCheckout) string {
+	return "source-branch-" + digestOf(checkout.Repository)
+}
+
+func (c *Controller) stageBranch(ctx context.Context, s *state, row store.DeliveryRecord, history []byte) error {
+	b := s.publishBranch
+	key := branchKey(b)
+	if err := c.recoverSource(ctx, key); err != nil {
+		return err
+	}
+	if err := portable.AdvanceBranch(ctx, localSource(b.Repository), b.Branch, b.Tip, false); err != nil {
+		return fmt.Errorf("verify shipping branch: %w", err)
+	}
+	if err := holder.PrepareDir(filepath.Join(c.root, "profiles")); err != nil {
+		return fmt.Errorf("prepare shipping journal: %w", err)
+	}
+	batch := sha256.Sum256(history)
+	pending := sourcePublication{
+		Design:       s.id,
+		Version:      row.Version,
+		Snapshot:     sha256.Sum256(row.Data),
+		ReceiptBatch: batch[:],
+		Branch:       b,
+	}
+	return persist(profilePath(c.root, publicationPrefix+key), pending)
 }

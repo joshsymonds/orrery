@@ -24,12 +24,13 @@ With a committed [project configuration](../command-placement.md#schedule-from-a
 use `repository: "."` and the full current HEAD as `base` in `delivery_submit` from the checkout
 root. For a remote project the controller retains that commit and its history on submission,
 including drafts. Later submissions from the same checkout add their bases to the same repository.
-The Shipper associates the original location with that repository's queue.
+The Shipper associates the original location with that repository's queue when the
+node reports the same Git checkout identity. A replacement at that path gets its own identity.
 
 The agreed base supplies the environment and scheduling hosts. Later Designs refresh that
 automatic configuration. An explicit Delivery environment takes precedence and remains under
 owner control. When the policy names a branch under `refs/heads/` or `refs/remotes/`, Orrery
-also retains the branch tip on submission. A divergent branch requires reconciliation. The optional
+stages the branch tip on submission and advances the shared ref only upon agreement. A divergent branch requires reconciliation. The optional
 `.orrery/shipping.json` still controls queue policy. Neither configuration file grants publication
 authority. Starting a Design and delegating publication retain their existing owner controls.
 

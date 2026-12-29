@@ -722,6 +722,8 @@ message Heartbeat {
   // Verified checkout roots on this host, mapped to their local common Git checkout.
   // Used only for grouping, never as a controller repository or a grant.
   map<string, string> checkouts = 9;
+  // Filesystem identities for associating a checkout with its retained Shipper.
+  map<string, string> checkout_ids = 10;
 }
 
 // Health is the health of a host as the host's agent sent it: its clock, the stats of its status command, its readings

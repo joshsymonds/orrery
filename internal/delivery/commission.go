@@ -484,7 +484,7 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 		return fmt.Errorf("retain agreement base: %w", err)
 	}
 	c.recordAgreement(s, a, cause)
-	if a.AuthorizeWork && s.Environment == nil {
+	if (a.AuthorizeWork || s.Environment != nil) && (s.Environment == nil || s.Checkout != nil) {
 		c.discover(ctx, s)
 	}
 	return nil

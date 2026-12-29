@@ -187,12 +187,19 @@ func (c *Controller) sessionEnvironment(ctx context.Context, source, dir, host s
 		return nil, invalid("schedule from a project checkout configured on the controller")
 	}
 	key := sourceKey(&v1.ProjectEnvironment{Host: c.host, Repository: common, Worktree: admin})
+	return c.explicitEnvironment(key, host)
+}
+
+func (c *Controller) explicitEnvironment(key, host string) (*v1.ProjectEnvironment, error) {
 	p := c.sourceProfile(key)
-	if p == nil || p.FromCheckout || len(p.Public.Recipe.GetScheduling().GetHosts()) == 0 {
+	if p == nil || p.FromCheckout || p.FromHost {
 		return nil, errNoSchedulingProfile
 	}
+	if len(p.Public.Recipe.GetScheduling().GetHosts()) == 0 {
+		return nil, denied("configure scheduling hosts in the explicit Delivery environment")
+	}
 	if host != "" {
-		if _, err = (grants{c}).host(key, host); err != nil {
+		if _, err := (grants{c}).host(key, host); err != nil {
 			return nil, denied("select a host granted for scheduling")
 		}
 	}

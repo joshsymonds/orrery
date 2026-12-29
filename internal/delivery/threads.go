@@ -80,6 +80,7 @@ type projectView struct {
 }
 
 type threadDirectory struct {
+	retained     map[projectLocation]map[string]string
 	projects     map[string]*projectView
 	aliases      map[string]projectLocation
 	roots        map[projectLocation]projectLocation
@@ -184,6 +185,7 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		return nil, err
 	}
 	d := &threadDirectory{
+		retained:     map[projectLocation]map[string]string{},
 		projects:     map[string]*projectView{},
 		aliases:      map[string]projectLocation{},
 		roots:        map[projectLocation]projectLocation{},
@@ -254,6 +256,7 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 			continue
 		}
 		if report.Host != c.host && report.Host != "" {
+			d.indexRetained(report.Host, &hb)
 			d.indexCheckouts(report.Host, hb.Checkouts)
 		}
 		if panes {
@@ -472,7 +475,10 @@ func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadR
 		r := sources[id]
 		d.indexWorkspaces(c, r)
 		if loc, repo, ok := c.checkoutLocation(r.record.Design); ok {
-			d.mapWorkspace(loc, localProject(repo))
+			if d.retained[loc] == nil {
+				d.retained[loc] = map[string]string{}
+			}
+			d.retained[loc][r.record.Design.Checkout.CheckoutId] = repo
 		}
 	}
 }
@@ -524,6 +530,15 @@ func (d *threadDirectory) indexRows(c *Controller, rows []store.ConversationProj
 		} else if loc.dir != "" {
 			p := d.addAddress(loc)
 			d.repositories[row.ID] = p.location.key()
+		}
+	}
+}
+
+func (d *threadDirectory) indexRetained(host string, hb *fleetv1.Heartbeat) {
+	for dir, id := range hb.CheckoutIds {
+		loc := projectLocation{host, dir}
+		if repo := d.retained[loc][id]; id != "" && repo != "" && hb.Checkouts[dir] != "" {
+			d.mapWorkspace(loc, localProject(repo))
 		}
 	}
 }

@@ -5,9 +5,13 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -179,8 +183,29 @@ func TestRemoteProjectShipping(t *testing.T) {
 			Intent:           "Deliver the change",
 			Blueprints:       []*v1.Blueprint{{Id: "list", Expected: "show the list"}},
 		}
+		if id == "refused" {
+			m.Blueprints = nil
+		}
+		if id == "first" && revision != base {
+			m.ExpectedGeneration = 1
+			m.OperationId = "amend"
+		}
 		out := new(v1.DesignReceipt)
 		return y.Controller.write(ctx, "talk", m, out, func(s *state) error { return y.submit(ctx, s, "talk", m, out) })
+	}
+	q := &v1.RunCommandRequest{
+		OperationId:      "pending",
+		Argv:             []string{"true"},
+		Schedule:         &v1.Schedule{},
+		OwnerInstruction: words,
+	}
+	plan, failure := y.planSession(ctx, "@run-pending", "talk", "desk", y.repo, q)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	order, failure := readRecord[order](y.flightDir(plan.Attempts[0].Execution), orderFile)
+	if failure != nil || !y.currentProject(order) {
+		t.Fatalf("initial grant: %v", failure)
 	}
 	if err := start("first", base); err != nil {
 		t.Fatal(err)
@@ -195,9 +220,26 @@ func TestRemoteProjectShipping(t *testing.T) {
 	if err != nil || policy == nil || policy.Limit != 2 || policy.base() != base {
 		t.Fatalf("missing policy %v %v", policy, err)
 	}
+	report := func(id string) {
+		data, failure := proto.Marshal(
+			&wire.Heartbeat{Checkouts: map[string]string{y.repo: y.repo}, CheckoutIds: map[string]string{y.repo: id}},
+		)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		if failure = y.db.SaveHostReport(ctx, "desk", y.now(), data); failure != nil {
+			t.Fatal(failure)
+		}
+	}
+	report(workspace.CheckoutID(y.repo))
 	d, err := y.directory(ctx)
 	if err != nil || d.resolve(y.location("desk", y.repo)) != localProject(repo) {
 		t.Fatalf("missing Shipper mapping %v %v", d, err)
+	}
+	report("replacement")
+	d, err = y.directory(ctx)
+	if err != nil || d.resolve(y.location("desk", y.repo)) == localProject(repo) {
+		t.Fatal("replacement inherited the old Shipper")
 	}
 	y.write("notes", "later")
 	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qam", "update")
@@ -217,6 +259,33 @@ func TestRemoteProjectShipping(t *testing.T) {
 	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qam", "change hosts")
 	y.git("update-ref", "refs/remotes/release/main", "HEAD")
 	head := y.git("rev-parse", "HEAD")
+	if err = start("refused", head); err == nil {
+		t.Fatal("missing Blueprints accepted")
+	}
+	if policy, err = readPolicy(ctx, repo, base); err != nil || policy.base() != base {
+		t.Fatalf("refusal changed the branch: %v %v", policy, err)
+	}
+	if err = y.db.ApplyEngine(
+		ctx,
+		[]store.EngineOp{
+			store.EnginePrompt{
+				ID:            "talk",
+				PromptID:      "amend",
+				Text:          words,
+				OwnerVerified: true,
+				Sender:        store.PromptSenderOwner,
+			},
+		},
+		y.now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err = start("first", head); err != nil {
+		t.Fatal(err)
+	}
+	if env := y.state("first").Environment; env.Recipe.Scheduling.Hosts[0].Host != "desk" {
+		t.Fatalf("amendment retained old environment %v", env)
+	}
 	if err = start("third", head); err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +295,18 @@ func TestRemoteProjectShipping(t *testing.T) {
 	}
 	if policy, err = readPolicy(ctx, repo, head); err != nil || policy.base() != head {
 		t.Fatalf("stale branch: %v %v", policy, err)
+	}
+	if err = y.configure(ctx, next, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err = y.save(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if y.currentProject(order) {
+		t.Fatal("prior automatic grant survived an explicit policy")
+	}
+	if _, _, err = y.sessionProject(ctx, "talk", "desk", y.repo, q); err == nil {
+		t.Fatal("explicit empty policy fell back to project file")
 	}
 }
 

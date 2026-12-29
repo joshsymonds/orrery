@@ -22,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/portable"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -41,6 +42,7 @@ func sourceID(dir string) string {
 }
 
 type profile struct {
+	FromHost     bool `json:"fromHost,omitempty"`
 	FromCheckout bool `json:"fromCheckout,omitempty"`
 	replaces     string
 	Public       *v1.ProjectEnvironment `json:"public"`
@@ -99,7 +101,7 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 		return
 	}
 	if workspace.HostProfile(ctx, repo) {
-		if c.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, "") == nil {
+		if c.configureProfile(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, hostTools) == nil {
 			if s.publishProfile != nil {
 				s.publishProfile.automatic = true
 			}
@@ -136,10 +138,10 @@ func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecip
 	if r.Activate == reuseRelease {
 		return c.reuseRelease(ctx, s, r)
 	}
-	return c.configureProfile(ctx, s, r, false)
+	return c.configureProfile(ctx, s, r, "")
 }
 
-func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.ProjectRecipe, fromCheckout bool) error {
+func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.ProjectRecipe, discovery string) error {
 	env := c.source(ctx, s)
 	if env.Repository == "" {
 		return invalid("source worktree unavailable")
@@ -156,11 +158,11 @@ func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.Proje
 		return invalid(err.Error())
 	}
 	p := profile{
-		FromCheckout: fromCheckout,
-		Public:       env,
-		Values:       map[string]string{},
-		Files:        map[string][]byte{},
-		Source:       sourceKey(env),
+		FromCheckout: discovery == projectFile, FromHost: discovery == hostTools,
+		Public: env,
+		Values: map[string]string{},
+		Files:  map[string][]byte{},
+		Source: sourceKey(env),
 	}
 	env.Provenance = "source approval"
 	if err := p.pinInputs(ctx, repo, r); err != nil {
@@ -543,7 +545,8 @@ func inputRecipe(e *v1.ProjectEnvironment) *v1.ProjectRecipe {
 }
 
 func equivalentProfile(prev, next profile) bool {
-	return prev.FromCheckout == next.FromCheckout && prev.Setup == next.Setup && prev.Source == next.Source &&
+	return prev.FromHost == next.FromHost && prev.FromCheckout == next.FromCheckout && prev.Setup == next.Setup &&
+		prev.Source == next.Source &&
 		proto.Equal(inputRecipe(prev.Public), inputRecipe(next.Public)) &&
 		maps.Equal(prev.Trusted, next.Trusted) &&
 		maps.Equal(prev.Values, next.Values) &&
@@ -580,6 +583,7 @@ func (c *Controller) retainTrust(s *state, p *profile) {
 // the controller. Journal both outcomes and durably remove it before commit.
 // Keep the journal outside the source- namespace scanned by syncGrants.
 type sourcePublication struct {
+	Branch         *v1.ProjectCheckout `json:"branch,omitempty"`
 	Design         string
 	Version        int64
 	Snapshot       [sha256.Size]byte
@@ -691,6 +695,17 @@ func (c *Controller) recoverSource(ctx context.Context, key string) error {
 	env := pending.Previous
 	if committed {
 		env = pending.Next
+		if b := pending.Branch; b != nil {
+			if failure := portable.AdvanceBranch(
+				ctx,
+				localSource(b.Repository),
+				b.Branch,
+				b.Tip,
+				true,
+			); failure != nil {
+				return fmt.Errorf("publish shipping branch: %w", failure)
+			}
+		}
 	}
 	if failure := c.finishSource(key, env); failure != nil {
 		return failure

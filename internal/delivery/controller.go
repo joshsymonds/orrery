@@ -136,6 +136,7 @@ type state struct {
 	retiring       []string // shelved ledgers whose claims must end before this save
 	operation      string
 	publishProfile *profile
+	publishBranch  *v1.ProjectCheckout
 	project        *v1.ShippingInstruction // current lane mandate, never saved on another Design
 	pendingLane    bool                    // repository instructions the lane has yet to retain
 	rowClosed      bool                    // PostgreSQL has closed this row
@@ -254,10 +255,10 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 			i.State = retired
 		}
 	}
-	if s.publishProfile != nil {
+	if s.publishProfile != nil || s.publishBranch != nil {
 		c.sourceMu.Lock()
 		defer c.sourceMu.Unlock()
-		if s.publishProfile.automatic {
+		if s.publishProfile != nil && s.publishProfile.automatic {
 			if err := c.reconcileDiscovery(ctx, s); err != nil {
 				return fmt.Errorf("resolve discovered source: %w", err)
 			}
@@ -288,7 +289,16 @@ func (c *Controller) commitSnapshot(
 	history []byte,
 	outputs map[string][]byte,
 	record *v1.DeliveryRecord,
-) error {
+) (result error) {
+	if b := s.publishBranch; b != nil {
+		if err := c.stageBranch(ctx, s, row, history); err != nil {
+			return err
+		}
+		defer func() {
+			result = errors.Join(result, c.recoverSource(context.WithoutCancel(ctx), branchKey(b)))
+			s.publishBranch = nil
+		}()
+	}
 	if s.publishProfile != nil {
 		if err := c.stageSource(ctx, s, row, history); err != nil {
 			return fmt.Errorf("stage approved source: %w", err)
@@ -610,6 +620,11 @@ func (c *Controller) replay(
 	m mutation,
 	out proto.Message,
 ) error {
+	if s.GetCheckout().GetBranch() != "" {
+		if failure := c.resumeSource(ctx, branchKey(s.Checkout)); failure != nil {
+			return failure
+		}
+	}
 	if control, ok := m.(*v1.ControlRequest); ok && control.GetEnvironment() != nil {
 		if failure := c.resumeSource(ctx, sourceKey(c.source(ctx, s))); failure != nil {
 			return failure
