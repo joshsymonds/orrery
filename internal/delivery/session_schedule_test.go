@@ -10,6 +10,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 func TestScheduledConversation(t *testing.T) {
@@ -344,4 +345,40 @@ func TestScheduledProjectNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
+}
+
+// A repeat check for an unconfigured checkout should not reread unrelated
+// private files as more versions of another source accumulate.
+func TestScheduledSourceHistory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "profiles"), dirMode); err != nil {
+		t.Fatal(err)
+	}
+	env := &v1.ProjectEnvironment{Host: "local", Repository: "/other/.git", Worktree: "/other/.git"}
+	p := &profile{
+		Public: env,
+		Source: sourceWithIDs(env, "other", "other"),
+		Files:  map[string][]byte{"input": make([]byte, 4096)},
+	}
+	id := &wire.CheckoutIdentity{CommonId: "fresh", AdminId: "fresh"}
+	measure := func() float64 {
+		c := &Controller{root: root, host: "local"}
+		return testing.AllocsPerRun(3, func() {
+			if err := c.checkNewSource("new", id); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if err := persist(profilePath(root, "initial"), p); err != nil {
+		t.Fatal(err)
+	}
+	first := measure()
+	for i := range 20 {
+		if err := persist(profilePath(root, digestOf(i)), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := measure(); after > 2*first {
+		t.Errorf("one checkout check grew from %.0f allocations to %.0f with unrelated versions", first, after)
+	}
 }
