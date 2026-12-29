@@ -278,6 +278,9 @@ type Round struct {
 type Placement struct {
 	Request string `json:"request"`
 	Host    string `json:"host"`
+	// Carry the planner's evidence through a durable choice.
+	Why       string `json:"why,omitempty"`
+	Displaced string `json:"displaced,omitempty"`
 }
 
 // Metrics are estimates over the contested part of the queue. They are predictions, not measurements.

@@ -73,11 +73,48 @@ func (pl *planner) decide() ([]start, string) {
 }
 
 func (pl *planner) variant(order []*job, free bool) *variant {
-	v := &variant{order: order, free: free, plan: pl.solve(order, free)}
+	v := pl.prefer(order, free)
 	trial := pl.fork()
-	trial.replay(order, v.plan, free)
+	trial.replay(v.order, v.plan, free)
 	v.metrics = trial.metrics(v)
 	return v
+}
+
+// Try preferred work first within a tied turn. A preference belongs to
+// the seat. If the joint plan sends a contender elsewhere, restore its
+// ordinary turn and resolve. Every retry drops at least one promotion
+// from the bounded search window.
+func (pl *planner) prefer(order []*job, free bool) *variant {
+	promote := make(map[*job]bool)
+	for _, j := range order {
+		promote[j] = j.preferred
+	}
+	for {
+		ranked := slices.Clone(order)
+		for turn := range tiedTurns(ranked) {
+			slices.SortStableFunc(turn, func(a, b *job) int { return compareBool(promote[a], promote[b]) })
+		}
+		p := pl.solve(ranked, free)
+		if j := p.fallback(promote); j != nil {
+			promote[j] = false
+			continue
+		}
+		return &variant{order: ranked, free: free, plan: p}
+	}
+}
+
+// Restore only the first misplaced turn. An earlier fallback can be the
+// very reason another contender lost access to its preferred host.
+func (p *plan) fallback(promote map[*job]bool) *job {
+	for _, st := range p.starts {
+		if promote[st.job] && !st.seat.preferred {
+			return st.job
+		}
+	}
+	if h := p.protected; h != nil && promote[h.job] && !h.seat.preferred {
+		return h.job
+	}
+	return nil
 }
 
 func (pl *planner) metrics(v *variant) Metrics {
@@ -114,28 +151,36 @@ func reorderable(a, b *job) bool {
 	return sameTier(a, b) && a.preferred == b.preferred && a.e.Request.Project == b.e.Request.Project
 }
 
+func withinTurns(first []*job, less func(a, b *job) int) []*job {
+	order := slices.Clone(first)
+	// Reorder work within the project's own turns, even when other
+	// projects have turns between them. The search window bounds this scan.
+	for i, j := range order {
+		for k := i; k > 0; {
+			k--
+			if !reorderable(order[k], j) {
+				continue
+			}
+			if less(j, order[k]) >= 0 {
+				break
+			}
+			order[i], order[k] = order[k], j
+			i = k
+		}
+	}
+	for i, j := range order {
+		if j != first[i] {
+			moved := *j
+			moved.projectTurn = first[i].projectTurn
+			order[i] = &moved
+		}
+	}
+	return order
+}
+
 // alternatives returns the plans worth considering, default first. A plan no worse in any respect and better in one
 // becomes the default. The others each improve on it in some respect and give something up.
 func (pl *planner) alternatives(ranked *variant, first []*job) []*variant {
-	within := func(less func(a, b *job) int) []*job {
-		order := slices.Clone(first)
-		// Reorder work within the project's own turns, even when other
-		// projects have turns between them. The search window bounds this scan.
-		for i, j := range order {
-			for k := i; k > 0; {
-				k--
-				if !reorderable(order[k], j) {
-					continue
-				}
-				if less(j, order[k]) >= 0 {
-					break
-				}
-				order[i], order[k] = order[k], j
-				i = k
-			}
-		}
-		return order
-	}
 	work := func(j *job) float64 {
 		st := j.seats[0]
 		return float64(st.need.share(pl.lanes[st.lane].m.Host.Capacity)) * st.est.expected.Seconds()
@@ -143,9 +188,9 @@ func (pl *planner) alternatives(ranked *variant, first []*job) []*variant {
 	found := []*variant{
 		ranked,
 		// Smallest work first starts more of it.
-		pl.variant(within(func(a, b *job) int { return cmp.Compare(work(a), work(b)) }), false),
+		pl.variant(withinTurns(first, func(a, b *job) int { return cmp.Compare(work(a), work(b)) }), false),
 		// Scarce devices first keeps them from idling behind ordinary work.
-		pl.variant(within(func(a, b *job) int {
+		pl.variant(withinTurns(first, func(a, b *job) int {
 			return cmp.Compare(len(b.e.Request.Need.Devices), len(a.e.Request.Need.Devices))
 		}), false),
 		// Unpriced hosts only spends nothing.
@@ -251,7 +296,7 @@ func (st *start) rememberBoundary(common []start) {
 		return
 	}
 	for k := range common {
-		if common[k].job == st.job {
+		if common[k].job.e == st.job.e {
 			common[k].protect(st.until)
 			return
 		}
@@ -294,9 +339,9 @@ func (pl *planner) option(id string, v *variant, differs func(*job) bool) Option
 		switch {
 		case !differs(j):
 		case started:
-			host := v.plan.starts[next-1].seat.host
-			out.Start = append(out.Start, Placement{Request: j.id(), Host: host})
-			does = append(does, fmt.Sprintf("start %s on %s", j.id(), host))
+			p := v.plan.starts[next-1].placement()
+			out.Start = append(out.Start, p)
+			does = append(does, fmt.Sprintf("start %s on %s", j.id(), p.Host))
 		default:
 			out.Wait = append(out.Wait, j.id())
 			does = append(does, "keep "+j.id()+" waiting")
@@ -366,6 +411,7 @@ func (s *state) chooseStart(policy Policy, p Placement, now time.Time, why strin
 	}
 	e.BackfillByHost = nil
 	h := s.admit(policy, e, m, now, why)
+	s.recordPlacement(p, h)
 	h.BackfillUntil = until
 	return h.Reservation, nil
 }

@@ -442,7 +442,7 @@ func TestPreferenceStaysOnItsWorker(t *testing.T) {
 		if preferred == "guest" {
 			y.must(y.ApplyPolicy(t.Context(), y.changeProject("b", "prefer", "frame")))
 		}
-		y.enqueue(job("first", z.Capacity, pinnedTo("z"), urgentJob),
+		y.enqueue(job("first", z.Capacity, pinnedTo("z"), urgentJob, lasting(time.Minute, time.Minute)),
 			job("guest", z.Capacity, project("guest")),
 			job("frame", z.Capacity, project("frame")))
 		winner := "guest"
@@ -464,7 +464,8 @@ func TestPreferenceRequiresRoomForPeer(t *testing.T) {
 	wantPlaced(t, r, map[string]string{"first": "b", "frame": "b"})
 	a := admitted(t, r, "frame")
 	d := decision(t, r, "guest")
-	if strings.Contains(a.Why, "prefer") || slices.ContainsFunc(d.Reasons, func(r fleet.Reason) bool { return strings.Contains(r.Detail, "prefer") }) {
+	if strings.Contains(a.Why, "prefer") ||
+		slices.ContainsFunc(d.Reasons, func(r fleet.Reason) bool { return strings.Contains(r.Detail, "prefer") }) {
 		t.Fatal(a.Why, d.Reasons)
 	}
 }
@@ -485,7 +486,10 @@ func TestPreferenceSurvivesPaidChoice(t *testing.T) {
 		t.Fatal("missing paid choice")
 	}
 	y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
-	got, err := y.Choose(ctx, fleet.Choice{Offer: o.ID, Option: optionStarting(t, o, "run", true).ID, Reason: "start now"})
+	got, err := y.Choose(
+		ctx,
+		fleet.Choice{Offer: o.ID, Option: optionStarting(t, o, "run", true).ID, Reason: "start now"},
+	)
 	y.must(err)
 	a := admitted(t, fleet.Round{Admitted: got}, "run")
 	y.launch(a)
@@ -493,7 +497,8 @@ func TestPreferenceSurvivesPaidChoice(t *testing.T) {
 	y.pass(time.Minute)
 	y.finish(a, time.Minute)
 	y.Ledger = fleet.New(y.storage, y.policy, y.clock.now)
-	if why := y.snapshot().Settled[0].Why; a.Host != "z" || why != a.Why || !strings.Contains(why, "start now") || !strings.Contains(why, "preference for project frame") {
+	if why := y.snapshot().Settled[0].Why; a.Host != "z" || why != a.Why || !strings.Contains(why, "start now") ||
+		!strings.Contains(why, "preference for project frame") {
 		t.Fatal(a.Host, why)
 	}
 }
@@ -528,7 +533,8 @@ func TestPreferredTurnAfterJointStarts(t *testing.T) {
 		}
 		y.enqueue(job("guest", size(4, 8, 0)), job("frame", size(4, 8, 0), project("frame")))
 		r := y.round()
-		if len(r.Admitted) != n+1 || placed(r)["frame"] != "b" || !strings.Contains(admitted(t, r, "frame").Why, "prefer") {
+		if len(r.Admitted) != n+1 || placed(r)["frame"] != "b" ||
+			!strings.Contains(admitted(t, r, "frame").Why, "prefer") {
 			t.Errorf("%d prior starts, got %v", n, placed(r))
 		}
 	}
