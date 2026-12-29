@@ -17,7 +17,9 @@ import (
 // Git reopens the worktree, admin and common directories across commands.
 // Watch the resolved paths, including ancestors, so a temporary rename
 // followed by restoration cannot fool the final identity comparison.
-func withCheckout(ctx context.Context, dir string, use func(string) error) (*wire.CheckoutIdentity, error) {
+func withCheckout(
+	ctx context.Context, dir string, use func(string) error,
+) (id *wire.CheckoutIdentity, failure error) {
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil || !filepath.IsAbs(root) {
 		return nil, invalid("schedule needs a Git checkout")
@@ -26,29 +28,29 @@ func withCheckout(ctx context.Context, dir string, use func(string) error) (*wir
 	if err != nil {
 		return nil, fmt.Errorf("monitor checkout: %w", err)
 	}
-	defer func() { _ = w.Close() }()
-	if err = watchWorktree(w, root); err != nil {
-		return nil, err
+	defer func() { failure = errors.Join(failure, w.Close()) }()
+	if problem := watchWorktree(w, root); problem != nil {
+		return nil, problem
 	}
 	before, err := identifyCheckout(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	if err = watchCheckoutPath(w, before.Common); err != nil {
-		return nil, err
+	if problem := watchCheckoutPath(w, before.Common); problem != nil {
+		return nil, problem
 	}
 	if before.Admin != before.Common {
-		if err = watchCheckoutPath(w, filepath.Join(before.Admin, "commondir")); err != nil {
-			return nil, err
+		if problem := watchCheckoutPath(w, filepath.Join(before.Admin, "commondir")); problem != nil {
+			return nil, problem
 		}
 	}
-	if err = use(root); err != nil {
-		return nil, err
+	if problem := use(root); problem != nil {
+		return nil, problem
 	}
 	after, err := identifyCheckout(ctx, dir)
-	changed, failure := w.Pending()
-	if failure != nil || changed || err != nil || !proto.Equal(before, after) {
-		return nil, errors.Join(stale("source checkout changed during capture"), failure)
+	changed, queryErr := w.Pending()
+	if queryErr != nil || changed || err != nil || !proto.Equal(before, after) {
+		return nil, errors.Join(stale("source checkout changed during capture"), queryErr)
 	}
 	return before, nil
 }
