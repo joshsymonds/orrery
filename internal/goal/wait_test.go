@@ -37,6 +37,7 @@ func TestWaitSnapshot(t *testing.T) {
 		"step":   `{"status":"waiting","dependency":"child","reconsiderAt":"2026-12-28T10:27:00Z"}`,
 		"timer":  `{"status":"waiting","reconsiderAt":"2026-12-28T10:27:00Z"}`,
 		"wake":   `{"status":"waiting","wakeId":"build","reconsiderAt":"2026-12-28T10:27:00Z"}`,
+		"spaced": `{"status":"waiting","wakeId":"build ","reconsiderAt":"2026-12-28T10:27:00Z"}`,
 		"legacy": `{"status":"waiting","dependency":"child"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -214,6 +215,11 @@ func TestWakeReference(t *testing.T) {
 		t.Fatal("accepted unbounded wake")
 	}
 	wait.ReconsiderAt = now.Add(time.Hour).UTC().Format(time.RFC3339)
+	blank := wait
+	blank.WakeID = " \t"
+	if err := g.Report(blank, now); err == nil {
+		t.Fatal("accepted blank wake ID")
+	}
 	wait.Dependency = "child"
 	if err := g.Report(wait, now); err == nil {
 		t.Fatal("accepted ambiguous wake")
