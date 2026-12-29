@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -IB
-"""Publishes an Orrery release: signed source, then its pin in nix-config, then, if need be, the way back.
+"""Publishes signed Vada releases and updates or reverses the pin in nix-config.
 
     orrery-source --bindings FILE source|pin|reversal|publish|inspect <request.json >reply.json
 
@@ -236,7 +236,7 @@ class Helper:
         else:
             result = source.commit(source.merged(base, revision), [base, revision], title)
         # Git names a tag by its ref. This copy's refs/tags holds nothing but the tag being made.
-        source.git("tag", "-s", "-f", name, result, "-m", f"Orrery {name} \N{EM DASH} {title}")
+        source.git("tag", "-s", "-f", name, result, "-m", f"Vada {name} \N{EM DASH} {title}")
         tag = source.git("rev-parse", f"refs/tags/{name}")
         earlier = source.git("for-each-ref", "--merged", base, "--sort=-v:refname", "--format=%(refname:lstrip=3)",
                              "refs/published/tags/v*").splitlines()
@@ -277,7 +277,7 @@ class Helper:
         finally:
             shutil.rmtree(checkout, ignore_errors=True)
             config.git("worktree", "prune")
-        return self.configured(request, head, tree, before, to, f"Pin Orrery {to['version']}")
+        return self.configured(request, head, tree, before, to, f"Pin Vada {to['version']}")
 
     def make_reversal(self, request):
         pin, config = self.plan(request["pin"], "pin"), self.config
@@ -287,16 +287,16 @@ class Helper:
             raise Stop(f"{head} no longer pins {stopped['version']} through {pin['id']}")
         # The pin's own change, taken back on the current head. Nothing else that landed since is lost.
         tree = config.merged(head, pin["refs"][config.branch]["expected"], base=pin["revision"])
-        return self.configured(request, head, tree, stopped, previous, f"Unpin Orrery {stopped['version']}\n\n{reason}")
+        return self.configured(request, head, tree, stopped, previous, f"Unpin Vada {stopped['version']}\n\n{reason}")
 
     def configured(self, request, head, tree, before, to, message):
-        """Signs a configuration commit after checking that it moves the Orrery input and nothing else."""
+        """Signs a configuration commit after checking that it moves the Vada input and nothing else."""
         config = self.config
         if config.changed(head, tree) != PIN_FILES:
             raise Stop(f"the change is not limited to {PIN_FILES}", paths=config.changed(head, tree))
         lines = config.git("diff", "--numstat", head, tree, "--", "flake.nix").split("\t")[:2]
         if lines != ["1", "1"] or self.other_inputs(head) != self.other_inputs(tree):
-            raise Stop("the change reaches beyond the Orrery input")
+            raise Stop("the change reaches beyond the Vada input")
         if self.pinned(tree) != to:
             raise Stop(f"the lock resolves to {self.pinned(tree)}, not {to}")
         commit = config.commit(tree, [head], message)

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -IB
-"""Answers Orrery's controller for orrery-fleet and orrery-probe.
+"""Answers Vada's controller for orrery-fleet and orrery-probe.
 
     orrery-rollout --bindings FILE distribute CONFIG           builds the package once and puts it into the cache
     orrery-rollout --bindings FILE switch ROLLOUT CONFIG       switches the host of the operation, and waits for its supervisor
@@ -342,7 +342,7 @@ def adopt(run, rollout, host, config, after):
 
 def healthy(run, rollout, host, words):
     """Says healthy only for what the supervisor and the probe found about this very operation in its latest window. Prints
-    nothing while that is not known, which Orrery reads as unknown. A contradiction ends with 1."""
+    nothing while that is not known, which Vada reads as unknown. A contradiction ends with 1."""
     request = run.switched(rollout, host)
     if words.adopt and (not request or request.get("adopted")):
         request = adopt(run, rollout, host, words.adopt, words.after)

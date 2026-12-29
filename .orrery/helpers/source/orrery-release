@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -IB
-"""Answers Orrery's controller for orrery-source, which lies beside it.
+"""Answers Vada's controller for orrery-source, which lies beside it.
 
     orrery-release --bindings FILE suitable REVISION       whether a commit can be published as it is
     orrery-release --bindings FILE prepare PROPOSAL        signs the commit of a proposal

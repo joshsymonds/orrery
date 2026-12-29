@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner-side wiring for Orrery's fleet. Rendering files neither installs them nor grants a Release."""
+"""Owner-side wiring for Vada's fleet. Rendering files neither installs them nor grants a Release."""
 import hashlib
 import json
 import os

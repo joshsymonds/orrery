@@ -50,7 +50,7 @@ type settings struct {
 		URL  string   `json:"url"`
 		Push []string `json:"push"`
 	} `json:"cache"`
-	// Launch starts a process that survives the caller and Orrery. {unit} becomes a name for it.
+	// Launch starts a process that survives the caller and Vada. {unit} becomes a name for it.
 	Launch []string `json:"launch"`
 	// Authority answers now, with exit 0, whether a switch may be written. Without it no switch runs.
 	Authority []string `json:"authority"`
@@ -67,12 +67,12 @@ type settings struct {
 	Expect []string `json:"expect"`
 	// EquivalentUnits names exact services eligible for a store reference comparison during prepare.
 	EquivalentUnits []string `json:"equivalentUnits"`
-	// Controller marks the host whose switch silences Orrery's own alerts.
+	// Controller marks the host whose switch silences Vada's own alerts.
 	Controller bool `json:"controller"`
 	PollMillis int  `json:"pollMillis"`
 	// GraceMillis is how long a watch waits for the controller's own alert after a settled outcome. Zero is the default.
 	GraceMillis int `json:"graceMillis"`
-	// Receiver delivers one message to the owner without the controller. Inbox tells whether Orrery has an incident.
+	// Receiver delivers one message to the owner without the controller. Inbox tells whether Vada has an incident.
 	Receiver []string `json:"receiver"`
 	Inbox    []string `json:"inbox"`
 }
@@ -285,14 +285,14 @@ func (h *host) pass(ctx context.Context, args []string, stdin io.Reader, stdout,
 	return r.code
 }
 
-// launch starts one of this helper's own loops where neither the caller nor Orrery can end it.
+// launch starts one of this helper's own loops where neither the caller nor Vada can end it.
 func (h *host) launch(ctx context.Context, command, id string) error {
 	argv := []string{}
 	for _, word := range h.Launch {
 		argv = append(argv, strings.ReplaceAll(word, "{unit}", "orrery-fleet-"+command+"-"+id))
 	}
 	if len(argv) == 0 {
-		return refuse("host %s has no launch command for a supervisor that survives Orrery", h.name)
+		return refuse("host %s has no launch command for a supervisor that survives Vada", h.name)
 	}
 	if r := do(ctx, call{argv: append(argv, h.exe, "--config", h.config, "--host", h.name, command, id)}); r.code != 0 {
 		return fmt.Errorf("start %s for %s: exit %d: %s", command, id, r.code, brief(r.both()))

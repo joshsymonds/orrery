@@ -477,6 +477,7 @@ func TestJointWatchGuidance(t *testing.T) {
 			h.path("alert"),
 			&m,
 		); err != nil || !found ||
+			!strings.HasPrefix(m.Text, "Vada's switch on peer is "+m.Outcome+".") ||
 			!strings.Contains(m.Recovery, " "+test.want+" op < /dev/null") {
 			t.Errorf("%+v: %+v %v", test, m, err)
 		}

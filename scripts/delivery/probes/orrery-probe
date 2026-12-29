@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decide from observed facts whether an Orrery rollout may take its next step.
+"""Decide from observed facts whether a Vada rollout may take its next step.
 
     orrery-probe PHASE --plan PLAN --record RECORD [--attempt NAME] [--deadline UNIX]
     orrery-probe PHASE --plan PLAN --record RECORD --check [--operation ID --rollout ID [--window N]]

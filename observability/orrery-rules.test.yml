@@ -24,7 +24,7 @@ tests:
               instance: "busy-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "More than 5 orrery push failures in 10 minutes."
+              summary: "More than 5 Vada push failures in 10 minutes."
 
   # Exactly five failures inside the 10-minute window: not more than five.
   - interval: 2m
@@ -61,13 +61,13 @@ tests:
               instance: "slow-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "orrery took over 10 seconds to become ready, or has not become ready 10 seconds after start."
+              summary: "Vada took over 10 seconds to become ready, or has not become ready 10 seconds after start."
           - exp_labels:
               job: "orreryd"
               instance: "stuck-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "orrery took over 10 seconds to become ready, or has not become ready 10 seconds after start."
+              summary: "Vada took over 10 seconds to become ready, or has not become ready 10 seconds after start."
       - eval_time: 3m
         alertname: OrreryStartSlow
         exp_alerts:
@@ -76,13 +76,13 @@ tests:
               instance: "slow-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "orrery took over 10 seconds to become ready, or has not become ready 10 seconds after start."
+              summary: "Vada took over 10 seconds to become ready, or has not become ready 10 seconds after start."
           - exp_labels:
               job: "orreryd"
               instance: "stuck-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "orrery took over 10 seconds to become ready, or has not become ready 10 seconds after start."
+              summary: "Vada took over 10 seconds to become ready, or has not become ready 10 seconds after start."
       - eval_time: 63m
         alertname: OrreryStartSlow
         exp_alerts:
@@ -91,7 +91,7 @@ tests:
               instance: "stuck-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "orrery took over 10 seconds to become ready, or has not become ready 10 seconds after start."
+              summary: "Vada took over 10 seconds to become ready, or has not become ready 10 seconds after start."
 
   # One holder loss at 11 minutes; a series that never moves does not fire.
   - interval: 1m
@@ -109,7 +109,7 @@ tests:
               instance: "lost-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "orrery lost its holder within the last 15 minutes."
+              summary: "Vada lost its holder within the last 15 minutes."
       - eval_time: 30m
         alertname: OrreryHolderLost
         exp_alerts: []
@@ -135,13 +135,13 @@ tests:
               instance: "stalled-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "orrery writer is stalled: callers wait over half of wall time, or the oldest unstored op is over 10 seconds old."
+              summary: "Vada writer is stalled: callers wait over half of wall time, or the oldest unstored op is over 10 seconds old."
           - exp_labels:
               job: "orreryd"
               instance: "backlog-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "orrery writer is stalled: callers wait over half of wall time, or the oldest unstored op is over 10 seconds old."
+              summary: "Vada writer is stalled: callers wait over half of wall time, or the oldest unstored op is over 10 seconds old."
 
   # CPU at 1.62 and 0.5 cores fires once it has held for 15 minutes; 0.1 never
   # fires. At 10 minutes the 1.62 and 0.5 cores are still pending.
@@ -165,13 +165,13 @@ tests:
               instance: "busy-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "An orrery process (orreryd) has used 1.62 CPU cores for 15 minutes."
+              summary: "A Vada process (orreryd) has used 1.62 CPU cores for 15 minutes."
           - exp_labels:
               job: "orrery-serve"
               instance: "serve-host:9464"
               severity: "warning"
             exp_annotations:
-              summary: "An orrery process (orrery-serve) has used 0.50 CPU cores for 15 minutes."
+              summary: "A Vada process (orrery-serve) has used 0.50 CPU cores for 15 minutes."
 
   # The oldest untaken inbox item of gnomon is 301 s old and fires; kestrel's is 300 s old and does not, since the rule
   # is over 300 s. Each host's series is observed only while the host is online.
@@ -219,7 +219,7 @@ tests:
               reason: "prompt_too_long"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt was refused: role step, section brief, terminal reason prompt_too_long."
+              summary: "Vada prompt was refused: role step, section brief, terminal reason prompt_too_long."
       - eval_time: 20m
         alertname: OrreryPromptRefused
         exp_alerts: []
@@ -241,7 +241,7 @@ tests:
               reason: "prompt_too_long"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt was refused: role continue, section reading, terminal reason prompt_too_long."
+              summary: "Vada prompt was refused: role continue, section reading, terminal reason prompt_too_long."
 
   # No refusal series at all: nothing fires.
   - interval: 1m
@@ -275,7 +275,7 @@ tests:
               section: "brief"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt over 256 KiB: role step, section brief. Over 256 KiB in the last hour: step/brief."
+              summary: "Vada prompt over 256 KiB: role step, section brief. Over 256 KiB in the last hour: step/brief."
       - eval_time: 40m
         alertname: OrreryPromptHeavy
         exp_alerts:
@@ -286,7 +286,7 @@ tests:
               section: "brief"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt over 256 KiB: role step, section brief. Over 256 KiB in the last hour: session/reading, step/brief."
+              summary: "Vada prompt over 256 KiB: role step, section brief. Over 256 KiB in the last hour: session/reading, step/brief."
           - exp_labels:
               job: "orreryd"
               instance: "busy-host:9464"
@@ -294,7 +294,7 @@ tests:
               section: "reading"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt over 256 KiB: role session, section reading. Over 256 KiB in the last hour: session/reading, step/brief."
+              summary: "Vada prompt over 256 KiB: role session, section reading. Over 256 KiB in the last hour: session/reading, step/brief."
       - eval_time: 70m
         alertname: OrreryPromptHeavy
         exp_alerts:
@@ -305,7 +305,7 @@ tests:
               section: "reading"
               severity: "warning"
             exp_annotations:
-              summary: "orrery prompt over 256 KiB: role session, section reading. Over 256 KiB in the last hour: session/reading."
+              summary: "Vada prompt over 256 KiB: role session, section reading. Over 256 KiB in the last hour: session/reading."
 
   # Prompts under the line are silent: a first prompt of 1 in both the count and the 256 KiB bucket, and a series that
   # counts prompts that are all under the line.

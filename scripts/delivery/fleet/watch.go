@@ -23,7 +23,7 @@ const (
 
 type watchRequest struct {
 	ID string `json:"id"`
-	// Incident is the operation's key. The receiver and Orrery's inbox know the alert by it.
+	// Incident is the operation's key. The receiver and Vada's inbox know the alert by it.
 	Incident  string `json:"incident"`
 	Host      string `json:"host"`
 	Operation string `json:"operation"`
@@ -374,7 +374,7 @@ func (h *host) notify(ctx context.Context, w *watchRecord, waiting bool, outcome
 		defer func() { w.Sending = false }()
 	}
 	if len(h.Inbox) > 0 && h.inbox(ctx, q.Incident) {
-		w.verdict = verdict{watchTransferred, "Orrery's inbox has the incident"}
+		w.verdict = verdict{watchTransferred, "Vada's inbox has the incident"}
 		return nil
 	}
 	if waiting {
@@ -395,7 +395,7 @@ func (h *host) notify(ctx context.Context, w *watchRecord, waiting bool, outcome
 	return nil
 }
 
-// inbox tells whether Orrery's inbox has the incident, within the time that one look may take.
+// inbox tells whether Vada's inbox has the incident, within the time that one look may take.
 func (h *host) inbox(ctx context.Context, incident string) bool {
 	ctx, cancel := context.WithTimeout(ctx, h.lookLimit())
 	defer cancel()
@@ -404,7 +404,7 @@ func (h *host) inbox(ctx context.Context, incident string) bool {
 
 func (h *host) alert(w *watchRecord, outcome, detail, verb string) message {
 	q := w.Request
-	text := fmt.Sprintf("Orrery's switch on %s is %s. %s", q.Host, outcome, detail)
+	text := fmt.Sprintf("Vada's switch on %s is %s. %s", q.Host, outcome, detail)
 	if outcome == outcomeUnknown {
 		text += " This does not show that a rollback is safe."
 	}

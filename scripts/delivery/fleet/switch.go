@@ -75,7 +75,7 @@ type operation struct {
 	ID string `json:"id"`
 	// Rollout is what the operations of one Release on different hosts have in common.
 	Rollout string `json:"rollout"`
-	// Incident is the key that Orrery's inbox and the independent watch share for this destination.
+	// Incident is the key that Vada's inbox and the independent watch share for this destination.
 	Incident string   `json:"incident"`
 	Host     string   `json:"host"`
 	Package  artifact `json:"package"`
@@ -460,7 +460,7 @@ func (h *host) resume(ctx context.Context, r *receipt) (any, error) {
 	return h.describe(ctx, r)
 }
 
-// supervise carries an operation to its outcome from the host's own record. It needs no other service of Orrery.
+// supervise carries an operation to its outcome from the host's own record. It runs independently of Vada.
 func (h *host) supervise(ctx context.Context, id string) (any, error) {
 	lock, err := claim(h.lockPath(operations, id))
 	if err != nil {

@@ -21,7 +21,7 @@ var (
 	closureDiff  = regexp.MustCompile(`(?m)^([^\s:]+): `)
 )
 
-// artifact is one built Orrery package.
+// artifact is one built Vada package.
 type artifact struct {
 	Path     string `json:"path"`
 	Revision string `json:"revision"`

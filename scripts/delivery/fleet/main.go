@@ -1,4 +1,4 @@
-// Command fleet is the Orrery project's trusted helper for distributing one package to its hosts and switching them.
+// Command fleet is the Vada project's trusted helper for distributing one package to its hosts and switching them.
 // docs/delivery/orrery-fleet.md describes its commands, records and limits. It decides nothing about a Release: it
 // carries out authorized requests and answers with what it observed.
 package main
