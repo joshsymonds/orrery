@@ -96,8 +96,8 @@ func (c *Controller) settleCommand(id, actor string) error {
 		if actor != "" && c.CommandChanged != nil {
 			c.CommandChanged()
 		}
-		if err = markOnce(c.planDir(id), "settled"); err != nil {
-			return err
+		if markErr := markOnce(c.planDir(id), "settled"); markErr != nil {
+			return markErr
 		}
 	}
 	c.liveCommands.Delete(id)

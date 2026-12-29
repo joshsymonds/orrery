@@ -82,6 +82,11 @@ func checkUncertainSettlement(t *testing.T, phase string) {
 	}
 	// An inaccessible spool makes Lstat fail even though no settled marker exists.
 	dir := c.planDir(id)
+	if phase == "settlement" {
+		if err = c.writeReceipt(dir, &receipt{Execution: id, Ended: c.now().UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	saved := filepath.Join(filepath.Dir(dir), "saved")
 	if err = os.Rename(dir, saved); err != nil {
 		t.Fatal(err)
@@ -105,6 +110,11 @@ func checkUncertainSettlement(t *testing.T, phase string) {
 		c.retryCommands(ctx, true)
 	}
 	c.Wait()
+	select {
+	case <-c.retryScan:
+	default:
+		t.Error("no recovery requested after uncertain marker read")
+	}
 	if err = os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}
