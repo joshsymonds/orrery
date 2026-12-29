@@ -3703,7 +3703,7 @@ func (m *Manager) storeLine(ctx context.Context, live *liveSession, line session
 func (m *Manager) tellRecorded(ctx context.Context, live *liveSession, recorded []recordedEvent, written bool) {
 	for _, rec := range recorded {
 		if written && rec.opened && !live.step {
-			m.changed(ctx, live.id)
+			m.openedTurnChanged(ctx, live.id)
 		}
 		if written && !rec.followed && !rec.held {
 			m.tellOwner(ctx, live, rec)
