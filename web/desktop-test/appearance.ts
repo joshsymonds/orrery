@@ -215,6 +215,7 @@ const scenario: Scenario = {
     await prompt.fill("Check the new session layout");
     await prompt.press("Enter");
     await page.getByLabel("Folder", {exact:true}).fill("/work/orrery");
+    await page.getByLabel("Folder", {exact:true}).blur();
     await button("Start the session").click();
     await prompt.waitFor({state:"detached"});
     await service.seed([...rows, {...rows[0], id:"fresh", archiveId:"fresh", key:"session:fresh", label:"Session layout"}]);

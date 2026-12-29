@@ -113,14 +113,12 @@ export const tabs: Scenario = {
       await active(id).waitFor();
       const reader = page.locator(".dt-view:not([hidden]) .reader:visible");
       await reader.getByText("Synthetic paragraph 149",{exact:true}).waitFor();
-      // Wait for the retained view to finish restoring its scroll position
-      // before simulating the reader moving away from the latest turn.
-      await reader.evaluate(async el => {
-        const view = el.closest(".dt-view")!;
-        await Promise.all(view.getAnimations({ subtree:true }).filter(a =>
-          a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})));
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      });
+      // Opening older history prepends paragraphs and shifts scrollTop. Measure
+      // both copies from the beginning of the same transcript.
+      if (top !== undefined) {
+        await reader.evaluate(el => { el.scrollTop = 0; });
+        await reader.getByText("Synthetic paragraph 0",{exact:true}).waitFor({state:"attached"});
+      }
       return reader.evaluate(async (el,y) => {
         if (y !== undefined) el.scrollTop = y;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
