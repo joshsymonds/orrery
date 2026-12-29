@@ -417,3 +417,94 @@ func TestReadoptAcrossHandshake(t *testing.T) {
 		t.Fatalf("crossed cursor: %v", err)
 	}
 }
+
+func TestSolDaybreak(t *testing.T) {
+	for _, tc := range []struct {
+		model, resume string
+		blue          bool
+	}{
+		{"gpt-6-sol+daybreak", "", true},
+		{"gpt-6-sol+daybreak", "th", true},
+		{"gpt-6-sol", "", false},
+	} {
+		cfg := config()
+		cfg.Model, cfg.Resume = tc.model, tc.resume
+		p := held(t, strings.ReplaceAll(boot, "astra", "gpt-6-sol"))
+		d, err := codex.New(t.Context(), p, cfg)
+		must(t, err)
+		t.Cleanup(func() { must(t, d.Stop()) })
+		next(t, d)
+		got := event[session.Started](t, next(t, d).Events)
+		if got.Model != tc.model {
+			t.Errorf("saved model %q want %q", got.Model, tc.model)
+		}
+		thread := field(t, p.write(t, 2, "codex:thread"), "params")
+		if thread["model"] != "gpt-6-sol" || (thread["daybreakEnabled"] == true) != (tc.blue && tc.resume == "") {
+			t.Errorf("thread: %v", thread)
+		}
+		must(t, d.Prompt("p1", "first"))
+		params := field(t, p.write(t, 3, "p1"), "params")
+		if (params["cyberAccessProgram"] == "daybreakBlue") != tc.blue {
+			t.Errorf("turn: %v", params)
+		}
+		feed(t, p, d, accepted)
+		must(t, d.Prompt("p2", "also"))
+		if field(t, p.write(t, 4, "p2"), "params")["cyberAccessProgram"] != nil {
+			t.Error("steer attempted to change the program")
+		}
+	}
+}
+
+func TestSolDaybreakIsConversationOnly(t *testing.T) {
+	cfg := config()
+	cfg.Step, cfg.Model = true, "gpt-6-sol+daybreak"
+	p := held(t, boot)
+	d, err := codex.New(t.Context(), p, cfg)
+	if err == nil {
+		must(t, d.Stop())
+		t.Fatal("a step accepted the conversation preset")
+	}
+	if len(p.writes) != 0 || !strings.Contains(err.Error(), "conversation") {
+		t.Fatalf("expected a local conversation-only error, got %v, writes %v", err, p.ids)
+	}
+}
+
+func TestSolDaybreakTrimmedReadopt(t *testing.T) {
+	cfg := config()
+	cfg.Model, cfg.Resume = "gpt-6-sol+daybreak", "th"
+	p := held(t, "")
+	d, _, err := codex.Readopt(t.Context(), p, cfg, session.ReadoptOptions{From: 101, Consumed: 101})
+	must(t, err)
+	defer d.Stop()
+	must(t, d.Prompt("p1", "continue"))
+	if field(t, p.write(t, 0, "p1"), "params")["cyberAccessProgram"] != "daybreakBlue" {
+		t.Error("lost Daybreak on readoption")
+	}
+	const usage = `{"method":"thread/tokenUsage/updated","params":{"threadId":"th","turnId":"t1","tokenUsage":{"total":{"inputTokens":20}}}}`
+	if got := event[session.Usage](t, feed(t, p, d, usage)).Model; got != "gpt-6-sol" {
+		t.Errorf("usage model = %q", got)
+	}
+	events := feed(t, p, d, `{"id":"start:p1","error":{"code":-32602,"message":"program unavailable"}}`)
+	if failed := event[session.TurnEnded](
+		t,
+		events,
+	); !failed.IsError || !strings.Contains(failed.Error, "program unavailable") ||
+		d.UnansweredPrompts() != 0 ||
+		len(p.writes) != 1 {
+		t.Fatalf("expected one refused submission, got %+v, writes %v", failed, p.ids)
+	}
+}
+
+func TestSolDaybreakRejectsOtherThreadModel(t *testing.T) {
+	cfg := config()
+	cfg.Model = "gpt-6-sol+daybreak"
+	p := held(t, boot)
+	d, err := codex.New(t.Context(), p, cfg)
+	if err == nil {
+		must(t, d.Stop())
+		t.Fatal("accepted a different thread model for Sol + Daybreak")
+	}
+	if !strings.Contains(err.Error(), "astra") || len(p.writes) != 3 {
+		t.Fatalf("unexpected error %v or retry %v", err, p.ids)
+	}
+}

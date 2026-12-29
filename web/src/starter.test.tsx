@@ -168,6 +168,28 @@ async function chooseValue(select: HTMLSelectElement, value: string): Promise<vo
   });
 }
 
+test("Starter: Sol + Daybreak submits once and remains editable after refusal", (t) =>
+  withStarter(t.signal, { folder: api.dir }, async (container, services) => {
+    const harness = container.querySelector<HTMLSelectElement>('select[aria-label="Harness"]');
+    const model = container.querySelector<HTMLInputElement>('input[aria-label="Model"]');
+    assert.ok(harness && model);
+    await typeInto(promptBox(container), prompt);
+    const sol = container.querySelector<HTMLButtonElement>('[aria-label="GPT-6 Sol + Daybreak"]');
+    assert.ok(sol);
+    await click(sol);
+    assert.equal(harness.value, "codex");
+    assert.equal(model.value, "gpt-6-sol+daybreak");
+    assert.equal(services.startCalls.length, 0);
+    services.startError = new ConnectError("unsupported model", Code.InvalidArgument);
+    await click(startButton(container));
+    await act(turn);
+    assert.match(alertTexts(container)[0], /unsupported model/);
+    assert.equal(model.value, "gpt-6-sol+daybreak");
+    await chooseValue(harness, "claude");
+    assert.equal(model.value, "");
+    assert.deepEqual(services.startCalls.map(call => [call.harness, call.model]), [["codex", "gpt-6-sol+daybreak"]]);
+  }));
+
 test("Starter: harness and model are independent overrides, editable after refusal on the phone", (t) =>
   withStarter(t.signal, { folder: api.dir, sheet: true }, async (container, services) => {
     const harness = container.querySelector<HTMLSelectElement>('select[aria-label="Harness"]');

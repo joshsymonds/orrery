@@ -6,6 +6,8 @@ import { outcomeOf } from "./refusal";
 import { harnesses } from "./harness";
 import { Icon } from "./glyphs";
 
+const solDaybreak = "gpt-6-sol+daybreak";
+
 export function Starter({
   clients, hosts, defaultHost, folder, host, sheet, onStarted, onClose,
 }: {
@@ -182,7 +184,11 @@ export function Starter({
                 aria-label="Harness"
                 disabled={starting}
                 value={harness}
-                onChange={(event) => setHarness(event.currentTarget.value)}
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  if (next !== "codex" && model.trim() === solDaybreak) setModel("");
+                  setHarness(next);
+                }}
               >
                 <option value="">Default</option>
                 {harnesses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -205,6 +211,13 @@ export function Starter({
             </span>
           </label>
         </div>
+        {(!harness || harness === "codex") && (
+          <button type="button" class="act" disabled={starting} aria-label="GPT-6 Sol + Daybreak"
+            aria-pressed={harness === "codex" && model.trim() === solDaybreak}
+            onClick={() => { setHarness("codex"); setModel(solDaybreak); }}>
+            GPT-6 Sol + Daybreak
+          </button>
+        )}
       </div>
       <div class="foot">
         <span class="inote">Shift + Enter for a new line</span>

@@ -32,6 +32,7 @@ func TestSessionHarnessSelection(t *testing.T) {
 		{"Google", "antigravity", "gemini-4-neon-high", "antigravity", "gemini-4-neon-high"},
 		{"Muse", "muse", "muse-ember-1.1", "muse", "muse-ember-1.1"},
 		{"Codex", "codex", "gpt-6.3-astra", "codex", "gpt-6.3-astra"},
+		{"Sol Daybreak", "codex", "gpt-6-sol+daybreak", "codex", "gpt-6-sol+daybreak"},
 		{"Codex default", "codex", "", "codex", ""},
 		{"Claude", "claude", "", "claude", ""},
 		{"nothing named", "", "", "claude", ""},

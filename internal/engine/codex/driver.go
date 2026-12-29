@@ -84,7 +84,7 @@ func attach(process session.Process, cfg Config, opts session.ReadoptOptions) *D
 		owed:     opts.Owed,
 		requests: make(map[string]request),
 		turns:    make(map[string]*turn),
-		model:    cfg.Model,
+		model:    cfg.nativeModel(),
 	}
 	for _, id := range opts.Written {
 		driver.written[id] = true
@@ -183,6 +183,9 @@ func (d *Driver) setup(ctx context.Context, offset int64) ([]session.Line, error
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("codex: handshake: %w", err)
 	}
+	if d.cfg.Step && d.cfg.Model == SolDaybreak {
+		return nil, errors.New("codex: Sol + Daybreak is available only for conversations")
+	}
 	if d.cfg.Schema != "" && !json.Valid([]byte(d.cfg.Schema)) {
 		return nil, errors.New("codex: invalid output schema")
 	}
@@ -218,7 +221,10 @@ func (d *Driver) handshake() error {
 	}
 	params := object{"approvalPolicy": ApprovalPolicy, "approvalsReviewer": "user", "sandbox": d.cfg.SandboxMode()}
 	if d.cfg.Model != "" {
-		params["model"] = d.cfg.Model
+		params["model"] = d.cfg.nativeModel()
+	}
+	if d.cfg.Model == SolDaybreak && d.cfg.Resume == "" {
+		params["daybreakEnabled"] = true
 	}
 	if d.cfg.Dir != "" {
 		params["cwd"] = d.cfg.Dir
@@ -268,8 +274,9 @@ func (d *Driver) bootstrap(id string, msg envelope) ([]session.Event, error) {
 	if err := d.checkPolicy(reply.ApprovalPolicy, reply.Sandbox.Type); err != nil {
 		return nil, err
 	}
-	if reply.Model == "" {
-		return nil, errors.New("codex: missing thread model")
+	saved, err := d.cfg.savedModel(reply.Model)
+	if err != nil {
+		return nil, err
 	}
 	for _, past := range reply.Thread.Turns {
 		for _, value := range past.Items {
@@ -279,8 +286,22 @@ func (d *Driver) bootstrap(id string, msg envelope) ([]session.Event, error) {
 	d.history.pending = d.cfg.Resume != "" && d.cfg.ReconcileHistory && len(reply.Thread.Turns) == 0
 	d.thread, d.model = reply.Thread.ID, reply.Model
 	return []session.Event{
-		session.Started{SessionID: d.thread, Model: d.model, PermissionMode: reply.Sandbox.Type},
+		session.Started{SessionID: d.thread, Model: saved, PermissionMode: reply.Sandbox.Type},
 	}, nil
+}
+
+// The session row restores the choice on resume. Usage keeps the actual model.
+func (c Config) savedModel(actual string) (string, error) {
+	if actual == "" {
+		return "", errors.New("codex: missing thread model")
+	}
+	if c.Model != SolDaybreak {
+		return actual, nil
+	}
+	if actual != solModel {
+		return "", fmt.Errorf("codex: expected %s for Daybreak, got %q", solModel, actual)
+	}
+	return SolDaybreak, nil
 }
 
 // A final spool records historical permissions; it cannot start another turn.

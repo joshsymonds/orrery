@@ -116,6 +116,7 @@ func (d *Driver) Prompt(id, text string) error {
 		return nil
 	}
 	active := d.active
+	daybreak := d.cfg.Model == SolDaybreak && d.model == solModel
 	kind := startTurn
 	if active != "" {
 		kind = steerTurn
@@ -126,24 +127,31 @@ func (d *Driver) Prompt(id, text string) error {
 	if active != "" {
 		params["expectedTurnId"] = active
 	} else {
-		// A held thread may predate the current launch policy. A steer joins
-		// work in flight; only a new turn can apply the controller's policy.
-		params["sandboxPolicy"] = object{"type": d.cfg.sandboxType()}
-		params["approvalPolicy"] = ApprovalPolicy
-		if d.cfg.Effort != "" {
-			params["effort"] = d.cfg.Effort
-		}
-		if d.output != nil {
-			params["outputSchema"] = d.output.wire
-		} else if d.cfg.Schema != "" {
-			params["outputSchema"] = json.RawMessage(d.cfg.Schema)
-		}
+		d.setTurnOptions(params, daybreak)
 	}
 	if err := d.rpc(id, kind+":"+id, "turn/"+kind, params); err != nil {
 		d.DropPrompt(id)
 		return err
 	}
 	return nil
+}
+
+func (d *Driver) setTurnOptions(params object, daybreak bool) {
+	// A held thread may predate the current launch policy. A steer joins
+	// work in flight; only a new turn can apply the controller's policy.
+	params["sandboxPolicy"] = object{"type": d.cfg.sandboxType()}
+	params["approvalPolicy"] = ApprovalPolicy
+	if daybreak {
+		params["cyberAccessProgram"] = "daybreakBlue"
+	}
+	if d.cfg.Effort != "" {
+		params["effort"] = d.cfg.Effort
+	}
+	if d.output != nil {
+		params["outputSchema"] = d.output.wire
+	} else if d.cfg.Schema != "" {
+		params["outputSchema"] = json.RawMessage(d.cfg.Schema)
+	}
 }
 
 // CancelQueued never claims to withdraw an input already submitted to the native turn.

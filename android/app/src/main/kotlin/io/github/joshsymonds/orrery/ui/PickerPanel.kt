@@ -209,6 +209,7 @@ fun PickerPanel(
     var starting by remember { mutableStateOf(false) }
     var host by remember { mutableStateOf(startHost.orEmpty()) }
     var folder by remember { mutableStateOf(startIn.orEmpty()) }
+    val solDaybreak = "gpt-6-sol+daybreak"
     var harness by remember { mutableStateOf(HarnessChoice.DEFAULT) }
     var model by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<HostStatus?>(null) }
@@ -359,14 +360,28 @@ fun PickerPanel(
                         singleLine = true, enabled = !starting,
                     )
                 }
+                val selectHarness: (HarnessChoice) -> Unit = {
+                    if (it != HarnessChoice.CODEX && model.trim() == solDaybreak) model = ""
+                    harness = it
+                }
                 if (stacked) {
-                    Column { HarnessField(harness, !starting) { harness = it } }
+                    Column { HarnessField(harness, !starting, selectHarness) }
                     Column { modelField() }
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(T.Space.twelve)) {
-                        Column(Modifier.weight(1.12f)) { HarnessField(harness, !starting) { harness = it } }
+                        Column(Modifier.weight(1.12f)) { HarnessField(harness, !starting, selectHarness) }
                         Column(Modifier.weight(1f)) { modelField() }
                     }
+                }
+                if (harness == HarnessChoice.DEFAULT || harness == HarnessChoice.CODEX) {
+                    TextButton(
+                        onClick = {
+                            harness = HarnessChoice.CODEX
+                            model = solDaybreak
+                        },
+                        enabled = !starting,
+                        modifier = Modifier.testTag("start-sol-daybreak"),
+                    ) { Text("GPT-6 Sol + Daybreak", style = T.Type.small, color = T.Ink.one) }
                 }
             }
             failure?.let { reason ->

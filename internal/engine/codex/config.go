@@ -1,6 +1,12 @@
 // Package codex drives the native Codex app-server protocol over a held stdio process.
 package codex
 
+// SolDaybreak is an Orrery selector. Only the native model ID goes to Codex.
+const (
+	SolDaybreak = "gpt-6-sol+daybreak"
+	solModel    = "gpt-6-sol"
+)
+
 // Config identifies one conversation. Resume is a Codex thread ID, never an Orrery ID.
 // Schema is the final answer schema for each ordinary turn. Instructions augment the native
 // model instructions. Step selects the restricted tool surface. A nil Tools permits the role's
@@ -41,3 +47,11 @@ func (c Config) sandboxType() string {
 
 // ApprovalPolicy keeps native permission prompts out of unattended turns.
 const ApprovalPolicy = "never"
+
+// nativeModel also seeds usage on readoption when the spool no longer contains the handshake.
+func (c Config) nativeModel() string {
+	if c.Model == SolDaybreak {
+		return solModel
+	}
+	return c.Model
+}

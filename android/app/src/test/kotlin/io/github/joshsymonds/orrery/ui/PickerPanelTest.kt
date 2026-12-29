@@ -343,6 +343,28 @@ class PickerPanelTest {
     }
 
     @Test
+    fun solDaybreakStartsOnlyOnSubmitAndKeepsItsChoiceOnRefusal() {
+        FakeOrreryServer().use { server ->
+            server.fail(START_PATH, Code.INVALID_ARGUMENT, "unsupported model")
+            fillPanel(server)
+            tap("start-sol-daybreak")
+            composeRule.onNodeWithText("Codex").assertExists()
+            assertEquals("gpt-6-sol+daybreak", fieldText("start-model"))
+            assertTrue(postsTo(server, START_PATH).isEmpty())
+            tap("start-submit")
+            composeRule.awaitUntil { errorShown() }
+            val request = StartRequest.parseFrom(postsTo(server, START_PATH).single().body)
+            assertEquals("codex", request.harness)
+            assertEquals("gpt-6-sol+daybreak", request.model)
+            assertEquals(request.model, fieldText("start-model"))
+            tap("start-harness")
+            tap("start-harness:claude")
+            assertEquals("", fieldText("start-model"))
+            assertEquals(1, startIds(server).size)
+        }
+    }
+
+    @Test
     fun aStartForAnotherFolderAfterARefusedStartKeepsTheFormsId() {
         FakeOrreryServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")

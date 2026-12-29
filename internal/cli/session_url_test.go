@@ -389,6 +389,7 @@ func TestSessionStartSelection(t *testing.T) {
 		host    string
 	}{
 		{"harness only", []string{"--harness", "codex"}, "codex", "", ""},
+		{"Sol Daybreak", []string{"--harness", "codex", "--model", "gpt-6-sol+daybreak"}, "codex", "gpt-6-sol+daybreak", ""},
 		{"harness first", []string{"--harness", "codex", "--model", "gpt-5"}, "codex", "gpt-5", ""},
 		{"model first", []string{"--model", "haiku", "--harness", "claude"}, "claude", "haiku", ""},
 		{"host only", []string{"--host", "worker"}, "", "", "worker"},

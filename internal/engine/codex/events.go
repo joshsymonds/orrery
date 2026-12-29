@@ -124,6 +124,8 @@ func (d *Driver) report(msg envelope, note notification, raw []byte) []session.E
 	case limitUpdate:
 		return note.limits(msg.quotaKey())
 	case "model/rerouted":
+		d.mu.Lock()
+		defer d.mu.Unlock()
 		if note.ToModel != "" && note.ToModel != d.model && d.thread != "" {
 			d.model = note.ToModel
 			return []session.Event{session.Started{SessionID: d.thread, Model: d.model}}

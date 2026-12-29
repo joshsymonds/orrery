@@ -3188,7 +3188,7 @@ func checkStart(req StartRequest) error {
 			return fmt.Errorf("start: %w", err)
 		}
 	}
-	return checkModel(req.Model)
+	return checkConversationModel(req.Harness, req.Model)
 }
 
 // checkID reports whether id is 32 lowercase hex digits, the form newSessionID mints. It returns ErrBadID otherwise.
@@ -3386,7 +3386,7 @@ func sessionSpawnBy(harness, model string, load func() (roles.Routing, error)) (
 	if routeErr != nil {
 		return spawnSpec{}, fmt.Errorf("session routing: %w", routeErr)
 	}
-	if err := checkModel(model); err != nil {
+	if err := checkConversationModel(harness, model); err != nil {
 		return spawnSpec{}, fmt.Errorf("session routing: %w", err)
 	}
 	harness = cmp.Or(harness, roles.HarnessClaude)
