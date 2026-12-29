@@ -1021,6 +1021,9 @@ func (m *Manager) promptRecorded(ctx context.Context, key attemptKey, after int6
 	var err error
 	if key.sender == store.PromptSenderEvent {
 		sent, _, err = m.store.WakeReceipt(ctx, key.session, key.prompt, after)
+		if err != nil {
+			err = errors.Join(errReceiptRead, err)
+		}
 	} else {
 		_, sent, err = m.store.PromptWriteBy(ctx, key.session, key.prompt, key.sender)
 	}

@@ -22,6 +22,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+var errReceiptRead = errors.New("read prompt receipt")
+
 const goalOwner = "owner"
 const goalCancelled = "cancelled"
 const goalControl = "goal_control"
@@ -63,15 +65,15 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 	g.Revision = version + 1
 	data, err := json.Marshal(g)
 	return store.GoalWrite{
-		ID:      g.Session,
-		Version: g.Revision,
-		Active:  g.Open() || g.Settling,
-		Launch:  version == 0 && !g.Ready,
-		Resumed: g.Resumed,
-		Data:    data,
-	}, errors.Join(
-		err,
-	)
+			ID:      g.Session,
+			Version: g.Revision,
+			Active:  g.Open() || g.Settling,
+			Launch:  version == 0 && !g.Ready,
+			Resumed: g.Resumed,
+			Data:    data,
+		}, errors.Join(
+			err,
+		)
 }
 
 func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
@@ -288,8 +290,10 @@ func (c *Goals) mutate(
 ) error {
 	now := time.Now()
 	expired := g.Expire(now)
+	if expired {
+		g.Settling = true
+	}
 	if tool == "goal_update" {
-		g.Settling = g.Settling || expired
 		return c.report(ctx, g, actor, a, now)
 	}
 	if err := c.authorize(ctx, g, row, actor, a); err != nil {
@@ -299,6 +303,13 @@ func (c *Goals) mutate(
 	case goalControl:
 		if actor != "" && actor != a.Session && (a.Action == "extend" || a.Action == "amend") {
 			return errors.New("ask the owner to extend delegated limits")
+		}
+		// Apply older interrupts before the explicit owner decision. Leave
+		// dependency and timer evaluation to the next scheduler pass.
+		if a.Action == goalResume {
+			if err := c.observeEvents(ctx, g, now); err != nil {
+				return err
+			}
 		}
 		return errors.Join(g.Control(a, now))
 	case "goal_set":
@@ -342,6 +353,13 @@ func (c *Goals) Pass(ctx context.Context, now time.Time) time.Time {
 }
 
 func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error {
+	if err := c.observeEvents(ctx, g, now); err != nil {
+		return err
+	}
+	return c.receive(ctx, g, now)
+}
+
+func (c *Goals) observeEvents(ctx context.Context, g *goal.State, now time.Time) error {
 	events, err := c.DB.GoalEvents(ctx, g.Session, g.Cursor)
 	if err != nil {
 		return fmt.Errorf("goal events: %w", err)
@@ -376,7 +394,7 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 			}
 		}
 	}
-	return c.receive(ctx, g, now)
+	return nil
 }
 
 func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error {
@@ -488,7 +506,15 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	} else {
 		err = c.Steps.DeliverChildEnd(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
 	}
-	if errors.Is(err, ErrSessionBusy) {
+	if errors.Is(err, ErrSessionBusy) || errors.Is(err, errReceiptRead) {
+		if g.Revision != version {
+			if saveErr := c.save(ctx, g, version); saveErr != nil {
+				return saveErr
+			}
+		}
+		if errors.Is(err, errReceiptRead) {
+			return err
+		}
 		return nil
 	}
 	if err != nil {
@@ -591,6 +617,12 @@ func (c *Goals) account(ctx context.Context, g *goal.State, now time.Time) error
 	usage, err := c.goalUsage(ctx, g, g.WorkWrites...)
 	if err != nil {
 		return fmt.Errorf("goal usage: %w", err)
+	}
+	// Usage may arrive without another session event. Reservations read
+	// the saved snapshot and must see the same remaining allowance.
+	if g.Tokens != usage.Tokens || g.Requests != usage.Requests || g.Incomplete != usage.Incomplete ||
+		(g.Billed == nil) != (usage.Billed == nil) || g.Billed != nil && *g.Billed != *usage.Billed {
+		g.Revision++
 	}
 	g.Tokens, g.Requests, g.Billed, g.Incomplete = usage.Tokens, usage.Requests, usage.Billed, usage.Incomplete
 	if g.Open() && g.TokenBudget > 0 && g.Tokens+g.Allocated >= g.TokenBudget {
@@ -918,6 +950,9 @@ func (c *Goals) establish(
 	}
 	if g.Open() {
 		return amendGoal(g, a, now)
+	}
+	if g.Settling && needsStop(g) {
+		return errors.New("the previous Goal is still stopping, retry goal_set after settlement")
 	}
 	if row.Kind != store.KindEngine {
 		return errors.New("commission a step goal at step_start")
