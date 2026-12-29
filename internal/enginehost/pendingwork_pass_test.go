@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -102,6 +103,68 @@ func passEndedRow(session, callerKind, id string) store.OwedStepEnd {
 			Started: fixedClock().Add(-time.Minute), Ended: fixedClock(),
 		},
 		Caller: store.CallerSession{ID: session, Kind: callerKind, State: "idle"},
+	}
+}
+
+// Leave one result outstanding so the wake holds the ended step until cancellation.
+func pendingStepWake(ctx context.Context, goals *Goals) error {
+	_, err := goals.wakeRPC(ctx, passSession, &v1.ApplyGoalRequest{
+		Tool:      "wake_when",
+		Arguments: `{"id":"both","mode":"all","steps":["step-1"],"commands":["build"]}`,
+	})
+	return err
+}
+
+func newPendingStepCaller(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	db, path := openStore(t)
+	add := store.EngineAdd{ID: passSession, ManagedGoals: true}
+	if err := db.ApplyEngine(t.Context(), []store.EngineOp{add}, fixedClock()); err != nil {
+		t.Fatal(err)
+	}
+	addEndedCallerStep(t, db, store.Caller{Session: passSession}, "green")
+	return db, path
+}
+
+func TestPendingWorkRegistrationBeforeSnapshot(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, _ := newPendingStepCaller(t)
+	var sent passDeliveries
+	pass := stepEndPass(newPassSender(t, &sent, db), db)
+	started, done := make(chan struct{}), make(chan error, 1)
+	goals := &Goals{DB: db, Wake: func() {}}
+	pass.Goals = func() *Goals {
+		close(started)
+		return goals
+	}
+	// Start the pass while wake_when is still resolving the command. A snapshot
+	// taken here would include the step even though registration will hold it.
+	goals.Command = func(context.Context, string, string) (string, time.Time, error) {
+		go func() { done <- pass.Pass(ctx) }()
+		<-started
+		return "running", time.Time{}, nil
+	}
+	if err := pendingStepWake(ctx, goals); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.deliver) != 0 || eventMarked(t, db, passSession) {
+		t.Fatalf("ordinary pass consumed a covered end: %+v", sent.deliver)
+	}
+
+	_, err := goals.wakeRPC(ctx, passSession, &v1.ApplyGoalRequest{Tool: "wake_cancel", Arguments: `{"id":"both"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass.Goals = func() *Goals { return goals }
+	passStep(t, pass)
+	passStep(t, pass)
+	want := DeliverRequest{ID: passSession, PromptID: callerStepEvent, Text: wantStepEndBlock("green")}
+	if len(sent.deliver) != 1 || sent.deliver[0] != want || !eventMarked(t, db, passSession) {
+		t.Fatalf("deliveries after cancellation = %+v, want %+v once and marked", sent.deliver, want)
 	}
 }
 
