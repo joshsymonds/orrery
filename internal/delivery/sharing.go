@@ -98,7 +98,10 @@ func (p sharing) Approve(ctx context.Context, r reuse.Request) (reuse.Grant, err
 	if err != nil {
 		return reuse.Grant{}, err
 	}
-	if !fleetRoster.Reuse {
+	// The store replays existing subscriptions before asking for approval.
+	// A pre-upgrade question without a subscription must not open a new
+	// join or hit under the old key.
+	if !fleetRoster.Reuse || r.Inputs.External["profile"] == "" {
 		return reuse.Grant{}, nil
 	}
 	// Keep new claims separate from results recorded under per-command freshness terms.
@@ -251,7 +254,12 @@ func inputsOf(o *order, closure string) reuse.Inputs {
 			OutputBytes: outputLimit + capture.MaxText,
 		},
 	}
-	in.External["profile"] = pinned(digestOf(o.Environment))
+	// Orders from before Git project grouping used the source key as the
+	// project and omitted the profile digest. Rebuild that same key at
+	// completion and again when verifying each subscriber's receipt.
+	if !strings.HasPrefix(o.Request.Project, "source-") || o.Request.Project != policyKey(o.Request) {
+		in.External["profile"] = pinned(digestOf(o.Environment))
+	}
 	for _, out := range o.Outputs {
 		in.Outputs = append(in.Outputs, reuse.Output{Path: out})
 	}
