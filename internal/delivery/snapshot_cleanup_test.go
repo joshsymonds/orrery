@@ -165,11 +165,12 @@ func TestRemoteSnapshotLease(t *testing.T) {
 
 // Replace the checkout after Git writes the last bytes of the pack.
 func TestSnapshotCheckoutReplacement(t *testing.T) {
-	t.Run("one way", func(t *testing.T) { checkCheckoutReplacement(t, false) })
-	t.Run("restored", func(t *testing.T) { checkCheckoutReplacement(t, true) })
+	t.Run("one way", func(t *testing.T) { checkCheckoutReplacement(t, false, false) })
+	t.Run("restored", func(t *testing.T) { checkCheckoutReplacement(t, true, false) })
+	t.Run("nested", func(t *testing.T) { checkCheckoutReplacement(t, true, true) })
 }
 
-func checkCheckoutReplacement(t *testing.T, restore bool) {
+func checkCheckoutReplacement(t *testing.T, restore, nested bool) {
 	t.Helper()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
@@ -206,11 +207,29 @@ func checkCheckoutReplacement(t *testing.T, restore bool) {
 		)
 		t.Setenv("SWAP_BACK", "yes")
 	}
+	dir := repo
+	if nested {
+		dir = filepath.Join(repo, "sub")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("NESTED", "yes")
+	}
 	t.Setenv("REAL_GIT", git)
 	t.Setenv("REPO", repo)
 	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
 	if err = os.WriteFile(filepath.Join(root, "git"), []byte(`#!/bin/sh
 set -e
+if [ "$NESTED" = yes ]; then
+  case " $* " in
+    *" --is-inside-work-tree "*) mv "$REPO-new/.git" "$REPO/sub/.git";;
+  esac
+  "$REAL_GIT" "$@"
+  case " $* " in
+    *" pack-objects "*) mv "$REPO/sub/.git" "$REPO-new/.git"; touch "$REPO-old";;
+  esac
+  exit 0
+fi
 "$REAL_GIT" "$@"
 case " $* " in
   *" --is-inside-work-tree "*)
@@ -231,7 +250,7 @@ esac
 		&wire.CommandWork{
 			Operation: snapshotCommand,
 			Execution: "replacement",
-			Directory: repo,
+			Directory: dir,
 			Snapshot:  &v1.Schedule{},
 		},
 	)

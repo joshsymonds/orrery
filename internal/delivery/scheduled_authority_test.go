@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -429,11 +430,12 @@ func TestReservationUnconfirmedProbe(t *testing.T) {
 }
 
 func TestFirstApprovalAfterProbeCheck(t *testing.T) {
-	t.Run("approval first", func(t *testing.T) { checkFirstApproval(t, false) })
-	t.Run("probe first", func(t *testing.T) { checkFirstApproval(t, true) })
+	t.Run("approval first", func(t *testing.T) { checkFirstApproval(t, false, false) })
+	t.Run("probe first", func(t *testing.T) { checkFirstApproval(t, true, false) })
+	t.Run("probe without profile", func(t *testing.T) { checkFirstApproval(t, true, true) })
 }
 
-func checkFirstApproval(t *testing.T, committed bool) {
+func checkFirstApproval(t *testing.T, committed, missing bool) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	var probes atomic.Int32
@@ -474,6 +476,12 @@ func checkFirstApproval(t *testing.T, committed bool) {
 	s.agreement().Repository = fresh
 	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: "flake", Shell: "ci"}, ""); err != nil {
 		t.Fatal(err)
+	}
+	if missing {
+		path := profilePath(f.root, o.Environment)
+		if err := os.Rename(path, path+".away"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if committed {
 		if err := f.save(ctx, s); !errors.Is(err, fleet.ErrBusy) {

@@ -384,6 +384,12 @@ func TestScheduledSourceHistory(t *testing.T) {
 }
 
 func TestRoleReplacementDuringPlacement(t *testing.T) {
+	t.Run("standalone", func(t *testing.T) { checkRoleReplacement(t, false) })
+	t.Run("linked pair", func(t *testing.T) { checkRoleReplacement(t, true) })
+}
+
+func checkRoleReplacement(t *testing.T, pair bool) {
+	t.Helper()
 	f := newCaptureFixture(t)
 	ctx := t.Context()
 	replacement := t.TempDir()
@@ -393,7 +399,17 @@ func TestRoleReplacementDuringPlacement(t *testing.T) {
 			if err := os.Rename(q.Directory, q.Directory+"-old"); err != nil {
 				return nil, err
 			}
-			if err := os.Rename(replacement, q.Directory); err != nil {
+			if pair {
+				if err := os.Rename(q.Repository, q.Repository+"-old"); err != nil {
+					return nil, err
+				}
+				if err := os.Rename(replacement, q.Repository); err != nil {
+					return nil, err
+				}
+				if _, err := roleCommand(ctx, localSource(q.Repository), "worktree", "add", "--detach", q.Directory, q.Comparison); err != nil {
+					return nil, err
+				}
+			} else if err := os.Rename(replacement, q.Directory); err != nil {
 				return nil, err
 			}
 		}
@@ -413,8 +429,12 @@ func TestRoleReplacementDuringPlacement(t *testing.T) {
 	dir := f.roleDir(s, i)
 	err := f.placeRole(ctx, s, i, &enginehost.StepStart{Host: "builder"})
 	id, failure := identifyCheckout(ctx, dir)
-	if failure != nil || id.Common != filepath.Join(dir, ".git") {
-		t.Fatal("did not substitute a standalone clone", id, failure)
+	source := dir
+	if pair {
+		source += "-source"
+	}
+	if failure != nil || id.Common != filepath.Join(source, ".git") {
+		t.Fatal("did not substitute checkout", id, failure)
 	}
 	if err == nil || exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("builder", id)) {
 		t.Fatal("replacement acquired the controller source", err)
