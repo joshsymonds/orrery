@@ -7,6 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/engine/session"
 
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/notice"
@@ -138,8 +142,39 @@ func (dropRouterWrites) PutNotice(context.Context, store.NoticeRow) error {
 	return errors.New("router unavailable")
 }
 
+type failNoticeRead struct {
+	*store.Store
+	fail string
+}
+
+func (s *failNoticeRead) NoticeIDFloor(ctx context.Context) (int64, error) {
+	if s.fail == "floor" {
+		s.fail = ""
+		return 0, errors.New("floor unavailable")
+	}
+	return s.Store.NoticeIDFloor(ctx)
+}
+
+func (s *failNoticeRead) Notices(ctx context.Context) ([]store.NoticeRow, error) {
+	if s.fail == "rows" {
+		s.fail = ""
+		return nil, errors.New("rows unavailable")
+	}
+	return s.Store.Notices(ctx)
+}
+
 func TestWakeNoticeCommitRestart(t *testing.T) {
 	t.Parallel()
+	for _, failure := range []string{"none", "floor", "rows"} {
+		t.Run(failure, func(t *testing.T) {
+			t.Parallel()
+			checkWakeNoticeRestart(t, failure)
+		})
+	}
+}
+
+func checkWakeNoticeRestart(t *testing.T, failure string) {
+	t.Helper()
 	ctx := t.Context()
 	const id = "crash"
 	db, path := openStore(t)
@@ -169,22 +204,119 @@ func TestWakeNoticeCommitRestart(t *testing.T) {
 	if got := desk.got(); len(got) != 0 || len(inbox.pushes()) != 0 {
 		t.Errorf("sent before durable raise %v, pushes %v", got, inbox.pushes())
 	}
+	router.Close()
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	restored := openRestartStore(t, path)
-	rig := newRestartRig(t, restored)
+	rows, err := restored.Notices(ctx)
+	if err != nil || len(rows) != 1 || rows[0].AlertID == "" {
+		t.Fatalf("committed notices %v, err %v", rows, err)
+	}
+	clock := newSessionClock(fixedClock())
+	rig := restartRig{desk: &sessionDesk{}, inbox: newNotifyInbox(t, restored, clock.Now)}
+	rig.router = route.New(route.Config{
+		Now: clock.Now, After: clock.AfterFunc, StoreAfter: storeBoundNeverFires,
+		Desk: rig.desk, Log: &fakeRouteLog{}, Inbox: rig.inbox.inbox,
+		Rebuild: map[string]route.Rebuild{SessionSource: RestoreNotice},
+	})
+	rig.router.Attach(ctx, &failNoticeRead{Store: restored, fail: failure})
 	c.DB = restored
 	m.store = restored
 	m.notifier = NewNotifier(NotifierConfig{Route: rig.router})
 	if _, err := c.apply(ctx, id, "goal_update", cmd); err != nil {
 		t.Fatal(err)
 	}
+	clock.advance(route.RowRetry)
 	rig.router.Wait()
 	rig.inbox.inbox.Wait()
 	posts, pushes := rig.desk.got(), rig.inbox.pushes()
 	if len(posts) != 1 || len(pushes) != 1 || !strings.Contains(posts[0].Body, cmd.Reason) ||
 		posts[0].Body != pushes[0].Summary {
 		t.Fatalf("restored desk %v, pushes %v", posts, pushes)
+	}
+	if pushes[0].ID != rows[0].AlertID || pushes[0].Session != id {
+		t.Errorf("push lost event or session: %+v", pushes[0])
+	}
+	m.notifyNotice(ctx, Notice{Session: id, State: "done", Body: "owner reply"})
+	rig.router.Wait()
+	rig.inbox.inbox.Wait()
+	if pending, readErr := restored.Notices(ctx); readErr != nil || len(pending) != 0 {
+		t.Fatalf("pending after settlement %v, err %v", pending, readErr)
+	}
+	rig.router.Close()
+	if err = restored.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted := openRestartStore(t, path)
+	again := newRestartRig(t, restarted)
+	defer again.router.Close()
+	again.router.Wait()
+	again.inbox.inbox.Wait()
+	if len(again.desk.got()) != 0 || len(again.inbox.pushes()) != 0 {
+		t.Fatal("settled notices repeated")
+	}
+	list, err := again.inbox.inbox.List(ctx, clientinbox.Caller{}, nil)
+	if err != nil || len(list.GetAlerts()) != 2 {
+		t.Fatalf("inbox after restart %v, err %v", list, err)
+	}
+	for _, alert := range list.GetAlerts() {
+		if alert.GetKey() != "session:"+id {
+			t.Errorf("web Open needs the session key, got %q", alert.GetKey())
+		}
+	}
+	again.router.Seen(ctx, notice.Key{Session: id}, clock.Now().Unix())
+	if open, readErr := restarted.OpenAlerts(ctx); readErr != nil || len(open) != 0 {
+		t.Fatalf("alerts after viewing session %v, err %v", open, readErr)
+	}
+	if clears := again.inbox.clears(); len(clears) != 2 || clears[0].Session != id || clears[1].Session != id {
+		t.Fatalf("session push clears %v", clears)
+	}
+}
+
+func TestWakeNoticeExpiryAfterFloorFailure(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const id = "expires"
+	db, _ := openStore(t)
+	addSessions(t, db, id)
+	clock := newSessionClock(fixedClock())
+	desk := &sessionDesk{}
+	inbox := newNotifyInbox(t, db, clock.Now)
+	router := route.New(route.Config{
+		Now: clock.Now, After: clock.AfterFunc, StoreAfter: storeBoundNeverFires,
+		Desk: desk, Log: &fakeRouteLog{}, Inbox: inbox.inbox,
+	})
+	defer router.Close()
+	router.Attach(ctx, &failNoticeRead{Store: db, fail: "floor"})
+	m := NewManager(Config{Store: db, Notifier: NewNotifier(NotifierConfig{Route: router})})
+	driver := &goalInterruptDriver{}
+	m.sessions[id] = &liveSession{id: id, turning: true, sess: &session.Attached{Driver: driver}}
+	c := Goals{DB: db, Manager: m, Now: clock.Now, Logger: slog.New(slog.DiscardHandler)}
+	var g goal.State
+	if err := g.Set(id, goalOwner, goal.Spec{Objective: "build", Duration: "1h"}, clock.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(ctx, &g, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EnginePrompt{ID: id, WriteID: "goal", Sender: store.PromptSenderCron, PromptID: nextGoalPrompt(&g)},
+		store.EnginePromptState{ID: id, WriteID: "goal", State: store.PromptStarted},
+	}, clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// Expiry cannot wait for the router's next timer after the store recovers.
+	c.Pass(ctx, clock.Now())
+	got, err := c.load(ctx, id)
+	if err != nil || got.Status != goalLimited || got.Settling || driver.sent != 1 {
+		t.Errorf("expiry status %q, settling %v, interrupts %d, err %v", got.Status, got.Settling, driver.sent, err)
+	}
+	clock.advance(route.RowRetry)
+	c.Pass(ctx, clock.Now())
+	router.Wait()
+	inbox.inbox.Wait()
+	if posts := desk.got(); len(posts) != 1 || !strings.Contains(posts[0].Body, "deadline reached") || len(inbox.pushes()) != 1 || driver.sent != 1 {
+		t.Fatalf("limit posts %v, pushes %v, interrupts %d", posts, inbox.pushes(), driver.sent)
 	}
 }
