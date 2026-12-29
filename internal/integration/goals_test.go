@@ -484,6 +484,7 @@ func TestGoalIndependentEnds(t *testing.T) {
 		true,
 	)
 	p.yieldWake(t, d, "waiting")
+	var g struct{ ID, Status, Dependency string }
 	for _, child := range []*deliveryPeer{other, first} {
 		child.run(
 			t,
@@ -497,17 +498,29 @@ func TestGoalIndependentEnds(t *testing.T) {
 		if child == other {
 			next := p.wakeEvent(t, d.Session, "step_end", other.Session)
 			view := next.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
-			if !strings.Contains(view, `"status":"waiting"`) || !strings.Contains(view, first.Session) {
-				t.Fatal(view)
+			if err := json.Unmarshal([]byte(view), &g); err != nil {
+				t.Fatal(err)
+			}
+			if g.ID == "" || g.Status != "waiting" || g.Dependency != first.Session {
+				t.Fatalf("want Goal waiting on %s, got %s", first.Session, view)
 			}
 			p.yieldWake(t, next, "independent work")
 			p.assertGoalTurns(t, 4)
 		}
 	}
-	receipt := p.goalPeer(t)
-	if receipt.Session != d.Session || !strings.Contains(receipt.Prompt, first.Session) ||
+	receipt := p.startedConversation(t, d.Session)
+	var request struct {
+		Message struct{ Content []struct{ Text string } }
+	}
+	if err := json.Unmarshal([]byte(receipt.Prompt), &request); err != nil || len(request.Message.Content) != 1 {
+		t.Fatalf("unexpected provider message %s: %v", receipt.Prompt, err)
+	}
+	body := request.Message.Content[0].Text
+	header, reason, _ := strings.Cut(body, "\n")
+	if !strings.HasPrefix(header, "Goal "+g.ID+" (") ||
+		!strings.HasPrefix(reason, "received step "+first.Session+" done.") ||
 		strings.Contains(receipt.Prompt, other.Session) {
-		t.Fatal(receipt.Prompt)
+		t.Fatalf("want Goal %s continued for step %s alone, got %s", g.ID, first.Session, body)
 	}
 	p.assertGoalTurns(t, 5)
 }
