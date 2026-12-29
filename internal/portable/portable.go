@@ -117,12 +117,17 @@ func (snap snapshot) install(ctx context.Context, source area, to Location, reco
 	if len(snap.head) == sha256Length {
 		format = "sha256"
 	}
+	// Until setup succeeds and the Go defer takes over, only the worker
+	// knows whether mkdir created the stage.
 	create := `mkdir -m 700 -- "$1"
+ trap 'rm -r -- "$1"' EXIT
  git init -q --template= --object-format="$2" "$1"`
 	if record != nil {
 		create += `
  stat -c '%d-%i' -- "$1/.git"`
 	}
+	create += `
+ trap - EXIT`
 	id, err := parent.run(ctx, nil, create, stage.Dir, format)
 	if err != nil {
 		return err
