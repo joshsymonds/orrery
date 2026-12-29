@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -115,6 +116,104 @@ func TestOnlyAdmissibleProbesDelayPlanning(t *testing.T) {
 	snap.Queue = snap.Queue[:1]
 	snap.PlacementOff = true
 	check(0)
+}
+
+func TestOnlyRunnablePinSkipsProbeComparison(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	h := schedulerBuilder()
+	slow := h
+	slow.ID = "slow"
+	c.placing.probing[slow.ID] = now.Add(-time.Second)
+	flexible := fleet.Request{ID: "flexible", Platform: h.Platform, Need: fleet.Resources{MilliCPU: 1000}}
+	pin := flexible
+	pin.ID, pin.Hosts = "pin", []string{h.ID}
+	snap := fleet.Snapshot{
+		At: now,
+		Hosts: []fleet.HostStatus{
+			{Host: h, Fresh: true, Free: h.Capacity},
+			{Host: slow},
+		},
+		Queue: []fleet.Queued{{Request: flexible}, {Request: pin}},
+	}
+	check := func(reason string, want time.Duration) {
+		t.Helper()
+		if got := c.awaitAnswers(snap); got != want {
+			t.Errorf("%s: waited %v, want %v", reason, got, want)
+		}
+	}
+	const compare = answerWithin - time.Second
+	ready := &snap.Hosts[0]
+	ready.Unmanaged.MilliCPU = 3001
+	ready.Free.MilliCPU = 999
+	check("unmanaged load", compare)
+	ready.Unmanaged.MilliCPU--
+	ready.Free.MilliCPU++
+	check("exact fit", 0)
+	ready.Unmanaged = fleet.Resources{}
+	ready.Free = h.Capacity
+	snap.Live = []fleet.Reservation{{Host: h.ID, Request: fleet.Request{ID: "live"}, Held: flexible.Need}}
+	ready.Held = flexible.Need
+	ready.Free.MilliCPU -= ready.Held.MilliCPU
+	ready.Host.Slots = 1
+	check("last slot reserved", compare)
+	ready.Host.Slots = 2
+	snap.Live[0].Request.Quiet = true
+	check("quiet reservation", compare)
+	snap.Live[0].Request.Quiet = false
+	check("room beside reservation", 0)
+	snap.Queue[1].Declined = pin.Hosts
+	snap.Queue[1].DeclinedUntil = now.Add(time.Minute)
+	check("declined host", compare)
+}
+
+func TestPinnedProbesIgnoreUnrelatedBudgets(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	slow := schedulerBuilder()
+	c.placing.probing[slow.ID] = now
+	wait := fleet.Request{ID: "wait", Hosts: []string{slow.ID}, Platform: slow.Platform, Need: slow.Capacity}
+	snap := fleet.Snapshot{
+		At:      now,
+		Hosts:   []fleet.HostStatus{{Host: slow, SeenAt: now}},
+		Queue:   []fleet.Queued{{Request: wait}},
+		Budgets: []fleet.BudgetStatus{{ID: "active", LimitMicros: 60, CommittedMicros: 1}},
+	}
+	addPins := func(n int) {
+		for range n {
+			h := schedulerBuilder()
+			h.ID = fmt.Sprintf("worker-%d", len(snap.Hosts))
+			h.MicrosPerHour = 3600
+			snap.Hosts = append(snap.Hosts, fleet.HostStatus{Host: h, Fresh: true, SeenAt: now, Free: h.Capacity})
+			q := fleet.Request{
+				ID: h.ID, Hosts: []string{h.ID}, Platform: h.Platform, Need: h.Capacity, Limit: time.Minute, Budget: "active",
+			}
+			snap.Queue = append(snap.Queue, fleet.Queued{Request: q})
+		}
+	}
+	allocs := func() float64 {
+		return testing.AllocsPerRun(2, func() {
+			c.observeHosts(t.Context(), snap)
+			if got := c.awaitAnswers(snap); got != answerWithin {
+				t.Fatalf("unfunded pin bypassed comparison: %v", got)
+			}
+		})
+	}
+	addPins(8)
+	small := allocs()
+	addPins(24)
+	before := allocs()
+	if before > 6*small {
+		t.Errorf("quadrupling pins and hosts increased allocations from %.0f to %.0f", small, before)
+	}
+	for i := range 256 {
+		snap.Budgets = append(snap.Budgets, fleet.BudgetStatus{ID: fmt.Sprintf("past-%03d", i)})
+	}
+	if after := allocs(); after > before+100 {
+		t.Errorf("unrelated budgets increased allocations per probe round from %.0f to %.0f", before, after)
+	}
 }
 
 func TestOwnerExpiryDuringRetention(t *testing.T) {
