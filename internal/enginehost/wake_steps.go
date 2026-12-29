@@ -125,8 +125,8 @@ func (c *Goals) batchSteps(ctx context.Context, ready []store.OwedStepEnd) ([]st
 		if e != nil {
 			return nil, e
 		}
-		if e := c.saveWake(ctx, w, time.Now(), false); e != nil {
-			return nil, e
+		if saveErr := c.saveWake(ctx, w, time.Now(), false); saveErr != nil {
+			return nil, saveErr
 		}
 		c.Wake()
 	}

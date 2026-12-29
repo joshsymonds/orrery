@@ -231,8 +231,8 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 	if err != nil {
 		return wakeView{}, err
 	}
-	if err := c.saveWake(ctx, w, now, false, ops...); err != nil {
-		return wakeView{}, err
+	if saveErr := c.saveWake(ctx, w, now, false, ops...); saveErr != nil {
+		return wakeView{}, saveErr
 	}
 	c.Wake()
 	return w.wakeView, nil
@@ -248,8 +248,8 @@ func (c *Goals) cancelWake(ctx context.Context, actor, id string, now time.Time)
 	}
 	if w.Status == wakePending {
 		w.Status, w.Reason = wakeCancelled, "wait cancelled"
-		if err := c.saveWake(ctx, w, now, true); err != nil {
-			return wakeView{}, err
+		if saveErr := c.saveWake(ctx, w, now, true); saveErr != nil {
+			return wakeView{}, saveErr
 		}
 		c.Wake()
 		if c.WakeCaller != nil {
@@ -276,8 +276,8 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 		Kind:     wakeCommand,
 		wakeView: wakeView{Request: wake.Request{ID: operation, Commands: []string{operation}}, Status: wakePending},
 	}
-	if err := c.saveWake(ctx, w, time.Now(), false); err != nil {
-		return err
+	if saveErr := c.saveWake(ctx, w, time.Now(), false); saveErr != nil {
+		return saveErr
 	}
 	c.Wake()
 	return nil

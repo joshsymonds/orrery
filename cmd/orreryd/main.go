@@ -1308,7 +1308,6 @@ func startSessions(
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
-		host.delivery.DirectorEvent = host.manager.Deliver
 		host.delivery.Scheduler, host.delivery.ShipperChat = haiku, haiku
 		if err := host.wireGoals(ctx, st, stateDir, logger); err != nil {
 			return nil, fmt.Errorf("prepare caller wakes: %w", err)
@@ -1363,6 +1362,7 @@ func (h *sessionHost) wireGoals(ctx context.Context, st *store.Store, stateDir s
 		Logger:       logger,
 	}
 	h.steps.Goals = h.cron.Goals
+	h.delivery.DirectorEvent = h.manager.Deliver
 	h.delivery.CommandPending = h.cron.Goals.CommandPending
 	h.delivery.CommandChanged = h.cron.Changed
 	h.delivery.DesignChanged = h.cron.Changed

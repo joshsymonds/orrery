@@ -108,8 +108,8 @@ func (c *Goals) advanceWake(ctx context.Context, w *wakeSchedule, now time.Time)
 
 func (c *Goals) withdrawWake(ctx context.Context, w *wakeSchedule, now time.Time, reason string) error {
 	w.Status, w.Reason = wakeCancelled, reason
-	if err := c.saveWake(ctx, w, now, true); err != nil {
-		return err
+	if saveErr := c.saveWake(ctx, w, now, true); saveErr != nil {
+		return saveErr
 	}
 	if c.WakeCaller != nil {
 		c.WakeCaller()
@@ -150,13 +150,13 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, 
 	}
 	if mandatory && w.Goal == "" {
 		w.Reason = "covered by mandatory Design notice"
-		if err := c.saveWake(ctx, w, now, true); err != nil {
-			return time.Time{}, err
+		if saveErr := c.saveWake(ctx, w, now, true); saveErr != nil {
+			return time.Time{}, saveErr
 		}
 		return time.Time{}, nil
 	}
-	if err := c.saveWake(ctx, w, now, w.Goal != ""); err != nil || w.Goal != "" {
-		return time.Time{}, err
+	if saveErr := c.saveWake(ctx, w, now, w.Goal != ""); saveErr != nil || w.Goal != "" {
+		return time.Time{}, saveErr
 	}
 	return time.Time{}, c.deliverWake(ctx, w, now, kind)
 }
@@ -283,7 +283,6 @@ func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule) ([]wake.Result
 }
 
 func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
-
 	if w.Goal != "" {
 		g, e := c.load(ctx, w.Actor)
 		if e != nil {
@@ -299,5 +298,4 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time) (t
 	}
 	due, e := time.Parse(time.RFC3339, w.At)
 	return due, errors.Join(e)
-
 }
