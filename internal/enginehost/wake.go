@@ -234,6 +234,10 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 		if e = g.Report(goal.Command{Status: goalWaiting, WakeID: r.ID, ReconsiderAt: r.ReconsiderAt}, now); e != nil {
 			return wakeView{}, fmt.Errorf("goal wait: %w", e)
 		}
+		g.WorkWrites, e = c.claimGoalTurn(ctx, &g, g.WorkWrites)
+		if e != nil {
+			return wakeView{}, e
+		}
 		op, e := goalWrite(&g, version)
 		if e != nil {
 			return wakeView{}, e

@@ -324,12 +324,19 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 	if err != nil {
 		return fmt.Errorf("goal events: %w", err)
 	}
+	turns, err := c.goalTurns(ctx, g, g.WorkWrites...)
+	if err != nil {
+		return err
+	}
 	for _, e := range events {
 		g.Cursor = e.Seq
 		switch e.Kind {
 		case "engine_interrupt":
 			g.Change("paused", "owner interrupted", now)
 		case "engine_prompt":
+			if !turns.owns(e.WriteID) {
+				continue
+			}
 			if e2 := observePrompt(g, e.Payload, now); e2 != nil {
 				return e2
 			}
@@ -341,7 +348,7 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 			if err = json.Unmarshal([]byte(e.Payload), &end); err != nil {
 				return fmt.Errorf("read turn: %w", err)
 			}
-			if !end.Failed || g.Caller == goalOwner || end.Interrupted {
+			if end.Interrupted || turns.answered(e.Answered) && (!end.Failed || g.Caller == goalOwner) {
 				g.End(end.Failed, end.Interrupted, now)
 			}
 		}
@@ -533,7 +540,9 @@ func (c *Goals) report(ctx context.Context, g *goal.State, actor string, a goal.
 		return fmt.Errorf("goal report: %w", err)
 	}
 	g.Settling = g.Status == "complete"
-	return nil
+	var err error
+	g.WorkWrites, err = c.claimGoalTurn(ctx, g, g.WorkWrites)
+	return err
 }
 
 func visible(actor string, g *goal.State) bool {
@@ -548,7 +557,7 @@ func (m *Manager) goalBusy(id string) bool {
 }
 
 func (c *Goals) account(ctx context.Context, g *goal.State, now time.Time) error {
-	usage, err := c.Manager.nativeUsage.GoalUsage(ctx, g.Session, g.Started.UnixMilli())
+	usage, err := c.goalUsage(ctx, g, g.WorkWrites...)
 	if err != nil {
 		return fmt.Errorf("goal usage: %w", err)
 	}
@@ -563,8 +572,8 @@ func (c *Goals) stopLimited(ctx context.Context, g *goal.State) {
 	var err error
 	if g.Caller != goalOwner {
 		err = c.Steps.Stop(ctx, g.Session)
-	} else if c.Manager.goalBusy(g.Session) {
-		err = c.Manager.Interrupt(ctx, g.Session)
+	} else {
+		err = c.interruptGoal(ctx, g, g.WorkWrites...)
 	}
 	if err != nil {
 		c.Logger.WarnContext(ctx, "stop limited goal", "session", g.Session, "err", err)
@@ -872,7 +881,7 @@ func (c *Goals) establish(
 		return fmt.Errorf("goal cursor: %w", err)
 	}
 	g.Cursor = cursor
-	g.Ready = row.State != string(protocol.StateWorking)
+	g.Ready = true
 	return errors.Join(g.Set(a.Session, goalOwner, a.Spec, now))
 }
 func (c *Goals) ready(g *goal.State) bool {

@@ -75,6 +75,7 @@ type State struct {
 	Waiting       time.Duration     `json:"waitingNs"`
 	Billed        *int64            `json:"billedNanoUsd"`
 	Incomplete    bool              `json:"usageIncomplete"`
+	WorkWrites    []string          `json:"workWrites,omitempty"`
 	Received      []string          `json:"received,omitempty"`
 	Tokens        int64             `json:"tokens"`
 	Requests      int64             `json:"requests"`
