@@ -76,6 +76,11 @@ class HostTransfer(unittest.TestCase):
             self.assertFalse(path.samefile(self.old / name))
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+        setting = self.host.new_config / "hosts.toml"
+        setting.write_text("[other]\n")
+        with self.assertRaisesRegex(ValueError, "changed file"):
+            self.host.verify(data)
+        setting.write_text("[hosts]\n")
         (self.new / "fleet/done/41").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "changed file"):
             self.host.verify(data)

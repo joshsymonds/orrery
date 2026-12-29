@@ -363,6 +363,8 @@ class Transfer:
             directory(self.old / "holders")
         if data["config"]:
             directory(self.new_config)
+            if not data["managed"]:
+                verify_copy(self.config, self.new_config)
         for name in data["copy"]:
             verify_copy(self.old / name, self.new / name)
         directory(self.new / "holders")
@@ -441,6 +443,8 @@ def main():
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--managed-config", action="store_true", help="use already provisioned Vada config")
     parser.add_argument("--fenced", action="store_true", help="attest all non-holder writers and restarts fenced")
+    parser.add_argument("--preserve-live", action="store_true",
+                        help="allow temporary links for inventoried holders until finish")
     parser.add_argument("--drained", action="store_true", help="attest original scopes and home users gone")
     args = parser.parse_args()
     os.umask(0o077)
@@ -452,6 +456,8 @@ def main():
     if action in ("plan", "apply"):
         data = transfer.plan(args.managed_config)
         if action == "apply":
+            require(not data["move"] or args.preserve_live,
+                    "live holders require temporary paths, wait for them to drain")
             transfer.apply(data)
     else:
         directory(transfer.journal, private=True)

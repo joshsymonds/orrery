@@ -5,6 +5,12 @@ the service user's UID and process and mount namespaces, readable `/proc`, local
 `renameat2(RENAME_EXCHANGE)`. It never controls services, issues SQL, changes a locator, sends a holder
 command beyond Hello, or installs anything in Vada. Keep the tool and receipt private.
 
+**The clean switch uses no temporary links.** The default `apply` refuses any live holder before
+creating the journal or destination. Leave switching controllers running until their work finishes.
+The explicit `apply --fenced --preserve-live` mode exists for separate rehearsals with detached
+processes. It uses temporary links and cannot move a running MCP client to a different endpoint.
+It is outside the clean switch. Both modes require an independent observer and recovery route.
+
 ## Before fencing
 
 * Inventory every host, stable host name, session ID and generation, provider thread, outstanding prompt
@@ -63,7 +69,7 @@ A refused or ambiguous handoff must stay fenced.
   Gradle state cache stays with old children and the new node rebuilds its own. PostgreSQL, historical
   stores and unknown state stay untouched. Service sockets are recreated by the new services in fresh
   runtime space. No socket forwarding is installed.
-* A live v2 holder checks its **old** lock name every second and exits if that inode disappears. Each
+* In the optional live rehearsal, a v2 holder checks its **old** lock name every second and exits if that inode disappears. Each
   live session directory trades places atomically with a temporary link pointing to its new path.
   Vada gets the real directory, socket, lock, PID record, nonce and growing spool. The old process
   sees the same lock without a rename gap and can still publish its exit. While any holder is live,

@@ -149,6 +149,9 @@ func runHandoff(t *testing.T, action string) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), "python3", "-B", "transfer.py", op,
 			"--state-home", root+"/s", "--config-home", root+"/c", "--runtime-dir", root+"/r", "--fenced", "--drained")
+		if op == "apply" && refusal == "" {
+			cmd.Args = append(cmd.Args, "--preserve-live")
+		}
 		output, failure := cmd.CombinedOutput()
 		if (failure != nil) != (refusal != "") || !strings.Contains(string(output), refusal) {
 			t.Fatalf("%s: %v\n%s", op, failure, output)
@@ -176,6 +179,8 @@ func runHandoff(t *testing.T, action string) {
 	check(t, conn.Ack(4, 4, nil))
 	check(t, conn.Close())
 	transfer("plan", "")
+	transfer("apply", "live holders require temporary paths")
+	tick()
 	transfer("apply", "")
 	tick()
 	transfer("verify", "")
