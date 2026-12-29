@@ -170,6 +170,19 @@ func TestScheduledRemoteSession(t *testing.T) {
 	s := f.state(t)
 	fresh := t.TempDir()
 	f.shell(t, "git clone -q . "+fresh)
+	i := s.invocation(engineer)
+	i.Host = "builder"
+	i.Workspace = t.TempDir()
+	f.shell(t, "git worktree add --detach "+i.Workspace+" HEAD")
+	recipe := s.Environment.Recipe
+	recipe.Export = []string{"EXAMPLE_VALUE"}
+	recipe.Bindings = map[string]string{"EXAMPLE_VALUE": "private"}
+	if err := f.configure(ctx, s, recipe, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
 	worker, stop := context.WithCancel(ctx)
 	f.Start(worker)
 	t.Cleanup(func() { stop(); f.Wait() })
@@ -185,19 +198,6 @@ func TestScheduledRemoteSession(t *testing.T) {
 		t.Fatal(remote, err)
 	}
 	q.OperationId = "mapped"
-	i := s.invocation(engineer)
-	i.Host = "builder"
-	i.Workspace = t.TempDir()
-	f.shell(t, "git worktree add --detach "+i.Workspace+" HEAD")
-	recipe := s.Environment.Recipe
-	recipe.Export = []string{"EXAMPLE_VALUE"}
-	recipe.Bindings = map[string]string{"EXAMPLE_VALUE": "private"}
-	if err := f.configure(ctx, s, recipe, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.save(ctx, s); err != nil {
-		t.Fatal(err)
-	}
 	got, err = f.runCommand(ctx, "actor", "builder", i.Workspace, q)
 	if err != nil {
 		t.Fatal(err)
