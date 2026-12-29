@@ -162,38 +162,24 @@ func (c *Controller) sendInputs(ctx context.Context, s *state, i *v1.Invocation,
 }
 
 func copyRole(ctx context.Context, source portable.Location, repo, dir, base string, track roleTracking) error {
-	var record func(string) error
-	fresh := false
-	name := ".orrery-" + rand.Text()
-	if save := track.source(name); save != nil {
-		record = func(id string) error {
-			fresh = true
-			return save(id)
-		}
-	}
-	if err := portable.CopyTracked(ctx, localSource(repo), source, base, record); err != nil {
-		return fmt.Errorf("copy role base: %w", err)
-	}
-	if _, err := source.Host.Lstat(ctx, dir); err == nil {
-		return nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	_, err := source.Host.Lstat(ctx, dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("inspect role directory: %w", err)
 	}
-	// Without a controller binding there is no identity to record before publication.
-	if record == nil {
-		_, err := source.AddWorktree(ctx, dir, base)
-		if err != nil {
+	if err == nil || track.path == "" {
+		if failure := portable.Copy(ctx, localSource(repo), source, base); failure != nil {
+			return fmt.Errorf("copy role base: %w", failure)
+		}
+		if err == nil {
+			return nil
+		}
+		// Without a controller binding there is no identity to record before publication.
+		if _, err = source.AddWorktree(ctx, dir, base); err != nil {
 			return fmt.Errorf("add role worktree: %w", err)
 		}
 		return nil
 	}
-	var stage string
-	var err error
-	if fresh {
-		stage, err = addRoleStage(ctx, source, base, track, name)
-	} else {
-		stage, err = recoverRoleStage(ctx, source, base, track)
-	}
+	stage, err := stageRole(ctx, source, repo, base, track)
 	if err != nil {
 		return err
 	}
@@ -201,6 +187,38 @@ func copyRole(ctx context.Context, source portable.Location, repo, dir, base str
 	// intact for the next attempt to resolve.
 	_, err = roleCommand(ctx, source, "worktree", "move", stage, dir)
 	return err
+}
+
+func stageRole(ctx context.Context, source portable.Location, repo, base string, track roleTracking) (string, error) {
+	var saved copiedRole
+	err := readPrivate(track.path, &saved)
+	if err == nil {
+		// A restart can also fall between recording the copy and publishing it.
+		var info fs.FileInfo
+		info, err = source.Host.Lstat(ctx, source.Dir)
+		if err == nil {
+			if !info.IsDir() {
+				return "", stale("role source is not a directory")
+			}
+			return recoverRoleStage(ctx, source, repo, base, track, saved)
+		}
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("inspect role source for recovery: %w", err)
+	}
+	name := ".orrery-" + rand.Text()
+	fresh := false
+	record := func(id string) error {
+		fresh = true
+		return track.source(name)(id)
+	}
+	if err = portable.CopyTracked(ctx, localSource(repo), source, base, record); err != nil {
+		return "", fmt.Errorf("copy role base: %w", err)
+	}
+	if !fresh {
+		return "", stale("missing staging record for role source")
+	}
+	return addRoleStage(ctx, source, base, track, name)
 }
 
 // Record the new registration before the public workspace name can refer to it.
@@ -217,11 +235,39 @@ func addRoleStage(
 
 // The controller records the stage name before add. Git remembers its path.
 // A lost add reply leaves the worker's creation receipt in the original source.
-func recoverRoleStage(ctx context.Context, source portable.Location, base string, track roleTracking) (string, error) {
-	var saved copiedRole
-	if err := readPrivate(track.path, &saved); err != nil {
+func recoverRoleStage(
+	ctx context.Context, source portable.Location, repo, base string, track roleTracking, saved copiedRole,
+) (string, error) {
+	stage, err := registeredRoleStage(ctx, source, base, track, saved)
+	if err != nil {
 		return "", err
 	}
+	// Only an intact registration may receive late tags. Then verify the
+	// entire copy against the current snapshot before publishing the role.
+	if failure := checkSourceRefs(ctx, source); failure != nil {
+		return "", failure
+	}
+	if failure := refreshPreparedSource(ctx, source, repo, base); failure != nil {
+		return "", failure
+	}
+	if err = portable.Copy(ctx, localSource(repo), source, base); err != nil {
+		return "", fmt.Errorf("verify role base: %w", err)
+	}
+	if stage != "" {
+		return stage, nil
+	}
+	if saved.Stage == "" { // Source copied before stage names were recorded.
+		saved.Stage = ".orrery-" + rand.Text()
+		if failure := persist(track.path, saved); failure != nil {
+			return "", failure
+		}
+	}
+	return addRoleStage(ctx, source, base, track, saved.Stage)
+}
+
+func registeredRoleStage(
+	ctx context.Context, source portable.Location, base string, track roleTracking, saved copiedRole,
+) (string, error) {
 	if saved.Source != track.sourceKey || saved.Common == "" || saved.Admin == "" {
 		return "", stale("missing or mismatched staging record for role source")
 	}
@@ -232,13 +278,7 @@ func recoverRoleStage(ctx context.Context, source portable.Location, base string
 	// The first entry is the source itself. A restart can precede the add.
 	entries := strings.Split(strings.TrimSuffix(list, "\x00\x00"), "\x00\x00")
 	if len(entries) == 1 && saved.Common == saved.Admin {
-		if saved.Stage == "" { // Source copied before stage names were recorded.
-			saved.Stage = ".orrery-" + rand.Text()
-			if failure := persist(track.path, saved); failure != nil {
-				return "", failure
-			}
-		}
-		return addRoleStage(ctx, source, base, track, saved.Stage)
+		return "", checkStageIdentity(ctx, source, saved)
 	}
 	const sourceAndStage = 2
 	if len(entries) != sourceAndStage {

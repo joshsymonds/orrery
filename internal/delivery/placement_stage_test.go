@@ -44,13 +44,6 @@ func (h *interruptedStage) Git(ctx context.Context, call hostexec.GitCall) ([]by
 }
 
 func TestPlacementStageRetry(t *testing.T) {
-	t.Run("before move", func(t *testing.T) { checkStageRetry(t, false) })
-	t.Run("lost add reply", func(t *testing.T) { checkStageRetry(t, true) })
-}
-
-func checkStageRetry(t *testing.T, loseAdd bool) {
-	t.Helper()
-	ctx := t.Context()
 	repo := t.TempDir()
 	roleGit(t, repo, "init", "-q")
 	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("scratch\n"), privateMode); err != nil {
@@ -64,16 +57,31 @@ func checkStageRetry(t *testing.T, loseAdd bool) {
 	if err := os.MkdirAll(filepath.Join(root, "profiles"), dirMode); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(root, "writer")
-	src := portable.Location{Host: nodes.Hosts["build"], Dir: dir + "-source"}
 	c := &Controller{root: root, steps: placementSteps(nodes.Hosts)}
 	env := &v1.ProjectEnvironment{Version: "example", Repository: filepath.Join(repo, ".git")}
+	if err := persist(profilePath(root, env.Version), &profile{Public: env, Source: sourceKey(env)}); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("before move", func(t *testing.T) { checkStageRetry(t, c, env, base, false) })
+	t.Run("lost add reply", func(t *testing.T) { checkStageRetry(t, c, env, base, true) })
+}
+
+func checkStageRetry(t *testing.T, c *Controller, env *v1.ProjectEnvironment, base string, loseAdd bool) {
+	t.Helper()
+	ctx := t.Context()
+	repo := filepath.Dir(env.Repository)
+	dir := filepath.Join(c.root, filepath.Base(t.Name()))
+	host, err := c.placementFiles("build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := portable.Location{Host: host, Dir: dir + "-source"}
 	lost, cancel := context.WithCancel(ctx)
 	defer cancel()
 	h := &interruptedStage{Host: src.Host, cancel: cancel, loseAdd: loseAdd}
 	first := src
 	first.Host = h
-	err := copyRole(lost, first, repo, dir, base, c.trackRole("build", dir, env))
+	err = copyRole(lost, first, repo, dir, base, c.trackRole("build", dir, env))
 	if !errors.Is(err, context.Canceled) || h.stage == "" ||
 		loseAdd && !strings.Contains(err.Error(), "add role worktree") {
 		t.Fatalf("expected interrupted staging, got %v", err)
@@ -85,22 +93,40 @@ func checkStageRetry(t *testing.T, loseAdd bool) {
 	retry := func() error { return copyRole(ctx, src, repo, dir, base, c.trackRole("build", dir, env)) }
 	if loseAdd {
 		checkMissingStageReceipt(t, src.Dir, retry)
+	} else {
+		roleGit(t, repo, "tag", "late", base)
+		defer roleGit(t, repo, "tag", "-d", "late")
 	}
 	checkStagePreserved(t, h.stage, before.Admin, retry)
+	if !loseAdd {
+		roleGit(t, src.Dir, "tag", "worker", base)
+		if err = retry(); err == nil || roleGit(t, src.Dir, "tag") != "worker\n" {
+			t.Fatalf("refreshed a changed source or an unverified registration: %v", err)
+		}
+		roleGit(t, src.Dir, "tag", "-d", "worker")
+	}
 	if err = retry(); err != nil {
 		t.Fatal(err)
 	}
+	if !loseAdd && roleGit(t, dir, "rev-parse", "refs/tags/late") != base+"\n" {
+		t.Fatal("missing tag added during interruption")
+	}
 	after, err := identifyCheckout(ctx, dir)
 	if err != nil || before.AdminId != after.AdminId || before.CommonId != after.CommonId {
-		t.Errorf("retry replaced registration: %v, %v, %v", before, after, err)
+		t.Fatalf("retry replaced registration: %v, %v, %v", before, after, err)
 	}
-	if err = c.bindRole("build", dir, nil, after); err != nil {
+	if err = c.bindRole("build", dir, env, after); err != nil {
 		t.Fatal("recovered identity was not recorded", err)
+	}
+	mapping := profilePath(c.root, "mapped-"+checkoutVersion("build", after))
+	var bound mappedSource
+	if err = readPrivate(mapping, &bound); err != nil || bound.Workspace != dir || bound.Source != sourceKey(env) {
+		t.Fatalf("recovered mapping = %+v, %v", bound, err)
 	}
 	if err = c.removeRemote(ctx, "build", dir, base, ""); err != nil {
 		t.Error(err)
 	}
-	for _, path := range []string{h.stage, dir, src.Dir} {
+	for _, path := range []string{h.stage, dir, src.Dir, mapping, c.roleRecord("build", dir)} {
 		if _, err = os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("left %s: %v", path, err)
 		}
