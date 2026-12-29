@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/inotify"
@@ -25,7 +26,7 @@ const (
 // Watch paths through every link and ancestor so a temporary rename
 // followed by restoration cannot fool the final identity comparison.
 func withCheckout(
-	ctx context.Context, dir string, use func(string) error,
+	ctx context.Context, dir string, use func(transport.Workspace) error,
 ) (id *wire.CheckoutIdentity, failure error) {
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil || !filepath.IsAbs(root) {
@@ -52,7 +53,7 @@ func withCheckout(
 	if problem := watchGitEntry(w, before.Admin, commonMarker, "", before.Common); problem != nil {
 		return nil, problem
 	}
-	if problem := use(root); problem != nil {
+	if problem := use(transport.Workspace{Root: root, Admin: before.Admin}); problem != nil {
 		return nil, problem
 	}
 	after, err := identifyCheckout(ctx, dir)
@@ -65,19 +66,28 @@ func withCheckout(
 
 // Watch the entry and the unexpanded path it names. A gitfile can point
 // through symlinks outside both the worktree and the resolved Git directory.
-// An externally supplied Git directory may have no marker at all.
+// With core.worktree the marker can be above the worktree. Watch every
+// intervening directory before checking for a closer marker.
 func watchGitEntry(w *inotify.Inotify, dir, name, prefix, expected string) error {
-	marker := filepath.Join(dir, name)
-	_, err := os.Lstat(marker)
-	if errors.Is(err, os.ErrNotExist) {
-		if expected == dir || name == gitMarker {
-			return nil // The worktree and admin paths are already watched.
+	for {
+		_, err := os.Lstat(filepath.Join(dir, name))
+		if err == nil {
+			break
 		}
-		_, err = watchCheckoutPath(w, "/", expected)
-		return err
-	}
-	if err != nil {
-		return fmt.Errorf("inspect Git marker: %w", err)
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect Git marker: %w", err)
+		}
+		if dir == expected {
+			return nil
+		}
+		if name != gitMarker || filepath.Dir(dir) == dir {
+			return stale("source checkout changed during capture")
+		}
+		dir = filepath.Dir(dir)
+		// All ancestors already have self watches from the root walk.
+		if err := watchGitChildren(w, dir); err != nil {
+			return err
+		}
 	}
 	actual, err := watchCheckoutPath(w, dir, name)
 	if err != nil {
@@ -106,6 +116,10 @@ func watchCheckoutChildren(w *inotify.Inotify, dir string) error {
 	if _, err := watchCheckoutPath(w, "/", dir); err != nil {
 		return err
 	}
+	return watchGitChildren(w, dir)
+}
+
+func watchGitChildren(w *inotify.Inotify, dir string) error {
 	const changes = unix.IN_CREATE | unix.IN_DELETE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO
 	if _, err := w.Add(dir, changes|unix.IN_MASK_ADD|unix.IN_ONLYDIR); err != nil {
 		return fmt.Errorf("monitor Git directory entries: %w", err)
@@ -200,8 +214,8 @@ func watchCheckoutEntry(w *inotify.Inotify, path string) (string, error) {
 // Return the identity only for the exact checkout that passed the role
 // validation on this node. A standalone clone can have the same HEAD.
 func roleCheckout(ctx context.Context, q *wire.CommandWork) (*wire.CommandSource, error) {
-	id, err := withCheckout(ctx, q.Directory, func(root string) error {
-		l := localSource(root)
+	id, err := withCheckout(ctx, q.Directory, func(checkout transport.Workspace) error {
+		l := localSource(checkout.Root)
 		if q.Repository == q.Directory {
 			return cleanSource(ctx, l, q.Comparison)
 		}

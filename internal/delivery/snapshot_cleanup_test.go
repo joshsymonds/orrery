@@ -230,16 +230,8 @@ func TestSnapshotGitRedirect(t *testing.T) {
 
 func installGitRedirect(t *testing.T, root, repo, link string) {
 	t.Helper()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("REAL_GIT", git)
-	t.Setenv("REPO", repo)
 	t.Setenv("LINK", link)
-	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
-	if err := os.WriteFile(filepath.Join(root, "git"), []byte(`#!/bin/sh
-set -e
+	installSnapshotGit(t, root, repo, `
 case " $* " in
   *" --is-inside-work-tree "*) ln -sfn "$REPO-new" "$LINK";;
 esac
@@ -250,7 +242,19 @@ case " $* " in
     ln -sfn "$REPO" "$LINK"
     touch "$REPO/../restored";;
 esac
-`), 0700); err != nil {
+`)
+}
+
+func installSnapshotGit(t *testing.T, root, repo, script string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("REPO", repo)
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(root, "git"), []byte("#!/bin/sh\nset -e\n"+script), 0700); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -264,15 +268,7 @@ func TestSnapshotGitFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: repo-new/.git\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("REAL_GIT", git)
-	t.Setenv("REPO", repo)
-	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
-	if err = os.WriteFile(filepath.Join(root, "git"), []byte(`#!/bin/sh
-set -e
+	installSnapshotGit(t, root, repo, `
 case " $* " in
   *" --is-inside-work-tree "*) mv "$REPO/.git/HEAD" "$REPO/.git/hidden";;
 esac
@@ -280,9 +276,7 @@ esac
 case " $* " in
   *" pack-objects "*) mv "$REPO/.git/hidden" "$REPO/.git/HEAD";;
 esac
-`), 0700); err != nil {
-		t.Fatal(err)
-	}
+`)
 	answer, err := NodeCommand(t.Context(), root, "", &wire.CommandWork{
 		Operation: snapshotCommand, Execution: "fallback", Directory: repo, Snapshot: &v1.Schedule{},
 	})
@@ -336,10 +330,6 @@ func checkCheckoutReplacement(t *testing.T, restore, nested bool) {
 	t.Helper()
 	root := t.TempDir()
 	repo := replacementRepos(t, root, restore)
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
 	if restore {
 		t.Setenv("SWAP_BACK", "yes")
 	}
@@ -351,11 +341,7 @@ func checkCheckoutReplacement(t *testing.T, restore, nested bool) {
 		}
 		t.Setenv("NESTED", "yes")
 	}
-	t.Setenv("REAL_GIT", git)
-	t.Setenv("REPO", repo)
-	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
-	if err = os.WriteFile(filepath.Join(root, "git"), []byte(`#!/bin/sh
-set -e
+	installSnapshotGit(t, root, repo, `
 if [ "$NESTED" = yes ]; then
   case " $* " in
     *" --is-inside-work-tree "*) mv "$REPO-new/.git" "$REPO/sub/.git";;
@@ -376,10 +362,8 @@ case " $* " in
     mv "$REPO" "$REPO-old"
     if [ "$SWAP_BACK" = yes ]; then mv "$REPO-away" "$REPO"; else mv "$REPO-new" "$REPO"; fi;;
 esac
-`), 0700); err != nil {
-		t.Fatal(err)
-	}
-	_, err = NodeCommand(
+`)
+	_, err := NodeCommand(
 		t.Context(),
 		root,
 		"",

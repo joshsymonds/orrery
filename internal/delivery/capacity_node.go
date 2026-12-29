@@ -170,14 +170,14 @@ func captureCheckout(
 	remote bool,
 ) (transport.Source, *wire.CheckoutIdentity, error) {
 	var src transport.Source
-	id, err := withCheckout(ctx, dir, func(root string) error {
+	id, err := withCheckout(ctx, dir, func(checkout transport.Workspace) error {
 		var failure error
-		src, failure = localSnapshot(ctx, root, n, comparison, pack, remote)
+		src, failure = localSnapshot(ctx, checkout, n, comparison, pack, remote)
 		if failure != nil {
 			return failure
 		}
 		if !remote && src.Pack == "" {
-			return errors.Join(workspace.Pin(ctx, root, src.Revision))
+			return errors.Join(workspace.Pin(ctx, checkout.Root, src.Revision))
 		}
 		return nil
 	})
@@ -186,19 +186,19 @@ func captureCheckout(
 
 func localSnapshot(
 	ctx context.Context,
-	dir string,
+	checkout transport.Workspace,
 	n *v1.Schedule,
 	comparison, pack string,
 	remote bool,
 ) (transport.Source, error) {
-	head, err := transport.WorkspaceHead(ctx, dir)
+	head, err := checkout.Head(ctx)
 	if err != nil {
 		return transport.Source{}, invalid("schedule needs a committed workspace")
 	}
 	if !remote && len(n.Edits) == 0 {
 		pack = ""
 	}
-	src, failure := transport.Select(ctx, dir, head, n.Edits, pack, n.Selected, comparison)
+	src, failure := checkout.Select(ctx, head, n.Edits, pack, n.Selected, comparison)
 	return src, errors.Join(failure)
 }
 
