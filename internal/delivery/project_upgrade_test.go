@@ -2,12 +2,14 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -23,6 +25,7 @@ type checkoutProbe struct {
 func (n *checkoutProbe) RunCommand(ctx context.Context, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 	if q.Operation == snapshotCommand {
 		n.packed = true
+		return nil, errors.New("unexpected snapshot")
 	}
 	return NodeCommand(ctx, n.root, "", q)
 }
@@ -296,11 +299,15 @@ func (y *yard) checkOfflineClone(remote string) {
 
 func legacyRetainedProject(t *testing.T) (*yard, *state, string) {
 	t.Helper()
-	y := newYard(t)
+	t.Parallel()
+	y := newStoreYard(t)
 	ctx := t.Context()
+	nodes := fleettest.StartHosts(t, fleettest.Options{RunCommand: idleNode}, "desk")
+	y.steps = placementSteps(nodes.Hosts)
+	y.repo = filepath.Join(nodes.Roots["desk"], "repo")
 	y.write(projectFile, projectTOML)
+	y.git("init", "-q", "-b", "main")
 	y.commitCheckout()
-	y.steps = placementSteps(hostexec.Map{"desk": &checkoutProbe{Host: hostexec.NewLocal(), root: t.TempDir()}})
 	remoteThreadRows(t, y, store.EngineAdd{ID: "talk", Kind: store.KindEngine, Host: "desk", Dir: y.repo})
 	s := y.state("old")
 	a := &v1.AgreeRequest{DesignId: s.id, Base: y.git("rev-parse", "HEAD")}
