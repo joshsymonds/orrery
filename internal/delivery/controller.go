@@ -296,6 +296,9 @@ func (c *Controller) commitSnapshot(
 		}
 		defer func() {
 			result = errors.Join(result, c.recoverSource(context.WithoutCancel(ctx), branchKey(b)))
+			if result != nil && s.version == row.Version {
+				result = errors.Join(store.ErrCommitUnknown, result)
+			}
 			s.publishBranch = nil
 		}()
 	}
@@ -622,7 +625,7 @@ func (c *Controller) replay(
 ) error {
 	if s.GetCheckout().GetBranch() != "" {
 		if failure := c.resumeSource(ctx, branchKey(s.Checkout)); failure != nil {
-			return failure
+			return errors.Join(store.ErrCommitUnknown, failure)
 		}
 	}
 	if control, ok := m.(*v1.ControlRequest); ok && control.GetEnvironment() != nil {

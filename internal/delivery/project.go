@@ -189,7 +189,7 @@ func (c *Controller) sessionProject(
 }
 
 func (c *Controller) retainedEnvironment(source, checkout, host string) (*v1.ProjectEnvironment, error) {
-	if source == c.host || checkout == "" {
+	if checkout == "" {
 		return nil, errNoSchedulingProfile
 	}
 	key := sourceKey(&v1.ProjectEnvironment{Host: source, CheckoutId: checkout})
@@ -227,14 +227,23 @@ func (c *Controller) currentProject(o *order) bool {
 	if readPrivate(profilePath(c.root, o.Request.Project), &current) != nil || current.Version != o.Environment {
 		return false
 	}
-	key := c.retainedSource(o.Request.Project)
-	if current.Host == c.host {
-		if workspace.CheckoutID(o.Repository) != current.CheckoutId {
+	return (current.Host != c.host || workspace.CheckoutID(o.Repository) == current.CheckoutId) &&
+		c.standaloneAllowed(&current)
+}
+
+// Explicit owner controls supersede standalone permissions before sending
+// source bytes as well as before launch and reuse.
+func (c *Controller) standaloneAllowed(env *v1.ProjectEnvironment) bool {
+	if env.Host == c.host {
+		local := &v1.ProjectEnvironment{Host: c.host, Repository: env.Repository, Worktree: env.Worktree}
+		if !c.automaticPolicy(sourceKey(local)) {
 			return false
 		}
-		current.CheckoutId = ""
-		key = sourceKey(&current)
 	}
+	return c.automaticPolicy(c.retainedSource(sourceKey(env)))
+}
+
+func (c *Controller) automaticPolicy(key string) bool {
 	if exists(filepath.Join(c.root, "profiles"), publicationPrefix+key) {
 		return false
 	}

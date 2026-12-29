@@ -186,7 +186,7 @@ func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
 	if p == nil || p.Public == nil {
 		return transport.ErrDenied
 	}
-	if p.Public.CheckoutId != "" && !c.currentBindings(p.Public) {
+	if p.Public.CheckoutId != "" && (!c.currentBindings(p.Public) || !c.standaloneAllowed(p.Public)) {
 		return errors.New("project configuration changed; submit a new command")
 	}
 	grant, err := (grants{c}).host(sourceKey(p.Public), j.Attempt.Host)

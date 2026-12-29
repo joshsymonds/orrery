@@ -611,6 +611,9 @@ func (c *Controller) reconcileDiscovery(ctx context.Context, s *state) error {
 	if s.publishProfile.replaces == current.Version && current.Version != "" {
 		return nil
 	}
+	if s.publishProfile.FromCheckout {
+		return stale("project policy changed while agreeing this base; retry the submission")
+	}
 	s.publishProfile = nil
 	c.rebind(s, &current)
 	return nil

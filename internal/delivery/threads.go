@@ -474,12 +474,22 @@ func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadR
 	for _, id := range ids {
 		r := sources[id]
 		d.indexWorkspaces(c, r)
-		if loc, repo, ok := c.checkoutLocation(r.record.Design); ok {
-			if d.retained[loc] == nil {
-				d.retained[loc] = map[string]string{}
+		d.indexRetainedSource(c, r.record.Design)
+	}
+}
+
+func (d *threadDirectory) indexRetainedSource(c *Controller, design *v1.Design) {
+	if loc, repo, ok := c.checkoutLocation(design); ok {
+		if loc.host == "" {
+			if workspace.CheckoutID(loc.dir) == design.Checkout.CheckoutId {
+				d.mapWorkspace(loc, localProject(repo))
 			}
-			d.retained[loc][r.record.Design.Checkout.CheckoutId] = repo
+			return
 		}
+		if d.retained[loc] == nil {
+			d.retained[loc] = map[string]string{}
+		}
+		d.retained[loc][design.Checkout.CheckoutId] = repo
 	}
 }
 

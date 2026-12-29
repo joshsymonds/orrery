@@ -22,7 +22,7 @@ still judges fulfillment alone.
 
 With a committed [project configuration](../command-placement.md#schedule-from-a-new-project),
 use `repository: "."` and the full current HEAD as `base` in `delivery_submit` from the checkout
-root. For a remote project the controller retains that commit and its history on submission,
+root. For both local and remote projects the controller retains that commit and its history on submission,
 including drafts. Later submissions from the same checkout add their bases to the same repository.
 The Shipper associates the original location with that repository's queue when the
 node reports the same Git checkout identity. A replacement at that path gets its own identity.

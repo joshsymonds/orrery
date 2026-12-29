@@ -58,12 +58,12 @@ func (c *Controller) selectCheckout(ctx context.Context, s *state, actor string,
 		CheckoutId: project.CheckoutId,
 		Repository: row.Dir,
 	}
-	if row.Host != c.host {
-		key := sourceKey(&v1.ProjectEnvironment{Host: row.Host, CheckoutId: project.CheckoutId})
-		checkout.Repository = filepath.Join(c.root, "projects", key)
-		if failure := c.retainProject(ctx, checkout, a.Base); failure != nil {
-			return failure
-		}
+	// Use the same identity boundary on the controller. A new Git
+	// checkout at an old path must never inherit a repository mandate.
+	key := sourceKey(&v1.ProjectEnvironment{Host: row.Host, CheckoutId: project.CheckoutId})
+	checkout.Repository = filepath.Join(c.root, "projects", key)
+	if failure := c.retainProject(ctx, checkout, a.Base); failure != nil {
+		return failure
 	}
 	a.Repository = checkout.Repository
 	s.Checkout = checkout
@@ -155,7 +155,7 @@ func (c *Controller) configureCheckout(ctx context.Context, s *state, previous s
 // grant for a new checkout that happens to occupy that address later.
 func (c *Controller) checkoutLocation(d *v1.Design) (projectLocation, string, bool) {
 	src := d.GetCheckout()
-	if src == nil || src.Host == c.host || len(d.Agreements) == 0 ||
+	if src == nil || len(d.Agreements) == 0 ||
 		src.Repository != d.Agreements[len(d.Agreements)-1].Repository {
 		return projectLocation{}, "", false
 	}

@@ -2,6 +2,9 @@ package delivery
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -280,6 +283,16 @@ func TestRemoteProjectShipping(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	lock := filepath.Join(repo, ".git", "refs", "remotes", "release", "main.lock")
+	if err = os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = start("first", head); !errors.Is(err, store.ErrCommitUnknown) {
+		t.Fatalf("locked publication was not recoverable: %v", err)
+	}
+	if err = os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
 	if err = start("first", head); err != nil {
 		t.Fatal(err)
 	}
@@ -296,6 +309,11 @@ func TestRemoteProjectShipping(t *testing.T) {
 	if policy, err = readPolicy(ctx, repo, head); err != nil || policy.base() != head {
 		t.Fatalf("stale branch: %v %v", policy, err)
 	}
+	pending := y.sourceProfile(order.Request.Project)
+	worker := &job{Attempt: &v1.CommandAttempt{Host: "builder"}}
+	if err = y.checkScheduledGrant(worker, pending); err != nil {
+		t.Fatal(err)
+	}
 	if err = y.configure(ctx, next, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -304,6 +322,9 @@ func TestRemoteProjectShipping(t *testing.T) {
 	}
 	if y.currentProject(order) {
 		t.Fatal("prior automatic grant survived an explicit policy")
+	}
+	if err = y.checkScheduledGrant(worker, pending); err == nil {
+		t.Fatal("transfer still permitted after revocation")
 	}
 	if _, _, err = y.sessionProject(ctx, "talk", "desk", y.repo, q); err == nil {
 		t.Fatal("explicit empty policy fell back to project file")
@@ -388,5 +409,53 @@ func TestExistingProjectSchedule(t *testing.T) {
 	q.Host = "builder"
 	if _, _, err = f.sessionProject(t.Context(), "talk", f.host, f.repo, q); err == nil {
 		t.Fatal("bypassed explicit project policy")
+	}
+}
+
+func TestLocalProjectReplacement(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	remoteThreadRows(t, y, store.EngineAdd{ID: "talk", Kind: store.KindEngine, Host: y.host, Dir: y.repo})
+	prepare := func(id, data string) *state {
+		y.write(projectFile, data)
+		y.git("add", ".")
+		y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "configure")
+		s := y.state(id)
+		a := &v1.AgreeRequest{DesignId: id, Base: y.git("rev-parse", "HEAD")}
+		if err := y.selectCheckout(t.Context(), s, "talk", a); err != nil {
+			t.Fatal(err)
+		}
+		s.Agreements = []*v1.AgreeRequest{a}
+		s.Generation, s.Execution = 1, active
+		y.discover(t.Context(), s)
+		return s
+	}
+	first := prepare("one", projectTOML)
+	concurrent := prepare("two", strings.Replace(projectTOML, "builder", "other", 1))
+	if err := y.save(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.save(ctx, concurrent); err == nil {
+		t.Fatal("concurrent agreement inherited another base's policy")
+	}
+	old := first.agreement().Repository
+	d, err := y.directory(ctx)
+	if err != nil || d.resolve(localProject(y.repo)) != localProject(old) {
+		t.Fatalf("local association: %v", err)
+	}
+	if err = os.Rename(y.repo, y.repo+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(y.repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	y.git("init", "-q", "-b", "main")
+	replacement := prepare("three", projectTOML)
+	if replacement.agreement().Repository == old {
+		t.Fatal("replacement reused a repository mandate")
+	}
+	d, err = y.directory(ctx)
+	if err != nil || d.resolve(localProject(y.repo)) == localProject(old) {
+		t.Fatalf("reused old local Shipper: %v", err)
 	}
 }
