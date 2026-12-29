@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -160,4 +161,33 @@ func TestRemoteSnapshotLease(t *testing.T) {
 			t.Fatalf("abandoned snapshot survived expiry: %v", err)
 		}
 	})
+}
+
+// Replace the checkout after Git writes the last bytes of the pack.
+func TestSnapshotCheckoutReplacement(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	roleGit(t, root, "init", "-q", repo)
+	roleGit(t, repo, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-qm", "base")
+	roleGit(t, root, "clone", "-q", repo, repo+"-new")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("REPO", repo)
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	if err = os.WriteFile(filepath.Join(root, "git"), []byte(`#!/bin/sh
+set -e
+"$REAL_GIT" "$@"
+case " $* " in
+  *" pack-objects "*) mv "$REPO" "$REPO-old"; mv "$REPO-new" "$REPO";;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, err = NodeCommand(t.Context(), root, "", &wire.CommandWork{Operation: snapshotCommand, Execution: "replacement", Directory: repo, Snapshot: &v1.Schedule{}})
+	if err == nil || !exists(root, "repo-old") || len(snapshotPacks(t, root)) != 0 {
+		t.Fatalf("snapshot crossed checkouts or retained pack: %v", err)
+	}
 }
