@@ -1,11 +1,16 @@
 package delivery
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // WakeDesign reads the stored revision without running the Candidate's check.
@@ -177,6 +182,79 @@ func TestWakeDesignPublicationRevocation(t *testing.T) {
 	after, allowed, mandatory, err := f.WakeDesign(ctx, "origin", s.id)
 	if err != nil || !allowed || mandatory || after == "" || after == before || kicks != 1 {
 		t.Fatal("missed publication revocation", after, allowed, mandatory, err, kicks)
+	}
+}
+
+func TestWakeDesignEnvironmentApproval(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	y := newStoreYard(t)
+	y.git("init", "-q", "-b", "main")
+	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "--allow-empty", "-qm", "Base")
+	s := y.state("example")
+	s.Generation, s.Execution, s.DirectorSession = 1, active, "origin"
+	s.Agreements = []*v1.AgreeRequest{{
+		DesignId: s.id, AuthorizeWork: true, Repository: y.repo, Base: y.git("rev-parse", "HEAD"),
+	}}
+	y.discover(ctx, s)
+	var kicks int
+	y.DesignChanged = func() { kicks++ }
+	if err := y.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	kicks = 0
+	read := func(wantPhase string) string {
+		t.Helper()
+		view, err := y.inspect(ctx, s.DirectorSession, &v1.InspectRequest{DesignId: s.id, Part: environmentPart})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if phase := view.Msg.Environment.GetStatus().GetPhase(); phase != wantPhase {
+			t.Fatalf("environment phase %q, want %q", phase, wantPhase)
+		}
+		key, allowed, mandatory, err := y.WakeDesign(ctx, s.DirectorSession, s.id)
+		if err != nil || !allowed || mandatory || key == "" {
+			t.Fatal(key, allowed, mandatory, err)
+		}
+		return key
+	}
+	before := read(waiting)
+	remoteThreadRows(t, y, store.EngineAdd{ID: s.DirectorSession, Dir: y.repo, ManagedGoals: true})
+	var prompts []enginehost.DeliverRequest
+	goals := enginehost.Goals{
+		DB: y.db, StateDir: filepath.Dir(y.root), Logger: y.log, Wake: func() {}, Design: y.WakeDesign,
+		DeliverEvent: func(_ context.Context, req enginehost.DeliverRequest) error {
+			prompts = append(prompts, req)
+			return nil
+		},
+	}
+	req := connect.NewRequest(
+		&v1.ApplyGoalRequest{Tool: "wake_when", Arguments: `{"id":"approval","designId":"example"}`},
+	)
+	req.Header().Set(protocol.HeaderSession, s.DirectorSession)
+	if _, err := goals.ApplyGoal(commandPeer(t, y.Controller, s.DirectorSession), req); err != nil {
+		t.Fatal(err)
+	}
+	y.edit(s.id, func(s *state) { s.Environment.Status.Condition.UnixMillis++ })
+	goals.Pass(ctx, y.now())
+	if read(waiting) != before || kicks != 0 || len(prompts) != 0 {
+		t.Fatal("environment timestamp woke the Director")
+	}
+
+	m := environmentControl(&v1.ProjectRecipe{Activate: hostTools})
+	m.DesignId, m.Generation, m.OperationId = s.id, s.Generation, "approve"
+	out := new(v1.ControlResponse)
+	if err := y.Controller.write(ctx, owner, m, out, func(s *state) error {
+		return y.Controller.control(ctx, s, m, out)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if after := read("ready"); after == before || kicks != 1 {
+		t.Errorf("approval changed fingerprint %v, scheduled %d rechecks", after != before, kicks)
+	}
+	goals.Pass(ctx, y.now())
+	if len(prompts) != 1 || prompts[0].ID != s.DirectorSession || prompts[0].PromptID != "wake:approval" {
+		t.Fatalf("approval prompts: %v", prompts)
 	}
 }
 

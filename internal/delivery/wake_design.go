@@ -115,6 +115,11 @@ func designWakeDigest(d *v1.Design, notice *v1.Notice) ([]byte, error) {
 		Findings:         d.Findings,
 		ObservationCount: int64(len(d.Observations)),
 	}
+	// A prerequisite can block or clear with only an owner notice. Track
+	// readiness without the condition timestamp, attempt or scheduling policy.
+	if phase := d.Environment.GetStatus().GetPhase(); phase != "" {
+		parts.Environment = &v1.ProjectEnvironment{Status: &v1.ExecutionStatus{Phase: phase}}
+	}
 	for _, i := range d.Invocations {
 		if i.State == ended {
 			parts.Invocations = append(parts.Invocations, &v1.Invocation{
