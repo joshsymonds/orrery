@@ -155,3 +155,46 @@ func TestGoalInterruptBetweenCodexTurns(t *testing.T) {
 		t.Fatalf("marked=%t writes=%s", live.interrupting, p.writes.String())
 	}
 }
+
+// A pre-upgrade bridge ignores message_uuid. A new Say must survive another
+// controller restart without shielding the current Goal or taking its stop.
+func TestGoalInterruptLegacyBridge(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, g, _ := limitFixture(t)
+	m := c.Manager
+	m.writer = NewWriter(WriterConfig{Applier: c.DB, Now: fixedClock})
+	startRun(t, m.writer)
+	limitOps(t, c, store.EngineLaunch{ID: limitSession}, limitPrompt(g), limitStart("goal"))
+	const start = "{\"lifecycle\":{\"commandUuid\":\"goal\",\"state\":\"started\"}}\n"
+	live := m.sessions[limitSession]
+	p := readoptGoal(t, live, roles.HarnessMuse, start, "goal")
+	if err := m.Say(ctx, SayRequest{ID: live.id, PromptID: "ask", Text: "ordinary question"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.writes.Len() != 0 {
+		t.Errorf("successor already at legacy bridge: %s", p.writes.String())
+	}
+	re := &readoption{row: store.EngineRow{ID: live.id}, written: []string{"goal"}}
+	pending, err := m.sealPrompts(ctx, re)
+	if err != nil || len(pending) != 1 || pending[0].Text != "ordinary question" {
+		t.Fatalf("unwritten prompts %+v, %v", pending, err)
+	}
+	live = &liveSession{id: live.id, turning: true}
+	m.sessions[live.id] = live
+	p = readoptGoal(t, live, roles.HarnessMuse, start, "goal")
+	if err = m.sendPending(ctx, live, pending, re, nil); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := c.reconcile(ctx, live.id, g.Until); err != nil || !due.IsZero() {
+		t.Errorf("expiry still pending: %v, %v", due, err)
+	}
+	if got := p.writes.String(); !strings.Contains(got, `"message_uuid":"goal"`) || strings.Contains(got, "ordinary question") {
+		t.Fatalf("expected only the Goal interrupt: %s", got)
+	}
+	end := p.feed(t, live, `{"end":{"answered":["goal"],"subtype":"interrupted"}}`)
+	m.recordLine(ctx, live, newRecorder(live.id), end, "")
+	if got := p.writes.String(); strings.Count(got, "ordinary question") != 1 || !strings.Contains(got, pending[0].WriteID) {
+		t.Fatalf("missing or duplicated successor: %s", got)
+	}
+}
