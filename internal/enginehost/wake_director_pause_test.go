@@ -150,6 +150,7 @@ func TestWakeMixedPause(t *testing.T) {
 		{name: "unsent-all", mode: "all", busy: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx, actor := t.Context(), tc.name
 			addSessions(t, db, actor)
 			var paused, busy bool
@@ -216,6 +217,12 @@ func TestWakeMixedPause(t *testing.T) {
 			if tc.mode == "all" {
 				if !next.Equal(due) || len(sent) != 0 {
 					t.Fatalf("while waiting for all, deadline %v, sent %v", next, sent)
+				}
+				view, err := c.inspectWake(ctx, actor, req.ID)
+				v, ok := view.(wakeView)
+				if err != nil || !ok || len(v.Results) != 1 || v.Results[0].Ref != "command:ordinary" ||
+					strings.Contains(v.Reason, "command:director") {
+					t.Fatalf("inspection before deadline %+v, err %v", view, err)
 				}
 				pass(due)
 				reason = "at " + req.At
