@@ -170,15 +170,23 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	if schedulerSnapshot(t, y.Controller).Version != version {
 		t.Fatal("excluded the exclusive project")
 	}
-	plan()
+	snap = plan()
 	send("denied", "Why is repo waiting?", status, "test-repo", "only project common-frame")
 	edit("unprefer", "Common Frame", "Stop preferring Common Frame on builder", "Removed", "Only common-frame", reason)
+	// A new request has no decision. Its older neighbor must retain the actual denial.
+	fresh := snap.Queue[0].Request
+	fresh.ID, fresh.Title = "unplanned", "test-new"
+	if err := y.ledger.Enqueue(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
 	// Replaying the original turn after a restart must not reinstate its preference.
 	restarted := y.restarted()
 	reply, err := restarted.schedulerTurn(ctx, digestID(schedulerID(), "web", "prefer"), words, "")
 	if err != nil || !strings.Contains(reply, "policy changed") || !strings.Contains(reply, reason) ||
 		!strings.Contains(reply, "Only common-frame") ||
-		!strings.Contains(reply, "decision pending") ||
+		!strings.Contains(reply, "test-new (repo) — placement decision pending") ||
+		!strings.Contains(reply, "test-repo (repo) — last placement decision was") ||
+		!strings.Contains(reply, "only project common-frame") ||
 		strings.Contains(reply, "Prefer common-frame") {
 		t.Fatal("lost placement reason or replayed preference", reply, err)
 	}
@@ -189,6 +197,16 @@ func TestThreadSchedulerProjects(t *testing.T) {
 		t.Errorf("exclusive project after replacement = %q", got)
 	}
 	edit("unonly", "repo", "End exclusivity for repo on builder", "no longer exclusive")
+	restarted = y.restarted()
+	facts := restarted.projectFacts(schedulerSnapshot(t, restarted), restarted.schedulerProjects(ctx))
+	if !strings.Contains(facts, "only project common-frame") || strings.Contains(facts, "Only common-frame") {
+		t.Fatal("changing the policy rewrote the last decision", facts)
+	}
+	view, err := restarted.fleetView(ctx)
+	if err != nil || len(view.Waiting) != 2 || !strings.Contains(view.Waiting[0], "only project ") ||
+		view.Waiting[1] != "test-new: queued" {
+		t.Fatal("roster lost the distinction between denied and unplanned work", view, err)
+	}
 	edit("light", "", "Keep builder lightly loaded", "Prefer light work")
 	send("reserve", "Give me builder for three hours", bookBuilder, "Reserved until")
 	edit("exclude", "repo", "Exclude repo from builder", "Exclude repo", "Prefer light work", "Reserved until")
@@ -279,7 +297,10 @@ func submitCompetingSessions(t *testing.T, y *yard, common string) {
 	if err := y.ledger.SetHost(ctx, h); err != nil {
 		t.Fatal(err)
 	}
-	if err := y.changeRoster(ctx, func(r *roster) error { r.Hosts[h.ID] = enrolled{}; return nil }); err != nil {
+	if err := y.changeRoster(ctx, func(r *roster) error {
+		r.Hosts[h.ID] = enrolled{Host: json.RawMessage(`{"name":"builder"}`)}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := y.ledger.Observe(ctx, fleet.Observation{Host: h.ID, Boot: "boot", At: y.now()}); err != nil {

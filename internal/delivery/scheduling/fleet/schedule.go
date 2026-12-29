@@ -107,6 +107,7 @@ func (pl *planner) explain(round *Round) {
 			d.Action = ActionOffered
 		}
 		d.Reasons = pl.reasons(j)
+		j.e.LastAction, j.e.LastReasons = d.Action, d.Reasons
 		if len(j.seats) > 0 {
 			d.Late = j.seats[0].late
 		}

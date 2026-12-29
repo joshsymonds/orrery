@@ -579,7 +579,7 @@ func (c *Controller) fleetView(ctx context.Context) (*v1.FleetResponse, error) {
 		out.Hosts = append(out.Hosts, h)
 	}
 	for _, q := range snap.Queue {
-		out.Waiting = append(out.Waiting, q.Request.Title+": "+c.reasonFor(q.Request.ID))
+		out.Waiting = append(out.Waiting, q.Request.Title+": "+queuedReason(q))
 	}
 	return out, nil
 }

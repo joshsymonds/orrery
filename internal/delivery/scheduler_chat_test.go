@@ -195,7 +195,7 @@ func TestSchedulerReconcilesAfterRestart(t *testing.T) {
 			if queued {
 				q := schedulerSnapshot(t, f.Controller)
 				if len(q.Queue) != 1 || len(q.Live) != 0 ||
-					!strings.Contains(f.reasonFor(q.Queue[0].Request.ID), "reserved") {
+					!strings.Contains(queuedReason(q.Queue[0]), "reserved") {
 					t.Fatal(q)
 				}
 			}

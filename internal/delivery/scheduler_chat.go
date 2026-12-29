@@ -136,7 +136,7 @@ func (c *Controller) projectFacts(s fleet.Snapshot, projects schedulerProjects) 
 		)
 	}
 	for _, q := range s.Queue {
-		why := c.reasonFor(q.Request.ID)
+		why := queuedReason(q)
 		if why == "queued" {
 			why = "placement decision pending"
 		} else {

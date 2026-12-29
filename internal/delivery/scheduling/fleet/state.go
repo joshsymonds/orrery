@@ -237,6 +237,8 @@ func (s *state) void(r *holding, reasons ...Reason) {
 	e.Request = r.Request
 	e.Voided++
 	e.LastVoid = reasons
+	// The void supersedes any wait that preceded this admission.
+	e.LastAction, e.LastReasons = "", nil
 	delete(s.Live, r.Request.ID)
 	s.Queue[r.Request.ID] = &e
 	s.Epoch++

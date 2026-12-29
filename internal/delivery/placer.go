@@ -713,9 +713,14 @@ func (c *Controller) verdictOf(execution string) (verdict, bool) {
 	return v, ok
 }
 
-func (c *Controller) reasonFor(execution string) string {
-	if v, ok := c.verdictOf(execution); ok {
-		return v.reason
+// queuedReason reads the explanation from the same snapshot as the queue.
+// A revoked admission has its own reason until the planner sees it again.
+func queuedReason(q fleet.Queued) string {
+	if q.LastAction != "" {
+		return explain(fleet.Decision{Action: q.LastAction, Reasons: q.LastReasons})
+	}
+	if len(q.LastVoid) != 0 {
+		return explain(fleet.Decision{Action: fleet.ActionWait, Reasons: q.LastVoid})
 	}
 	return "queued"
 }
