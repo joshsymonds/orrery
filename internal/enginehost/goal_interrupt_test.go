@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -185,6 +186,9 @@ func TestGoalInterruptLegacyBridge(t *testing.T) {
 		t.Errorf("successor already at legacy bridge: %s", p.writes.String())
 	}
 	re := &readoption{row: store.EngineRow{ID: live.id}, written: []string{"goal"}}
+	if owed, err := m.owedPrompts(ctx, live.id, re.written); err != nil || owed != 1 {
+		t.Fatalf("holder owes %d answers, want only the Goal: %v", owed, err)
+	}
 	pending, err := m.sealPrompts(ctx, re)
 	if err != nil || len(pending) != 1 || pending[0].Text != "ordinary question" {
 		t.Fatalf("unwritten prompts %+v, %v", pending, err)
@@ -198,8 +202,7 @@ func TestGoalInterruptLegacyBridge(t *testing.T) {
 	if due, err := c.reconcile(ctx, live.id, expiry); err != nil || !due.IsZero() {
 		t.Errorf("expiry still pending: %v, %v", due, err)
 	}
-	if got := p.writes.String(); !strings.Contains(got, `"message_uuid":"goal"`) ||
-		strings.Contains(got, "ordinary question") {
+	if got := p.writes.String(); !strings.Contains(got, `"message_uuid":"goal"`) || strings.Count(got, "\n") != 1 {
 		t.Fatalf("expected only the Goal interrupt: %s", got)
 	}
 	end := p.feed(t, live, `{"end":{"answered":["goal"],"subtype":"interrupted"}}`)
@@ -226,7 +229,10 @@ func TestGoalInterruptLegacyBridgeCancel(t *testing.T) {
 	if p.writes.Len() != 0 {
 		t.Fatalf("prompts already sent: %s", p.writes.String())
 	}
-	texts, err := m.Withdraw(ctx, live.id, "withdraw")
+	// A mistaken provider cancellation would wait for a reply from the stalled peer.
+	withdraw, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	texts, err := m.Withdraw(withdraw, live.id, "withdraw")
 	if err != nil || len(texts) != 1 || texts[0] != "withdraw" {
 		t.Fatalf("withdrawal %v, %v", texts, err)
 	}

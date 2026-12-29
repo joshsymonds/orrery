@@ -1575,15 +1575,19 @@ func (m *Manager) send(
 	if err = m.transmit(live, prompt.Text, writeID); err != nil {
 		// A detached holder can have accepted the prompt before its receipt
 		// reached the controller. Retain the write ID for re-adoption.
-		m.mu.Lock()
-		detached := live.closing && m.detaches(live)
-		m.mu.Unlock()
-		if detached && strings.HasPrefix(prompt.PromptID, "goal:") {
+		if strings.HasPrefix(prompt.PromptID, "goal:") && m.detaching(live) {
 			return err
 		}
 		return m.failSend(ctx, live, err)
 	}
 	return nil
+}
+
+// A write racing detach is reconciled from the holder's applied IDs.
+func (m *Manager) detaching(live *liveSession) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return live.closing && m.detaches(live)
 }
 
 // saySend is the send of an owner's Say to the live session that is not a step (see decide). A transmit that fails after the
@@ -3639,7 +3643,8 @@ func (m *Manager) recordLine(
 	m.observeLine(ctx, live, line)
 	ops, recorded, reply := m.lineOps(ctx, live, rec, line, reply)
 	written := m.storeLine(ctx, live, line, ops)
-	if !live.step && roles.Bridged(live.sess.Harness) && slices.ContainsFunc(line.Events, advancesBridge) {
+	if !live.step && live.sess != nil && roles.Bridged(live.sess.Harness) &&
+		slices.ContainsFunc(line.Events, advancesBridge) {
 		m.advanceBridge(ctx, live)
 	}
 	live.order.Unlock()

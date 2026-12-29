@@ -50,21 +50,22 @@ func (m *Manager) advanceBridge(ctx context.Context, live *liveSession) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for len(q.pending) > 0 && !live.sess.BridgeBusy() {
+		if m.detaching(live) {
+			return
+		}
 		p := q.pending[0]
+		q.pending[0] = store.HolderPrompt{}
 		q.pending = q.pending[1:]
 		if err := live.sess.Prompt(p.WriteID, p.Text); err != nil {
+			if m.detaching(live) {
+				return
+			}
 			for _, remaining := range q.pending {
 				live.sess.DropPrompt(remaining.WriteID)
 			}
 			q.pending = nil
-			m.logger.WarnContext(
-				ctx,
-				"send queued bridge prompt",
-				"session",
-				live.id,
-				"err",
-				m.failSend(ctx, live, err),
-			)
+			failure := m.failSend(ctx, live, err)
+			m.logger.WarnContext(ctx, "send queued bridge prompt", "session", live.id, "err", failure)
 			return
 		}
 	}
