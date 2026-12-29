@@ -269,6 +269,64 @@ func TestOwedAcrossLostHolderOwnerStaysOwedAndCarriedNoEventCarriedOrMarked(t *t
 	sayLaunch(t, rig.m, id, dir, owed)
 }
 
+// The controller accepted the opener but died before launching its holder.
+// Settlement discards both writes before recovery decides what to send.
+func TestGoneHolderRecoversOpenerAfterDiscard(t *testing.T) {
+	t.Parallel()
+	rig := newOwedRig(t, func(h holderhost.Host) holderhost.Host { return plainHost{h} })
+	ctx, queue := deferResumes(t.Context())
+	sink := newReplySink()
+	rig.m.notifier = sink
+	const id, opener = "gone-opener", "investigate the failure"
+	ops := []store.EngineOp{
+		store.EngineAdd{ID: id, Dir: t.TempDir(), State: "working"},
+		store.EngineLaunch{ID: id},
+		store.EnginePrompt{ID: id, WriteID: "first", Text: opener},
+		store.EnginePromptState{ID: id, WriteID: "first", State: store.PromptQueued},
+		store.EnginePrompt{
+			ID: id, WriteID: "event", Text: owedEventText, PromptID: owedEventPrompt, Sender: store.PromptSenderEvent,
+		},
+		store.EnginePromptState{ID: id, WriteID: "event", State: store.PromptQueued},
+	}
+	if err := rig.s.ApplyEngine(ctx, ops, fixedClock()); err != nil {
+		t.Fatal(err)
+	}
+	row, err := rig.s.EngineSession(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = rig.m.drain(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	for _, prompt := range []string{"", owedEventPrompt} {
+		if state := promptStateIn(t, rig.path, id, prompt); state != store.PromptDiscarded {
+			t.Fatalf("prompt %q after loss = %q, want discarded", prompt, state)
+		}
+	}
+	if got, err := rig.s.HolderPrompts(ctx, id); err != nil || len(got) != 0 {
+		t.Fatalf("replayable writes after loss = %+v, %v", got, err)
+	}
+
+	queue.run(ctx, rig.m)
+	got, err := rig.s.HolderPrompts(ctx, id)
+	if err != nil || len(got) != 1 || got[0].Text != opener || got[0].WriteID == "" || got[0].WriteID == "first" {
+		t.Fatalf("want one fresh opener after recovery, got %+v, %v", got, err)
+	}
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-sink.replies:
+	case <-guard:
+		t.Fatal("no reply to the recovered opener")
+	}
+	if stdinLinesWith(t, row.Dir, opener) != 1 || fakeStdinUserLines(t, row.Dir) != 1 {
+		t.Fatal("expected the replacement holder to receive only the original opener once")
+	}
+	if err = rig.m.Stop(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestOwedAcrossGoneHolderOwnerStaysOwedAndCarriedNoEventCarriedOrMarked drains a session whose host lists no holder for it. The
 // gone holder discards the event, which loses its mark, and leaves the owner message owed, so a later Say launches the session
 // carrying the owner message and no event.
