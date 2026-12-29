@@ -1,13 +1,16 @@
 package enginehost
 
 import (
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 func TestGoalAccountMixed(t *testing.T) {
@@ -202,5 +205,181 @@ func TestGoalAccountReportedWork(t *testing.T) {
 	turns, err := c.goalTurns(ctx, &g, claimed...)
 	if err != nil || turns.usage["work"] != "work" || len(turns.usage) != 1 || len(turns.running) != 0 {
 		t.Fatalf("claimed work %+v: %v", turns, err)
+	}
+}
+
+func TestGoalAccountInstruction(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		before, after []store.EngineOp
+	}{
+		{"carried", nil, []store.EngineOp{
+			store.EngineTurnEnded{ID: "session", Answered: []string{"prior"}},
+			store.EngineLaunch{ID: "session", Carried: []string{"instruction"}},
+		}},
+		{"substitution", []store.EngineOp{
+			store.EngineTurnEnded{ID: "session", Answered: []string{"prior"}},
+			store.EnginePrompt{ID: "session", WriteID: "other", Sender: store.PromptSenderOwner},
+			store.EnginePromptState{ID: "session", WriteID: "other", State: store.PromptQueued},
+		}, nil},
+		{"ordinary first", []store.EngineOp{
+			store.EngineTurnEnded{ID: "session", Answered: []string{"prior"}},
+			store.EnginePrompt{ID: "session", WriteID: "other", Sender: store.PromptSenderEvent},
+			store.EnginePromptState{ID: "session", WriteID: "other", State: store.PromptQueued},
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const id = "session"
+			db, _ := openStore(t)
+			ctx, now := t.Context(), fixedClock()
+			c := Goals{DB: db, Wake: func() {}}
+			ops := make([]store.EngineOp, 0, 5+len(tc.before)+len(tc.after))
+			ops = append(ops,
+				store.EngineAdd{ID: id, ManagedGoals: true},
+				store.EnginePrompt{ID: id, WriteID: "prior"},
+			)
+			ops = append(ops, tc.before...)
+			ops = append(
+				ops,
+				store.EnginePrompt{
+					ID:            id,
+					WriteID:       "instruction",
+					Sender:        store.PromptSenderOwner,
+					OwnerVerified: true,
+					Text:          "test the parser",
+				},
+				store.EnginePromptState{ID: id, WriteID: "instruction", State: store.PromptQueued},
+			)
+			ops = append(ops, tc.after...)
+			ops = append(ops, store.EnginePromptState{ID: id, WriteID: "instruction", State: store.PromptStarted})
+			if err := db.ApplyEngine(ctx, ops, now); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.apply(ctx, id, "goal_set", goal.Command{
+				Session: id, Operation: "set", Instruction: "test the parser", Spec: goal.Spec{Objective: "parser"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			g, err := c.load(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(g.WorkWrites, []string{"instruction"}) {
+				t.Fatalf("saved opening writes %v", g.WorkWrites)
+			}
+			turns, err := c.goalTurns(ctx, &g, g.WorkWrites...)
+			if err != nil || !turns.owns("instruction") || turns.owns("other") ||
+				!slices.Contains(turns.running, "instruction") {
+				t.Errorf("wrong opener %+v, %v", turns, err)
+			}
+			if err = db.ApplyEngine(ctx, []store.EngineOp{
+				store.EngineTurnEnded{ID: id, Answered: []string{"instruction"}},
+				store.EngineTurnEnded{ID: id, Answered: []string{"other"}, IsError: true},
+			}, now); err != nil {
+				t.Fatal(err)
+			}
+			restarted := Goals{DB: db}
+			if err = restarted.observe(ctx, &g, now); err != nil || g.Empty != 1 || g.Status != goalActive {
+				t.Errorf("progress after restart empty=%d status=%s err=%v", g.Empty, g.Status, err)
+			}
+		})
+	}
+}
+
+func TestGoalAccountDirectSet(t *testing.T) {
+	t.Parallel()
+	const id = "direct"
+	db, _ := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	c := Goals{DB: db, Wake: func() {}}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: id, ManagedGoals: true},
+		store.EnginePrompt{ID: id, WriteID: "ordinary"},
+		store.EnginePromptState{ID: id, WriteID: "ordinary", State: store.PromptStarted},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.apply(ctx, "", "goal_set", goal.Command{
+		Session: id, Operation: "set", Spec: goal.Spec{Objective: "parser"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := c.load(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns, err := c.goalTurns(ctx, &g, g.WorkWrites...)
+	if err != nil || turns.owns("ordinary") || len(turns.usage) != 0 {
+		t.Fatalf("direct set adopted ordinary work %+v, %v", turns, err)
+	}
+}
+
+func TestGoalAccountIncremental(t *testing.T) {
+	t.Parallel()
+	const id = "incremental"
+	opt, count := storetest.Counting()
+	db, _ := openStore(t, opt)
+	ctx, now := t.Context(), fixedClock()
+	addSessions(t, db, id)
+	c := Goals{DB: db}
+	var g goal.State
+	if err := g.Set(id, goalOwner, goal.Spec{Objective: "test"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(ctx, &g, 0); err != nil {
+		t.Fatal(err)
+	}
+	const ordinary = 100
+	ops := make([]store.EngineOp, 0, 2*ordinary+2)
+	for i := range ordinary {
+		write := fmt.Sprintf("ordinary-%d", i)
+		ops = append(ops,
+			store.EnginePrompt{ID: id, Sender: store.PromptSenderEvent, WriteID: write},
+			store.EngineTurnEnded{ID: id, Answered: []string{write}},
+		)
+	}
+	ops = append(ops,
+		store.EnginePrompt{ID: id, Sender: store.PromptSenderCron, PromptID: nextGoalPrompt(&g), WriteID: "goal"},
+		store.EnginePromptState{ID: id, WriteID: "goal", State: store.PromptQueued},
+	)
+	if err := db.ApplyEngine(ctx, ops, now); err != nil {
+		t.Fatal(err)
+	}
+	read := func() goalTurns {
+		t.Helper()
+		turns, err := c.goalTurns(ctx, &g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return turns
+	}
+	for range 2 {
+		if got := read(); !got.owns("goal") || len(got.usage) != 0 {
+			t.Fatalf("queued %+v", got)
+		}
+	}
+	// Starting an existing write doesn't append to events.
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EnginePromptState{ID: id, WriteID: "goal", State: store.PromptStarted},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !slices.Equal(got.running, []string{"goal"}) || got.usage["goal"] != "goal" {
+		t.Fatalf("lost start %+v", got)
+	}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EnginePrompt{ID: id, Sender: store.PromptSenderOwner, WriteID: "mixed"},
+		store.EngineTurnEnded{ID: id, Answered: []string{"mixed", "goal"}},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	got := read()
+	if n := count.Reads("GoalTurnWrites"); n != 1 {
+		t.Errorf("read attribution history %d times, want one bootstrap", n)
+	}
+	if len(got.answers) != 1 || len(got.running) != 0 || len(got.usage) != 2 || got.usage["goal"] != "mixed" {
+		t.Fatalf("retained %d answers, running %v, usage %v", len(got.answers), got.running, got.usage)
 	}
 }
