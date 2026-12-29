@@ -164,7 +164,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 
 // startedNext is the next of step_start's result: what the caller does with the started step. Its end arrives as an
 // event, so the caller does not poll.
-const startedNext = "The step runs in the background. Its end arrives in this conversation as an vada-event of " +
+const startedNext = "The step runs in the background. Its end arrives in this conversation as a vada-event of " +
 	"kind step_end, so do not poll for it."
 
 // startArgs is the arguments of step_start. A step's workspace and prompt are required; the rest are optional.

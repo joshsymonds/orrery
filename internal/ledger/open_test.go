@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// storeState is the bytes and modification time of an vada.db.
+// storeState is the bytes and modification time of a vada.db.
 type storeState struct {
 	data  []byte
 	mtime time.Time

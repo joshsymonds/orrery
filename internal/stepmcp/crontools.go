@@ -88,7 +88,7 @@ func cronDeleteHandler(crons enginev1connect.CronsClient) ToolHandler {
 // a tool error whose text is the whole answer. An RPC error is a tool error, and so is a nil crons.
 func cronCall(ctx context.Context, crons enginev1connect.CronsClient, toolName, toolInput string) (ToolResult, error) {
 	if crons == nil {
-		return toolFailure(errors.New("Vada cron tools have no vadad connection")), nil
+		return toolFailure(errors.New("cron tools have no connection to vadad")), nil
 	}
 	res, err := crons.CronCall(ctx, connect.NewRequest(&v1.CronCallRequest{
 		ToolName:  toolName,
