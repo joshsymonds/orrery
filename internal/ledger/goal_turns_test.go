@@ -180,7 +180,7 @@ func TestGoalUsageRunningPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(55, 1, "goal")
-	check(0, 0, "goal", "ordinary")
+	check(55, 1, "goal", "ordinary")
 	if err := l.RecordCompletion(ctx, "muse", "host", ledger.Start{Context: id, ObservedMS: 7}, session.TurnUsage{
 		ID: "request", Model: "model", Thread: "thread", WriteID: "goal", Input: 45, Output: 6,
 	}); err != nil {

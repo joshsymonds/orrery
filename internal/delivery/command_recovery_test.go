@@ -49,11 +49,12 @@ func TestCommittedPlanRetriesBeforeFirstAdvance(t *testing.T) {
 }
 
 func TestCommandRecoveryUncertainSettlement(t *testing.T) {
-	t.Run("live", func(t *testing.T) { checkUncertainSettlement(t, false) })
-	t.Run("startup", func(t *testing.T) { checkUncertainSettlement(t, true) })
+	for _, phase := range []string{"registration", "live", "startup", "settlement"} {
+		t.Run(phase, func(t *testing.T) { checkUncertainSettlement(t, phase) })
+	}
 }
 
-func checkUncertainSettlement(t *testing.T, restart bool) {
+func checkUncertainSettlement(t *testing.T, phase string) {
 	t.Helper()
 	ctx := t.Context()
 	root := t.TempDir()
@@ -69,12 +70,18 @@ func checkUncertainSettlement(t *testing.T, restart bool) {
 	}
 	c := controller()
 	q := &v1.RunCommandRequest{OperationId: "recover", Argv: []string{"true"}}
-	out, err := c.runCommand(ctx, "actor", "local", t.TempDir(), q)
+	id := sessionCommandID("actor", q.OperationId)
+	var err error
+	if phase == "registration" {
+		_, err = c.commandRequest("actor", "local", t.TempDir(), id, q)
+	} else {
+		_, err = c.runCommand(ctx, "actor", "local", t.TempDir(), q)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	// An inaccessible spool makes Lstat fail even though no settled marker exists.
-	dir := c.planDir(out.Execution)
+	dir := c.planDir(id)
 	saved := filepath.Join(filepath.Dir(dir), "saved")
 	if err = os.Rename(dir, saved); err != nil {
 		t.Fatal(err)
@@ -82,10 +89,19 @@ func checkUncertainSettlement(t *testing.T, restart bool) {
 	if err = os.Symlink(filepath.Base(dir), dir); err != nil {
 		t.Fatal(err)
 	}
-	if restart {
+	switch phase {
+	case "registration":
+		if err = c.trackCommand(ctx, id, "actor", q.OperationId, true, false); err == nil {
+			t.Error("registration acknowledged during lookup failure")
+		}
+	case "settlement":
+		if err = c.settleCommand(id, "actor"); err == nil {
+			t.Error("settlement acknowledged during lookup failure")
+		}
+	case "startup":
 		c = controller()
 		c.resumeCommands(ctx)
-	} else {
+	default:
 		c.retryCommands(ctx, true)
 	}
 	c.Wait()

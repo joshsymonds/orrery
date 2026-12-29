@@ -20,13 +20,17 @@ func TestInterruptTurnRequiresActiveWrites(t *testing.T) {
 	}
 	check("ordinary", false)
 	s.ExpectPrompt("ordinary")
-	check("goal", false)
+	check("ordinary", false)
 	if err := s.Prompt("ordinary", "question"); err != nil {
 		t.Fatal(err)
 	}
 	deliverLifecycle(t, s, p.fakeProcess, "ordinary", LifecycleQueued)
-	check("goal", false)
-	// Once both prompts belong to this turn it is safe to interrupt.
+	check("ordinary", false)
+	check("goal", true)
+	if s.UnansweredPrompts() != 2 {
+		t.Fatal("interrupt removed queued work")
+	}
+	// A mixed turn is also interruptible.
 	deliverLifecycle(t, s, p.fakeProcess, "ordinary", LifecycleStarted)
 	check("goal", true)
 	deliverLifecycle(t, s, p.fakeProcess, "goal", LifecycleCompleted)
@@ -34,8 +38,10 @@ func TestInterruptTurnRequiresActiveWrites(t *testing.T) {
 	deliverTurnEnd(t, s, p.fakeProcess, "ordinary", "goal")
 	check("ordinary", false)
 	writes := p.input.all()
-	if len(writes) != 2 || writes[0].id != "ordinary" {
+	if len(writes) != 3 || writes[0].id != "ordinary" {
 		t.Fatalf("writes %+v", writes)
 	}
-	requireRandomRequest(t, strings.TrimSuffix(writes[1].data, "\n"), interruptFormat)
+	for _, w := range writes[1:] {
+		requireRandomRequest(t, strings.TrimSuffix(w.data, "\n"), interruptFormat)
+	}
 }
