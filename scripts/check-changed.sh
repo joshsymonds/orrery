@@ -94,6 +94,7 @@ pkg_dir() {
 # files, and an extended regex of the changed paths that run them. A scan runs when such a path changed and its package
 # is not selected, since a selected package runs every test it has.
 scans='
+./internal/server ^TestPaneWorkSourceHoldsNoAgentCalls$ ^internal/node/[^/]+\.go$
 ./internal/hostexec ^TestHostSeam$ \.go$
 ./internal/engine ^TestEngineHoldsNoPrivateDetail$ ^internal/engine/
 ./internal/help ^TestReadmeDailyUseMatchesCard$ ^README\.md$

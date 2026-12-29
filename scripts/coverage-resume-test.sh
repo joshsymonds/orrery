@@ -75,4 +75,20 @@ grep -q 'coverage 75.0% is below 80% threshold' "$work/output"
 sed -i 's/return 42/return  42/' internal/enginehost/value.go
 run resume 1 'enginehost integration'
 grep -q 'coverage 75.0% is below 80% threshold' "$work/output"
+# The server reads the node sources, even files omitted by Go's build.
+mkdir -p internal/{server,node}
+echo 'package node' > internal/node/_extra_test.go
+cat >internal/server/scan_test.go <<'GO'
+package server
+import ("os"; "testing"; "strings")
+func TestScan(t *testing.T) {
+    data, err := os.ReadFile("../node/_extra_test.go")
+    if err != nil || strings.Contains(string(data), "forbidden") { t.Fatal("node scan failed") }
+}
+GO
+sed -i '/^func Uncovered/d' internal/enginehost/value.go
+run resume 0 'enginehost integration'
+echo '// forbidden' >>internal/node/_extra_test.go
+run resume 1 ''
+grep -q 'node scan failed' "$work/output"
 echo 'coverage-resume-test: passed'

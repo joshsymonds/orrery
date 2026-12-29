@@ -46,6 +46,12 @@ def run(binary, *args):
     with open(binary, "rb") as f:
         key = hashlib.file_digest(f, "sha256")
     key.update(tree.encode())
+    # TestPaneWorkSourceHoldsNoAgentCalls parses every node Go source,
+    # including test files and files excluded by the current build.
+    if package == "internal/server":
+        for path in sorted((ROOT / "internal/node").glob("*.go")):
+            if path.is_file():
+                key.update(os.fsencode(path.name) + b"\0" + hashlib.sha256(path.read_bytes()).digest())
     for arg in args:
         if not arg.startswith(("-test.coverprofile=", "-test.gocoverdir=")):
             key.update(b"\0" + os.fsencode(arg))

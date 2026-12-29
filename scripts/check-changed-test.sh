@@ -359,6 +359,16 @@ else
     fail "test-only edit selected production importers or lost a scan" "$out"
 fi
 
+mkdir -p internal/node
+echo 'package node' >internal/node/extra_test.go
+trace_tests=yes run_check "$base_head"
+rm internal/node/extra_test.go
+if [[ $rc == 0 ]] && contains "$out" 'TestPaneWorkSourceHoldsNoAgentCalls' && contains_line "$out" "check-changed: Go packages: ./internal/node"; then
+    pass "node test edits run the server source scan"
+else
+    fail "node test edits skipped the server source scan" "$out"
+fi
+
 # An interface correction affects its generated consumers. Keep all contract checks.
 mkdir -p proto/orrery/fixture internal/gen/fixture internal/store/queries
 echo 'syntax = "proto3";' >proto/orrery/fixture/api.proto
