@@ -112,7 +112,8 @@ func TestWakeLegacyAndDigest(t *testing.T) {
 		t.Error("explicit wait shadowed digest")
 	}
 	view, err := c.inspectWake(ctx, actor, digest.ID)
-	if err != nil || !slices.Equal(view.(wakeView).Steps, ids) {
+	got, ok := view.(wakeView)
+	if err != nil || !ok || !slices.Equal(got.Steps, ids) {
 		t.Fatalf("lookup %+v, %v", view, err)
 	}
 }
@@ -170,6 +171,9 @@ func TestGoalDiscardReceipt(t *testing.T) {
 	t.Parallel()
 	db, _ := openStore(t)
 	ctx, now := t.Context(), fixedClock()
+	writer := NewWriter(WriterConfig{Applier: db})
+	startRun(t, writer)
+	m := NewManager(Config{Store: db, Writer: writer, Now: fixedClock})
 	for _, id := range []string{"before", "after"} {
 		addSessions(t, db, id)
 		c := Goals{DB: db}
@@ -216,10 +220,24 @@ func TestGoalDiscardReceipt(t *testing.T) {
 		if !g.Ready || g.Continuations != 0 {
 			t.Errorf("%s lost continuation %+v", id, g)
 		}
-		apply(
-			store.EnginePrompt{ID: id, Sender: store.PromptSenderEvent, PromptID: key, WriteID: "retry"},
-			store.EnginePromptState{ID: id, WriteID: "retry", State: store.PromptStarted},
-		)
+		ado := &adoption{id: id, left: make(chan struct{})}
+		m.mu.Lock()
+		m.attachWaits[id] = ado
+		m.mu.Unlock()
+		for range 2 {
+			if err = m.deliverGoal(
+				ctx,
+				DeliverRequest{ID: id, PromptID: nextGoalPrompt(&g), Text: g.Prompt(now)},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m.leaveAttachWait(ado)
+		prompts, e := db.HolderPrompts(ctx, id)
+		if e != nil || len(prompts) != 1 || prompts[0].EventID != key {
+			t.Fatalf("retry %+v %v", prompts, e)
+		}
+		apply(store.EnginePromptState{ID: id, WriteID: prompts[0].WriteID, State: store.PromptStarted})
 		observe()
 		if g.Ready || g.Continuations != 1 {
 			t.Errorf("%s started %+v", id, g)

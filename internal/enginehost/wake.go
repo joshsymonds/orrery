@@ -245,12 +245,13 @@ func (c *Goals) wakeRPC(
 func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Request) (any, error) {
 	// Legacy conversations already own ordinary step delivery. Grouping
 	// those results needs neither a managed Goal nor a new source of work.
+	register := tool == "wake_when"
 	group := len(r.Steps) > 0 && len(r.Commands) == 0 && r.DesignID == "" && r.At == "" && r.ReconsiderAt == ""
-	if err := c.authorizeWake(ctx, actor, tool != "wake_when" || group); err != nil {
+	if err := c.authorizeWake(ctx, actor, !register || group); err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	if tool == "wake_when" {
+	if register {
 		return c.registerWake(ctx, actor, r, now)
 	}
 	if !reflect.DeepEqual(r, wake.Request{ID: r.ID}) {
@@ -326,6 +327,15 @@ func (c *Goals) inspectWakes(ctx context.Context, actor string) (map[string]any,
 	return out, nil
 }
 
+func digestID(id string) bool {
+	sum, ok := strings.CutPrefix(id, "steps-")
+	if !ok || len(sum) != 2*sha256.Size {
+		return false
+	}
+	_, err := hex.DecodeString(sum)
+	return err == nil && strings.ToLower(sum) == sum
+}
+
 func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, now time.Time) (wakeView, error) {
 	if err := wake.Validate(r); err != nil {
 		return wakeView{}, fmt.Errorf("wake: %w", err)
@@ -348,10 +358,8 @@ func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, 
 		return c.visibleWake(ctx, prior)
 	}
 	// Protect both registration orders while preserving retries of existing IDs.
-	if sum, ok := strings.CutPrefix(r.ID, "steps-"); ok && len(sum) == 2*sha256.Size {
-		if _, e := hex.DecodeString(sum); e == nil && strings.ToLower(sum) == sum {
-			return wakeView{}, errors.New("wake id reserved for a step digest")
-		}
+	if digestID(r.ID) {
+		return wakeView{}, errors.New("wake id reserved for a step digest")
 	}
 	w := &wakeSchedule{Actor: actor, Kind: wakeExplicit, wakeView: wakeView{Request: r, Status: wakePending}}
 	if r.DesignID != "" {

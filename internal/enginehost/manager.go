@@ -2847,7 +2847,7 @@ func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, prompts 
 		live.sess.ExpectPrompt(prompt.WriteID)
 		m.setTurning(live, true)
 		m.metrics.PromptSent(ctx, role, "", int64(len(prompt.Text)))
-		if err := live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
+		if err = live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
 		}
 	}

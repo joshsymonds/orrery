@@ -123,7 +123,10 @@ type CallerReceipts struct {
 
 func (m CallerReceipts) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
 	return errors.Join(
-		q.MarkWakeResults(ctx, sqlcgen.MarkWakeResultsParams{Session: m.Session, Refs: m.Events, At: now.Unix()}),
+		q.MarkWakeResults(
+			ctx,
+			sqlcgen.MarkWakeResultsParams{Session: m.Session, Refs: wakeReceiptRefs(m.Events), At: now.Unix()},
+		),
 	)
 }
 

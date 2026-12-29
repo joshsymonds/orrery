@@ -349,9 +349,7 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 	if err != nil {
 		return err
 	}
-	if g.QueuedWrite != "" {
-		observeContinuation(g, turns, now)
-	}
+	observeContinuation(g, turns, now)
 	for _, e := range events {
 		g.Cursor = e.Seq
 		switch e.Kind {
@@ -913,6 +911,9 @@ func (c *Goals) ready(g *goal.State) bool {
 // across cursor advances and restarts until a start or answer consumes it.
 func observeContinuation(g *goal.State, turns goalTurns, now time.Time) {
 	id := g.QueuedWrite
+	if id == "" {
+		return
+	}
 	if turns.owns(id) && turns.pending[id] != 0 && !slices.Contains(turns.running, id) {
 		return
 	}
