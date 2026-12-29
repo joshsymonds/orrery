@@ -37,7 +37,7 @@ func (c *Controller) submitDirectorCommand(
 	g := c.gate(id)
 	g.Lock()
 	defer g.Unlock()
-	j, err := c.directorRequest(ctx, c.planDir(id), actor, q)
+	j, replayOnly, err := c.directorRequest(ctx, c.planDir(id), actor, q)
 	if err != nil {
 		return err
 	}
@@ -47,6 +47,9 @@ func (c *Controller) submitDirectorCommand(
 	act := connect.NewRequest(commissionedAction(q, actor))
 	maps.Copy(act.Header(), r.Header())
 	_, err = c.Act(ctx, act)
+	if replayOnly {
+		return err // Design-only replay, no session link to maintain.
+	}
 	c.liveCommands.Store(id, false)
 	defer c.wakeCommands()
 	if err != nil {
@@ -65,60 +68,76 @@ func (c *Controller) submitDirectorCommand(
 
 func (c *Controller) directorRequest(
 	ctx context.Context, dir, actor string, q *v1.RunCommandRequest,
-) (*job, error) {
-	const conflict = "command ID already used with different input"
-	if exists(dir, planFile) {
-		return nil, invalid(conflict)
-	}
-	if exists(dir, "request") {
+) (*job, bool, error) {
+	occupied := exists(dir, planFile)
+	if !occupied && exists(dir, "request") {
 		j, err := readRecord[job](dir, "request")
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if !j.directorLink(actor, q.OperationId) || j.Design != q.DesignId || j.Attempt.Agreement != q.Generation {
-			return nil, invalid(conflict)
+		if j.directorLink(actor, q.OperationId) && j.Design == q.DesignId && j.Attempt.Agreement == q.Generation {
+			return j, false, nil
 		}
-		return j, nil
+		occupied = true
 	}
 	s, err := c.snapshot(ctx, q.DesignId)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if s.DirectorSession != actor || !s.canWakeDirector() || s.Generation != q.Generation {
-		return nil, denied("use the active Director conversation and generation")
-	}
-	// A repeat of a legacy submission must not create a new obligation.
 	j := &job{
 		Design: q.DesignId, Notify: !q.Await && s.record.Consumers[q.OperationId] == "",
 		Attempt: &v1.CommandAttempt{Origin: directorCommand, Actor: actor, Id: q.OperationId, Agreement: q.Generation},
 	}
-	if err = holder.PrepareDir(dir); err != nil {
-		return nil, fmt.Errorf("prepare Director command: %w", err)
+	if occupied {
+		// Before session links, a Design consumer could share an ordinary
+		// operation ID. Act checks the original fingerprint and Inspect
+		// checks current access. Leave the other session binding alone.
+		if j.directorAttempt(s) != nil {
+			return nil, true, nil
+		}
+		return nil, false, invalid("command ID already used with different input")
 	}
-	return j, persist(filepath.Join(dir, "request"), j)
+	if s.DirectorSession != actor || !s.canWakeDirector() || s.Generation != q.Generation {
+		return nil, false, denied("use the active Director conversation and generation")
+	}
+	if err = holder.PrepareDir(dir); err != nil {
+		return nil, false, fmt.Errorf("prepare Director command: %w", err)
+	}
+	return j, false, persist(filepath.Join(dir, "request"), j)
 }
 
-// A queued cancellation can finish without an Observation. Subscribe to
-// committed Design changes until this consumer ends, including on restart.
+// Subscribe before the first snapshot so a concurrent commit cannot be
+// missed. Hold the Design gate only to add or remove the subscription.
 // A crash before Act committed does not authorize recovery to run a command.
 func (c *Controller) followDirectorCommand(ctx context.Context, id string, j *job) error {
-	g := c.gate(id)
 	d := c.gate(j.Design)
-	for {
+	wait := make(chan string, 1)
+	d.Lock()
+	if d.commandWaiters == nil {
+		d.commandWaiters = make(map[*job]chan string)
+	}
+	d.commandWaiters[j] = wait
+	d.Unlock()
+	defer func() {
 		d.Lock()
-		changed := d.changed
+		delete(d.commandWaiters, j)
 		d.Unlock()
+	}()
+
+	g := c.gate(id)
+	g.Lock()
+	done, err := c.checkDirectorCommand(ctx, id, j)
+	g.Unlock()
+	if done || err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return errors.Join(ctx.Err())
+	case actor := <-wait:
 		g.Lock()
-		done, err := c.checkDirectorCommand(ctx, id, j)
-		g.Unlock()
-		if err != nil || done {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return errors.Join(ctx.Err())
-		case <-changed:
-		}
+		defer g.Unlock()
+		return c.settleCommand(id, actor)
 	}
 }
 
@@ -149,6 +168,36 @@ func (c *Controller) checkDirectorCommand(ctx context.Context, id string, j *job
 		return false, nil
 	}
 	return true, c.settleCommand(id, a.Actor)
+}
+
+// A queued cancellation can finish without an Observation, even during
+// pause. Check all subscriptions against the committed attempts in one pass.
+// Only send a kick target. Result reads still recheck current authority.
+func (s *state) notifyDirectorCommands() {
+	waiters := s.gate.commandWaiters
+	if len(waiters) == 0 {
+		return
+	}
+	pending := make(map[string]bool, len(waiters))
+	for _, a := range s.Attempts {
+		if a.Ended == 0 {
+			pending[a.Id] = true
+		}
+	}
+	closed := s.closed()
+	for j, wait := range waiters {
+		a := j.Attempt
+		attempt := s.record.Consumers[a.Id]
+		switch {
+		case closed || s.DirectorSession != a.Actor || s.Generation != a.Agreement:
+			close(wait) // Settle without notifying the former Director.
+		case attempt == "" || pending[attempt]:
+			continue
+		default:
+			wait <- a.Actor
+		}
+		delete(waiters, j)
+	}
 }
 
 func (j *job) directorLink(actor, op string) bool {

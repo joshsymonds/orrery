@@ -118,8 +118,9 @@ type lock struct {
 	noticeID  string
 	stopTimer func() bool
 	sync.Mutex
-	changed    chan struct{}
-	wakeDigest []byte // last committed input to optional Director waits
+	changed        chan struct{}
+	wakeDigest     []byte               // last committed input to optional Director waits
+	commandWaiters map[*job]chan string // session links awaiting a terminal Design attempt
 
 	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
 	scanning, pending bool
@@ -326,6 +327,7 @@ func (c *Controller) commitSnapshot(
 	s.cancelObsoleteNotice()
 	c.indexInvocations(ctx, s)
 	c.notifyDesign(s)
+	s.notifyDirectorCommands()
 	if c.DesignChanged != nil && !bytes.Equal(s.gate.wakeDigest, digest) {
 		s.gate.wakeDigest = digest
 		c.DesignChanged()
