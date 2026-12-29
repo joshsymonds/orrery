@@ -59,10 +59,7 @@ func (l *Ledger) load(ctx context.Context) (*record, error) {
 	var r *record
 	var err error
 	if p, ok := l.storage.(Parts); ok {
-		r, err = loadParts(ctx, p, l.cached)
-		if u, ok := p.(projectRecovery); ok && err == nil && u.PendingProjects() {
-			r, err = r.recoverProjects(ctx, p, u)
-		}
+		r, err = currentParts(ctx, p, l.cached)
 	} else {
 		var version int64
 		var data []byte
@@ -78,6 +75,17 @@ func (l *Ledger) load(ctx context.Context) (*record, error) {
 		return nil, fmt.Errorf("load fleet record: %w", err)
 	}
 	l.cached = r
+	return r, nil
+}
+
+func currentParts(ctx context.Context, p Parts, cached *record) (*record, error) {
+	r, err := loadParts(ctx, p, cached)
+	if err != nil {
+		return nil, err
+	}
+	if u, ok := p.(projectRecovery); ok && u.PendingProjects() {
+		return r.recoverProjects(ctx, p, u)
+	}
 	return r, nil
 }
 
@@ -224,22 +232,22 @@ func (l *Ledger) Lookup(ctx context.Context, id string) (Reservation, bool, erro
 	return rec.lookup(id)
 }
 
-func (rec *record) lookup(id string) (Reservation, bool, error) {
-	if rec.live == nil {
+func (r *record) lookup(id string) (Reservation, bool, error) {
+	if r.live == nil {
 		var index struct {
 			Live map[string]json.RawMessage `json:"live"`
 		}
-		if err := json.Unmarshal(rec.active, &index); err != nil {
+		if err := json.Unmarshal(r.active, &index); err != nil {
 			return Reservation{}, false, fmt.Errorf("index live reservations: %w", err)
 		}
-		rec.live = index.Live
+		r.live = index.Live
 	}
-	if data, ok := rec.live[id]; ok {
-		var r Reservation
-		if err := json.Unmarshal(data, &r); err != nil {
+	if data, ok := r.live[id]; ok {
+		var live Reservation
+		if err := json.Unmarshal(data, &live); err != nil {
 			return Reservation{}, false, fmt.Errorf("decode live %s: %w", id, err)
 		}
-		return r, true, nil
+		return live, true, nil
 	}
-	return (&state{Settled: rec.settled}).history(id)
+	return (&state{Settled: r.settled}).history(id)
 }
