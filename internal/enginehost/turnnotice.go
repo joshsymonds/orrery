@@ -19,7 +19,9 @@ func (m *Manager) notifyDone(ctx context.Context, live *liveSession, reply strin
 	prompts, err := m.store.NoticePrompts(ctx, live.id)
 	if err != nil {
 		m.logger.WarnContext(ctx, "read answered prompts for notice", "session", live.id, "err", err)
-	} else if len(prompts) > 0 {
+	}
+	// Legacy turns and failed reads cannot establish internal provenance.
+	if err == nil && len(prompts) > 0 {
 		first := slices.IndexFunc(prompts, func(p store.NoticePrompt) bool { return !internalPrompt(p) })
 		if first < 0 {
 			return
@@ -32,7 +34,6 @@ func (m *Manager) notifyDone(ctx context.Context, live *liveSession, reply strin
 			}
 		}
 	}
-	// Legacy turns and failed reads cannot establish internal provenance.
 	m.notify(ctx, live.id, live.dir, string(protocol.StateDone), reply)
 }
 
