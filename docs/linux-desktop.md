@@ -18,7 +18,7 @@ nix profile add --profile "$profile" .#vada-desktop
 ```
 
 The package includes an icon and a desktop entry under
-`$profile/share/applications/io.github.joshsymonds.vada.desktop`.
+`$profile/share/applications/io.github.joshsymonds.Vada.desktop`.
 Launch the binary directly, or make `$profile/share` available on your
 session's XDG_DATA_DIRS for desktop discovery. The entry runs the absolute
 store executable. Nothing changes your default browser, autostart or compositor.
@@ -32,7 +32,7 @@ registration and access checks still apply. Never put a token, login,
 path or query in this file. Plain HTTP is limited to loopback for local use.
 
 ```sh
-config="${XDG_CONFIG_HOME:-$HOME/.config}/io.github.joshsymonds.vada"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/io.github.joshsymonds.Vada"
 mkdir -p -m 700 "$config"
 printf '%s\n' https://vada.example.ts.net > "$config/service"
 "$profile/bin/vada-desktop"
@@ -63,13 +63,13 @@ the app is closed before changing versions.
 
 ## Optional niri rule
 
-The Wayland app-id is `io.github.joshsymonds.vada`. On Gnomon, if you want
+The Wayland app-id is `io.github.joshsymonds.Vada`. On Gnomon, if you want
 the desktop visible behind transparent panes even in fullscreen, add this
 window rule yourself to a niri build supporting the option.
 
 ```kdl
 window-rule {
-    match app-id=r#"^io\.github\.joshsymonds\.vada$"#
+    match app-id=r#"^io\.github\.joshsymonds\.Vada$"#
     clip-fullscreen-backdrop-to-window true
 }
 ```

@@ -19,9 +19,9 @@ const (
 // The ids of the due rows the tests expect. Each is the lowercase sha256 of the namespace, kind, target and reset
 // joined with NUL, computed outside the package so the tests do not repeat the derivation they check.
 const (
-	dueStepS1A = "a871c9616a431ad87493113e632ebf69edfd845012f6fdf868f02f3d545944c2"
-	dueStepS1B = "c6140e4389c001be725377d4a78e54c2343968b8a12322214048f22518eaf926"
-	dueStepS2A = "1cc74325c6ffbd12c23f3ac9bd2f64b2a13238c4f2711be3054bc883ab4a266d"
+	dueStepS1A = "bcedc7d79c1aaac3ee5ec1752ba418812078fcf4565a95e7ea32c46e9500c0ed"
+	dueStepS1B = "46ff2a930616c2491244af770fc92bbe8e18d17f67916508560aeaab51d68b94"
+	dueStepS2A = "436de7822f5a45922888ddeec73c062edf1d74b9513389adf9cea3dbd31b53ea"
 )
 
 // stepLimitAt is the StepLoop that limits step id by a usage limit that resets at the unix second resets.

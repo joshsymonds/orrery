@@ -21,7 +21,7 @@ loopback with a temporary store, synthetic login, accounts and device
 registration. It checks browser admission and refusal, then uses a synthetic
 Chromium window to check the actual niri app ID, floating rule, pointer
 and keyboard input, movement and revealed background pixels. The rule for
-`io.github.joshsymonds.vada` sets `clip-fullscreen-backdrop-to-window true`.
+`io.github.joshsymonds.Vada` sets `clip-fullscreen-backdrop-to-window true`.
 A deliberately omitted assertion must be rejected. Expect four DesktopHarness
 PASS lines, the compositor revision and a sanitized report summary.
 

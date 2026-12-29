@@ -207,7 +207,7 @@ func TestCronHookDisplaysWireRefusal(t *testing.T) {
 	t.Parallel()
 	const detail = " refused this call, so nothing was scheduled or canceled: the prompt is empty."
 	var stdout bytes.Buffer
-	client := answering("vada" + detail)
+	client := answering("Vada" + detail)
 	if err := Cron(t.Context(), strings.NewReader(cronHookInput), &stdout, client, noWait); err != nil {
 		t.Fatal(err)
 	}
