@@ -39,6 +39,13 @@ alert-check:
 cover:
     scripts/coverage.sh
 
+# Retry local coverage using matching successful package results.
+cover-resume:
+    scripts/coverage.sh resume
+
+coverage-resume-test:
+    scripts/coverage-resume-test.sh
+
 # CI merges these profiles before checking the full coverage threshold.
 ci-shard name:
     scripts/ci-shards.py run {{quote(name)}}
@@ -217,9 +224,13 @@ check-setup: reap-test-tmux reap-test-holders pin-check doc-cites
 check-lint: lint lint-cache-test
 check-generated: proto-lint proto-breaking sqlc-diff gen-diff
 check-web: web-check web-page
-check-tools: alert-check lint-test test-deadline-test test-budget-test hosted-ci-test postgres-test
+check-tools: alert-check lint-test test-deadline-test test-budget-test coverage-resume-test hosted-ci-test postgres-test
 
 check: check-setup check-lint check-generated cover check-web check-tools
+    cat test-artifacts/test-budget.lines
+
+# Run the same local checks with opt-in coverage reuse.
+check-resume: check-setup check-lint check-generated cover-resume check-web check-tools
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,

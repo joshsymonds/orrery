@@ -45,13 +45,17 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 ### Checks
 
 Choose checks by the behavior that could have changed since the last verified revision.
+For a correction, start with the last applicable result for each assertion. Consider the actual diff, generated
+artifacts, shared interfaces, fixtures, environment and any earlier failures. Keep independent work moving.
+Coordinate one run of a shared check when several contributions depend on the same evidence. Record what
+passed, what was reused, what still fails and which inputs changed. A revision change alone does not invalidate a result.
 For example, a change to one query may need its store tests and the affected caller's regression test. Inspect the
 dependencies before selecting a check. A broadly imported package can make `check-changed` run most of the repository.
 Reuse applicable results, explain remaining gaps and run the full check only when required or justified by those gaps.
 
-- Writers can run `just preflight [BASE]` for feedback before submitting a change. It uses the same base and working tree as `check-changed`, including untracked files. Pass the commit you started from to focus on your edits. It checks pins, shows formatting diffs for edited Go files, lints directly edited Go packages and runs applicable architecture scans and documentation checks. It collects independent failures without rewriting files. It skips the importer suite, so it does not replace `check-changed`.
-- `just check` is the full check. It runs, in order: `reap-test-tmux`, `reap-test-holders`, `pin-check`, `doc-cites`, `lint`, `lint-cache-test`, `proto-lint`, `proto-breaking`, `sqlc-diff`, `gen-diff`, `cover`, `web-check`, `web-page`, `alert-check`, `lint-test`, `test-deadline-test`, `test-budget-test`, `hosted-ci-test` and `postgres-test`. CI runs the same groups alongside the coverage matrix.
-- `just check-changed [BASE]` selects checks conservatively from the changes since `BASE`. `BASE` is the argument, or the merge base of `HEAD` and `origin/main` when there is none. Go lint and race tests run on the packages that changed and on every package that imports them, through its own code or its tests'. A changed file that is not Go, such as an embedded role text or a testdata fixture, selects the package of the nearest directory above it that holds Go files. A selected `cmd/orrery` or `cmd/orreryd` also selects `internal/integration`, and `cmd/orrery` selects `internal/tmuxconf`, whose tests build and run those binaries. A selected `cmd/orrery` also selects every package whose test variant depends on `internal/holdertest`, whose `holdertest.Main` go installs `cmd/orrery` for its tests; that dependency is read from `go list`, so a new such test is selected without an edit. A change to `go.mod`, `go.sum`, `sqlc.yaml`, `internal/store` SQL, `proto/`, or the toolchain (`flake.nix`, `flake.lock`, `devenv.nix`, `devenv-base.nix`, `devenv.yaml`, `devenv.lock`, `.golangci.yml`, `justfile` or `scripts/in-devenv`) selects every package. The repo-wide scans, the tests that read files the import graph does not reach, such as `TestHostSeam`'s scan of the engine packages' sources and the scans of `README.md`, `docs/architecture.md` and `observability/`, run when what they read changed and their package is not selected; `scripts/check-changed.sh` lists them. It also lists the journeys of `internal/integration` that run when a rollout program under `scripts/delivery/` or `.orrery/helpers/` changed. `just preflight` leaves those out. The run has no wall-clock budget of its own, and each tested package's CPU time is checked against its baseline, advisorily. See [Test time budgets](#test-time-budgets). `doc-cites` (when `docs/` or a Go file changed), `sqlc-diff`, the proto checks, `gen-diff`, the web checks, `alert-check`, `android-test` (when `android/` changed) and the script self-tests run when their inputs changed. `pin-check` always runs. It does not measure coverage.
+- Writers can run `just preflight [BASE]` for feedback before submitting a change. It uses the same base and working tree as `check-changed`, including untracked files. Pass the commit you started from to focus on your edits. It checks pins, shows formatting diffs for edited Go files, lints directly edited Go packages and runs applicable architecture scans and documentation checks. It collects independent failures without rewriting files. It leaves importer coverage to the checks selected for the actual changes.
+- `just check` is the full check. It runs, in order: `reap-test-tmux`, `reap-test-holders`, `pin-check`, `doc-cites`, `lint`, `lint-cache-test`, `proto-lint`, `proto-breaking`, `sqlc-diff`, `gen-diff`, `cover`, `web-check`, `web-page`, `alert-check`, `lint-test`, `test-deadline-test`, `test-budget-test`, `coverage-resume-test`, `hosted-ci-test` and `postgres-test`. CI runs the same groups alongside the coverage matrix.
+- `just check-changed [BASE]` selects checks conservatively from the changes since `BASE`. `BASE` is the argument, or the merge base of `HEAD` and `origin/main` when there is none. Go lint and race tests run on the packages that changed and on every package that imports them, through its own code or its tests'. A changed file that is not Go, such as an embedded role text or a testdata fixture, selects the package of the nearest directory above it that holds Go files. A selected `cmd/orrery` or `cmd/orreryd` also selects `internal/integration`, and `cmd/orrery` selects `internal/tmuxconf`, whose tests build and run those binaries. A selected `cmd/orrery` also selects every package whose test variant depends on `internal/holdertest`, whose `holdertest.Main` go installs `cmd/orrery` for its tests; that dependency is read from `go list`, so a new such test is selected without an edit. A test-only Go edit selects its own package and applicable source scans. For `proto/orrery/*.proto` (including subdirectories) and store queries, selection follows the generated Go changes and the packages that read the inputs. The protocol and SQL consistency checks still run. A change to `go.mod`, `go.sum`, `sqlc.yaml`, the store schema, protocol tooling, or the toolchain (`flake.nix`, `flake.lock`, `devenv.nix`, `devenv-base.nix`, `devenv.yaml`, `devenv.lock`, `.golangci.yml`, `justfile` or `scripts/in-devenv`) selects every package. The repo-wide scans, the tests that read files the import graph does not reach, such as `TestHostSeam`'s scan of the engine packages' sources and the scans of `README.md`, `docs/architecture.md` and `observability/`, run when what they read changed and their package is not selected; `scripts/check-changed.sh` lists them. It also lists the journeys of `internal/integration` that run when a rollout program under `scripts/delivery/` or `.orrery/helpers/` changed. `just preflight` leaves those out. The run has no wall-clock budget of its own, and each tested package's CPU time is checked against its baseline, advisorily. See [Test time budgets](#test-time-budgets). `doc-cites` (when `docs/` or a Go file changed), `sqlc-diff`, the proto checks, `gen-diff`, the web checks, `alert-check`, `android-test` (when `android/` changed) and the script self-tests run when their inputs changed. `pin-check` always runs. It does not measure coverage.
 - `just lint` runs `golangci-lint run` on the whole tree through `scripts/lint.sh`, without `-trimpath`, because with it a later checkout of the same sources is handed an earlier checkout's cgo output, whose paths name the earlier checkout, which may be deleted. See [Lint and coverage](#lint-and-coverage).
 - `just cover` runs the tests with the race detector and fails below 80% total coverage. See [Lint and coverage](#lint-and-coverage).
 - `just proto-lint` runs `buf lint` in `proto/`.
@@ -89,6 +93,23 @@ Reuse applicable results, explain remaining gaps and run the full check only whe
 - `just tui-shots` regenerates `docs/img/tree.png`. It builds `cmd/orrery`, starts the made-up fixture in `docs/tui/fixture.sh` on a private tmux server, and renders it with VHS under `devenv --profile tui-shots shell`. The image is replaced only when the rendered frame shows every project and pane label of the fixture. The `tui-shots` profile adds VHS, ttyd and ffmpeg, which the default shell does not carry.
 - `just catalog [HOST] [PORT]` serves the web story catalog at `127.0.0.1:8123` by default, and rebuilds it on each edit. See [Web stories and the catalog](#web-stories-and-the-catalog).
 - `just shoot NAME... [--width W]...` writes a PNG of each named story at each width, under the `visual` profile's Chromium. It has no default: with no name it exits 1. See [Web stories and the catalog](#web-stories-and-the-catalog).
+
+## Resuming local coverage
+
+`just cover` and `just check` start fresh. After a failed package or test correction, choose
+`just cover-resume` to complete coverage or `just check-resume` to include the other full checks.
+These use successful results from the previous local coverage attempt in this worktree. Go still builds
+the current package set and merges coverage for the whole program. The report lists reused packages in
+`test-artifacts/reused`. Their CPU costs are the original measurements. Use a fresh run for timing,
+changed external services or other inputs outside the checkout.
+
+Only a passing package with matching test binary, settings and coverage inputs can contribute a saved
+profile. A test edit reruns the affected binary and relevant source scans. A Go production edit reruns affected binaries and tests that build external commands. Coverage
+for unchanged binaries contributes only hits when the statement map changes. Fresh profiles supply the
+current map, including newly uncovered code. Fixtures and tooling invalidate shared inputs. Missing
+or damaged receipts run again.
+Hosted CI, budget refreshes and the default commands remain fresh. The 80% floor still applies to the
+complete merged profile.
 
 ## Lint and coverage
 
@@ -251,13 +272,18 @@ The proto files carry no `go_package` option. Managed mode in `proto/buf.gen.yam
 
 `gen-diff` does not check `internal/store/sqlcgen`. `just sqlc-diff` does. After a `gen-diff` failure, the working tree already holds the regenerated files.
 
-After changing `proto/`, run `just generate`, then `just proto-lint`, `just proto-breaking` and `just check`.
+For changes to `proto/`, establish that generated code matches the inputs, the wire contract stays compatible
+with the relevant release tag, and affected clients work. Regenerate with `just generate`. Keep `just proto-lint`,
+`just proto-breaking` and `just gen-diff` intact. For store queries keep `just sqlc-diff` and the applicable
+PostgreSQL checks. Choose importer and interaction tests for the consumers that changed. `just check-changed BASE`
+includes these contract checks. Run `just check` when the remaining risk spans the repository. Hosted checks
+still run on the complete change.
 
 ### Commands that rewrite tracked files
 
 A read-only step must not run these, because each one writes files that git tracks:
 
-- `just generate`, and every recipe that runs it: `just gen-diff`, `just check` (through `gen-diff`) and `just check-changed` when `proto/` changed (it runs `gen-diff` then). `generate` writes the generated code the table above lists.
+- `just generate`, and every recipe that runs it: `just gen-diff`, `just check` (through `gen-diff`) `just check-resume` (also through `gen-diff`) and `just check-changed` when `proto/` changed (it runs `gen-diff` then). `generate` writes the generated code the table above lists.
 - `just tokens`, which writes `web/visual/system/tokens.css`, `web/src/tokens.css`, `web/src/tokens/rules.ts` and `OrreryTokens.kt` from `web/visual/system/tokens.json`.
 - `just test-budget-update`, which rewrites `testdata/test-budget.json`.
 - `just bump-nix`, which rewrites `devenv.yaml`, `flake.nix`, `devenv.lock` and `flake.lock`.

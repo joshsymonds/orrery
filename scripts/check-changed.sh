@@ -18,7 +18,7 @@
 #     cmd/orrery also selects every package whose test variant depends on internal/holdertest, since holdertest.Main
 #     builds cmd/orrery for its tests; that dependency is read from the same go list output, so a new test that uses
 #     holdertest is picked up without an edit. Lint and `go test -race` run on those. A change to go.mod, go.sum,
-#     internal/store SQL, sqlc.yaml or proto/, or to the toolchain (flake.nix, flake.lock, devenv.nix, devenv-base.nix,
+#     store schema, sqlc.yaml, protocol tooling, or the toolchain (flake.nix, flake.lock, devenv.nix, devenv-base.nix,
 #     devenv.yaml, devenv.lock, .golangci.yml, justfile or scripts/in-devenv), selects every package.
 #     Each tested package's CPU seconds are checked against its baseline (scripts/test-budget.sh), advisorily, and those
 #     budget lines are printed again, before the OK line, as the run's last output.
@@ -152,7 +152,10 @@ budget_lines() {
 # The toolchain (the Nix and devenv files, the lint config, justfile and scripts/in-devenv) decides what every package is
 # built and linted with, so a change to it selects every package as a change to go.mod does.
 all_go=no
-if has '^(go\.mod|go\.sum|sqlc\.yaml|proto/)' || has '^internal/store/.*\.sql$' \
+# Generated Go edits seed their own importer graph. Keep schema and generator
+# configuration changes global. The consistency checks below still run in both cases.
+if has '^(go\.mod|go\.sum|sqlc\.yaml)$' \
+    || printf '%s\n' "$changed" | grep -E '^(proto/|internal/store/.*\.sql$)' | grep -Ev '^(proto/orrery/.+\.proto|internal/store/queries(/.+)?\.sql)$' >/dev/null \
     || has '^(flake\.nix|flake\.lock|devenv\.nix|devenv-base\.nix|devenv\.yaml|devenv\.lock|\.golangci\.yml|justfile|scripts/in-devenv)$'; then
     all_go=yes
 fi
@@ -169,10 +172,17 @@ else
     # The package of each changed file, as an import path (pkg_dir). A file under no package directory, such as one under
     # web/ or docs/, seeds nothing.
     seeds=""
+    tests_only=""
     while IFS= read -r file; do
         d=$(pkg_dir "$file")
         if [ "$d" != "." ]; then
-            seeds="$seeds $module/$d"
+            # A test file does not enter the library. Keep embedded fixtures
+            # and cross-package source scans in their normal selection paths.
+            if [[ $file == *_test.go && $file != */testdata/* && $(dirname "$file") == "$d" ]]; then
+                tests_only="$tests_only ./$d"
+            else
+                seeds="$seeds $module/$d"
+            fi
         fi
     done <<< "$changed"
     seeds=${seeds# }
@@ -211,7 +221,7 @@ else
     esac
     case " $pkgs " in *" ./cmd/orrery "*) pkgs="$pkgs ./internal/tmuxconf " ;; esac
     # shellcheck disable=SC2086 # word splitting is the package list
-    pkgs=$(printf '%s\n' $pkgs | sort -u | tr '\n' ' ')
+    pkgs=$(printf '%s\n' $pkgs $tests_only | sort -u | tr '\n' ' ')
     pkgs=${pkgs% }
 fi
 
@@ -308,6 +318,7 @@ if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix)$'; then just lint-cache-
 if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^(scripts/test-deadline(-test)?|internal/store/pgtest/scratch)\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
+if has '^scripts/(coverage(-resume(-test)?)?\.(sh|py)|test-(deadline|budget)\.sh)$'; then just coverage-resume-test; fi
 if has '^scripts/delivery/review_report(_test)?\.py$'; then python3 -B -m unittest discover -s scripts/delivery -p 'review_report_test.py'; fi
 if has '^scripts/hosted-ci(-test)?\.sh$'; then just hosted-ci-test; fi
 if has '^(scripts/(check-changed(-test)?|test-deadline)\.sh|internal/store/pgtest/scratch\.sh)$'; then

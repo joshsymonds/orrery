@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Real go test -exec, race, coverage merge, CPU records and socket checks in a tiny module.
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$(dirname "$0")/.."
+mkdir -p "$work/repo"/{scripts,testdata,internal/{integration,delivery,enginehost}}
+cp scripts/{coverage.sh,coverage-resume.py,test-budget.sh,test-deadline.sh} "$work/repo/scripts/"
+cd "$work/repo"
+git init -q
+echo '{}' >testdata/test-budget.json
+echo 'module example.org/fixture' >go.mod
+printf 'test-artifacts/\ncoverage*.out\n' >.gitignore
+export RUN_LOG="$work/events" GOMAXPROCS=2
+for name in integration delivery enginehost; do
+    echo "package $name
+func Answer() int { return 42 }" >"internal/$name/value.go"
+    cat >"internal/$name/value_test.go" <<GO
+package $name
+import ("os"; "testing"; "fmt"; "path/filepath")
+func TestAnswer(t *testing.T) {
+    f, err := os.OpenFile(os.Getenv("RUN_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+    if err != nil { t.Fatal(err) }
+    fmt.Fprintln(f, "$name")
+    f.Close()
+    if "$name" == "delivery" {
+        err = os.MkdirAll(filepath.Join(os.Getenv("TMUX_TMPDIR"), fmt.Sprint("tmux-",os.Getuid())), 0700)
+        if err != nil { t.Fatal(err) }
+    }
+    if Answer() != 42 { t.Error("wrong answer") }
+}
+GO
+done
+sed -i 's/!= 42/!= 0/' internal/integration/value_test.go
+git add .
+git -c user.name=Test -c user.email=test@example.org commit -qm initial
+run() {
+    : >"$RUN_LOG"
+    local code=0
+    scripts/coverage.sh "$1" >"$work/output" 2>&1 || code=$?
+    if [[ "$code" != "$2" || "$(sort "$RUN_LOG" | xargs)" != "$3" ]]; then
+        cat "$work/output" >&2
+        echo "expected $1 exit $2 and packages '$3', got $code and '$(sort "$RUN_LOG" | xargs)'" >&2
+        exit 1
+    fi
+}
+all='delivery enginehost integration'
+run all 1 "$all"
+grep -q 'wrong answer' "$work/output"
+sed -i 's/!= 0/!= 42/' internal/integration/value_test.go
+git -c user.name=Test -c user.email=test@example.org commit -qam correction
+run resume 0 integration
+grep -q 'coverage: 100.0%' "$work/output"
+grep -q 'packages run=1 reused=2' "$work/output"
+[[ $(wc -l <test-artifacts/test-budget.record) == 3 ]]
+sort coverage.out >"$work/resumed"
+run all 0 "$all"
+sort coverage.out | cmp - "$work/resumed"
+# Corruption cannot stand in for measured coverage or a passing test.
+slot=$(printf 'internal/delivery' | sha256sum | cut -d' ' -f1)
+truncate -s 15 ".git/orrery-coverage/$slot.gz"
+# A new assertion must run even after a complete pass.
+sed -i 's/!= 42/!= 0/' internal/enginehost/value_test.go
+run resume 1 'delivery enginehost'
+# No successful fragment can stand in for a changed fixture or a failed package.
+echo changed >internal/integration/input.txt
+run resume 1 "$all"
+run resume 1 enginehost
+sed -i 's/!= 0/!= 42/' internal/enginehost/value_test.go
+printf 'func Uncovered() { println("never executed") }\n' >>internal/enginehost/value.go
+# The integration package builds external commands. Delivery is independent.
+run resume 1 'enginehost integration'
+grep -q 'coverage 75.0% is below 80% threshold' "$work/output"
+# Move an existing statement. An old zero-count block must not survive.
+sed -i 's/return 42/return  42/' internal/enginehost/value.go
+run resume 1 'enginehost integration'
+grep -q 'coverage 75.0% is below 80% threshold' "$work/output"
+echo 'coverage-resume-test: passed'

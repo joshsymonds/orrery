@@ -350,6 +350,32 @@ fi
 
 # Each case below changes one file in the working tree, against HEAD, and restores it.
 base_head=$(git rev-parse HEAD)
+printf 'package base\n' >internal/base/extra_test.go
+trace_tests=yes run_check "$base_head"
+rm internal/base/extra_test.go
+if [[ $rc == 0 ]] && contains_line "$out" "check-changed: Go packages: ./internal/base" && contains "$out" "TestHostSeam"; then
+    pass "test-only edit selects its package and source scans"
+else
+    fail "test-only edit selected production importers or lost a scan" "$out"
+fi
+
+# An interface correction affects its generated consumers. Keep all contract checks.
+mkdir -p proto/orrery/fixture internal/gen/fixture internal/store/queries
+echo 'syntax = "proto3";' >proto/orrery/fixture/api.proto
+echo 'package fixture' >internal/gen/fixture/api.pb.go
+echo 'package store' >internal/store/store.go
+echo 'SELECT 1;' >internal/store/queries/example.sql
+echo 'SELECT 2;' >internal/store/queries.sql
+printf 'package base\nimport _ "example.com/scratch/internal/gen/fixture"\n' >internal/base/api.go
+run_check "$base_head"
+rm proto/orrery/fixture/api.proto internal/gen/fixture/api.pb.go internal/store/{store.go,queries.sql,queries/example.sql} internal/base/api.go
+if [[ $rc == 0 ]] && contains_line "$out" "check-changed: Go packages: ./internal/base ./internal/gen/fixture ./internal/mid ./internal/store ./internal/top" \
+    && contains "$out" 'just proto-lint proto-breaking gen-diff' && contains "$out" 'just sqlc-diff' && contains "$out" 'just postgres-test'; then
+    pass "schema changes follow generated importers while retaining protocol and SQL checks"
+else
+    fail "schema change selection" "$out"
+fi
+
 for launcher in scripts/test-deadline.sh internal/store/pgtest/scratch.sh; do
     printf '# edit\n' >>"$repo/$launcher"
     run_check "$base_head"

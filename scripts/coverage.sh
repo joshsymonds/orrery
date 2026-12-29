@@ -52,9 +52,25 @@ mkdir "$artifacts"
 # scripts/test-deadline.sh appends each package's CPU seconds to the record, checked against the baseline below.
 record="$artifacts/test-budget.record"
 case "$mode" in
-    all)
+    all|resume)
         profile="$PWD/coverage.out"
-        executor="$PWD/scripts/test-deadline.sh"
+        executor="$PWD/scripts/coverage-resume.py"
+        ORRERY_COVER_DIR=$(git rev-parse --path-format=absolute --git-path orrery-coverage)
+        mkdir -p "$ORRERY_COVER_DIR"
+        unset ORRERY_COVER_READ
+        if [[ $mode == resume && -f $ORRERY_COVER_DIR/complete ]]; then
+            export ORRERY_COVER_READ=1
+        else
+            # Fresh runs never inherit successes from a prior attempt.
+            find "$ORRERY_COVER_DIR" -maxdepth 1 -type f -name '*.gz' -delete
+        fi
+        rm -f "$ORRERY_COVER_DIR/complete"
+        ORRERY_COVER_INPUTS=$(scripts/test-budget.sh coverage-inputs)
+        ORRERY_COVER_FIXTURES=$(scripts/test-budget.sh fixture-inputs)
+        export ORRERY_COVER_DIR ORRERY_COVER_INPUTS ORRERY_COVER_FIXTURES
+        # These tests build another command outside their own Go dependencies.
+        go list -test -f '{{.Dir}}|{{join .Deps " "}}' ./... |
+            awk -F'|' '$2 ~ /\/internal\/holdertest( |$)/ {print $1}' >"$artifacts/holders"
         # Go deduplicates overlapping patterns. Start the long packages
         # first so the rest of the suite can run alongside them.
         set -- ./internal/integration ./internal/delivery ./internal/enginehost ./...
@@ -71,28 +87,45 @@ case "$mode" in
 esac
 inputs=$(scripts/test-budget.sh inputs)
 : >"$record"
-
-env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$executor" -timeout=8m -count=1 "${instrumentation[@]}" -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@"
+export ORRERY_COVER_ALL="$inputs"
+status=0
+env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$executor" -timeout=8m -count=1 "${instrumentation[@]}" -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@" || status=$?
 
 if [[ $mode == shard ]]; then
+    (( status == 0 )) || exit "$status"
     if [[ $(scripts/test-budget.sh inputs) != "$inputs" ]]; then inputs=changed; fi
     echo "$inputs" >"$artifacts/ci/$name.inputs"
 fi
 
 # A test that kills its -L server without tmuxtest.Stop leaves the socket file in this directory. -count=1
 # above keeps a cached pass from skipping a leaking test on a rerun.
-sock_dir="$dir/tmux-$(id -u)"
-if [[ $mode == shard && ! -d $sock_dir ]]; then
-    exit 0
-fi
-if [ ! -d "$sock_dir" ]; then
-    echo "tmux socket directory $sock_dir is missing" >&2
-    exit 1
-fi
-leftover=$(find "$sock_dir" -mindepth 1 -maxdepth 1 -type s)
+sock_dir="tmux-$(id -u)"
+leftover=$(find "$dir" -path "*/$sock_dir/*" -type s)
 if [ -n "$leftover" ]; then
     echo "tests left tmux sockets behind (stop each -L server with tmuxtest.Stop):" >&2
     echo "$leftover" >&2
+    exit 1
+fi
+if [[ $mode != shard ]]; then
+    after=$(scripts/test-budget.sh inputs)
+    if [[ $inputs != "$after" ]]; then
+        echo 'coverage: inputs changed during the run, discard this attempt' >&2
+        exit 1
+    fi
+    if [[ -s $artifacts/reused && $status == 0 && ! -f $artifacts/current-map ]]; then
+        echo 'coverage: no profile for the current statement map' >&2
+        exit 1
+    fi
+    touch "$ORRERY_COVER_DIR/complete"
+    if [[ -s $artifacts/reused ]]; then
+        echo "coverage: reused $(wc -l <"$artifacts/reused") package results including recorded CPU times"
+        sort "$artifacts/reused"
+    fi
+fi
+(( status == 0 )) || exit "$status"
+if [[ -z $(find "$dir" -name "$sock_dir" -type d -print -quit) && ! -f $artifacts/reused-tmux ]]; then
+    if [[ $mode == shard ]]; then exit 0; fi
+    echo "tmux socket directory $sock_dir is missing" >&2
     exit 1
 fi
 echo "tmux socket check: no sockets left in $sock_dir"
@@ -101,5 +134,10 @@ if [[ $mode == shard ]]; then
     touch "$artifacts/ci/$name.tmux"
 else
     report
-    scripts/test-budget.sh runs "$inputs" "$record" | tee -a "$artifacts/test-budget.lines"
+    if [[ -s $artifacts/reused ]]; then
+        reused=$(wc -l <"$artifacts/reused")
+        echo "coverage: packages run=$(($(wc -l <"$record") - reused)) reused=$reused on inputs $inputs" | tee -a "$artifacts/test-budget.lines"
+    else
+        scripts/test-budget.sh runs "$inputs" "$record" | tee -a "$artifacts/test-budget.lines"
+    fi
 fi

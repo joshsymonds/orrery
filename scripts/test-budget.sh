@@ -146,7 +146,14 @@ inputs() (
         cp "$index" "$GIT_INDEX_FILE"
         git -C "$root" add -A
     fi
-    git -C "$root" rm -qf --cached --ignore-unmatch testdata/test-budget.json
+    if [[ $mode == fixture-inputs ]]; then
+        git -C "$root" rm -qf --cached --ignore-unmatch -- '*.go' ':!**/testdata/**'
+    elif [[ $mode == coverage-inputs ]]; then
+        # Test source is also checked by binary identity. Keep data fixtures.
+        git -C "$root" rm -qf --cached --ignore-unmatch -- '*_test.go' ':!**/testdata/**'
+    else
+        git -C "$root" rm -qf --cached --ignore-unmatch testdata/test-budget.json
+    fi
     git -C "$root" write-tree
 )
 
@@ -161,8 +168,9 @@ runs() {
     echo "test-budget: $count test $noun, $((binaries)) package binaries, on inputs $tested"
 }
 
-case "${1:-}" in
-    inputs)
+mode=${1:-}
+case "$mode" in
+    inputs|coverage-inputs|fixture-inputs)
         [ "$#" -le 2 ] || usage
         shift
         inputs "$@"
