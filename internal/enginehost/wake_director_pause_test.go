@@ -141,7 +141,7 @@ func TestWakeMixedPause(t *testing.T) {
 	due := now.Add(time.Hour)
 	for _, tc := range []struct {
 		name, mode, design string
-		busy bool
+		busy               bool
 	}{
 		{name: "ordinary", mode: "any"},
 		{name: "deadline", mode: "all"},

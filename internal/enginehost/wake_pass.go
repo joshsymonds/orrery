@@ -43,6 +43,11 @@ func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result
 			continue
 		}
 		phase, ended, err := c.Command(ctx, w.Actor, id)
+		// Only an existing obligation can survive a pause. Missing results
+		// stay open in Evaluate and cannot be included in a receipt.
+		if w.version != 0 && w.Scoped[id] && connect.CodeOf(err) == connect.CodeFailedPrecondition {
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("read your command %q: %w", id, err)
 		}
@@ -160,7 +165,7 @@ func (c *Goals) advanceWake(ctx context.Context, w *wakeSchedule, now time.Time)
 	if w.Status == wakePending {
 		return c.decideWake(ctx, w, now, row.Kind)
 	}
-	return time.Time{}, c.deliverWake(ctx, w, now, row.Kind)
+	return c.deliverWake(ctx, w, now, row.Kind)
 }
 
 func (c *Goals) withdrawWake(ctx context.Context, w *wakeSchedule, now time.Time, reason string) error {
@@ -187,53 +192,54 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, 
 	return c.evaluateWake(ctx, w, now, kind)
 }
 
+type designTrigger struct {
+	fingerprint                         string
+	changed, mandatory, paused, revoked bool
+}
+
+func (c *Goals) designTrigger(ctx context.Context, w *wakeSchedule) (designTrigger, error) {
+	if w.DesignID == "" {
+		return designTrigger{}, nil
+	}
+	fingerprint, allowed, notice, err := c.Design(ctx, w.Actor, w.DesignID)
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+		return designTrigger{paused: true}, nil
+	}
+	if err != nil {
+		return designTrigger{}, fmt.Errorf("wake design: %w", err)
+	}
+	changed := fingerprint != w.Design
+	return designTrigger{fingerprint: fingerprint, revoked: !allowed, changed: changed && !notice, mandatory: changed && notice}, nil
+}
+
 func (c *Goals) evaluateWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
-	priorDesign := w.Design
-	var changed, mandatory bool
-	if w.DesignID != "" {
-		fingerprint, allowed, notice, e := c.Design(ctx, w.Actor, w.DesignID)
-		if connect.CodeOf(e) == connect.CodeFailedPrecondition {
-			return c.pausedDesign(ctx, w, now)
-		}
-		if e != nil {
-			return time.Time{}, fmt.Errorf("wake design: %w", e)
-		}
-		if !allowed {
-			return time.Time{}, c.withdrawWake(ctx, w, now, "Design no longer available")
-		}
-		changed = fingerprint != w.Design
-		mandatory = changed && notice
-		if mandatory && w.Goal != "" {
-			// The mandatory notice already woke the Director. Keep the finite
-			// fallback armed if that turn did not report on this Goal.
-			w.Design = fingerprint
-			changed, mandatory = false, false
-		}
+	d, err := c.designTrigger(ctx, w)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if d.revoked {
+		return time.Time{}, c.withdrawWake(ctx, w, now, "Design no longer available")
 	}
 	results, err := c.wakeResults(ctx, w)
-	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
-		return c.pausedDesign(ctx, w, now)
-	}
 	if connect.CodeOf(err) == connect.CodePermissionDenied {
 		return time.Time{}, c.withdrawWake(ctx, w, now, "command no longer available")
 	}
 	if err != nil {
 		return time.Time{}, err
 	}
-	updated := priorDesign != w.Design || !slices.Equal(w.Results, results)
+	updated := !slices.Equal(w.Results, results)
 	w.Results = results
-	w.Status, w.Reason = wake.Evaluate(w.Request, now, results, changed && !mandatory)
-	return c.commitDecision(ctx, w, now, kind, mandatory, updated)
-}
-
-func (c *Goals) commitDecision(
-	ctx context.Context,
-	w *wakeSchedule,
-	now time.Time,
-	kind string,
-	mandatory, updated bool,
-) (time.Time, error) {
-	if mandatory && w.Status == wakePending {
+	w.Status, w.Reason = wake.Evaluate(w.Request, now, results, d.changed)
+	if d.mandatory && w.Goal != "" {
+		// The mandatory notice already woke the Director. Keep the finite
+		// fallback armed if that turn did not report on this Goal.
+		w.Design, updated = d.fingerprint, true
+	}
+	if w.Status == wakePending && (!d.mandatory || w.Goal != "") {
+		paused := d.paused || len(results) < len(w.Steps)+len(w.Commands)
+		return c.nextWake(ctx, w, now, updated, paused)
+	}
+	if w.Status == wakePending {
 		w.Status = wakeFired
 		// The mandatory notice has no result references. Release the
 		// selected completions to their ordinary routes.
@@ -251,7 +257,7 @@ func (c *Goals) commitDecision(
 	if saveErr := c.saveWake(ctx, w, now, w.Goal != ""); saveErr != nil || w.Goal != "" {
 		return time.Time{}, saveErr
 	}
-	return time.Time{}, c.deliverWake(ctx, w, now, kind)
+	return c.deliverWake(ctx, w, now, kind)
 }
 
 func (w *wakeSchedule) prompt() DeliverRequest {
@@ -282,43 +288,74 @@ func (w *wakeSchedule) prompt() DeliverRequest {
 	return DeliverRequest{After: w.After, ID: w.Actor, PromptID: id, Text: store.CallerEventBlock(kind, id, nil, body)}
 }
 
-func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) error {
+func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
 	r := w.prompt()
 	sent, started, err := c.DB.WakeReceipt(ctx, w.Actor, r.PromptID, w.After)
 	if err != nil {
-		return fmt.Errorf("wake receipt: %w", err)
+		return time.Time{}, fmt.Errorf("wake receipt: %w", err)
 	}
 	if started {
-		return c.saveWake(ctx, w, now, true)
+		return time.Time{}, c.saveWake(ctx, w, now, true)
 	}
 	if sent {
-		return nil
+		return time.Time{}, nil
 	}
-	if w.DesignID != "" {
-		_, allowed, _, e := c.Design(ctx, w.Actor, w.DesignID)
-		if connect.CodeOf(e) == connect.CodeFailedPrecondition {
-			return nil
+	if w.revocable() {
+		return c.confirmWake(ctx, w, now, kind)
+	}
+	return time.Time{}, c.sendWake(ctx, w, r, now, kind)
+}
+
+// Recheck only results actually in the unsent decision. A pause after a
+// busy enqueue can remove one of them. Never add newer completions here:
+// those already have independent delivery.
+func (c *Goals) confirmWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) (time.Time, error) {
+	d, err := c.designTrigger(ctx, w)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if d.revoked {
+		return time.Time{}, c.withdrawWake(ctx, w, now, "Design authority ended")
+	}
+	visible, err := c.visibleResults(ctx, w)
+	if connect.CodeOf(err) == connect.CodePermissionDenied {
+		return time.Time{}, c.withdrawWake(ctx, w, now, "command no longer available")
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	if d.paused || len(visible) != len(w.Results) {
+		status, reason := wake.Evaluate(w.Request, now, visible, d.changed)
+		if status == wakePending {
+			// Resume will recheck the committed winner. The clock remains
+			// an alternative while it is unavailable.
+			return w.deadline()
 		}
-		if e != nil {
-			return fmt.Errorf("confirm Design access: %w", e)
-		}
-		if !allowed {
-			return c.withdrawWake(ctx, w, now, "Design authority ended")
+		if reason != w.Reason || len(visible) != len(w.Results) {
+			w.Status, w.Reason, w.Results = status, reason, visible
+			if err = c.saveWake(ctx, w, now, false); err != nil {
+				return time.Time{}, err
+			}
 		}
 	}
-	for id := range w.Scoped {
-		_, _, e := c.Command(ctx, w.Actor, id)
-		if connect.CodeOf(e) == connect.CodeFailedPrecondition {
-			return nil
+	return time.Time{}, c.sendWake(ctx, w, w.prompt(), now, kind)
+}
+
+func (c *Goals) visibleResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
+	visible := make([]wake.Result, 0, len(w.Results))
+	for _, result := range w.Results {
+		if id, cmd := strings.CutPrefix(result.Ref, "command:"); cmd && w.Scoped[id] {
+			_, _, err := c.Command(ctx, w.Actor, id)
+			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("confirm command access: %w", err)
+			}
 		}
-		if connect.CodeOf(e) == connect.CodePermissionDenied {
-			return c.withdrawWake(ctx, w, now, "command no longer available")
-		}
-		if e != nil {
-			return fmt.Errorf("confirm command access: %w", e)
-		}
+		visible = append(visible, result)
 	}
-	return c.sendWake(ctx, w, r, now, kind)
+	return visible, nil
 }
 
 func (c *Goals) sendWake(ctx context.Context, w *wakeSchedule, r DeliverRequest, now time.Time, kind string) error {
@@ -395,7 +432,7 @@ func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule, ids []string) 
 	return out, nil
 }
 
-func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, updated bool) (time.Time, error) {
+func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, updated, paused bool) (time.Time, error) {
 	var reconsider time.Time
 	if w.Goal != "" {
 		g, e := c.load(ctx, w.Actor)
@@ -404,7 +441,11 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, up
 		}
 		reconsider = g.ReconsiderAt
 		if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
-			w.Status, w.Reason = wakeFired, "reconsider: "+w.summary()
+			state := w.summary()
+			if paused {
+				state = strings.TrimPrefix(state+", Design paused", ", ")
+			}
+			w.Status, w.Reason = wakeFired, "reconsider: "+state
 			return time.Time{}, c.saveWake(ctx, w, now, true)
 		}
 	}
@@ -413,26 +454,14 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, up
 			return time.Time{}, err
 		}
 	}
-	if w.At == "" {
-		return reconsider, nil
-	}
-	due, e := time.Parse(time.RFC3339, w.At)
-	return soonerOf(due, reconsider), errors.Join(e)
+	due, err := w.deadline()
+	return soonerOf(due, reconsider), err
 }
 
-// Resume and transfer kick the scheduler. While paused, keep any independent
-// Goal reconsideration finite without disclosing or consuming a Design result.
-func (c *Goals) pausedDesign(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
-	if w.Goal == "" {
+func (w *wakeSchedule) deadline() (time.Time, error) {
+	if w.At == "" {
 		return time.Time{}, nil
 	}
-	g, err := c.load(ctx, w.Actor)
-	if err != nil || now.Before(g.ReconsiderAt) {
-		return g.ReconsiderAt, err
-	}
-	w.Status, w.Reason, w.Results = wakeFired, "reconsider: Design paused", nil
-	if err = c.saveWake(ctx, w, now, true); err == nil && c.WakeCaller != nil {
-		c.WakeCaller()
-	}
-	return time.Time{}, err
+	due, err := time.Parse(time.RFC3339, w.At)
+	return due, errors.Join(err)
 }
