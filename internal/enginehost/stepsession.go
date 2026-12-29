@@ -43,7 +43,7 @@ type StepSession struct {
 	Schema          string
 	Ops             []store.EngineOp
 	Observer        StepObserver
-	// Host is the orrery name of the host the step runs on, where empty means the controller.
+	// Host is the Vada name of the host the step runs on, where empty means the controller.
 	Host string
 	// Files is the file system of the step's host, which the step's directory is checked through. Nil checks the directory
 	// on this machine.

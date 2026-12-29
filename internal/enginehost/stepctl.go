@@ -120,7 +120,7 @@ func (s *Steps) Readopt(ctx context.Context, adopter StepAdopter) error {
 
 // readoptRun rebuilds the run of an open step row as Start builds the run of a started step, restoring it from the turn
 // end its session last stored. A read-only step's worktree is removed when the step ends. Re-adopting asks no host
-// anything, so orreryd's start, which re-adopts before a remote host can reach it, never waits on a host. It returns an
+// anything, so vadad's start, which re-adopts before a remote host can reach it, never waits on a host. It returns an
 // error when the turn end cannot be read, or when the row's host is not one Steps resolves.
 func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, error) {
 	turn, found, err := s.store.StepTurn(ctx, row.ID)
@@ -254,7 +254,7 @@ func (s *Steps) endRestarted(ctx context.Context, rows []store.StepRow) error {
 
 // cleanRestartedStep cleans up the row of a step endRestarted stored engine_restarted: its observer unregistered from
 // adopter when there is one, at once, and then its worktree removed in a goroutine the caller does not wait on. That
-// runs on the row's host, and Reconcile, which orreryd's start runs before a remote host can reach it, must not wait on
+// runs on the row's host, and Reconcile, which vadad's start runs before a remote host can reach it, must not wait on
 // a host. The goroutine is counted in s.calls until it returns, so the work is seen as under way until then, and in
 // s.cleanups, which Close waits for. Its context is detached from the caller's cancellation and ends when Close begins,
 // so Close does not wait on a host that cannot answer either; once Close has begun nothing is cleaned, and a worktree

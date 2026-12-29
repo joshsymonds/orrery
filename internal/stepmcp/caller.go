@@ -10,7 +10,7 @@ import (
 )
 
 // CallerInterceptor is a client interceptor that stamps every unary request with the session it runs in, read
-// through getenv. A session that orrery started sends its EnvSession as protocol.HeaderSession. Otherwise a session
+// through getenv. A session that Vada started sends its EnvSession as protocol.HeaderSession. Otherwise a session
 // in tmux sends its TMUX and TMUX_PANE as protocol.HeaderTmux and protocol.HeaderTmuxPane, when both are set. Any
 // other request carries no caller header. Streaming calls pass through unchanged.
 func CallerInterceptor(getenv func(string) string) connect.UnaryInterceptorFunc {

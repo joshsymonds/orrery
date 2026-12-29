@@ -92,7 +92,7 @@ type LimitProberConfig struct {
 	Timeout time.Duration
 	// Logger logs a failed probe. A nil Logger discards.
 	Logger *slog.Logger
-	// Probed is called after a pass that ran a probe, whose reading may show a limited account usable again, as orreryd
+	// Probed is called after a pass that ran a probe, whose reading may show a limited account usable again, as vadad
 	// wakes the due pass with it (DuePass.Wake). A nil Probed calls nothing.
 	Probed func()
 }
@@ -136,7 +136,7 @@ func NewLimitProber(cfg LimitProberConfig) *LimitProber {
 	return &LimitProber{cfg: cfg, wake: make(chan struct{}, 1), attempts: make(map[string]map[string]time.Time)}
 }
 
-// Wake asks Run for a pass at once, as orreryd does when the store adds an account, so a new account is probed without
+// Wake asks Run for a pass at once, as vadad does when the store adds an account, so a new account is probed without
 // waiting for the timer. It never blocks and is safe from any goroutine: a wake sent while another is still pending is
 // the same wake, since the pass it brings reads every account. A wake never probes an account sooner than its window
 // allows, because a pass probes only the probes its attempts and readings leave due.

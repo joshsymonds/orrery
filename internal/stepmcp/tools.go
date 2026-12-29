@@ -1,4 +1,4 @@
-// Package stepmcp exposes the orrery step and cron commands as MCP tools.
+// Package stepmcp exposes the Vada step and cron commands as MCP tools.
 package stepmcp
 
 import (
@@ -378,8 +378,8 @@ func stopHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolHa
 	})
 }
 
-// notLimitedMessage is the message orreryd sends with a failed_precondition refusal of a resume for a step no usage
-// limit holds. It is the text of enginehost.ErrStepNotLimited, which orreryd wraps into that message; stepmcp does not
+// notLimitedMessage is the message vadad sends with a failed_precondition refusal of a resume for a step no usage
+// limit holds. It is the text of enginehost.ErrStepNotLimited, which vadad wraps into that message; stepmcp does not
 // import the enginehost package.
 const notLimitedMessage = "step is not limited"
 
@@ -414,7 +414,7 @@ func resumeHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) Tool
 	}
 }
 
-// isNotLimited reports whether err is orreryd's failed_precondition refusal that the step is not limited.
+// isNotLimited reports whether err is vadad's failed_precondition refusal that the step is not limited.
 func isNotLimited(err error) bool {
 	return connect.CodeOf(err) == connect.CodeFailedPrecondition && strings.Contains(err.Error(), notLimitedMessage)
 }

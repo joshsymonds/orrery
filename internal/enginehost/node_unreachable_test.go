@@ -18,7 +18,7 @@ import (
 
 // unreachableRig is a controller whose host b is the relay fleet's host b: an agent that runs b's holders under b's
 // environment and the fake claude. The controller runs the fake claude too. The store and the writer outlive the managers
-// a test starts over them, as a restarted orreryd's store does.
+// a test starts over them, as a restarted vadad's store does.
 type unreachableRig struct {
 	s      *store.Store
 	path   string

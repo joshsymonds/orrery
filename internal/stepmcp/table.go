@@ -19,7 +19,7 @@ var ErrUnknownTool = errors.New("unknown tool")
 // ErrBadArguments identifies a call rejected before the handler because the arguments are not a JSON object.
 var ErrBadArguments = errors.New("tool arguments must be a JSON object")
 
-// Table is the set of tools orrery serves over MCP, each calling the service it was built with. Its servers serve the
+// Table is the set of tools Vada serves over MCP, each calling the service it was built with. Its servers serve the
 // tools, and a caller that runs one without a connection calls it through Call. Its tools are in name order, the order
 // tools/list lists them.
 type Table struct {
@@ -29,7 +29,7 @@ type Table struct {
 	stepInstructions string
 }
 
-// NewTable returns the table of every tool the orrery MCP server serves: its step tools call steps, and the options set
+// NewTable returns the table of every tool the Vada MCP server serves: its step tools call steps, and the options set
 // the service the cron tools call and the clock retries wait on. A tool name that two tools share is an error.
 func NewTable(steps enginev1connect.StepsClient, opts ...Option) (*Table, error) {
 	set := serverOptions{clock: rpcretry.SystemClock{}}

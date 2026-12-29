@@ -20,7 +20,7 @@ const (
 	testResumeID = "00000000-0000-4000-8000-000000000001"
 )
 
-// testDaemon is the daemon a unit of orreryd hands a session, with every path absolute.
+// testDaemon is the daemon a unit of vadad hands a session, with every path absolute.
 func testDaemon() Daemon {
 	return Daemon{
 		Shell:      testDaemonShell,
@@ -39,7 +39,7 @@ func wantDaemonArgs(login bool, tools, mode string, promptTool, persist, hookEve
 	if login {
 		args = append(args, "-l")
 	}
-	args = append(args, "-c", `exec "$@"`, "orrery-probe", testDaemonClaude,
+	args = append(args, "-c", `exec "$@"`, "vada-probe", testDaemonClaude,
 		"-p",
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
@@ -158,7 +158,7 @@ func TestDaemonCommandEnvIsExactAndSilencesHook(t *testing.T) {
 		t.Errorf("Env =\n%q\nwant\n%q", cmd.Env, want)
 	}
 	if !slices.Contains(cmd.Env, "ORRERY_SUMMARIZER=1") {
-		t.Errorf("Env %q lacks ORRERY_SUMMARIZER=1, so orrery's hook would send events", cmd.Env)
+		t.Errorf("Env %q lacks ORRERY_SUMMARIZER=1, so Vada's hook would send events", cmd.Env)
 	}
 	for _, entry := range cmd.Env {
 		name, _, _ := strings.Cut(entry, "=")

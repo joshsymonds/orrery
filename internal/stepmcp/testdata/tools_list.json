@@ -207,7 +207,7 @@
   },
   {
     "name": "cron_list",
-    "description": "List this session's orrery cron jobs: the jobs CronCreate scheduled through orrery.",
+    "description": "List this session's Vada cron jobs: the jobs CronCreate scheduled through Vada.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {},
@@ -217,7 +217,7 @@
   },
   {
     "name": "cron_delete",
-    "description": "Cancel one of this session's orrery cron jobs by id. Use it instead of CronDelete, which never reaches orrery.",
+    "description": "Cancel one of this session's Vada cron jobs by id. Use it instead of CronDelete, which never reaches Vada.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

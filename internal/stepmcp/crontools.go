@@ -9,13 +9,10 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/vada/internal/cron"
 	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
 )
-
-// cronRefusedAnswer begins every refusal orreryd gives a cron call. The answer is text, not an error, so a tool tells a
-// refusal by this prefix.
-const cronRefusedAnswer = "orrery refused this call"
 
 // cronListArgs is the arguments of cron_list, which takes none. Its input schema is an empty object, and the handler
 // decodes the arguments with decodeArguments, which refuses any key.
@@ -44,14 +41,14 @@ func cronTools(crons enginev1connect.CronsClient) ([]Tool, error) {
 	return []Tool{
 		{
 			Name:        "cron_list",
-			Description: "List this session's orrery cron jobs: the jobs CronCreate scheduled through orrery.",
+			Description: "List this session's Vada cron jobs: the jobs CronCreate scheduled through Vada.",
 			InputSchema: listInput,
 			Handler:     cronListHandler(crons),
 		},
 		{
 			Name: "cron_delete",
-			Description: "Cancel one of this session's orrery cron jobs by id. " +
-				"Use it instead of CronDelete, which never reaches orrery.",
+			Description: "Cancel one of this session's Vada cron jobs by id. " +
+				"Use it instead of CronDelete, which never reaches Vada.",
 			InputSchema: deleteInput,
 			Handler:     cronDeleteHandler(crons),
 		},
@@ -91,7 +88,7 @@ func cronDeleteHandler(crons enginev1connect.CronsClient) ToolHandler {
 // a tool error whose text is the whole answer. An RPC error is a tool error, and so is a nil crons.
 func cronCall(ctx context.Context, crons enginev1connect.CronsClient, toolName, toolInput string) (ToolResult, error) {
 	if crons == nil {
-		return toolFailure(errors.New("orrery cron tools have no orreryd connection")), nil
+		return toolFailure(errors.New("Vada cron tools have no vadad connection")), nil
 	}
 	res, err := crons.CronCall(ctx, connect.NewRequest(&v1.CronCallRequest{
 		ToolName:  toolName,
@@ -100,9 +97,9 @@ func cronCall(ctx context.Context, crons enginev1connect.CronsClient, toolName, 
 	if err != nil {
 		return toolFailure(err), nil
 	}
-	answer := res.Msg.GetReason()
-	if strings.HasPrefix(answer, cronRefusedAnswer) {
-		return ToolResult{Content: []Content{{Type: textContentType, Text: answer}}, IsError: true}, nil
-	}
-	return ToolResult{Content: []Content{{Type: textContentType, Text: answer}}}, nil
+	answer := cron.DisplayReason(res.Msg.GetReason())
+	return ToolResult{
+		Content: []Content{{Type: textContentType, Text: answer}},
+		IsError: strings.HasPrefix(answer, cron.RefusalPrefix),
+	}, nil
 }

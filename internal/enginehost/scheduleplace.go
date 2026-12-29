@@ -100,7 +100,7 @@ func (m *Manager) CheckSelection(ctx context.Context, selection schedule.Selecti
 // PageFolders admits the directories in which the page may start a conversation, as Control.Start does: those under Home on
 // the controller, and those under its own roots on every other host.
 type PageFolders struct {
-	// Controller is the controller's orrery name, and Home the owner's home directory there.
+	// Controller is the controller's Vada name, and Home the owner's home directory there.
 	Controller, Home string
 	// Hosts tells which hosts answer, and Work asks one of them.
 	Hosts map[string]holderhost.Host

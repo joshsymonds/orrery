@@ -111,7 +111,7 @@ func stalledSession(t *testing.T, rig crashRig, dir string) (string, int, holder
 	return id, fakePID(t, dir), holderPids(t, holderDir(t, rig.root, id))
 }
 
-// TestReconcileDrainsOneVersionOlderHolderAfterItsTurn crashes orreryd partway through a trickling turn, so the turn's
+// TestReconcileDrainsOneVersionOlderHolderAfterItsTurn crashes vadad partway through a trickling turn, so the turn's
 // later blocks are only in the holder's spool. The fake holds the turn's last block until the restart has re-adopted
 // the holder of one version older, so the turn is still running then. The restart records the rest of the turn on it,
 // and stops the holder once the turn has ended.

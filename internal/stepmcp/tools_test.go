@@ -717,7 +717,7 @@ func (s *resumeRetrySteps) ResumeStep(
 	defer s.mu.Unlock()
 	s.calls++
 	if s.calls == 1 {
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("orreryd is restarting"))
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("vadad is restarting"))
 	}
 	return connect.NewResponse(&v1.ResumeStepResponse{}), nil
 }

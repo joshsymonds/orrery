@@ -117,7 +117,7 @@ func TestNativeReattachConsumesHandshakeWithoutResubmission(t *testing.T) {
 	}
 }
 
-// A cold resume can prove acceptance on the previous process before Orrery saw its
+// A cold resume can prove acceptance on the previous process before Vada saw its
 // receipt. The following reattach may no longer have that history in its spool.
 type resumedSpool struct {
 	nativeSpool

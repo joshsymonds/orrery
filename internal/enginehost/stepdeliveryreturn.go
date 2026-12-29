@@ -194,7 +194,7 @@ func removeHalfMade(ctx context.Context, host hostexec.Host, wt string) (bool, e
 		return false, fmt.Errorf("inspect abandoned checkout %s: %w", wt, err)
 	}
 	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-		return false, fmt.Errorf("%w: %s is not a checkout orrery made", ErrBadDelivery, wt)
+		return false, fmt.Errorf("%w: %s is not a checkout Vada made", ErrBadDelivery, wt)
 	}
 	if !stepPathAbsent(ctx, host, filepath.Join(wt, ".git")) {
 		return false, nil

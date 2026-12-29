@@ -46,7 +46,7 @@ kill -0 "$daemon" 2>/dev/null
 
 // gradleEnviron returns the environment of the sessions of a Gradle test: the fake gradle as FAKE_GRADLE, a HOME of their
 // own, and a daemon registry both sessions share, as one user's builds share Gradle's. daemonless runs it through
-// GradleEnviron, as orreryd does. The registry's daemon is killed at cleanup, should a test leave it running.
+// GradleEnviron, as vadad does. The registry's daemon is killed at cleanup, should a test leave it running.
 func gradleEnviron(t *testing.T, stateDir string, daemonless bool) []string {
 	t.Helper()
 	bin := t.TempDir()
@@ -205,7 +205,7 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 }
 
 // TestGradleEnvironTakesTheMachinesGradleSettings gives GradleEnviron a machine Gradle directory holding properties and
-// an init script, over a home an earlier orreryd left with its own build lock script in init.d. The home's properties
+// an init script, over a home an earlier vadad left with its own build lock script in init.d. The home's properties
 // are the machine's with the daemon turned off last, even against a machine line that turns it on, and its init.d
 // holds exactly the machine's scripts, so the stale lock script is gone. A second call with a machine that no longer
 // holds the script removes it from the home.
@@ -277,7 +277,7 @@ func TestGradleEnvironTakesTheMachinesGradleSettings(t *testing.T) {
 	}
 }
 
-func TestMachineGradleDirIsInTheOrreryConfigDirectory(t *testing.T) {
+func TestMachineGradleDirIsInTheVadaConfigDirectory(t *testing.T) {
 	t.Parallel()
 	env := func(vars map[string]string) func(string) string { return func(k string) string { return vars[k] } }
 	for _, tc := range []struct {
@@ -301,7 +301,7 @@ func discardGradleLog() *slog.Logger {
 
 // TestGradleEnvironLeavesOutMachineSettingsItCannotRead: the machine's gradle.properties is a link to a file that is
 // gone and its one init script is unreadable. GradleEnviron logs each, writes the home with the daemon off alone and no
-// init script, and returns no error, so a broken optional file does not keep orreryd from starting.
+// init script, and returns no error, so a broken optional file does not keep vadad from starting.
 func TestGradleEnvironLeavesOutMachineSettingsItCannotRead(t *testing.T) {
 	t.Parallel()
 	stateDir, machine := t.TempDir(), t.TempDir()

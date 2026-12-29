@@ -347,7 +347,7 @@ func keep(want map[string]protoreflect.FieldDescriptor, names string, missing fu
 
 func sortedFields(names string) []string { return slices.Sorted(slices.Values(strings.Fields(names))) }
 
-// servedTable returns the table a commissioned session of role gets, with every client orrery gives it.
+// servedTable returns the table a commissioned session of role gets, with every client Vada gives it.
 func servedTable(t *testing.T, role string) *Table {
 	t.Helper()
 	table, err := NewDeliveryTable(unusedDelivery{}, WithDeliveryRole(role),

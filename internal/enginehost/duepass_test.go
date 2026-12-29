@@ -149,7 +149,7 @@ func TestDuePassResumesPastDueStepOnceAtResetPlusGrace(t *testing.T) {
 }
 
 // TestDuePassResumesPastDueStepAfterRestart covers R1: a fresh pass after a restart resumes a step whose reset passed
-// while orreryd was down, and logs no error.
+// while vadad was down, and logs no error.
 func TestDuePassResumesPastDueStepAfterRestart(t *testing.T) {
 	t.Parallel()
 	rig := newStepsRig(t)

@@ -165,7 +165,7 @@ func NewCommand(probe Probe, binary string, environ []string) (Command, error) {
 	if !filepath.IsAbs(binary) {
 		return Command{}, proc.ErrPathNotAbsolute
 	}
-	dir, err := os.MkdirTemp("", "orrery-probe-")
+	dir, err := os.MkdirTemp("", "vada-probe-")
 	if err != nil {
 		return Command{}, fmt.Errorf("capture: create working directory: %w", err)
 	}

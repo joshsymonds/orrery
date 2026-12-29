@@ -45,7 +45,7 @@ func stepMemoryHome(t *testing.T) (string, string) {
 	return home, dir
 }
 
-// TestStepMemoryExcluded checks that every agent Orrery runs on its own behalf names the user CLAUDE.md under
+// TestStepMemoryExcluded checks that every agent Vada runs on its own behalf names the user CLAUDE.md under
 // claudeMdExcludes, which the claude run under HOME and CLAUDE_CONFIG_DIR loads, and that sessions the owner talks to
 // do not. Its subtests run one at a time: in parallel, each one that starts a session takes seconds.
 func TestStepMemoryExcluded(t *testing.T) {
@@ -55,7 +55,7 @@ func TestStepMemoryExcluded(t *testing.T) {
 		environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
 		line := stepMemoryRun(t, environ, dir)
 		want := `{"claudeMdExcludes":["` + filepath.Join(home, ".claude", "CLAUDE.md") + `"]}`
-		want = editSettings(want, testOrrery(t))
+		want = editSettings(want, testVada(t))
 		if cronSettingsArg(t, line) != want {
 			t.Fatalf("step args = %q, want --settings %s", line, want)
 		}
@@ -71,7 +71,7 @@ func TestStepMemoryExcluded(t *testing.T) {
 		}
 		line := stepMemoryRun(t, environ, dir)
 		want := `{"claudeMdExcludes":["` + filepath.Join(configDir, "CLAUDE.md") + `"]}`
-		want = editSettings(want, testOrrery(t))
+		want = editSettings(want, testVada(t))
 		if cronSettingsArg(t, line) != want {
 			t.Fatalf("step args = %q, want --settings %s", line, want)
 		}
@@ -113,7 +113,7 @@ func TestStepMemoryExcluded(t *testing.T) {
 			t.Fatalf("fake claude starts = %q, want one", args)
 		}
 		env := `{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","ORRERY_STAMP_TEST":"whole"}`
-		want := cronSettingsWant(env, testOrrery(t))
+		want := cronSettingsWant(env, testVada(t))
 		if got := cronSettingsArg(t, args[0]); got != want {
 			t.Fatalf("start --settings = %s, want %s", got, want)
 		}

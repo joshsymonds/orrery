@@ -693,6 +693,9 @@ func TestStepStartNativeAssignment(t *testing.T) {
 		}
 		starts := fake.recordedStarts()
 		step := starts[len(starts)-1]
+		if want := "vada-" + h; step.Agent != want {
+			t.Fatalf("inline agent = %q, want %q", step.Agent, want)
+		}
 		role, err := inlineRole(step.Agents, step.Agent)
 		if err != nil || role.Harness != h || role.Model != "requested" || !step.ReadOnly ||
 			checkStepSchema(step.Schema) != nil {
@@ -702,6 +705,16 @@ func TestStepStartNativeAssignment(t *testing.T) {
 		if _, err := client.StartStep(t.Context(), req); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Fatalf("ambiguous assignment: %v", err)
 		}
+	}
+}
+
+// A saved step carries its original agent name and the inline definition keyed by that name.
+func TestLegacyStepAssignmentKeepsItsProvider(t *testing.T) {
+	t.Parallel()
+	const agents = `{"orrery-muse":{"harness":"muse","model":"requested","prompt":"keep this"}}`
+	role, err := inlineRole(agents, "orrery-muse")
+	if err != nil || role.Harness != "muse" || role.Model != "requested" || role.Prompt != "keep this" {
+		t.Fatalf("saved assignment %+v, err %v", role, err)
 	}
 }
 

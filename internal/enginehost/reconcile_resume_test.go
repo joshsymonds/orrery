@@ -93,7 +93,7 @@ func requireResumed(t *testing.T, s *store.Store, path, id, dir string, sink *fa
 	if len(texts) == 0 || texts[len(texts)-1] != "Resume working." {
 		t.Fatalf("prompts of session %s = %q, want the last to be Resume working.", id, texts)
 	}
-	want := Notice{Session: id, Dir: dir, State: "interrupted", Body: "orreryd restarted during the turn; resumed it"}
+	want := Notice{Session: id, Dir: dir, State: "interrupted", Body: "vadad restarted during the turn; resumed it"}
 	if got := sink.got(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("notices after the restart = %+v, want exactly [%+v]", got, want)
 	}

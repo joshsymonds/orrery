@@ -222,7 +222,7 @@ func TestCronDeliverManagerFailedRowWaits(t *testing.T) {
 		t.Fatalf("fake claude starts = %q, want the start only: a failed session starts no process", args)
 	}
 	got := enginePromptsOf(t, historyOf(t, path, id))
-	// The DIE Say carried no prompt id, so it is stored under the one orreryd minted for it, with sender owner.
+	// The DIE Say carried no prompt id, so it is stored under the one vadad minted for it, with sender owner.
 	if len(got) != 2 || got[1].PromptID == "" {
 		t.Fatalf("prompts after a refused DeliverCron = %+v, want the start's and the DIE Say's", got)
 	}

@@ -59,7 +59,7 @@ func stalledTextTrigger() func([]store.EngineOp) bool {
 	}
 }
 
-// restartOver ends the manager of rig as a crash leaves it, then restarts orreryd over the same store and state dir with
+// restartOver ends the manager of rig as a crash leaves it, then restarts vadad over the same store and state dir with
 // its writer storing through spy, and runs its Reconcile. It returns the notices the restart sent.
 func restartOver(t *testing.T, rig crashRig, spy *textSpy) *fakeSink {
 	t.Helper()
@@ -152,7 +152,7 @@ func TestDrainStoresDieTurnWrittenWhileDownOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read row of session %s: %v", id, err)
 	}
-	// orreryd goes down with its session detached, so the holder and its child run on with no controller.
+	// vadad goes down with its session detached, so the holder and its child run on with no controller.
 	rig.manager.Close()
 	dieLine := []byte(`{"type":"user","message":{"role":"user","content":"DIE"}}` + "\n")
 	writeAsController(t, holderSocket(t, rig.root, id), row.ReplayFrom, "die-prompt", dieLine)
@@ -199,7 +199,7 @@ func TestDrainKilledHolderStoresStalledTextAndResumesTurn(t *testing.T) {
 	waitUntil(t, engineOf(rig.manager), "the store refuses the batch of fake stalling 1", rig.crash.isRefusing)
 	pid := fakePID(t, dir)
 	pids := holderPids(t, holderDir(t, rig.root, id))
-	// orreryd goes down with its session detached, so nothing removes the holder's directory when the holder dies.
+	// vadad goes down with its session detached, so nothing removes the holder's directory when the holder dies.
 	rig.manager.Close()
 	running, err := holder.Running(pids.Holder, pids.HolderStart)
 	if err != nil || !running {
@@ -235,12 +235,12 @@ func TestDrainOfAWorkingTurnWhoseChildDiedRecordsItFailed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	// The store refuses the stalled text, so the row is still working when orreryd goes down.
+	// The store refuses the stalled text, so the row is still working when vadad goes down.
 	waitUntil(t, engineOf(rig.manager), "the store refuses the batch of fake stalling 1", rig.crash.isRefusing)
 	pid := fakePID(t, dir)
 	pids := holderPids(t, holderDir(t, rig.root, id))
 	rig.manager.Close()
-	// The child dies while orreryd is down, so its holder writes an exit record of its own end and ends.
+	// The child dies while vadad is down, so its holder writes an exit record of its own end and ends.
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill fake claude %d: %v", pid, err)
 	}

@@ -32,7 +32,7 @@ const (
 	cliFormLogin       = "login"
 	cliFormPlain       = "plain"
 	cliGuardPlain      = "guard-plain"
-	cliTempPattern     = "orrery-capture-"
+	cliTempPattern     = "vada-capture-"
 	cliRawDirMode      = 0o700
 	cliRawFileMode     = 0o600
 	cliFixtureDirMode  = 0o750
@@ -310,7 +310,7 @@ func (set *cliSettingsSet) workingDir(probe Probe) (dir, resume string, err erro
 		}
 		return source.dir, resume, nil
 	}
-	dir, err = os.MkdirTemp("", "orrery-probe-")
+	dir, err = os.MkdirTemp("", "vada-probe-")
 	if err != nil {
 		return "", "", fmt.Errorf("capture: create working directory: %w", err)
 	}

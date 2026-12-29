@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	dir, err := os.MkdirTemp("", "orrery-fakeclaude-")
+	dir, err := os.MkdirTemp("", "vada-fakeclaude-")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "make fake claude directory: %v\n", err)
 		os.Exit(1)

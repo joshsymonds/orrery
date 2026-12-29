@@ -49,7 +49,7 @@ type PaneQuestion struct {
 }
 
 // PaneQuestions reads the panes' questions, declines them and reports a pane seen to the notice router, each pane named
-// by its id on host, the orrery name of the host that runs it. PaneQuestion returns an error wrapping ErrNoPane when
+// by its id on host, the Vada name of the host that runs it. PaneQuestion returns an error wrapping ErrNoPane when
 // host's tmux lists no pane with that id. DeclinePane sends the pane its guarded Escape for the question whose
 // protocol.QuestionHash is questionHash. Its errors wrap ErrQuestionNotOpen when the guard refuses, and ErrPaneInMode
 // when the pane is in a tmux mode. PaneSeen reports the pane seen at seen to the notice router, which ends the pane's

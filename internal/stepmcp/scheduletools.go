@@ -201,7 +201,7 @@ func scheduleTools(set serverOptions) ([]Tool, error) {
 }
 
 // scheduleCaller answers the schedule tools with client. A call that a second try cannot repeat is tried again across an
-// orreryd restart, and any other only while it was never sent.
+// vadad restart, and any other only while it was never sent.
 type scheduleCaller struct {
 	client orreryv1connect.SchedulesClient
 	clock  rpcretry.Clock

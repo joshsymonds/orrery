@@ -12,6 +12,7 @@ import (
 
 	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -22,7 +23,7 @@ const cronZoneOffset = 9 * 3600
 const cronTestSession = "session-1"
 
 // cronRefusalPrefix begins every refusal the cron answers give.
-const cronRefusalPrefix = "orrery refused this call, so nothing was scheduled or canceled: "
+const cronRefusalPrefix = "Vada refused this call, so nothing was scheduled or canceled: "
 
 // cronTestZone returns the zone the cron tests read times in: a fixed zone that is not UTC.
 func cronTestZone() *time.Location {
@@ -215,5 +216,20 @@ func TestCronTakeoverServiceNeedsSession(t *testing.T) {
 		if got := connect.CodeOf(err); got != tc.want {
 			t.Errorf("%s: code %v (err %v), want %v", tc.name, got, err, tc.want)
 		}
+	}
+}
+
+// Older MCP servers recognize a refusal only by the first words of the RPC response.
+func TestCronRefusalReachesLegacyClient(t *testing.T) {
+	t.Parallel()
+	service := cronService{crons: NewCronAnswers(CronAnswersConfig{})}
+	req := connect.NewRequest(&v1.CronCallRequest{ToolName: "CronDelete", ToolInput: "{}"})
+	req.Header().Set(protocol.HeaderSession, cronTestSession)
+	res, err := service.CronCall(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Msg.GetReason(); !strings.HasPrefix(got, "orrery refused this call") {
+		t.Fatalf("legacy client would count %q as a success", got)
 	}
 }

@@ -25,6 +25,7 @@ type restartRow struct {
 }
 
 // restartRows returns one row for each state Reconcile handles. Each row starts with one unfinished text block.
+// Keep the interruption reason from an older daemon to check that reconciliation preserves stored text.
 func restartRows() []restartRow {
 	return []restartRow{
 		{id: "working", state: "working"},
@@ -115,8 +116,8 @@ func TestReconcileInterruptsTurnsAndClearsTextOfRowsWithoutProcess(t *testing.T)
 	}
 
 	requireEngineRows(t, s, map[string]restartRow{
-		"working":     {state: "interrupted", reason: "orreryd restarted during the turn"},
-		"waiting":     {state: "interrupted", reason: "orreryd restarted during the turn"},
+		"working":     {state: "interrupted", reason: "vadad restarted during the turn"},
+		"waiting":     {state: "interrupted", reason: "vadad restarted during the turn"},
 		"done":        {state: "done"},
 		"stopped":     {state: "stopped"},
 		"failed":      {state: "failed", reason: "spawn failed"},
@@ -127,8 +128,8 @@ func TestReconcileInterruptsTurnsAndClearsTextOfRowsWithoutProcess(t *testing.T)
 	}
 
 	wantNotices := map[string]Notice{
-		"working": {Session: "working", Dir: "/work", State: "interrupted", Body: "orreryd restarted during the turn"},
-		"waiting": {Session: "waiting", Dir: "/work", State: "interrupted", Body: "orreryd restarted during the turn"},
+		"working": {Session: "working", Dir: "/work", State: "interrupted", Body: "vadad restarted during the turn"},
+		"waiting": {Session: "waiting", Dir: "/work", State: "interrupted", Body: "vadad restarted during the turn"},
 	}
 	got := sink.got()
 	if len(got) != len(wantNotices) {
@@ -340,13 +341,13 @@ func TestReconcileSettlesStepRowSilently(t *testing.T) {
 	}
 
 	requireEngineRows(t, s, map[string]restartRow{
-		"step":   {state: "interrupted", reason: "orreryd restarted during the turn"},
-		"engine": {state: "interrupted", reason: "orreryd restarted during the turn"},
+		"step":   {state: "interrupted", reason: "vadad restarted during the turn"},
+		"engine": {state: "interrupted", reason: "vadad restarted during the turn"},
 	})
 	if n := countRows(t, path, "engine_text"); n != 0 {
 		t.Fatalf("unfinished text rows after Reconcile = %d, want 0", n)
 	}
-	want := Notice{Session: "engine", Dir: "/work", State: "interrupted", Body: "orreryd restarted during the turn"}
+	want := Notice{Session: "engine", Dir: "/work", State: "interrupted", Body: "vadad restarted during the turn"}
 	if got := sink.got(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("notices = %+v, want exactly [%+v]", got, want)
 	}
@@ -355,8 +356,8 @@ func TestReconcileSettlesStepRowSilently(t *testing.T) {
 // settledRestartRows returns the state, question and reason each restartRows row holds after Reconcile.
 func settledRestartRows() map[string]restartRow {
 	return map[string]restartRow{
-		"working":     {state: "interrupted", reason: "orreryd restarted during the turn"},
-		"waiting":     {state: "interrupted", reason: "orreryd restarted during the turn"},
+		"working":     {state: "interrupted", reason: "vadad restarted during the turn"},
+		"waiting":     {state: "interrupted", reason: "vadad restarted during the turn"},
 		"done":        {state: "done"},
 		"stopped":     {state: "stopped"},
 		"failed":      {state: "failed", reason: "spawn failed"},
@@ -369,8 +370,8 @@ func settledRestartRows() map[string]restartRow {
 func requireRestartNotices(t *testing.T, sink *fakeSink) {
 	t.Helper()
 	wantNotices := map[string]Notice{
-		"working": {Session: "working", Dir: "/work", State: "interrupted", Body: "orreryd restarted during the turn"},
-		"waiting": {Session: "waiting", Dir: "/work", State: "interrupted", Body: "orreryd restarted during the turn"},
+		"working": {Session: "working", Dir: "/work", State: "interrupted", Body: "vadad restarted during the turn"},
+		"waiting": {Session: "waiting", Dir: "/work", State: "interrupted", Body: "vadad restarted during the turn"},
 	}
 	got := sink.got()
 	if len(got) != len(wantNotices) {
@@ -497,7 +498,7 @@ func (r mixedRow) skipped() bool {
 // settled returns the state, question and reason a restart leaves row with.
 func (r mixedRow) settled() restartRow {
 	if r.turning() {
-		return restartRow{state: "interrupted", reason: "orreryd restarted during the turn"}
+		return restartRow{state: "interrupted", reason: "vadad restarted during the turn"}
 	}
 	return restartRow{state: r.state, question: r.question, reason: r.reason}
 }
@@ -652,7 +653,7 @@ func TestReconcileSettlesMixedRowsInOneWrite(t *testing.T) {
 	for _, row := range rows {
 		if row.turning() && row.kind == store.KindEngine {
 			wantNotices[row.id] = Notice{Session: row.id, Dir: "/work", State: "interrupted",
-				Body: "orreryd restarted during the turn"}
+				Body: "vadad restarted during the turn"}
 		}
 	}
 	got := sink.got()

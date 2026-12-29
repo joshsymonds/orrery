@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestOldNoticeCallsGoneEngine checks that orreryd's engine handler no longer serves the Notices calls. It builds the
+// TestOldNoticeCallsGoneEngine checks that vadad's engine handler no longer serves the Notices calls. It builds the
 // handler the way the session socket mounts it, and POSTs each call to its path. Each answers what a POST to a path the
 // handler never served answers: the same status and the same body.
 func TestOldNoticeCallsGoneEngine(t *testing.T) {

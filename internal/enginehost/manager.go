@@ -100,11 +100,11 @@ var ErrCallerFailed = errors.New("session failed and waits for its owner's next 
 var errManagerClosed = errors.New("session manager is closed")
 
 // denyMessage is the message a permission request denied through Answer gives the session.
-const denyMessage = "The orrery host denied this request."
+const denyMessage = "The Vada host denied this request."
 
 // stepDenyMessage is the message a step's request is denied with. A step has nobody to answer it, so the
 // message tells the step to give its answer as the structured return.
-const stepDenyMessage = "The orrery host does not answer questions in a step. Do not ask; give your answer as the structured return."
+const stepDenyMessage = "The Vada host does not answer questions in a step. Do not ask; give your answer as the structured return."
 
 // ownerSpokeMessage is the denial each open request gets when the owner sends a message or an interrupt instead of
 // answering it, so the session reads the message instead of waiting on the request.
@@ -117,7 +117,7 @@ const closeWait = 5 * time.Second
 const defaultIdleAfter = 10 * time.Minute
 
 // interruptedReason is the reason a session whose turn was running when Close stopped the manager records.
-const interruptedReason = "orreryd stopped during the turn"
+const interruptedReason = "vadad stopped during the turn"
 
 // NoticeSink receives the notices the owner is told about, the changes that end them, and the seen reports that clear
 // them. *Notifier satisfies it.
@@ -207,7 +207,7 @@ type Config struct {
 
 	// HostName names the controller. Existing rows without a host retain this locality.
 	HostName string
-	// Hosts holds the hosts sessions run on, by orrery name, the controller's own, HostName, among them. A session that
+	// Hosts holds the hosts sessions run on, by Vada name, the controller's own, HostName, among them. A session that
 	// runs on one is launched through its holderhost.Host.
 	Hosts map[string]holderhost.Host
 
@@ -571,7 +571,7 @@ func hostReachable(host holderhost.Host) bool {
 	return reachable
 }
 
-// SessionReach is the reach of a session: the orrery name of the host its row names, and whether that host reads reachable
+// SessionReach is the reach of a session: the Vada name of the host its row names, and whether that host reads reachable
 // now (see holderhost.Host.Reach). A host that names no host this controller runs sessions on reads unreachable.
 type SessionReach struct {
 	Host      string
@@ -594,7 +594,7 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 
 // StartRequest is what Start needs: the directory the session runs in, its first prompt, and the model alias it runs.
 // An empty Harness and Model select the controller's conversation default. An empty ID mints a session id.
-// Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the orrery
+// Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the Vada
 // name of the host the session runs on. Empty selects the configured default or the controller.
 //
 // Title titles the session, and Effort replaces the effort that the harness and model select, when they are set. With is
@@ -731,7 +731,7 @@ func (req StartRequest) with(id string) []store.EngineOp {
 }
 
 // recordUnlaunched records that the stored session id in dir failed to launch on host with cause. A launch that Close ended
-// has not failed: the row stays as it is stored, and the next orreryd goes on from it.
+// has not failed: the row stays as it is stored, and the next vadad goes on from it.
 func (m *Manager) recordUnlaunched(ctx context.Context, id, dir string, host holderhost.Host, cause error) error {
 	if open := m.checkOpen() == nil; open || !m.leavesRunning(host) {
 		return m.recordFailed(ctx, id, dir, cause, store.EngineUnstartedDiscard{ID: id})
@@ -2253,7 +2253,7 @@ func (m *Manager) awaitStopping(ctx context.Context, id string) error {
 	}
 }
 
-// placedHost is a host a process runs on: the orrery name a row stores for it, and the host itself.
+// placedHost is a host a process runs on: the Vada name a row stores for it, and the host itself.
 type placedHost struct {
 	name string
 	host holderhost.Host
@@ -2563,7 +2563,7 @@ func (m *Manager) submitOpening(ctx context.Context, live *liveSession, opening 
 }
 
 // endOpening ends the session of live, whose opening prompt was not sent. A session that Close detaches from is left running,
-// for the next orreryd to send it the prompt.
+// for the next vadad to send it the prompt.
 func (m *Manager) endOpening(live *liveSession) error {
 	if m.checkOpen() != nil {
 		return m.endClosed(live, false, live.sess)
@@ -2575,7 +2575,7 @@ func (m *Manager) endOpening(live *liveSession) error {
 }
 
 // endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. The next
-// orreryd takes over a holder that is re-adopted or has its opening prompt stored, so such a holder that Close detaches from is
+// vadad takes over a holder that is re-adopted or has its opening prompt stored, so such a holder that Close detaches from is
 // detached, as Close does. Any other process is stopped.
 func (m *Manager) endClosed(live *liveSession, readopted bool, sess *session.Attached) error {
 	var err error
@@ -2914,7 +2914,7 @@ func unwrittenPrompts(prompts []store.HolderPrompt, written []string) []store.Ho
 
 // Close stops every live session and waits up to 5 s for each to record its state. With a holder scope, or for a
 // session on another host, Close detaches each session instead, so its holder and child keep running, and it records
-// nothing for the session: the row keeps the state and unfinished text its events gave it, for a later orreryd to
+// nothing for the session: the row keeps the state and unfinished text its events gave it, for a later vadad to
 // re-adopt where its stored offsets say. Without a holder scope, a session on a host that keeps its holders' spools
 // here (see spoolHost) whose turn was running is recorded interrupted, and every such session loses its unfinished
 // text. It then cancels any write a pump still has blocked and waits for the pumps to return, and for the stops of the

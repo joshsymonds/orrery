@@ -81,7 +81,7 @@ func blockTrigger(text string) func([]store.EngineOp) bool {
 }
 
 // crashRig is a manager whose writer stores through crash, to the store s at path. Its sessions run their holders under
-// the fake systemd-run in root, as an orreryd with a holder scope does.
+// the fake systemd-run in root, as vadad does with a holder scope.
 type crashRig struct {
 	manager *Manager
 	store   *store.Store

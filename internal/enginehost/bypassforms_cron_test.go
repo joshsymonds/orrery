@@ -8,11 +8,11 @@ import (
 )
 
 // requireBypassFormsGone fails the test when text names a cron command, the form the cron texts named before the tool
-// table. It also fails the test when text does not name each of tools both by its name and as `orrery tool` with that
+// table. It also fails the test when text does not name each of tools both by its name and as `vada tool` with that
 // name.
 func requireBypassFormsGone(t *testing.T, text string, tools ...string) {
 	t.Helper()
-	removed := []string{"orrery cron list", "orrery cron delete"}
+	removed := []string{"orrery cron list", "orrery cron delete", "vada cron list", "vada cron delete"}
 	for _, form := range removed {
 		if strings.Contains(text, form) {
 			t.Errorf("text %q names the removed form %q", text, form)

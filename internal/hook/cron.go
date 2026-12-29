@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/vada/internal/cron"
 	"github.com/joshsymonds/vada/internal/engine/wire"
 	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
@@ -35,7 +36,7 @@ type cronOutput struct {
 }
 
 // Cron answers one PreToolUse hook for a cron tool. It reads the hook's JSON from stdin, asks client to take the call
-// over with a deadline of wait, and writes one deny decision to stdout whose reason is orreryd's answer. Any failure,
+// over with a deadline of wait, and writes one deny decision to stdout whose reason is vadad's answer. Any failure,
 // an unreadable or malformed hook input, an RPC error or a deadline that passes with no answer, writes a deny whose
 // reason says the job was not scheduled. Cron always writes exactly one decision, so the hook never denies silently.
 // It returns an error only when the decision cannot be written to stdout.
@@ -64,9 +65,9 @@ func cronReason(ctx context.Context, stdin io.Reader, client enginev1connect.Cro
 		ToolInput: string(in.ToolInput),
 	}))
 	if err != nil {
-		return notScheduled("could not reach orreryd", err, in.ToolName)
+		return notScheduled("could not reach vadad", err, in.ToolName)
 	}
-	return resp.Msg.GetReason()
+	return cron.DisplayReason(resp.Msg.GetReason())
 }
 
 // notScheduled returns the reason of a call that got no answer. It says the job was not scheduled, names cause, and
@@ -76,7 +77,7 @@ func notScheduled(what string, cause error, tool string) string {
 	if tool != "" {
 		again = "Call " + tool + " again."
 	}
-	return fmt.Sprintf("orrery %s, so the job was not scheduled (%v). %s", what, cause, again)
+	return fmt.Sprintf("Vada %s, so the job was not scheduled (%v). %s", what, cause, again)
 }
 
 // writeDeny writes the deny decision with reason to stdout as one JSON line.

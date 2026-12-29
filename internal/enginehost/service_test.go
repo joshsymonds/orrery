@@ -24,7 +24,7 @@ import (
 	"github.com/joshsymonds/vada/internal/roles"
 )
 
-// The Manager must satisfy Commands, or orreryd cannot serve it.
+// The Manager must satisfy Commands, or vadad cannot serve it.
 var _ Commands = (*Manager)(nil)
 
 // call is one Commands method invocation with the arguments it received.

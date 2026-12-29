@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// Daemon is what the orreryd user unit gives a session it starts: the owner's login shell, the claude
+// Daemon is what the vadad user unit gives a session it starts: the owner's login shell, the claude
 // and tmux binaries (absolute, symlinks resolved), and the user unit's HOME, USER, LANG and
 // XDG_RUNTIME_DIR.
 type Daemon struct {
@@ -25,7 +25,7 @@ type Daemon struct {
 	RuntimeDir string
 }
 
-// NewDaemon returns what the orreryd user unit gives a session. claude and tmux are found with lookPath
+// NewDaemon returns what the vadad user unit gives a session. claude and tmux are found with lookPath
 // and resolved with evalSymlinks, so their directories are the package directories the unit's PATH holds. Shell, Home and User come from the passwd entry
 // whose uid field equals uid. Lang is LANG from environ, and RuntimeDir is XDG_RUNTIME_DIR from environ,
 // else /run/user/<uid> as systemd sets it. An error names the piece that is missing, with no Daemon.
@@ -107,9 +107,9 @@ func environValue(environ []string, name string) string {
 	return ""
 }
 
-// DaemonCommand returns the command that starts probe the way orreryd starts a session: through the
+// DaemonCommand returns the command that starts probe the way vadad starts a session: through the
 // owner's shell, in the login form when login is true, from a bare environment that holds only the
-// daemon's PATH, HOME, USER, LANG and XDG_RUNTIME_DIR, with orrery's hook silenced by its marker. The
+// daemon's PATH, HOME, USER, LANG and XDG_RUNTIME_DIR, with Vada's hook silenced by its marker. The
 // owner's settings and hooks stay on. dir is the probe's working directory, which the caller creates
 // and removes; resume, when non-empty, is the session id to resume. An error is returned, with no
 // Command, when a path is not absolute, dir is empty, or probe.ResumeOf is set without a resume id.
@@ -127,7 +127,7 @@ func DaemonCommand(probe Probe, daemon Daemon, login bool, dir, resume string) (
 	if probe.ResumeOf != "" && resume == "" {
 		return Command{}, fmt.Errorf("capture: probe %s resumes %s without a resume id", probe.Name, probe.ResumeOf)
 	}
-	args := session.ShellArgs(login, "orrery-probe", daemon.Claude, "-p",
+	args := session.ShellArgs(login, "vada-probe", daemon.Claude, "-p",
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
 		"--include-partial-messages",

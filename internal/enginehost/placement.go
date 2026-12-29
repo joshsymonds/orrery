@@ -100,11 +100,11 @@ var _ Reacher = (*fleethost.Host)(nil)
 
 // HostPlacer places work on the host it names, and names the default host, which work naming no host takes.
 type HostPlacer interface {
-	// Place returns the orrery name of the host that work naming named runs on. A name that is none of the controller,
+	// Place returns the Vada name of the host that work naming named runs on. A name that is none of the controller,
 	// its aliases or the listed hosts fails with an error matching ErrUnknownHost. A listed host is placed whether or not
 	// its agent reads reachable now: work queued for it waits in its inbox until the host answers.
 	Place(named string) (string, error)
-	// Default returns the orrery name of the default host, which work naming no host takes. Empty means the controller.
+	// Default returns the Vada name of the default host, which work naming no host takes. Empty means the controller.
 	Default() string
 }
 
@@ -134,7 +134,7 @@ func NewPlacement(cfg PlacementConfig) *Placement {
 // Compile-time check that *Placement is a HostPlacer.
 var _ HostPlacer = (*Placement)(nil)
 
-// Place returns the orrery name of the host that work naming named runs on. Work that names no host takes the default,
+// Place returns the Vada name of the host that work naming named runs on. Work that names no host takes the default,
 // or the controller when none is set. The controller and its aliases place the controller. A listed host places its name
 // whether or not its agent reads reachable now: work queued for it waits in its inbox and lands when the host returns, so
 // an unheard host is placed as a heard one is. A name that is none of these fails with an error matching ErrUnknownHost.
@@ -152,7 +152,7 @@ func (p *Placement) Place(named string) (string, error) {
 	return named, nil
 }
 
-// Default returns the orrery name of the default host that Place places work naming no host on. A default that is the
+// Default returns the Vada name of the default host that Place places work naming no host on. A default that is the
 // controller or one of its aliases is the controller's name. Empty means no default is set. Default does not read reach.
 func (p *Placement) Default() string {
 	switch {

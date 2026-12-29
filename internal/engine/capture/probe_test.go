@@ -261,8 +261,8 @@ func TestCommandDirFreshEmptyAndDistinct(t *testing.T) {
 		t.Fatalf("two calls share working directory %q", first.Dir)
 	}
 	for _, cmd := range []Command{first, second} {
-		if !strings.HasPrefix(filepath.Base(cmd.Dir), "orrery-probe-") {
-			t.Errorf("Dir %q does not carry the orrery-probe- prefix", cmd.Dir)
+		if !strings.HasPrefix(filepath.Base(cmd.Dir), "vada-probe-") {
+			t.Errorf("Dir %q does not carry the vada-probe- prefix", cmd.Dir)
 		}
 		info, err := os.Stat(cmd.Dir)
 		if err != nil {

@@ -176,7 +176,7 @@ exec '` + shell + `' "$@"
 	if err := exectest.Write(wrapper, []byte(script), 0o700); err != nil {
 		return Daemon{}, err
 	}
-	return Daemon{Shell: wrapper, Claude: path, Tmux: path, Home: dir, User: "orrery", Lang: "C", RuntimeDir: dir}, nil
+	return Daemon{Shell: wrapper, Claude: path, Tmux: path, Home: dir, User: "vada", Lang: "C", RuntimeDir: dir}, nil
 }
 
 // cliFailingDaemon returns a Config.Daemon that always fails.

@@ -23,7 +23,7 @@ import (
 // repository, or a writing step that names no owned path.
 var ErrBadOwned = errors.New("step owned paths are refused")
 
-// ErrNoCaller reports a step start whose caller resolves to no orrery session, or a call that carries no caller header,
+// ErrNoCaller reports a step start whose caller resolves to no Vada session, or a call that carries no caller header,
 // so the step's end would have nowhere to go.
 var ErrNoCaller = errors.New(
 	"a step is started from a Vada session, a pane or a headless session, where the step's end can return; " +
@@ -37,8 +37,8 @@ const stepDefaultDone = "done"
 // is refused with ErrBadOwned. A read-only step runs in a detached worktree at Revision, which is removed when the step
 // ends. Revision names the start commit and empty means HEAD. DoneValue empty means "done". Caller is the session or
 // pane that started the step, which the step is stored with (see store.StepAdd). A non-zero Caller that names no
-// sessions row is refused with ErrNoCaller, and a zero Caller is an in-process start. Host is the orrery name of the
-// host the start names, which the Steps service sets from the call's host field. Arrived is the orrery name of the host
+// sessions row is refused with ErrNoCaller, and a zero Caller is an in-process start. Host is the Vada name of the
+// host the start names, which the Steps service sets from the call's host field. Arrived is the Vada name of the host
 // the call arrived as, which the service sets from its host header. A start runs on the host startTarget picks from Host,
 // the default host, Arrived and the Steps' own host, in that order.
 //
@@ -75,7 +75,7 @@ type StepStart struct {
 	Purpose   string
 	Caller    store.Caller
 	Host      string
-	Arrived   string // the orrery name of the host the start call arrived as, or "" when it arrived as none
+	Arrived   string // the Vada name of the host the start call arrived as, or "" when it arrived as none
 }
 
 // StepStore reads the step rows Steps reports, the turn ends their sessions stored, whether their sessions did work (see

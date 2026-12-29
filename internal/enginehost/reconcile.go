@@ -20,8 +20,8 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// restartedReason is the reason a session whose turn was running when orreryd restarted is recorded interrupted with.
-const restartedReason = "orreryd restarted during the turn"
+// restartedReason is the reason a session whose turn was running when vadad restarted is recorded interrupted with.
+const restartedReason = "vadad restarted during the turn"
 
 // clearTimeout bounds the re-adoption, or the holder.Clear, of one session's holder directory in Reconcile.
 const clearTimeout = 10 * time.Second
@@ -35,7 +35,7 @@ const holderStopWait = holder.StopTimeout + clearTimeout
 const resumePrompt = "Resume working."
 
 // resumedBody is the body of the notice that tells the owner a restart resumed the turn it interrupted.
-const resumedBody = "orreryd restarted during the turn; resumed it"
+const resumedBody = "vadad restarted during the turn; resumed it"
 
 // Reconcile first reads the quiet sessions and holds each from resume (see readQuiet). It then goes through the holder
 // directories under the manager's state directory whose session has no pump in this manager. Each such holder is

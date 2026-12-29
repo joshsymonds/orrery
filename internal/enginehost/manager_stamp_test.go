@@ -103,7 +103,7 @@ func TestStartWithStampPassesStampSettingsAndResumeKeepsThem(t *testing.T) {
 	if len(args) != 2 {
 		t.Fatalf("fake claude starts = %q, want two", args)
 	}
-	want := cronSettingsWant(`{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","ORRERY_STAMP_TEST":"whole"}`, testOrrery(t))
+	want := cronSettingsWant(`{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","ORRERY_STAMP_TEST":"whole"}`, testVada(t))
 	for i, line := range args {
 		if got := cronSettingsArg(t, line); got != want {
 			t.Fatalf("start %d --settings = %s, want %s", i, got, want)
@@ -149,7 +149,7 @@ func TestStepInLinkedWorktreeOfStampedCheckoutPassesStampSettings(t *testing.T) 
 	if len(args) != 1 {
 		t.Fatalf("fake claude starts = %q, want one", args)
 	}
-	want := editSettings(stampStepSettings(home), testOrrery(t))
+	want := editSettings(stampStepSettings(home), testVada(t))
 	if cronSettingsArg(t, args[0]) != want {
 		t.Fatalf("step args = %q, want --settings %s", args[0], want)
 	}
@@ -186,7 +186,7 @@ func TestStartWithoutStampPassesCronHookSettings(t *testing.T) {
 	if len(args) != 1 {
 		t.Fatalf("fake claude starts = %q, want one", args)
 	}
-	if got, want := cronSettingsArg(t, args[0]), cronSettingsWant("", testOrrery(t)); got != want {
+	if got, want := cronSettingsArg(t, args[0]), cronSettingsWant("", testVada(t)); got != want {
 		t.Fatalf("start --settings = %s, want %s", got, want)
 	}
 }

@@ -90,7 +90,7 @@ func restartWithLosses(t *testing.T, rig crashRig, d *telemetry.Daemon) *Manager
 	return newLossManager(t, rig.store, writer, fakeSystemdRunPath(t), rig.root, d)
 }
 
-// TestHolderLostCountsGoneWorkingEngineHolder ends the holder of a working engine row while orreryd is down. The
+// TestHolderLostCountsGoneWorkingEngineHolder ends the holder of a working engine row while vadad is down. The
 // restart finds the holder gone, so its re-adoption counts one holder loss, and the row is drained and resumed.
 func TestHolderLostCountsGoneWorkingEngineHolder(t *testing.T) {
 	t.Parallel()
@@ -124,7 +124,7 @@ func TestHolderLostCountsGoneWorkingEngineHolder(t *testing.T) {
 	}
 }
 
-// TestHolderLostCountsUnattachableEngineHolder stops the holder of a working engine row with SIGSTOP while orreryd is
+// TestHolderLostCountsUnattachableEngineHolder stops the holder of a working engine row with SIGSTOP while vadad is
 // down, so its hello never comes. The restart stops that holder and drains it, which counts one holder loss.
 func TestHolderLostCountsUnattachableEngineHolder(t *testing.T) {
 	t.Parallel()
@@ -175,7 +175,7 @@ func TestHolderLostCountsUnattachableEngineHolder(t *testing.T) {
 	}
 }
 
-// TestHolderLostCountsUnattachableStepHolder stops the holder of a working step with SIGSTOP while orreryd is down. The
+// TestHolderLostCountsUnattachableStepHolder stops the holder of a working step with SIGSTOP while vadad is down. The
 // restart clears that step's holder without draining it, which counts one holder loss.
 func TestHolderLostCountsUnattachableStepHolder(t *testing.T) {
 	t.Parallel()
@@ -205,7 +205,7 @@ func TestHolderLostCountsUnattachableStepHolder(t *testing.T) {
 	}
 }
 
-// TestHolderLostCountsNothingForFailedRow releases the holder of a row that failed while orreryd was down. The row is
+// TestHolderLostCountsNothingForFailedRow releases the holder of a row that failed while vadad was down. The row is
 // cleared without re-adoption, which counts no holder loss.
 func TestHolderLostCountsNothingForFailedRow(t *testing.T) {
 	t.Parallel()
@@ -237,7 +237,7 @@ func TestHolderLostCountsNothingForFailedRow(t *testing.T) {
 	}
 }
 
-// TestHolderLostCountsNothingForReadoptedHolder leaves the holder of a working engine row running while orreryd is
+// TestHolderLostCountsNothingForReadoptedHolder leaves the holder of a working engine row running while vadad is
 // down. The restart re-adopts it, which counts no holder loss.
 func TestHolderLostCountsNothingForReadoptedHolder(t *testing.T) {
 	t.Parallel()

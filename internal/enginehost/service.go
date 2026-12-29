@@ -92,7 +92,7 @@ type ServeConfig struct {
 	// ClientInbox is the client inbox's handler parts, which serve the Devices and Inbox services. A nil ClientInbox
 	// refuses every Devices and Inbox RPC as unavailable.
 	ClientInbox *clientinbox.Handlers
-	// CallerHost is the orrery name of the host whose panes a call on this listener comes from. ServeWith sets it as the
+	// CallerHost is the Vada name of the host whose panes a call on this listener comes from. ServeWith sets it as the
 	// Orrery-Host of each request, over any Orrery-Host the request sent, and sends no Orrery-Host when it is empty.
 	CallerHost string
 	Options    []connect.HandlerOption

@@ -11,7 +11,7 @@ import (
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
-// newPendingRig is a parent rig wired as orreryd wires a step's pending work: a CallerSender over the rig's store whose
+// newPendingRig is a parent rig wired as vadad wires a step's pending work: a CallerSender over the rig's store whose
 // DeliverStep is the rig's Steps.DeliverChildEnd, and a StepEndEvents over the store that reads the child steps
 // and sends through it. The store's caller-event hook and the Steps' Stored hook both wake the CallerEvents that
 // runs that pass, so an end written to the store is sent once the pass runs. pass counts the rounds of that pass.

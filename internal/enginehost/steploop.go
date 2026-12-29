@@ -1015,7 +1015,7 @@ func (r *stepRun) finishAndReply(ctx context.Context, stepEnd store.StepEnd, rep
 		if reply != nil {
 			reply()
 		}
-		// The session's stop and the worktree's removal run on the step's host, which may not answer while orreryd shuts
+		// The session's stop and the worktree's removal run on the step's host, which may not answer while vadad shuts
 		// down, so they end when the Steps closes: the end above is stored whatever happens to them.
 		hostCtx, endHost := cancelOnClose(ctx, r.closing)
 		defer endHost()

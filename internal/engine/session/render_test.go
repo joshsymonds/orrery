@@ -43,7 +43,7 @@ func TestStepRoleMinimalDefinitionDefaultsDescriptionAndKeepsPrompt(t *testing.T
 	if err != nil {
 		t.Fatalf("StepAgents: %v", err)
 	}
-	want := `{"reader":{"description":"orrery role reader","prompt":""}}`
+	want := `{"reader":{"description":"Vada role reader","prompt":""}}`
 	if agents != want {
 		t.Fatalf("agents = %s, want %s", agents, want)
 	}
@@ -70,31 +70,31 @@ func TestStepRoleSchemaAddsStructuredOutputOnce(t *testing.T) {
 			name:   "schema adds it to an allow list",
 			allow:  []string{"Read"},
 			schema: true,
-			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":["Read","StructuredOutput"]}}`,
+			want:   `{"helper":{"description":"Vada role helper","prompt":"","tools":["Read","StructuredOutput"]}}`,
 		},
 		{
 			name:   "schema keeps an allow list that names it",
 			allow:  []string{"StructuredOutput", "Read"},
 			schema: true,
-			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":["StructuredOutput","Read"]}}`,
+			want:   `{"helper":{"description":"Vada role helper","prompt":"","tools":["StructuredOutput","Read"]}}`,
 		},
 		{
 			name:   "schema adds it to an empty allow list",
 			allow:  []string{},
 			schema: true,
-			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":["StructuredOutput"]}}`,
+			want:   `{"helper":{"description":"Vada role helper","prompt":"","tools":["StructuredOutput"]}}`,
 		},
 		{
 			name:   "no schema leaves the allow list alone",
 			allow:  []string{"Read"},
 			schema: false,
-			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":["Read"]}}`,
+			want:   `{"helper":{"description":"Vada role helper","prompt":"","tools":["Read"]}}`,
 		},
 		{
 			name:   "no schema keeps an empty allow list empty",
 			allow:  []string{},
 			schema: false,
-			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":[]}}`,
+			want:   `{"helper":{"description":"Vada role helper","prompt":"","tools":[]}}`,
 		},
 	}
 	for _, tt := range tests {
@@ -119,7 +119,7 @@ func TestStepRoleNoAllowListGivesNoToolsKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StepAgents: %v", err)
 	}
-	want := `{"helper":{"description":"orrery role helper","prompt":""}}`
+	want := `{"helper":{"description":"Vada role helper","prompt":""}}`
 	if agents != want {
 		t.Fatalf("agents = %s, want %s", agents, want)
 	}
@@ -132,7 +132,7 @@ func TestStepRoleDenyListGivesDisallowedTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StepAgents: %v", err)
 	}
-	want := `{"helper":{"description":"orrery role helper","disallowedTools":["Bash","Edit"],"prompt":""}}`
+	want := `{"helper":{"description":"Vada role helper","disallowedTools":["Bash","Edit"],"prompt":""}}`
 	if agents != want {
 		t.Fatalf("agents = %s, want %s", agents, want)
 	}

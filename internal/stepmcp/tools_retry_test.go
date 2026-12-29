@@ -87,7 +87,7 @@ func (s *retrySteps) reach(method string) error {
 	defer s.mu.Unlock()
 	s.calls[method]++
 	if s.unavailable != nil && s.unavailable(method, s.calls[method]) {
-		return connect.NewError(connect.CodeUnavailable, errors.New("orreryd is restarting"))
+		return connect.NewError(connect.CodeUnavailable, errors.New("vadad is restarting"))
 	}
 	return nil
 }
@@ -180,7 +180,7 @@ func stepsHandler(service enginev1connect.StepsHandler) http.Handler {
 }
 
 // serveSteps listens on the socket at path and serves handler there until the test ends. A socket file that a dead
-// daemon left behind is replaced, as orreryd replaces it.
+// daemon left behind is replaced, as vadad replaces it.
 func serveSteps(t *testing.T, path string, handler http.Handler) {
 	t.Helper()
 	ln, err := enginehost.Listen(path)

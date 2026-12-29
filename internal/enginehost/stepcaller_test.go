@@ -63,7 +63,7 @@ func TestCallerlessStartStepRecordsTheRowOfItsCallerOrIsRefused(t *testing.T) {
 		refused bool
 	}{
 		{
-			name: "orrery session names its own row",
+			name: "Vada session names its own row",
 			caller: func(t *testing.T, f *stepStartFixture) (http.Header, string) {
 				t.Helper()
 				engine := store.EngineAdd{ID: "session-7", Dir: "/work", State: "idle"}

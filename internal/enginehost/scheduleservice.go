@@ -74,7 +74,7 @@ func (s *Schedules) caller(ctx context.Context, header http.Header) (scheduleCal
 		if !found {
 			return scheduleCaller{}, refuse(
 				connect.CodePermissionDenied,
-				"orrery cannot tell which project this tmux pane is in; use the project's page or a shell outside tmux",
+				"Vada cannot tell which project this tmux pane is in; use the project's page or a shell outside tmux",
 			)
 		}
 		return scheduleCaller{project: s.projectAt(ctx, from.Host, dir)}, nil
@@ -290,7 +290,7 @@ func (s *Schedules) saved(
 	return row, nil
 }
 
-// namesModel refuses a create from a tmux pane that leaves out the harness or the model. Orrery does not see what runs in a
+// namesModel refuses a create from a tmux pane that leaves out the harness or the model. Vada does not see what runs in a
 // pane, so it has nothing to inherit, and a default taken in silence would pass for the conversation's own.
 func namesModel(caller scheduleCaller, creator string, overrides schedule.Selection) error {
 	if caller.owner || creator != "" || overrides.Harness != "" && overrides.Model != "" {

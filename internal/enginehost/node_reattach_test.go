@@ -18,7 +18,7 @@ import (
 )
 
 // reattachRig is a controller whose host b is the fleet's host b, an agent that runs b's holders under b's environment
-// and the fake claude. The store and the writer outlive the managers a test starts over them, as a restarted orreryd's
+// and the fake claude. The store and the writer outlive the managers a test starts over them, as a restarted vadad's
 // store does.
 type reattachRig struct {
 	s      *store.Store

@@ -46,7 +46,7 @@ func TestAbsenceEndsNothingStopAway(t *testing.T) {
 	gateWaitGone(t, pid)
 }
 
-// TestAbsenceStopStaysStoredAcrossRestart stops a session on b while b is away, then starts the controller again as orreryd
+// TestAbsenceStopStaysStoredAcrossRestart stops a session on b while b is away, then starts the controller again as vadad
 // does, which cancels the orphaned items of each inbox. The stop is still stored and unsettled, so it reaches b when b returns.
 func TestAbsenceStopStaysStoredAcrossRestart(t *testing.T) {
 	t.Parallel()

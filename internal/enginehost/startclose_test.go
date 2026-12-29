@@ -52,9 +52,9 @@ func (d silentDriver) Detach() error {
 	return d.Driver.Detach()
 }
 
-// orreryd stops while the host of a new conversation answers nothing. Close returns, nothing is reported failed, and the
-// next orreryd gives the conversation its first prompt once.
-func TestCloseDuringAStartLeavesItToTheNextOrreryd(t *testing.T) {
+// vadad stops while the host of a new conversation answers nothing. Close returns, nothing is reported failed, and the
+// next vadad gives the conversation its first prompt once.
+func TestCloseDuringAStartLeavesItToTheNextVadad(t *testing.T) {
 	t.Parallel()
 	for name, launches := range map[string]bool{"before the launch is answered": false, "before the prompt is taken": true} {
 		t.Run(name, func(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 )
 
 // scheduleService records the requests of the schedule tools and answers each with one schedule. Its first cut calls
-// answer unavailable, as an orreryd that restarts does.
+// answer unavailable, as vadad does during a restart.
 type scheduleService struct {
 	orreryv1connect.SchedulesClient
 	cut  int
@@ -31,7 +31,7 @@ func (s *scheduleService) take(msg proto.Message) error {
 	s.sent = append(s.sent, msg)
 	if s.cut > 0 {
 		s.cut--
-		return connect.NewError(connect.CodeUnavailable, errors.New("orreryd restarts"))
+		return connect.NewError(connect.CodeUnavailable, errors.New("vadad restarts"))
 	}
 	return nil
 }
@@ -205,7 +205,7 @@ func TestScheduleToolsSendWhatTheyAreGiven(t *testing.T) {
 	}
 }
 
-// A create and a run by hand that are cut off are sent again with the id of the first try, so orreryd does each once.
+// A create and a run by hand that are cut off are sent again with the id of the first try, so vadad does each once.
 func TestScheduleToolsRepeatWithTheSameID(t *testing.T) {
 	t.Parallel()
 	service := &scheduleService{cut: 1}

@@ -18,7 +18,7 @@ import (
 )
 
 // callerlessMCPSession serves the MCP tools of stepmcp over the real Steps of f, through a session whose environment
-// names session as its orrery session, and returns the MCP client connected to it. The connection ends at cleanup.
+// names session as its Vada session, and returns the MCP client connected to it. The connection ends at cleanup.
 func callerlessMCPSession(t *testing.T, f *stepStartFixture, session string) *mcp.ClientSession {
 	t.Helper()
 	path, _ := startServerWithSteps(t, nil, f.steps)

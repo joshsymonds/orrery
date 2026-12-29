@@ -189,7 +189,7 @@ func (h *Haiku) run(
 		WaitDelay:   haikuKillGrace,
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
 	}
-	// The run dies with orreryd however orreryd dies, so a killed orreryd leaves no Haiku run behind.
+	// The run dies with vadad however vadad dies, so a killed vadad leaves no Haiku run behind.
 	h.metrics.PromptSent(ctx, promptRoleOneshot, "", int64(len(input)))
 	waited, err := childproc.Start(cmd)
 	if err != nil {

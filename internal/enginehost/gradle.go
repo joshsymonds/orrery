@@ -34,7 +34,7 @@ const gradleHomeMode = 0o700
 // gradlePropertiesMode is the mode of the gradle.properties and the init scripts GradleEnviron writes.
 const gradlePropertiesMode = 0o600
 
-// The machine's Gradle settings for orreryd's runs, under its Gradle directory (MachineGradleDir): the properties every
+// The machine's Gradle settings for vadad's runs, under its Gradle directory (MachineGradleDir): the properties every
 // build of a child reads, and the init scripts Gradle runs before every such build.
 const (
 	gradlePropertiesName = "gradle.properties"
@@ -48,8 +48,8 @@ func gradleShared() []string {
 	return []string{"caches", "native", "wrapper", "android"}
 }
 
-// MachineGradleDir returns the directory of the machine's Gradle settings for orreryd's runs, as getenv names it:
-// gradle in the orrery config directory, $XDG_CONFIG_HOME/orrery, else $HOME/.config/orrery. It returns "" when getenv
+// MachineGradleDir returns the directory of the machine's Gradle settings for vadad's runs, as getenv names it:
+// gradle in the Vada config directory, $XDG_CONFIG_HOME/orrery, else $HOME/.config/orrery. It returns "" when getenv
 // names neither.
 func MachineGradleDir(getenv func(string) string) string {
 	if config := getenv("XDG_CONFIG_HOME"); config != "" {
@@ -72,17 +72,17 @@ type GradleFiles interface {
 
 // GradleEnviron returns environ with GRADLE_USER_HOME set to the gradle directory under stateDir, for the children a holder
 // runs: sessions and steps. That home holds the machine's Gradle settings from machine, the directory
-// MachineGradleDir names, so only orreryd's runs see them and no project's own build does:
+// MachineGradleDir names, so only vadad's runs see them and no project's own build does:
 //   - its gradle.properties is the machine's gradle.properties, when machine holds one, then a blank line, which ends a
 //     last machine line that runs on with a backslash, then gradleDaemonOff, which comes last so no machine setting
 //     starts a daemon another child's build could reach;
 //   - its init.d holds exactly the regular files of the machine's init.d, which Gradle runs before every build, so a
-//     script the machine no longer names, such as the build lock script earlier orreryd runs wrote there, is removed.
+//     script the machine no longer names, such as the build lock script earlier vadad runs wrote there, is removed.
 //
 // An empty machine, or one that holds neither, adds nothing, and the home's init.d is then left with no script. The
 // machine's settings are optional: one that cannot be read, such as a link to a file that is gone, is logged on logger
-// and left out, so the home still turns the daemon off and orreryd still starts. Each file is written under a name of
-// its own and renamed into place, since a holder that outlived an earlier orreryd may start a build meanwhile. The home
+// and left out, so the home still turns the daemon off and vadad still starts. Each file is written under a name of
+// its own and renamed into place, since a holder that outlived an earlier vadad may start a build meanwhile. The home
 // links each gradleShared entry of userHome, the user's own Gradle home (UserGradleHome), when that entry exists and
 // the home has none yet; an empty userHome links nothing. Every GRADLE_USER_HOME environ held is replaced. The home is
 // made, and its files written, removed and linked, through files, and machine is read through it too.

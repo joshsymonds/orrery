@@ -124,7 +124,7 @@ func TestFleetServiceWatchDesk(t *testing.T) {
 		if !proto.Equal(stream.Msg(), wantHello) {
 			t.Errorf("hello line = %v, want %v", stream.Msg(), wantHello)
 		}
-		desk.Post(deskstream.Notice{State: "waiting", Title: "orrery · s:1", Body: "Which branch?", Quiet: true})
+		desk.Post(deskstream.Notice{State: "waiting", Title: "Vada · s:1", Body: "Which branch?", Quiet: true})
 		if !stream.Receive() {
 			t.Fatalf("no notice line: %v", stream.Err())
 		}
@@ -132,7 +132,7 @@ func TestFleetServiceWatchDesk(t *testing.T) {
 			LineKind:    fleetv1.DeskLineKind_DESK_LINE_KIND_NOTICE,
 			Host:        "c",
 			NoticeState: fleetv1.NoticeState_NOTICE_STATE_WAITING,
-			Title:       "orrery · s:1",
+			Title:       "Vada · s:1",
 			Body:        "Which branch?",
 			Quiet:       true,
 		}

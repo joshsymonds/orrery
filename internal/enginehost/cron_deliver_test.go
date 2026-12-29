@@ -29,7 +29,7 @@ type deliverBlock struct {
 }
 
 // cronDeliverRig wires a real Manager to a real CronScheduler for one test. The scheduler reads and deletes the jobs
-// through the manager's own store, as orreryd gives the scheduler and the manager one store, and its clock and timers
+// through the manager's own store, as vadad gives the scheduler and the manager one store, and its clock and timers
 // are the test's.
 type cronDeliverRig struct {
 	m      *Manager
@@ -474,7 +474,7 @@ func TestCronDeliverFireStopAndArchiveRemoveJobs(t *testing.T) {
 
 func TestCronDeliverFireMissedDuringStopOnceAtStart(t *testing.T) {
 	t.Parallel()
-	// The rig's scheduler is the one orreryd ran before the restart, and it never runs: the restart below builds a new one.
+	// The rig's scheduler is the one vadad ran before the restart, and it never runs: the restart below builds a new one.
 	rig := newCronDeliverRig(t)
 	dir := t.TempDir()
 	id, err := rig.m.Start(t.Context(), StartRequest{Dir: dir, Prompt: "hi"})
@@ -495,7 +495,7 @@ func TestCronDeliverFireMissedDuringStopOnceAtStart(t *testing.T) {
 	job.Recurring = true
 	storeFireJob(t, rig.st, job)
 
-	// orreryd restarts: a new store handle and a new scheduler, whose clock is past those matches, start.
+	// vadad restarts: a new store handle and a new scheduler, whose clock is past those matches, start.
 	st, err := store.Open(t.Context(), rig.path, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("reopen store after the restart: %v", err)

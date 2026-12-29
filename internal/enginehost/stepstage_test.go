@@ -192,7 +192,7 @@ func ownerPromptTrigger(ops []store.EngineOp) bool {
 	})
 }
 
-// TestStepOwnerResumeCrashBeforeItsPromptCountsNoRound: the owner resumes a held step, and orreryd stops before the
+// TestStepOwnerResumeCrashBeforeItsPromptCountsNoRound: the owner resumes a held step, and vadad stops before the
 // write that stores the owner's prompt lands. The loop state that resumes the step is stored in that same write, so the
 // restart finds the step as the hold left it, and the turn the hold interrupted is no round: no check is stored, the
 // round stays zero and the step stays open. Stored apart, ahead of the prompt, the resumed loop state let the restart

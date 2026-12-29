@@ -397,7 +397,7 @@ func TestCloseInterruptsRunningTurnAndKeepsEndedTurn(t *testing.T) {
 			reason = fields["reason"]
 		}
 	}
-	if want := "orreryd stopped during the turn"; reason != want {
+	if want := "vadad stopped during the turn"; reason != want {
 		t.Fatalf("running session reason after Close = %q, want %q", reason, want)
 	}
 	if got := historyOf(t, path, ended).State; got != "done" {

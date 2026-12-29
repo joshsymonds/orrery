@@ -1,4 +1,4 @@
-// Package session runs headless Claude Code sessions for orreryd. A Session starts one claude process
+// Package session runs headless Claude Code sessions for vadad. A Session starts one claude process
 // that speaks the stream-json protocol, writes prompts and interrupts to it, and delivers what the
 // process reports on Lines, one Line per stdout line with its byte offsets and its events, in the order
 // the process wrote them. When the process ends, the last Line carries Exited, with the exit error, the

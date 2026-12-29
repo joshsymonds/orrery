@@ -33,7 +33,7 @@ const (
 )
 
 // cronRefusedPrefix begins every refusal. It tells the agent that the call changed no job.
-const cronRefusedPrefix = "orrery refused this call, so nothing was scheduled or canceled: "
+const cronRefusedPrefix = cron.RefusalPrefix + ", so nothing was scheduled or canceled: "
 
 // notObjectReason is the reason a call is refused when its tool input is not a JSON object with the fields its tool takes.
 const notObjectReason = "the tool input is not a JSON object with the fields the tool takes."
@@ -82,7 +82,7 @@ func NewCronAnswers(cfg CronAnswersConfig) *CronAnswers {
 }
 
 // CronCall answers one cron tool call of session and returns the text the agent reads. It returns an error only when the
-// store fails. A call that orrery refuses gets its refusal as the text, with a nil error.
+// store fails. A call that Vada refuses gets its refusal as the text, with a nil error.
 func (c *CronAnswers) CronCall(ctx context.Context, session, toolName, toolUseID, toolInput string) (string, error) {
 	switch toolName {
 	case cronCreateTool:
@@ -92,7 +92,7 @@ func (c *CronAnswers) CronCall(ctx context.Context, session, toolName, toolUseID
 	case cronListTool:
 		return c.listJobs(ctx, session)
 	default:
-		return cronRefusal(toolName + " is not a cron tool orrery answers."), nil
+		return cronRefusal(toolName + " is not a cron tool Vada answers."), nil
 	}
 }
 
@@ -158,13 +158,13 @@ func (c *CronAnswers) cancelJob(ctx context.Context, session, toolInput string) 
 	}
 	if !deleted {
 		return cronRefusal(fmt.Sprintf(
-			"orrery has no job %s in this session, so nothing was canceled. "+
-				"The orrery MCP tool cron_list, or `vada tool cron_list` with {} on stdin, lists this session's jobs.",
+			"Vada has no job %s in this session, so nothing was canceled. "+
+				"The Vada MCP tool cron_list, or `vada tool cron_list` with {} on stdin, lists this session's jobs.",
 			in.ID,
 		)), nil
 	}
 	c.changed()
-	return fmt.Sprintf("orrery canceled job %s; it will not fire again.", in.ID), nil
+	return fmt.Sprintf("Vada canceled job %s; it will not fire again.", in.ID), nil
 }
 
 // listJobs answers a CronList call with the jobs of session, oldest first.
@@ -174,11 +174,11 @@ func (c *CronAnswers) listJobs(ctx context.Context, session string) (string, err
 		return "", fmt.Errorf("list cron jobs: %w", err)
 	}
 	if len(jobs) == 0 {
-		return "This session has no orrery cron jobs.", nil
+		return "This session has no Vada cron jobs.", nil
 	}
 	loc := c.now().Location()
 	lines := make([]string, 0, len(jobs)+1)
-	lines = append(lines, "This session's orrery cron jobs:")
+	lines = append(lines, "This session's Vada cron jobs:")
 	for _, job := range jobs {
 		due, _ := cronNextFire(job, loc)
 		kind := "one-shot"
@@ -202,9 +202,9 @@ func scheduledAnswer(job store.CronJob, loc *time.Location) string {
 		)
 	}
 	return fmt.Sprintf(
-		"orrery scheduled this job as %s. Cron %s, prompt %q, next run %s. %s orreryd fires it into this session, "+
+		"Vada scheduled this job as %s. Cron %s, prompt %q, next run %s. %s vadad fires it into this session, "+
 			"resuming the session if it is asleep. The job is scheduled; this is not an error, so do not call CronCreate "+
-			"again for it. Cancel it with the orrery MCP tool cron_delete and id %s, or with `vada tool cron_delete` "+
+			"again for it. Cancel it with the Vada MCP tool cron_delete and id %s, or with `vada tool cron_delete` "+
 			"and {\"id\":%q} on stdin.",
 		job.ID, job.Cron, job.Prompt, cronTime(due, loc), fires, job.ID, job.ID,
 	)
@@ -302,7 +302,7 @@ func (s cronService) CronCall(
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeInternal, err))
 	}
-	return connect.NewResponse(&v1.CronCallResponse{Reason: reason}), nil
+	return connect.NewResponse(&v1.CronCallResponse{Reason: cron.WireReason(reason)}), nil
 }
 
 // cronsUnavailable returns the refusal every Crons RPC gets when there are no cron answers to serve.

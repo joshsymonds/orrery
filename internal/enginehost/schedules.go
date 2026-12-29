@@ -27,7 +27,7 @@ const (
 	scheduleRecheck = time.Minute
 	// scheduledPlaceWait and manualPlaceWait bound the look at a run's host and directory before the run starts, which
 	// includes the wait for a host that is away. The first is over twice the longest a node waits between two dials, so a
-	// run that is due when orreryd restarts finds its host back. The second leaves the page time to hear the answer.
+	// run that is due when vadad restarts finds its host back. The second leaves the page time to hear the answer.
 	scheduledPlaceWait = 15 * time.Second
 	manualPlaceWait    = 5 * time.Second
 )
@@ -69,7 +69,7 @@ type ScheduleStarter interface {
 	CheckSelection(ctx context.Context, selection schedule.Selection) error
 }
 
-// SchedulesConfig configures NewSchedules. Host is the controller's orrery name. Owner reports whether a call's peer is
+// SchedulesConfig configures NewSchedules. Host is the controller's Vada name. Owner reports whether a call's peer is
 // the owner, and Session refuses a peer that is not a process of the session it names. Admit returns the resolved
 // directory of a run that the page placed, or refuses it (see PageFolders.Admit). A nil Clock is the wall clock, a nil
 // Route sends no notices, and a nil Logger discards.
@@ -372,7 +372,7 @@ func (s *Schedules) launch(
 	return launch, nil
 }
 
-// stopping reports whether err says that orreryd is ending, so that the next one starts the run.
+// stopping reports whether err says that vadad is ending, so that the next one starts the run.
 func stopping(err error) bool {
 	return errors.Is(err, errManagerClosed) || errors.Is(err, ErrWriterStopped) ||
 		errors.Is(err, store.ErrCommitUnknown)

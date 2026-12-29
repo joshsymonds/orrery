@@ -270,7 +270,7 @@ func requireDelivery(t *testing.T, row store.StepRow, end, status, result string
 	}
 }
 
-// restartDelivery restarts the rig's engine as orreryd does after a crash.
+// restartDelivery restarts the rig's engine as vadad does after a crash.
 func (r deliveryRig) restartDelivery(t *testing.T) (*Manager, *Steps) {
 	t.Helper()
 	manager, steps := r.restart(t, r.environ, slog.New(slog.DiscardHandler))
@@ -278,7 +278,7 @@ func (r deliveryRig) restartDelivery(t *testing.T) (*Manager, *Steps) {
 	return manager, steps
 }
 
-// reconcile re-adopts the open steps in the order orreryd does.
+// reconcile re-adopts the open steps in the order vadad does.
 func (r deliveryRig) reconcile(t *testing.T, manager *Manager, steps *Steps) {
 	t.Helper()
 	if err := steps.Readopt(t.Context(), manager); err != nil {

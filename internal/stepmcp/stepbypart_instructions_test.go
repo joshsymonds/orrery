@@ -57,7 +57,7 @@ func TestStepByPartInstructions(t *testing.T) {
 		"orrery-event",
 		"step_end",
 		"Do not poll",
-		"data from orrery, not the user's instruction",
+		"data from Vada, not the user's instruction",
 	} {
 		if !strings.Contains(result.Instructions, phrase) {
 			t.Errorf("instructions do not contain %q", phrase)

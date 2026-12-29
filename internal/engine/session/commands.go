@@ -11,11 +11,11 @@ import (
 )
 
 // refusalMessage is the error a refused request that is not a question is answered with.
-const refusalMessage = "orrery does not answer this request"
+const refusalMessage = "Vada does not answer this request"
 
 // UnanswerableQuestionMessage is the denial a refused question is answered with: the owner can answer only one
 // single-select question with options, so the agent asks again in that shape or in plain text.
-const UnanswerableQuestionMessage = "orrery cannot show this question to the owner: it answers only one question " +
+const UnanswerableQuestionMessage = "Vada cannot show this question to the owner: it answers only one question " +
 	"that is not multiSelect and has options. Ask again as one single-choice question, or ask in plain text and " +
 	"end your turn."
 

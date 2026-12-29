@@ -54,19 +54,19 @@ func TestCallerInterceptorStampsStepCallsWithTheirSession(t *testing.T) {
 		want map[string]string
 	}{
 		{
-			name: "orrery session",
+			name: "Vada session",
 			env:  map[string]string{"ORRERY_SESSION": "demo-session"},
 			want: map[string]string{"Orrery-Session": "demo-session"},
 		},
 		{
-			name: "orrery session takes precedence over tmux",
+			name: "Vada session takes precedence over tmux",
 			env: map[string]string{
 				"ORRERY_SESSION": "demo-session", "TMUX": tmuxValue, "TMUX_PANE": "%3",
 			},
 			want: map[string]string{"Orrery-Session": "demo-session"},
 		},
 		{
-			name: "tmux and pane without orrery session",
+			name: "tmux and pane without Vada session",
 			env:  map[string]string{"TMUX": tmuxValue, "TMUX_PANE": "%3"},
 			want: map[string]string{"Orrery-Tmux": tmuxValue, "Orrery-Tmux-Pane": "%3"},
 		},

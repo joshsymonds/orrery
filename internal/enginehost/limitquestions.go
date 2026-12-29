@@ -47,7 +47,7 @@ type LimitAnswerWriter interface {
 	PutLimitAnswer(ctx context.Context, answer store.LimitAnswer) error
 }
 
-// LimitQuestionsConfig configures LimitQuestions. Host is the orrery name of the serving host, whose conversations the
+// LimitQuestionsConfig configures LimitQuestions. Host is the Vada name of the serving host, whose conversations the
 // questions are raised for. Reader and Readings say what the questions are judged from, and Answers stores each answer.
 // Route receives the notices. Now is the clock, and NewTimer arms the wait before each check. A nil Now is time.Now, a nil
 // NewTimer wraps time.NewTimer, and a nil Logger discards.

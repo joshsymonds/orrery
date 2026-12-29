@@ -26,7 +26,7 @@ func ShellArgs(login bool, argv0, program string, args ...string) []string {
 
 // Config describes one session start. Shell is the owner's login shell, Claude the claude binary, Dir
 // the working directory, Resume a session id to resume or empty, Model the model alias to run or empty,
-// Name orrery's name for the session, Agent the claude agent to run or empty, Agents the JSON object of
+// Name Vada's name for the session, Agent the claude agent to run or empty, Agents the JSON object of
 // inline agent definitions claude takes as its --agents argument or empty, Schema the JSON schema
 // claude must return its result in or empty, Settings the JSON settings claude takes as its one
 // --settings argument or empty, MCPConfig the JSON MCP config claude takes as its --mcp-config argument
@@ -84,7 +84,7 @@ func Command(cfg Config) (proc.Config, error) {
 	if cfg.Name == "" {
 		return proc.Config{}, errors.New("session name is empty")
 	}
-	args := ShellArgs(true, "orrery-session", cfg.Claude, "-p",
+	args := ShellArgs(true, "vada-session", cfg.Claude, "-p",
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
 		"--include-partial-messages",

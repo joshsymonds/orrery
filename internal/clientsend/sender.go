@@ -31,7 +31,7 @@ const (
 // not carried out again.
 const (
 	abortedCode   = "aborted"
-	abortedReason = "orreryd restarted while it was being applied and it was not applied again"
+	abortedReason = "vadad restarted while it was being applied and it was not applied again"
 )
 
 // Sender is the sender of Inbox.Send. It stores each message a device sends, answers its receipt once stored, and

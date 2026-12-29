@@ -41,7 +41,7 @@ func testConfig() Config {
 // shell's exec form.
 func wantSessionArgs(claude, mode string) []string {
 	return []string{
-		"-l", "-c", `exec "$@"`, "orrery-session", claude,
+		"-l", "-c", `exec "$@"`, "vada-session", claude,
 		"-p",
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",

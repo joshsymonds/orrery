@@ -28,8 +28,8 @@ type cronHookSettings struct {
 	} `json:"hooks"`
 }
 
-// testOrrery returns the absolute path of the orrery binary on PATH, the binary a headless session's cron hook runs.
-func testOrrery(t *testing.T) string {
+// testVada returns the client path used by holders and hooks. holdertest installs it under the orrery alias.
+func testVada(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("orrery")
 	if err != nil {
@@ -37,7 +37,7 @@ func testOrrery(t *testing.T) string {
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		t.Fatalf("absolute orrery path: %v", err)
+		t.Fatalf("absolute client path: %v", err)
 	}
 	return abs
 }
@@ -58,19 +58,18 @@ func cronSettingsArg(t *testing.T, args string) string {
 	return string(settings)
 }
 
-// cronSettingsWant returns the --settings JSON of a headless session: the env object text env, which is omitted when
-// it is "", and the cron hook that runs orrery.
-func postEdit(orrery string) string {
-	return `"PostToolUse":[{"hooks":[{"command":"'` + orrery + `' language-hook","type":"command"}],"matcher":"Edit|Write|MultiEdit"}]`
+func postEdit(vada string) string {
+	return `"PostToolUse":[{"hooks":[{"command":"'` + vada + `' language-hook","type":"command"}],"matcher":"Edit|Write|MultiEdit"}]`
 }
 
-func editSettings(base, orrery string) string {
-	return strings.TrimSuffix(base, "}") + `,"hooks":{` + postEdit(orrery) + "}}"
+func editSettings(base, vada string) string {
+	return strings.TrimSuffix(base, "}") + `,"hooks":{` + postEdit(vada) + "}}"
 }
 
-func cronSettingsWant(env, orrery string) string {
+// cronSettingsWant returns the expected hook settings for a headless session, including env when provided.
+func cronSettingsWant(env, vada string) string {
 	hooks := `"hooks":{"PreToolUse":[{"matcher":"CronCreate|CronDelete|CronList","hooks":[{"type":"command",` +
-		`"command":"'` + orrery + `' hook cron","timeout":10,"onFailure":"block"}]}],` + postEdit(orrery) + "}"
+		`"command":"'` + vada + `' hook cron","timeout":10,"onFailure":"block"}]}],` + postEdit(vada) + "}"
 	if env == "" {
 		return "{" + hooks + "}"
 	}
@@ -87,9 +86,9 @@ func cronHookOf(t *testing.T, args string) cronHookSettings {
 	return settings
 }
 
-// checkCronHook fails t unless settings holds exactly one PreToolUse hook on the cron tools, which runs orrery hook
+// checkCronHook fails t unless settings holds exactly one PreToolUse hook on the cron tools, which runs vada hook
 // cron as a command and blocks the tool call when the hook fails.
-func checkCronHook(t *testing.T, settings cronHookSettings, orrery string) {
+func checkCronHook(t *testing.T, settings cronHookSettings, vada string) {
 	t.Helper()
 	if len(settings.Hooks.PreToolUse) != 1 {
 		t.Fatalf("PreToolUse has %d entries, want one", len(settings.Hooks.PreToolUse))
@@ -105,7 +104,7 @@ func checkCronHook(t *testing.T, settings cronHookSettings, orrery string) {
 	if hook.Type != "command" || hook.Timeout != 10 {
 		t.Fatalf("hook = %+v, want a command with timeout 10", hook)
 	}
-	if want := "'" + orrery + "' hook cron"; hook.Command != want {
+	if want := "'" + vada + "' hook cron"; hook.Command != want {
 		t.Fatalf("hook command = %q, want %q", hook.Command, want)
 	}
 	if hook.OnFailure != "block" {
@@ -143,9 +142,9 @@ func TestCronTakeoverHeadlessSettingsCarryHook(t *testing.T) {
 	if len(args) != 2 {
 		t.Fatalf("fake claude starts = %q, want two", args)
 	}
-	orrery := testOrrery(t)
+	vada := testVada(t)
 	for _, line := range args {
-		checkCronHook(t, cronHookOf(t, line), orrery)
+		checkCronHook(t, cronHookOf(t, line), vada)
 	}
 }
 
@@ -176,7 +175,7 @@ func TestCronTakeoverStampEnvKeptWithHook(t *testing.T) {
 	if !maps.Equal(settings.Env, wantEnv) {
 		t.Fatalf("--settings env = %v, want the stamp's env %v", settings.Env, wantEnv)
 	}
-	checkCronHook(t, settings, testOrrery(t))
+	checkCronHook(t, settings, testVada(t))
 }
 
 func TestCronTakeoverStepGetsNoHook(t *testing.T) {
@@ -190,7 +189,7 @@ func TestCronTakeoverStepGetsNoHook(t *testing.T) {
 	if err := json.Unmarshal([]byte(cronSettingsArg(t, line)), &settings); err != nil {
 		t.Fatalf("decode step --settings: %v", err)
 	}
-	if hooks := settings["hooks"]; string(hooks) != "{"+postEdit(testOrrery(t))+"}" {
+	if hooks := settings["hooks"]; string(hooks) != "{"+postEdit(testVada(t))+"}" {
 		t.Fatalf("step --settings carries hooks %s, want only edit diagnostics", hooks)
 	}
 }

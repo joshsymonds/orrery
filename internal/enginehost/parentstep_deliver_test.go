@@ -33,7 +33,7 @@ func neverTimer(time.Duration) (<-chan time.Time, func() bool) {
 	return make(chan time.Time), func() bool { return true }
 }
 
-// deliverRig is a parent rig wired as orreryd wires a step's end: a CallerSender over the rig's store whose
+// deliverRig is a parent rig wired as vadad wires a step's end: a CallerSender over the rig's store whose
 // DeliverStep is the rig's Steps.DeliverChildEnd, a StepEndEvents over the store that sends through it, and a
 // CallerEvents that runs that pass on its start and on each wake, whose Wake is the Steps' Stored hook. pass counts
 // the rounds of that pass.

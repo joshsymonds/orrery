@@ -11,7 +11,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// unansweringHost is a host that never answers, as a remote host does while orreryd starts, before its node can reach
+// unansweringHost is a host that never answers, as a remote host does while vadad starts, before its node can reach
 // the relay: each call names itself on entered and then waits for its context to end. Only the calls a step's re-adopt,
 // its rebuild and a restarted step's cleanup make are answered so; any other call reaches the nil Host and panics, which
 // fails the test as loudly.
@@ -98,7 +98,7 @@ const (
 )
 
 // TestStartWaitsOnNoHost checks that re-adopting and reconciling the open steps of a host that never answers returns,
-// as orreryd's start must while the host cannot yet reach it: a step whose holder runs is re-adopted, live and with its
+// as vadad's start must while the host cannot yet reach it: a step whose holder runs is re-adopted, live and with its
 // observer registered, having asked the host nothing; and a step whose holder is gone is ended engine_restarted at once,
 // while the cleanup of its worktree on the host runs after Reconcile has returned.
 func TestStartWaitsOnNoHost(t *testing.T) {

@@ -1,4 +1,4 @@
-// Package hook forwards one Claude Code hook event to the orreryd daemon.
+// Package hook forwards one Claude Code hook event to the vadad daemon.
 package hook
 
 import (
@@ -27,11 +27,11 @@ func deliver(socketPath string, payload []byte, wait time.Duration, now func() t
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(context.Background(), "unix", socketPath)
 	if err != nil {
-		return fmt.Errorf("dial orreryd: %w", err)
+		return fmt.Errorf("dial vadad: %w", err)
 	}
 	unix, ok := conn.(*net.UnixConn)
 	if !ok {
-		return errors.Join(fmt.Errorf("dial orreryd: %T is no unix connection", conn), conn.Close())
+		return errors.Join(fmt.Errorf("dial vadad: %T is no unix connection", conn), conn.Close())
 	}
 	err = writeWaiting(unix, payload, wait, now)
 	// The frame is written, or dropped, by the time the connection closes, so a failed close loses nothing.
@@ -89,14 +89,14 @@ func writeNoWait(conn *net.UnixConn, payload []byte) (int, error) {
 	}
 }
 
-// ReportSeen tells orreryd that pane was seen at seen, so the daemon clears the notices older than that. A missing
+// ReportSeen tells vadad that pane was seen at seen, so the daemon clears the notices older than that. A missing
 // socket file or a refused connection means no daemon is listening and holds no notice, so both return nil. An empty
 // socketPath sends nothing. Any other dial or write failure is returned.
 func ReportSeen(socketPath, pane string, seen int64) error {
 	return sendReport(socketPath, protocol.HookFrame{TmuxPane: pane, Seen: seen})
 }
 
-// ReportInput tells orreryd that the web view had input at input, in unix seconds, and that it views view. A zero view
+// ReportInput tells vadad that the web view had input at input, in unix seconds, and that it views view. A zero view
 // names no key. It shares ReportSeen's nil and error rules.
 func ReportInput(socketPath string, input int64, view protocol.ViewKey) error {
 	return sendReport(socketPath, protocol.HookFrame{Input: input, View: view})

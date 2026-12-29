@@ -254,7 +254,7 @@ func TestNoticeInterruptedOnCloseCarriesReason(t *testing.T) {
 	)
 
 	m.Close()
-	want := Notice{Session: id, Dir: dir, State: stateInterrupted, Body: "orreryd stopped during the turn"}
+	want := Notice{Session: id, Dir: dir, State: stateInterrupted, Body: "vadad stopped during the turn"}
 	if got := sink.got(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("notices after Close = %+v, want [%+v]", got, want)
 	}

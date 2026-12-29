@@ -181,10 +181,7 @@ func TestStartWithHolderScopeRunsSessionUnderScopedHolder(t *testing.T) {
 		return hasBlock(t, h, "fake reply 1")
 	})
 
-	orrery, err := exec.LookPath("orrery")
-	if err != nil {
-		t.Fatalf("find orrery: %v", err)
-	}
+	vada := testVada(t)
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
@@ -197,7 +194,7 @@ func TestStartWithHolderScopeRunsSessionUnderScopedHolder(t *testing.T) {
 		Name:           id,
 		Settings: cronSettingsWant(
 			"",
-			orrery,
+			vada,
 		),
 		AppendSystemPrompt: activityHint,
 		DisallowedTools:    []string{"Skill(goal)"},
@@ -210,7 +207,7 @@ func TestStartWithHolderScopeRunsSessionUnderScopedHolder(t *testing.T) {
 	if len(units) != 1 {
 		t.Fatalf("launched scopes %q, want one", units)
 	}
-	want := append(scopeArgs(units[0]), orrery, "holder", "--session", id, "--state-dir", root, "--", child.Path)
+	want := append(scopeArgs(units[0]), vada, "holder", "--session", id, "--state-dir", root, "--", child.Path)
 	want = append(want, child.Args...)
 	if !slices.Equal(got, want) {
 		t.Fatalf("systemd-run argv %q, want %q", got, want)

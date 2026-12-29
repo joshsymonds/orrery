@@ -1,13 +1,13 @@
 // Package codex drives the native Codex app-server protocol over a held stdio process.
 package codex
 
-// SolDaybreak is an Orrery selector. Only the native model ID goes to Codex.
+// SolDaybreak is a Vada selector. Only the native model ID goes to Codex.
 const (
 	SolDaybreak = "gpt-6-sol+daybreak"
 	SolModel    = "gpt-6-sol"
 )
 
-// Config identifies one conversation. Resume is a Codex thread ID, never an Orrery ID.
+// Config identifies one conversation. Resume is a Codex thread ID, never a Vada ID.
 // Schema is the final answer schema for each ordinary turn. Instructions augment the native
 // model instructions. Step selects the restricted tool surface. A nil Tools permits the role's
 // default tools; an empty list permits none. DisallowedTools always takes precedence.

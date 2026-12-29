@@ -18,7 +18,7 @@ import (
 	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
-// promptBytesFamily is the histogram of the bytes of each prompt orreryd sends, by role and section.
+// promptBytesFamily is the histogram of the bytes of each prompt vadad sends, by role and section.
 const promptBytesFamily = "orrery_prompt_bytes"
 
 // promptBytesSeries is one series of promptBytesFamily in a scrape: its role and section labels, where a label the

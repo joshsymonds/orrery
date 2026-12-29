@@ -47,7 +47,7 @@ func (s *runningAtStore) runningWhenStored() []bool {
 	return slices.Clone(s.running)
 }
 
-// TestReconcileStopsUnattachableHolderThenDrainsIt crashes orreryd during the stalled turn, then stops the holder with
+// TestReconcileStopsUnattachableHolderThenDrainsIt crashes vadad during the stalled turn, then stops the holder with
 // SIGSTOP, so its hello never comes and Reattach cannot attach it. The restart stops that live holder first, then drains
 // it as a gone holder: its child ends, the text it spooled unrecorded is stored while the holder is gone, and the turn
 // is resumed on its Claude session.

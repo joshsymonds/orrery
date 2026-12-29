@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// The store must satisfy RowArchiver, or orreryd cannot serve the archive RPCs from it.
+// The store must satisfy RowArchiver, or vadad cannot serve the archive RPCs from it.
 var _ RowArchiver = (*store.Store)(nil)
 
 // archiveMarksOf returns the archive marks the store at path lists, as a store.Reader reads them.

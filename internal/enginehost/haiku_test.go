@@ -372,7 +372,7 @@ fi`
 // exec.ErrNotFound and returns no output.
 func TestHaikuCallMissingClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	h := NewHaiku(HaikuConfig{Claude: "orrery-haiku-no-such-claude", Environ: haikuEnviron()})
+	h := NewHaiku(HaikuConfig{Claude: "vada-haiku-no-such-claude", Environ: haikuEnviron()})
 
 	out, err := h.Call(context.Background(), haikuSchema, "input")
 	if err == nil {

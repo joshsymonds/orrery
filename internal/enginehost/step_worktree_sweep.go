@@ -24,7 +24,7 @@ type WorktreeSweep struct {
 	Foreign []ForeignEntry
 }
 
-// ForeignEntry is an entry of a step worktrees directory that a sweep left untouched, since orrery did not make it.
+// ForeignEntry is an entry of a step worktrees directory that a sweep left untouched, since Vada did not make it.
 type ForeignEntry struct {
 	// Path is the entry's path on its host.
 	Path string

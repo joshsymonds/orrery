@@ -18,7 +18,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// controllerHostName is the orrery name of the controller's own host in these tests. The Manager resolves its sessions'
+// controllerHostName is the Vada name of the controller's own host in these tests. The Manager resolves its sessions'
 // hosts by name, the controller's among them, so the name is an ordinary host name.
 const controllerHostName = "ctl"
 
@@ -193,7 +193,7 @@ func TestControllerRunsNodeManagerResumesThroughHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EngineSession %s: %v", gone, err)
 	}
-	if noHolder.State != "interrupted" || noHolder.Reason != "orreryd restarted during the turn" {
+	if noHolder.State != "interrupted" || noHolder.Reason != "vadad restarted during the turn" {
 		t.Fatalf("row %s with no holder on %s = state %q reason %q, want interrupted by the restart",
 			gone, controllerHostName, noHolder.State, noHolder.Reason)
 	}

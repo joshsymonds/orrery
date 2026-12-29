@@ -57,19 +57,16 @@ func seedWorkingRow(t *testing.T, s *store.Store, id, dir string) {
 	}
 }
 
-// startLeftHolder starts the holder of session id under root directly, as `orrery holder` runs it, with the fake claude
+// startLeftHolder starts the holder of session id under root directly, as `vada holder` runs it, with the fake claude
 // as its child in dir. The holder is stopped and its directory cleared at the end of the test.
 func startLeftHolder(t *testing.T, root, id, dir string) {
 	t.Helper()
-	orrery, err := exec.LookPath("orrery")
-	if err != nil {
-		t.Fatalf("find orrery: %v", err)
-	}
+	vada := testVada(t)
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
 	}
-	cmd := exec.Command(orrery, "holder", "--session", id, "--state-dir", root, "--", sh, fakeClaudePath(t))
+	cmd := exec.Command(vada, "holder", "--session", id, "--state-dir", root, "--", sh, fakeClaudePath(t))
 	cmd.Dir = dir
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start holder of session %s: %v", id, err)

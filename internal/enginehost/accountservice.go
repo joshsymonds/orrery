@@ -66,7 +66,7 @@ type AccountStore interface {
 	Routes(ctx context.Context) (llmroutes.Registry, error)
 }
 
-// Accounts is what orreryd's Accounts service answers with. Store holds the accounts and the route registry. Questions
+// Accounts is what vadad's Accounts service answers with. Store holds the accounts and the route registry. Questions
 // carries out the owner's answers to limit questions, and a nil Questions answers AnswerLimit as unavailable. Now is the
 // clock an account's creation time is read from, and must be set. NewID mints an account's id; nil mints 32 lowercase
 // hex digits from crypto/rand.
@@ -301,7 +301,7 @@ func (s *accountService) SetDefault(
 	return connect.NewResponse(&v1.SetDefaultResponse{}), nil
 }
 
-// limitQuestionsUnavailableMessage is the refusal of an AnswerLimit when orreryd has no limit questions to answer.
+// limitQuestionsUnavailableMessage is the refusal of an AnswerLimit when vadad has no limit questions to answer.
 const limitQuestionsUnavailableMessage = "limit questions unavailable"
 
 // AnswerLimit carries out the owner's answer to a limit question: the request's choice is the account the limited

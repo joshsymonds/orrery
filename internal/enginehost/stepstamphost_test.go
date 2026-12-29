@@ -14,7 +14,7 @@ import (
 
 // stepStampRemoteHome is the HOME of the step's host in TestStepStampIsReadOnTheStepsHost. No such path exists on
 // this machine, so a stamp found under it was read through the host's files.
-const stepStampRemoteHome = "/orrery-test-remote-home"
+const stepStampRemoteHome = "/vada-test-remote-home"
 
 // stepStampHostFiles is the file system of another host: each path under stepStampRemoteHome is read from the same
 // path under root on this machine, and every other path is missing.

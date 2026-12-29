@@ -166,7 +166,7 @@ func newScheduleRig(t *testing.T) *scheduleRig {
 	return rig
 }
 
-// restart replaces the Schedules by a new one over the same store, as a restart of orreryd does.
+// restart replaces the Schedules by a new one over the same store, as a restart of vadad does.
 func (r *scheduleRig) restart() {
 	r.Schedules = NewSchedules(SchedulesConfig{
 		Store: r.st, Starter: r.starter, Host: testHostName, Clock: r.clock, Route: r.router,
@@ -288,7 +288,7 @@ func recurring(cron string) *orreryv1.ScheduleTiming {
 	return &orreryv1.ScheduleTiming{Cron: cron, TimeZone: "UTC"}
 }
 
-// A one-shot made from a conversation runs once, at its time, whatever happened to that conversation and to orreryd.
+// A one-shot made from a conversation runs once, at its time, whatever happened to that conversation and to vadad.
 func TestScheduleInTenDaysOutlivesItsCreator(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
@@ -545,7 +545,7 @@ func TestScheduleEditsLeaveAnUnresolvableSelectionAlone(t *testing.T) {
 	wantScheduleCode(t, "an unknown host", err, connect.CodeInvalidArgument)
 }
 
-// Runs missed while orreryd was away become one conversation that says how many it stands in for.
+// Runs missed while vadad was away become one conversation that says how many it stands in for.
 func TestScheduleCatchesUpWithOneRun(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
@@ -578,7 +578,7 @@ func TestScheduleRetriesAFailedStart(t *testing.T) {
 	rig.starter.failing = errManagerClosed
 	rig.fire("2027-01-04T10:00:00Z")
 	if got := rig.get(id).GetSchedule(); got.GetProblem() != "" || got.GetNextRun() == 0 {
-		t.Fatalf("while orreryd stops = %v", got)
+		t.Fatalf("while vadad stops = %v", got)
 	}
 	rig.starter.failing = errors.New("no slot for this session")
 	rig.fire("2027-01-04T10:01:00Z")
@@ -889,7 +889,7 @@ func TestScheduleUnverifiedCallerGetsNothing(t *testing.T) {
 	}
 	for name, header := range map[string]map[string]string{
 		"another session's id": {protocol.HeaderSession: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
-		"a pane orrery does not track": {
+		"a pane Vada does not track": {
 			protocol.HeaderTmux: "/tmp/tmux-1000/default,1,0", protocol.HeaderTmuxPane: "%7", protocol.HeaderHost: testHostName,
 		},
 	} {

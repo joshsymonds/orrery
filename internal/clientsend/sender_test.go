@@ -33,7 +33,7 @@ const (
 	sessionTarget = "session:s1"
 	host1         = "h1"
 	paneTarget    = "pane:h1/%1"
-	restartedWhy  = "orreryd restarted while it was being applied and it was not applied again"
+	restartedWhy  = "vadad restarted while it was being applied and it was not applied again"
 )
 
 // fixedNow is the fake clock's time, at which every change is stored.

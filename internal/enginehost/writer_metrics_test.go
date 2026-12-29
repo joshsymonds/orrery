@@ -74,7 +74,7 @@ func (a *toggleApplier) setUp(up bool) {
 	a.up = up
 }
 
-// newMetrics returns a telemetry provider and the daemon that records the orreryd series on it.
+// newMetrics returns a telemetry provider and the daemon that records the vadad series on it.
 func newMetrics(t *testing.T, start time.Time) (*telemetry.Provider, *telemetry.Daemon) {
 	t.Helper()
 	provider, err := telemetry.New()

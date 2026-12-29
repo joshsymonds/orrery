@@ -145,7 +145,7 @@ func (m *Manager) resumableOf(ctx context.Context, row store.EngineRow, class lo
 }
 
 // lostOpener returns the prompt that opened the session of the lost row when no process took it: the host has no holder of
-// the session, and the row holds neither a thread nor a byte of output. orreryd ended between storing the session with
+// the session, and the row holds neither a thread nor a byte of output. vadad ended between storing the session with
 // that prompt and starting its holder. A holder that ran leaves its directory, so its host would have listed it. It
 // returns "" for any other loss, including one whose first prompt is an owner message, which the next launch carries.
 func (m *Manager) lostOpener(ctx context.Context, row store.EngineRow, class lossClass) string {

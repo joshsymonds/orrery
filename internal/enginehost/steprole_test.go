@@ -153,7 +153,7 @@ func reviewerDefinitionTools(prompt string, tools ...string) map[string]any {
 		listed = append(listed, tool)
 	}
 	return map[string]any{"reviewer": map[string]any{
-		"description": "orrery role reviewer", "prompt": prompt, "model": "claude-haiku-5-5", "effort": "low",
+		"description": "Vada role reviewer", "prompt": prompt, "model": "claude-haiku-5-5", "effort": "low",
 		"tools": listed, "disallowedTools": []any{"Bash"},
 	}}
 }

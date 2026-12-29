@@ -106,7 +106,7 @@ func stepAssignment(req *v1.StartStepRequest) (agent, agents, schema string, ass
 			errors.New("choose a named agent or an antigravity or muse harness with optional model and effort"),
 		))
 	}
-	agent = "orrery-" + h
+	agent = "vada-" + h
 	var instructions string
 	if schema == "" {
 		instructions = fmt.Sprintf(

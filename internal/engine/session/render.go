@@ -22,7 +22,7 @@ func StepAgents(role roles.Role, schema bool) (agent, agents string, err error) 
 	}
 	description := role.Description
 	if description == "" {
-		description = "orrery role " + role.Name
+		description = "Vada role " + role.Name
 	}
 	def := map[string]any{
 		"description": description,

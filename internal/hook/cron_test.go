@@ -72,16 +72,21 @@ func decodeDeny(t *testing.T, out string) string {
 	return got.PermissionDecisionReason
 }
 
-func TestCronTakeoverHookPrintsOrreryAnswer(t *testing.T) {
+func TestCronTakeoverHookPrintsVadaAnswer(t *testing.T) {
 	t.Parallel()
-	const answer = "Scheduled job 4 for */5 * * * *.\nCall CronList to see it, or CronDelete to end it."
-	var stdout bytes.Buffer
-	client := answering(answer)
-	if err := Cron(context.Background(), strings.NewReader(cronHookInput), &stdout, client, noWait); err != nil {
-		t.Fatalf("Cron: %v", err)
-	}
-	if got := decodeDeny(t, stdout.String()); got != answer {
-		t.Fatalf("reason = %q, want orreryd's answer %q verbatim", got, answer)
+	for _, answer := range []string{
+		"Scheduled job 4 for */5 * * * *.\nCall CronList to see it, or CronDelete to end it.",
+		"Vada scheduled this job as cron-12345678.",
+		"orrery scheduled this job as cron-12345678.",
+	} {
+		var stdout bytes.Buffer
+		client := answering(answer)
+		if err := Cron(t.Context(), strings.NewReader(cronHookInput), &stdout, client, noWait); err != nil {
+			t.Fatalf("Cron: %v", err)
+		}
+		if got := decodeDeny(t, stdout.String()); got != answer {
+			t.Fatalf("reason = %q, want vadad's answer %q verbatim", got, answer)
+		}
 	}
 }
 
@@ -114,7 +119,7 @@ func TestCronTakeoverHookSendsCall(t *testing.T) {
 
 func TestCronTakeoverHookRPCErrorDenies(t *testing.T) {
 	t.Parallel()
-	rpcErr := connect.NewError(connect.CodeUnavailable, errors.New("orreryd is not running"))
+	rpcErr := connect.NewError(connect.CodeUnavailable, errors.New("vadad is not running"))
 	client := fakeCrons{call: func(context.Context, *connect.Request[v1.CronCallRequest]) (
 		*connect.Response[v1.CronCallResponse], error,
 	) {
@@ -124,7 +129,7 @@ func TestCronTakeoverHookRPCErrorDenies(t *testing.T) {
 	if err := Cron(context.Background(), strings.NewReader(cronHookInput), &stdout, client, noWait); err != nil {
 		t.Fatalf("Cron: %v", err)
 	}
-	const want = "orrery could not reach orreryd, so the job was not scheduled (unavailable: orreryd is not running). " +
+	const want = "Vada could not reach vadad, so the job was not scheduled (unavailable: vadad is not running). " +
 		"Call CronCreate again."
 	if got := decodeDeny(t, stdout.String()); got != want {
 		t.Fatalf("reason = %q, want %q", got, want)
@@ -144,7 +149,7 @@ func TestCronTakeoverHookNoAnswerDenies(t *testing.T) {
 	if err := Cron(context.Background(), strings.NewReader(cronHookInput), &stdout, client, noWait); err != nil {
 		t.Fatalf("Cron: %v", err)
 	}
-	const want = "orrery could not reach orreryd, so the job was not scheduled (context deadline exceeded). " +
+	const want = "Vada could not reach vadad, so the job was not scheduled (context deadline exceeded). " +
 		"Call CronCreate again."
 	if got := decodeDeny(t, stdout.String()); got != want {
 		t.Fatalf("reason = %q, want %q", got, want)
@@ -175,13 +180,13 @@ func TestCronTakeoverHookBadInputDenies(t *testing.T) {
 		{
 			name:  "malformed",
 			stdin: strings.NewReader(malformed),
-			want: "orrery could not parse the hook input, so the job was not scheduled (" +
+			want: "Vada could not parse the hook input, so the job was not scheduled (" +
 				parseErr.Error() + "). Call the tool again.",
 		},
 		{
 			name:  "unreadable",
 			stdin: iotest.ErrReader(errors.New("read failed")),
-			want:  "orrery could not read the hook input, so the job was not scheduled (read failed). Call the tool again.",
+			want:  "Vada could not read the hook input, so the job was not scheduled (read failed). Call the tool again.",
 		},
 	}
 	for _, tt := range tests {
@@ -195,5 +200,18 @@ func TestCronTakeoverHookBadInputDenies(t *testing.T) {
 				t.Fatalf("reason = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCronHookDisplaysWireRefusal(t *testing.T) {
+	t.Parallel()
+	const detail = " refused this call, so nothing was scheduled or canceled: the prompt is empty."
+	var stdout bytes.Buffer
+	client := answering("orrery" + detail)
+	if err := Cron(t.Context(), strings.NewReader(cronHookInput), &stdout, client, noWait); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := decodeDeny(t, stdout.String()), "Vada"+detail; got != want {
+		t.Fatalf("reason = %q, want %q", got, want)
 	}
 }

@@ -48,7 +48,7 @@ func (h *scheduleAwayHost) Flip(reachable bool) {
 	h.changed = make(chan struct{})
 }
 
-// scheduleAwayName is the orrery name of the remote host in the placement tests.
+// scheduleAwayName is the Vada name of the remote host in the placement tests.
 const scheduleAwayName = "far-desk"
 
 // newPlacementManager returns a real Manager whose controller is testHostName and whose remote host is away.
