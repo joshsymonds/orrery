@@ -27,18 +27,26 @@ func (r *Router) CommitEvent(ctx context.Context, n Notice, commit func(store.No
 		return errors.New("notice store unavailable")
 	}
 	r.rowID++
-	row := r.rowID
-	r.mu.Unlock()
 	at := r.cfg.Now().Unix()
 	ent := &entry{
 		n: n, at: at, phase: phaseDeciding, due: at * 1000,
-		row: row, alertID: alertinbox.MintEventID(),
+		row: r.rowID, alertID: alertinbox.MintEventID(),
 	}
-	if err := commit(rowOf(ent)); err != nil {
-		return errors.Join(err)
-	}
+	r.committing[ent] = false
+	r.mu.Unlock()
+
+	err := commit(rowOf(ent))
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	seen := r.committing[ent]
+	delete(r.committing, ent)
+	if err != nil {
+		return errors.Join(err)
+	}
+	if seen {
+		r.endLocked(ent, None, reasonSeen)
+		return nil
+	}
 	if r.closed {
 		return nil // Attach will resume the committed row.
 	}

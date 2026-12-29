@@ -349,6 +349,7 @@ type Manager struct {
 	now              func() time.Time
 	notifier         NoticeSink
 	goals            *Goals
+	replyReads       sync.Map // session id to *replyRead while an owner notice awaits the store
 	store            Store
 	logger           *slog.Logger
 	metrics          *telemetry.Daemon
@@ -928,6 +929,7 @@ func (m *Manager) Seen(ctx context.Context, id string) error {
 		return err
 	}
 	if m.notifier != nil {
+		m.finishReply(ctx, id, false)
 		m.notifier.Seen(ctx, id, now)
 	}
 	return nil
@@ -1424,7 +1426,7 @@ func (m *Manager) queueWaiting(
 	if err != nil {
 		return true, fmt.Errorf("queue prompt of session %s: %w", ado.id, err)
 	}
-	m.changed(ctx, ado.id)
+	m.promptChanged(ctx, message)
 	return true, nil
 }
 
@@ -1624,7 +1626,7 @@ func (m *Manager) sendRecorded(
 // write id the prompt is sent under. The prompt counts as sent from before the write (see session.Session.ExpectPrompt). A
 // prompt to a session that is not a step is stored queued in that write, whatever its sender, since claude has not yet taken
 // it in (see store.EnginePromptState). A write that fails stores nothing, and the caller settles the turn. A step sends no
-// notice, and an engine session's owner is told the session changed.
+// notice. An owner-facing prompt tells the owner the session changed.
 func (m *Manager) record(
 	ctx context.Context,
 	live *liveSession,
@@ -1649,7 +1651,7 @@ func (m *Manager) record(
 		return "", fmt.Errorf("record prompt of session %s: %w", id, err)
 	}
 	if !live.step {
-		m.changed(ctx, id)
+		m.promptChanged(ctx, prompt)
 	}
 	return writeID, nil
 }
@@ -1977,6 +1979,7 @@ func (m *Manager) Decline(ctx context.Context, id, requestID string) ([]string, 
 		return nil, err
 	}
 	if m.notifier != nil {
+		m.finishReply(ctx, id, false)
 		m.notifier.Seen(ctx, id, m.now())
 	}
 	return texts, nil
@@ -2927,6 +2930,7 @@ func (m *Manager) Close() {
 		live.cancel()
 	}
 	m.pumps.Wait()
+	m.finishReplies(ctx)
 	// Each host watcher ends at once, since Close cancelled it (see watchHostAdopting), and none starts after the close.
 	m.watchers.Wait()
 	// Each waiting re-adoption ends once its cancel has ended its readopt, since the close is already begun (see adopt).
@@ -3675,6 +3679,9 @@ func (m *Manager) storeLine(ctx context.Context, live *liveSession, line session
 		}
 		ops = appendConsumed(ops, consumed, line)
 	}
+	if ended && !live.step {
+		m.finishReply(ctx, live.id, true)
+	}
 	written := true
 	if err := m.writeLine(ctx, live, ops, ended || holdsExit(line)); err != nil {
 		m.logger.WarnContext(ctx, "record session event", "session", live.id, "err", err)
@@ -4104,6 +4111,7 @@ func (m *Manager) notifyNotice(ctx context.Context, n Notice) {
 	if m.notifier == nil {
 		return
 	}
+	m.finishReply(ctx, n.Session, false)
 	m.notifier.Notify(ctx, n)
 }
 
@@ -4138,6 +4146,7 @@ func (m *Manager) changed(ctx context.Context, id string) {
 	if m.notifier == nil {
 		return
 	}
+	m.finishReply(ctx, id, false)
 	m.notifier.Changed(ctx, id)
 }
 
