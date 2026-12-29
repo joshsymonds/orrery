@@ -1,0 +1,192 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+func directorCommandFixture(t *testing.T) (*captureFixture, context.Context, string, *v1.RunCommandRequest) {
+	t.Helper()
+	f := newCaptureFixture(t)
+	s := f.state(t)
+	const actor = "conversation"
+	s.DirectorSession = actor
+	s.Releases = []*v1.Release{{
+		Candidate: "fixed", Destinations: []string{"app"},
+		Attempts: []*v1.Effect{{Destination: "app", Confirmed: true}},
+	}}
+	ctx := commandPeer(t, f.Controller, actor)
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	return f, ctx, actor, &v1.RunCommandRequest{
+		DesignId: s.id, Generation: 1, OperationId: "installed",
+		Argv: []string{"app", "--version"}, Release: "fixed", Destination: "app",
+	}
+}
+
+func TestDirectorCommandWake(t *testing.T) {
+	f, ctx, actor, q := directorCommandFixture(t)
+	var calls []string
+	f.CommandPending = func(_ context.Context, session, op string) error {
+		calls = append(calls, session+"/"+op)
+		return nil
+	}
+	for range 2 {
+		if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(calls, []string{actor + "/" + q.OperationId}) {
+		t.Errorf("pending %v", calls)
+	}
+	checkCommandResult(t, f.restarted(), actor, q.OperationId, running, time.Time{})
+	id := sessionCommandID(actor, q.OperationId)
+	j, err := readRecord[job](f.planDir(id), "request")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, failure := f.checkDirectorCommand(ctx, id, j); done || failure != nil {
+		t.Fatalf("settled before completion: %v, %v", done, failure)
+	}
+	f.CommandChanged = func() { calls = append(calls, "changed") }
+	f.retryCommands(ctx, false)
+	g := f.gate(q.DesignId)
+	g.Lock()
+	s := f.state(t)
+	a := s.attempt(q.OperationId)
+	r := &receipt{Execution: a.Execution, Ended: 1730000000789}
+	r.Result.ExitCode = 3
+	err = f.record(ctx, s, a, r)
+	g.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Wait()
+	if !slices.Equal(calls, []string{actor + "/" + q.OperationId, "changed"}) {
+		t.Fatalf("completion %v", calls)
+	}
+	checkCommandResult(t, f.restarted(), actor, q.OperationId, failed, time.UnixMilli(r.Ended))
+	// A command_end event names only the operation. The read still goes
+	// through the current Design access check.
+	read := commissionedRequest(actor, &v1.RunCommandRequest{OperationId: q.OperationId, Await: true})
+	out, err := f.restarted().RunCommand(ctx, read)
+	if err != nil || out.Msg.Phase != failed || out.Msg.GetExitCode() != 3 {
+		t.Fatalf("read by operation ID: %v, %v", out, err)
+	}
+}
+
+func TestDirectorCommandRecovery(t *testing.T) {
+	f, ctx, actor, q := directorCommandFixture(t)
+	f.CommandPending = func(context.Context, string, string) error { return context.Canceled }
+	if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("lost registration: %v", err)
+	}
+	// The Design can finish while this controller is down.
+	s := f.state(t)
+	a := s.attempt(q.OperationId)
+	r := &receipt{Execution: a.Execution, Ended: 1730000000000}
+	if err := f.record(ctx, s, a, r); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	for range 2 {
+		c := f.restarted()
+		c.CommandPending = func(_ context.Context, session, op string) error {
+			checkCommandResult(t, c, session, op, passed, time.UnixMilli(r.Ended))
+			calls = append(calls, session+"/"+op)
+			return nil
+		}
+		c.CommandChanged = func() { calls = append(calls, "changed") }
+		c.resumeCommands(ctx)
+		c.Wait()
+		if !slices.Equal(calls, []string{actor + "/" + q.OperationId, "changed"}) {
+			t.Fatalf("recovery %v", calls)
+		}
+	}
+	s.DirectorSession = "successor"
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.RunCommand(ctx, commissionedRequest(actor, &v1.RunCommandRequest{OperationId: q.OperationId})); err == nil {
+		t.Fatal("bare read bypassed Director transfer")
+	}
+	for _, session := range []string{actor, s.DirectorSession} {
+		if _, _, err := f.WakeCommandResult(ctx, session, q.OperationId); err == nil {
+			t.Fatalf("command visible to %q after transfer", session)
+		}
+	}
+}
+
+func TestDirectorCommandIdentity(t *testing.T) {
+	f, ctx, actor, q := directorCommandFixture(t)
+	f.CommandPending = func(context.Context, string, string) error {
+		t.Fatal("registered a rejected command")
+		return nil
+	}
+	q.Release = "unpublished"
+	if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); err == nil {
+		t.Fatal("unpublished Release accepted")
+	}
+	if _, _, err := f.WakeCommandResult(ctx, actor, q.OperationId); err == nil {
+		t.Fatal("rejected command visible")
+	}
+	ordinary := &v1.RunCommandRequest{OperationId: q.OperationId, Argv: []string{"true"}, Await: true}
+	if _, err := f.runCommand(ctx, actor, f.host, f.repo, ordinary); err != nil {
+		t.Fatal(err)
+	}
+	q.Release = "fixed"
+	if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); err == nil {
+		t.Fatal("Design submission overwrote session command")
+	}
+	if f.state(t).attempt(q.OperationId) != nil {
+		t.Fatal("collision dispatched a second command")
+	}
+}
+
+func TestDirectorCommandAwaitAndReplay(t *testing.T) {
+	f, ctx, actor, q := directorCommandFixture(t)
+	f.CommandPending = func(context.Context, string, string) error {
+		t.Error("synchronous submission registered")
+		return nil
+	}
+	q.Await = true
+	g := f.gate(q.DesignId)
+	changed := g.changed
+	done := make(chan error, 1)
+	go func() {
+		out, err := f.RunCommand(ctx, commissionedRequest(actor, q))
+		if err == nil && out.Msg.Phase != stopped {
+			err = fmt.Errorf("await phase %q", out.Msg.Phase)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("await returned before command ended: %v", err)
+	case <-changed:
+	}
+	g.Lock()
+	s := f.state(t)
+	a := s.attempt(q.OperationId)
+	cancelAttempt(a, stopped)
+	err := f.withdrawn(ctx, s, a, "withdrawn before dispatch")
+	g.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	q.Await = false
+	if _, err = f.RunCommand(ctx, commissionedRequest(actor, q)); err != nil {
+		t.Fatal(err)
+	}
+	checkCommandResult(t, f.restarted(), actor, q.OperationId, stopped, time.UnixMilli(a.Ended))
+}
