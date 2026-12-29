@@ -26,7 +26,8 @@ func commandTools(set serverOptions) ([]Tool, error) {
 	switch set.deliveryRole {
 	case "":
 		description = "Run literal argv here or on a specific host. Cross-host copies are disposable. " +
-			"Submit asynchronously or await by operationId. For Director evidence add designId and generation " +
+			"Use schedule:{} for .orrery.toml defaults. For first use or expanded access, cite the latest owner message in full as ownerInstruction only when it requests project scheduling. " +
+			"For Director evidence add designId and generation " +
 			"with revision (accepted Candidate ID) or release and destination."
 	case directorRole, engineerRole, "Implementer", shipperRole, "delivery":
 		description = "Submit argv or read by ID."
@@ -59,7 +60,9 @@ func CheckRunCommand(q *v1.RunCommandRequest) error {
 	switch {
 	case q.Reuse && q.Schedule == nil:
 		return errors.New("reuse requires schedule")
-	case q.Schedule != nil && (q.Schedule.Cpus < 1 || q.Schedule.MemoryMib < 1):
+	case q.OwnerInstruction != "" && (q.Schedule == nil || q.DesignId != "" || len(q.Argv) == 0):
+		return errors.New("ownerInstruction needs an ordinary scheduled command")
+	case q.Schedule != nil && !validResources(q):
 		return errors.New("schedule requires positive cpus and memoryMib")
 	case (q.DesignId == "") != (q.Generation == 0) || q.Generation < 0:
 		return errors.New("supply designId and a positive generation together")
@@ -69,10 +72,15 @@ func CheckRunCommand(q *v1.RunCommandRequest) error {
 	return nil
 }
 
+func validResources(q *v1.RunCommandRequest) bool {
+	n := q.Schedule
+	return n.Cpus > 0 && n.MemoryMib > 0 || q.DesignId == "" && n.Cpus == 0 && n.MemoryMib == 0
+}
+
 // Command fields follow the session's role. A conversation can also direct its own Designs.
 func commandField(role, field string) bool {
 	switch field {
-	case "directory", designIDField, generationField:
+	case "directory", designIDField, generationField, instructionField:
 		return role == ""
 	case "readback":
 		return role == shipperRole

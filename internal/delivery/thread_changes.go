@@ -46,6 +46,9 @@ func (c *Controller) workspaceRoots(d *v1.Design) map[projectLocation]string {
 		return nil
 	}
 	repo := d.Agreements[len(d.Agreements)-1].Repository
+	if loc, _, ok := c.checkoutLocation(d); ok {
+		roots = map[projectLocation]string{loc: repo}
+	}
 	for _, inv := range d.Invocations {
 		if inv.Workspace != "" && repo != "" {
 			if roots == nil {

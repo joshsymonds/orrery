@@ -10,6 +10,7 @@ client and target node together.
 | --- | --- | --- |
 | Quick command on the current host | None | None |
 | Specific authorized host | `"host":"builder"` | `--host builder` |
+| Project resource defaults | `"schedule":{}` | `--schedule` |
 | Heavy or long work on an eligible host | `"schedule":{"cpus":4,"memoryMib":8192}` | `--cpus 4 --memory-mib 8192` |
 | Scheduled work pinned to one host | Add `"host":"builder"` alongside `schedule` | Add `--host builder` |
 
@@ -70,6 +71,44 @@ untracked files. A nested working directory stays nested. Keep the source availa
 The destination copy is disposable. Its changes do not flow back. A cross-host command needs a Git
 workspace. Avoid untracked credentials. Arguments are literal, stdin is closed and the worker uses
 a reduced environment. Ordinary commands receive no Delivery bindings.
+
+### Schedule from a new project
+
+Commit `.orrery.toml` at the Git root and open the conversation there. On an enrolled fleet,
+even a remote checkout can schedule directly without a Design or a controller checkout.
+
+```toml
+[environment]
+activate = "flake"
+shell = "default"
+
+[scheduling]
+hosts = ["vermissian"]
+cpus = 4
+memory_mib = 8192
+```
+
+Use `activate = "host"` without `shell` to run with host tools. A flake needs committed
+`flake.nix` and `flake.lock`. List any extra activation files in `environment.inputs`.
+Supply CPU and memory defaults together, or specify both on each request.
+
+The owner's request to schedule this project authorizes setup. On first use the conversation
+includes that latest verified message in full in `run_command`. For example, if the owner
+says “Schedule the tests for this project.” the submission can be
+
+```json
+{"operationId":"tests-1","argv":["./test"],"schedule":{},"ownerInstruction":"Schedule the tests for this project."}
+```
+
+The equivalent CLI flag inside the conversation is
+`--owner-instruction 'Schedule the tests for this project.'`. A message can establish a grant
+for one checkout. If setup fails before the command is recorded, retry with the same message.
+Subsequent commands can omit `ownerInstruction` or use `orrery run --schedule -- ./test`.
+The owner's own command on the controller also authorizes first use. A new checkout, added
+hosts or changed activation settings or inputs need a fresh request. Changing resource defaults
+or narrowing the host list needs no conversation. Explicit resource amounts override the defaults.
+An existing explicit scheduling policy takes precedence. A plain command still runs directly. See [fleet scheduling](delivery/fleet-scheduling.md) for
+source selection and the limits on placement.
 
 ## Delivery
 

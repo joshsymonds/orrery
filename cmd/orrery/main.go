@@ -135,7 +135,9 @@ subcommands:
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
   run [--host HOST] [--id ID] [--async] -- ARGV run on the current or named host and print a JSON receipt
-                                                add --cpus N --memory-mib N to schedule, --reuse to accept equivalent work
+                                                add --schedule for .orrery.toml defaults or --cpus N --memory-mib N
+                                                cite the conversation request with --owner-instruction TEXT on first use
+                                                add --reuse to accept equivalent scheduled work
                                                 for Director evidence add --design-id ID --generation N --revision ID
   run --id ID [--await] [--cancel]              retrieve or cancel the command
   delivery tell DESIGN GENERATION OPERATION     read an owner message for the Director from stdin

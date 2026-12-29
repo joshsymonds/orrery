@@ -23,6 +23,8 @@ message RunCommandRequest {
   bool readback = 13;
   string release = 14;
   string destination = 15;
+  // The conversation cites a verified owner request for project setup.
+  string owner_instruction = 16;
 }
 
 message RunCommandResponse {

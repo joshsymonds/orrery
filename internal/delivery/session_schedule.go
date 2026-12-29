@@ -22,6 +22,9 @@ func normalizeCommand(q *v1.RunCommandRequest) error {
 	if len(q.Argv) == 0 && (q.Schedule != nil || q.Host != "" || q.Directory != "") {
 		return invalid("retrieve a command by ID without new placement options")
 	}
+	if q.OwnerInstruction != "" && q.Schedule == nil {
+		return invalid("ownerInstruction is only for ordinary scheduled submissions")
+	}
 	if q.Reuse {
 		if q.Schedule == nil {
 			return invalid("reuse requires a schedule with cpus and memoryMib")
@@ -70,6 +73,11 @@ func (c *Controller) placementOwner(ctx context.Context, id string) (*state, err
 	if err != nil {
 		return nil, err
 	}
+	if p.Environment.GetCheckoutId() != "" {
+		if failure := c.resumeSource(ctx, sourceKey(p.Environment)); failure != nil {
+			return nil, failure
+		}
+	}
 	return p.owner(id), nil
 }
 
@@ -89,6 +97,16 @@ func (c *Controller) savePlacement(ctx context.Context, s *state) error {
 	return nil
 }
 
+// Keep the owner's words in the conversation. Only equality matters on retry.
+func sessionRequest(q *v1.RunCommandRequest) *v1.RunCommandRequest {
+	request := proto.CloneOf(q)
+	request.Await = false
+	if q.OwnerInstruction != "" {
+		request.OwnerInstruction = digestOf(q.OwnerInstruction)
+	}
+	return request
+}
+
 func (c *Controller) planSession(
 	ctx context.Context,
 	id, actor, source, dir string,
@@ -98,24 +116,25 @@ func (c *Controller) planSession(
 	if exists(spool, "request") {
 		return nil, invalid("command ID already used with different input")
 	}
-	if err := checkSchedule(q.Schedule); err != nil {
-		return nil, err
-	}
 	if q.Schedule.IncludeBase {
 		return nil, invalid("includeBase needs an agreed Design base")
 	}
 	if !filepath.IsAbs(dir) {
 		return nil, invalid("select the project workspace")
 	}
-	env, err := c.sessionEnvironment(ctx, source, dir, q.Host)
+	original := sessionRequest(q)
+	q = proto.CloneOf(q)
+	env, project, err := c.sessionProject(ctx, actor, source, dir, q)
 	if err != nil {
 		return nil, err
+	}
+	if failure := checkSchedule(q.Schedule); failure != nil {
+		return nil, failure
 	}
 	a := &v1.CommandAttempt{Origin: workspaceCapture, Actor: actor, Schedule: q.Schedule, Manifest: &v1.InputManifest{
 		Directory: ".", Environment: env.Version, Argv: displayArgs(q.Argv),
 	}}
-	plan := &sessionPlan{Request: proto.CloneOf(q), Attempt: a, Source: source, Directory: dir, Environment: env}
-	plan.Request.Await = false
+	plan := &sessionPlan{Request: original, Attempt: a, Source: source, Directory: dir, Environment: env}
 	s := plan.owner(id)
 	i := s.Invocations[0]
 	c.newScheduled(s, i, "command", a)
@@ -123,9 +142,12 @@ func (c *Controller) planSession(
 		return nil, fmt.Errorf("prepare scheduled command: %w", failure)
 	}
 	err = c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
-		src, failure := c.snapshotWorkspace(ctx, i, q.Schedule, "", pack)
+		src, failure := c.snapshotCheckout(ctx, i, q.Schedule, "", pack, project.CheckoutId)
 		if failure != nil {
 			return packed(src, failure)
+		}
+		if project.Revision != "" && project.Revision != src.Revision {
+			return src, stale("project revision changed during snapshot")
 		}
 		a.Manifest.Revision, a.Manifest.Tree = src.Revision, src.Tree
 		a.Placement.Excluded = src.Excluded
@@ -134,11 +156,13 @@ func (c *Controller) planSession(
 	if err != nil {
 		return nil, err
 	}
-	if failure := persist(filepath.Join(spool, planFile), plan); failure != nil {
+	if failure := c.commitSession(ctx, s, project); failure != nil {
 		return nil, failure
 	}
 	return s, nil
 }
+
+var errNoSchedulingProfile = errors.New("no configured scheduling profile")
 
 // Resolve the grant on the controller. A remote path by itself cannot
 // identify a local repository, even when the directory names coincide.
@@ -154,9 +178,7 @@ func (c *Controller) sessionEnvironment(ctx context.Context, source, dir, host s
 		}
 		loc, ok := index.roots[c.location(source, dir)]
 		if !ok || loc.host != "" {
-			return nil, invalid(
-				"use a remote checkout mapped to a configured project or omit schedule for direct placement",
-			)
+			return nil, errNoSchedulingProfile
 		}
 		dir = loc.dir
 	}
@@ -165,14 +187,19 @@ func (c *Controller) sessionEnvironment(ctx context.Context, source, dir, host s
 		return nil, invalid("schedule from a project checkout configured on the controller")
 	}
 	key := sourceKey(&v1.ProjectEnvironment{Host: c.host, Repository: common, Worktree: admin})
+	return c.explicitEnvironment(key, host)
+}
+
+func (c *Controller) explicitEnvironment(key, host string) (*v1.ProjectEnvironment, error) {
 	p := c.sourceProfile(key)
-	if p == nil || len(p.Public.Recipe.GetScheduling().GetHosts()) == 0 {
-		return nil, invalid(
-			"configure scheduling hosts in the source project environment or omit schedule for direct placement",
-		)
+	if p == nil || p.FromCheckout || p.FromHost {
+		return nil, errNoSchedulingProfile
+	}
+	if len(p.Public.Recipe.GetScheduling().GetHosts()) == 0 {
+		return nil, denied("configure scheduling hosts in the explicit Delivery environment")
 	}
 	if host != "" {
-		if _, err = (grants{c}).host(key, host); err != nil {
+		if _, err := (grants{c}).host(key, host); err != nil {
 			return nil, denied("select a host granted for scheduling")
 		}
 	}
@@ -217,9 +244,7 @@ func (c *Controller) scheduleSession(
 		return nil, denied("use the submitting session")
 	}
 	if len(q.Argv) > 0 {
-		wanted := proto.CloneOf(q)
-		wanted.Await = false
-		if !proto.Equal(p.Request, wanted) {
+		if !proto.Equal(p.Request, sessionRequest(q)) {
 			return nil, invalid("command ID already used with different input")
 		}
 	}

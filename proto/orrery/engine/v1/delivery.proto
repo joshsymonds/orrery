@@ -904,6 +904,7 @@ message Notice {
 }
 
 message Design {
+  ProjectCheckout checkout = 181;
   // Stable owner conversation directing this Design. Empty for commissioned Directors.
   string director_session = 61;
   repeated Deliberation deliberations = 24;
@@ -1098,6 +1099,8 @@ message ExecutionStatus {
 }
 
 message ProjectEnvironment {
+  // Authenticated source node's Git identity for standalone projects.
+  string checkout_id = 10;
   string host = 1;
   string repository = 2;
   string worktree = 3;
@@ -1920,4 +1923,14 @@ message FleetResponse {
   // Physical starts and what they cost since the first host was enrolled.
   int64 launches = 5;
   int64 cost_micros = 6;
+}
+
+// Conversation checkout that supplied the agreed repository.
+message ProjectCheckout {
+  string checkout_id = 4;
+  string branch = 5;
+  string tip = 6;
+  string host = 1;
+  string directory = 2;
+  string repository = 3;
 }

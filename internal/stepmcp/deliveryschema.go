@@ -15,6 +15,7 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
+	runCommandName  = "RunCommandRequest"
 	rolloutField    = "rollout"
 	audienceSource  = "source"
 	requestField    = "request"
@@ -70,7 +71,7 @@ const (
 func deliveryRequired() map[protoreflect.Name][]string {
 	const explanation = "explanation"
 	return map[protoreflect.Name][]string{
-		"RunCommandRequest":    {operationField},
+		runCommandName:         {operationField},
 		"SubmitDesignsRequest": {"designs"},
 		"ProjectExcerpt":       {"path", "quote"},
 		"DesignReviewRequest":  {"ownerWords"},
@@ -135,7 +136,7 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "owner_instruction":   "Full latest owner message verbatim. One decision per Design per message.",
 		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
 		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
-		proposal + "repository":          "Absolute Git checkout path on the controller. Supply with full base commit, intent and Blueprints for new content.",
+		proposal + "repository":          "Use . for this conversation’s .orrery.toml checkout or an absolute controller path. Supply the full base commit, intent and Blueprints.",
 		query + "repository":             "Absolute Git checkout path on the controller.",
 		query + "revision":               "What would ship, compared with the integration branch.",
 		query + "proposal":               "Complete guide text. Returns a patch for somebody with write access.",
@@ -212,6 +213,9 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 		}
 		if note := notes[field.FullName()]; note != "" && (message.Name() != actRequestName || role != "") {
 			property["description"] = note
+		}
+		if message.Name() == runCommandName && role == "" && field.JSONName() == "schedule" {
+			property["required"] = []string{}
 		}
 		if message.Name() == "InspectRequest" && field.JSONName() == partField {
 			property[enumKey] = inspectParts(role)
@@ -412,7 +416,7 @@ func offered(role, name string) bool {
 // session without a role hint leaves out what only some roles decide, so that it stays small.
 func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 	switch message.Name() {
-	case "RunCommandRequest":
+	case runCommandName:
 		return !commandField(role, field)
 	case "Schedule":
 		return field == "reuse" // Only run_command's top-level opt-in is advertised.
