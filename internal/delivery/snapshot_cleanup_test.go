@@ -255,6 +255,42 @@ esac
 	}
 }
 
+// If HEAD disappears, Git discovery can fall through a .git directory
+// to another repository configured for the very same worktree.
+func TestSnapshotGitFallback(t *testing.T) {
+	root := t.TempDir()
+	repo := replacementRepos(t, root, true)
+	roleGit(t, repo+"-new", "config", "core.worktree", repo)
+	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: repo-new/.git\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("REPO", repo)
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	if err = os.WriteFile(filepath.Join(root, "git"), []byte(`#!/bin/sh
+set -e
+case " $* " in
+  *" --is-inside-work-tree "*) mv "$REPO/.git/HEAD" "$REPO/.git/hidden";;
+esac
+"$REAL_GIT" "$@"
+case " $* " in
+  *" pack-objects "*) mv "$REPO/.git/hidden" "$REPO/.git/HEAD";;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := NodeCommand(t.Context(), root, "", &wire.CommandWork{
+		Operation: snapshotCommand, Execution: "fallback", Directory: repo, Snapshot: &v1.Schedule{},
+	})
+	if err == nil || !exists(repo, ".git/hidden") || len(snapshotPacks(t, root)) != 0 {
+		t.Fatalf("snapshot fell through to another repository: %v, %v", answer.GetSource(), err)
+	}
+}
+
 // Replace the checkout after Git writes the last bytes of the pack.
 func TestSnapshotCheckoutReplacement(t *testing.T) {
 	t.Run("one way", func(t *testing.T) { checkCheckoutReplacement(t, false, false) })
