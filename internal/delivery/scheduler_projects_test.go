@@ -133,7 +133,10 @@ func TestThreadSchedulerProjects(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		snap := schedulerSnapshot(t, y.Controller)
+		snap, err := y.ledger.Active(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
 		y.publishRound(round, snap)
 		return snap
 	}
@@ -160,8 +163,9 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	// Replaying the original turn after a restart must not reinstate its preference.
 	restarted := y.restarted()
 	reply, err := restarted.schedulerTurn(ctx, digestID(schedulerID(), "web", "prefer"), words, "")
-	if err != nil || !strings.Contains(reply, reason) || !strings.Contains(reply, "Only common-frame") ||
-		!strings.Contains(reply, "decision pending") || strings.Contains(reply, "Prefer common-frame") {
+	if err != nil || !strings.Contains(reply, "policy changed") || !strings.Contains(reply, reason) || !strings.Contains(reply, "Only common-frame") ||
+		!strings.Contains(reply, "decision pending") ||
+		strings.Contains(reply, "Prefer common-frame") {
 		t.Fatal("lost placement reason or replayed preference", reply, err)
 	}
 	edit("unonly", "Common Frame", "End exclusivity for Common Frame on builder", "no longer exclusive")
@@ -197,4 +201,39 @@ func TestThreadSchedulerProjects(t *testing.T) {
 	qualified := y.schedulerProjects(ctx).label(gitProject(y.host, sourceID(filepath.Join(other, ".git"))))
 	clause := "Prefer " + qualified + " on builder"
 	send("qualified", clause, projectAnswer("prefer", qualified, clause), "Prefer "+qualified)
+}
+
+func TestSchedulerMissingProject(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	if err := y.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
+		t.Fatal(err)
+	}
+	id := gitProject(y.host, "retired")
+	h := schedulerSnapshot(t, y.Controller).Hosts[0]
+	change := fleet.PolicyChange{
+		Action:   "only",
+		Host:     h.Host.ID,
+		Project:  id,
+		Message:  "prior",
+		Revision: h.Owner.Revision,
+	}
+	if err := y.ledger.ApplyPolicy(ctx, change); err != nil {
+		t.Fatal(err)
+	}
+	_, labels, err := y.schedulerStatus(ctx)
+	if err != nil || len(labels) != 1 || !strings.Contains(labels[0].Status, id) {
+		t.Fatal(labels, err)
+	}
+	words := "End exclusivity for " + id + " on builder"
+	y.Scheduler = scriptedScheduling(projectAnswer("unonly", id, words))
+	if reply, err := y.schedulerTurn(
+		ctx,
+		"remove",
+		words,
+		"",
+	); err != nil ||
+		schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Only != "" {
+		t.Fatal("lost the ability to lift a restriction after the checkout disappeared", reply, err)
+	}
 }

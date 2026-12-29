@@ -14,6 +14,22 @@ waiting commands. A host label describes scheduling policy. A fresh sample alone
 not establish that a particular request has permission or fits. Opening the conversation
 does not sample machines or start a model.
 
+Name a project and an enrolled host in the same instruction. For example, “Prefer
+‘Common Frame’ on builder” favors that project when equally eligible work competes.
+Other projects can use idle capacity. Ask to stop preferring Common Frame on builder
+to remove just that preference. A preference grants no spending authority.
+
+“Make builder Common Frame only” keeps other scheduled work off builder even when idle.
+Common Frame can still run elsewhere. “Exclude Common Frame from builder” keeps that
+project off the host. Ask to end exclusivity or remove the named exclusion separately.
+Remove an incompatible restriction before setting its replacement. If a worker start
+is unconfirmed, check the reply and retry once it is resolved.
+
+Use the familiar checkout name. Spaces, hyphens, underscores and case do not distinguish
+projects. If names overlap, repeat the instruction with the qualified name from the
+reply. Quoting the project name is fine. Reporting someone else's instruction or
+quoting the whole request leaves policy unchanged.
+
 Ask for a standing preference such as “Keep the media server lightly loaded.” The planner
 prefers to place less CPU there when comparable alternatives fit. It can still put work
 there, including when other hosts are busy. This preference imposes no CPU quota. Sampled
@@ -26,12 +42,14 @@ Ask to end the reservation early or remove a standing preference separately. Exp
 automatic across controller restarts, including when no conversation is open. Neither
 cancellation nor expiry lifts an operator drain.
 
-Only commands that request Scheduling participate. The conversation cannot commission a
-capture, authorize access, move a session or change sharing, budgets or a manual host.
+These rules govern scheduled commands, including those pinned to a host. Existing runs
+continue. The conversation cannot commission a capture, authorize access, move a session
+or change sharing, budgets or direct commands.
 A trusted message records one decision and absolute expiry before applying it to the
 observed host policy. Retrying the message cannot extend it or cancel a replacement.
-Status replies use the ledger and the latest placement explanations. A controller that
-has not yet planned the queue can report a request as queued without an explanation.
+Ask “Why is this command waiting?” to see the current rules and the last placement
+decision. Active work keeps the reason recorded at admission across edits and restarts.
+Queued work shows a pending decision until the controller has planned it.
 
 ## Owner controls
 
