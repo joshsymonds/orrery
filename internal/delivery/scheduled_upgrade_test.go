@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -54,12 +55,33 @@ func (f *captureFixture) legacyQueue(t *testing.T) fleet.Request {
 func TestLegacyStagedPolicy(t *testing.T) {
 	for _, action := range []string{"only", "exclude", "pending"} {
 		t.Run(action, func(t *testing.T) {
-			checkLegacyProbe(t, action)
+			checkLegacyProbe(t, action, false)
+		})
+		t.Run("restore-"+action, func(t *testing.T) {
+			checkLegacyProbe(t, action, true)
 		})
 	}
 }
 
-func checkLegacyProbe(t *testing.T, action string) {
+// The fleet must remain usable while one approval is unavailable. Restoring
+// it must repair the existing ledger without another controller restart.
+func restoreLegacyApproval(t *testing.T, c *Controller, key string) {
+	t.Helper()
+	path := profilePath(c.root, key)
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := c.ledger.Active(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkLegacyProbe(t *testing.T, action string, restore bool) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	ctx := t.Context()
@@ -92,6 +114,9 @@ func checkLegacyProbe(t *testing.T, action string) {
 	}
 	c := f.restarted()
 	c.steps = f.steps
+	if restore {
+		restoreLegacyApproval(t, c, old.Project)
+	}
 	change := fleet.PolicyChange{
 		Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "rule",
 		Action: "exclude", Project: projectOf(f.state(t).Environment),
@@ -129,12 +154,17 @@ func checkLegacyProbe(t *testing.T, action string) {
 func TestLegacySessionRecovery(t *testing.T) {
 	for _, phase := range []string{"queued", "reserved", "pending", "running", "settled", "pruned"} {
 		t.Run(phase, func(t *testing.T) {
-			checkLegacyAccount(t, phase)
+			checkLegacyAccount(t, phase, false)
+		})
+	}
+	for _, phase := range []string{"queued", "settled"} {
+		t.Run("restore-"+phase, func(t *testing.T) {
+			checkLegacyAccount(t, phase, true)
 		})
 	}
 }
 
-func checkLegacyAccount(t *testing.T, phase string) {
+func checkLegacyAccount(t *testing.T, phase string, restore bool) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	ctx := t.Context()
@@ -176,9 +206,12 @@ func checkLegacyAccount(t *testing.T, phase string) {
 	want := old
 	want.Project = projectOf(s.Environment)
 	want.Budget = budgetOf(old.Project, old.Design)
-	for range 2 {
+	for i := range 2 {
 		c := f.restarted()
 		c.steps = f.steps
+		if restore && i == 0 {
+			restoreLegacyApproval(t, c, old.Project)
+		}
 		if phase == "queued" || phase == "reserved" {
 			submit(c, "one")
 		}
