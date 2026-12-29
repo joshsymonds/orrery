@@ -70,7 +70,7 @@ func (v view) duty() string {
 				"shows the problem. Submit the committed result for its own checks and Review. The owner decides what " +
 				"the sources leave open. " + triage
 		}
-		return "Own corrections. Integrate as work arrives. Test first when possible. " +
+		return "Own corrections. Integrate as work arrives. Work test-first where possible. " +
 			"Keep the failing example, control or measurement. Label later comparisons retrospective. " +
 			"Avoid unrequested limits. Assert behavior, reuse test harnesses and safe setup. " +
 			"See Blueprint reuse guidance. For decisions ask the Director. " + triage
