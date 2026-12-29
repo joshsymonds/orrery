@@ -426,3 +426,45 @@ func TestReservationUnconfirmedProbe(t *testing.T) {
 		t.Fatal("unconfirmed worker start", reply, err)
 	}
 }
+
+func TestFirstApprovalAfterProbeCheck(t *testing.T) {
+	f := newCaptureFixture(t)
+	var probes atomic.Int32
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == probeCommand {
+			probes.Add(1)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	fresh := t.TempDir()
+	f.shell(t, "git clone -q . "+fresh)
+	got, err := f.runCommand(ctx, "actor", f.host, fresh, &v1.RunCommandRequest{
+		OperationId: "ordinary", Host: "builder", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, o, fl, target, _ := grantAuthorityFlight(t, f.Controller, f.flightDir(got.Execution))
+	a := o.workerAttempt(fl)
+	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if r, err := f.beforeProbe(ctx, dir, a, target, fl); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	s := f.state(t)
+	s.agreement().Repository = fresh
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools, Export: []string{"EXAMPLE_VALUE"}, Bindings: map[string]string{"EXAMPLE_VALUE": "private"}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.sendScheduled(ctx, dir, a, target, fl)
+	if probes.Load() != 0 || err != nil || r == nil || r.Acknowledged != 0 || !strings.Contains(r.Limit, "approved project environment") {
+		t.Fatal("obsolete host tools probes", probes.Load(), r, err)
+	}
+}

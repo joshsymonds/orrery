@@ -382,3 +382,41 @@ func TestScheduledSourceHistory(t *testing.T) {
 		t.Errorf("one checkout check grew from %.0f allocations to %.0f with unrelated versions", first, after)
 	}
 }
+
+func TestRoleReplacementDuringPlacement(t *testing.T) {
+	f := newCaptureFixture(t)
+	ctx := t.Context()
+	replacement := t.TempDir()
+	f.shell(t, "git clone -q . "+replacement)
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == wire.CommandOperation_COMMAND_OPERATION_CHECKOUT {
+			if err := os.Rename(q.Directory, q.Directory+"-old"); err != nil {
+				return nil, err
+			}
+			if err := os.Rename(replacement, q.Directory); err != nil {
+				return nil, err
+			}
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: run}, "builder")
+	f.root = filepath.Join(nodes.Roots["builder"], "delivery")
+	f.steps = placementSteps(nodes.Hosts)
+	s := f.state(t)
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	i := s.invocation(engineer)
+	dir := f.roleDir(s, i)
+	err := f.placeRole(ctx, s, i, &enginehost.StepStart{Host: "builder"})
+	id, failure := identifyCheckout(ctx, dir)
+	if failure != nil || id.Common != filepath.Join(dir, ".git") {
+		t.Fatal("did not substitute a standalone clone", id, failure)
+	}
+	if exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("builder", id)) {
+		t.Fatal("replacement acquired the controller source", err)
+	}
+}

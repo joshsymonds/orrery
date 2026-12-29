@@ -165,6 +165,12 @@ func TestRemoteSnapshotLease(t *testing.T) {
 
 // Replace the checkout after Git writes the last bytes of the pack.
 func TestSnapshotCheckoutReplacement(t *testing.T) {
+	t.Run("one way", func(t *testing.T) { checkCheckoutReplacement(t, false) })
+	t.Run("restored", func(t *testing.T) { checkCheckoutReplacement(t, true) })
+}
+
+func checkCheckoutReplacement(t *testing.T, restore bool) {
+	t.Helper()
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	roleGit(t, root, "init", "-q", repo)
@@ -185,6 +191,10 @@ func TestSnapshotCheckoutReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if restore {
+		roleGit(t, repo+"-new", "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-qm", "other")
+		t.Setenv("SWAP_BACK", "yes")
+	}
 	t.Setenv("REAL_GIT", git)
 	t.Setenv("REPO", repo)
 	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
@@ -192,7 +202,13 @@ func TestSnapshotCheckoutReplacement(t *testing.T) {
 set -e
 "$REAL_GIT" "$@"
 case " $* " in
-  *" pack-objects "*) mv "$REPO" "$REPO-old"; mv "$REPO-new" "$REPO";;
+  *" --git-common-dir "*)
+    if [ "$SWAP_BACK" = yes ] && [ -d "$REPO-new" ]; then
+      mv "$REPO" "$REPO-away"; mv "$REPO-new" "$REPO"
+    fi;;
+  *" pack-objects "*)
+    mv "$REPO" "$REPO-old"
+    if [ "$SWAP_BACK" = yes ]; then mv "$REPO-away" "$REPO"; else mv "$REPO-new" "$REPO"; fi;;
 esac
 `), 0700); err != nil {
 		t.Fatal(err)
