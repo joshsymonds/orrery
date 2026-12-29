@@ -80,8 +80,13 @@ func watchGitEntry(w *inotify.Inotify, dir, name, prefix, expected string) error
 		if dir == expected {
 			return nil
 		}
-		if name != gitMarker || filepath.Dir(dir) == dir {
+		if name != gitMarker {
 			return stale("source checkout changed during capture")
+		}
+		if filepath.Dir(dir) == dir {
+			// A node can supply GIT_DIR directly. The reported admin
+			// directory is already watched and bound for Git reads.
+			return nil
 		}
 		dir = filepath.Dir(dir)
 		// All ancestors already have self watches from the root walk.
