@@ -279,7 +279,7 @@ export function start(
   // A wide window opened at the root also shows a conversation. Remember that
   // implicit choice on this history entry, independently of any other tab.
   const onWindow = (label: string, shown: Address) => {
-    document.title = label ? `${label} · Orrery` : "Orrery";
+    document.title = label ? `${label} · Vada` : "Vada";
     if (window.location.hash || holding || window.history.state?.orrery) return;
     if (shown.entry?.kind === "session" || shown.entry?.kind === "pane") {
       window.history.replaceState({ ...window.history.state, orrery: formatAddress(shown) }, "", window.location.href);

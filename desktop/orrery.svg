@@ -1,9 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect x="4" y="4" width="120" height="120" rx="30" fill="#122033"/>
-  <g fill="none" stroke="#94d8db" stroke-width="4">
-    <ellipse cx="64" cy="64" rx="54" ry="24" transform="rotate(-36 64 64)"/>
-    <circle cx="64" cy="64" r="39"/>
-  </g>
-  <circle cx="64" cy="64" r="13" fill="#ffd18c"/>
-  <circle cx="96" cy="42" r="8" fill="#f9fafb"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" ><rect width="400" height="400" rx="92" fill="#16171e"/><svg xmlns="http://www.w3.org/2000/svg" x="38" y="110" width="324" height="193" viewBox="22 120 316 188" overflow="hidden"><path pathLength="1" d="M96.28421096750426 104L166.5766062413412 225.75A15.5 15.5 0 0 0 193.4233937586588 225.75L263.71578903249576 104" stroke="#ff4080" stroke-width="13.45" fill="none"/><path pathLength="1" d="M81.27310396857399 104L155.3182759921435 232.25A28.5 28.5 0 0 0 204.6817240078565 232.25L278.726896031426 104" stroke="#ff592f" stroke-width="13.45" fill="none"/><path pathLength="1" d="M66.2619969696437 104L144.05994574294579 238.75A41.5 41.5 0 0 0 215.94005425705421 238.75L293.7380030303563 104" stroke="#ffb619" stroke-width="13.45" fill="none"/><path pathLength="1" d="M51.25088997071346 104L132.8016154937481 245.25A54.5 54.5 0 0 0 227.1983845062519 245.25L308.74911002928656 104" stroke="#31d799" stroke-width="13.45" fill="none"/><path pathLength="1" d="M36.23978297178317 104L121.54328524455039 251.75A67.5 67.5 0 0 0 238.4567147554496 251.75L323.76021702821686 104" stroke="#1cbcf3" stroke-width="13.45" fill="none"/><path pathLength="1" d="M21.228675972852912 104L110.28495499535269 258.25A80.5 80.5 0 0 0 249.71504500464732 258.25L338.7713240271471 104" stroke="#8363ff" stroke-width="13.45" fill="none"/></svg></svg>

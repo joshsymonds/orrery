@@ -1,13 +1,20 @@
 .desktop-labels { display: grid; gap: 4px; min-width:0; }
 .desktop-labels small { display: block; color: var(--o-ink-2); font: var(--o-type-small); }
 .desktop-labels small, .desktop-labels > div { padding:4px 6px; }
-.desktop-labels > div { display:flex; flex-wrap:wrap; gap:10px; }
-.desktop-labels .desktop-swatch, .dt-bar .dt-popup .desktop-swatch {
-  background-color: var(--tab-swatch, transparent);
-  width:32px; height:32px; min-height:32px; justify-content:center; border-radius:50%;
-  color: var(--o-surface-page); padding: 0;
+.desktop-labels .ribbon-colors {
+  display:grid; grid-template-columns:repeat(5,minmax(30px,1fr)) 32px; gap:8px; max-width:318px;
 }
-.dt-bar .desktop-labels button[aria-label="None"] { color: var(--o-ink-1); }
-.desktop-labels button[aria-pressed="true"] { outline: var(--o-size-hairline) solid var(--o-ink-1); }
+.desktop-labels .ribbon-colors .desktop-swatch {
+  width:100%; height:35px; min-height:32px; padding:0; border-radius:9px;
+  color:var(--tab-swatch,var(--o-ink-2));
+  background:color-mix(in srgb,var(--tab-swatch,var(--o-ink-3)) 13%,var(--o-surface-side));
+  border:1px solid color-mix(in srgb,var(--tab-swatch,var(--o-ink-3)) 30%,transparent);
+  display:flex; align-items:center; justify-content:center;
+}
+.desktop-labels .ribbon-colors .desktop-swatch[aria-label="None"] { grid-area:1 / 6 / span 2 / 7; height:100%; }
+.desktop-labels .ribbon-colors .desktop-swatch:is(:hover,[aria-pressed=true]) {
+  background:var(--tab-swatch,var(--o-ink-3)); color:var(--o-surface-page);
+}
+.desktop-labels button[aria-pressed="true"] { outline:var(--o-size-hairline) solid var(--o-ink-1); outline-offset:2px; }
 .desktop-labels input { display: block; width: 100%; }
 .desktop-labels form small { margin-block: var(--o-space-8); }

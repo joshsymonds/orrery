@@ -12,8 +12,24 @@ import { assertNone, installTestDom, removeTestDom } from "../testdom";
 import { rowTarget, type Workspace } from "./contracts";
 import { fixture } from "./fixture";
 import accents from "./accents.json";
+import { drawing } from "./ribbons";
 import { renderWorkspace } from "./workspace";
 import { closeTab, connectTabs, describe, newTab, reopen, tabActions as TabActions, DesktopTabs } from "./tabs";
+
+test("New tabs alternate accents without reordering saved colors or assigning a glyph to a custom color", () => {
+  const colors = Object.values(accents);
+  const marks = ["Valley", "Slant", "Orbit", "Wave", "Arch", "Diamond", "Fan", "Return", "Petal", "Rise"];
+  const open: ReturnType<typeof newTab>[] = [];
+  for (const index of [0, 2, 4, 1, 3, 6, 5, 7, 8, 9]) {
+    if (index >= colors.length) continue;
+    const tab = newTab({kind:"inbox"}, open);
+    assert.equal(tab.accent, colors[index]);
+    assert.equal(drawing(tab.accent!.toUpperCase())?.name, marks[index]);
+    open.push(tab);
+  }
+  assert.equal(drawing("#abcdef"), undefined);
+  assert.equal(drawing(null), undefined);
+});
 
 test("Empty windows show the live Inbox without writing a tab, including after close and transfer", async t => {
   const dom = installTestDom();
@@ -29,7 +45,7 @@ test("Empty windows show the live Inbox without writing a tab, including after c
     assert.equal(root.querySelectorAll("[data-tab], [aria-label='Close tab']").length,0);
     assert.ok(!root.textContent?.includes("Open Inbox"));
     assert.ok(root.querySelector("[data-home-row]"));
-    assert.equal(document.title,"Inbox · Orrery");
+    assert.equal(document.title,"Inbox · Vada");
     assert.equal(state.windows[0].selected,null);
     assert.deepEqual(state.windows[0].tabs,[]);
   };

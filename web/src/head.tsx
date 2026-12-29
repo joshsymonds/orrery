@@ -12,6 +12,7 @@ import type { HeldMove } from "./held";
 import type { Row } from "./rows";
 import { ContextMeter, contextFigure, PaneStrip, type StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
+import { headerBands } from "./mark";
 import { TitleRow } from "./titlerow";
 
 // HeadProps is what the conversation's Head draws: the row and its conversation, the strip's host and whether it shows,
@@ -199,6 +200,7 @@ export function Head({
     const machine = current?.host || row.host;
     return <div class="convo-head dt-head">
       <header ref={header} class="title-row">
+        {headerBands()}
         <b class="dt-name" data-service={row.serviceRole}>
           {row.serviceRole ? <>{serviceIcon(row.serviceRole)}{row.label}</> : title || desktop.tab.label || "Conversation"}
         </b>
@@ -217,6 +219,7 @@ export function Head({
   return (
     <div class="convo-head" data-fold={fold}>
       <TitleRow
+        decoration={headerBands()}
         crumbs={[
           ...(dirName === "" ? [] : [{ label: dirName, place: true, host: band === null ? host?.host : undefined, onGo: onProject }]),
           { label: title },

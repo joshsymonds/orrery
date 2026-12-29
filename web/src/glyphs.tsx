@@ -1,4 +1,4 @@
-// The glyphs: the icon set and the state glyphs. Every drawing is on a 16 grid, stroked in currentColor, so each
+// The glyphs: the icon set and the state glyphs. Most drawings are on a 16 grid, stroked in currentColor, so each
 // takes its colour from the text around it. The data-state attribute carries the colour rules the
 // stylesheet sets.
 
@@ -8,6 +8,7 @@ import type { JSX } from "preact";
 interface IconPath {
   readonly d: string;
   readonly fill?: true;
+  readonly grid?: 24;
 }
 
 // defineIcons keeps each icon's name as its own key, so IconName is the union of the names, and checks each drawing's shape.
@@ -27,7 +28,8 @@ const ICONS = defineIcons({
   more: { d: "M3.5 6.9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zM8 6.9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zM12.5 6.9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z", fill: true },
   send: { d: "M8 13V3M4 7l4-4 4 4" },
   sidebar: { d: "M4 3h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM6 3v10" },
-  search: { d: "M7 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM10 10l3.5 3.5" },
+  search: { grid: 24, d: "M3 10a7 7 0 1 0 14 0 7 7 0 0 0-14 0ZM15 15l6 6" },
+  history: { grid: 24, d: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2" },
   plus: { d: "M8 3v10M3 8h10" },
   check: { d: "M3.5 8.5l3 3 6-7" },
   cross: { d: "M4.5 4.5l7 7M11.5 4.5l-7 7" },
@@ -72,12 +74,12 @@ export function Icon({ name, label, mark }: { name: IconName; label?: string; ma
   return (
     <svg
       class={mark === undefined ? "icon" : `icon ${mark}`}
-      viewBox="0 0 16 16"
+      viewBox={path.grid ? "0 0 24 24" : "0 0 16 16"}
       role={named ? "img" : undefined}
       aria-label={label}
       aria-hidden={named ? undefined : "true"}
     >
-      {path.fill ? <path d={path.d} fill="currentColor" stroke="none" /> : <path d={path.d} />}
+      {path.fill ? <path d={path.d} fill="currentColor" stroke="none" /> : <path d={path.d} stroke-width={path.grid ? 2 : undefined} />}
     </svg>
   );
 }

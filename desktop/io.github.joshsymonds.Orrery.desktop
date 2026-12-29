@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Orrery
-Comment=Open your Orrery workspace
+Name=Vada
+Comment=Open your Vada workspace
 Exec=orrery-desktop
 Icon=io.github.joshsymonds.Orrery
 StartupWMClass=io.github.joshsymonds.Orrery

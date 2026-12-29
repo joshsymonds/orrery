@@ -111,12 +111,12 @@ function buttonNamed(root: ParentNode, label: string): HTMLButtonElement {
   return button;
 }
 
-test("InboxTree Inbox: the head draws the mark, orrery, a search control and New", () =>
+test("InboxTree Inbox: the head draws the mark, Vada, a search control and New", () =>
   withInbox({}, (container) => {
     const head = container.querySelector(".inbox-head");
     assert.ok(head !== null, "the inbox draws no head");
-    assert.ok(head.querySelector("svg.mark") !== null, "the head draws no Orrery mark");
-    assert.equal(textOf(container, ".inbox-head .name"), "orrery");
+    assert.ok(head.querySelector("svg.mark") !== null, "the head draws no Vada mark");
+    assert.equal(textOf(container, ".inbox-head .name"), "Vada");
     assert.ok(head.querySelector('button[aria-label="Search conversations"]') !== null, "the head has no search control");
     assert.equal(buttonNamed(head, "New").textContent?.trim(), "New");
     assertNone(head.querySelector(".is-attention, .bell"), "the head draws a bell");

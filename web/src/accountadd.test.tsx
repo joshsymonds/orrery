@@ -244,7 +244,7 @@ test("AccountsWebAdd: the Token is a masked password field with autocomplete and
     assert.equal(token.getAttribute("spellcheck"), "false");
     assert.equal(
       form.querySelector(".help")?.textContent,
-      "Run claude setup-token on any machine with a browser, sign in to the account, and paste what it prints. It lasts a year; orrery shows only its hash.",
+      "Run claude setup-token on any machine with a browser, sign in to the account, and paste what it prints. It lasts a year. Vada shows only its hash.",
     );
   });
 });

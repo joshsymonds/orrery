@@ -7,7 +7,7 @@ import { waitsOnYou, type Row } from "../rows";
 import type { DesktopSession, AppInputs, ViewContext } from "./context";
 import { appId, durableSession, rowTarget, setPaneDraft, validEvent, version, type Command, type DesktopBridge,
   type HostEvent, type Pane, type Tab, type Target, type WindowState, type Workspace } from "./contracts";
-import accents from "./accents.json";
+import { assignmentOrder, drawing, Ribbon } from "./ribbons";
 import { defaultBackground, paneTint, saveTint, showBackground } from "./appearance";
 import { overlayOpen } from "./focus";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
@@ -55,7 +55,7 @@ export function describe(tab: Tab, rows: Row[]) {
   const fleet = row?.serviceRole === "scheduler";
   return { title, label, serviceRole: row?.serviceRole,
     directory: fleet ? "Fleet" : row?.serviceRole === "shipper" && row.project && row.host
-      ? row.project + " · " + row.host : row?.project || row?.host || "Orrery",
+      ? row.project + " · " + row.host : row?.project || row?.host || "Vada",
     folder: fleet ? "Fleet" : row?.project && (lastPathElement(row.project) || row.project),
     waiting, unread: panes.some(r => r?.unseen),
     stopped: panes.some(r => r && !r.serviceRole && (r.ended || ["stopped", "failed", "interrupted", "idle", "done"].includes(r.state))) };
@@ -66,10 +66,13 @@ export function describe(tab: Tab, rows: Row[]) {
 function nextAccent(open: Tab[], avoid?: string | null) {
   const counts = new Map<string,number>();
   for (const {accent} of open) {
-    if (accent) counts.set(accent, (counts.get(accent) ?? 0) + 1);
+    if (accent) {
+      const color = accent.toLowerCase();
+      counts.set(color, (counts.get(color) ?? 0) + 1);
+    }
   }
   const count = (color: string) => counts.get(color) ?? 0;
-  return Object.values(accents).filter(color => color !== avoid)
+  return assignmentOrder.filter(color => color !== avoid?.toLowerCase())
     .reduce((best,color) => count(color) < count(best) ? color : best);
 }
 
@@ -428,7 +431,10 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
     const status = waiting ? "Waiting for you" :
       [stopped && "Stopped", unread && "Unread activity"].filter(Boolean).join(" · ") || undefined;
     const pinned = w.pins.includes(tab.id);
-    return <div class="dt-tab" data-service={serviceRole} key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={selectedPane(tab).target.kind === "inbox" || undefined} data-pinned={pinned || undefined}
+    const home = selectedPane(tab).target.kind === "inbox";
+    const mark = !home && !serviceRole && !pinned && tab.panes.length === 1 ? drawing(tab.accent) : undefined;
+    const description = [status, mark?.name].filter(Boolean).join(" · ");
+    return <div class="dt-tab" data-service={serviceRole} key={tab.id} draggable data-tab={tab.id} data-tab-id={tab.id} data-home={home || undefined} data-pinned={pinned || undefined}
       data-waiting={waiting || undefined} data-stopped={stopped && !waiting || undefined} data-unread={unread || undefined}
       style={tab.accent ? {"--tab-color": tab.accent} : undefined}
       title={(status ? status + " · " : "") + label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
@@ -446,12 +452,15 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
           void controls.move(tab.id);
         }
       }}>
-      <button role="tab" aria-label={label + " — " + directory} aria-description={status} aria-selected={tab.id === w.selected}
+      <button role="tab" aria-label={label + " — " + directory} aria-description={description || undefined} aria-selected={tab.id === w.selected}
         onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
-        <span aria-hidden="true">{selectedPane(tab).target.kind === "inbox" ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : serviceRole ? serviceIcon(serviceRole) : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
-          : tab.panes.length === 2 ? "◫" : <Icon name="chat" />}</span>
+        <span aria-hidden="true">{home ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : serviceRole ? serviceIcon(serviceRole) : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
+          : tab.panes.length === 2 ? "◫" : mark ? <Ribbon mark={mark} /> : <Icon name="chat" />}</span>
         {!pinned && <span class="dt-lines"><b>{label}</b>{subtitle && <small dir="rtl"><bdi>{subtitle}</bdi></small>}</span>}
         {status && <i aria-hidden="true" />}
+        {tab.id === w.selected && <svg class="tab-corner" aria-hidden="true" viewBox="0 0 63 44" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M1 44V15Q1 1 15 1H63 M3.65 44V15Q3.65 3.65 15 3.65H63 M6.3 44V15Q6.3 6.3 15 6.3H63" />
+        </svg>}
       </button>
       {!pinned && <button aria-label="Close tab" onClick={() => close(tab.id)}><Icon name="close" /></button>}
     </div>;
@@ -503,7 +512,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
         <Icon name="question" />{waiting.length}<span>waiting for you</span>
       </button>}
     </div>
-    <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="clock" /></button>
+    <button aria-label="Recently closed" onClick={() => open("recent")}><Icon name="history" /></button>
     {!!w.tabs.length && <button aria-label="Search open tabs" onClick={() => open("all")}>{w.tabs.length}<Icon name="chevronUp" /></button>}
     <button aria-label="Window menu" onClick={() => open(w.selected ?? "window")}><Icon name="more" /></button>
     {(menu || (popup === "window" && !w.tabs.length)) && <div role="menu" class="dt-popup">
@@ -569,10 +578,14 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
       <input type="search" aria-label="Search tabs and projects" placeholder="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
       {choices.map(t => {
         const {label,directory} = describe(t,tabRows);
+        const mark = drawing(t.accent);
         return matches(label+" "+directory) && <button key={t.id} onClick={() => edit(win => {
           if (popup === "recent") reopen(win,t.id);
           else if (win.tabs.some(tab => tab.id === t.id)) win.selected = t.id;
-        })}>{label} <small>{directory}</small></button>;
+        })}>
+          {mark && <span class="tab-key" style={{color:t.accent}}><Ribbon mark={mark} /></span>}
+          {label} <small>{directory}</small>
+        </button>;
       })}
       <button onClick={() => show("")}>Dismiss</button>
     </div>}

@@ -23,14 +23,14 @@
 .dt-pane { min-width:0; height:100%; overflow:hidden; }
 .dt-bar {
   position:relative; z-index:5; display:flex; align-items:center; gap:5px; padding:0 10px;
-  height:max(52px, calc(var(--dt-size,18px) * 2.5 + 7px)); flex:none; user-select:none; background:rgb(11 12 23 / 70%);
-  border-top:1px solid var(--o-line-firm); color:#bfc2d9;
+  height:max(52px, calc(var(--dt-size,18px) * 2.5 + 7px)); flex:none; user-select:none; background:color-mix(in srgb,var(--o-surface-side) 70%,transparent);
+  border-top:1px solid var(--o-line-firm); color:var(--o-ink-2);
 }
 .dt-bar button {
   display:flex; align-items:center; justify-content:center; background:transparent; color:inherit;
   border:0; border-radius:6px; min-width:31px; height:31px; cursor:pointer; font:inherit;
 }
-.dt-bar button:hover:not(:disabled), .dt-tab:hover { background:#b9c9ff10; }
+.dt-bar button:hover:not(:disabled) { background:#b9c9ff10; }
 .dt-bar button:is(:disabled,[aria-disabled=true]) { opacity:.45; cursor:default; }
 .dt-bar button[aria-label="New tab"] svg,.dt-bar [role=tab] svg { width:21px; height:21px; }
 /* A constant horizontal track keeps the two text lines at the same height when tabs overflow. */
@@ -55,34 +55,47 @@
   position:relative; display:flex; align-items:center; border-radius:8px;
   flex:none; width:clamp(200px,8vw,270px); height:calc(100% - 5px);
   color:#c3c6da; border-left:3px solid var(--tab-color,transparent);
-  background:color-mix(in srgb,var(--tab-color,transparent) 8%,transparent);
+  background:color-mix(in srgb,var(--tab-color,transparent) 13%,transparent);
 }
+.dt-bar .dt-tab:hover { background:color-mix(in srgb,var(--tab-color,var(--o-role-primary)) 22%,transparent); }
 /* The selected tab keeps its shape even when the window loses focus or a
    waiting tab glows. Inset decoration leaves the strip geometry unchanged. */
 .dt-bar .dt-tab:has([aria-selected=true]) {
   --selected-accent:var(--tab-color,#b4bcff);
   color:white;
-  background:color-mix(in srgb,var(--selected-accent) 24%,#0b0c17);
-  outline:1px solid color-mix(in srgb,var(--selected-accent) 75%,white);
+  background:color-mix(in srgb,var(--selected-accent) 27%,var(--o-surface-side));
+  outline:1px solid var(--selected-accent);
   outline-offset:-1px;
-  box-shadow:inset 0 4px var(--selected-accent);
+  border-radius:16px 8px 8px; border-left-color:transparent;
+}
+.dt-bar [role=tab] .tab-corner {
+  position:absolute; pointer-events:none; inset:0 auto 0 -3px; width:63px; height:100%;
+  color:var(--selected-accent); mask-image:linear-gradient(90deg,black,transparent);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .dt-bar .tab-corner { animation:print-corner .23s ease-out both; }
+}
+@keyframes print-corner {
+  from { clip-path:inset(0 98% 0 0); }
+  to { clip-path:inset(0); }
 }
 .dt-bar [role=tab] { height:100%; flex:1; justify-content:flex-start; gap:10px; min-width:0; text-align:left; padding:0 2px 0 8px; }
 .dt-bar [role=tab] > span:first-child { color:var(--tab-color,#a7caff); }
-/* Center both lines below the selected stripe without moving them on selection. */
+/* Center both lines under the ribbon without moving them on selection. */
 .dt-bar .dt-lines { padding-top:4px; display:grid; gap:1px; min-width:0; flex:1; line-height:1.2; }
 .dt-bar .dt-lines b,.dt-bar small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
-.dt-bar .dt-lines b { color:var(--tab-color,inherit); font-size:var(--dt-small,15px); font-weight:570; }
-.dt-bar [aria-selected=true] .dt-lines b { font-weight:700; }
+.dt-bar .dt-lines b { color:var(--tab-color,inherit); font-size:var(--dt-small,15px); font-family:var(--heading-face); font-weight:700; letter-spacing:-.01em; }
+.dt-bar .dt-tab [aria-selected=true] .dt-lines b { font-weight:900; color:#fffef7; }
+.dt-bar .dt-lines small { color:var(--o-ink-2); }
+.dt-bar [aria-selected=true] .dt-lines small { color:var(--o-ink-1); }
 .dt-bar small { color:#afb5cf; font:var(--dt-caption,13px)/1.25 var(--o-font-mono); }
 .dt-bar .dt-tab > button:last-child:not([role]) { opacity:0; min-width:22px; height:22px; margin-right:6px; }
 .dt-bar .dt-tab:is(:hover,:focus-within,:has([aria-selected=true])) > button:last-child:not([role]) { opacity:1; }
 .dt-bar .dt-tab i { width:6px; height:6px; border-radius:50%; background:#efc979; flex:none; }
 /* Badge the conversation icon without changing the space available for its title. */
-.dt-bar .dt-tab:not([data-pinned]) i { position:absolute; left:22px; bottom:calc(50% - 10px); }
+.dt-bar .dt-tab:not([data-pinned]) i { position:absolute; left:25px; bottom:calc(50% - 12px); outline:1.5px solid var(--o-surface-side); }
 /* Only the glow fades. Titles, unread dots and conversation text stay steady. */
 .dt-bar .dt-tab[data-unread] i { width:9px; height:9px; background:var(--o-role-ref); }
-.dt-bar .dt-tab[data-unread] .dt-lines b { font-weight:750; }
 .dt-bar .dt-tab[data-stopped] i {
   width:10px; height:10px; border-radius:2px; box-sizing:border-box;
   border:2px solid var(--o-ink-2); background:var(--o-surface-well);
@@ -129,6 +142,10 @@
 .dt-bar .dt-popup input::placeholder { color:var(--o-ink-3); }
 .dt-bar .dt-popup strong { padding:4px 6px; }
 .dt-bar .dt-popup[role=dialog] button:has(small) { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; padding:7px; }
+.dt-bar .dt-popup[role=dialog] button:has(.tab-key) { grid-template-columns:24px minmax(0,1fr); column-gap:8px; }
+.dt-bar .dt-popup .tab-key { grid-row:1 / 3; align-self:center; }
+.dt-bar .dt-popup .tab-key svg { display:block; }
+.dt-bar .dt-popup .tab-key ~ small { grid-column:2; }
 .dt-bar .dt-popup[role=dialog] small { white-space:normal; overflow-wrap:anywhere; color:var(--o-ink-3); }
 .dt-bar .dt-size { display:flex; align-items:center; flex-wrap:wrap; padding:6px; gap:4px; border-block:1px solid var(--o-line-firm); }
 .dt-bar .dt-size span { margin-right:auto; }

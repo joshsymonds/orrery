@@ -28,6 +28,7 @@ export const storyExemptions: Readonly<Record<string, string>> = {
 export const storyRenames: Renames = {
   "ask.tsx": { AskLine: "Ask" },
   "blocks.tsx": { Block: "YouBlock" },
+  "desktop/ribbons.tsx": { Ribbon: { module: "desktop/labels.stories.tsx", story: "DesktopLabels" } },
   "glyphs.tsx": { Icon: "Icons" },
   "inboxrail.tsx": {
     RailTile: "Tile",

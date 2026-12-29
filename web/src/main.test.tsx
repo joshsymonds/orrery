@@ -1279,7 +1279,7 @@ test("A restart cannot replace a window's session with a neighbouring conversati
     await until(t.signal, () => cursorKey(root) === "session:my-work", "the recovered session");
     await settle();
     assert.equal(cursorKey(root), "session:my-work");
-    assert.equal(document.title, "Widget fixes · Orrery");
+    assert.equal(document.title, "Widget fixes · Vada");
     const before = labels(root);
     failed.push(headlessPath);
     const calls = server.panesCalls;
@@ -1289,16 +1289,16 @@ test("A restart cannot replace a window's session with a neighbouring conversati
     assert.equal(window.location.hash, hash);
     failed.length = 0;
     server.headless = [headlessSession("my-work", "Renamed")];
-    await until(t.signal, () => document.title === "Renamed · Orrery", "a renamed session");
+    await until(t.signal, () => document.title === "Renamed · Vada", "a renamed session");
     await clickRow(root, "pane:box:%1");
-    assert.equal(document.title, "api · Orrery");
+    assert.equal(document.title, "api · Vada");
   }));
 
 test("Reloading a bare window keeps its conversation when an earlier project arrives", (t) =>
   withPage(t.signal, async (root, start) => {
     const server = fakeServer("widget");
     const stop = start(root, clientsFor(server), longPollMs);
-    await until(t.signal, () => document.title === "widget · Orrery", "the implicit selection");
+    await until(t.signal, () => document.title === "widget · Vada", "the implicit selection");
     assert.equal(window.history.state?.orrery, "#/inbox/pane/box/%251");
     stop();
     server.extraPanes = [paneOf("%2", "api")];
@@ -1307,9 +1307,9 @@ test("Reloading a bare window keeps its conversation when an earlier project arr
     await settle();
     assert.equal(cursorKey(root), "pane:box:%1");
     assert.equal(window.location.hash, "");
-    assert.equal(document.title, "widget · Orrery");
+    assert.equal(document.title, "widget · Vada");
     await clickRow(root, "pane:box:%2");
-    assert.equal(document.title, "api · Orrery");
+    assert.equal(document.title, "api · Vada");
     window.history.back();
     await until(t.signal, () => window.location.hash === "" && cursorKey(root) === "pane:box:%1", "Back to the original pane");
   }));
@@ -1323,7 +1323,7 @@ test("Reloading an ended conversation opens its ended line", (t) =>
     start(root, clientsFor(server), longPollMs);
     await until(t.signal, () => cursorKey(root) === "session:s2", "the ended conversation");
     assert.equal(window.location.hash, "#/inbox/session/s2");
-    assert.equal(document.title, "Notes · Orrery");
+    assert.equal(document.title, "Notes · Vada");
   }));
 
 test("A quiet Shipper refreshes on an equal-sequence event and recovers a missed hint after reconnect", t =>

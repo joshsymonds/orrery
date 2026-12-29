@@ -27,6 +27,7 @@ function crumbClass(here: string, place: boolean | undefined): string {
 // A non-empty note draws under the row as an alert. A state given with a glyph draws that StateGlyph before its pill.
 export function TitleRow({
   crumbs,
+  decoration,
   onBack,
   state,
   glyph,
@@ -36,6 +37,7 @@ export function TitleRow({
   children,
 }: {
   crumbs: Crumb[];
+  decoration?: ComponentChildren;
   onBack?: () => void;
   state?: string;
   glyph?: string;
@@ -48,6 +50,7 @@ export function TitleRow({
   return (
     <>
       <header class="title-row">
+        {decoration}
         <div class="line1">
           {onBack === undefined ? null : (
             <button type="button" class="back" aria-label="back" onClick={() => onBack()}>

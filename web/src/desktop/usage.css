@@ -1,6 +1,6 @@
 .dt-usage {
-  --u-fg:#e3e8fb; --u-sub:#aab4cf; --u-line:#bbc5fe22; --u-muted:#909dbc;
-  --u-accent:var(--o-palette-mauve); --u-active:var(--o-palette-teal); --u-red:#ff9ab0;
+  --u-fg:var(--o-ink-1); --u-sub:var(--o-ink-2); --u-line:#e7e7e022; --u-muted:var(--o-ink-3);
+  --u-accent:var(--o-palette-mauve); --u-active:var(--o-palette-teal); --u-red:var(--o-role-bad);
   --u-mono:var(--o-font-mono);
   position:relative; z-index:6; flex:none; font:var(--o-type-small); color:var(--u-fg);
 }
@@ -20,7 +20,7 @@
 .dt-usage [data-provider=Codex] { --brand:var(--u-active); }
 .dt-usage [data-provider="Muse Code"] { --brand:var(--u-accent); }
 .u-mark { color:var(--brand); }
-.u-strip { display:flex; align-items:stretch; background:#11172de8; border-bottom:1px solid var(--u-line); }
+.u-strip { display:flex; align-items:stretch; background:color-mix(in srgb,var(--o-surface-page) 91%,transparent); border-bottom:1px solid var(--u-line); }
 .u-status { padding:10px 14px; align-self:center; color:var(--o-palette-peach); }
 .u-groups { display:grid; flex:1; min-width:0; grid-template-columns:repeat(var(--providers),minmax(0,1fr)); }
 .dt-usage .u-strip button:is(.u-provider,.u-total) {
@@ -49,7 +49,7 @@
 .u-total[aria-expanded=true] svg { transform:rotate(180deg); }
 
 .dt-usage .upop.u-detail,.dt-usage dialog.u-confirm {
-  background:#1b1e30; color:var(--u-fg); border:1px solid #434961; border-radius:15px;
+  background:#1c1f27; color:var(--u-fg); border:1px solid var(--o-surface-pressed); border-radius:15px;
   box-shadow:0 18px 60px #06091466,0 2px 8px #0002; overflow:auto;
 }
 .dt-usage .upop.u-detail {
@@ -75,7 +75,7 @@
 }
 .u-record:last-child { border:0; }
 .u-record:not(.u-head):hover { background-color:#ffffff05; }
-.u-record.u-head { font:12px/16px var(--u-mono); color:var(--u-sub); letter-spacing:.5px; text-transform:uppercase; background:#15182a; padding-block:11px; }
+.u-record.u-head { font:12px/16px var(--u-mono); color:var(--u-sub); letter-spacing:.5px; text-transform:uppercase; background:var(--o-surface-page); padding-block:11px; }
 .u-record[data-default=true] { background:#94e2d509; box-shadow:inset 3px 0 var(--u-active); }
 .u-who { display:grid; gap:1px; min-width:0; overflow-wrap:anywhere; }
 .u-who span { color:var(--u-sub); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

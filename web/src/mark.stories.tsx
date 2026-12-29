@@ -1,4 +1,4 @@
-// The story of Mark: the orrery mark, drawn inline as the wireframe's #mark symbol.
+// The story of Mark: the Vada ribbon.
 
 import * as mark from "./mark";
 import type { Stories } from "./catalog/story";

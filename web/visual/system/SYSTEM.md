@@ -1,4 +1,4 @@
-# The orrery design language
+# The Vada design language
 
 One spec, three clients: the web at the desk, the web under 760 px, and the Android app. Lengths are px on the web and
 dp (sp for type) on Android, with the same numbers. `tokens.json` is the source; `gen-tokens.mjs` writes `tokens.css`.
@@ -22,12 +22,12 @@ dp (sp for type) on Android, with the same numbers. `tokens.json` is the source;
 
 ## 1. Colour
 
-Catppuccin Mocha, unchanged, fourteen of its hues in use. A component names a role, a series or a prose colour, never
+Vada Broadcast uses a dark ground and six colour bands. A component names a role, a series or a prose colour, never
 a hue.
 
 ### Surfaces and lines
 
-| token | Mocha | is |
+| token | Palette | is |
 |---|---|---|
 | `surface.side` | crust | The inbox column. A log inside a well. |
 | `surface.well` | mantle | Sunk: code, a tool's result, a block from someone else, the dock. |
@@ -44,18 +44,18 @@ is its rail's tint over a well.
 
 ### Ink
 
-| token | Mocha | on the page | for |
+| token | Palette | on the page | for |
 |---|---|---|---|
-| `ink.1` | text | 11.3:1 | Content: a reply, your words, a title. |
-| `ink.2` | subtext0 | 7.4:1 | Supporting words: a seen row's title, a description. |
-| `ink.3` | overlay2 | 5.8:1 | Meta and machinery: a tool line, an age, a count, a label. |
-| `ink.4` | overlay1 | 4.4:1 | Only what repeats or is not information: the gutter's time, a placeholder, a disabled control. Never on `surface.raised`. |
+| `ink.1` | text | 17.3:1 | Content: a reply, your words, a title. |
+| `ink.2` | subtext0 | 10.3:1 | Supporting words: a seen row's title, a description. |
+| `ink.3` | overlay2 | 8.2:1 | Meta and machinery: a tool line, an age, a count, a label. |
+| `ink.4` | overlay1 | 6.5:1 | Only what repeats or is not information: the gutter's time, a placeholder, a disabled control. Never on `surface.raised`. |
 
 Nothing is dimmed with opacity. Pending is a dashed rail; not reached is not drawn.
 
 ### Roles
 
-| role | Mocha | means | appears as |
+| role | Palette | means | appears as |
 |---|---|---|---|
 | `you`, `focus`, `primary` | mauve | Yours: you said it, your hand is here, the one action. | Your block's rail; the focus outline; Send, Answer. |
 | `attention` | peach | It waits on you. | The Ask; a waiting glyph; "6 wait on you". |
@@ -71,7 +71,7 @@ Nothing is dimmed with opacity. Pending is a dashed rail; not reached is not dra
 
 ### Series, prose, code
 
-| token | Mocha | for |
+| token | Palette | for |
 |---|---|---|
 | `series.1` to `series.5` | sky, pink, flamingo, sapphire, rosewater | Telling things apart, in order, and nothing else: one host stat from the next, the kinds of tool (search, change, run, read, delegate), a section's mark. |
 | `prose.heading`, `prose.marker` | sky | A heading, a list's marker and a quote's bar in a reply. |
@@ -107,7 +107,10 @@ series colour, and at warn or crit its value and bar take the level's. The conte
 
 ## 2. Type
 
-Two faces. **Inter** sets the reading text: `small`, `body`, `title` and `display`. **Orrery Mono** (Maple Mono) sets the label and the code level: `label` and `code`. Italic is for emphasis and a thought only, in either face.
+**Inter** sets the reading text: `small`, `body`, `title` and `display`. **Orrery Mono** (Maple Mono) sets the label and the code level: `label` and `code`. Italic is for emphasis and thoughts.
+
+**DM Sans** sets web and desktop headings at weight 900. Tab titles use 700 and switch to 900 on selection.
+The heading face keeps the size and line height of the underlying type level.
 
 | token | size / line | weight | for |
 |---|---|---|---|
@@ -162,7 +165,7 @@ is one 100 ms step and loops hold still. No component uses a raw duration.
 ## 7. Layout
 
 - **Desk** (760 and wider): the inbox, the conversation, a rail. The inbox is expanded (340, or 316 under 1250) or
-  collapsed to a rail 64 wide, as you leave it, and nothing of it lies over the page; its head is the Orrery mark.
+  collapsed to a rail 64 wide, as you leave it, and nothing of it lies over the page; its head is the Vada ribbon.
   Collapsed, each project is a tile with its name set sideways, and a tile opens its project's flyout beside the rail. The
   right rail, 64 wide, is what the conversation started, in groups each named
   once (agents, running); a tile opens its own panel between the conversation and the rail, one at a time and

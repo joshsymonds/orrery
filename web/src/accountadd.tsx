@@ -121,7 +121,7 @@ export function AccountAdd({ clients, added, close, reread }: AccountAddProps): 
       {refusal === null ? (
         <p class="help">
           Run <span class="code">claude setup-token</span> on any machine with a browser, sign in to the account, and paste what
-          it prints. It lasts a year; orrery shows only its hash.
+          it prints. It lasts a year. Vada shows only its hash.
         </p>
       ) : (
         <p class="help" data-tone="bad">

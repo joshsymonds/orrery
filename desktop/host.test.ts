@@ -94,6 +94,7 @@ test("DesktopHost stale window transfer", async () => {
 test("Desktop recovery distinguishes server interruptions from refused access", () => {
   for (const reason of ["network", "service", "access", "workspace"] as const) {
     const page = decodeURIComponent(offlinePage(profile.service, reason));
+    assert.match(page, /<title>Vada<\/title>/);
     assert.match(page, /service\.test/);
     assert.match(page, /href="orrery:retry">Reconnect/);
     assert.match(page, /default-src 'none'/);

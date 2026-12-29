@@ -6,7 +6,7 @@ import { FilterChip } from "./filterchip";
 import { Icon } from "./glyphs";
 import type { HostSight } from "./hostreach";
 import { noticesTip } from "./inboxrail";
-import { Mark } from "./mark";
+import { Mark, wordmark } from "./mark";
 import type { ScheduleCount } from "./schedules";
 import type { Convo, Project, View } from "./tree";
 import { type Counts, type Narrow } from "./treefilter";
@@ -110,7 +110,7 @@ export function Inbox({
     <nav class="inbox" aria-label="inbox">
       <header class="inbox-head">
         {!desktop && <Mark />}
-        <span class="name">{desktop ? "Inbox" : "orrery"}</span>
+        <span class="name">{desktop ? "Inbox" : <>Vada{wordmark()}</>}</span>
         <span class="end">
           <button
             type="button"

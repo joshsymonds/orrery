@@ -323,7 +323,7 @@ export function UsageDetail({groups, selected, select, status, now, spend, clien
           close={note => { setPrompt(null); setNotice(note ?? ""); }}/>
       </> : account && <>
         <h2 id="usage-action">{remove ? "Remove "+account.name+"?" : clear ? "Clear the default account?" : "Use "+account.name+" by default?"}</h2>
-        <p>{remove ? "This removes the account from Orrery." : clear ?
+        <p>{remove ? "This removes the account from Vada." : clear ?
           account.name+" is the default. Choose another account first or clear the default to use your own login. This step keeps the account." :
           "New requests from unpinned directories will use "+account.name+". Pinned directories stay as they are."}</p>
         <div class="u-buttons">

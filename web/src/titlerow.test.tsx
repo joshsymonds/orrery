@@ -109,7 +109,7 @@ test("the crumbs read as one line, a › between each", async () => {
   });
 });
 
-test("the row draws no Orrery mark and no count: the crumbs open on the first crumb", async () => {
+test("the row draws no Vada mark and no count: the crumbs open on the first crumb", async () => {
   const crumbs: Crumb[] = [{ label: "tidepool", place: true }, { label: "Tide table cache warm-up" }];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} />, (container) => {
     assert.equal(countOf(container, ".mark-crumb, .mark, .needs, svg"), 0);

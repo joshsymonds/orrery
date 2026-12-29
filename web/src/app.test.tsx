@@ -885,18 +885,18 @@ test("no error line shows when nothing failed", (t) =>
     assert.equal(container.querySelector('[role="alert"]') === null, true);
   }));
 
-test("the brand draws the orrery mark as a 72-unit drawing hidden from assistive tech", (t) =>
+test("the brand draws the Vada ribbon and wordmark hidden from assistive tech", (t) =>
   withApp(t.signal, {}, (container) => {
-    assert.equal(container.querySelector(".inbox-head > svg.mark")?.getAttribute("viewBox"), "18 18 72 72");
+    assert.equal(container.querySelector(".inbox-head > svg.mark")?.getAttribute("viewBox"), "22 120 316 188");
     assert.equal(container.querySelector(".inbox-head > svg.mark")?.getAttribute("aria-hidden"), "true");
     assert.equal(container.querySelector(".inbox-head > svg.mark")?.getAttribute("style"), null);
-    assert.equal(container.querySelectorAll(".inbox-head > svg.mark > rect").length, 1);
-    assert.equal(container.querySelectorAll(".inbox-head > svg.mark > path").length, 5);
+    assert.equal(container.querySelector(".inbox-head .wordmark")?.getAttribute("aria-hidden"), "true");
+    assert.equal(container.querySelectorAll(".inbox-head > svg.mark > path").length, 6);
   }));
 
-test("the brand reads orrery, and holds the New button", (t) =>
+test("the brand reads Vada, and holds the New button", (t) =>
   withApp(t.signal, { rows: [] }, (container) => {
-    assert.equal(container.querySelector(".inbox-head")?.textContent, "orreryNew", "the head holds the name and the New button");
+    assert.equal(container.querySelector(".inbox-head")?.textContent, "VadaNew", "the head holds the name and the New button");
   }));
 
 test("NewPanel: no control in the page reads Ask", (t) =>

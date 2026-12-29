@@ -50,7 +50,7 @@ export const tabs: Scenario = {
     const emptyInbox = async (w: InstalledWindow) => {
       await w.page.locator('[data-row][data-key="session:alpha"] .title').waitFor();
       return await w.page.locator(".dt-bar [data-tab], .reader, [aria-label='Close tab']").count() === 0 &&
-        await nativeTitle(w,"Inbox · Orrery");
+        await nativeTitle(w,"Inbox · Vada");
     };
     await button("Window menu").click();
     const [created] = await Promise.all([page.context().waitForEvent("page"), button("New window").click()]);
@@ -133,15 +133,15 @@ export const tabs: Scenario = {
     await tab(copy).waitFor({state:"detached"});
     await other.activate();
     const focused = (await compositor.observe(other)).focused;
-    const title = "Release notes · 4 · Orrery";
-    const titled = await nativeTitle(other,title) && await nativeTitle(win,"Release notes · Orrery");
+    const title = "Release notes · 4 · Vada";
+    const titled = await nativeTitle(other,title) && await nativeTitle(win,"Release notes · Vada");
     const separate = await compare("windows",other);
     await installed.drag(other,win,copy);
     await tab(copy).waitFor();
     await win.activate();
     capture.assert("windows",separate && await emptyInbox(other));
     capture.assert("focus",focused && (await compositor.observe(win)).focused);
-    capture.assert("native titles",titled && await nativeTitle(win,title) && await nativeTitle(other,"Inbox · Orrery"));
+    capture.assert("native titles",titled && await nativeTitle(win,title) && await nativeTitle(other,"Inbox · Vada"));
     await active(copy).waitFor();
     const draft = page.locator(".dt-view:not([hidden]) .dock-input textarea:visible").first();
     await draft.fill("Synthetic unsent note");

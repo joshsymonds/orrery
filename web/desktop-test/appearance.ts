@@ -49,7 +49,7 @@ const scenario: Scenario = {
         return Math.abs(bounds.bottom - innerHeight) <= 1 &&
           document.querySelector(".dt-stage")!.getBoundingClientRect().bottom <= bounds.top + 1 &&
           document.querySelector(".dt-usage")!.getBoundingClientRect().top === 0 &&
-          (!selected || (getComputedStyle(selected).outlineStyle === "solid" && getComputedStyle(selected).boxShadow !== "none")) &&
+          (!selected || (getComputedStyle(selected).outlineStyle === "solid" && selected.querySelector(".tab-corner")?.getBoundingClientRect().width === 63)) &&
           (!undo || inputs.every(input => input.getBoundingClientRect().bottom <= undo.top)) &&
           popups.every(el => el.getBoundingClientRect().bottom <= bounds.top && el.getBoundingClientRect().top >= 0);
       });
@@ -258,11 +258,11 @@ const scenario: Scenario = {
       .evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor));
     const checkTint = async () => {
       const [left,right] = await tints();
-      if (left !== "rgb(36, 49, 72)" || right !== "rgb(30, 30, 46)") throw Error("Independent pane tints");
+      if (left !== "rgb(36, 49, 72)" || right !== "rgb(18, 20, 25)") throw Error("Independent pane tints");
     };
     await checkTint();
     await button("Mocha").click();
-    if ((await tints())[0] !== "rgb(30, 30, 46)") throw Error("Reset tint");
+    if ((await tints())[0] !== "rgb(18, 20, 25)") throw Error("Reset tint");
     await page.locator(".desktop-options:visible input[type=color]").fill("#243148");
     await checkTint();
     await button("Set as default for new tabs").click();
@@ -312,9 +312,13 @@ const scenario: Scenario = {
     await page.evaluate(() => Promise.all(document.getAnimations().filter(a =>
       (a.effect as KeyframeEffect)?.target?.classList.contains("desktop-content")).map(a => a.finished)));
     const colors = await page.locator("[data-tab]").evaluateAll(tabs => tabs.map(tab => {
-      const label = tab.querySelector(".dt-lines b, [data-pinned] [role=tab] > span")!;
+      const selected = tab.querySelector("[aria-selected=true]");
+      const label = tab.querySelector("[role=tab] > span")!;
       const color = getComputedStyle(label).color;
-      return color === getComputedStyle(tab).borderLeftColor ? color : "";
+      const edge = selected ? getComputedStyle(tab).outlineColor : getComputedStyle(tab).borderLeftColor;
+      const title = tab.querySelector(".dt-lines b");
+      if (title && getComputedStyle(title).color !== (selected ? "rgb(255, 254, 247)" : color)) return "";
+      return color === edge ? color : "";
     }));
     if (colors.length !== rows.length || colors.includes("") || new Set(colors).size !== rows.length ||
         colors.at(-1) !== await page.locator(".dt-head:visible .dt-directory").evaluate(node=>getComputedStyle(node).color)) {
@@ -351,7 +355,7 @@ const scenario: Scenario = {
     await glowing.first().waitFor({state:"detached"});
     await panel.waitFor({state:"detached"});
     if (await motion() || JSON.stringify(colors) !== JSON.stringify(await page.locator("[data-tab]").evaluateAll(
-      tabs => tabs.map(tab => getComputedStyle(tab).borderLeftColor)))) throw Error("Accent changed after waiting");
+      tabs => tabs.map(tab => getComputedStyle(tab.querySelector("[role=tab] > span")!).color)))) throw Error("Accent changed after waiting");
     await shot("resumed");
     if (JSON.stringify(await positions()) !== JSON.stringify(resting)) throw Error("Resuming moved the tabs");
     await page.locator(".dt-waiting").waitFor({state:"detached"});
@@ -372,7 +376,7 @@ const scenario: Scenario = {
     if (await page.getByRole("tab").count() !== 5) throw Error("Did not open a new conversation");
     const paneTitle = page.locator(".dt-head:visible .dt-name");
     if (await paneTitle.innerText() !== outside.label || !await paneTitle.evaluate(el =>
-      getComputedStyle(el).color === getComputedStyle(document.querySelector('[data-tab]:has([aria-selected=true])')!).borderLeftColor))
+      getComputedStyle(el).color === getComputedStyle(document.querySelector('[data-tab]:has([aria-selected=true])')!).outlineColor))
       throw Error("Pane title or color mismatch");
     await shot("waiting-jump");
     const draft = page.locator(".dock-input textarea:focus");

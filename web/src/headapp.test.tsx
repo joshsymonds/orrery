@@ -294,7 +294,7 @@ function replyBox(container: HTMLElement): HTMLTextAreaElement | null {
   return container.querySelector<HTMLTextAreaElement>('section[aria-label="reader"] .reply:not([hidden]) .dock-input textarea');
 }
 
-test("HeadTitle: the title row draws no Orrery icon or count, and opens on the project's name in the inbox's project-name class", (t) =>
+test("HeadTitle: the title row draws no Vada icon or count, and opens on the project's name in the inbox's project-name class", (t) =>
   withHead(t.signal, { rows: [row({ key: "api", label: "api", state: "waiting" })] }, ({ container }) => {
     const title = 'section[aria-label="reader"] .convo-head > header.title-row';
     assertNone(container.querySelector(`${title} .mark, ${title} .mark-crumb, ${title} .needs, ${title} svg.mark`), "no icon and no count");

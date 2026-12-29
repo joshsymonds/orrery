@@ -133,10 +133,10 @@ function typeRows(): Map<string, string[]> {
   return rows;
 }
 
-test("TypeFaces: SYSTEM.md's type section names two faces, Inter for reading text and Orrery Mono for the label and code levels", () => {
+test("TypeFaces: SYSTEM.md's type section names the reading, code and heading faces", () => {
   const section = typeSection();
-  assert.doesNotMatch(section, /One face/, "the section no longer names one face");
-  assert.match(section, /Two faces\. \*\*Inter\*\* sets the reading text: `small`, `body`, `title` and `display`\./);
+  assert.match(section, /\*\*DM Sans\*\* sets web and desktop headings at weight 900/);
+  assert.match(section, /\*\*Inter\*\* sets the reading text: `small`, `body`, `title` and `display`\./);
   assert.match(section, /\*\*Orrery Mono\*\* \(Maple Mono\) sets the label and the code level: `label` and `code`\./);
 });
 

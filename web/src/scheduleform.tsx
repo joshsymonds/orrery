@@ -15,7 +15,7 @@ import type { HostChoice } from "./hostreach";
 import { type ScheduleClient, timingWords } from "./schedules";
 
 // ScheduleTarget is what the form is for: a new schedule in a project, inheriting from the conversation creator names when
-// it names one, or the schedule it edits. unseen says that it is made from a conversation whose harness and model Orrery
+// it names one, or the schedule it edits. unseen says that it is made from a conversation whose harness and model Vada
 // cannot see.
 export type ScheduleTarget =
   | { project: { host: string; dir: string }; name: string; creator: string; host: string; engine: string; unseen?: boolean }
@@ -184,7 +184,7 @@ export function ScheduleForm({ client, target, hosts, sheet, onSaved, onClose }:
           {input("Model", model, setModel, { ...plain, placeholder: usual(from.engine) })}
         </div>
         {"unseen" in target && target.unseen && (
-          <span class="inote">Orrery cannot see which harness and model a tmux conversation runs. Choose them here, or its runs use the defaults.</span>
+          <span class="inote">Vada cannot see which harness and model a tmux conversation runs. Choose them here, or its runs use the defaults.</span>
         )}
       </div>
       {error !== "" && <p class="inote error" role="alert">{error}</p>}

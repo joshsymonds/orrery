@@ -7,6 +7,7 @@ import { createClients, createTransport } from "../client";
 import type { Row } from "../rows";
 import { installTestDom, removeTestDom } from "../testdom";
 import { appId, version, type DesktopBridge, type HostEvent, type Tab, type WindowState } from "./contracts";
+import accents from "./accents.json";
 import { connectLabels, DesktopLabels, editTab, renderLabelControls, tabTitle } from "./labels";
 
 const row: Row = {
@@ -90,8 +91,8 @@ test("DesktopLabels authoritative propagation", async t => {
   assert.deepEqual(second.read().tabs.map(tab => tabTitle(tab, { rows: remote }, "")), ["Review · 2", "Private"]);
   a.finish(before, row, "Older", { kind: "done", answer: {} });
   assert.equal(inbox[0].label, "Review");
-  assert.deepEqual(first.titles, ["Review"]);
-  assert.deepEqual(second.titles, ["Review · 2"]);
+  assert.deepEqual(first.titles, ["Review · Vada"]);
+  assert.deepEqual(second.titles, ["Review · 2 · Vada"]);
 });
 
 test("DesktopLabels refusal and external update", async t => {
@@ -160,6 +161,26 @@ test("DesktopLabels clear override", async t => {
   await act(async () => { root.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true })); });
   assert.equal(tabTitle(tab, { rows: [{ ...row, label: "Changed" }] }, ""), "Changed · 2");
   assert.equal(tab.accent, "#64dcb6");
+});
+
+test("DesktopLabels pairs each color with its own glyph and clears the accent only on request", async t => {
+  const root = mount(t);
+  const tab = { ...copy("2"), accent: accents.Mint.toUpperCase() };
+  const changes: (string | null)[] = [];
+  await act(() => render(<DesktopLabels title="Notes" tab={tab}
+    edit={async patch => { changes.push(patch.accent!); }} />, root));
+  assert.equal(root.querySelector('[aria-pressed="true"]')?.getAttribute("aria-label"), "Mint");
+  const paths = new Set<string>();
+  for (const name of Object.keys(accents)) {
+    const button = root.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
+    assert.ok(button.getAttribute("aria-description"));
+    paths.add(button.querySelector("svg.tab-ribbon path")!.getAttribute("d")!);
+    await act(async () => button.click());
+  }
+  assert.equal(paths.size, Object.keys(accents).length);
+  await act(async () => root.querySelector<HTMLButtonElement>('[aria-label="None"]')!.click());
+  assert.deepEqual(changes, [...Object.values(accents), null]);
+  assert.equal(tab.accent, accents.Mint.toUpperCase());
 });
 
 test("DesktopLabels accent survives transfer and reopen", async t => {

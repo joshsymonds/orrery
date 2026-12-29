@@ -198,7 +198,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
     });
   }, []);
   const tabRows = aliases.size ? [...app.rows, ...aliases.values()] : app.rows;
-  const title = selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows).title) + " · Orrery" : "Orrery";
+  const title = selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows).title) + " · Vada" : "Vada";
   useLayoutEffect(() => {
     if (!w) return;
     document.title = title;

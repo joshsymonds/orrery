@@ -29,16 +29,12 @@ async function label(target: Locator, value: string) {
 async function tinted(target: Locator, rgb: string) {
   return target.evaluate((node, color) => {
     const root = node.closest("[data-tab-id]") ?? node;
-    const title = root.querySelector(".dt-lines b") ?? root.querySelector("[role=tab] > span");
-    if (!title || !getComputedStyle(title).color.includes(color)) return false;
-    return [root, ...root.querySelectorAll("*")].some(el => {
-      if (!el.getClientRects().length) return false;
-      return [null, "::before", "::after"].some(pseudo => {
-        const style = getComputedStyle(el, pseudo);
-        return (!pseudo || style.content !== "none") &&
-          [style.backgroundColor, style.borderLeftColor, style.boxShadow].some(value => value.includes(color));
-      });
-    });
+    const icon = root.querySelector("[role=tab] > span");
+    if (!icon || !getComputedStyle(icon).color.includes(color)) return false;
+    const style = getComputedStyle(root);
+    return root.querySelector("[aria-selected=true]")
+      ? style.outlineColor.includes(color) && !!root.querySelector(".tab-corner")
+      : style.borderLeftColor.includes(color);
   }, rgb);
 }
 
@@ -60,7 +56,14 @@ export const labels: Scenario = {
     await original.click({ button: "right" });
     const colors = page.locator(".desktop-labels button[aria-pressed]");
     await colors.first().waitFor();
-    const swatches = await colors.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor));
+    const swatches = await colors.evaluateAll(nodes => nodes.map(node => {
+      const label = node.getAttribute("aria-label");
+      if (label === "None") return label;
+      if (!node.querySelector("svg.tab-ribbon path")) return "missing ribbon";
+      const style = getComputedStyle(node);
+      const color = node.matches("[aria-pressed=true], :hover") ? style.backgroundColor : style.color;
+      return label + " " + color;
+    }));
     await page.getByRole("button", { name: "Iris", exact: true }).click();
     await page.getByRole("button", { name: "Iris", pressed: true }).waitFor();
     await page.keyboard.press("Escape");
@@ -82,13 +85,15 @@ export const labels: Scenario = {
     const moved = movedTab.getByRole("tab", { name: /Review copy · 2/ });
     await moved.waitFor();
     const titles = async (main: string, copy = "Review copy") =>
-      await nativeTitle(first, main + " · Orrery") && await nativeTitle(second, copy + " · Orrery");
+      await nativeTitle(first, main + " · Vada") && await nativeTitle(second, copy + " · Vada");
     const accents = async () => await tinted(original, "187, 152, 255") &&
       await tinted(movedTab, "100, 220, 182");
     capture.trace("color", { count: swatches.length });
     capture.assert("color", swatches.join("|") === [
-      "rgba(0, 0, 0, 0)", "rgb(251, 140, 170)", "rgb(255, 189, 114)", "rgb(100, 220, 182)",
-      "rgb(121, 185, 255)", "rgb(187, 152, 255)", "rgb(238, 138, 220)",
+      "Rose rgb(251, 140, 170)", "Mint rgb(100, 220, 182)", "Iris rgb(187, 152, 255)",
+      "Amber rgb(255, 189, 114)", "Sky rgb(121, 185, 255)", "Lime rgb(180, 233, 106)",
+      "Pink rgb(238, 138, 220)", "Aqua rgb(81, 221, 246)", "Coral rgb(255, 138, 101)",
+      "Lemon rgb(255, 228, 108)", "None",
     ].join("|") && await accents() && await titles("Inbox"));
 
     await first.activate();

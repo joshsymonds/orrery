@@ -3,12 +3,9 @@ import { couldNotTell, nothingChanged, runWrite, type WriteOutcome } from "../ac
 import type { Clients } from "../actions";
 import { RenameField } from "../renamefield";
 import { serviceName, type Row } from "../rows";
-import accents from "./accents.json";
+import { swatches, Ribbon } from "./ribbons";
 import type { AppInputs, ViewContext } from "./context";
 import { appId, version, type DesktopBridge, type Tab, type Target, type Workspace } from "./contracts";
-
-// The desktop study's accent tokens are also the values stored on a tab.
-const palette = { None: null, ...accents };
 
 export function renameable(row: Row): boolean {
   return row.kind === "pane" ? row.archiveKind === "session" : row.archiveKind === "headless";
@@ -44,7 +41,7 @@ export function connectLabels(bridge: DesktopBridge, rows: () => Row[], publish:
     const previous = conversation(target, rows());
     const current = conversation(target, next);
     if (!previous || !current || current.label === previous.label) return;
-    const title = tabTitle(tab, { rows: next }, current.project || current.id);
+    const title = tabTitle(tab, { rows: next }, current.project || current.id) + " · Vada";
     document.title = title;
     void bridge.invoke({ appId, version, ...bridge.scope, request: crypto.randomUUID(), kind: "title", title })
       .then(answer => {
@@ -192,11 +189,16 @@ export function DesktopLabels({ title, tab, edit, rename }: Props) {
       <button disabled={saving}>Save name</button>
     </form> : <>
       <small>Tab color</small>
-      <div>{Object.entries(palette).map(([name, accent]) =>
-        <button key={name} type="button" disabled={saving} title={name} aria-label={name}
-          aria-pressed={accent === tab.accent} class="desktop-swatch"
-          style={{ "--tab-swatch": accent }}
-          onClick={() => void save({ accent })}>{accent === tab.accent ? "✓" : accent ? "" : "×"}</button>)}</div>
+      <div class="ribbon-colors">
+        {swatches.map(({ name, accent, mark }) =>
+          <button key={name} type="button" disabled={saving} title={name + " · " + mark.name}
+            aria-label={name} aria-description={mark.name} aria-pressed={accent === tab.accent?.toLowerCase()}
+            class="desktop-swatch" style={{ "--tab-swatch": accent }} onClick={() => void save({ accent })}>
+            <Ribbon mark={mark} />
+          </button>)}
+        <button type="button" disabled={saving} title="None" aria-label="None" aria-pressed={tab.accent === null}
+          class="desktop-swatch" onClick={() => void save({ accent: null })}>{tab.accent === null ? "✓" : "×"}</button>
+      </div>
       {rename && <button type="button" disabled={saving} onClick={() => {
         setNote("");
         setMode("rename");

@@ -174,7 +174,7 @@ function checked(fields: Record<string, boolean>) {
 }
 
 function native(win: InstalledWindow, title: string) {
-  return windows().some(w => w.app_id === app && String(w.id) === win.id && w.title === title + " · Orrery");
+  return windows().some(w => w.app_id === app && String(w.id) === win.id && w.title === title + " · Vada");
 }
 
 async function position(pane: Locator, value?: number) {
@@ -229,7 +229,7 @@ async function intact(win: InstalledWindow, pair: string) {
     title: native(win, "Review"),
     identity: await identity(page) === pair,
     tabs: await page.getByRole("tab").count() === 1,
-    accent: await page.locator("[data-pinned]").evaluate(el => getComputedStyle(el).borderLeftColor === "rgb(100, 220, 182)"),
+    accent: await page.locator("[data-pinned]").evaluate(el => getComputedStyle(el).outlineColor === "rgb(100, 220, 182)"),
     panes: await both.count() === 2,
     divider: await both.getByLabel("Pane divider").inputValue() === "43",
     desktop: await both.first().getByLabel("Pane background").inputValue() === "desktop",

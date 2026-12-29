@@ -170,7 +170,7 @@ async function run() {
 
   function open(id: string) {
     const win = new BrowserWindow({
-      title: "Orrery", width: 1120, height: 800, transparent: true, resizable: true,
+      title: "Vada", width: 1120, height: 800, transparent: true, resizable: true,
       backgroundColor: "#00000000", frame: false,
       webPreferences: { ...webPreferences, partition, preload: join(__dirname, "preload.js"),
         devTools: false, webviewTag: false, navigateOnDragDrop: false },
@@ -185,7 +185,7 @@ async function run() {
       view.access.resolve(false);
       view.access = documentAccess();
       windows.disconnect(id);
-      win.setTitle("Orrery");
+      win.setTitle("Vada");
     }
     // Probe only the configured origin, outside the workspace partition.
     // Keep the local page steady until the server can serve the app again.
@@ -284,6 +284,6 @@ async function run() {
 }
 
 void run().catch(() => {
-  console.error("Orrery could not start. Check the service origin and private profile.");
+  console.error("Vada could not start. Check the service origin and private profile.");
   app.exit(1);
 });

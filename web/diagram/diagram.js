@@ -14,10 +14,10 @@ window.addEventListener("message", async ({ data, ports }) => {
       flowchart: { wrappingWidth: 180, padding: 12, rankSpacing: 40, subGraphTitleMargin: { top: 8, bottom: 8 } },
       themeVariables: {
         darkMode: true, fontFamily: "system-ui, sans-serif", fontSize: "15px",
-        background: "#181825", primaryColor: "#313244", primaryTextColor: "#cdd6f4",
-        primaryBorderColor: "#b4befe", lineColor: "#89dceb",
-        clusterBkg: "#1e1e2e", clusterBorder: "#585b70", titleColor: "#cdd6f4",
-        edgeLabelBackground: "#181825",
+        background: "#15181f", primaryColor: "#242831", primaryTextColor: "#faf8ef",
+        primaryBorderColor: "#c1b5ff", lineColor: "#7ce1ff",
+        clusterBkg: "#121419", clusterBorder: "#424854", titleColor: "#faf8ef",
+        edgeLabelBackground: "#15181f",
       },
     });
     const { svg } = await mermaid.render("diagram", data);
