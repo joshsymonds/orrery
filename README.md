@@ -26,7 +26,7 @@ included. The node binds the local daemon socket and `notices.sock` and runs the
 machine's sessions and steps. `vadad` stores its state in PostgreSQL 18 and
 serves sessions over `sessions.sock`. `vada serve` reads the store and forwards
 control calls to `vadad`, and the web page and the Android app reach it over
-Connect. You can also run the client as `orrery` and the controller as `orreryd`.
+Connect. The package keeps `orrery` and `orreryd` as compatibility aliases.
 
 The controller connects over a private local Unix socket. Provision the database
 before starting sessions. The [PostgreSQL README](internal/store/postgres/README.md)
@@ -50,8 +50,8 @@ flowchart LR
   pushes["Web Push publisher"]
   relay["push endpoint"]
   serve["vada serve Connect over HTTP"]
-  page["web page"]
-  app["Android app"]
+  page["web page in a browser or vada-desktop"]
+  app["Vada for Android"]
 
   pane -- "hook JSON on stdin" --> hook
   hook -- "cron RPC via sessions.sock" --> sess
@@ -105,16 +105,18 @@ the node writes the state; plain `vada hook` no longer reports pane events.
 
 ## Install
 
-Add `inputs.orrery.url = "github:joshsymonds/vada";` to your flake. Enable the
-module in your Home Manager configuration.
+Add `inputs.vada.url = "github:joshsymonds/vada";` to your flake. Pass that input
+to Home Manager as `vada`. The example uses `programs.vada`, an alias for
+`programs.orrery`. Existing configurations can keep their input and option names.
 
 ```nix
+{ vada, ... }:
 {
-  imports = [ orrery.homeManagerModules.default ];
+  imports = [ vada.homeManagerModules.default ];
 
   programs.tmux.enable = true;
 
-  programs.orrery = {
+  programs.vada = {
     enable = true;
     # remoteHost = "example-host";  # SSH host that `p` opens sessions on
     roots = [
@@ -139,8 +141,8 @@ The module's options are `enable`, `package`, `remoteHost`, `roots` and `roles`.
 [section 11 of docs/reference.md](docs/reference.md#11-commands-and-configuration)
 documents the files they write.
 
-The host node is `programs.orrery.node`. On the controller's own machine, set
-`programs.orrery.node.sessionSocket` to the absolute path of the controller's
+The host node is `programs.vada.node`. On the controller's own machine, set
+`programs.vada.node.sessionSocket` to the absolute path of the controller's
 `sessions.sock`: the node then runs in its controller form, with no relay and no
 secret. Every other machine runs the remote form, which needs `addresses`,
 `relayPort`, `agentPort` and `secretFile`. [The module's options](docs/reference.md#home-manager-module)
@@ -186,7 +188,7 @@ tree
 
 The picker lists directories from live sessions, archived panes, headless sessions
 and step workspaces. It also lists the children of `$HOME/Personal` and directories
-under the roots in `programs.orrery.roots`. See the [roots file](docs/reference.md#roots).
+under the roots in `programs.vada.roots`. See the [roots file](docs/reference.md#roots).
 
 ## Phone service and Android app
 
@@ -213,10 +215,13 @@ just android-install  # build the debug APK and install it on the phone
 
 Both recipes enter the Android dev shell themselves. `just android-install` needs
 the phone paired and connected with adb first.
-A fresh install starts with `$ORRERY_DEFAULT_SERVER` as its server address, given at
-build time (`just android-install` passes it as the Gradle property
-`orrery.defaultServer`). An install keeps an address saved in its settings whatever
-the default; with neither, the app asks for the server.
+
+Set `VADA_DEFAULT_SERVER` before running `just android-install` to supply a default
+address for fresh installs. The recipe passes it to Gradle as `vada.defaultServer`.
+The recipe still accepts `ORRERY_DEFAULT_SERVER` if `VADA_DEFAULT_SERVER` is unset.
+Direct Gradle builds also accept the older `orrery.defaultServer` property.
+An address saved in Settings takes precedence over the build default. If neither
+is set, the app asks for the server.
 
 ## Build and check
 
@@ -242,4 +247,6 @@ lists the recipes.
 
 MIT. See [`LICENSE`](LICENSE).
 
-The bundled Orrery Mono font files (`android/app/src/main/res/font/orrery_mono_*.ttf`) are a subset of Maple Mono NF and are licensed under the SIL Open Font License; see [`orrery_mono_ofl.txt`](android/app/src/main/res/raw/orrery_mono_ofl.txt).
+The bundled Vada Mono fonts (`android/app/src/main/res/font/vada_mono_*.ttf`) are
+a subset of Maple Mono NF, distributed under the
+[SIL Open Font License](android/app/src/main/res/raw/vada_mono_ofl.txt).

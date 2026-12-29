@@ -36,8 +36,9 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
 
 ## Implementation log
 
-- Verified native goal active and starting HEAD dc7b904ef. TestDeliveryJ1 reached private orreryd over
-  sessions.sock with storetest PostgreSQL and a real Git CLI project. Authorized Agree returned HTTP 404.
+- Verified native goal active and starting HEAD dc7b904ef. TestDeliveryJ1 reached the private
+  controller (then `orreryd`) over sessions.sock with storetest PostgreSQL and a real Git CLI project.
+  Authorized Agree returned HTTP 404.
   TestDeliveryJ10Replay also stopped on absent Agree. TestDeliveryJ10NoSelfCommission got 404 instead of
   403 for an unattributed Act. These are entry failures only. Remaining journey assertions still need exercise.
 - Private Connect Delivery service on sessions.sock. Agree records an owner revision and separate work and
@@ -108,9 +109,10 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   contributions last. Eight returned blocked after my directory scope spelling error, one
   passed first round. All nine contributed usable code after manual review. The subsequent
   publication hardening step passed all five checks in 581 seconds, 1,007 prompt bytes.
-  These are real engineering handoffs through existing Orrery, not live model trials of the
-  new controller. Scripted journeys establish tool behavior. The step API reports no token,
-  cache or subscription measurements here. No owner intervention, no production release.
+  These engineering handoffs used the existing Vada harness, then called Orrery. They did
+  not exercise the new controller with live models. Scripted journeys establish tool behavior.
+  The step API reports no token, cache or subscription measurements here. No owner intervention,
+  no production release.
 - At ae12386ef flake check passed for x86_64-linux. Android failed one of 1,743 tests on
   a host-qualified ended tag before the independent host response. 5a3d2ae73 added that
   rendezvous and the separate gnomon platform worktree passed just android-test.

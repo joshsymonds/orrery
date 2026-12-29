@@ -4,7 +4,7 @@ This file explains how to work on Vada as the tree stands: the dev shell, the `j
 
 The `vada` client builds from `cmd/vada` and the `vadad` controller from `cmd/vadad`.
 Go uses the directory names for binaries built without an explicit output name.
-The packaged commands also work as `orrery` and `orreryd`.
+The package keeps `orrery` and `orreryd` as compatibility aliases.
 
 ## Documenting software delivery
 
@@ -73,7 +73,7 @@ Reuse applicable results, explain remaining gaps and run the full check only whe
 - `just alert-check` runs `promtool test rules` on `observability/orrery-rules.test.yml`.
 - `just test-deadline-test` tests `scripts/test-deadline.sh`, and `just test-budget-test` tests `scripts/test-budget.sh` with synthetic numbers and a fake `go`. `just hosted-ci-test` tests `scripts/hosted-ci.sh` with a fake `gh`.
 - `just reap-test-tmux` stops tmux servers that tests started and outlived. `check` and `check-changed` run it first. See [Test conventions](#test-conventions).
-- `just reap-test-holders` kills the `orrery holder` processes that tests started and whose test binaries are gone. `check` and `check-changed` run it first. See [Test conventions](#test-conventions).
+- `just reap-test-holders` kills the `vada holder` processes that tests started and whose test binaries are gone. `check` and `check-changed` run it first. See [Test conventions](#test-conventions).
 
 ### Generation and setup
 
@@ -86,8 +86,8 @@ Reuse applicable results, explain remaining gaps and run the full check only whe
 
 - The web and Android conversation readers share `ActivityPresentation.kt`. After changing it run `scripts/in-devenv -c scripts/activity-js.sh` to regenerate `web/src/activity.gen.mjs` and its declarations. Commit both files. The web tests check their source hash and exercise the compiled code. Android compiles the same source directly.
 - `just android-test` assembles the debug APK, then runs Android lint and the JVM unit tests in `android/`. CI runs the same tasks when `android/`, `proto/`, `flake.nix` or `flake.lock` changed. `just check` does not run it.
-- `just android-install` builds the debug APK and installs it on a connected device with `adb install -r`. The phone must be paired and connected first.
-- `just android-font` regenerates the Orrery Mono font files (Regular, Bold and Italic) in `android/app/src/main/res/font/`. It subsets Maple Mono NF from the flake's pinned nixpkgs and renames it, because the OFL reserves the Maple Mono name.
+- `just android-install` builds the debug APK and installs it on a connected device with `adb install -r`. The phone must be paired and connected first. The recipe passes `VADA_DEFAULT_SERVER` as `-Pvada.defaultServer` and the latest Git tag as `-Pvada.version`. Builds using `ORRERY_DEFAULT_SERVER`, `orrery.defaultServer` or `orrery.version` remain supported.
+- `just android-font` regenerates the Vada Mono font files (Regular, Bold and Italic) at `android/app/src/main/res/font/vada_mono_*.ttf`. It subsets Maple Mono NF from the flake's pinned nixpkgs and renames it, because the OFL reserves the Maple Mono name.
 
 ### Engine and screenshots
 
@@ -249,7 +249,7 @@ miss it runs the first group to download the test runtime before dispatching the
 reuse the SDK prerequisite, Gradle dependencies, Robolectric image and compiled tasks. Test results stay uncached.
 Gradle assigns each top-level class and its nested classes to one group by hashing its class path.
 To reproduce a group locally, use its zero-based index and the group count from CI, for example
-`nix develop .#android -c gradle -p android test -Porrery.testShard=0/10`. Omit the property for the full suite.
+`nix develop .#android -c gradle -p android test -Pvada.testShard=0/10`. Omit the property for the full suite.
 
 A push can pass `just check` and still fail CI's flake or Android job.
 
@@ -288,7 +288,7 @@ still run on the complete change.
 A read-only step must not run these, because each one writes files that git tracks:
 
 - `just generate`, and every recipe that runs it: `just gen-diff`, `just check` (through `gen-diff`) `just check-resume` (also through `gen-diff`) and `just check-changed` when `proto/` changed (it runs `gen-diff` then). `generate` writes the generated code the table above lists.
-- `just tokens`, which writes `web/visual/system/tokens.css`, `web/src/tokens.css`, `web/src/tokens/rules.ts` and `OrreryTokens.kt` from `web/visual/system/tokens.json`.
+- `just tokens`, which writes `web/visual/system/tokens.css`, `web/src/tokens.css`, `web/src/tokens/rules.ts` and `android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/theme/VadaTokens.kt` from `web/visual/system/tokens.json`.
 - `just test-budget-update`, which rewrites `testdata/test-budget.json`.
 - `just bump-nix`, which rewrites `devenv.yaml`, `flake.nix`, `devenv.lock` and `flake.lock`.
 - `just android-font`, which rewrites the fonts under `android/app/src/main/res/font/`.
@@ -308,7 +308,7 @@ These conventions are enforced by the lint configuration, the recipes, or a test
 - The `cover` and `check-changed` recipes run the tests with `TMUX` and `TMUX_PANE` unset.
 - The `cover`, `check-changed` and `test-budget-update` recipes run Go tests with `TMPDIR=/var/tmp`, the same short path used by the reviewed Go runner. A stray `/tmp/.git` would otherwise make fixtures appear to be inside a repository. A `t.TempDir()` path carries the test name, and a unix socket made in it must fit in sun_path's 108 bytes; a dev shell such as `nix develop` sets a longer `TMPDIR` (`/tmp/nix-shell.XXXXXX`), which pushed the sockets of long-named tests past that limit.
 - A test that starts a tmux `-L` server stops it with `tmuxtest.Stop`, which kills the server and removes its socket. A test that leaves a socket behind fails `cover`.
-- A test that starts a session or a step under `orrery holder` stops every holder it starts before it ends, with `holder.Clear` on the holder's directory or a stop of its session. A manager's `Close` detaches a session under a holder scope or on another host and leaves its holder running, so such a test stops those holders after the `Close`, as `stopHolders` and `holderRoot` in `internal/enginehost` do. A holder detaches from the test binary and would run on until its directory is removed. The `TestMain` of each package that runs holders is `holdertest.Main`, which fails the run when a holder from its build of `orrery` is still running once the tests end, names each one, and kills it. A test binary that is killed or times out runs no leak check, and `just reap-test-holders` kills its holders: Main installs `orrery` into `orrery-holder-bin-<pid>-<digits>` under the temporary directory, and a holder run from such a build, under `/var/tmp`, the former `/tmp` location or the reaper's own `TMPDIR`, whose test binary `<pid>` is gone is an orphan (`holdertest.Reaper`). Each full run gives these packages a fresh shared build directory with `ORRERY_TEST_HOLDER_DIR`. They build once and hard-link the binary into their private directories. Standalone tests still build privately. The leak check and the reaper open a pidfd for a holder and read its command line again before they kill it, so a pid reused meanwhile is never signaled.
+- A test that starts a session or a step under `vada holder` stops every holder it starts before it ends, with `holder.Clear` on the holder's directory or a stop of its session. A manager's `Close` detaches a session under a holder scope or on another host and leaves its holder running, so such a test stops those holders after the `Close`, as `stopHolders` and `holderRoot` in `internal/enginehost` do. A holder detaches from the test binary and would run on until its directory is removed. The `TestMain` of each package that runs holders is `holdertest.Main`, which fails the run when a holder from its build of the client is still running once the tests end, names each one, and kills it. A test binary that is killed or times out runs no leak check, and `just reap-test-holders` kills its holders. Main installs the test binary as `orrery` in `orrery-holder-bin-<pid>-<digits>` under the temporary directory, and a holder run from such a build, under `/var/tmp`, the former `/tmp` location or the reaper's own `TMPDIR`, whose test binary `<pid>` is gone is an orphan (`holdertest.Reaper`). Each full run gives these packages a fresh shared build directory with `ORRERY_TEST_HOLDER_DIR`. They build once and hard-link the binary into their private directories. Standalone tests still build privately. The leak check and the reaper open a pidfd for a holder and read its command line again before they kill it, so a pid reused meanwhile is never signaled.
 - `just reap-test-tmux` stops the servers of test binaries that were killed or timed out. It recognises a server by its `-L` name, `orrery-<word>(-<word>)*-<pid>-<hex>`, such as `orrery-test-<pid>-<hex>`, and stops it only when the test binary `<pid>` is gone. Name a test's server in that form so an orphan can be recognised.
 - Tests that start processes write their logs under `t.ArtifactDir()`. `cover` and `check-changed` pass `-artifacts -outputdir test-artifacts`, so the logs survive a failed run.
 - `thelper`, `tparallel` and `usetesting` apply to tests. Helpers call `t.Helper()`, and tests use `t.TempDir()` rather than `os.TempDir()`.

@@ -29,7 +29,7 @@ PASS lines, the compositor revision and a sanitized report summary.
 
 Replace `harness` with `package`, `tabs`, `labels`, `restore`, `panes`, `focus`
 or `combined`. Run each mode separately on the integrated revision. These
-require the corresponding scenario module and the `orrery-desktop` flake
+require the corresponding scenario module and the `vada-desktop` flake
 output. Each invocation builds from the checkout, installs into a private
 Nix profile and launches the installed desktop entry. The independent
 harness does not cover any of the six installed scenarios.

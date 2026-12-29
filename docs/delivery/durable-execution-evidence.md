@@ -63,7 +63,7 @@ not provision an external builder or authorize real direnv files. TestDeliveryUp
 v0.88.2 daemon built from the baseline against a disposable fixture. The new daemon recovered
 a held old check as uncertain, preserved Review, and executed exactly one authorized retry.
 Run it with the delivery_upgrade Go build tag and DELIVERY_PREVIOUS_DAEMON set to the absolute
-path of the baseline orreryd. The fault tests cover process
+path of the v0.88.2 controller (`orreryd`). The fault tests cover process
 loss and missing records on a local filesystem. They cannot establish power-loss behavior on other
 storage or isolation from malicious programs running as the same user. No live Design, account,
 publication destination or credential is a fixture.

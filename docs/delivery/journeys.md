@@ -327,11 +327,11 @@ What the first Review of the assembly led to. Each test was written or run again
 | TestReassessmentHoldsAGuardedTrigger | A pause for changed instructions was recorded, and the old trigger ran. |
 | TestDeferredResourceIsLeftAlone | A service was changed for a Design that had deferred it. |
 | TestUnexaminedCommitHoldsNobodyElse | One commit that the project's tool could not read stopped all work of the project. |
-| TestRestartKeepsAHeldPage | A page that waited for an open screen was lost when Orrery stopped meanwhile. |
+| TestRestartKeepsAHeldPage | Vada lost a pending page if it stopped while waiting for an open screen. |
 | TestGuardedHostDiesWhileItActs | The owner could not restore on a host whose worker had died. |
 | TestEffectsStayAtTheirDestination | A permission for one service let another one change. |
 | TestCompleteReleaseTakesUpWhatIsOwedNow | A service or file that was required after the Release had ended reached nobody. |
-| TestOfferedGrantIsAccepted | An incident offered a grant that Orrery then refused. |
+| TestOfferedGrantIsAccepted | An incident offered a grant that Vada then refused. |
 | TestCorrectedReleaseCanBeTakenBack | After a correction, no Shipper could take back what was already public. |
 
 TestAssuranceSurfacesAgree reads evidence, incidents, guidance, receipts and the queue through the daemon, both CLIs and MCP,

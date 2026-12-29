@@ -203,8 +203,8 @@ and is gone is a loss. A Candidate may change batches or reopen publication for 
 
 ```json
 {
-  "operation": "orrery-v0.97.0",
-  "orrery": "/run/current-system/sw/bin/orrery",
+  "operation": "vada-v0.97.0",
+  "orrery": "/run/current-system/sw/bin/vada",
   "socket": "/run/user/1000/orrery/orreryd.sock",
   "store": "/home/user/.local/state/orrery/orrery.db",
   "controller": "controller",
@@ -224,6 +224,7 @@ and is gone is a loss. A Candidate may change batches or reopen publication for 
 }
 ```
 
+- The `orrery` field names the client executable. Use the path to `vada` or its `orrery` alias on older hosts.
 - Host names are Vada's own. List every host that holds sessions, or the holders there read as gone.
 - `shell` runs one command string on the host, as `ssh` does. Without it the command runs locally.
 - `package` is the real store path, since `/proc` reports real paths. `revision` is what its `share/orrery/commit` holds.

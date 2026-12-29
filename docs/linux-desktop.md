@@ -7,7 +7,9 @@ opens in a browser.
 
 ## Install into a separate profile
 
-From a trusted checkout at the release you want, run
+The `vada-desktop` command uses the existing desktop ID and configuration directory.
+The example keeps the same Nix profile path across upgrades. From a trusted
+checkout at the release you want, run
 
 ```sh
 profile="${XDG_STATE_HOME:-$HOME/.local/state}/orrery-desktop/profile"
@@ -37,9 +39,10 @@ printf '%s\n' https://vada.example.ts.net > "$config/service"
 "$profile/bin/vada-desktop"
 ```
 
-For a single launch, set `ORRERY_URL` to override the file and
-`ORRERY_PROFILE` to choose a separate local profile (default
-`default`). Use a distinct profile per login even on the same service.
+For a single launch, set `VADA_URL` to override the file and `VADA_PROFILE`
+to choose a separate local profile (default `default`). If either variable
+is unset, Vada checks its older name, `ORRERY_URL` or `ORRERY_PROFILE`,
+respectively. Use a distinct profile per login even on the same service.
 The app isolates storage by origin and profile under that config directory.
 If the server is unreachable, Vada checks again every second and opens
 your workspace as soon as the inbox responds. **Reconnect** retries immediately.

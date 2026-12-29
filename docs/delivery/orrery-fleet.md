@@ -388,13 +388,13 @@ that can be killed and cut off. The simulated Nix, Attic, systemd and ssh log ev
 
 The simulated probe keeps the first question of each window. It refuses another one and repeats what it decided.
 
-`TestRollout…` in `delivery_rollout_test.go` runs this helper with the real probe, real `orreryd`, node and session
+`TestRollout…` in `delivery_rollout_test.go` runs this helper with the real probe, real `vadad`, `vada node` and session
 processes, and a Shipper that uses only its public tools:
 
 - **ReplacesItsController.** One build goes to both hosts. The canary's baseline is pending while it does not answer, its
   supervisor is lost, and the next one goes on with the same question and one command. The controller replaces itself
   through its own Release. Two sessions from before end once. A new look passes, its repetition changes nothing, and
-  after a session is lost the next look fails although remote commands work. Orrery then raises an incident.
+  after a session is lost the next look fails although remote commands work. Vada then raises an incident.
 - **RestoresItsCanary.** The new canary cannot work. The controller stays, and nothing goes back before a separate permit.
   The restored canary has to do what failed. When it breaks again, a new look says so and the first verdict stays.
 - **AdapterRefusals.** An ended permit, another resource, an undistributed package, another running version, a missing

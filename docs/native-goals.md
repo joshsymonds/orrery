@@ -20,8 +20,8 @@ See [owner commands](reference.md#native-goals) and [controller boundaries](arch
 * Treat pre-existing provider work conservatively. Admission requires the managed launch marker stored at creation.
   If the holder was reattached with unknown launch settings, inspect and retire any provider Goal in its original
   interface, then explicitly commission a new session with the remaining absolute deadline and unused tokens.
-  Already admitted Orrery Goals retain the original window on reattachment. No native record is deleted.
-  Managed Codex sets features.goals=false. Claude receives a narrow Skill(goal) deny rule and Orrery handles
+  Already admitted Vada Goals retain the original window on reattachment. No native record is deleted.
+  Managed Codex sets features.goals=false. Claude receives a narrow Skill(goal) deny rule and Vada handles
   the explicit owner slash command. This rule alone cannot prove disablement of a built-in evaluator. There is
   no global configuration change. Antigravity and Muse use the existing bridge and report completions through it.
 

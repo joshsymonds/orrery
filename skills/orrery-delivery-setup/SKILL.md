@@ -42,8 +42,8 @@ evidence of a route, not continuing permission to take it.
 
 When discovery alone suffices, avoid adding an onboarding requirement. Preserve facts that
 are hard to rediscover and decisions only the owner could make. Update a maintained runbook
-in place when appropriate. Otherwise propose
-`.orrery/delivery.md` at the repository root. If a runbook already covers most of this, link to
+in place when appropriate. Otherwise propose `.orrery/delivery.md` at the repository root.
+Vada reads this path by default. If a runbook already covers most of this, link to
 specific sections and add just the missing decisions. Prefer durable project facts over the
 status of one deployment. Preserve unrelated edits. A read-only Director can return the proposed
 text or diff and have an authorized writer persist it. `delivery_guide` with the complete text as

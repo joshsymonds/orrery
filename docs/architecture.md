@@ -107,8 +107,8 @@ flowchart LR
   pushes["Web Push publisher"]
   relay["push endpoint"]
   serve["vada serve Connect over HTTP"]
-  page["web page"]
-  app["Android app"]
+  page["web page in a browser or vada-desktop"]
+  app["Vada for Android"]
   cli["vada events and vada session"]
 
   pane -- "hook JSON on stdin" --> hook
@@ -214,8 +214,8 @@ sequenceDiagram
   participant M as session manager
   participant W as engine writer
   participant DB as store
-  participant N as node on the session's host
-  participant H as holder
+  participant N as vada node on the session's host
+  participant H as vada holder
   participant K as claude process
   C->>S: Control Say with session id and text
   S->>D: Engine Say on sessions sock
@@ -323,7 +323,7 @@ The page knows its own build. `scripts/build-web.sh` bundles the page once with 
 
 ## Android app
 
-The Android app is Kotlin and Jetpack Compose, under [`android/`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/api/OrreryClient.kt). [`OrreryClient`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/api/OrreryClient.kt) wraps the Connect clients that `just generate` writes from the same schema, and it sends the same client header the web page sends. The screens cover the pane list and pane, headless sessions and settings. [`SessionScreen`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/SessionScreen.kt) streams a session's conversation and reconnects as the web page does.
+The Android app is Kotlin and Jetpack Compose, under [`android/`](../android/). [`VadaClient`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/api/VadaClient.kt) wraps the Connect clients that `just generate` writes from the same schema, and sends the `X-Orrery-Client` header on each call. The screens cover the pane list and pane, headless sessions and settings. [`SessionScreen`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/SessionScreen.kt) streams a session's conversation and reconnects as the web page does.
 
 Push uses the UnifiedPush connector ([`PushSetup`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/push/PushSetup.kt)). [`PushRegistration`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/push/PushRegistration.kt) sends the endpoint and its keys to `Push.Register`. [`OrreryPushService`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/push/OrreryPushService.kt) shows only messages that decrypted, and [`PushNotifier`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/push/PushNotifier.kt) tags each notification by host and pane, so a clear can remove the matching one. The server address is a setting that the app keeps in its preferences, read through [`ServerSettings`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ServerSettings.kt).
 
