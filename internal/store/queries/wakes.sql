@@ -17,14 +17,15 @@ INSERT INTO caller_events(event,session,at)
 SELECT unnest(sqlc.arg(refs)::text[]), sqlc.arg(session), sqlc.arg(at)
 ON CONFLICT DO NOTHING;
 
--- Read the checked outcome, never the (possibly very large) step result.
+-- Read the checked outcome, omitting the result and accumulated check details.
 -- name: WakeSteps :many
-SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks,
+SELECT id, end_value, status, ended, loop_stage, loop_held, loop_limited,
        COALESCE(convert_from(clock.data, 'UTF8')::bigint, -1)::bigint AS millis,
        g.data AS child_goal
 FROM steps LEFT JOIN scheduling_records clock ON clock.key = 'step-clock/' || steps.id
 LEFT JOIN goals g ON sqlc.arg(watch_blockers)::boolean AND g.session_id = steps.id
-    AND steps.end_value = '' AND NOT steps.loop_held AND NOT steps.loop_limited
+    AND NOT steps.loop_held AND NOT steps.loop_limited
+    AND (steps.end_value IN ('', 'failed') OR (steps.end_value = 'returned' AND steps.status <> 'blocked'))
 WHERE caller=sqlc.arg(caller) AND id=ANY(sqlc.arg(ids)::text[])
 ORDER BY ended,id;
 

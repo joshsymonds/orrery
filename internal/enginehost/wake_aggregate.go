@@ -28,13 +28,40 @@ func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule, ids []string) 
 			if e := json.Unmarshal(row.ChildGoal, &child); e != nil {
 				return nil, fmt.Errorf("wake child Goal %q: %w", row.ID, e)
 			}
-			if child.Status == goalBlocked {
-				result.Blocked, result.Phase = true, goalBlocked
+			if childBlocked(&child, result.Terminal) {
+				result.Blocked = true
+				if !result.Terminal {
+					result.Phase = goalBlocked
+				}
 			}
 		}
 		out = append(out, result)
 	}
 	return out, nil
+}
+
+// A blocked Goal can finish its step with a failure or a checked non-success
+// return. Goals.retire then cancels it. Only the state immediately before that
+// retirement counts, so a prior blocker cleared by resume stays cleared.
+func childBlocked(child *goal.State, terminal bool) bool {
+	if child.Status == goalBlocked {
+		return true
+	}
+	if !terminal || child.Status != goalCancelled {
+		return false
+	}
+	// Late evidence can append further cancelled entries.
+	for i := len(child.History) - 1; i > 0; i-- {
+		entry := child.History[i]
+		if entry.ID != child.ID || entry.Status != goalCancelled {
+			return false
+		}
+		if entry.Reason == "step ended" {
+			prior := child.History[i-1]
+			return prior.ID == child.ID && prior.Status == goalBlocked
+		}
+	}
+	return false
 }
 
 // Steps already have durable outcomes. Only a change to the command
