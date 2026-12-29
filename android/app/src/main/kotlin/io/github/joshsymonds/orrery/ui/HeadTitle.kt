@@ -59,7 +59,7 @@ internal fun HeadTitleRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .stationEdge(compact = true)
+            .then(if (note.isEmpty()) Modifier.stationEdge(compact = true) else Modifier)
             .padding(
                 start = OrreryTokens.Space.four,
                 end = OrreryTokens.Space.four,

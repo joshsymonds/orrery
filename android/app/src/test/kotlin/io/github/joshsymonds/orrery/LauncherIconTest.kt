@@ -20,7 +20,7 @@ import org.xmlpull.v1.XmlPullParser
 class LauncherIconTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    private data class VectorPath(val pathData: String?, val fillColor: Int?, val fillType: String?)
+    private data class VectorPath(val pathData: String?, val fillColor: Int?, val strokeColor: Int?, val strokeWidth: Float?)
 
     private fun argb(hex: String): Int = Color.parseColor(hex)
 
@@ -51,25 +51,32 @@ class LauncherIconTest {
                 paths += VectorPath(
                     attribute(parser, "pathData"),
                     attribute(parser, "fillColor")?.let { argb(it) },
-                    attribute(parser, "fillType"),
+                    attribute(parser, "strokeColor")?.let { argb(it) },
+                    attribute(parser, "strokeWidth")?.toFloat(),
                 )
             }
         }
         return paths
     }
 
-    private fun assertLayerViewport(drawable: String) {
+    private fun assertLayerViewport(drawable: String, viewport: String, centered: Boolean) {
         var sawVector = false
+        var groups = 0
         parse(drawable) { parser ->
             if (parser.name == "vector") {
                 sawVector = true
                 assertEquals("$drawable width", DP_108, attribute(parser, "width"))
                 assertEquals("$drawable height", DP_108, attribute(parser, "height"))
-                assertEquals("$drawable viewportWidth", VIEWPORT_108, attribute(parser, "viewportWidth"))
-                assertEquals("$drawable viewportHeight", VIEWPORT_108, attribute(parser, "viewportHeight"))
+                assertEquals("$drawable viewportWidth", viewport, attribute(parser, "viewportWidth"))
+                assertEquals("$drawable viewportHeight", viewport, attribute(parser, "viewportHeight"))
             }
-            assertNotEquals("$drawable must not wrap paths in a group", "group", parser.name)
+            if (parser.name == "group") {
+                groups++
+                assertEquals("126.0", attribute(parser, "translateX"))
+                assertEquals("92.0", attribute(parser, "translateY"))
+            }
         }
+        assertEquals(if (centered) 1 else 0, groups)
         assertTrue("$drawable has a <vector> root", sawVector)
     }
 
@@ -89,45 +96,45 @@ class LauncherIconTest {
     }
 
     @Test
-    fun foregroundHasTheFiveConceptDPathsInOrderWithEvenOddFills() {
+    fun foregroundHasSixVadaStrokesInOrder() {
         val paths = vectorPaths("ic_launcher_foreground")
-        assertEquals(5, paths.size)
         assertEquals(
-            listOf("#11111b", "#1e1e2e", "#94e2d5", "#f9e2af", "#11111b").map { argb(it) },
-            paths.map { it.fillColor },
+            listOf("#ff4080", "#ff592f", "#ffb619", "#31d799", "#1cbcf3", "#8363ff").map { argb(it) },
+            paths.map { it.strokeColor },
         )
         paths.forEach { path ->
-            assertEquals(EVEN_ODD, path.fillType)
+            assertEquals(13.45f, path.strokeWidth)
             assertTrue("pathData present", !path.pathData.isNullOrBlank())
         }
-        assertLayerViewport("ic_launcher_foreground")
+        assertLayerViewport("ic_launcher_foreground", "612.0", centered = true)
     }
 
     @Test
-    fun monochromeHasTheSingleConceptDPathAsOpaqueEvenOdd() {
-        val paths = vectorPaths("ic_launcher_monochrome")
-        assertEquals(1, paths.size)
-        assertEquals(argb("#FFFFFFFF"), paths[0].fillColor)
-        assertEquals(EVEN_ODD, paths[0].fillType)
-        assertTrue("pathData present", !paths[0].pathData.isNullOrBlank())
-        assertLayerViewport("ic_launcher_monochrome")
+    fun monochromeAndNotificationKeepTheSixPathsInWhite() {
+        val foreground = vectorPaths("ic_launcher_foreground")
+        for (drawable in listOf("ic_launcher_monochrome", "ic_notification")) {
+            val paths = vectorPaths(drawable)
+            assertEquals(6, paths.size)
+            assertEquals(foreground.map { it.pathData }, paths.map { it.pathData })
+            paths.forEach { path ->
+                assertEquals(Color.WHITE, path.strokeColor)
+                assertEquals(9f, path.strokeWidth)
+            }
+        }
+        assertLayerViewport("ic_launcher_monochrome", "612.0", centered = true)
     }
 
     @Test
-    fun backgroundIsOneFullViewportPathInTheAccentFill() {
+    fun backgroundIsOneFullViewportPathInTheVadaIconFill() {
         val paths = vectorPaths("ic_launcher_background")
         assertEquals(1, paths.size)
-        assertEquals(argb("#FFCBA6F7"), paths[0].fillColor)
-        assertTrue("pathData present", !paths[0].pathData.isNullOrBlank())
-        assertLayerViewport("ic_launcher_background")
+        assertEquals(argb("#16171e"), paths[0].fillColor)
+        assertEquals("M0,0H108V108H0Z", paths[0].pathData)
+        assertLayerViewport("ic_launcher_background", "108.0", centered = false)
     }
 
     private companion object {
         const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
-        // The XML parser reports attributes in normalized form: the evenOdd enum as its
-        // value 1, and 108dp as 108.0dip (same dimension).
-        const val EVEN_ODD = "1"
         const val DP_108 = "108.0dip"
-        const val VIEWPORT_108 = "108.0"
     }
 }

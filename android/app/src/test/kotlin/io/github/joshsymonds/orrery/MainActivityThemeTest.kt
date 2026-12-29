@@ -27,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 private const val NOW = 1_700_000_000L
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
-private const val MOCHA_BASE_ARGB = 0xFF1E1E2E.toInt()
+private const val VADA_BASE_ARGB = 0xFF121419.toInt()
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -119,14 +119,14 @@ class MainActivityThemeTest {
     }
 
     @Test
-    fun theRootSurfaceIsMochaBaseToTheWindowsFarCorner() {
+    fun theRootSurfaceIsVadaBaseToTheWindowsFarCorner() {
         val activity = launch().visible().get()
         composeRule.awaitUntil {
             composeRule.onAllNodes(hasTestTag("convo:pane:example-host:%1")).fetchSemanticsNodes().isNotEmpty()
         }
 
         val root = composeRule.onNodeWithTag(ROOT_SURFACE_TAG).fetchSemanticsNode()
-        assertEquals(MOCHA_BASE_ARGB, root.config[RootColourKey].toArgb())
+        assertEquals(VADA_BASE_ARGB, root.config[RootColourKey].toArgb())
         val decor = activity.window.decorView
         assertEquals("the surface reaches the window's right edge", decor.width.toFloat(), root.boundsInWindow.right, 1f)
         assertEquals("the surface reaches the window's bottom edge", decor.height.toFloat(), root.boundsInWindow.bottom, 1f)
