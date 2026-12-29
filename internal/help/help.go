@@ -137,7 +137,7 @@ func writeCard(out io.Writer, prefix string, paint painter) error {
 }
 
 // pageSource is the help page. Every label and text reaches it through html/template, which escapes it. Its colors
-// come from the palette, so the page is always Catppuccin Mocha; the constant conversions keep them out of template
+// come from the palette, so the page is always Vada Broadcast; the constant conversions keep them out of template
 // escaping.
 const pageSource = `<!doctype html>
 <html lang="en">

@@ -401,14 +401,14 @@ func TestStatusRightCountsWaitingAndNew(t *testing.T) {
 	if plain := styleSpan.ReplaceAllString(out, ""); !strings.Contains(plain, "orrery 1 waiting 1 new") {
 		t.Fatalf("expanded status-right without styles = %q, want it to contain %q", plain, "orrery 1 waiting 1 new")
 	}
-	for _, want := range []string{"#[fg=#fab387]1#[default]", "#[fg=#cba6f7]1#[default]"} {
+	for _, want := range []string{"#[fg=#ff925c]1#[default]", "#[fg=#b59aff]1#[default]"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expanded status-right = %q, want it to contain the count style %q", out, want)
 		}
 	}
 }
 
-// styleSpan matches one tmux style span such as #[fg=#fab387] or #[default].
+// styleSpan matches one tmux style span such as #[fg=#ff925c] or #[default].
 var styleSpan = regexp.MustCompile(`#\[[^\]]*\]`)
 
 // TestPaneBorderAndPopupStyle checks that each state's pane border shows the state word in its state color, the label
@@ -424,9 +424,9 @@ func TestPaneBorderAndPopupStyle(t *testing.T) {
 		state string
 		color string
 	}{
-		{string(protocol.StateWaiting), "#fab387"},
-		{string(protocol.StateWorking), "#f9e2af"},
-		{string(protocol.StateDone), "#a6e3a1"},
+		{string(protocol.StateWaiting), "#ff925c"},
+		{string(protocol.StateWorking), "#ffca52"},
+		{string(protocol.StateDone), "#63e6a6"},
 	}
 	for i, c := range cases {
 		pane := panes[i]
@@ -436,8 +436,8 @@ func TestPaneBorderAndPopupStyle(t *testing.T) {
 
 		got := strings.TrimSpace(s.must(t, "display", "-p", "-t", pane, "#{E:pane-border-format}"))
 		want := "#[fg=" + c.color + "]" + c.state + "#[default] " +
-			"#[fg=#cdd6f4]label " + c.state + "#[default] " +
-			"#[fg=#6c7086]summary " + c.state + "#[default]"
+			"#[fg=#faf8ef]label " + c.state + "#[default] " +
+			"#[fg=#747c8c]summary " + c.state + "#[default]"
 		if got != want {
 			t.Fatalf("expanded pane-border-format for %s pane = %q, want %q", c.state, got, want)
 		}
@@ -445,8 +445,8 @@ func TestPaneBorderAndPopupStyle(t *testing.T) {
 
 	popup := map[string]string{
 		"popup-border-lines": "rounded",
-		"popup-border-style": "fg=#b4befe",
-		"popup-style":        "bg=#1e1e2e",
+		"popup-border-style": "fg=#c1b5ff",
+		"popup-style":        "bg=#121419",
 	}
 	for option, want := range popup {
 		if got := strings.TrimSpace(s.must(t, "show-options", "-gv", option)); got != want {

@@ -1,4 +1,4 @@
-// Package palette holds the Catppuccin Mocha colors orrery draws with and the helpers that color text for tmux
+// Package palette holds the Vada Broadcast colors and the helpers that color text for tmux
 // formats and for terminals. It is the only place in the Go code the hex values live.
 package palette
 
@@ -12,17 +12,17 @@ import (
 // Color is a #rrggbb hex color. The empty Color means no color.
 type Color string
 
-// Catppuccin Mocha colors.
+// Vada Broadcast colors.
 const (
-	Base     Color = "#1e1e2e"
-	Surface0 Color = "#313244"
-	Overlay0 Color = "#6c7086"
-	Text     Color = "#cdd6f4"
-	Lavender Color = "#b4befe"
-	Mauve    Color = "#cba6f7"
-	Peach    Color = "#fab387"
-	Yellow   Color = "#f9e2af"
-	Green    Color = "#a6e3a1"
+	Base     Color = "#121419"
+	Surface0 Color = "#242831"
+	Overlay0 Color = "#747c8c"
+	Text     Color = "#faf8ef"
+	Lavender Color = "#c1b5ff"
+	Mauve    Color = "#b59aff"
+	Peach    Color = "#ff925c"
+	Yellow   Color = "#ffca52"
+	Green    Color = "#63e6a6"
 )
 
 // State returns the color of a pane in state, or the empty Color when state is not a known pane state.
