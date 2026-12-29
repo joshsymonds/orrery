@@ -306,7 +306,7 @@ func (c *Goals) mutate(
 		}
 		// Apply older interrupts before the explicit owner decision. Leave
 		// dependency and timer evaluation to the next scheduler pass.
-		if a.Action == goalResume {
+		if a.Action == goalResume && g.Open() {
 			if err := c.observeEvents(ctx, g, now); err != nil {
 				return err
 			}
