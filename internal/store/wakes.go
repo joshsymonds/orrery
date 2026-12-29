@@ -88,10 +88,6 @@ func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string, watc
 	}
 	out := make([]WakeStep, 0, len(rows))
 	for _, r := range rows {
-		checks, e := decodeStepChecks(r.Checks)
-		if e != nil {
-			return nil, e
-		}
 		var ended time.Time
 		if r.EndValue != "" {
 			ended = time.Unix(r.Ended, max(r.Millis, 0)*int64(time.Millisecond)).UTC()
@@ -101,14 +97,11 @@ func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string, watc
 			Caller:        caller,
 			End:           r.EndValue,
 			Status:        r.Status,
-			DoneValue:     r.DoneValue,
 			Ended:         ended,
 			EndSecondOnly: r.EndValue != "" && r.Millis < 0,
 			LoopStage:     r.LoopStage,
 			LoopHeld:      r.LoopHeld,
 			LoopLimited:   r.LoopLimited,
-			LoopRound:     int(r.LoopRound),
-			Checks:        checks,
 		}
 		out = append(out, WakeStep{StepRow: step, ChildGoal: r.ChildGoal})
 	}
