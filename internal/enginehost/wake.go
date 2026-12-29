@@ -243,11 +243,8 @@ func (c *Goals) wakeRPC(
 }
 
 func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Request) (any, error) {
-	// Legacy conversations already own ordinary step delivery. Grouping
-	// those results needs neither a managed Goal nor a new source of work.
 	register := tool == "wake_when"
-	group := len(r.Steps) > 0 && len(r.Commands) == 0 && r.DesignID == "" && r.At == "" && r.ReconsiderAt == ""
-	if err := c.authorizeWake(ctx, actor, !register || group); err != nil {
+	if err := c.authorizeWake(ctx, actor, register, r); err != nil {
 		return nil, err
 	}
 	now := time.Now()
@@ -442,7 +439,7 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 	return nil
 }
 
-func (c *Goals) authorizeWake(ctx context.Context, actor string, ordinary bool) error {
+func (c *Goals) authorizeWake(ctx context.Context, actor string, register bool, r wake.Request) error {
 	if actor == "" || protocol.DeliverySession(actor) {
 		return errors.New("use a conversation or an ordinary step that can yield")
 	}
@@ -452,12 +449,8 @@ func (c *Goals) authorizeWake(ctx context.Context, actor string, ordinary bool) 
 	}
 	switch row.Kind {
 	case store.KindEngine:
-		// Prior launches also receive ordinary digests and can read their references.
-		if ordinary {
-			return nil
-		}
-		if ok, e := c.DB.ManagedGoals(ctx, actor); e != nil || !ok {
-			return errors.New("use a managed conversation")
+		if register {
+			return c.authorizeConversationWake(ctx, actor, r)
 		}
 	case store.KindStep:
 		step, e := c.DB.Step(ctx, actor)
@@ -466,6 +459,33 @@ func (c *Goals) authorizeWake(ctx context.Context, actor string, ordinary bool) 
 		}
 	default:
 		return errors.New("this session cannot yield")
+	}
+	return nil
+}
+
+// Legacy conversations can group their own ordinary completions. Only
+// asynchronous commands have a delivery obligation. Its settled record
+// also identifies the operation on retries and late registration.
+func (c *Goals) authorizeConversationWake(ctx context.Context, actor string, r wake.Request) error {
+	group := len(r.Steps)+len(r.Commands) > 0 && r.DesignID == "" && r.At == "" && r.ReconsiderAt == ""
+	if group && len(r.Commands) == 0 {
+		return nil
+	}
+	managed, err := c.DB.ManagedGoals(ctx, actor)
+	if err != nil || !managed && !group {
+		return errors.New("use a managed conversation")
+	}
+	if managed {
+		return nil
+	}
+	for _, id := range r.Commands {
+		w, e := c.readWake(ctx, actor, wakeCommand, id)
+		if e != nil {
+			return e
+		}
+		if w == nil {
+			return errors.New("select your asynchronous commands")
+		}
 	}
 	return nil
 }
