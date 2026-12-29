@@ -135,8 +135,8 @@ func (c *Controller) planSession(
 	if err != nil {
 		return nil, err
 	}
-	if err := checkSchedule(q.Schedule); err != nil {
-		return nil, err
+	if failure := checkSchedule(q.Schedule); failure != nil {
+		return nil, failure
 	}
 	a := &v1.CommandAttempt{Origin: workspaceCapture, Actor: actor, Schedule: q.Schedule, Manifest: &v1.InputManifest{
 		Directory: ".", Argv: displayArgs(q.Argv),

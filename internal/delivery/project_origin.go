@@ -35,7 +35,11 @@ func (c *Controller) originVersion(e *v1.ProjectEnvironment) string {
 			&wire.CheckoutIdentity{CommonId: sourceID(e.Repository), AdminId: sourceID(e.Worktree)},
 		)
 	}
-	if key := c.remoteKey(e); key != "" {
+	return c.savedOrigin(c.remoteKey(e))
+}
+
+func (c *Controller) savedOrigin(key string) string {
+	if key != "" {
 		var version string
 		if readPrivate(profilePath(c.root, "origin-"+key), &version) == nil && strings.HasPrefix(version, "git-") {
 			return version
@@ -45,7 +49,7 @@ func (c *Controller) originVersion(e *v1.ProjectEnvironment) string {
 }
 
 func (c *Controller) placementProject(e *v1.ProjectEnvironment) string {
-	if e.GetOriginVersion() != "" || strings.HasPrefix(e.GetVersion(), "git-") || e == nil ||
+	if e == nil || e.OriginVersion != "" || strings.HasPrefix(e.Version, "git-") ||
 		e.CheckoutId == "" && c.remoteKey(e) == "" {
 		return projectOf(e)
 	}
@@ -70,10 +74,10 @@ func (c *Controller) legacyOrigins(ctx context.Context) map[string]*v1.ProjectCh
 		if !strings.HasPrefix(file.Name(), projectPrefix) {
 			continue
 		}
-		var e v1.ProjectEnvironment
-		if readPrivate(profilePath(c.root, file.Name()), &e) == nil && e.CheckoutId != "" && e.Host != c.host &&
-			e.OriginVersion == "" &&
-			sourceKey(&e) == file.Name() {
+		if e, _ := c.namedEnvironment(
+			file.Name(),
+		); e != nil && e.Host != c.host && e.OriginVersion == "" &&
+			e.CheckoutId != "" {
 			pending[file.Name()] = &v1.ProjectCheckout{Host: e.Host, Directory: e.Repository, CheckoutId: e.CheckoutId}
 		}
 	}
@@ -97,7 +101,7 @@ func (c *Controller) recoverOrigins(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
 	for key, src := range pending {
-		if exists(filepath.Join(c.root, "profiles"), "origin-"+key) {
+		if c.savedOrigin(key) != "" {
 			continue
 		}
 		p, failure := c.readCheckout(ctx, src.Host, src.Directory, checkoutCommand)
@@ -105,8 +109,24 @@ func (c *Controller) recoverOrigins(ctx context.Context) {
 			p.Checkout.GetAdminId() == "" {
 			continue
 		}
-		if err := persist(profilePath(c.root, "origin-"+key), checkoutVersion(src.Host, p.Checkout)); err != nil {
+		if err := c.saveOrigin(key, checkoutVersion(src.Host, p.Checkout)); err != nil {
 			c.log.ErrorContext(ctx, "recover remote checkout identity", "error", err)
 		}
 	}
+}
+
+// Publication can precede reconnection of a legacy source. Keep the
+// approval index in sync when a later inspection establishes its identity.
+func (c *Controller) saveOrigin(key, version string) error {
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	if err := persist(profilePath(c.root, "origin-"+key), version); err != nil {
+		return err
+	}
+	for _, k := range []string{key, c.retainedSource(key)} {
+		if e := c.knownSources[k]; e != nil && e.OriginVersion == "" {
+			e.OriginVersion = version
+		}
+	}
+	return nil
 }

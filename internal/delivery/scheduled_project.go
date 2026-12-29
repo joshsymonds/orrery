@@ -215,6 +215,10 @@ func (c *Controller) sessionEnvironment(
 	return c.localSessionProfile(ctx, local, repo, bound.Source)
 }
 
+func (m mappedSource) matches(i *v1.Invocation, host, dir string) bool {
+	return i.Host == host && i.Workspace != "" && (i.Workspace == dir || i.Workspace == m.Workspace)
+}
+
 func (c *Controller) mappedRepository(ctx context.Context, host, dir string, bound mappedSource) (string, error) {
 	records, err := c.threadSources(ctx)
 	if err != nil {
@@ -227,7 +231,7 @@ func (c *Controller) mappedRepository(ctx context.Context, host, dir string, bou
 			continue
 		}
 		for _, inv := range d.Invocations {
-			if inv.Host != host || inv.Workspace == "" || inv.Workspace != dir && inv.Workspace != bound.Workspace {
+			if !bound.matches(inv, host, dir) {
 				continue
 			}
 			if bound.Source == "" || bound.Workspace != inv.Workspace {

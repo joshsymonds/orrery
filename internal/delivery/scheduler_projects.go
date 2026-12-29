@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // Only names cross the model boundary. The controller binds an owner's literal
@@ -40,7 +41,7 @@ func (c *Controller) projectLabels(ctx context.Context, forPolicy bool) schedule
 	if err != nil {
 		return nil
 	}
-	aliases := d.originalAliases(paths)
+	aliases := d.originalAliases(c, paths)
 	// A local conversation can precede the first scheduled command. A remote
 	// directory alone cannot identify a source on the controller.
 	for _, p := range d.projects {
@@ -66,11 +67,15 @@ func (c *Controller) projectLabels(ctx context.Context, forPolicy bool) schedule
 
 // Retention copies Git history to the controller. Replace that profile
 // path with the checkout names, even after the last Design closes.
-func (d *threadDirectory) originalAliases(paths map[string]string) []projectAlias {
+func (d *threadDirectory) originalAliases(c *Controller, paths map[string]string) []projectAlias {
 	var aliases []projectAlias
 	for repo, sources := range d.originals {
 		for _, src := range sources {
-			id, _, _ := strings.Cut(src.OriginVersion, ".")
+			origin := src.OriginVersion
+			if origin == "" && src.Host != c.host && src.CheckoutId != "" {
+				origin = c.savedOrigin(sourceKey(&v1.ProjectEnvironment{Host: src.Host, CheckoutId: src.CheckoutId}))
+			}
+			id, _, _ := strings.Cut(origin, ".")
 			if id == "" {
 				continue
 			}

@@ -60,7 +60,7 @@ func TestSchedulerRetainedAliases(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			y := newStoreYard(t)
-			nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: idleNode}, "desk")
+			nodes := fleettest.StartHosts(t, fleettest.Options{RunCommand: idleNode}, "desk")
 			y.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})
 			y.repo = filepath.Join(nodes.Roots["desk"], tc.name)
 			y.write(projectFile, projectTOML)

@@ -208,7 +208,13 @@ func TestLegacyRetainedProject(t *testing.T) {
 	}
 	want := gitProject("desk", projectIdentity(ctx, t, y.repo).CommonId)
 	key := sourceKey(s.Environment)
+	if got := y.scheduledProject(key); got != key {
+		t.Error("unverified retained copy was eligible", got)
+	}
 	y.recoverSources(ctx)
+	if got, _ := y.schedulerProjects(ctx).resolve(filepath.Base(y.repo)); got != want {
+		t.Error("recovered the wrong Scheduler name", got)
+	}
 	if got := y.scheduledProject(key); got != want {
 		t.Errorf("legacy Design request resolves to %s, want %s", got, want)
 	}
