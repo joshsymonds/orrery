@@ -114,6 +114,19 @@ func (q *Queries) MarkWakeResults(ctx context.Context, arg MarkWakeResultsParams
 const missingStepMarks = `-- name: MissingStepMarks :many
 SELECT p.caller, p.id FROM pending_steps p JOIN sessions s ON s.id = p.caller
 WHERE p.end_value <> '' AND s.kind IN ('engine', 'step')
+UNION
+SELECT p.caller, p.id
+FROM events e
+JOIN sessions s ON s.id = e.session_id AND s.kind IN ('engine', 'step')
+JOIN steps p ON p.caller = e.session_id
+    AND 'step:' || p.id = orrery_internal.project_json(e.payload)->>'promptId'
+WHERE p.end_value <> '' AND e.kind = 'engine_prompt' AND e.write_id <> ''
+  AND orrery_internal.project_json(e.payload)->>'sender' = 'event'
+  AND NOT EXISTS (SELECT 1 FROM caller_events m
+                  WHERE m.session = p.caller AND m.event = 'aggregate/step:' || p.id)
+  AND NOT EXISTS (SELECT 1 FROM prompt_states ps
+                  WHERE ps.session_id = e.session_id AND ps.write_id = e.write_id
+                    AND ps.state <> 'queued')
 `
 
 type MissingStepMarksRow struct {
@@ -122,6 +135,8 @@ type MissingStepMarksRow struct {
 }
 
 // Only startup receipt repair can see through another wait's live hold.
+// A later discard can remove an ordinary mark that currently hides the
+// step from pending_steps. Rebuild its independent proof before replay.
 func (q *Queries) MissingStepMarks(ctx context.Context) ([]MissingStepMarksRow, error) {
 	rows, err := q.db.QueryContext(ctx, missingStepMarks)
 	if err != nil {
