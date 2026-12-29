@@ -15,6 +15,7 @@ func (r *stepRun) goalTurn(ctx context.Context, ended session.TurnEnded) (bool, 
 		err = c.observe(ctx, &g, r.now())
 	}
 	if err != nil {
+		r.retryFinal = r.Done(ended)
 		r.retryRead(ctx, fmt.Errorf("read step goal: %w", err), func() bool {
 			return r.resolveTurn(ctx, ended)
 		})
