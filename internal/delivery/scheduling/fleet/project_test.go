@@ -628,6 +628,42 @@ func TestPreferredTurnAfterJointStarts(t *testing.T) {
 	}
 }
 
+func TestPreferenceLeavesFallbackDeviceAvailable(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		tied       bool
+		frame, pin int64
+	}{{true, 4, 1}, {false, 4, 1}, {true, 2, 3}, {false, 2, 3}} {
+		t.Logf("tied pins %t, Frame CPUs %d", tc.tied, tc.frame)
+		y := newYard(t)
+		a, b, c, z := hostB(), hostB(), hostB(), hostB()
+		a.ID, c.ID, z.ID = "a", "c", "z"
+		b.Capacity.Devices = map[string]int64{"gpu": 1}
+		c.Capacity.Devices = map[string]int64{"fpga": 1, "tpu": 1}
+		z.Capacity = size(9, 9, 0)
+		y.join(a, b, c, z)
+		y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "frame")))
+		want := map[string]string{"frame": "c", "guest": "b", "pin-b": "b", "pin-a": "a"}
+		// Tied pins leave Frame in joint search. Urgent pins move
+		// the whole contested turn to fill.
+		for i := range 9 {
+			id := fmt.Sprint(i)
+			rank := urgentJob
+			if tc.tied {
+				rank = project(id)
+			}
+			y.enqueue(job(id, size(1, 1, 0), rank, pinnedTo("z")))
+			want[id] = "z"
+		}
+		// A smaller Frame fits beside either job on B, but not both.
+		y.enqueue(job("frame", size(tc.frame, 1, 0), project("frame")),
+			job("guest", size(2, 1, 1), project("guest")),
+			job("pin-b", size(2, 1, 0), project("pin-b"), pinnedTo("b")),
+			job("pin-a", size(tc.pin, 1, 0), project("pin-a"), pinnedTo("a")))
+		wantPlaced(t, y.round(), want)
+	}
+}
+
 func TestPreferenceLeavesDeviceAfterJointStarts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

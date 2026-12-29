@@ -473,34 +473,80 @@ func (pl *planner) contested() (first, rest []*job) {
 	return ready[:n], ready[n:]
 }
 
-// Only an oversized first turn can split a preference from a tied peer.
-// Keep the first sole-fit waiter per preferred lane in view when scoring
-// equal starts. They stay in rank order for fill and never enlarge an Offer.
-func (pl *planner) deferredPeers(first, rest []*job) []start {
-	if len(first) == 0 || len(rest) == 0 || !sameTurn(first[0], rest[0]) {
+// Keep tied waiters with only one open host in view on every lane a
+// preferred job could use, including its fallbacks. Look ahead at most
+// one window per lane without enlarging joint search or the Offer.
+func solePeers(first, rest []*job, plans []*planner) []start {
+	if len(first) == 0 || len(rest) == 0 {
 		return nil
 	}
-	lanes := map[int]bool{}
+	lanes := map[int]int{}
 	for _, j := range first {
 		if j.preferred && len(j.seats) > 1 {
 			for _, st := range j.seats {
-				if st.preferred {
-					lanes[st.lane] = true
-				}
+				lanes[st.lane] = window
 			}
 		}
 	}
 	var peers []start
 	for _, j := range rest {
+		if j == nil {
+			continue
+		}
 		if len(lanes) == 0 || !sameTurn(first[0], j) {
 			break
 		}
-		if st, count := pl.bestOpen(j, []*planner{pl}); count == 1 && lanes[st.seat.lane] {
-			peers = append(peers, st)
-			delete(lanes, st.seat.lane)
+		st, count := openChoices(j, plans)
+		if count != 1 || lanes[st.lane] == 0 {
+			continue
+		}
+		peers = append(peers, start{job: j, seat: st})
+		lanes[st.lane]--
+		if lanes[st.lane] == 0 {
+			delete(lanes, st.lane)
 		}
 	}
 	return peers
+}
+
+func openInAll(j *job, st seat, plans []*planner) bool {
+	return !slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, st) })
+}
+
+// Distinguish no choice, a sole fit and multiple choices.
+func openChoices(j *job, plans []*planner) (seat, int) {
+	var first seat
+	count := 0
+	for _, st := range j.seats {
+		if openInAll(j, st, plans) {
+			if count > 0 {
+				return first, 2
+			}
+			first, count = st, 1
+		}
+	}
+	return first, count
+}
+
+// Count peers that would have to wait. Charge each feasible start in
+// rank order so two peers cannot both claim the same remaining capacity.
+func lostStarts(peers []start, plans []*planner) int64 {
+	var buffer [window]int
+	taken := buffer[:0]
+	for i, peer := range peers {
+		if openInAll(peer.job, peer.seat, plans) {
+			for _, p := range plans {
+				p.occupy(peer.job, peer.seat)
+			}
+			taken = append(taken, i)
+		}
+	}
+	for _, i := range slices.Backward(taken) {
+		for _, p := range plans {
+			p.vacate(peers[i].job, peers[i].seat)
+		}
+	}
+	return int64(len(peers) - len(taken))
 }
 
 // solve finds the best plan for jobs in the given order. An earlier request that can start always does. Among plans
@@ -553,12 +599,7 @@ func (pl *planner) search(i int) {
 // another feasible plan with the same starts, deadlines, spend, risk,
 // protected wait and light-work penalty. Never infer this from policy later.
 func (pl *planner) consider() {
-	pl.cur.score[lostPeer] = 0
-	for _, peer := range pl.peers {
-		if !pl.open(peer.job, peer.seat) {
-			pl.cur.score[lostPeer]++
-		}
-	}
+	pl.cur.score[lostPeer] = lostStarts(pl.peers, []*planner{pl})
 	best, other := pl.best, &pl.cur
 	if best == nil ||
 		cmp.Or(compareStarted(other.started, best.started), slices.Compare(other.score[:], best.score[:])) < 0 {
@@ -822,61 +863,48 @@ func clearStartedPeers(starts []start) {
 	}
 }
 
-// A preference wins a contested slot, but cannot cost a tied peer its
-// only start if both can run. Try that peer first in every open option.
-// A fallback still waits for its ordinary rank in fillTurn.
+// Score a preferred job's alternatives against the same tied peers as
+// joint search. A fallback still waits for its ordinary rank in fillTurn.
 func (pl *planner) fillChoice(j *job, turn []*job, plans []*planner) (start, bool) {
-	st, count := pl.bestOpen(j, plans)
-	if !st.seat.preferred || count < 2 {
-		return st, count > 0
+	var peers []start
+	if j.preferred && len(j.seats) > 1 && len(turn) > 1 {
+		if only, n := openChoices(j, plans); n < 2 {
+			return start{job: j, seat: only}, n == 1
+		}
+		peers = solePeers([]*job{j}, turn, plans)
 	}
-	for _, peer := range turn {
-		if peer == nil || peer == j {
-			continue
-		}
-		only, n := pl.bestOpen(peer, plans)
-		if n != 1 || only.seat.lane != st.seat.lane {
-			continue
-		}
-		for _, p := range plans {
-			p.occupy(peer, only.seat)
-		}
-		withPeer, remaining := pl.bestOpen(j, plans)
-		for _, p := range plans {
-			p.vacate(peer, only.seat)
-		}
-		if remaining > 0 && withPeer.seat.lane != st.seat.lane {
-			return withPeer, true
-		}
-	}
-	return st, true
-}
-
-// bestOpen returns the best start and the number of hosts open in every option.
-func (pl *planner) bestOpen(j *job, plans []*planner) (start, int) {
-	count := 0
-	var best score
+	var best, fallback score
 	var st start
+	hasFallback := false
 	for _, candidate := range j.seats {
-		if slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, candidate) }) {
+		if !openInAll(j, candidate, plans) {
 			continue
 		}
-		count++
-		cost := pl.lanes[candidate.lane].cost(candidate)
+		cost := pl.fillCost(j, candidate, peers, plans)
+		if !candidate.preferred && (!hasFallback || slices.Compare(cost[:], fallback[:]) < 0) {
+			fallback, hasFallback = cost, true
+		}
 		if st.job == nil || slices.Compare(cost[:], best[:]) < 0 {
 			st, best = start{job: j, seat: candidate}, cost
 		}
 	}
-	if st.seat.preferred {
-		st.alternative = slices.ContainsFunc(j.seats, func(s seat) bool {
-			if s.preferred || slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, s) }) {
-				return false
-			}
-			cost := pl.lanes[s.lane].cost(s)
-			return slices.Equal(cost[:preference], best[:preference])
-		})
+	st.alternative = st.seat.preferred && hasFallback && slices.Equal(fallback[:preference], best[:preference])
+	return st, st.job != nil
+}
+
+func (pl *planner) fillCost(j *job, candidate seat, peers []start, plans []*planner) score {
+	cost := pl.lanes[candidate.lane].cost(candidate)
+	if len(peers) == 0 {
+		return cost
 	}
-	return st, count
+	for _, p := range plans {
+		p.occupy(j, candidate)
+	}
+	cost[lostPeer] = lostStarts(peers, plans)
+	for _, p := range plans {
+		p.vacate(j, candidate)
+	}
+	return cost
 }
 
 func (st *start) protect(at time.Time) {
