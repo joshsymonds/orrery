@@ -213,14 +213,31 @@ func (t *goalTurns) end(answer string) error {
 }
 
 // claimGoalTurn is called while accepting a worker report. An otherwise
-// independent turn doing explicit Goal work now belongs to it too. Retain
-// one started write as evidence, never a prompt merely waiting in the queue.
+// independent turn doing explicit Goal work now belongs to it too. Prefer
+// a started write. A provider report can outrun the start receipt on the
+// holder stream. In that case a live turn with exactly one outstanding write
+// identifies the reporter. Only a start or answer can charge its usage.
 func (c *Goals) claimGoalTurn(ctx context.Context, g *goal.State, claimed []string) ([]string, error) {
 	turns, err := c.goalTurns(ctx, g, claimed...)
-	if err != nil || len(turns.running) == 0 || slices.ContainsFunc(turns.running, turns.owns) {
+	if err != nil || slices.ContainsFunc(turns.running, turns.owns) {
 		return claimed, err
 	}
-	return append(claimed, turns.running[0]), nil
+	if len(turns.running) > 0 {
+		return append(claimed, turns.running[0]), nil
+	}
+	if len(turns.pending) == 1 && c.Manager != nil {
+		m := c.Manager
+		m.mu.Lock()
+		live := m.sessions[g.Session]
+		reporting := live != nil && live.turning && !live.closing && !live.interrupting
+		m.mu.Unlock()
+		for id := range turns.pending {
+			if reporting && !turns.owns(id) {
+				return append(claimed, id), nil
+			}
+		}
+	}
+	return claimed, nil
 }
 
 func (c *Goals) goalUsage(ctx context.Context, g *goal.State, claimed ...string) (ledger.Consumption, error) {
