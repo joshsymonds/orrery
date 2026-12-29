@@ -410,6 +410,8 @@ type Totals struct {
 
 // Snapshot is a consistent read of the ledger.
 type Snapshot struct {
+	// pinDemand keeps the planner's measured demand by request ID for local probe decisions.
+	pinDemand map[string]Resources
 	// PolicyDeadline includes elapsed reservations until reconciliation, even when idle.
 	PolicyDeadline time.Time      `json:"policyDeadline,omitzero"`
 	Version        int64          `json:"version"`

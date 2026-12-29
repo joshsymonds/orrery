@@ -106,6 +106,9 @@ func (s Snapshot) probeFit(h HostStatus, q Request) (Resources, bool) {
 		}
 	}
 	m := &member{Host: h.Host, Owner: h.Owner}
-	need := st.demand(q, m)
+	need, measured := s.pinDemand[q.ID]
+	if !measured {
+		need = st.demand(q, m)
+	}
 	return need, len(st.unfit(m, q, need, s.At)) == 0
 }

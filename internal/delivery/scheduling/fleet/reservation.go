@@ -304,14 +304,7 @@ func (l *Ledger) snapshot(ctx context.Context, history bool, closed map[string]b
 		}
 	}
 	slices.SortFunc(out.Live, byFence)
-	waiting := make([]*entry, 0, len(s.Queue))
-	for _, e := range s.Queue {
-		waiting = append(waiting, e)
-	}
-	slices.SortFunc(waiting, func(a, b *entry) int { return cmp.Compare(a.Seq, b.Seq) })
-	for _, e := range waiting {
-		out.Queue = append(out.Queue, e.Queued)
-	}
+	s.snapshotQueue(&out)
 	for id, b := range s.Budgets {
 		committed, _ := s.committed(Request{Budget: id})
 		out.Budgets = append(out.Budgets,
@@ -319,6 +312,27 @@ func (l *Ledger) snapshot(ctx context.Context, history bool, closed map[string]b
 	}
 	slices.SortFunc(out.Budgets, func(a, b BudgetStatus) int { return cmp.Compare(a.ID, b.ID) })
 	return out, nil
+}
+
+// Compute demand for measured pins once while the sample and host indexes
+// are available. Probes need neither settled accounts nor another ledger read.
+func (s *state) snapshotQueue(out *Snapshot) {
+	waiting := make([]*entry, 0, len(s.Queue))
+	for _, e := range s.Queue {
+		waiting = append(waiting, e)
+	}
+	slices.SortFunc(waiting, func(a, b *entry) int { return cmp.Compare(a.Seq, b.Seq) })
+	for _, e := range waiting {
+		out.Queue = append(out.Queue, e.Queued)
+		q := &e.Request
+		if len(q.Hosts) != 1 || len(s.Samples[q.Workload]) == 0 {
+			continue
+		}
+		if m := s.Hosts[q.Hosts[0]]; m != nil {
+			fill(&out.pinDemand)
+			out.pinDemand[q.ID] = s.demand(*q, m)
+		}
+	}
 }
 
 // HostChangeDelay returns how long until membership or sample freshness

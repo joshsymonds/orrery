@@ -168,6 +168,82 @@ func TestOnlyRunnablePinSkipsProbeComparison(t *testing.T) {
 	check("declined host", compare)
 }
 
+func TestMeasuredPinKeepsProbeComparison(t *testing.T) {
+	ctx := t.Context()
+	now := time.Now()
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	c.now = func() time.Time { return now }
+	c.ledger = fleet.New(new(fleet.Memory), fleet.DefaultPolicy(), c.now)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const gib = 1 << 30
+	h := schedulerBuilder()
+	h.Capacity.Memory = 8 * gib
+	must(c.ledger.SetHost(ctx, h))
+	observe := func(host string, free int64) {
+		t.Helper()
+		_, err := c.ledger.Observe(ctx, fleet.Observation{
+			Host: host, Boot: "boot", At: now, Unmanaged: fleet.Resources{Memory: h.Capacity.Memory - free},
+		})
+		must(err)
+	}
+	observe(h.ID, h.Capacity.Memory)
+	pin := fleet.Request{
+		ID: "past", Project: "project", Design: "design", Workload: "suite", Platform: h.Platform,
+		Hosts: []string{h.ID}, Need: fleet.Resources{MilliCPU: 1000, Memory: 4 * gib}, Limit: time.Minute,
+	}
+	must(c.ledger.Enqueue(ctx, pin))
+	scheduleOne := func() fleet.Reservation {
+		t.Helper()
+		r, err := c.ledger.Schedule(ctx)
+		must(err)
+		if len(r.Admitted) != 1 {
+			t.Fatal(r)
+		}
+		return r.Admitted[0]
+	}
+	past := scheduleOne()
+	_, err := c.ledger.Launch(ctx, past.Ticket, past.Boot)
+	must(err)
+	_, err = c.ledger.Finish(ctx, fleet.Receipt{
+		Ticket: past.Ticket, Boot: past.Boot, At: now, Outcome: fleet.OutcomeSucceeded,
+		Peak: fleet.Resources{Memory: 6 * gib},
+	})
+	must(err)
+	_, err = c.ledger.Release(ctx, past.Ticket)
+	must(err)
+
+	slow := h
+	slow.ID = "slow"
+	must(c.ledger.SetHost(ctx, slow))
+	must(c.ledger.ApplyPolicy(ctx, fleet.PolicyChange{
+		Host: slow.ID, Revision: schedulerSnapshot(t, c).Hosts[1].Owner.Revision,
+		Action: "prefer", Project: "other", Message: "prefer-other",
+	}))
+	c.placing.probing[slow.ID] = now.Add(-time.Second)
+	pin.ID = "pin"
+	must(c.ledger.Enqueue(ctx, pin))
+	must(c.ledger.Enqueue(ctx, fleet.Request{
+		ID: "flexible", Project: "other", Design: "other", Platform: h.Platform, Need: pin.Need, Limit: pin.Limit,
+	}))
+	observe(h.ID, 6*gib)
+	if got := c.awaitAnswers(schedulerSnapshot(t, c)); got != 0 {
+		t.Errorf("pin fits its measured peak, waited %v", got)
+	}
+	observe(h.ID, 5*gib)
+	if got := c.awaitAnswers(schedulerSnapshot(t, c)); got != answerWithin-time.Second {
+		t.Errorf("pin needs 6 GiB with only 5 GiB free, waited %v for preferred host", got)
+	}
+	observe(slow.ID, 5*gib)
+	if r := scheduleOne(); r.Request.ID != "flexible" || r.Host != slow.ID {
+		t.Fatal("expected only flexible work on its preferred host", r)
+	}
+}
+
 func TestPinnedProbesIgnoreUnrelatedBudgets(t *testing.T) {
 	c := New(nil, nil, t.TempDir(), "local", nil, nil)
 	now := time.Now()
