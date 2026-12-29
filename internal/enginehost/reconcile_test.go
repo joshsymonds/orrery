@@ -205,12 +205,20 @@ func (f failingStore) Step(context.Context, string) (store.StepRow, error) {
 	return store.StepRow{}, f.err
 }
 
-func (f failingStore) EnginePromptSent(context.Context, string, string) (bool, error) {
-	return false, f.err
+func (f failingStore) WakeReceipt(context.Context, string, string, int64) (bool, bool, error) {
+	return false, false, f.err
 }
 
-func (f failingStore) PromptWrite(context.Context, string, string) (store.PromptWrite, bool, error) {
+func (f failingStore) PromptWriteBy(context.Context, string, string, string) (store.PromptWrite, bool, error) {
 	return store.PromptWrite{}, false, f.err
+}
+
+func (f failingStore) NoticePrompts(context.Context, string) ([]store.NoticePrompt, error) {
+	return nil, f.err
+}
+
+func (f failingStore) DeferredReply(context.Context, string, int64) (string, error) {
+	return "", f.err
 }
 
 func (f failingStore) PromptsOfWrites(context.Context, string, []string) ([]store.WritePrompt, error) {

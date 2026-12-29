@@ -108,7 +108,15 @@ ORDER BY events.seq DESC
 LIMIT 1;
 
 -- name: UpdateStepEnd :exec
-UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6;
+WITH finished AS (
+    UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6
+    RETURNING id, caller
+)
+-- Keep the public seconds field readable by older binaries. Only the wake
+-- scheduler needs the fractional part, even for registration after the end.
+INSERT INTO scheduling_records (key, version, data)
+SELECT 'step-clock/' || id, 1, convert_to((sqlc.arg(millis)::bigint)::text, 'UTF8')
+FROM finished WHERE caller <> '';
 
 -- name: RenameStepHosts :execrows
 UPDATE steps SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
@@ -185,6 +193,7 @@ WHERE NOT EXISTS (
       AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = sqlc.arg(event)
       AND prompts.seq = (SELECT MAX(newest.seq) FROM events AS newest
                          WHERE newest.session_id = prompts.session_id AND newest.kind = 'engine_prompt'
+                           AND orrery_internal.project_json(newest.payload)->>'sender' = 'event'
                            AND (orrery_internal.project_json(newest.payload) #>> '{promptId}') = sqlc.arg(event))
       AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
       AND EXISTS (
@@ -233,4 +242,5 @@ SELECT sqlc.embed(pending_steps), sessions.id AS caller_id, sessions.kind AS cal
        sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
 FROM pending_steps JOIN sessions ON sessions.id = pending_steps.caller
 WHERE pending_steps.end_value <> ''
+  AND NOT EXISTS (SELECT 1 FROM scheduling_records WHERE key='held-step/' || pending_steps.id)
 ORDER BY pending_steps.ended, pending_steps.id;

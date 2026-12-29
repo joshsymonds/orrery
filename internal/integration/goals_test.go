@@ -250,16 +250,32 @@ func TestGoalEmpty(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
 	wantExit(t, p.orrery(t, "goal", "set", d.Session, "objective"), 0)
-	for range 2 {
+	// The owner set this Goal during an ordinary turn. Only the following
+	// three Goal turns count towards the empty-turn limit.
+	var g struct {
+		Status, Reason string
+		Empty          int
+	}
+	for empty := range 3 {
 		d.send(t, fields{"prose": ""})
-		d = p.goalPeer(t)
+		d = p.startedConversation(t, d.Session)
+		view := d.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+		if err := json.Unmarshal([]byte(view), &g); err != nil || g.Status != "active" || g.Empty != empty {
+			t.Fatalf("want active Goal after %d empty Goal turns, got %s: %v", empty, view, err)
+		}
 	}
 	d.send(t, fields{"prose": ""})
 	waittest.Until(t, nil, "goal stops on repeated empty turns", func() bool {
 		out := p.orrery(t, "goal", "get", d.Session)
-		return strings.Contains(out.stdout, "blocked")
+		if err := json.Unmarshal([]byte(out.stdout), &g); err != nil {
+			t.Fatal(err)
+		}
+		return g.Status == "blocked"
 	})
-	p.assertGoalTurns(t, 3)
+	if g.Empty != 3 || g.Reason != "three turns without progress" {
+		t.Fatal(g)
+	}
+	p.assertGoalTurns(t, 4)
 }
 
 func TestGoalLimit(t *testing.T) {
@@ -483,6 +499,8 @@ func TestGoalIndependentEnds(t *testing.T) {
 		},
 		true,
 	)
+	p.yieldWake(t, d, "waiting")
+	var g struct{ ID, Status, Dependency string }
 	for _, child := range []*deliveryPeer{other, first} {
 		child.run(
 			t,
@@ -494,23 +512,33 @@ func TestGoalIndependentEnds(t *testing.T) {
 		)
 		child.send(t, fields{"return": fields{"status": "done", "result": "ok"}})
 		if child == other {
-			waittest.Until(t, nil, "independent step ended", func() bool {
-				return strings.Contains(
-					d.run(t, fields{"tool": "step_status", "input": fields{"id": other.Session}}, true),
-					`"end":"done"`,
-				)
-			})
-			p.assertGoalTurns(t, 3)
-			d.send(t, fields{"prose": "waiting"})
+			next := p.wakeEvent(t, d.Session, "step_end", other.Session)
+			view := next.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+			if err := json.Unmarshal([]byte(view), &g); err != nil {
+				t.Fatal(err)
+			}
+			if g.ID == "" || g.Status != "waiting" || g.Dependency != first.Session {
+				t.Fatalf("want Goal waiting on %s, got %s", first.Session, view)
+			}
+			p.yieldWake(t, next, "independent work")
+			p.assertGoalTurns(t, 4)
 		}
 	}
-	receipt := p.goalPeer(t)
-	for _, child := range []*deliveryPeer{first, other} {
-		if !strings.Contains(receipt.Prompt, child.Session) {
-			t.Fatalf("missing %s in %s", child.Session, receipt.Prompt)
-		}
+	receipt := p.startedConversation(t, d.Session)
+	var request struct {
+		Message struct{ Content []struct{ Text string } }
 	}
-	p.assertGoalTurns(t, 4)
+	if err := json.Unmarshal([]byte(receipt.Prompt), &request); err != nil || len(request.Message.Content) != 1 {
+		t.Fatalf("unexpected provider message %s: %v", receipt.Prompt, err)
+	}
+	body := request.Message.Content[0].Text
+	header, reason, _ := strings.Cut(body, "\n")
+	if !strings.HasPrefix(header, "Goal "+g.ID+" (") ||
+		!strings.HasPrefix(reason, "received step "+first.Session+" done.") ||
+		strings.Contains(receipt.Prompt, other.Session) {
+		t.Fatalf("want Goal %s continued for step %s alone, got %s", g.ID, first.Session, body)
+	}
+	p.assertGoalTurns(t, 5)
 }
 
 func TestGoalStepLimit(t *testing.T) {

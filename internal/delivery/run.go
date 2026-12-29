@@ -67,10 +67,10 @@ func (c *Controller) Start(parent context.Context) {
 			case <-ctx.Done():
 				return
 			case <-c.commandWake:
-				c.resumeCommands(ctx)
+				c.retryCommands(ctx, false)
 			case <-scan.C:
 				c.wakeDesign("")
-				c.resumeCommands(ctx)
+				c.retryCommands(ctx, true)
 			case <-c.retryScan:
 				if retry == nil {
 					if c.now().Sub(last) > time.Minute {
@@ -82,7 +82,7 @@ func (c *Controller) Start(parent context.Context) {
 			case last = <-retry:
 				retry = nil
 				c.wakeDesign("")
-				c.resumeCommands(ctx)
+				c.retryCommands(ctx, true)
 			case <-c.wake:
 				if err := c.drain(ctx); err != nil && ctx.Err() == nil {
 					c.recoverLater(ctx, "", err)

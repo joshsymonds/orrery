@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
 // stagedCluster is a private cluster provision.sh or cutover.sh staged, with a locator a store opens it through.
@@ -155,10 +157,12 @@ func seedSurvivors(t *testing.T, c stagedCluster) {
 			ID: "ended", Result: `{"status":"done","summary":"finished"}`,
 			Checks: []StepCheck{{Round: 1, Name: "schema", OK: true}},
 		},
-		StepEnd{ID: "ended", End: "done", Status: "done"},
 	}, now); err != nil {
 		t.Fatal(err)
 	}
+	// Seed the predecessor's whole-second end. Its schema predates the
+	// scheduling records that a current StepEnd writes alongside this row.
+	pgtest.Exec(t, s.db.DB, "UPDATE steps SET end_value='done', status='done', ended=$1 WHERE id='ended'", now.Unix())
 	if _, _, err = s.CreateCronJob(ctx, CronJob{
 		ID: "job", Session: "conversation", ToolUseID: "tool", Cron: "0 9 * * *", Prompt: "wake", Created: now,
 	}); err != nil {

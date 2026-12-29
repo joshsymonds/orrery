@@ -459,7 +459,7 @@ func (m *Manager) absentHolders(ctx context.Context, id string, src, d store.Ses
 			clearCtx, cancel := context.WithTimeout(ctx, holderStopWait)
 			clearErr := h.host.Clear(clearCtx, id)
 			cancel()
-			if clearErr != nil {
+			if clearErr != nil && !holderGone(clearErr) {
 				return fmt.Errorf("confirm source retirement on %s: %w", name, clearErr)
 			}
 		}

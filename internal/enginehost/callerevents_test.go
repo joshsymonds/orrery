@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // storeOf returns the store m writes through, which newTestManager opens.
@@ -356,6 +358,99 @@ func TestCallerEventStepOwnerStoppedCallerNotRestarted(t *testing.T) {
 	}
 	if eventMarked(t, s, id) {
 		t.Fatalf("step end marked for a stopped caller that received nothing")
+	}
+}
+
+func TestCallerEventStepMixedPassKeepsSessionCoverage(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	goals := &Goals{DB: db}
+	rows := newFakeOwedStore(
+		passEndedRow("pane", "", passWork),
+		passEndedRow(passSession, store.KindEngine, passWorkOther),
+	)
+	sessionErr := errors.New("session delivery failed")
+	paneErr := errors.New("pane delivery failed")
+	sender := NewCallerSender(CallerSenderConfig{
+		Store: rows,
+		Deliver: func(context.Context, DeliverRequest) error {
+			if goals.mu.TryLock() {
+				goals.mu.Unlock()
+				t.Error("wake registration can race session delivery after coverage was checked")
+			}
+			return sessionErr
+		},
+		WakePane: func(context.Context, string, string, string, string) (bool, error) {
+			return false, paneErr
+		},
+	})
+	pass := StepEndEvents{Store: rows, Sender: sender, Goals: func() *Goals { return goals }}
+	err := pass.Pass(t.Context())
+	if !errors.Is(err, sessionErr) || !errors.Is(err, paneErr) || len(rows.marks) != 0 {
+		t.Fatalf("want both failures and no marks, got %v, marks %v", err, rows.marks)
+	}
+}
+
+func TestPaneWakeLeavesWakeInspectionAndCronFree(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _ := openStore(t)
+	const server, pane = "remote-server", "%7"
+	if err := s.SyncPane(ctx, server, store.Pane{ID: "remote-pane", Pane: pane}, fixedClock()); err != nil {
+		t.Fatal(err)
+	}
+	addEndedCallerStep(t, s, store.Caller{Server: server, Pane: pane}, "all green")
+	if err := s.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineAdd{ID: cronFireSession, ManagedGoals: true}},
+		fixedClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	job := fireJob(false, cronFireDaily)
+	storeFireJob(t, s, job)
+	due := fireTime(0, 10, 30)
+	fx := newFireTest(s, newFakeFireDeliver(), due)
+	goals := &Goals{DB: s}
+	fx.sched.Goals = goals
+
+	started, release := make(chan struct{}), make(chan struct{})
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	sender := NewCallerSender(CallerSenderConfig{
+		Store: s,
+		WakePane: func(context.Context, string, string, string, string) (bool, error) {
+			close(started)
+			select {
+			case <-release:
+				return true, nil
+			case <-guard:
+				return false, errors.New("wake inspection or cron stalled behind pane delivery")
+			}
+		},
+	})
+	pass := stepEndPass(sender, s)
+	pass.Goals = func() *Goals { return goals }
+	done := make(chan error, 1)
+	go func() { done <- pass.Pass(ctx) }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("pass finished before waking the pane: %v", err)
+	}
+
+	_, err := goals.wakeRPC(ctx, cronFireSession, &v1.ApplyGoalRequest{Tool: "wake_inspect", Arguments: "{}"})
+	fx.sched.pass(ctx)
+	close(release)
+	if passErr := <-done; passErr != nil {
+		t.Fatal(passErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireFired(t, fx.deliver, job, due)
+	if !eventMarked(t, s, "remote-pane") {
+		t.Fatal("pane delivery was not marked after release")
 	}
 }
 

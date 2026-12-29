@@ -34,7 +34,7 @@ func (s *Steps) DeliverChildEnd(ctx context.Context, req DeliverRequest) error {
 			return ErrSessionBusy
 		}
 		return run.continueStep(ctx, StepPrompt{
-			Text: req.Text, Sender: store.PromptSenderEvent, PromptID: req.PromptID,
+			After: req.After, Text: req.Text, Sender: store.PromptSenderEvent, PromptID: req.PromptID,
 		})
 	})
 }
