@@ -165,6 +165,9 @@ func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Reque
 	}
 	if r.ID != "" {
 		w, e := c.readWake(ctx, actor, wakeExplicit, r.ID)
+		if w == nil && e == nil {
+			w, e = c.readWake(ctx, actor, wakeDigest, r.ID)
+		}
 		if e != nil || w == nil {
 			return nil, errors.New("unknown wake id")
 		}
@@ -180,7 +183,15 @@ func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Reque
 			views = append(views, w.wakeView)
 		}
 	}
-	return map[string]any{"waits": views}, nil
+	out := map[string]any{"waits": views}
+	debt, e := c.readWake(ctx, actor, wakeRecovery, wakeRecovery)
+	if e != nil {
+		return nil, e
+	}
+	if debt != nil {
+		out["recovery"] = debt.wakeView
+	}
+	return out, nil
 }
 
 func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, now time.Time) (wakeView, error) {

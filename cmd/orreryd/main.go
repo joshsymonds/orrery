@@ -1311,6 +1311,9 @@ func startSessions(
 		host.delivery.DirectorEvent = host.manager.Deliver
 		host.delivery.Scheduler, host.delivery.ShipperChat = haiku, haiku
 		host.wireGoals(st, stateDir, logger)
+		if err := host.cron.Goals.PrepareWakes(ctx); err != nil {
+			return nil, fmt.Errorf("prepare caller wakes: %w", err)
+		}
 		host.wireStore(st, opts.clientParts, opts.fleet)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
@@ -1349,14 +1352,19 @@ func startSessions(
 
 func (h *sessionHost) wireGoals(st *store.Store, stateDir string, logger *slog.Logger) {
 	h.cron.Goals = &enginehost.Goals{
-		DB:       st,
-		Steps:    h.steps,
-		Manager:  h.manager,
-		StateDir: stateDir,
-		Wake:     h.cron.Changed,
-		Logger:   logger,
+		DB:           st,
+		Steps:        h.steps,
+		Manager:      h.manager,
+		StateDir:     stateDir,
+		Wake:         h.cron.Changed,
+		Command:      h.delivery.WakeCommand,
+		DeliverEvent: h.manager.Deliver,
+		WakeCaller:   h.callerEvents.Wake,
+		Logger:       logger,
 	}
 	h.steps.Goals = h.cron.Goals
+	h.delivery.CommandPending = h.cron.Goals.CommandPending
+	h.delivery.CommandChanged = h.cron.Changed
 }
 
 // newDelivery returns the delivery controller over st, whose alerts reach the owner's inbox and devices.

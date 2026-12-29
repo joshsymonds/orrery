@@ -16,15 +16,30 @@ type StepEndStore interface {
 
 // StepEndEvents delivers step ends to the sessions and panes that started them.
 type StepEndEvents struct {
+	Goals  func() *Goals
 	Store  StepEndStore
 	Sender *CallerSender
 }
 
 // Pass tries every owed end. A failed read or delivery leaves that end owed for retry.
 func (p *StepEndEvents) Pass(ctx context.Context) error {
+	var goals *Goals
+	if p.Goals != nil {
+		goals = p.Goals()
+	}
+	if goals != nil {
+		goals.mu.Lock()
+		defer goals.mu.Unlock()
+	}
 	owed, err := p.Store.OwedStepEnds(ctx)
 	if err != nil {
 		return fmt.Errorf("read owed step ends: %w", err)
+	}
+	if goals != nil {
+		owed, err = goals.routeSteps(ctx, owed)
+		if err != nil {
+			return err
+		}
 	}
 	var errs []error
 	for _, row := range owed {
