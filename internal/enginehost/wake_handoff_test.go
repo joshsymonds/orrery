@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/wake"
@@ -194,5 +196,69 @@ func TestGoalDiscardReceipt(t *testing.T) {
 		if g.Ready || g.Continuations != 1 {
 			t.Errorf("%s started %+v", id, g)
 		}
+	}
+}
+
+type wakeQueueDriver struct {
+	session.Driver
+	sent []string
+}
+
+func (*wakeQueueDriver) Applied(string) bool         { return false }
+func (*wakeQueueDriver) ExpectPrompt(string)         {}
+func (d *wakeQueueDriver) Prompt(id, _ string) error { d.sent = append(d.sent, id); return nil }
+
+func TestWakeQueuedAccess(t *testing.T) {
+	t.Parallel()
+	db, _ := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	const actor = "queued"
+	addSessions(t, db, actor)
+	writer := NewWriter(WriterConfig{Applier: db})
+	startRun(t, writer)
+	m := NewManager(Config{Store: db, Writer: writer, Now: fixedClock})
+	var paused bool
+	c := Goals{DB: db, Manager: m, Wake: func() {}, CommandScope: func(context.Context, string, string) (bool, error) { return true, nil },
+		Command: func(context.Context, string, string) (string, time.Time, error) {
+			if paused {
+				return "", time.Time{}, connect.NewError(connect.CodeFailedPrecondition, errors.New("paused"))
+			}
+			return "passed", now, nil
+		},
+		DeliverEvent: func(ctx context.Context, r DeliverRequest) error {
+			return db.ApplyEngine(ctx, []store.EngineOp{store.EnginePrompt{ID: actor, Sender: store.PromptSenderEvent, Text: r.Text, PromptID: r.PromptID, WriteID: "sensitive"},
+				store.EnginePromptState{ID: actor, WriteID: "sensitive", State: store.PromptQueued}}, now)
+		}}
+	if err := c.PrepareWakes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CommandPending(ctx, actor, "private"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.passWakes(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	paused = true
+	prompts, err := db.HolderPrompts(ctx, actor)
+	if err != nil || len(prompts) != 1 {
+		t.Fatal(prompts, err)
+	}
+	d := &wakeQueueDriver{}
+	live := &liveSession{id: actor, sess: &session.Attached{Driver: d}}
+	if err = m.sendUnwritten(ctx, live, prompts); err != nil || len(d.sent) != 0 {
+		t.Fatalf("started %v during pause, %v", d.sent, err)
+	}
+	paused = false
+	c.DeliverEvent = func(ctx context.Context, r DeliverRequest) error {
+		d.sent = append(d.sent, r.PromptID)
+		return startWakePrompt(ctx, db, r, now)
+	}
+	for range 2 {
+		if _, err = c.passWakes(ctx, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(d.sent, []string{"command:private"}) {
+		t.Fatal(d.sent)
 	}
 }
