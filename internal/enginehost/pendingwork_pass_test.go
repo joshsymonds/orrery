@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -127,31 +128,41 @@ func newPendingStepCaller(t *testing.T) (*store.Store, string) {
 	return db, path
 }
 
+type registrationSnapshot struct {
+	*store.Store
+	goals *Goals
+}
+
+func (s registrationSnapshot) OwedStepEnds(ctx context.Context) ([]store.OwedStepEnd, error) {
+	if s.goals.stepDelivery.TryLock() {
+		s.goals.stepDelivery.Unlock()
+		return nil, errors.New("owed snapshot outside registration lock")
+	}
+	return s.Store.OwedStepEnds(ctx)
+}
+
 func TestPendingWorkRegistrationBeforeSnapshot(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db, _ := newPendingStepCaller(t)
 	var sent passDeliveries
 	pass := stepEndPass(newPassSender(t, &sent, db), db)
-	started, done := make(chan struct{}), make(chan error, 1)
 	goals := &Goals{DB: db, Wake: func() {}}
-	pass.Goals = func() *Goals {
-		close(started)
-		return goals
-	}
-	// Start the pass while wake_when is still resolving the command. A snapshot
-	// taken here would include the step even though registration will hold it.
+	pass.Goals = func() *Goals { return goals }
+	// Probe the same lock at both boundaries. Neither assertion depends on
+	// the order in which two goroutines happen to be scheduled.
+	pass.Store = registrationSnapshot{db, goals}
 	goals.Command = func(context.Context, string, string) (string, time.Time, error) {
-		go func() { done <- pass.Pass(ctx) }()
-		<-started
+		if goals.stepDelivery.TryLock() {
+			goals.stepDelivery.Unlock()
+			t.Error("command resolved outside registration lock")
+		}
 		return "running", time.Time{}, nil
 	}
 	if err := pendingStepWake(ctx, goals); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	passStep(t, pass)
 	if len(sent.deliver) != 0 || eventMarked(t, db, passSession) {
 		t.Fatalf("ordinary pass consumed a covered end: %+v", sent.deliver)
 	}
@@ -160,7 +171,6 @@ func TestPendingWorkRegistrationBeforeSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pass.Goals = func() *Goals { return goals }
 	passStep(t, pass)
 	passStep(t, pass)
 	want := DeliverRequest{ID: passSession, PromptID: callerStepEvent, Text: wantStepEndBlock("green")}

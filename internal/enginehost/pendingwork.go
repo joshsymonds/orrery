@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -45,15 +46,24 @@ func (p *StepEndEvents) passSessions(ctx context.Context) ([]store.OwedStepEnd, 
 		goals = p.Goals()
 	}
 	if goals != nil {
-		goals.mu.Lock()
-		defer goals.mu.Unlock()
+		goals.stepDelivery.Lock()
+		defer goals.stepDelivery.Unlock()
 	}
 	owed, err := p.Store.OwedStepEnds(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read owed step ends: %w", err)
 	}
 	if goals != nil {
+		// An owner Say wakes the caller pass again. Leave quiet debts
+		// untouched until then, before scanning prior prompt history.
+		if goals.Manager != nil {
+			owed = slices.DeleteFunc(owed, func(row store.OwedStepEnd) bool {
+				return row.Caller.Kind == store.KindEngine && goals.Manager.admitQuiet(row.Caller.ID) != nil
+			})
+		}
+		goals.mu.Lock()
 		owed, err = goals.routeSteps(ctx, owed)
+		goals.mu.Unlock()
 		if err != nil {
 			return nil, err
 		}

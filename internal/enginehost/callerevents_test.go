@@ -392,12 +392,11 @@ func TestCallerEventStepMixedPassKeepsSessionCoverage(t *testing.T) {
 		} else {
 			t.Error("session send blocks unrelated Goal deadlines")
 		}
-		started := make(chan struct{})
-		go func() {
-			close(started)
-			registered <- pendingStepWake(ctx, goals)
-		}()
-		<-started
+		if goals.stepDelivery.TryLock() {
+			goals.stepDelivery.Unlock()
+			t.Error("step registration can overtake delivery")
+		}
+		go func() { registered <- pendingStepWake(ctx, goals) }()
 		// A separate reader must still see both obligations until this
 		// delivery returns. Registration can only cover the retry.
 		reader, err := store.Open(ctx, path)

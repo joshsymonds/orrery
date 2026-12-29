@@ -35,6 +35,9 @@ const goalWaiting = "waiting"
 
 // Goals serializes decisions with dispatch. Prompt IDs survive lost acknowledgments.
 type Goals struct {
+	// Step registration and ordinary delivery acquire this before mu.
+	// Provider I/O may retain stepDelivery, but never needs to retain mu.
+	stepDelivery sync.Mutex
 	turnIndex    goalTurnIndex
 	mu           sync.Mutex
 	wakeCache    map[string]wakeSchedule
@@ -65,15 +68,15 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 	g.Revision = version + 1
 	data, err := json.Marshal(g)
 	return store.GoalWrite{
-			ID:      g.Session,
-			Version: g.Revision,
-			Active:  g.Open() || g.Settling,
-			Launch:  version == 0 && !g.Ready,
-			Resumed: g.Resumed,
-			Data:    data,
-		}, errors.Join(
-			err,
-		)
+		ID:      g.Session,
+		Version: g.Revision,
+		Active:  g.Open() || g.Settling,
+		Launch:  version == 0 && !g.Ready,
+		Resumed: g.Resumed,
+		Data:    data,
+	}, errors.Join(
+		err,
+	)
 }
 
 func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
