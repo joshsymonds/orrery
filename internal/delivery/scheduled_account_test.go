@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -201,7 +202,7 @@ func TestScheduledSessionSpending(t *testing.T) {
 		}
 		return round
 	}
-	r := choosePaidStart(t, f.Controller, submit("one"))
+	r := choosePaidStart(ctx, t, f.Controller, submit("one"))
 	if _, err := f.ledger.Launch(ctx, r.Ticket, r.Boot); err != nil {
 		t.Fatal(err)
 	}
@@ -228,12 +229,12 @@ func TestScheduledSessionSpending(t *testing.T) {
 	}
 }
 
-func choosePaidStart(t *testing.T, c *Controller, round fleet.Round) fleet.Reservation {
+func choosePaidStart(ctx context.Context, t *testing.T, c *Controller, round fleet.Round) fleet.Reservation {
 	t.Helper()
 	if round.Offer != nil {
 		for _, option := range round.Offer.Options {
 			if len(option.Start) == 1 {
-				admitted, err := c.ledger.Choose(t.Context(), fleet.Choice{Offer: round.Offer.ID, Option: option.ID})
+				admitted, err := c.ledger.Choose(ctx, fleet.Choice{Offer: round.Offer.ID, Option: option.ID})
 				if err != nil {
 					t.Fatal(err)
 				}
