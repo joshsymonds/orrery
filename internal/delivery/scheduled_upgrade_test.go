@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/orrery/internal/fleettest"
@@ -71,10 +72,8 @@ func restoreLegacyApproval(t *testing.T, c *Controller, key string) {
 	if err := os.Rename(path, path+".saved"); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if _, err := c.ledger.Active(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := c.ledger.Active(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Rename(path+".saved", path); err != nil {
 		t.Fatal(err)
@@ -311,5 +310,52 @@ func checkRecoveredAccount(t *testing.T, c *Controller, phase string, want fleet
 	}
 	if q.Project != want.Project || q.Budget != want.Budget || q.ID != want.ID {
 		t.Fatal(q)
+	}
+}
+
+func TestLegacyPartialRecovery(t *testing.T) {
+	f := newCaptureFixture(t)
+	ctx := t.Context()
+	s := f.state(t)
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	key := sourceKey(s.Environment)
+	// This second approval still points at the path, but the checkout changed.
+	replaced := sourceWithIDs(s.Environment, "prior", "prior")
+	if err := persist(profilePath(f.root, replaced), s.Environment); err != nil {
+		t.Fatal(err)
+	}
+	old := fleet.New(ledgerStorage{f.db}, fleet.DefaultPolicy(), f.now)
+	for _, project := range []string{key, replaced} {
+		q := fleet.Request{
+			ID: project, Project: project, Platform: "linux/amd64", Limit: time.Minute, Need: resources(1, 512, 0, nil),
+		}
+		if err := old.Enqueue(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c := f.restarted()
+	restoreLegacyApproval(t, c, key)
+	stop := errors.New("lost migration write")
+	f.writes.FailStatement(func(query string) bool { return query == "ReplaceSchedulingRecord" }, stop)
+	if _, err := c.ledger.Active(ctx); !errors.Is(err, stop) {
+		t.Fatalf("migration did not attempt to save the restored project: %v", err)
+	}
+	snap, err := c.ledger.Active(ctx)
+	if err != nil || len(snap.Queue) != 2 || snap.Queue[0].Request.Project != projectOf(s.Environment) ||
+		snap.Queue[1].Request.Project != replaced {
+		t.Fatal(snap.Queue, err)
+	}
+	before := f.writes.Reads("GetFleetParts")
+	if _, err = c.ledger.Active(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reads := f.writes.Reads("GetFleetParts") - before; reads != 1 {
+		t.Fatalf("unresolved checkout caused %d ledger reads, want one", reads)
 	}
 }

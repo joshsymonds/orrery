@@ -17,36 +17,58 @@ import (
 type scheduledStorage struct {
 	ledgerStorage
 	controller *Controller
-	ready      bool
+	pending    []string // nil before the initial scan, empty when complete
 }
 
 func (s *scheduledStorage) LoadFleetParts(
 	ctx context.Context,
 	active, history int64,
 ) (int64, int64, []byte, []byte, error) {
-	if !s.ready {
-		l := fleet.New(s.ledgerStorage, fleet.DefaultPolicy(), s.controller.now)
+	if s.needsUpgrade() {
 		projects := map[string]string{}
+		pending := []string{}
 		project := func(key string) string {
 			if id, ok := projects[key]; ok {
 				return id
 			}
 			id := s.controller.scheduledProject(key)
 			projects[key] = id
+			if id == key && legacyProject(key) {
+				pending = append(pending, key)
+			}
 			return id
 		}
+		l := fleet.New(s.ledgerStorage, fleet.DefaultPolicy(), s.controller.now)
 		if err := l.UpgradeIdentities(ctx, project, scheduledPayer); err != nil {
 			return 0, 0, nil, nil, fmt.Errorf("upgrade scheduler identities: %w", err)
 		}
-		s.ready = true
+		s.pending = pending
 	}
 	return s.ledgerStorage.LoadFleetParts(ctx, active, history)
+}
+
+// Keep serving unrelated work while an approval is unavailable. After the
+// initial scan, revisit the ledger only when a missing identity resolves.
+func (s *scheduledStorage) needsUpgrade() bool {
+	if s.pending == nil {
+		return true
+	}
+	for _, key := range s.pending {
+		if s.controller.scheduledProject(key) != key {
+			return true
+		}
+	}
+	return false
+}
+
+func legacyProject(key string) bool {
+	return strings.HasPrefix(key, "source-") && filepath.Base(key) == key
 }
 
 // Older orders used the approved worktree key as the project. A replacement
 // at the same path cannot supply identity for the old checkout.
 func (c *Controller) scheduledProject(key string) string {
-	if !strings.HasPrefix(key, "source-") || filepath.Base(key) != key {
+	if !legacyProject(key) {
 		return key
 	}
 	var env v1.ProjectEnvironment
