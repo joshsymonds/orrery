@@ -90,13 +90,20 @@ func (c *Controller) driveCommand(ctx context.Context, spool, id string, q *v1.R
 const canceling = "canceling"
 
 func commandView(spool, id, operation, host string) (*v1.RunCommandResponse, error) {
+	out, _, err := commandViewResult(spool, id, operation, host)
+	return out, err
+}
+
+func commandViewResult(spool, id, operation, host string) (*v1.RunCommandResponse, time.Time, error) {
 	out := &v1.RunCommandResponse{OperationId: operation, Execution: id, Host: host, Phase: pending}
+	var ended time.Time
 	switch {
 	case exists(spool, "receipt"):
 		r, failure := savedReceipt(spool, id)
 		if failure != nil {
-			return nil, failure
+			return nil, ended, failure
 		}
+		ended = commandEnded(r.Ended)
 		out.Output, out.Redacted, out.Truncated = r.Result.Text, r.Result.Redacted, r.Result.Truncated
 		out.Limitation = r.Limit
 		out.ExitCode = &r.Result.ExitCode
@@ -115,7 +122,7 @@ func commandView(spool, id, operation, host string) (*v1.RunCommandResponse, err
 	case exists(spool, "accepted") || exists(spool, "staged"):
 		out.Phase = running
 	}
-	return out, nil
+	return out, ended, nil
 }
 
 func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunCommandRequest) (*job, error) {
