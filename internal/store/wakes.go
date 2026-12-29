@@ -1,0 +1,73 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// WakeWrite commits the schedule, its covered caller receipts and (when
+// present in the same ApplyEngine) the corresponding Goal transition together.
+type WakeWrite struct {
+	Key, Session string
+	Version      int64
+	Data         []byte
+	Results      []string
+	Finished     bool
+}
+
+func (w WakeWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
+	var n int64
+	var err error
+	if w.Version == 1 {
+		n, err = q.InsertSchedulingRecord(ctx, sqlcgen.InsertSchedulingRecordParams{Key: w.Key, Data: w.Data})
+	} else {
+		n, err = q.ReplaceSchedulingRecord(ctx, sqlcgen.ReplaceSchedulingRecordParams{Key: w.Key, Data: w.Data, Version: w.Version})
+	}
+	if err == nil && n == 1 && w.Finished {
+		n, err = q.FinishWake(ctx, sqlcgen.FinishWakeParams{Key: w.Key, Version: w.Version})
+	}
+	if err != nil {
+		return fmt.Errorf("save wake: %w", err)
+	}
+	if n != 1 {
+		return ErrSchedulingConflict
+	}
+	if len(w.Results) > 0 {
+		return errors.Join(q.MarkWakeResults(ctx, sqlcgen.MarkWakeResultsParams{Session: w.Session, Refs: w.Results, At: now.Unix()}))
+	}
+	return nil
+}
+
+// OpenWakes reads only live schedules. Stable IDs can still look up settled ones.
+func (s *Store) OpenWakes(ctx context.Context) ([]sqlcgen.SchedulingRecord, error) {
+	rows, err := sqlcgen.New(s.read).ListOpenWakes(ctx)
+	return rows, errors.Join(err)
+}
+
+// WakePromptStarted distinguishes an accepted event from an unstarted write
+// that a holder can still discard.
+func (s *Store) WakePromptStarted(ctx context.Context, id, prompt string) (bool, error) {
+	started, err := sqlcgen.New(s.read).WakePromptStarted(ctx, sqlcgen.WakePromptStartedParams{SessionID: id, PromptID: prompt})
+	return started, errors.Join(err)
+}
+
+// WakeSteps reads only the caller's outcomes, in end order.
+func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string) ([]StepRow, error) {
+	rows, err := sqlcgen.New(s.read).WakeSteps(ctx, sqlcgen.WakeStepsParams{Caller: caller, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("wake steps: %w", err)
+	}
+	out := make([]StepRow, 0, len(rows))
+	for _, r := range rows {
+		checks, e := decodeStepChecks(r.Checks)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, StepRow{ID: r.ID, Caller: caller, End: r.EndValue, Status: r.Status, DoneValue: r.DoneValue, Ended: unixTime(r.Ended), LoopHeld: r.LoopHeld, LoopLimited: r.LoopLimited, LoopRound: int(r.LoopRound), Checks: checks})
+	}
+	return out, nil
+}
