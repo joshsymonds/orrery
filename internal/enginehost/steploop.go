@@ -214,8 +214,9 @@ type stepRun struct {
 	ended chan struct{}
 	// runDone is closed when run returns, so Return and Exited never wait on a run that will not drain them.
 	runDone chan struct{}
-	// calls hands owner actions and automatic deliveries to run for a synchronous reply.
-	calls chan stepOwnerCall
+	// Owner actions wait for cleanup. Automatic deliveries release the scheduler before host cleanup.
+	calls      chan stepOwnerCall
+	deliveries chan stepDelivery
 	// redeliver asks the loop to wake senders when it can take an event again.
 	redeliver chan struct{}
 	// held is set when a hold lands. A held run's turn ends are no round. Run sets it and Steps.Held reads it.
@@ -242,6 +243,7 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 		ended:         make(chan struct{}),
 		runDone:       make(chan struct{}),
 		calls:         make(chan stepOwnerCall),
+		deliveries:    make(chan stepDelivery),
 		redeliver:     make(chan struct{}, 1),
 
 		afterReadError: time.After,
@@ -318,7 +320,7 @@ func (r *stepRun) run(ctx context.Context) {
 	if r.restore != nil && !r.resume(ctx, *r.restore) {
 		return
 	}
-	for {
+	for !isClosed(r.ended) {
 		redeliver := r.redeliver
 		if r.pendingReturn() {
 			redeliver = nil
@@ -338,11 +340,8 @@ func (r *stepRun) run(ctx context.Context) {
 			}
 		case call := <-r.calls:
 			call.reply <- call.act(ctx)
-			select {
-			case <-r.ended:
-				return
-			default:
-			}
+		case call := <-r.deliveries:
+			r.deliver(ctx, call)
 		case ended := <-r.returns:
 			if !r.turnEnded(ctx, ended) {
 				return
@@ -645,16 +644,26 @@ func (r *stepRun) continueStep(ctx context.Context, prompt StepPrompt) error {
 	if !r.mayContinue(ctx) {
 		return r.refuseContinuation(ctx)
 	}
-	r.clearReadRetry()
+	err := r.sendPrompt(ctx, prompt)
+	if err != nil {
+		r.finishFault(ctx, store.StepFaultContinue, err.Error())
+	}
+	return err
+}
+
+// sendPrompt only supersedes an undecided turn once the session accepts the prompt.
+func (r *stepRun) sendPrompt(ctx context.Context, prompt StepPrompt) error {
 	r.ownerSpoke(prompt)
-	r.setStage(store.StepStageTurn)
 	loop := r.loopState()
+	if loop.Stage != store.StepStageTurn {
+		loop.Stage, loop.StageFrom = store.StepStageTurn, r.now()
+	}
 	prompt.Loop = &loop
 	if err := r.sessions.Continue(ctx, r.id, prompt); err != nil {
-		err = fmt.Errorf("continue step %s: %w", r.id, err)
-		r.finishFault(ctx, store.StepFaultContinue, err.Error())
-		return err
+		return fmt.Errorf("continue step %s: %w", r.id, err)
 	}
+	r.stage, r.stageFrom = loop.Stage, loop.StageFrom
+	r.clearReadRetry()
 	r.wakeCaller()
 	return nil
 }
@@ -976,6 +985,12 @@ func (r *stepRun) finishFault(ctx context.Context, fault, reason string) {
 // finishEnd can act on it. A ctx that has ended stores no end, so finishEnd does nothing then. It reports whether this
 // call acted.
 func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
+	return r.finishAndReply(ctx, stepEnd, nil)
+}
+
+// finishAndReply calls reply, if supplied, after attempting to store the end
+// and before host work. If it returns false the caller still owes the reply.
+func (r *stepRun) finishAndReply(ctx context.Context, stepEnd store.StepEnd, reply func()) bool {
 	if ctx.Err() != nil {
 		return false
 	}
@@ -996,6 +1011,9 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 			r.logger.ErrorContext(ctx, "record step end", "step", r.id, "err", err)
 		} else {
 			r.wakeCaller()
+		}
+		if reply != nil {
+			reply()
 		}
 		// The session's stop and the worktree's removal run on the step's host, which may not answer while orreryd shuts
 		// down, so they end when the Steps closes: the end above is stored whatever happens to them.

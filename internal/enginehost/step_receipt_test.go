@@ -27,6 +27,7 @@ func TestStepDeliveryReceiptReadRetry(t *testing.T) {
 		// A pending turn read is superseded only once a prompt lands.
 		retry := make(chan time.Time)
 		run.retryAt = retry
+		run.setStage(store.StepStageChecks)
 		steps := &Steps{runs: map[string]*stepRun{stepLoopID: run}}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -41,12 +42,18 @@ func TestStepDeliveryReceiptReadRetry(t *testing.T) {
 			t.Fatalf("receipt read changed the step: retry = %v, wakes = %d, writes = %+v, stops = %v",
 				run.retryAt, wakes, applier.recorded(), sessions.stoppedIDs())
 		}
+		if run.stage != store.StepStageChecks {
+			t.Fatalf("unsent prompt moved step to %q", run.stage)
+		}
 		sessions.continueErr = nil
 		if err := steps.DeliverChildEnd(ctx, req); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
 		prompts := sessions.continuedPrompts()
+		if run.stage != store.StepStageTurn {
+			t.Fatalf("sent prompt left step in %q", run.stage)
+		}
 		if run.retryAt != nil || wakes != 1 || len(prompts) != 2 || prompts[1].PromptID != req.PromptID ||
 			prompts[1].Sender != store.PromptSenderEvent || prompts[1].After != req.After {
 			t.Fatalf("retry = %v, wakes = %d, attempts = %+v", run.retryAt, wakes, prompts)
