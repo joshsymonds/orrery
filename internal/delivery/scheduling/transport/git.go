@@ -47,16 +47,33 @@ func sourceRepository(dir string) repository {
 	return repository{dir: dir, env: append(env, neutral()...)}
 }
 
-// WorkspaceHead checks the worktree root and resolves HEAD without running
+// Workspace identifies a worktree and, for a monitored capture, its Git
+// administrative directory. The caller monitors its commondir pointer.
+type Workspace struct {
+	Root, Admin string
+}
+
+func (w Workspace) repository() repository {
+	repo := sourceRepository(w.Root)
+	if w.Admin == "" {
+		return repo
+	}
+	// Never rediscover a different repository between HEAD, status and packing.
+	return repo.with("GIT_WORK_TREE="+w.Root, "GIT_DIR="+w.Admin)
+}
+
+// Head checks the worktree root and resolves HEAD without running
 // status. Only Select should inspect edits, after disabling content drivers.
-func WorkspaceHead(ctx context.Context, dir string) (string, error) {
-	if !filepath.IsAbs(dir) {
+func (w Workspace) Head(ctx context.Context) (string, error) {
+	if !filepath.IsAbs(w.Root) {
 		return "", ErrInvalid
 	}
-	root, err := filepath.EvalSymlinks(dir)
+	root, err := filepath.EvalSymlinks(w.Root)
 	if err != nil {
 		return "", fmt.Errorf("resolve workspace root: %w", err)
 	}
+	// Discover the root before setting GIT_WORK_TREE, which would make
+	// even a nested directory appear to be the root.
 	repo := sourceRepository(root)
 	out, err := repo.text(ctx, "rev-parse", "--is-inside-work-tree", "--show-cdup", "--absolute-git-dir")
 	if err != nil {
@@ -66,7 +83,7 @@ func WorkspaceHead(ctx context.Context, dir string) (string, error) {
 	if !ok || !ownsWorktree(admin, root) {
 		return "", ErrInvalid
 	}
-	return repo.text(ctx, "rev-parse", "--verify", "HEAD^{commit}")
+	return w.repository().text(ctx, "rev-parse", "--verify", "HEAD^{commit}")
 }
 
 // A linked worktree's admin directory must point back to this checkout.

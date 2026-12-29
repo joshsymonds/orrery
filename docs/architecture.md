@@ -41,7 +41,10 @@ notifications. An unavailable receipt can leave the outcome uncertain. The sourc
 private binding snapshot are separate from model-visible evidence.
 
 [Scheduling](delivery/fleet-scheduling.md) adds a versioned PostgreSQL fleet ledger and roster.
-A Design records the consumer. The ledger admits the physical attempt. A private order pins the
+A Design or ordinary session plan records the consumer. The ledger admits the physical attempt.
+The source host and Git common directory identity group linked checkouts for scheduling policy.
+Remote snapshots report both common and worktree directory identities. The approved worktree
+retains its separate environment, private input permissions and spending account. A private order pins the
 source and an optional claim identifies equivalent work. Both local and remote placements use
 the command node's staging, acceptance lease, preparation, cancellation and receipt operations.
 The node acknowledgment starts accounting. Cleanup releases the reservation. The retained

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,9 +18,8 @@ import (
 )
 
 // These journeys use only what an owner or a role can use: the owner's CLI, the
-// role's delivery tools and the effects of the commands themselves. Each
-// grantHosts approves the project's source for the named hosts. Enrollment
-// alone must grant nothing.
+// role's delivery tools and the effects of the commands themselves.
+// grantHosts represents an existing legacy list.
 func (p *deliveryProject) grantHosts(t *testing.T, names ...string) {
 	t.Helper()
 	hosts := make([]fields, 0, len(names))
@@ -107,7 +107,6 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.fleet(t, fields{"operationId": "local", "enroll": fields{"name": testHost, "cpus": 8, "memoryMib": 16384}})
 	p.agree(t)
-	p.grantHosts(t, testHost)
 	need := fields{"cpus": 2, "memoryMib": 1024}
 
 	d := p.next(t, "Director", "agreement")
@@ -278,7 +277,6 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 	e := p.direct(t, "")
 	argv := p.launching("baseline", hold+`; echo "$TOOL" | tee report`)
 	policy := fields{
-		"hosts":        []fields{{"host": testHost}},
 		"budgetMicros": 1000000000,
 		"outputs":      []fields{{"argv": argv, "paths": []string{"report"}}},
 	}
@@ -451,13 +449,6 @@ func (p *deliveryProject) placementReason(t *testing.T, id, why string) {
 				t.Fatalf("expected request waiting for %q, got %v", why, a)
 			}
 			reason := strings.ToLower(a.Placement.GetReason())
-			if why == "host approval" && a.Status.GetPhase() == "waiting" {
-				if !strings.Contains(reason, "host") ||
-					!strings.Contains(reason, "approv") && !strings.Contains(reason, "grant") {
-					t.Fatalf("no host approval guidance: %s", reason)
-				}
-				return true
-			}
 			if strings.Contains(reason, why) {
 				return true
 			}
@@ -478,7 +469,7 @@ func TestSchedulingUsesATransientWorker(t *testing.T) {
 	argv := p.launching("burst", hold+"; ./list 3")
 	need := fields{"cpus": 2, "memoryMib": 1024, "seconds": 600, "repeatable": true}
 	e.schedule(t, "burst", argv, need)
-	p.placementReason(t, "burst", "host approval")
+	p.placementReason(t, "burst", "enroll")
 	p.fleet(
 		t,
 		fields{
@@ -494,7 +485,7 @@ func TestSchedulingUsesATransientWorker(t *testing.T) {
 			},
 		},
 	)
-	policy := fields{"hosts": []fields{{"host": testHost}}}
+	policy := fields{}
 	configure := func(id string) { p.control(t, id, "environment", fields{"activate": "host", "scheduling": policy}) }
 	configure("unfunded")
 	p.placementReason(t, "burst", "budget")
@@ -620,5 +611,83 @@ func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
 	r := e.scheduledRead(t, "beside", false, true)
 	if r.Attempt.Placement.QueueMillis <= 0 || r.Attempt.Placement.RunMillis <= 0 || p.launchesOf(t, "beside") != 1 {
 		t.Fatal(r)
+	}
+}
+
+// The two processes share a filesystem. Keep the clone's Git directory
+// outside its worktree and let only the destination's Git find it.
+func (p *deliveryProject) destinationCheckout(t *testing.T) (string, string) {
+	t.Helper()
+	dir := filepath.Join(filepath.Dir(p.repo), "remote")
+	p.git(t, "clone", "-q", "--no-local", p.repo, dir)
+	writeFile(t, filepath.Join(dir, "origin"), "destination\n", 0o600)
+	p.git(t, "-C", dir, "add", "origin")
+	p.git(t, "-C", dir, "commit", "-qm", "Only on the destination")
+	head := p.git(t, "-C", dir, "rev-parse", "HEAD")
+	admin := filepath.Join(p.root, "remote.git")
+	if err := os.Rename(filepath.Join(dir, ".git"), admin); err != nil {
+		t.Fatal(err)
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// portableNode puts this directory first on the node's PATH.
+	bin := filepath.Join(p.root, "destination", "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!%s
+if [ "$1" = -C ] && [ "$2" = %s ]; then
+    export GIT_DIR=%s GIT_WORK_TREE="$2"
+fi
+exec %s "$@"
+`, p.shell, shellQuote(dir), shellQuote(admin), shellQuote(git)), 0o700)
+	return dir, head
+}
+
+// A conversation on either node can schedule its first command without
+// registering the project, creating a Design or mapping a controller path.
+func TestSchedulingOrdinaryCheckouts(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.git(t, "config", "--local", "--unset", "orrery.environment")
+	remote, head := p.destinationCheckout(t)
+	p.capacity(t, 0)
+	secret := p.destination(t)
+	start, addr := portableController(t, p, secret)
+	daemon := start()
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	node := portableNode(t, p, addr, secret)
+	defer func() { wantExit(t, node.stop(t), 0) }()
+	waittest.Until(t, node.done, "destination heartbeat", func() bool {
+		for _, r := range p.hostReports(t) {
+			if r.Host == "destination" {
+				return true
+			}
+		}
+		return false
+	})
+	p.fleet(t, fields{"operationId": "enroll", "enroll": fields{"name": testHost, "cpus": 4, "memoryMib": 8192}})
+	for _, source := range []struct{ host, dir, head string }{
+		{testHost, p.repo, p.base},
+		{"destination", remote, head},
+	} {
+		out := p.orrery(t, "session", "start", "--host", source.host, source.dir, "Check the workspace")
+		wantExit(t, out, 0)
+		peer := p.startedConversation(t, strings.TrimSpace(out.stdout))
+		got := peer.runMCPCommand(
+			t,
+			fields{
+				"operationId": "first",
+				"argv":        []string{"git", "rev-parse", "HEAD"},
+				"schedule":    fields{"cpus": 1, "memoryMib": 512},
+				"await":       true,
+			},
+		)
+		if got.ExitCode == nil || got.GetExitCode() != 0 || got.Output != source.head+"\n" || got.Host != testHost ||
+			got.Placement.GetLaunches() != 1 {
+			t.Fatalf("source %s, want HEAD %s: %v", source.host, source.head, got)
+		}
+		peer.send(t, fields{"prose": "Checked"})
 	}
 }

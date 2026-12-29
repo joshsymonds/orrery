@@ -37,7 +37,7 @@ func TestSharedLaunchChargesRemainingDesign(t *testing.T) {
 	second, err := readRecord[order](c.spool(b), orderFile)
 	must(err)
 	second.Design, second.Request.Design = other.id, other.id
-	second.Request.Budget = budgetOf(q.Project, other.id)
+	second.Request.Budget = budgetOf(sourceKey(s.Environment), other.id)
 	must(persist(filepath.Join(c.spool(b), orderFile), second))
 
 	h := fleet.Host{
@@ -55,19 +55,7 @@ func TestSharedLaunchChargesRemainingDesign(t *testing.T) {
 		t.Helper()
 		round, err := c.ledger.Schedule(ctx)
 		must(err)
-		if round.Offer != nil {
-			for _, option := range round.Offer.Options {
-				if len(option.Start) == 1 {
-					round.Admitted, err = c.ledger.Choose(ctx, fleet.Choice{Offer: round.Offer.ID, Option: option.ID})
-					must(err)
-					break
-				}
-			}
-		}
-		if len(round.Admitted) != 1 {
-			t.Fatal(round)
-		}
-		return round.Admitted[0]
+		return choosePaidStart(ctx, t, c.Controller, round)
 	}
 	r := reserve()
 	f, err := c.prepareFlight(ctx, dir, o, r, transport.Target{Host: h.ID, Boot: r.Boot})

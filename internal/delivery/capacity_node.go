@@ -141,7 +141,14 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 		return fmt.Errorf("lock snapshot: %w", err)
 	}
 	defer lock.Close()
-	src, err := localSnapshot(ctx, q.Directory, q.Snapshot, q.Comparison, filepath.Join(dir, packFile), true)
+	src, checkout, err := captureCheckout(
+		ctx,
+		q.Directory,
+		q.Snapshot,
+		q.Comparison,
+		filepath.Join(dir, packFile),
+		true,
+	)
 	if err != nil {
 		return err
 	}
@@ -149,24 +156,49 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 		return leaseErr
 	}
 	out.Source = encodeSource(src)
+	out.Source.Checkout = checkout
 	return nil
 }
 
-func localSnapshot(
+// Bind the selected bytes to one checkout. A rename or replacement during
+// capture must not substitute another project's policy after packing.
+func captureCheckout(
 	ctx context.Context,
 	dir string,
 	n *v1.Schedule,
 	comparison, pack string,
 	remote bool,
+) (transport.Source, *wire.CheckoutIdentity, error) {
+	var src transport.Source
+	id, err := withCheckout(ctx, dir, func(checkout transport.Workspace) error {
+		var failure error
+		src, failure = localSnapshot(ctx, checkout, n, comparison, pack, remote)
+		if failure != nil {
+			return failure
+		}
+		if !remote && src.Pack == "" {
+			return errors.Join(workspace.Pin(ctx, checkout.Root, src.Revision))
+		}
+		return nil
+	})
+	return src, id, err
+}
+
+func localSnapshot(
+	ctx context.Context,
+	checkout transport.Workspace,
+	n *v1.Schedule,
+	comparison, pack string,
+	remote bool,
 ) (transport.Source, error) {
-	head, err := transport.WorkspaceHead(ctx, dir)
+	head, err := checkout.Head(ctx)
 	if err != nil {
 		return transport.Source{}, invalid("schedule needs a committed workspace")
 	}
 	if !remote && len(n.Edits) == 0 {
 		pack = ""
 	}
-	src, failure := transport.Select(ctx, dir, head, n.Edits, pack, n.Selected, comparison)
+	src, failure := checkout.Select(ctx, head, n.Edits, pack, n.Selected, comparison)
 	return src, errors.Join(failure)
 }
 
@@ -176,10 +208,20 @@ func (c *Controller) snapshotWorkspace(
 	n *v1.Schedule,
 	comparison, pack string,
 ) (transport.Source, error) {
+	return c.snapshotCheckout(ctx, i, n, comparison, pack, nil)
+}
+
+func (c *Controller) snapshotCheckout(
+	ctx context.Context,
+	i *v1.Invocation,
+	n *v1.Schedule,
+	comparison, pack string,
+	checkout **wire.CheckoutIdentity,
+) (transport.Source, error) {
 	if i.Host == "" || i.Host == c.host {
-		src, err := localSnapshot(ctx, i.Workspace, n, comparison, pack, false)
-		if err == nil && src.Pack == "" {
-			err = workspace.Pin(ctx, i.Workspace, src.Revision)
+		src, id, err := captureCheckout(ctx, i.Workspace, n, comparison, pack, false)
+		if checkout != nil {
+			*checkout = id
 		}
 		return src, errors.Join(err)
 	}
@@ -219,6 +261,9 @@ func (c *Controller) snapshotWorkspace(
 	}
 	if err != nil {
 		return src, err
+	}
+	if checkout != nil {
+		*checkout = answer.Source.Checkout
 	}
 	return *snapshot, nil
 }

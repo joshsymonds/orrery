@@ -38,7 +38,14 @@ func Select(
 	selected bool,
 	comparison string,
 ) (Source, error) {
-	repo := sourceRepository(dir)
+	return Workspace{Root: dir}.Select(ctx, revision, declared, pack, selected, comparison)
+}
+
+// Select reads the declared inputs using the same Git directories as Head.
+func (w Workspace) Select(
+	ctx context.Context, revision string, declared []string, pack string, selected bool, comparison string,
+) (Source, error) {
+	repo := w.repository()
 	head, err := repo.text(ctx, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
 	if err != nil {
 		return Source{}, fmt.Errorf("%w: read the worktree: %w", ErrInvalid, err)

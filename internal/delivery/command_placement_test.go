@@ -17,6 +17,7 @@ import (
 	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/portable"
 )
 
 func TestNodeCommandRecovery(t *testing.T) {
@@ -421,6 +422,14 @@ func TestFleetPreparedRole(t *testing.T) {
 	r, err := c.watch(ctx, c.spool(a), a.Execution, a.Host)
 	if err != nil || r.Result.ExitCode != 0 {
 		t.Fatalf("role %+v %v", r, err)
+	}
+	prepared := portable.Location{Host: nodes.Hosts[a.Host], Dir: c.preparedDir(a)}
+	if err := c.validateRole(ctx, prepared, a.Host, revision, env, false); err != nil {
+		t.Fatal("prepared checkout lost its identity", err)
+	}
+	id, err := identifyCheckout(ctx, prepared.Dir)
+	if err != nil || !exists(filepath.Join(c.root, "profiles"), "mapped-"+checkoutVersion(a.Host, id)) {
+		t.Fatal("missing prepared checkout mapping", err)
 	}
 	path := filepath.Join(c.preparedDir(a), ".env")
 	if b, e := os.ReadFile(path); e != nil || string(b) != "private-test" {

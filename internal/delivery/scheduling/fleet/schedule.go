@@ -35,6 +35,7 @@ func (l *Ledger) Schedule(ctx context.Context) (Round, error) {
 			if m := s.Hosts[st.seat.host]; len(s.refusals(l.policy, m, st.job.e.Request, st.seat.need, now)) == 0 {
 				st.job.e.BackfillByHost = nil
 				h := s.admit(l.policy, st.job.e, m, now, why)
+				s.recordPlacement(st.placement(), h)
 				h.BackfillUntil = st.until
 				round.Admitted = append(round.Admitted, h.Reservation)
 			}
@@ -106,6 +107,7 @@ func (pl *planner) explain(round *Round) {
 			d.Action = ActionOffered
 		}
 		d.Reasons = pl.reasons(j)
+		j.e.LastAction, j.e.LastReasons = d.Action, d.Reasons
 		if len(j.seats) > 0 {
 			d.Late = j.seats[0].late
 		}
@@ -130,6 +132,9 @@ func (pl *planner) reasons(j *job) []Reason {
 		h := ln.m.Host.ID
 		need := pl.s.demand(j.e.Request, ln.m)
 		out = append(out, pl.s.refusals(pl.p, ln.m, j.e.Request, need, pl.now)...)
+		if r := pl.s.Live[j.e.WaitingFor.Request]; r != nil && r.Ticket == j.e.WaitingFor && r.Host == h {
+			out = append(out, Reason{Code: ReasonHeld, Host: h, Detail: r.Why})
+		}
 		if j.e.declines(h, pl.now) {
 			out = append(out, Reason{Code: ReasonDeclined, Host: h, Detail: j.e.DeclinedWhy})
 		}
@@ -150,13 +155,15 @@ func (pl *planner) summarizeReasons(j *job, reasons []Reason) []Reason {
 	type group struct {
 		first, extra []Reason
 	}
-	var suitable, other group
+	var suitable, other, unpinned group
 	var current *group
 	for i, r := range reasons {
 		if i == 0 || reasons[i-1].Host != r.Host {
 			current = &other
 			m := pl.s.Hosts[r.Host]
-			if !j.blocked && len(pl.s.unfit(m, j.e.Request, pl.s.demand(j.e.Request, m), pl.now)) == 0 {
+			if !allowedHost(j.e.Request.Hosts, r.Host) {
+				current = &unpinned
+			} else if !j.blocked && len(pl.s.unfit(m, j.e.Request, pl.s.demand(j.e.Request, m), pl.now)) == 0 {
 				current = &suitable
 			}
 			current.first = append(current.first, r)
@@ -165,7 +172,7 @@ func (pl *planner) summarizeReasons(j *job, reasons []Reason) []Reason {
 		}
 	}
 	out := make([]Reason, 0, reasonsKept)
-	for _, batch := range [][]Reason{suitable.first, suitable.extra, other.first, other.extra} {
+	for _, batch := range [][]Reason{suitable.first, suitable.extra, other.first, other.extra, unpinned.first, unpinned.extra} {
 		out = append(out, batch[:min(len(batch), reasonsKept-1-len(out))]...)
 	}
 	return append(out, Reason{Code: "omitted", Detail: fmt.Sprintf("%d more reasons", len(reasons)-len(out))})
@@ -217,4 +224,47 @@ func (pl *planner) turnsAt(j *job) []time.Time {
 		times = append(times, q.Deadline.Add(-j.seats[0].est.high-pl.p.AgeStep))
 	}
 	return times
+}
+
+// Record the deciding rule before policy or visibility changes. A matching
+// preference alone says nothing about whether it decided a placement.
+func (st *start) placement() Placement {
+	j := st.job
+	p := Placement{Request: j.id(), Host: st.seat.host, Displaced: st.displaced}
+	switch {
+	case st.displaced != "":
+		p.Why = fmt.Sprintf(". Owner preference for project %s on %s broke a tie", j.e.Request.Project, p.Host)
+	case st.alternative:
+		p.Why = fmt.Sprintf(
+			". Owner preference for project %s favored %s among feasible placements",
+			j.e.Request.Project,
+			p.Host,
+		)
+	case !slices.ContainsFunc(j.seats, func(s seat) bool { return s.lane != st.seat.lane && s.available }):
+		p.Why = ". " + p.Host + " was the only feasible host"
+	}
+	return p
+}
+
+func (s *state) recordPlacement(p Placement, h *holding) {
+	h.Why += p.Why
+	if peer := s.Queue[p.Displaced]; peer != nil {
+		peer.WaitingFor = h.Ticket
+	}
+}
+
+// Replay has already charged all earlier starts and holds. Only an actual
+// competitor for this seat can lose a tie here.
+func (pl *planner) displacedPeer(st start, order []*job, chosen *plan) string {
+	for i, peer := range order {
+		if peer == nil || chosen != nil && chosen.started[i] || !sameTurn(st.job, peer) {
+			continue
+		}
+		for _, s := range peer.seats {
+			if s.lane == st.seat.lane && !s.preferred && pl.open(peer, s) {
+				return peer.id()
+			}
+		}
+	}
+	return ""
 }

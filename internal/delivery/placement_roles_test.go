@@ -236,8 +236,9 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
-	host := hostexec.NewLocal()
-	f.steps = placementSteps(hostexec.Map{"build": host})
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "build")
+	f.root = filepath.Join(nodes.Roots["build"], "delivery")
+	f.steps = placementSteps(nodes.Hosts)
 	s.Placement = &v1.DesignPlacement{Host: "build"}
 	f.discover(ctx, s)
 	repo, base := s.agreement().Repository, s.agreement().Base
@@ -261,8 +262,12 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 		Origin: prepareRole, Execution: "replacement", Host: "build", Actor: i.Id,
 		Manifest: &v1.InputManifest{Environment: i.EnvironmentVersion, Revision: i.Base},
 	}
-	j := &job{Repo: repo, Dir: f.preparedDir(a), Attempt: a, Prepare: true}
-	if err := f.transfer(ctx, j, commandTarget{Host: host}, ""); err != nil {
+	p, err := f.approvedProfile(i.EnvironmentVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &job{Repo: repo, Dir: f.preparedDir(a), Attempt: a, Prepare: true, Profile: p}
+	if err := f.transfer(ctx, j, commandTarget{Host: nodes.Hosts["build"]}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := j.checkoutProject(ctx, nil, &receipt{Manifest: a.Manifest}); err != nil {
@@ -280,6 +285,7 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := start.Workspace
+	f.checkRoleMapping(t, dir)
 	if roleGit(t, dir, "rev-parse", "HEAD", e.Revision+"^{commit}") != k.Revision+"\n"+e.Revision+"\n" {
 		t.Fatal("lost the reviewed base or the pending return")
 	}
@@ -296,12 +302,23 @@ func TestPlacementPreparedCorrectionTags(t *testing.T) {
 	}
 }
 
+func (f *checkFixture) checkRoleMapping(t *testing.T, dir string) {
+	t.Helper()
+	id, err := identifyCheckout(t.Context(), dir)
+	if err != nil || !exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("build", id)) {
+		t.Fatal("missing checkout mapping after tag handoff", err)
+	}
+}
+
 func TestPlacementSharedReview(t *testing.T) {
 	f := newCheckFixture(t, "true")
 	s := f.state(t)
 	ctx := t.Context()
-	f.steps = placementSteps(hostexec.Map{"build": hostexec.NewLocal()})
+	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "build")
+	f.root = filepath.Join(nodes.Roots["build"], "delivery")
+	f.steps = placementSteps(nodes.Hosts)
 	s.Placement = &v1.DesignPlacement{Host: "build"}
+	f.discover(ctx, s)
 	base := s.agreement().Base
 	roleGit(t, s.agreement().Repository, "tag", "v1", base)
 	place := func(stage string) *v1.Invocation {
@@ -328,8 +345,30 @@ func TestPlacementSharedReview(t *testing.T) {
 	if err := os.Remove(scratch); err != nil {
 		t.Fatal(err)
 	}
+	// A clean copy at the same HEAD must not receive tags meant for the tracked reader.
+	dir := first.Workspace
+	if err := os.Rename(dir, dir+"-original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := portable.Copy(ctx, localSource(s.agreement().Repository), localSource(dir), base); err != nil {
+		t.Fatal(err)
+	}
 	roleGit(t, s.agreement().Repository, "tag", "-am", "release", "v2", base)
+	err := f.placeRole(ctx, s, first, &enginehost.StepStart{Host: "build", ReadOnly: true})
+	if err == nil || !strings.Contains(err.Error(), "identity changed during placement") {
+		t.Fatal("expected rejection of replacement snapshot", err)
+	}
+	if got := roleGit(t, dir, "tag"); got != "v1\n" {
+		t.Fatalf("refreshed a replacement snapshot: %q", got)
+	}
+	if err := discardSource(ctx, localSource(dir), base); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir+"-original", dir); err != nil {
+		t.Fatal(err)
+	}
 	second := place(discovery)
+	f.checkRoleMapping(t, second.Workspace)
 	if roleGit(t, second.Workspace, "tag", "--merged", "HEAD", "--sort=refname") != "v1\nv2\n" {
 		t.Fatal("reused a snapshot missing a reachable tag")
 	}
@@ -384,7 +423,7 @@ func TestPlacementTagCleanup(t *testing.T) {
 	roleGit(t, repo, "-c", "user.name=Example", "-c", "user.email=a@example.org", "tag", "-am", "release", "v1", base)
 	dir := filepath.Join(f.root, "writer")
 	src := localSource(dir + "-source")
-	if err := copyRole(ctx, src, repo, dir, base); err != nil {
+	if err := copyRole(ctx, src, repo, dir, base, roleTracking{}); err != nil {
 		t.Fatal(err)
 	}
 	original := strings.TrimSpace(roleGit(t, src.Dir, "rev-parse", "v1"))

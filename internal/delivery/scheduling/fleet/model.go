@@ -12,8 +12,7 @@ type Resources struct {
 	Devices  map[string]int64 `json:"devices,omitempty"`
 }
 
-// Host is an owner-approved member of the fleet. Enrollment grants nothing by itself: a host runs work only for the
-// Projects it lists, and receives only what its Trust labels cover.
+// Host is an owner-approved member of the fleet. Private inputs still require explicit trust.
 type Host struct {
 	ID       string    `json:"id"`
 	Platform string    `json:"platform"`
@@ -26,8 +25,9 @@ type Host struct {
 	Slots        int      `json:"slots,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	Isolation    []string `json:"isolation,omitempty"`
-	Projects     []string `json:"projects,omitempty"`
-	Trust        []string `json:"trust,omitempty"`
+	// Projects records previous grants for migration. It does not restrict public scheduling.
+	Projects []string `json:"projects,omitempty"`
+	Trust    []string `json:"trust,omitempty"`
 	// BytesPerSecond is the measured rate for inputs the host lacks. Zero means unknown: estimates then use the slowest
 	// rate measured on any host, and leave transfer time out if there is none.
 	BytesPerSecond int64 `json:"bytesPerSecond,omitempty"`
@@ -278,6 +278,9 @@ type Round struct {
 type Placement struct {
 	Request string `json:"request"`
 	Host    string `json:"host"`
+	// Carry the planner's evidence through a durable choice.
+	Why       string `json:"why,omitempty"`
+	Displaced string `json:"displaced,omitempty"`
 }
 
 // Metrics are estimates over the contested part of the queue. They are predictions, not measurements.
@@ -340,9 +343,13 @@ type Choice struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// Queued is a waiting Request with what earlier admissions left behind.
+// Queued is a waiting Request with its latest placement history.
 type Queued struct {
 	Request Request `json:"request"`
+	// LastAction and LastReasons describe the last round that kept this request
+	// queued. Leave elapsed time and forecasts out of the durable explanation.
+	LastAction  Action   `json:"lastAction,omitempty"`
+	LastReasons []Reason `json:"lastReasons,omitempty"`
 	// Voided counts admissions that ended before launch. LastVoid explains the latest.
 	Voided   int      `json:"voided,omitempty"`
 	LastVoid []Reason `json:"lastVoid,omitempty"`
@@ -403,6 +410,8 @@ type Totals struct {
 
 // Snapshot is a consistent read of the ledger.
 type Snapshot struct {
+	// pinDemand keeps the planner's measured demand by request ID for local probe decisions.
+	pinDemand map[string]Resources
 	// PolicyDeadline includes elapsed reservations until reconciliation, even when idle.
 	PolicyDeadline time.Time      `json:"policyDeadline,omitzero"`
 	Version        int64          `json:"version"`

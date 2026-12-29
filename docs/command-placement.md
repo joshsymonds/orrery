@@ -24,7 +24,7 @@ state and commands with effects fresh. A new measurement needs a new operation I
 
 Use positive CPU and memory amounts together. For the full schedule use MCP or send the same JSON
 to `orrery tool run_command` on stdin. For example, `quiet` reserves a host for an isolated measurement.
-See [scheduling](delivery/fleet-scheduling.md) for resources, grants and source selectors.
+See [scheduling](delivery/fleet-scheduling.md) for resources, project rules and source selectors.
 
 ```sh
 orrery run -- git status --short
@@ -99,7 +99,8 @@ Mandatory checks and project preparation retain their Design placement. Installe
 verification stays on the confirmed publication machine. Inspect the attempt by ID through Delivery.
 An owner can select a host on a retry batch. Joining an existing retry keeps its original placement.
 
-In the owner's environment control, `commandHosts` lists additional destinations roles may select.
+In the owner's environment control, `commandHosts` lists additional direct destinations roles may select.
+Scheduled public inputs can use any compatible enrolled host subject to Scheduler restrictions.
 `bindingHosts` separately authorizes sending this profile's private files and values to specific
 remote hosts. Both lists default to empty and must come from the owner. A tracked recipe cannot add
 either grant. Placement alone cannot export private bindings. Keep the complete approved recipe when

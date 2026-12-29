@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -124,7 +125,7 @@ func (c *Controller) watchScheduled(
 	if !dispatched(dir) && result.Acknowledged == 0 && exists(dir, "reserved") && !exists(dir, cancelFile) {
 		result.Replace = replaceNever
 		result.Missing = ""
-		result.Limit = "Host reserved for the owner before dispatch."
+		result.Limit = "Owner policy changed before dispatch."
 	}
 	if result.Acknowledged != 0 {
 		if failure := c.acknowledgeLaunch(ctx, dir, f, result.Acknowledged); failure != nil {
@@ -182,15 +183,16 @@ func prepareDispatch(dir string, o *order, f *flight) (*receipt, error) {
 	return nil, nil //nolint:nilnil // ready to watch
 }
 
-func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
+func (c *Controller) checkScheduledGrant(host string, p *profile) error {
 	if p == nil || p.Public == nil {
 		return transport.ErrDenied
 	}
-	grant, err := (grants{c}).host(sourceKey(p.Public), j.Attempt.Host)
-	if err != nil {
+	if len(p.Files)+len(p.Values) == 0 {
+		_, err := c.policyOf(sourceKey(p.Public))
 		return err
 	}
-	if len(p.Files)+len(p.Values) > 0 && (!grant.Bindings || !c.currentBindings(p.Public)) {
+	grant, err := (grants{c}).host(p.Source, host)
+	if err != nil || !grant.Bindings || !p.allows(host) || !c.currentBindings(p.Public) {
 		return errors.New("private bindings not granted for scheduled host")
 	}
 	return nil
@@ -366,7 +368,7 @@ func (c *Controller) sendScheduled(
 	case f.Launch != "":
 		op = waitCommand
 	default:
-		if err := c.ledger.BeginProbe(ctx, f.Reservation.Ticket); err != nil {
+		if err := c.beginScheduledProbe(ctx, f.Reservation); err != nil {
 			return c.withdrawDispatch(ctx, dir, a, target, f, err)
 		}
 	}
@@ -375,6 +377,17 @@ func (c *Controller) sendScheduled(
 		return nil, fmt.Errorf("observe scheduled command: %w", err)
 	}
 	return c.observeScheduled(ctx, dir, f, a, answer)
+}
+
+func (c *Controller) beginScheduledProbe(ctx context.Context, r fleet.Reservation) error {
+	if version := policyKey(r.Request); strings.HasPrefix(version, "git-") {
+		c.sourceMu.Lock()
+		defer c.sourceMu.Unlock()
+		if err := c.hostToolsCurrent(version); err != nil {
+			return err
+		}
+	}
+	return errors.Join(c.ledger.BeginProbe(ctx, r.Ticket))
 }
 
 // An interrupted dispatch might have reached the worker. Read its durable
@@ -427,7 +440,7 @@ func (c *Controller) authorizeProbe(
 	}
 	permissionErr := c.verifyTarget(ctx, target, f.Target, "", true)
 	if permissionErr == nil {
-		permissionErr = c.launchPermission(ctx, f)
+		permissionErr = c.launchPermission(ctx, f, o)
 	}
 	// A member of a joint Release may revoke its mandate during either
 	// remote call. Read demand after both, before committing the probe.
@@ -489,7 +502,7 @@ func (c *Controller) withdrawDispatch(
 	}
 	var refusal *fleet.IneligibleError
 	reserved := errors.As(cause, &refusal) && slices.ContainsFunc(refusal.Reasons, func(r fleet.Reason) bool {
-		return r.Code == fleet.ReasonReserved
+		return r.Code == fleet.ReasonReserved || r.Code == fleet.ReasonProject
 	})
 	if reserved {
 		if err := persist(filepath.Join(dir, f.withdrawalFile()), cause.Error()); err != nil {
@@ -545,27 +558,22 @@ func (c *Controller) scheduledSpool(ctx context.Context, target commandTarget, f
 	return answer, nil
 }
 
-func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
+func (c *Controller) launchPermission(ctx context.Context, f *flight, o *order) error {
 	if failure := c.observeHost(ctx, f.Target.Host); failure != nil {
 		return failure
 	}
-	q := f.Reservation.Request
-	grant, err := (grants{c}).host(q.Project, f.Target.Host)
+	q, err := c.dispatchRequest(ctx, f.Reservation)
 	if err != nil {
 		return err
 	}
-	if len(q.Trust) > 0 {
-		o, failure := readRecord[order](c.flightDir(q.ID), orderFile)
-		if failure != nil {
-			return failure
-		}
-		p, failure := c.approvedProfile(o.Environment)
-		if failure != nil || !grant.Bindings || !p.allows(f.Target.Host) || p.Source != q.Project ||
-			!c.currentBindings(p.Public) {
-			return transport.ErrDenied
-		}
+	p, err := c.approvedProfile(o.Environment)
+	if err != nil || p.Source != policyKey(q) || q.Project != projectOf(p.Public) {
+		return transport.ErrDenied
 	}
-	policy, err := c.policyOf(q.Project)
+	if failure := c.checkScheduledGrant(f.Target.Host, p); failure != nil {
+		return failure
+	}
+	policy, err := c.policyOf(p.Source)
 	if err != nil {
 		return err
 	}
@@ -745,14 +753,14 @@ func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTa
 	if err := c.verifyTarget(ctx, target, j.scheduledTarget(), root, true); err != nil {
 		return err
 	}
-	if err := c.checkScheduledGrant(j, j.Profile); err != nil {
-		return err
-	}
 	return c.transferPermission(ctx, j)
 }
 
 func (c *Controller) transferPermission(ctx context.Context, j *job) error {
-	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host)
+	if err := c.checkScheduledGrant(j.Attempt.Host, j.Profile); err != nil {
+		return err
+	}
+	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host, projectOf(j.Profile.Public))
 	if errors.Is(err, fleet.ErrFenced) {
 		return errors.Join(err, markOnce(c.spool(j.Attempt), "reserved"))
 	}

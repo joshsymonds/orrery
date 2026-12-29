@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -87,7 +88,7 @@ func TestOnlyAdmissibleProbesDelayPlanning(t *testing.T) {
 		At: now,
 		Hosts: []fleet.HostStatus{
 			{Host: h, Owner: fleet.OwnerPolicy{ReservedUntil: now.Add(time.Second)}},
-			{Host: ready, Fresh: true},
+			{Host: ready, Fresh: true, Free: ready.Capacity},
 		},
 		Queue: []fleet.Queued{{Request: q}},
 	}
@@ -108,8 +109,192 @@ func TestOnlyAdmissibleProbesDelayPlanning(t *testing.T) {
 	}
 	snap.Queue[0].Request.SetupStorage = 64 * mebibyte
 	check(answerWithin)
+	pinned := q
+	pinned.Hosts = []string{ready.ID}
+	snap.Queue = append(snap.Queue, fleet.Queued{Request: pinned})
+	check(0)
+	snap.Queue = snap.Queue[:1]
 	snap.PlacementOff = true
 	check(0)
+}
+
+func TestOnlyRunnablePinSkipsProbeComparison(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	h := schedulerBuilder()
+	slow := h
+	slow.ID = "slow"
+	c.placing.probing[slow.ID] = now.Add(-time.Second)
+	flexible := fleet.Request{ID: "flexible", Platform: h.Platform, Need: fleet.Resources{MilliCPU: 1000}}
+	pin := flexible
+	pin.ID, pin.Hosts = "pin", []string{h.ID}
+	snap := fleet.Snapshot{
+		At: now,
+		Hosts: []fleet.HostStatus{
+			{Host: h, Fresh: true, Free: h.Capacity},
+			{Host: slow},
+		},
+		Queue: []fleet.Queued{{Request: flexible}, {Request: pin}},
+	}
+	check := func(reason string, want time.Duration) {
+		t.Helper()
+		if got := c.awaitAnswers(snap); got != want {
+			t.Errorf("%s: waited %v, want %v", reason, got, want)
+		}
+	}
+	const compare = answerWithin - time.Second
+	ready := &snap.Hosts[0]
+	ready.Unmanaged.MilliCPU = 3001
+	ready.Free.MilliCPU = 999
+	check("unmanaged load", compare)
+	ready.Unmanaged.MilliCPU--
+	ready.Free.MilliCPU++
+	check("exact fit", 0)
+	ready.Unmanaged = fleet.Resources{}
+	ready.Free = h.Capacity
+	snap.Live = []fleet.Reservation{{Host: h.ID, Request: fleet.Request{ID: "live"}, Held: flexible.Need}}
+	ready.Held = flexible.Need
+	ready.Free.MilliCPU -= ready.Held.MilliCPU
+	ready.Host.Slots = 1
+	check("last slot reserved", compare)
+	ready.Host.Slots = 2
+	snap.Live[0].Request.Quiet = true
+	check("quiet reservation", compare)
+	snap.Live[0].Request.Quiet = false
+	check("room beside reservation", 0)
+	snap.Queue[1].Declined = pin.Hosts
+	snap.Queue[1].DeclinedUntil = now.Add(time.Minute)
+	check("declined host", compare)
+}
+
+func TestMeasuredPinKeepsProbeComparison(t *testing.T) {
+	ctx := t.Context()
+	now := time.Now()
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	c.now = func() time.Time { return now }
+	c.ledger = fleet.New(new(fleet.Memory), fleet.DefaultPolicy(), c.now)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const gib = 1 << 30
+	h := schedulerBuilder()
+	h.Capacity.Memory = 8 * gib
+	must(c.ledger.SetHost(ctx, h))
+	observe := func(host string, free int64) {
+		t.Helper()
+		_, err := c.ledger.Observe(ctx, fleet.Observation{
+			Host: host, Boot: "boot", At: now, Unmanaged: fleet.Resources{Memory: h.Capacity.Memory - free},
+		})
+		must(err)
+	}
+	observe(h.ID, h.Capacity.Memory)
+	pin := fleet.Request{
+		ID: "past", Project: "project", Design: "design", Workload: "suite", Platform: h.Platform,
+		Hosts: []string{h.ID}, Need: fleet.Resources{MilliCPU: 1000, Memory: 4 * gib}, Limit: time.Minute,
+	}
+	must(c.ledger.Enqueue(ctx, pin))
+	scheduleOne := func() fleet.Reservation {
+		t.Helper()
+		r, err := c.ledger.Schedule(ctx)
+		must(err)
+		if len(r.Admitted) != 1 {
+			t.Fatal(r)
+		}
+		return r.Admitted[0]
+	}
+	past := scheduleOne()
+	_, err := c.ledger.Launch(ctx, past.Ticket, past.Boot)
+	must(err)
+	_, err = c.ledger.Finish(ctx, fleet.Receipt{
+		Ticket: past.Ticket, Boot: past.Boot, At: now, Outcome: fleet.OutcomeSucceeded,
+		Peak: fleet.Resources{Memory: 6 * gib},
+	})
+	must(err)
+	_, err = c.ledger.Release(ctx, past.Ticket)
+	must(err)
+
+	slow := h
+	slow.ID = "slow"
+	must(c.ledger.SetHost(ctx, slow))
+	must(c.ledger.ApplyPolicy(ctx, fleet.PolicyChange{
+		Host: slow.ID, Revision: schedulerSnapshot(t, c).Hosts[1].Owner.Revision,
+		Action: "prefer", Project: "other", Message: "prefer-other",
+	}))
+	c.placing.probing[slow.ID] = now.Add(-time.Second)
+	pin.ID = "pin"
+	must(c.ledger.Enqueue(ctx, pin))
+	must(c.ledger.Enqueue(ctx, fleet.Request{
+		ID: "flexible", Project: "other", Design: "other", Platform: h.Platform, Need: pin.Need, Limit: pin.Limit,
+	}))
+	observe(h.ID, 6*gib)
+	if got := c.awaitAnswers(schedulerSnapshot(t, c)); got != 0 {
+		t.Errorf("pin fits its measured peak, waited %v", got)
+	}
+	observe(h.ID, 5*gib)
+	if got := c.awaitAnswers(schedulerSnapshot(t, c)); got != answerWithin-time.Second {
+		t.Errorf("pin needs 6 GiB with only 5 GiB free, waited %v for preferred host", got)
+	}
+	observe(slow.ID, 5*gib)
+	if r := scheduleOne(); r.Request.ID != "flexible" || r.Host != slow.ID {
+		t.Fatal("expected only flexible work on its preferred host", r)
+	}
+}
+
+func TestPinnedProbesIgnoreUnrelatedBudgets(t *testing.T) {
+	c := New(nil, nil, t.TempDir(), "local", nil, nil)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	slow := schedulerBuilder()
+	c.placing.probing[slow.ID] = now
+	wait := fleet.Request{ID: "wait", Hosts: []string{slow.ID}, Platform: slow.Platform, Need: slow.Capacity}
+	snap := fleet.Snapshot{
+		At:      now,
+		Hosts:   []fleet.HostStatus{{Host: slow, SeenAt: now}},
+		Queue:   []fleet.Queued{{Request: wait}},
+		Budgets: []fleet.BudgetStatus{{ID: "active", LimitMicros: 60, CommittedMicros: 1}},
+	}
+	addPins := func(n int) {
+		for range n {
+			h := schedulerBuilder()
+			h.ID = fmt.Sprintf("worker-%d", len(snap.Hosts))
+			h.MicrosPerHour = 3600
+			snap.Hosts = append(snap.Hosts, fleet.HostStatus{Host: h, Fresh: true, SeenAt: now, Free: h.Capacity})
+			q := fleet.Request{
+				ID:       h.ID,
+				Hosts:    []string{h.ID},
+				Platform: h.Platform,
+				Need:     h.Capacity,
+				Limit:    time.Minute,
+				Budget:   "active",
+			}
+			snap.Queue = append(snap.Queue, fleet.Queued{Request: q})
+		}
+	}
+	allocs := func() float64 {
+		return testing.AllocsPerRun(2, func() {
+			c.observeHosts(t.Context(), snap)
+			if got := c.awaitAnswers(snap); got != answerWithin {
+				t.Fatalf("unfunded pin bypassed comparison: %v", got)
+			}
+		})
+	}
+	addPins(8)
+	small := allocs()
+	addPins(24)
+	before := allocs()
+	if before > 6*small {
+		t.Errorf("quadrupling pins and hosts increased allocations from %.0f to %.0f", small, before)
+	}
+	for i := range 256 {
+		snap.Budgets = append(snap.Budgets, fleet.BudgetStatus{ID: fmt.Sprintf("past-%03d", i)})
+	}
+	if after := allocs(); after > before+100 {
+		t.Errorf("unrelated budgets increased allocations per probe round from %.0f to %.0f", before, after)
+	}
 }
 
 func TestOwnerExpiryDuringRetention(t *testing.T) {

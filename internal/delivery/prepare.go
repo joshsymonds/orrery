@@ -365,7 +365,7 @@ func (j *job) loadProfile(r *receipt, p *profile, source string) error {
 			profilePath(j.Root, m.Environment),
 			p,
 		); err != nil ||
-			p.Public.GetVersion() != m.Environment || p.Public.Host != source || p.Source != sourceKey(p.Public) {
+			p.Public.GetVersion() != m.Environment || !p.matchesSource(source, j.Source != nil) {
 			r.BindingMissing = true
 			r.Missing = "restore approved binding " + m.Environment + " or explicitly rebind"
 			return errors.New(r.Missing)

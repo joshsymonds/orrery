@@ -145,3 +145,17 @@ func parse(buf []byte) []Event {
 	}
 	return events
 }
+
+// Pending reports whether the kernel has queued any events, including an
+// overflow. It does not consume the events.
+func (n *Inotify) Pending() (bool, error) {
+	var size int
+	var queryErr error
+	if err := n.control(func(fd int) { size, queryErr = unix.IoctlGetInt(fd, unix.TIOCINQ) }); err != nil {
+		return false, err
+	}
+	if queryErr != nil {
+		return false, fmt.Errorf("query inotify: %w", queryErr)
+	}
+	return size != 0, nil
+}

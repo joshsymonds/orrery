@@ -2,6 +2,8 @@ package delivery
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -30,20 +32,45 @@ func (f *captureFixture) reserveBuilder(ctx context.Context) error {
 }
 
 func TestReservationDuringTransfer(t *testing.T) {
-	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false) })
-	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true) })
+	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false, false) })
+	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true, false) })
 }
 
-func checkReservedTransfer(t *testing.T, afterStage bool) {
+func TestProjectExclusionDuringTransfer(t *testing.T) {
+	t.Run("before pack", func(t *testing.T) { checkReservedTransfer(t, false, true) })
+	t.Run("after staging", func(t *testing.T) { checkReservedTransfer(t, true, true) })
+}
+
+func checkReservedTransfer(t *testing.T, afterStage, exclude bool) {
 	t.Helper()
 	f := newCaptureFixture(t)
 	var reserved, staged, released atomic.Bool
+	var project string
+	restrict := func(ctx context.Context) error {
+		if !exclude {
+			return f.reserveBuilder(ctx)
+		}
+		snap, err := f.ledger.Active(ctx)
+		if err != nil {
+			return err
+		}
+		return f.ledger.ApplyPolicy(
+			ctx,
+			fleet.PolicyChange{
+				Host:     "builder",
+				Revision: snap.Hosts[0].Owner.Revision,
+				Message:  "deny",
+				Action:   "exclude",
+				Project:  project,
+			},
+		)
+	}
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		if q.Operation == stageCommand {
 			staged.Store(true)
 		}
 		if q.Operation == reserveCommand && staged.Load() == afterStage && reserved.CompareAndSwap(false, true) {
-			if err := f.reserveBuilder(ctx); err != nil {
+			if err := restrict(ctx); err != nil {
 				t.Error(err)
 				return nil, err
 			}
@@ -58,13 +85,14 @@ func checkReservedTransfer(t *testing.T, afterStage bool) {
 		return idleNode(ctx, root, scope, q)
 	}
 	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	project = projectOf(f.state(t).Environment)
 	f.planning(t)
 	if _, err := f.capture(
 		t.Context(),
 		f.Controller,
 		engineer,
 		"transfer",
-		&v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}},
+		&v1.Capture{Host: "builder", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +119,10 @@ func checkReservedTransfer(t *testing.T, afterStage bool) {
 		Revision: snap.Hosts[0].Owner.Revision,
 		Message:  "release",
 		Action:   "cancel",
+	}
+	if exclude {
+		change.Action = "unexclude"
+		change.Project = project
 	}
 	if err = f.ledger.ApplyPolicy(t.Context(), change); err != nil {
 		t.Fatal(err)
@@ -394,5 +426,89 @@ func TestReservationUnconfirmedProbe(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "not reserved") || !strings.Contains(reply, "builder") ||
 		!schedulerSnapshot(t, f.Controller).PolicyDeadline.IsZero() {
 		t.Fatal("unconfirmed worker start", reply, err)
+	}
+}
+
+func TestFirstApprovalAfterProbeCheck(t *testing.T) {
+	t.Run("approval first", func(t *testing.T) { checkFirstApproval(t, false, false) })
+	t.Run("probe first", func(t *testing.T) { checkFirstApproval(t, true, false) })
+	t.Run("probe without profile", func(t *testing.T) { checkFirstApproval(t, true, true) })
+}
+
+func checkFirstApproval(t *testing.T, committed, missing bool) {
+	t.Helper()
+	f := newCaptureFixture(t)
+	var probes atomic.Int32
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == probeCommand {
+			probes.Add(1)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	fresh := t.TempDir()
+	f.shell(t, "git clone -q . "+fresh+"; cd "+fresh+"; touch flake.nix flake.lock; git add .; "+commit)
+	got, err := f.runCommand(ctx, "actor", f.host, fresh, &v1.RunCommandRequest{
+		OperationId: "ordinary",
+		Host:        "builder",
+		Argv:        []string{"true"},
+		Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, o, fl, target, _ := grantAuthorityFlight(t, f.Controller, f.flightDir(got.Execution))
+	a := o.workerAttempt(fl)
+	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if r, err := f.beforeProbe(ctx, dir, a, target, fl); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if committed {
+		if err := f.ledger.BeginProbe(ctx, fl.Reservation.Ticket); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := f.state(t)
+	s.agreement().Repository = fresh
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: "flake", Shell: "ci"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if missing {
+		path := profilePath(f.root, o.Environment)
+		if err := os.Rename(path, path+".away"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if committed {
+		if err := f.save(ctx, s); !errors.Is(err, fleet.ErrBusy) {
+			t.Fatal("approved despite an unanswered probe", err)
+		}
+		if _, err := f.ledger.Acknowledge(ctx, fl.Reservation.Ticket, f.now()); err != nil {
+			t.Fatal(err)
+		}
+		s = f.state(t)
+		s.agreement().Repository = fresh
+		if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: "flake", Shell: "ci"}, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.save(ctx, s); err != nil {
+			t.Fatal("confirmed work held up approval", err)
+		}
+		return
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.transferPermission(ctx, j); err == nil {
+		t.Error("permitted another transfer under obsolete host tools")
+	}
+	r, err := f.sendScheduled(ctx, dir, a, target, fl)
+	if probes.Load() != 0 || err != nil || r == nil || r.Acknowledged != 0 ||
+		!strings.Contains(r.Limit, "approved project environment") {
+		t.Fatal("obsolete host tools probes", probes.Load(), r, err)
 	}
 }

@@ -149,7 +149,7 @@ func checkProbeRefresh(t *testing.T, rotate bool) {
 				} else {
 					job.Profile.Public.Recipe.Scheduling.Hosts = nil
 				}
-				if err := persist(profilePath(f.root, o.Request.Project), job.Profile.Public); err != nil {
+				if err := persist(profilePath(f.root, policyKey(o.Request)), job.Profile.Public); err != nil {
 					return nil, err
 				}
 				return &wire.CommandAnswer{Fence: job.Attempt.Placement.Fence}, nil
@@ -157,7 +157,7 @@ func checkProbeRefresh(t *testing.T, rotate bool) {
 		},
 		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
 	)
-	if rotate {
+	{
 		s := f.state(t)
 		recipe := s.Environment.Recipe
 		recipe.BindingHosts = []string{"builder"}

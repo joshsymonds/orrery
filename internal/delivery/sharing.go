@@ -98,11 +98,10 @@ func (p sharing) Approve(ctx context.Context, r reuse.Request) (reuse.Grant, err
 	if err != nil {
 		return reuse.Grant{}, err
 	}
-	policy, err := p.c.policyOf(r.Inputs.Repository)
-	if err != nil {
-		return reuse.Grant{}, err
-	}
-	if !fleetRoster.Reuse || len(policy.GetHosts()) == 0 {
+	// The store replays existing subscriptions before asking for approval.
+	// A pre-upgrade question without a subscription must not open a new
+	// join or hit under the old key.
+	if !fleetRoster.Reuse || r.Inputs.External["profile"] == "" {
 		return reuse.Grant{}, nil
 	}
 	// Keep new claims separate from results recorded under per-command freshness terms.
@@ -129,7 +128,7 @@ func (p sharing) compatibleLaunch(o *order, a reuse.Access) bool {
 }
 
 // Authorize keeps private work with its own Design and rechecks project access on every shared read.
-func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
+func (p sharing) Authorize(ctx context.Context, a reuse.Access) error {
 	if a.Boundary == "" {
 		if a.Principal != a.Origin {
 			return reuse.ErrDenied
@@ -138,10 +137,6 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	}
 	if project, _, _ := strings.Cut(a.Principal, "/"); project != a.Boundary {
 		return reuse.ErrDenied
-	}
-	policy, err := p.c.policyOf(a.Boundary)
-	if err != nil {
-		return err
 	}
 	o, err := readRecord[order](p.c.flightDir(a.Attempt), orderFile)
 	if errors.Is(err, os.ErrNotExist) {
@@ -153,13 +148,17 @@ func (p sharing) Authorize(_ context.Context, a reuse.Access) error {
 	if o.Request.Project != a.Boundary || !o.Schedule.GetReuse() || !p.compatibleLaunch(o, a) {
 		return reuse.ErrDenied
 	}
-	if !p.c.stillGranted(o, a.Attempt) || !sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
+	policy, err := p.c.policyOf(policyKey(o.Request))
+	if err != nil {
+		return reuse.ErrDenied
+	}
+	if !p.c.stillGranted(ctx, o, a.Attempt) || !sameOutputs(o.Outputs, outputsOf(policy, o.Argv)) {
 		return fmt.Errorf("%w: the project no longer grants access to this result", reuse.ErrDenied)
 	}
 	return nil
 }
 
-func (c *Controller) stillGranted(o *order, id string) bool {
+func (c *Controller) stillGranted(ctx context.Context, o *order, id string) bool {
 	f, err := readRecord[flight](c.flightDir(id), flightFile)
 	if errors.Is(err, os.ErrNotExist) {
 		// Queued runs have no host yet. A settled run must still identify its host.
@@ -169,16 +168,10 @@ func (c *Controller) stillGranted(o *order, id string) bool {
 	if err != nil {
 		return false
 	}
-	grant, err := (grants{c}).host(o.Request.Project, f.Target.Host)
-	if err != nil {
-		return false
-	}
-	if len(o.Request.Trust) == 0 {
-		return true
-	}
-	var current v1.ProjectEnvironment
-	return grant.Bindings && readPrivate(profilePath(c.root, o.Request.Project), &current) == nil &&
-		current.Version == o.Environment
+	p, err := c.approvedProfile(o.Environment)
+	return err == nil && p.Source == policyKey(o.Request) &&
+		c.projectAllowed(ctx, f.Target.Host, projectOf(p.Public)) &&
+		c.checkScheduledGrant(f.Target.Host, p) == nil
 }
 
 func sameOutputs(a, b []string) bool {
@@ -260,6 +253,12 @@ func inputsOf(o *order, closure string) reuse.Inputs {
 			Timeout: o.Request.Limit, MilliCPU: o.Request.Need.MilliCPU, MemoryBytes: o.Request.Need.Memory,
 			OutputBytes: outputLimit + capture.MaxText,
 		},
+	}
+	// Orders from before Git project grouping used the source key as the
+	// project and omitted the profile digest. Rebuild that same key at
+	// completion and again when verifying each subscriber's receipt.
+	if !strings.HasPrefix(o.Request.Project, "source-") || o.Request.Project != policyKey(o.Request) {
+		in.External["profile"] = pinned(digestOf(o.Environment))
 	}
 	for _, out := range o.Outputs {
 		in.Outputs = append(in.Outputs, reuse.Output{Path: out})

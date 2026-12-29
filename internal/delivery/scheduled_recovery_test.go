@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -18,12 +19,16 @@ import (
 // TestSchedulingSharesOneLaunch. No process is needed to recover a claim.
 func claimedPair(t *testing.T) *captureFixture {
 	t.Helper()
+	return scheduledPair(t, &v1.SchedulingPolicy{})
+}
+
+func scheduledPair(t *testing.T, policy *v1.SchedulingPolicy) *captureFixture {
+	t.Helper()
 	f := newCaptureFixture(t)
 	ctx := t.Context()
 	f.shell(t, "touch flake.nix flake.lock; git add .; "+commit)
 	s := f.state(t)
 	q := &v1.Capture{Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512, Reuse: true}}
-	policy := &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "local"}}}
 	if err := f.configure(
 		ctx,
 		s,
@@ -46,6 +51,11 @@ func claimedPair(t *testing.T) *captureFixture {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	h := schedulerBuilder()
+	h.ID = "local"
+	if err = f.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
 	f.openSharing(ctx)
 	t.Cleanup(func() { f.closeSharing(ctx) })
 	for _, id := range []string{"first", "second"} {
@@ -66,6 +76,100 @@ func (f *captureFixture) recoverClaims(t *testing.T) {
 	snap, err := f.ledger.Snapshot(ctx)
 	if err != nil || len(snap.Queue) != 1 || s.attempt("second").Placement.Original != s.attempt("first").Execution {
 		t.Fatalf("queue %+v %v attempts %v", snap.Queue, err, s.Attempts)
+	}
+}
+
+// The old controller admitted claims without a profile digest for approved sources.
+type legacySharing struct{ sharing }
+
+func (legacySharing) Approve(_ context.Context, r reuse.Request) (reuse.Grant, error) {
+	return reuse.Grant{Approved: true, Boundary: r.Inputs.Repository, Version: "opt-in/1", MaxAge: keepResults}, nil
+}
+
+func TestSharedLegacyPairAcrossRestart(t *testing.T) {
+	f := scheduledPair(t, &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "local"}}})
+	ctx, s := t.Context(), f.state(t)
+	f.closeSharing(ctx)
+	store, err := reuse.Open(filepath.Join(f.root, "results"), legacySharing{sharing{f.Controller}}, reuse.Options{
+		Now: f.now, Retain: keepResults, History: keepReceipts, MaxBytes: resultBytes, MaxAttempts: resultCount,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.shared = store
+	p, err := f.approvedProfile(s.Environment.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := s.attempt("first"), s.attempt("second")
+	for _, attempt := range []*v1.CommandAttempt{a, b} {
+		dir := f.spool(attempt)
+		o, failure := readRecord[order](dir, orderFile)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		// Before project grouping, both the project and budget used the source key.
+		o.Request.Project, o.Activation = p.Source, p.activation()
+		asked, failure := f.question(ctx, dir, o.consumer(), o)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		delete(asked.Inputs.External, "profile")
+		if failure = persist(filepath.Join(dir, sharedFile), asked); failure != nil {
+			t.Fatal(failure)
+		}
+	}
+	f.recoverClaims(t)
+	dir := f.spool(a)
+	o, fl, r := physicalResult(t, f, a)
+	fl.Launch, fl.Reservation.Host, fl.Reservation.LaunchedAt = "worker", fl.Target.Host, f.now()
+	if err = persist(filepath.Join(dir, flightFile), fl); err != nil {
+		t.Fatal(err)
+	}
+	f.closeSharing(ctx)
+	f.Controller = f.restarted()
+	f.openSharing(ctx)
+	asked, err := readRecord[reuse.Request](f.spool(b), sharedFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, failure := f.shared.Claim(ctx, *asked); failure != nil || !d.Replayed || d.Kind != reuse.Join {
+		t.Fatal("lost existing subscription", d, failure)
+	}
+	asked.Consumer, asked.Attempt = s.id+"/third/third", "third"
+	if d, failure := f.shared.Claim(ctx, *asked); failure != nil || d.Kind != reuse.Run || d.Key != "" {
+		t.Fatal("new subscription without a profile", d, failure)
+	}
+	if err = f.keepEvidence(ctx, dir, o, fl, r); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.advance(ctx, f.state(t)); err != nil {
+		t.Fatal(err)
+	}
+	s = f.state(t)
+	for _, before := range []*v1.CommandAttempt{a, b} {
+		got := s.attempt(before.Id)
+		if got.Execution != before.Execution || got.Ended == 0 {
+			t.Fatalf("lost or replaced %s: %v", before.Id, got)
+		}
+		obs := f.recorded(t, got.Observation)
+		if obs.Attempt != before.Id || obs.ExitCode == nil || *obs.ExitCode != 0 {
+			t.Errorf("%s lost its verified exit: %v", before.Id, obs)
+		}
+	}
+}
+
+func TestSharedProfileIsolation(t *testing.T) {
+	f := claimedPair(t)
+	f.recoverClaims(t)
+	a := f.state(t).attempt("first")
+	o, err := readRecord[order](f.spool(a), orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Environment = "another profile with the same activation"
+	if f.shared.Matches(a.Execution, inputsOf(o, o.Closure)) {
+		t.Fatal("new claim matched another profile")
 	}
 }
 

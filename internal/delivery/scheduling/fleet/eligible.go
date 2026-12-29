@@ -19,8 +19,9 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	if q.Platform != h.Platform {
 		add(ReasonPlatform, "needs %s, host is %s", q.Platform, h.Platform)
 	}
-	if !slices.Contains(h.Projects, q.Project) {
-		add(ReasonProject, "not granted project %s", q.Project)
+	if r := m.Owner.ProjectReason(q.Project); r != nil {
+		r.Host = h.ID
+		out = append(out, *r)
 	}
 	if !allowedHost(q.Hosts, h.ID) {
 		add(ReasonPinned, "restricted to %v", q.Hosts)
@@ -43,10 +44,30 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	if q.NonRepeatable && h.InterruptPPM > 0 {
 		add(ReasonInterruptible, "work that cannot repeat needs a host that is not interrupted")
 	}
-	if occupied := q.Limit + q.Cleanup; !h.ExpiresAt.IsZero() && now.Add(occupied).After(h.ExpiresAt) {
-		add(ReasonLifetime, "may need %v, membership ends %s", occupied, h.ExpiresAt.Format(time.RFC3339))
+	if detail := s.lifetime(h, q, now); detail != "" {
+		add(ReasonLifetime, "%s", detail)
 	}
 	return append(out, s.unaffordable(m, q, need)...)
+}
+
+// The worker enforces an absolute deadline from launch, including transfer.
+// Rechecking before a probe must neither extend nor restart that limit.
+func (s *state) lifetime(h Host, q Request, now time.Time) string {
+	deadline := now.Add(q.Limit)
+	if r := s.Live[q.ID]; r != nil && r.Phase == Launched && r.Host == h.ID {
+		deadline = r.LaunchedAt.Add(q.Limit)
+		if !now.Before(deadline) {
+			return "launch deadline has passed"
+		}
+	}
+	if end := deadline.Add(q.Cleanup); !h.ExpiresAt.IsZero() && end.After(h.ExpiresAt) {
+		return fmt.Sprintf(
+			"needs through %s, membership ends %s",
+			end.Format(time.RFC3339),
+			h.ExpiresAt.Format(time.RFC3339),
+		)
+	}
+	return ""
 }
 
 func allowedHost(hosts []string, id string) bool {
@@ -174,32 +195,45 @@ func (s *state) committed(q Request) (inBudget int64, onHost map[string]int64) {
 	return inBudget, onHost
 }
 
+type occupancy struct {
+	count int
+	quiet *Request
+}
+
+func (o *occupancy) add(q *Request) {
+	o.count++
+	if q.Quiet {
+		o.quiet = q
+	}
+}
+
 // crowded lists conflicts with other reservations on the host.
 func (s *state) crowded(m *member, q Request, need Resources) []Reason {
-	var out []Reason
-	add := func(code ReasonCode, detail string) {
-		out = append(out, Reason{Code: code, Host: m.Host.ID, Detail: detail})
-	}
-	free, others := m.open(), 0
-	quietBy := ""
+	free := m.open()
+	var others occupancy
 	for _, r := range s.liveOn(m.Host.ID) {
 		if r.Request.ID == q.ID {
 			continue
 		}
-		others++
+		others.add(&r.Request)
 		free = free.minus(r.takes())
-		if r.Request.Quiet {
-			quietBy = r.Request.ID
-		}
+	}
+	return others.conflicts(m.Host, q, need, free)
+}
+
+func (o *occupancy) conflicts(h Host, q Request, need, free Resources) []Reason {
+	var out []Reason
+	add := func(code ReasonCode, detail string) {
+		out = append(out, Reason{Code: code, Host: h.ID, Detail: detail})
 	}
 	switch {
-	case quietBy != "":
-		add(ReasonQuiet, "host is reserved quiet for "+quietBy)
-	case q.Quiet && others > 0:
-		add(ReasonQuiet, fmt.Sprintf("needs the whole host, which holds %d reservations", others))
+	case o.quiet != nil:
+		add(ReasonQuiet, "host is reserved quiet for "+o.quiet.ID)
+	case q.Quiet && o.count > 0:
+		add(ReasonQuiet, fmt.Sprintf("needs the whole host, which holds %d reservations", o.count))
 	}
-	if m.Host.Slots > 0 && others >= m.Host.Slots {
-		add(ReasonSlots, fmt.Sprintf("all %d slots are in use", m.Host.Slots))
+	if h.Slots > 0 && o.count >= h.Slots {
+		add(ReasonSlots, fmt.Sprintf("all %d slots are in use", h.Slots))
 	}
 	if short := need.shortfall(free); short != "" {
 		add(ReasonCapacity, short)
@@ -245,25 +279,11 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 	r.Entry.Declined, r.Entry.DeclinedUntil, r.Entry.DeclinedWhy = nil, time.Time{}, ""
 	s.Live[e.Request.ID] = r
 	delete(s.Queue, e.Request.ID)
+	if len(s.Queue) == 0 {
+		s.LastTurn = nil
+	} else {
+		fill(&s.LastTurn)
+		s.LastTurn[e.Request.Project] = s.Fence
+	}
 	return r
-}
-
-// Relevant reports whether a new availability sample could make this member a candidate for queued work.
-func (s Snapshot) Relevant(h HostStatus) bool {
-	if s.PlacementOff || s.At.Before(h.Owner.ReservedUntil) || h.Draining || len(s.Queue) == 0 {
-		return false
-	}
-	// A sample cannot release a budget commitment, including a dispatch
-	// still awaiting an answer after the host was lost.
-	st := state{
-		Budgets: map[string]*budget{},
-		Spent:   map[string]int64{h.Host.ID: addCost(h.SpentMicros, h.CommittedMicros)},
-	}
-	for _, b := range s.Budgets {
-		st.Budgets[b.ID] = &budget{Limit: b.LimitMicros, Spent: addCost(b.SpentMicros, b.CommittedMicros)}
-	}
-	m := &member{Host: h.Host}
-	return slices.ContainsFunc(s.Queue, func(q Queued) bool {
-		return len(st.unfit(m, q.Request, st.demand(q.Request, m), s.At)) == 0
-	})
 }
