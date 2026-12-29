@@ -107,7 +107,6 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.fleet(t, fields{"operationId": "local", "enroll": fields{"name": testHost, "cpus": 8, "memoryMib": 16384}})
 	p.agree(t)
-	p.grantHosts(t, testHost)
 	need := fields{"cpus": 2, "memoryMib": 1024}
 
 	d := p.next(t, "Director", "agreement")

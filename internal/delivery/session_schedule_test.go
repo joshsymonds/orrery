@@ -15,6 +15,8 @@ func TestScheduledConversation(t *testing.T) {
 		fleettest.Options{RunCommand: idleNode},
 		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
 	)
+	fresh := t.TempDir()
+	f.shell(t, "git clone -q . "+fresh)
 	worker, stop := context.WithCancel(t.Context())
 	f.Start(worker)
 	t.Cleanup(func() { stop(); f.Wait() })
@@ -24,12 +26,12 @@ func TestScheduledConversation(t *testing.T) {
 		Argv:        []string{"git", "rev-parse", "HEAD"},
 		Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
 	}
-	first, err := f.runCommand(ctx, "actor", f.host, f.repo, q)
+	first, err := f.runCommand(ctx, "actor", f.host, fresh, q)
 	if err != nil || first.Placement == nil {
 		t.Fatalf("submission %v: %v", first, err)
 	}
 	q.Schedule.Cpus++
-	if _, err = f.runCommand(ctx, "actor", f.host, f.repo, q); err == nil {
+	if _, err = f.runCommand(ctx, "actor", f.host, fresh, q); err == nil {
 		t.Fatal("changed reservation accepted")
 	}
 	read := &v1.RunCommandRequest{OperationId: "one", Await: true}
@@ -55,6 +57,13 @@ func TestScheduledHostPin(t *testing.T) {
 		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
 	)
 	ctx := t.Context()
+	s := f.state(t)
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
 	n := &v1.Schedule{Cpus: 1, MemoryMib: 512}
 	if _, err := f.capture(
 		ctx,
