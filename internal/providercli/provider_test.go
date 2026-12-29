@@ -150,3 +150,48 @@ func TestInferencePartialReports(t *testing.T) {
 		}
 	}
 }
+
+func TestInterruptQueuedSuccessor(t *testing.T) {
+	for _, h := range []string{"muse", "antigravity"} {
+		t.Run(h, func(t *testing.T) {
+			var in, out bytes.Buffer
+			b := bridge{Config: Config{Provider: Provider{Harness: h}}, thread: "thread",
+				in: json.NewEncoder(&in), out: json.NewEncoder(&out)}
+			for _, id := range []string{"goal", "ordinary"} {
+				var c command
+				if err := json.Unmarshal([]byte(`{"type":"user","uuid":"`+id+`","message":{"content":[{"text":"work"}]}}`), &c); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.handle(c); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var stop command
+			stop.Request.Subtype = "interrupt"
+			stop.Request.MessageUUID = "goal"
+			// A stalled Goal can be interrupted even with another write queued.
+			if err := b.handle(stop); err != nil || !b.cancel || len(b.pending) != 1 {
+				t.Fatalf("current: cancel=%t pending=%d err=%v", b.cancel, len(b.pending), err)
+			}
+			if err := b.finish(completed); err != nil {
+				t.Fatal(err)
+			}
+			in.Reset()
+			// The provider completion wins the select against a late control.
+			if err := b.handle(stop); err != nil {
+				t.Fatal(err)
+			}
+			if h == "muse" {
+				if err := b.reply(packet{ID: json.RawMessage("4"), Result: json.RawMessage(`{"turnId":"next"}`)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if b.active != "ordinary" || b.cancel || in.Len() != 0 {
+				t.Fatalf("late control reached %s: cancel=%t input=%s", b.active, b.cancel, in.String())
+			}
+			if !strings.Contains(out.String(), `"targetedInterrupt":true`) {
+				t.Fatal("bridge did not advertise targeted interrupts for replay")
+			}
+		})
+	}
+}

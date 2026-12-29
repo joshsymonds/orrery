@@ -45,3 +45,30 @@ func TestInterruptTurnRequiresActiveWrites(t *testing.T) {
 		requireRandomRequest(t, strings.TrimSuffix(w.data, "\n"), interruptFormat)
 	}
 }
+
+func TestInterruptTurnBridgeReplay(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, start string
+		owed        int
+		want        bool
+	}{
+		{"current", `{"lifecycle":{"commandUuid":"goal","state":"started","targetedInterrupt":true}}`, 2, true},
+		{"legacy queued", `{"lifecycle":{"commandUuid":"goal","state":"started"}}`, 2, false},
+		{"legacy alone", `{"lifecycle":{"commandUuid":"goal","state":"started"}}`, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newReadoptProcess()
+			emit(t, p.fakeProcess, []byte(tc.start))
+			s, _ := readopt(t, p, ReadoptOptions{Bridge: true, Consumed: int64(len(tc.start) + 1), Owed: tc.owed})
+			sent, err := s.InterruptTurn([]string{"stale", "goal"})
+			writes := p.input.all()
+			if err != nil || sent != tc.want || sent != (len(writes) == 1) {
+				t.Fatalf("sent=%t writes=%+v err=%v", sent, writes, err)
+			}
+			if sent && !strings.Contains(writes[0].data, `"message_uuid":"goal"`) {
+				t.Fatalf("missing target in %s", writes[0].data)
+			}
+		})
+	}
+}
