@@ -264,6 +264,8 @@ const (
 type Lifecycle struct {
 	CommandUUID string         `json:"commandUuid"`
 	State       LifecycleState `json:"state"`
+	// A bridge advertises this on each start so a reconnect can distinguish older holders.
+	TargetedInterrupt bool `json:"targetedInterrupt,omitempty"`
 }
 
 func (Lifecycle) isEvent() {}

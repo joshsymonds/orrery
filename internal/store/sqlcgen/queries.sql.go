@@ -119,6 +119,7 @@ func (q *Queries) CountEnginePrompts(ctx context.Context, arg CountEnginePrompts
 const countHolderPromptsUnanswered = `-- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND ($2::text[] IS NULL OR prompts.write_id = ANY($2::text[]))
   AND (prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
        OR prompts.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = $1)::json) AS item(value)))
   AND NOT EXISTS (
@@ -136,8 +137,13 @@ WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.wri
   )
 `
 
-func (q *Queries) CountHolderPromptsUnanswered(ctx context.Context, id string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countHolderPromptsUnanswered, id)
+type CountHolderPromptsUnansweredParams struct {
+	ID      string
+	Written []string
+}
+
+func (q *Queries) CountHolderPromptsUnanswered(ctx context.Context, arg CountHolderPromptsUnansweredParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countHolderPromptsUnanswered, arg.ID, pq.Array(arg.Written))
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -2762,16 +2768,21 @@ func (q *Queries) ListHeadlineDueSessions(ctx context.Context) ([]ListHeadlineDu
 }
 
 const listHolderPrompts = `-- name: ListHolderPrompts :many
-SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text FROM events
+SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
+       CASE WHEN orrery_internal.project_json(events.payload)->>'sender' = 'event'
+            THEN COALESCE(orrery_internal.project_json(events.payload)->>'promptId','') ELSE '' END::text AS event_id FROM events
 WHERE events.session_id = $1 AND events.kind = 'engine_prompt' AND events.write_id <> ''
   AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
        OR events.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = $1)::json) AS item(value)))
+  AND NOT EXISTS (SELECT 1 FROM prompt_states ps WHERE ps.session_id=events.session_id
+                  AND ps.write_id=events.write_id AND ps.state IN ('discarded','canceled'))
 ORDER BY events.seq
 `
 
 type ListHolderPromptsRow struct {
 	WriteID string
 	Text    string
+	EventID string
 }
 
 func (q *Queries) ListHolderPrompts(ctx context.Context, id string) ([]ListHolderPromptsRow, error) {
@@ -2783,7 +2794,7 @@ func (q *Queries) ListHolderPrompts(ctx context.Context, id string) ([]ListHolde
 	var items []ListHolderPromptsRow
 	for rows.Next() {
 		var i ListHolderPromptsRow
-		if err := rows.Scan(&i.WriteID, &i.Text); err != nil {
+		if err := rows.Scan(&i.WriteID, &i.Text, &i.EventID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

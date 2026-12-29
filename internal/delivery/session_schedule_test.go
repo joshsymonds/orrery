@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,43 +117,91 @@ func TestScheduleBeforeAdmission(t *testing.T) {
 func TestConversationSharesWithEngineer(t *testing.T) {
 	f := claimedPair(t)
 	f.recoverClaims(t)
-	a := f.state(t).attempt("first")
-	run := func(id string, reuse bool) *v1.RunCommandResponse {
+	ctx := t.Context()
+	var calls []string
+	f.CommandPending = func(ctx context.Context, actor, operation string) error {
+		checkWakePhase(ctx, t, f.Controller, actor, operation, pending)
+		calls = append(calls, actor+"/"+operation)
+		return nil
+	}
+	// A wake check must be able to read the terminal result as soon as it is signaled.
+	expectChange := func(actor, op, phase string) {
+		f.CommandChanged = func() {
+			checkWakePhase(ctx, t, f.Controller, actor, op, phase)
+			calls = append(calls, "changed")
+		}
+	}
+	checkCalls := func(want ...string) {
+		t.Helper()
+		if !slices.Equal(calls, want) {
+			t.Errorf("wake calls %v, want %v", calls, want)
+		}
+		calls = nil
+	}
+	run := func(actor, op string, reuse, await bool) *v1.RunCommandResponse {
 		t.Helper()
 		q := &v1.RunCommandRequest{
-			OperationId: id,
-			Argv:        []string{"true"},
-			Reuse:       reuse,
-			Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
+			OperationId: op, Argv: []string{"true"}, Reuse: reuse, Await: await,
+			Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
 		}
-		got, err := f.runCommand(t.Context(), "actor", f.host, f.repo, q)
+		got, err := f.runCommand(ctx, actor, f.host, f.repo, q)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	if got := run("join", true); got.Placement.GetOutcome() != joinedRun || got.Placement.Original != a.Execution {
-		t.Fatal(got)
+	a := f.state(t).attempt("first")
+
+	expectChange("left", "same", stopped)
+	for _, actor := range []string{"left", "right"} {
+		got := run(actor, "same", true, false)
+		if got.Placement.GetOutcome() != joinedRun || got.Placement.Original != a.Execution {
+			t.Fatalf("join %v", got)
+		}
+		checkCalls(actor + "/same")
 	}
+	cancel := &v1.RunCommandRequest{OperationId: "same", Cancel: true}
+	if _, err := f.runCommand(ctx, "left", "moved", "/moved", cancel); err != nil {
+		t.Fatal(err)
+	}
+	checkWakePhase(ctx, t, f.Controller, "right", "same", pending)
+	checkCalls("changed")
+
+	expectChange("right", "same", passed)
 	_, _, r := physicalResult(t, f, a)
 	publishPassed(t, f, a)
 	if err := f.writeReceipt(f.spool(a), r); err != nil {
 		t.Fatal(err)
 	}
-	if got := run(
-		"hit",
-		true,
-	); got.Placement.GetOutcome() != reusedRun || got.Placement.Original != a.Execution ||
-		got.Phase != passed {
-		t.Fatal(got)
+	if err := f.resumePlan(ctx, "@"+sessionCommandID("right", "same")); err != nil {
+		t.Fatal(err)
 	}
-	if got := run(
-		"fresh",
-		false,
-	); got.Placement.GetOutcome() != ranHere || got.Placement.Original != "" ||
-		got.Execution == a.Execution {
-		t.Fatal(got)
+	checkCalls("changed")
+
+	expectChange("right", "hit", passed)
+	hit := run("right", "hit", true, false)
+	if hit.Placement.GetOutcome() != reusedRun || hit.Placement.Original != a.Execution || hit.Phase != passed {
+		t.Fatalf("immediate hit %v", hit)
 	}
+	checkCalls("right/hit", "changed")
+	restarted := f.restarted()
+	checkWakePhase(ctx, t, restarted, "left", "same", stopped)
+	checkWakePhase(ctx, t, restarted, "right", "same", passed)
+	checkWakePhase(ctx, t, restarted, "right", "hit", passed)
+	run("right", "hit", true, true)
+	checkCalls()
+
+	// A synchronous consumer owes no registration, even on asynchronous replay.
+	f.CommandChanged = nil
+	run("right", "sync", true, true)
+	run("right", "sync", true, false)
+	checkCalls()
+
+	fresh := run("right", "fresh", false, false)
+	if fresh.Placement.GetOutcome() != ranHere || fresh.Placement.Original != "" || fresh.Execution == a.Execution {
+		t.Fatalf("fresh run %v", fresh)
+	}
+	checkCalls("right/fresh")
 }
 
 // Identical path strings on different nodes are different checkouts.

@@ -1246,6 +1246,11 @@ func (m *Manager) leaveAttachWait(ado *adoption) {
 	defer m.mu.Unlock()
 	if m.attachWaits[ado.id] == ado {
 		delete(m.attachWaits, ado.id)
+		// A Goal may have become ready during the wait. An idle holder
+		// produces no turn end to wake the scheduler after registration.
+		if !m.closed {
+			m.wakeCron(ado.id)
+		}
 	}
 	close(ado.left)
 }
@@ -1349,10 +1354,12 @@ func (m *Manager) readoptOutcome(ctx context.Context, row store.EngineRow, err e
 // host did not report gone. Its session is drained: the holder is on the host, and its lines are recorded (see registerErr).
 var errHolderEnded = errors.New("holder ended")
 
+func holderGone(err error) bool { return errors.Is(err, holder.ErrGone) }
+
 // holderEnded reports whether err is the end of a holder, or its loss, that readopt returns: the host reports it gone, or
 // unattachable, or with no exit record, or the holder ended with an exit record.
 func holderEnded(err error) bool {
-	return errors.Is(err, holder.ErrGone) || errors.Is(err, holder.ErrUnattachable) ||
+	return holderGone(err) || errors.Is(err, holder.ErrUnattachable) ||
 		errors.Is(err, holder.ErrNoExitRecord) || errors.Is(err, errHolderEnded)
 }
 
@@ -1625,7 +1632,7 @@ func (m *Manager) awaitAttached(ctx context.Context, ado *adoption, process hold
 // followSettles reports whether a register or a write that failed with err failed because its follow had settled: a write to
 // a settled follow fails as gone, and a settled stdout ends as the transport's stdout end.
 func followSettles(err error) bool {
-	return errors.Is(err, holder.ErrGone) || errors.Is(err, transport.ErrStdoutEnded)
+	return holderGone(err) || errors.Is(err, transport.ErrStdoutEnded)
 }
 
 // endFollowed settles the session of row, a remote session re-adopted over its follow, whose register failed once the follow
@@ -1718,19 +1725,18 @@ func registerErr(id string, process holderhost.Process, err error) error {
 	return &endedError{id: id, end: followedEndOf(exit, process)}
 }
 
-// owedPrompts returns how many prompts the previous controller wrote to the holder of session id that no later stored turn
-// end answers, and which the re-adopted session did not send. It is the store's count less the prompts sendUnwritten sends,
-// since Prompt counts those itself, and never below 0. written holds the write ids the holder has applied.
+// owedPrompts counts only unanswered writes the holder applied. A held
+// attachment accepts new prompts until sealPrompts, so subtracting unwritten
+// prompts from a separate read could erase a running turn from the count.
 func (m *Manager) owedPrompts(ctx context.Context, id string, written []string) (int, error) {
-	unanswered, err := m.store.HolderPromptsUnanswered(ctx, id)
+	if len(written) == 0 {
+		return 0, nil
+	}
+	unanswered, err := m.store.HolderPromptsUnanswered(ctx, id, written)
 	if err != nil {
 		return 0, fmt.Errorf("count prompts of session %s no turn end answers: %w", id, err)
 	}
-	prompts, err := m.store.HolderPrompts(ctx, id)
-	if err != nil {
-		return 0, fmt.Errorf("read prompts of session %s: %w", id, err)
-	}
-	return max(unanswered-len(unwrittenPrompts(prompts, written)), 0), nil
+	return unanswered, nil
 }
 
 // A controller can restart partway through the history scan before

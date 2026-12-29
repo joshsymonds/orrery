@@ -311,10 +311,14 @@ INSERT INTO events (session_id, kind, at, payload, write_id) VALUES ($1, 'engine
 INSERT INTO events (session_id, kind, at, payload, answered) VALUES ($1, 'engine_turn_ended', $2, $3, $4);
 
 -- name: ListHolderPrompts :many
-SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text FROM events
+SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
+       CASE WHEN orrery_internal.project_json(events.payload)->>'sender' = 'event'
+            THEN COALESCE(orrery_internal.project_json(events.payload)->>'promptId','') ELSE '' END::text AS event_id FROM events
 WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_prompt' AND events.write_id <> ''
   AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
        OR events.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id))::json) AS item(value)))
+  AND NOT EXISTS (SELECT 1 FROM prompt_states ps WHERE ps.session_id=events.session_id
+                  AND ps.write_id=events.write_id AND ps.state IN ('discarded','canceled'))
 ORDER BY events.seq;
 
 -- Check for queued writes once before reading the event log. Keep the
@@ -349,6 +353,7 @@ ORDER BY prompts.seq;
 -- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND (sqlc.arg(written)::text[] IS NULL OR prompts.write_id = ANY(sqlc.arg(written)::text[]))
   AND (prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
        OR prompts.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id))::json) AS item(value)))
   AND NOT EXISTS (

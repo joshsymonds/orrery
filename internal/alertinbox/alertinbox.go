@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,22 @@ func MintID() string {
 	// crypto/rand.Read never returns an error: it crashes the program rather than fail.
 	_, _ = rand.Read(b[:])
 	return "n-" + hex.EncodeToString(b[:])
+}
+
+const eventPrefix = "event-"
+
+// MintEventID gives a session event its own identity across pending rows and settled alerts.
+func MintEventID() string {
+	return eventPrefix + MintID()
+}
+
+// SupersessionKey groups notices that replace each other. A session event survives
+// later state changes and replies. Keep its session key for viewing, pushes and Seen.
+func SupersessionKey(key notice.Key, id string) notice.Key {
+	if key.Session != "" && strings.HasPrefix(id, eventPrefix) {
+		return notice.Key{Alert: id}
+	}
+	return key
 }
 
 // Alert is one alert of the owner's inbox, made from a notice the router sends. ID is the alert's id and Key the

@@ -92,3 +92,17 @@ func NewBridge(ctx context.Context, p Process) (*Session, error) {
 		return nil, errors.Join(ctx.Err(), terminate(p, s.transport, false))
 	}
 }
+
+// BridgeBusy reports whether another prompt could shield a running turn
+// from interruption. Until a start advertises targeted interrupts, allow
+// only one unanswered write at the bridge, including across reattachment.
+func (a *Attached) BridgeBusy() bool {
+	s, ok := a.Driver.(*Session)
+	if !ok || !s.bridge {
+		return false
+	}
+	u := s.unanswered
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return !u.targetedInterrupt && u.atBridge() > 0
+}

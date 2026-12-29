@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -570,10 +571,44 @@ func TestFailedNoticesReadRestoresNothing(t *testing.T) {
 	r.Wait()
 
 	f.check(t, nil, nil)
+	f.checkActiveTimers(t, 1)
+	f.fire(t, route.RowRetry)
+	r.Wait()
+	f.check(t, nil, nil)
+	f.checkActiveTimers(t, 1)
+	r.Close()
 	f.checkActiveTimers(t, 0)
 	inbox.checkRaised(t)
 	checkRows(t, reopened, rowFor(1, testPane, stateWaiting, clockStart, rowDesk, 0))
 	if got := logs.String(); !strings.Contains(got, errStore.Error()) {
 		t.Errorf("logs = %q, want the notices read error", got)
 	}
+}
+
+func TestAttachRetryRespectsLiveNotices(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newFlakyRows(t)
+	for i, pane := range []string{testPane, otherPane, thirdPane} {
+		if err := s.PutNotice(ctx, rowFor(int64(i+1), pane, stateWaiting, clockStart, rowDeciding, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.set(faults{list: true})
+	f := newFake()
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, map[string]route.Rebuild{
+		testSourceKind: rebuildAs(f.notice(testPane, stateWaiting, false)),
+	})
+	r.Attach(ctx, s)
+	r.Notify(ctx, alerted(f.notice(testPane, stateDone, false)))
+	r.Wait()
+	r.Seen(ctx, notice.Key{Pane: otherPane}, clockStart)
+	r.Changed(notice.Key{Pane: thirdPane})
+	s.set(faults{})
+	f.fire(t, route.RowRetry)
+	r.Wait()
+	f.checkActiveTimers(t, 0)
+	inbox.checkRaised(t, paneAlert(testPane, stateDone))
+	checkRows(t, s, withAlert(rowFor(4, testPane, stateDone, clockStart, rowRaised, 0)))
 }

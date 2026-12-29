@@ -15,7 +15,6 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/delivery/peer"
-	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
@@ -23,23 +22,37 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+const wakeWhen = "wake_when"
 const goalOwner = "owner"
 const goalCancelled = "cancelled"
 const goalControl = "goal_control"
 const goalResume = "resume"
+const goalBlocked = "blocked"
 const goalActive = "active"
 const goalLimited = "limited"
 const goalWaiting = "waiting"
 
 // Goals serializes decisions with dispatch. Prompt IDs survive lost acknowledgments.
 type Goals struct {
-	mu       sync.Mutex
-	DB       *store.Store
-	Manager  *Manager
-	StateDir string
-	Wake     func()
-	Logger   *slog.Logger
-	Steps    *Steps
+	// Step registration and ordinary delivery acquire this before mu.
+	// Provider I/O may retain stepDelivery, but never needs to retain mu.
+	stepDelivery sync.Mutex
+	turnIndex    goalTurnIndex
+	mu           sync.Mutex
+	wakeCache    map[string]wakeSchedule
+	Now          func() time.Time
+	CommandPass  func() WakeCommandRead
+	CommandScope func(context.Context, string, string) (bool, error)
+	Command      func(context.Context, string, string) (string, time.Time, error)
+	Design       func(context.Context, string, string) (string, bool, bool, error)
+	DeliverEvent func(context.Context, DeliverRequest) error
+	WakeCaller   func()
+	DB           *store.Store
+	Manager      *Manager
+	StateDir     string
+	Wake         func()
+	Logger       *slog.Logger
+	Steps        *Steps
 }
 
 func (c *Goals) load(ctx context.Context, id string) (goal.State, error) {
@@ -58,6 +71,7 @@ func goalWrite(g *goal.State, version int64) (store.GoalWrite, error) {
 		ID:      g.Session,
 		Version: g.Revision,
 		Active:  g.Open() || g.Settling,
+		Launch:  version == 0 && !g.Ready,
 		Resumed: g.Resumed,
 		Data:    data,
 	}, errors.Join(
@@ -71,7 +85,21 @@ func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
 		return err
 	}
 	ops := []store.EngineOp{op}
-	if g.Status == goalLimited && g.Caller != goalOwner {
+	if g.Status == goalWaiting && g.WakeID != "" {
+		w, e := c.readWake(ctx, g.Session, wakeExplicit, g.WakeID)
+		if e != nil {
+			return e
+		}
+		if w != nil && w.Goal == "" && w.Status == wakePending {
+			w.Goal = g.ID
+			bind, bindErr := w.write(false)
+			if bindErr != nil {
+				return bindErr
+			}
+			ops = append(ops, bind)
+		}
+	}
+	if g.Settling && g.Status == goalLimited && g.Caller != goalOwner {
 		partial, e := c.partialReturn(ctx, g.Session)
 		if e != nil {
 			return e
@@ -80,7 +108,7 @@ func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
 			ops = append(ops, partial)
 		}
 	}
-	return errors.Join(c.DB.ApplyEngine(ctx, ops, time.Now()))
+	return c.commitGoal(ctx, g, ops)
 }
 
 // Preserve a validated non-success return with the limit decision. Stop still
@@ -131,6 +159,10 @@ func (c *Goals) ApplyGoal(
 		}
 	} else if row, err := c.DB.EngineSession(ctx, actor); err != nil || row.Host != host {
 		return nil, errors.New("wrong session host")
+	}
+	switch r.Msg.Tool {
+	case wakeWhen, "wake_inspect", "wake_cancel":
+		return c.wakeRPC(ctx, actor, r.Msg)
 	}
 	var a goal.Command
 	decoder := json.NewDecoder(strings.NewReader(r.Msg.Arguments))
@@ -228,6 +260,9 @@ func (c *Goals) writeCommand(
 	}
 	g.Receipts[key] = digest
 	g.Resumed = tool == goalControl && a.Action == goalResume
+	if tool == goalControl {
+		g.Settling = needsStop(&g)
+	}
 	if saveErr := c.save(ctx, &g, version); saveErr != nil {
 		return nil, saveErr
 	}
@@ -238,8 +273,10 @@ func (c *Goals) writeCommand(
 }
 
 func (c *Goals) afterCommand(ctx context.Context, g *goal.State, tool string, a goal.Command) {
-	if g.Status == goalCancelled && tool == goalControl {
-		c.stopLimited(ctx, g)
+	if g.Settling && tool == goalControl {
+		if err := c.settle(ctx, g, c.now()); err != nil {
+			c.Logger.WarnContext(ctx, "stop cancelled Goal", "err", err)
+		}
 	}
 	if tool == goalControl && a.Action == goalResume {
 		c.Manager.allowGoal(g.Session)
@@ -255,7 +292,10 @@ func (c *Goals) mutate(
 	a goal.Command,
 ) error {
 	now := time.Now()
-	g.Expire(now)
+	expired := g.Expire(now)
+	if expired {
+		g.Settling = true
+	}
 	if tool == "goal_update" {
 		return c.report(ctx, g, actor, a, now)
 	}
@@ -267,6 +307,13 @@ func (c *Goals) mutate(
 		if actor != "" && actor != a.Session && (a.Action == "extend" || a.Action == "amend") {
 			return errors.New("ask the owner to extend delegated limits")
 		}
+		// Apply older interrupts before the explicit owner decision. Leave
+		// dependency and timer evaluation to the next scheduler pass.
+		if a.Action == goalResume && g.Open() {
+			if err := c.observeEvents(ctx, g, now); err != nil {
+				return err
+			}
+		}
 		return errors.Join(g.Control(a, now))
 	case "goal_set":
 		return c.establish(ctx, g, row, actor, a, now)
@@ -275,37 +322,66 @@ func (c *Goals) mutate(
 	}
 }
 
+func (c *Goals) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
 // Pass reconciles open executions and returns their earliest deadline.
 func (c *Goals) Pass(ctx context.Context, now time.Time) time.Time {
 	ids, err := c.DB.GoalSessions(ctx, false)
 	if err != nil {
 		c.Logger.WarnContext(ctx, "list active goals", "err", err)
-		return now.Add(time.Minute)
+		return c.now().Add(callerEventRetry)
 	}
-	var next time.Time
+	next, wakeErr := c.passWakes(ctx, now)
+	if wakeErr != nil {
+		c.Logger.WarnContext(ctx, "reconcile wakes", "err", wakeErr)
+	}
+	retry := wakeErr != nil
 	for _, id := range ids {
-		due, e := c.reconcile(ctx, id, now)
+		due, e := c.reconcile(ctx, id, c.now())
 		if e != nil {
 			c.Logger.WarnContext(ctx, "reconcile goal", "session", id, "err", e)
-			due = now.Add(time.Minute)
+			retry = true
 		}
 		next = soonerOf(next, due)
+	}
+	if retry {
+		next = soonerOf(next, c.now().Add(callerEventRetry))
 	}
 	return next
 }
 
 func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error {
+	if err := c.observeEvents(ctx, g, now); err != nil {
+		return err
+	}
+	return c.receive(ctx, g, now)
+}
+
+func (c *Goals) observeEvents(ctx context.Context, g *goal.State, now time.Time) error {
 	events, err := c.DB.GoalEvents(ctx, g.Session, g.Cursor)
 	if err != nil {
 		return fmt.Errorf("goal events: %w", err)
 	}
+	turns, err := c.goalTurns(ctx, g, g.WorkWrites...)
+	if err != nil {
+		return err
+	}
+	observeContinuation(g, turns, now)
 	for _, e := range events {
 		g.Cursor = e.Seq
 		switch e.Kind {
 		case "engine_interrupt":
 			g.Change("paused", "owner interrupted", now)
 		case "engine_prompt":
-			if e2 := observePrompt(g, e.Payload, now); e2 != nil {
+			if !turns.owns(e.WriteID) {
+				continue
+			}
+			if e2 := observePrompt(g, turns, e.WriteID, e.Payload, now); e2 != nil {
 				return e2
 			}
 		case "engine_turn_ended":
@@ -316,49 +392,56 @@ func (c *Goals) observe(ctx context.Context, g *goal.State, now time.Time) error
 			if err = json.Unmarshal([]byte(e.Payload), &end); err != nil {
 				return fmt.Errorf("read turn: %w", err)
 			}
-			if !end.Failed || g.Caller == goalOwner || end.Interrupted {
+			if end.Interrupted || turns.answered(e.Answered) && (!end.Failed || g.Caller == goalOwner) {
 				g.End(end.Failed, end.Interrupted, now)
 			}
-		}
-	}
-	return c.receive(ctx, g, now)
-}
-
-func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error {
-	if g.Status == goalWaiting {
-		step, e := c.DB.Step(ctx, g.Dependency)
-		if e != nil {
-			return fmt.Errorf("dependency: %w", e)
-		}
-		if step.End != "" {
-			reason, e2 := c.collectSteps(ctx, g, step.End)
-			if e2 != nil {
-				return e2
-			}
-			g.Change(goalActive, reason, now)
-			g.Dependency = ""
-			g.Ready = true
 		}
 	}
 	return nil
 }
 
-// collectSteps folds any other finished work held during a wait into the same
-// receipt. The receipt and readiness are committed before any prompt is sent.
-func (c *Goals) collectSteps(ctx context.Context, g *goal.State, end string) (string, error) {
-	pending, err := c.DB.PendingSteps(ctx, g.Session)
-	if err != nil {
-		return "", fmt.Errorf("read completed work: %w", err)
+func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error {
+	if g.Status != goalWaiting {
+		return nil
 	}
-	g.Received = append(g.Received, g.Dependency)
-	reason := "received step " + g.Dependency + " " + end
-	for _, row := range pending {
-		if !row.Ended.IsZero() && !slices.Contains(g.Received, row.ID) {
-			g.Received = append(g.Received, row.ID)
-			reason += "; also ended " + row.ID
+	state := "timer"
+	if g.Dependency != "" {
+		step, e := c.DB.Step(ctx, g.Dependency)
+		if e != nil {
+			return fmt.Errorf("dependency: %w", e)
+		}
+		if step.End != "" {
+			g.Received = append(g.Received, g.Dependency)
+			g.Wake("received step "+g.Dependency+" "+step.End, now)
+			return nil
+		}
+		state = "step " + g.Dependency + " running"
+		if step.LoopHeld {
+			state = "step " + g.Dependency + " held"
+		}
+		if step.LoopLimited {
+			state = "step " + g.Dependency + " limited"
 		}
 	}
-	return reason, nil
+	if g.WakeID != "" {
+		w, e := c.readWake(ctx, g.Session, wakeExplicit, g.WakeID)
+		if e != nil {
+			return e
+		}
+		if w == nil {
+			return errors.New("missing Goal wake")
+		}
+		if w.Status != wakePending {
+			return c.receiveDecision(ctx, g, w, now)
+		}
+		// Only the scheduler may settle an explicit wait at its deadline.
+		// A pending record can be a stale snapshot after a failed read.
+		return nil
+	}
+	if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
+		g.Wake("reconsider: "+state, now)
+	}
+	return nil
 }
 
 func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.Time, error) {
@@ -366,7 +449,7 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 	defer c.mu.Unlock()
 	g, err := c.load(ctx, id)
 	if err == nil && g.Settling {
-		return time.Time{}, c.settle(ctx, &g, now)
+		return c.settleDue(ctx, &g, now)
 	}
 	if err != nil || !g.Open() {
 		return time.Time{}, err
@@ -375,16 +458,22 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 	if updateErr := c.advance(ctx, &g, now); updateErr != nil {
 		return time.Time{}, updateErr
 	}
+	g.Settling = needsStop(&g)
 	if g.Revision != version || cursor != g.Cursor {
 		if saveErr := c.save(ctx, &g, version); saveErr != nil {
 			return time.Time{}, saveErr
 		}
 	}
 	if !g.Open() {
-		if g.Status == goalLimited || g.Status == goalCancelled && g.Reason != "step ended" {
-			c.stopLimited(ctx, &g)
+		if g.Settling {
+			return c.settleDue(ctx, &g, now)
 		}
 		return time.Time{}, nil
+	}
+	// A settled Director decision can still be held for access. Keep its
+	// finite fallback even after it leaves the open schedule list.
+	if g.Status == goalWaiting && (g.WakeID == "" || now.Before(g.ReconsiderAt)) {
+		return soonerOf(g.Until, g.ReconsiderAt), nil
 	}
 	if !c.ready(&g) {
 		return g.Until, nil
@@ -396,27 +485,56 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	if ctx.Err() != nil {
 		return errors.Join(ctx.Err())
 	}
-	key := nextGoalPrompt(g)
-	text := g.Prompt(now)
-	var err error
-	if g.Caller == goalOwner {
-		err = c.Manager.DeliverCron(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
-	} else {
-		err = c.Steps.DeliverChildEnd(ctx, DeliverRequest{ID: g.Session, PromptID: key, Text: text})
+	// The reporting turn may have finished between the usage snapshot and
+	// the idle check. Observe its committed usage before spending another turn.
+	version := g.Revision
+	if err := c.account(ctx, g, now); err != nil {
+		return err
 	}
-	if errors.Is(err, ErrSessionBusy) {
+	// Accounting can itself cross the wall limit.
+	now = c.now()
+	g.Expire(now)
+	if !g.Open() {
+		g.Settling = needsStop(g)
+		if err := c.save(ctx, g, version); err != nil {
+			return err
+		}
+		return c.settle(ctx, g, now)
+	}
+	err := c.deliverContinuation(ctx, g, now)
+	if errors.Is(err, ErrSessionBusy) || errors.Is(err, errReceiptRead) {
+		if g.Revision != version {
+			if saveErr := c.save(ctx, g, version); saveErr != nil {
+				return saveErr
+			}
+		}
+		if errors.Is(err, errReceiptRead) {
+			return err
+		}
 		return nil
 	}
-	version := g.Revision
 	if err != nil {
-		g.Change("blocked", err.Error(), now)
+		g.Change(goalBlocked, err.Error(), now)
 	} else {
-		// The prompt event is the durable receipt, even across a crash before save.
+		// Track the queued write even when its start has yet to arrive.
 		if e := c.observe(ctx, g, now); e != nil {
 			return e
 		}
 	}
 	return c.save(ctx, g, version)
+}
+
+func (c *Goals) deliverContinuation(ctx context.Context, g *goal.State, now time.Time) error {
+	// A turn with a provisional charge still occupies the remaining
+	// allowance until its answer resolves the competing reports.
+	if g.TokenBudget > 0 && g.Tokens+g.Allocated >= g.TokenBudget {
+		return ErrSessionBusy
+	}
+	req := DeliverRequest{ID: g.Session, PromptID: nextGoalPrompt(g), Text: g.Prompt(now)}
+	if g.Caller == goalOwner {
+		return c.Manager.deliverGoal(ctx, req)
+	}
+	return c.Steps.DeliverChildEnd(ctx, req)
 }
 
 func nextGoalPrompt(g *goal.State) string {
@@ -449,50 +567,47 @@ func openingGoal(id, caller string, s *v1.GoalSpec, now time.Time) (store.GoalWr
 	return goalWrite(&g, 0)
 }
 
-func (r *stepRun) goalTurn(ctx context.Context, ended session.TurnEnded) (bool, bool) {
-	c := r.goals
-	g, err := c.load(ctx, r.id)
-	if err == nil && g.Open() {
-		err = c.observe(ctx, &g, r.now())
-	}
-	if err != nil {
-		r.finish(ctx, stepLoopEndFailed, "", err.Error())
-		return true, false
-	}
-	if g.ID == "" || g.Status == "complete" {
-		return false, false
-	}
-	c.Wake()
-	if g.Status == goalLimited {
-		return true, true
-	}
-	if g.Status == "blocked" {
-		if len(ended.StructuredOutput) > 0 && !r.Done(ended) {
-			return true, r.checkReturn(ctx, r.round+1, ended)
-		}
-		r.finish(ctx, stepLoopEndFailed, "", g.Reason)
-		return true, false
-	}
-	if ended.IsError && !r.Done(ended) && g.Status == goalActive {
-		return true, r.checkReturn(ctx, r.round+1, ended)
-	}
-	return true, true
-}
-
 func (c *Goals) report(ctx context.Context, g *goal.State, actor string, a goal.Command, now time.Time) error {
 	if actor != "" && actor != a.Session || a.Spec != (goal.Spec{}) {
 		return errors.New("only report on your own goal")
 	}
 	if a.Status == goalWaiting {
-		step, err := c.DB.Step(ctx, a.Dependency)
-		if err != nil || step.Caller != a.Session {
-			return errors.New("name a step you commissioned")
+		if err := c.validateGoalWait(ctx, g.Session, a); err != nil {
+			return err
 		}
 	}
 	if err := g.Report(a, now); err != nil {
 		return fmt.Errorf("goal report: %w", err)
 	}
+	// Late evidence may arrive while an interrupt needs retrying, or
+	// be the first observation of expiry. Preserve that stop and never
+	// adopt an independent turn just because it supplied late evidence.
+	if g.Status == goalLimited || g.Status == goalCancelled {
+		return nil
+	}
 	g.Settling = g.Status == "complete"
+	// An owner tool call with an explicit target has no reporting turn.
+	if actor == "" {
+		return nil
+	}
+	var err error
+	g.WorkWrites, err = c.claimGoalTurn(ctx, g, g.WorkWrites)
+	return err
+}
+
+func (c *Goals) validateGoalWait(ctx context.Context, session string, a goal.Command) error {
+	if a.Dependency != "" {
+		step, err := c.DB.Step(ctx, a.Dependency)
+		if err != nil || step.Caller != a.Session {
+			return errors.New("name a step you commissioned")
+		}
+	}
+	if a.WakeID != "" {
+		w, e := c.readWake(ctx, session, wakeExplicit, a.WakeID)
+		if e != nil || w == nil || w.Status != wakePending || w.Goal != "" {
+			return errors.New("select a pending wake from this session")
+		}
+	}
 	return nil
 }
 
@@ -508,27 +623,32 @@ func (m *Manager) goalBusy(id string) bool {
 }
 
 func (c *Goals) account(ctx context.Context, g *goal.State, now time.Time) error {
-	usage, err := c.Manager.nativeUsage.GoalUsage(ctx, g.Session, g.Started.UnixMilli())
+	usage, err := c.goalUsage(ctx, g, g.WorkWrites...)
 	if err != nil {
 		return fmt.Errorf("goal usage: %w", err)
 	}
+	// Usage may arrive without another session event. Reservations read
+	// the saved snapshot and must see the same remaining allowance.
+	if g.Tokens != usage.Tokens || g.Requests != usage.Requests || g.Incomplete != usage.Incomplete ||
+		(g.Billed == nil) != (usage.Billed == nil) || g.Billed != nil && *g.Billed != *usage.Billed {
+		g.Revision++
+	}
 	g.Tokens, g.Requests, g.Billed, g.Incomplete = usage.Tokens, usage.Requests, usage.Billed, usage.Incomplete
-	if g.Open() && g.TokenBudget > 0 && g.Tokens+g.Allocated >= g.TokenBudget {
+	if g.Open() && g.TokenBudget > 0 && g.Tokens-usage.ProvisionalTokens+g.Allocated >= g.TokenBudget {
 		g.Change(goalLimited, "token budget exhausted", now)
 	}
 	return nil
 }
 
-func (c *Goals) stopLimited(ctx context.Context, g *goal.State) {
-	var err error
+func needsStop(g *goal.State) bool {
+	return g.Status == goalLimited || g.Status == goalCancelled && g.Reason != "step ended"
+}
+
+func (c *Goals) stopLimited(ctx context.Context, g *goal.State) error {
 	if g.Caller != goalOwner {
-		err = c.Steps.Stop(ctx, g.Session)
-	} else if c.Manager.goalBusy(g.Session) {
-		err = c.Manager.Interrupt(ctx, g.Session)
+		return c.Steps.Stop(ctx, g.Session)
 	}
-	if err != nil {
-		c.Logger.WarnContext(ctx, "stop limited goal", "session", g.Session, "err", err)
-	}
+	return c.interruptGoal(ctx, g, g.WorkWrites...)
 }
 
 // Absorb consumes redundant wakes when the Goal already owns the corresponding continuation.
@@ -540,16 +660,13 @@ func (c *Goals) Absorb(ctx context.Context, req DeliverRequest, cron bool) (bool
 		}
 		return false, err
 	}
-	if !cron && g.Dependency != "" && req.PromptID == "step:"+g.Dependency {
+	if !cron && g.Open() && g.Dependency != "" && req.PromptID == "step:"+g.Dependency {
 		return true, nil
 	}
 	for _, id := range g.Received {
 		if req.PromptID == "step:"+id {
 			return true, nil
 		}
-	}
-	if g.Open() && (cron || g.Status != goalActive) {
-		return false, ErrSessionBusy
 	}
 	if cron {
 		return false, nil
@@ -797,15 +914,37 @@ func (c *Goals) permitted(ctx context.Context, actor string) bool {
 	return c.Steps.deliveryAllowed != nil && c.Steps.deliveryAllowed(ctx, actor)
 }
 
+// A start receipt can arrive without another event waking the scheduler.
+func (c *Goals) settleDue(ctx context.Context, g *goal.State, now time.Time) (time.Time, error) {
+	err := c.settle(ctx, g, now)
+	if err == nil && g.Settling && needsStop(g) {
+		return c.now().Add(callerEventRetry), nil
+	}
+	return time.Time{}, err
+}
+
 func (c *Goals) settle(ctx context.Context, g *goal.State, now time.Time) error {
-	if c.Manager.goalBusy(g.Session) {
+	// Closing the mandate and stopping its turn span a store commit
+	// and a provider call. Keep the closed Goal selectable until both succeed.
+	version := g.Revision // Final usage may also change the in-memory revision.
+	var err error
+	switch {
+	case needsStop(g):
+		err = c.stopLimited(ctx, g)
+	case c.Manager.goalBusy(g.Session):
+		return nil
+	default:
+		err = c.account(ctx, g, now)
+	}
+	if errors.Is(err, errGoalStartPending) {
 		return nil
 	}
-	if err := c.account(ctx, g, now); err != nil {
+	if err != nil {
 		return err
 	}
+	delete(c.turnIndex, g.Session)
 	g.Settling = false
-	return c.save(ctx, g, g.Revision)
+	return c.save(ctx, g, version)
 }
 
 func (c *Goals) establish(
@@ -822,6 +961,9 @@ func (c *Goals) establish(
 	if g.Open() {
 		return amendGoal(g, a, now)
 	}
+	if g.Settling && needsStop(g) {
+		return errors.New("the previous Goal is still stopping, retry goal_set after settlement")
+	}
 	if row.Kind != store.KindEngine {
 		return errors.New("commission a step goal at step_start")
 	}
@@ -835,14 +977,35 @@ func (c *Goals) establish(
 		return fmt.Errorf("goal cursor: %w", err)
 	}
 	g.Cursor = cursor
-	g.Ready = row.State != string(protocol.StateWorking)
-	return errors.Join(g.Set(a.Session, goalOwner, a.Spec, now))
+	g.Ready = true
+	return c.setOwnerGoal(ctx, g, actor, a, now)
 }
 func (c *Goals) ready(g *goal.State) bool {
-	return g.Status == goalActive && g.Ready && !c.Manager.goalBusy(g.Session) && !c.Manager.waitingAttach(g.Session)
+	return g.Status == goalActive && g.Ready && g.QueuedWrite == "" && !c.Manager.goalBusy(g.Session) &&
+		!c.Manager.waitingAttach(g.Session)
 }
 
-func observePrompt(g *goal.State, payload string, now time.Time) error {
+// A queued owner continuation can still be discarded. Retain the write
+// across cursor advances and restarts until a start or answer consumes it.
+func observeContinuation(g *goal.State, turns goalTurns, now time.Time) {
+	id := g.QueuedWrite
+	if id == "" {
+		return
+	}
+	if turns.owns(id) && turns.pending[id] != 0 && !slices.Contains(turns.running, id) {
+		return
+	}
+	g.QueuedWrite = ""
+	if !turns.owns(id) {
+		g.Revision++
+		return
+	}
+	g.Continuations++
+	g.Ready = false
+	g.Change(g.Status, "continued", now)
+}
+
+func observePrompt(g *goal.State, turns goalTurns, write, payload string, now time.Time) error {
 	var prompt struct {
 		ID     string `json:"promptId"`
 		Sender string `json:"sender"`
@@ -852,8 +1015,9 @@ func observePrompt(g *goal.State, payload string, now time.Time) error {
 	}
 	if (prompt.Sender == store.PromptSenderCron || prompt.Sender == store.PromptSenderEvent) &&
 		prompt.ID == nextGoalPrompt(g) {
-		g.Continuations++
-		g.Change(g.Status, "continued", now)
+		g.QueuedWrite = write
+		observeContinuation(g, turns, now)
+		return nil
 	}
 	g.Ready = false
 	return nil

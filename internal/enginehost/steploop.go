@@ -23,6 +23,7 @@ import (
 // client-chosen id of the prompt, and empty when it carries none. Loop, when set, is the step's loop state, stored in
 // the one write that stores the prompt, so a restart never finds the one without the other.
 type StepPrompt struct {
+	After    int64
 	Text     string
 	Sender   string
 	Round    int
@@ -101,7 +102,7 @@ const (
 // sent back to restore it. A read-only step's done return passes on its schema check alone. A nil cleanup has nothing
 // to run. The run reads now as its clock, time.Now when now is nil. prompt is the step's first prompt. wake is called
 // once each stored end or usage-limit hold, after each prompt the run sends its session and after each resume of a
-// limited run, so a caller event that waited on the step is offered again, and a nil wake does nothing.
+// limited run, and when a busy loop becomes available to a waiting sender. A nil wake does nothing.
 type stepRunConfig struct {
 	goals *Goals
 	// closing closes when the Steps that runs the step's loop closes. A step's end bounds its work on its host by it, so
@@ -164,6 +165,14 @@ type stepRun struct {
 
 	returns chan session.TurnEnded
 	exits   chan string
+
+	// A failed read leaves the last turn undecided. Only run arms and consumes
+	// its retry. A later prompt or turn supersedes it, as on re-adoption.
+	afterReadError func(time.Duration) <-chan time.Time
+	retryAt        <-chan time.Time
+	replay         func() bool
+	// An automatic prompt must not supersede a final return awaiting a Goal read.
+	retryFinal bool
 	// restarting is set before an exit that ends the step engine_restarted is handed to exits (see ExitedRestarted), so that run ends
 	// the step engine_restarted once it takes that exit.
 	restarting atomic.Bool
@@ -205,8 +214,11 @@ type stepRun struct {
 	ended chan struct{}
 	// runDone is closed when run returns, so Return and Exited never wait on a run that will not drain them.
 	runDone chan struct{}
-	// calls hands owner actions to run, which runs each in its goroutine and replies with its error.
-	calls chan stepOwnerCall
+	// Owner actions wait for cleanup. Automatic deliveries release the scheduler before host cleanup.
+	calls      chan stepOwnerCall
+	deliveries chan stepDelivery
+	// redeliver asks the loop to wake senders when it can take an event again.
+	redeliver chan struct{}
 	// held is set when a hold lands. A held run's turn ends are no round. Run sets it and Steps.Held reads it.
 	held atomic.Bool
 	once sync.Once
@@ -231,6 +243,10 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 		ended:         make(chan struct{}),
 		runDone:       make(chan struct{}),
 		calls:         make(chan stepOwnerCall),
+		deliveries:    make(chan stepDelivery),
+		redeliver:     make(chan struct{}, 1),
+
+		afterReadError: time.After,
 	}
 }
 
@@ -304,21 +320,28 @@ func (r *stepRun) run(ctx context.Context) {
 	if r.restore != nil && !r.resume(ctx, *r.restore) {
 		return
 	}
-	for {
+	for !isClosed(r.ended) {
+		redeliver := r.redeliver
+		if r.pendingReturn() {
+			redeliver = nil
+		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-redeliver:
+			r.wakeCaller()
+		case <-r.retryAt:
+			if !r.replayRead() {
+				return
+			}
 		case reason := <-r.exits:
 			if !r.exitReceived(ctx, reason) {
 				return
 			}
 		case call := <-r.calls:
 			call.reply <- call.act(ctx)
-			select {
-			case <-r.ended:
-				return
-			default:
-			}
+		case call := <-r.deliveries:
+			r.deliver(ctx, call)
 		case ended := <-r.returns:
 			if !r.turnEnded(ctx, ended) {
 				return
@@ -402,18 +425,41 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	return r.turnEnded(ctx, ended)
 }
 
+func (r *stepRun) retryRead(ctx context.Context, err error, replay func() bool) {
+	r.logger.ErrorContext(ctx, "retry step turn read", "step", r.id, "err", err)
+	r.retryAt = r.afterReadError(callerEventRetry)
+	r.replay = replay
+}
+
+// A session can start another turn on its own. Let that turn take precedence
+// even if the timer wins the select against its queued return.
+func (r *stepRun) replayRead() bool {
+	replay := r.replay
+	r.clearReadRetry()
+	return r.turning.Load() || len(r.returns) > 0 || replay()
+}
+
+func (r *stepRun) clearReadRetry() {
+	r.retryAt, r.replay, r.retryFinal = nil, nil, false
+}
+
 // awaitingWork keeps a non-final return open while a child runs or its end is still owed.
-// On read failure the next turn checks again, since ending a step cannot be undone.
-func (r *stepRun) awaitingWork(ctx context.Context, value json.RawMessage) bool {
+// An unreadable wait needs a retry since there may be no further event to wake the step.
+func (r *stepRun) awaitingWork(ctx context.Context, value json.RawMessage) (bool, error) {
 	if r.Done(session.TurnEnded{StructuredOutput: value}) {
-		return false
+		return false, nil
+	}
+	if r.goals != nil && !r.delivery && len(value) == 0 {
+		waiting, err := r.goals.awaitingWake(ctx, r.id)
+		if err != nil || waiting {
+			return waiting, err
+		}
 	}
 	open, err := r.store.PendingSteps(ctx, r.id)
 	if err != nil {
-		r.logger.ErrorContext(ctx, "read open work of step", "step", r.id, "err", err)
-		return true
+		return false, fmt.Errorf("read open work of step: %w", err)
 	}
-	return len(open) > 0
+	return len(open) > 0, nil
 }
 
 // resumeReturn takes up a step whose latest return is stored and covered by its turn end, so nothing has been sent
@@ -422,7 +468,12 @@ func (r *stepRun) awaitingWork(ctx context.Context, value json.RawMessage) bool 
 // the round sent back before them, whose key the row stores. A done return ends the step done, and any other return
 // ends it returned. A delivery execution's return is settled by resumeDelivery. It reports whether the run goes on.
 func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
-	if r.awaitingWork(ctx, json.RawMessage(row.Result)) {
+	waiting, err := r.awaitingWork(ctx, json.RawMessage(row.Result))
+	if err != nil {
+		r.retryRead(ctx, err, func() bool { return r.resumeReturn(ctx, row) })
+		return true
+	}
+	if waiting {
 		return true
 	}
 	if r.delivery {
@@ -433,7 +484,7 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 		return r.retry(ctx, row.LoopRound, checks)
 	}
 	var head stepReturnHead
-	if err := json.Unmarshal([]byte(row.Result), &head); err != nil {
+	if err = json.Unmarshal([]byte(row.Result), &head); err != nil {
 		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("read status of step %s: %v", r.id, err))
 		return false
 	}
@@ -452,6 +503,7 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 // checkReturn checks, and a turn that ended in error with no structured return fails its turn check there. It reports
 // whether the run goes on.
 func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
+	r.clearReadRetry()
 	if limited, goOn := r.limitTurn(ctx); limited {
 		return goOn
 	}
@@ -470,12 +522,22 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if owner != "" {
 		return goesOn(r.continueStep(ctx, StepPrompt{Text: owner, Sender: store.PromptSenderOwner}))
 	}
+	return r.resolveTurn(ctx, ended)
+}
+
+// resolveTurn can be replayed on a failed read without consuming limit or owner state twice.
+func (r *stepRun) resolveTurn(ctx context.Context, ended session.TurnEnded) bool {
 	if r.goals != nil {
 		if held, goOn := r.goalTurn(ctx, ended); held {
 			return goOn
 		}
 	}
-	if r.awaitingWork(ctx, ended.StructuredOutput) {
+	waiting, err := r.awaitingWork(ctx, ended.StructuredOutput)
+	if err != nil {
+		r.retryRead(ctx, err, func() bool { return r.resolveTurn(ctx, ended) })
+		return true
+	}
+	if waiting {
 		return true
 	}
 	return r.checkReturn(ctx, r.round+1, ended)
@@ -582,15 +644,26 @@ func (r *stepRun) continueStep(ctx context.Context, prompt StepPrompt) error {
 	if !r.mayContinue(ctx) {
 		return r.refuseContinuation(ctx)
 	}
+	err := r.sendPrompt(ctx, prompt)
+	if err != nil {
+		r.finishFault(ctx, store.StepFaultContinue, err.Error())
+	}
+	return err
+}
+
+// sendPrompt only supersedes an undecided turn once the session accepts the prompt.
+func (r *stepRun) sendPrompt(ctx context.Context, prompt StepPrompt) error {
 	r.ownerSpoke(prompt)
-	r.setStage(store.StepStageTurn)
 	loop := r.loopState()
+	if loop.Stage != store.StepStageTurn {
+		loop.Stage, loop.StageFrom = store.StepStageTurn, r.now()
+	}
 	prompt.Loop = &loop
 	if err := r.sessions.Continue(ctx, r.id, prompt); err != nil {
-		err = fmt.Errorf("continue step %s: %w", r.id, err)
-		r.finishFault(ctx, store.StepFaultContinue, err.Error())
-		return err
+		return fmt.Errorf("continue step %s: %w", r.id, err)
 	}
+	r.stage, r.stageFrom = loop.Stage, loop.StageFrom
+	r.clearReadRetry()
 	r.wakeCaller()
 	return nil
 }
@@ -912,6 +985,12 @@ func (r *stepRun) finishFault(ctx context.Context, fault, reason string) {
 // finishEnd can act on it. A ctx that has ended stores no end, so finishEnd does nothing then. It reports whether this
 // call acted.
 func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
+	return r.finishAndReply(ctx, stepEnd, nil)
+}
+
+// finishAndReply calls reply, if supplied, after attempting to store the end
+// and before host work. If it returns false the caller still owes the reply.
+func (r *stepRun) finishAndReply(ctx context.Context, stepEnd store.StepEnd, reply func()) bool {
 	if ctx.Err() != nil {
 		return false
 	}
@@ -921,11 +1000,20 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 	acted := false
 	r.once.Do(func() {
 		acted = true
-		defer close(r.ended)
+		defer func() {
+			close(r.ended)
+			// An event offered during cleanup could have missed the wake at commit.
+			if len(r.redeliver) != 0 {
+				r.wakeCaller()
+			}
+		}()
 		if err := r.writer.Commit(ctx, r.id, stepEnd); err != nil {
 			r.logger.ErrorContext(ctx, "record step end", "step", r.id, "err", err)
 		} else {
 			r.wakeCaller()
+		}
+		if reply != nil {
+			reply()
 		}
 		// The session's stop and the worktree's removal run on the step's host, which may not answer while orreryd shuts
 		// down, so they end when the Steps closes: the end above is stored whatever happens to them.

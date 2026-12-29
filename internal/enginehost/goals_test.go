@@ -1,7 +1,6 @@
 package enginehost
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -51,7 +50,7 @@ func TestGoalRecordedDispatch(t *testing.T) {
 	}
 }
 
-func TestGoalCronHold(t *testing.T) {
+func TestGoalScopedHold(t *testing.T) {
 	t.Parallel()
 	db, _ := openStore(t)
 	const id = "watchdog"
@@ -70,8 +69,8 @@ func TestGoalCronHold(t *testing.T) {
 	}
 	for _, key := range []string{"cron:watch", "step:independent"} {
 		skip, err := c.Absorb(ctx, DeliverRequest{ID: id, PromptID: key}, key == "cron:watch")
-		if skip || !errors.Is(err, ErrSessionBusy) {
-			t.Fatalf("%s lost %v %v", key, skip, err)
+		if skip || err != nil {
+			t.Fatalf("%s held %v %v", key, skip, err)
 		}
 	}
 	version := g.Revision

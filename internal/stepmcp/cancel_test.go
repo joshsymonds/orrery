@@ -78,6 +78,15 @@ func (d *heldDaemon) ResumeStep(
 	return connect.NewResponse(&v1.ResumeStepResponse{}), nil
 }
 
+func (d *heldDaemon) ApplyGoal(
+	ctx context.Context, req *connect.Request[v1.ApplyGoalRequest],
+) (*connect.Response[v1.ApplyGoalResponse], error) {
+	if err := d.hold(ctx, req.Msg.Tool); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.ApplyGoalResponse{}), nil
+}
+
 // clientConn is a go-sdk client connected over pipes to a Serve. Calling cancel ends the serving's context, and closing
 // input ends the server's input. served closes once Serve has returned, and serveErr holds Serve's result from then on.
 type clientConn struct {
@@ -145,12 +154,14 @@ func TestCancelLeavesAMutatingCallRunning(t *testing.T) {
 		{tool: "step_start", arguments: `{"prompt":"p","workspace":"/work/demo"}`},
 		{tool: "step_stop", arguments: `{"id":"step-1"}`},
 		{tool: "step_resume", arguments: `{"id":"step-1"}`},
+		{tool: "wake_when", arguments: `{"id":"wait","steps":["step-1"]}`},
+		{tool: "wake_cancel", arguments: `{"id":"wait"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool, func(t *testing.T) {
 			t.Parallel()
 			daemon := newHeldDaemon()
-			server, err := NewServer(daemon)
+			server, err := NewServer(daemon, WithGoals(daemon), WithPlacement(nil, true))
 			if err != nil {
 				t.Fatalf("NewServer: %v", err)
 			}

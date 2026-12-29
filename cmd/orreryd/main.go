@@ -1308,9 +1308,10 @@ func startSessions(
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.delivery = newDelivery(st, host.steps, stateDir, hostName, opts, logger)
-		host.delivery.DirectorEvent = host.manager.Deliver
 		host.delivery.Scheduler, host.delivery.ShipperChat = haiku, haiku
-		host.wireGoals(st, stateDir, logger)
+		if err := host.wireGoals(ctx, st, stateDir, logger); err != nil {
+			return nil, fmt.Errorf("prepare caller wakes: %w", err)
+		}
 		host.wireStore(st, opts.clientParts, opts.fleet)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
@@ -1347,16 +1348,27 @@ func startSessions(
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 
-func (h *sessionHost) wireGoals(st *store.Store, stateDir string, logger *slog.Logger) {
+func (h *sessionHost) wireGoals(ctx context.Context, st *store.Store, stateDir string, logger *slog.Logger) error {
 	h.cron.Goals = &enginehost.Goals{
-		DB:       st,
-		Steps:    h.steps,
-		Manager:  h.manager,
-		StateDir: stateDir,
-		Wake:     h.cron.Changed,
-		Logger:   logger,
+		DB:           st,
+		Steps:        h.steps,
+		Manager:      h.manager,
+		StateDir:     stateDir,
+		Wake:         h.cron.Changed,
+		Command:      h.delivery.WakeCommandResult,
+		CommandScope: h.delivery.WakeCommandScope,
+		CommandPass:  h.delivery.NewWakeCommandCache(),
+		Design:       h.delivery.WakeDesign,
+		DeliverEvent: h.manager.Deliver,
+		WakeCaller:   h.callerEvents.Wake,
+		Logger:       logger,
 	}
 	h.steps.Goals = h.cron.Goals
+	h.delivery.DirectorEvent = h.manager.Deliver
+	h.delivery.CommandPending = h.cron.Goals.CommandPending
+	h.delivery.CommandChanged = h.cron.Changed
+	h.delivery.DesignChanged = h.cron.Changed
+	return errors.Join(h.cron.PrepareWakes(ctx))
 }
 
 // newDelivery returns the delivery controller over st, whose alerts reach the owner's inbox and devices.

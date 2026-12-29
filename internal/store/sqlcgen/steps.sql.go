@@ -276,6 +276,7 @@ WHERE NOT EXISTS (
       AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = $1
       AND prompts.seq = (SELECT MAX(newest.seq) FROM events AS newest
                          WHERE newest.session_id = prompts.session_id AND newest.kind = 'engine_prompt'
+                           AND orrery_internal.project_json(newest.payload)->>'sender' = 'event'
                            AND (orrery_internal.project_json(newest.payload) #>> '{promptId}') = $1)
       AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
       AND EXISTS (
@@ -732,6 +733,7 @@ SELECT pending_steps.id, pending_steps.caller, pending_steps.started, pending_st
        sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
 FROM pending_steps JOIN sessions ON sessions.id = pending_steps.caller
 WHERE pending_steps.end_value <> ''
+  AND NOT EXISTS (SELECT 1 FROM scheduling_records WHERE key='held-step/' || pending_steps.id)
 ORDER BY pending_steps.ended, pending_steps.id
 `
 
@@ -1014,7 +1016,13 @@ func (q *Queries) SetStepPurpose(ctx context.Context, arg SetStepPurposeParams) 
 
 const unmarkEventOfWrite = `-- name: UnmarkEventOfWrite :exec
 DELETE FROM caller_events
-WHERE caller_events.session = $1 AND caller_events.event IN (
+WHERE caller_events.session = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM caller_events AS aggregate_mark
+    WHERE caller_events.event LIKE 'step:%' AND aggregate_mark.session = caller_events.session
+      AND aggregate_mark.event = 'aggregate/' || caller_events.event
+  )
+  AND caller_events.event IN (
     SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt'
       AND prompts.write_id <> '' AND prompts.write_id = $2
@@ -1035,7 +1043,13 @@ func (q *Queries) UnmarkEventOfWrite(ctx context.Context, arg UnmarkEventOfWrite
 
 const unmarkUnstartedEvents = `-- name: UnmarkUnstartedEvents :exec
 DELETE FROM caller_events
-WHERE caller_events.session = $1 AND caller_events.event IN (
+WHERE caller_events.session = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM caller_events AS aggregate_mark
+    WHERE caller_events.event LIKE 'step:%' AND aggregate_mark.session = caller_events.session
+      AND aggregate_mark.event = 'aggregate/' || caller_events.event
+  )
+  AND caller_events.event IN (
     SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
       AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
@@ -1055,7 +1069,13 @@ func (q *Queries) UnmarkUnstartedEvents(ctx context.Context, id string) error {
 }
 
 const updateStepEnd = `-- name: UpdateStepEnd :exec
-UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6
+WITH finished AS (
+    UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6
+    RETURNING id, caller
+)
+INSERT INTO scheduling_records (key, version, data)
+SELECT 'step-clock/' || id, 1, convert_to(($7::bigint)::text, 'UTF8')
+FROM finished WHERE caller <> ''
 `
 
 type UpdateStepEndParams struct {
@@ -1065,8 +1085,11 @@ type UpdateStepEndParams struct {
 	Fault    string
 	Ended    int64
 	ID       string
+	Millis   int64
 }
 
+// Keep the public seconds field readable by older binaries. Only the wake
+// scheduler needs the fractional part, even for registration after the end.
 func (q *Queries) UpdateStepEnd(ctx context.Context, arg UpdateStepEndParams) error {
 	_, err := q.db.ExecContext(ctx, updateStepEnd,
 		arg.EndValue,
@@ -1075,6 +1098,7 @@ func (q *Queries) UpdateStepEnd(ctx context.Context, arg UpdateStepEndParams) er
 		arg.Fault,
 		arg.Ended,
 		arg.ID,
+		arg.Millis,
 	)
 	return err
 }

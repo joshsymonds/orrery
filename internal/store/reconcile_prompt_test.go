@@ -67,7 +67,11 @@ func TestEngineReconcilePromptPersistsOnlyTheAcceptedCarry(t *testing.T) {
 	if got := owedWriteIDs(ctx, t, s, "e1"); !slices.Equal(got, []string{"a", "c", "live"}) {
 		t.Errorf("owed = %v, want a, c and live", got)
 	}
-	want := []HolderPrompt{{"a", "message a"}, {"c", "message c"}, {"live", "message live"}}
+	want := []HolderPrompt{
+		{WriteID: "a", Text: "message a"},
+		{WriteID: "c", Text: "message c"},
+		{WriteID: "live", Text: "message live"},
+	}
 	if got := holderPrompts(ctx, t, s); !slices.Equal(got, want) {
 		t.Errorf("holder prompts = %v, want %v", got, want)
 	}

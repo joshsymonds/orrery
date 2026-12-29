@@ -108,7 +108,7 @@ func TestPromptThatFailsToSendIsNotCounted(t *testing.T) {
 func TestUnansweredPromptsAnswerBeforeSendIsNotCounted(t *testing.T) {
 	t.Parallel()
 	unanswered := newUnansweredPrompts()
-	unanswered.answer([]string{"early"})
+	unanswered.answer([]string{"early"}, false)
 	unanswered.sent("early")
 	unanswered.sent("later")
 	if got := unanswered.count(); got != 1 {

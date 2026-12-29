@@ -108,7 +108,15 @@ ORDER BY events.seq DESC
 LIMIT 1;
 
 -- name: UpdateStepEnd :exec
-UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6;
+WITH finished AS (
+    UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $5 WHERE id = $6
+    RETURNING id, caller
+)
+-- Keep the public seconds field readable by older binaries. Only the wake
+-- scheduler needs the fractional part, even for registration after the end.
+INSERT INTO scheduling_records (key, version, data)
+SELECT 'step-clock/' || id, 1, convert_to((sqlc.arg(millis)::bigint)::text, 'UTF8')
+FROM finished WHERE caller <> '';
 
 -- name: RenameStepHosts :execrows
 UPDATE steps SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
@@ -185,6 +193,7 @@ WHERE NOT EXISTS (
       AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = sqlc.arg(event)
       AND prompts.seq = (SELECT MAX(newest.seq) FROM events AS newest
                          WHERE newest.session_id = prompts.session_id AND newest.kind = 'engine_prompt'
+                           AND orrery_internal.project_json(newest.payload)->>'sender' = 'event'
                            AND (orrery_internal.project_json(newest.payload) #>> '{promptId}') = sqlc.arg(event))
       AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
       AND EXISTS (
@@ -202,7 +211,13 @@ SELECT COUNT(*) FROM caller_events WHERE event = $1 AND session = $2;
 
 -- name: UnmarkEventOfWrite :exec
 DELETE FROM caller_events
-WHERE caller_events.session = sqlc.arg(session_id) AND caller_events.event IN (
+WHERE caller_events.session = sqlc.arg(session_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM caller_events AS aggregate_mark
+    WHERE caller_events.event LIKE 'step:%' AND aggregate_mark.session = caller_events.session
+      AND aggregate_mark.event = 'aggregate/' || caller_events.event
+  )
+  AND caller_events.event IN (
     SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(session_id) AND prompts.kind = 'engine_prompt'
       AND prompts.write_id <> '' AND prompts.write_id = sqlc.arg(write_id)
@@ -212,7 +227,13 @@ WHERE caller_events.session = sqlc.arg(session_id) AND caller_events.event IN (
 
 -- name: UnmarkUnstartedEvents :exec
 DELETE FROM caller_events
-WHERE caller_events.session = sqlc.arg(id) AND caller_events.event IN (
+WHERE caller_events.session = sqlc.arg(id)
+  AND NOT EXISTS (
+    SELECT 1 FROM caller_events AS aggregate_mark
+    WHERE caller_events.event LIKE 'step:%' AND aggregate_mark.session = caller_events.session
+      AND aggregate_mark.event = 'aggregate/' || caller_events.event
+  )
+  AND caller_events.event IN (
     SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
       AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
@@ -233,4 +254,5 @@ SELECT sqlc.embed(pending_steps), sessions.id AS caller_id, sessions.kind AS cal
        sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
 FROM pending_steps JOIN sessions ON sessions.id = pending_steps.caller
 WHERE pending_steps.end_value <> ''
+  AND NOT EXISTS (SELECT 1 FROM scheduling_records WHERE key='held-step/' || pending_steps.id)
 ORDER BY pending_steps.ended, pending_steps.id;

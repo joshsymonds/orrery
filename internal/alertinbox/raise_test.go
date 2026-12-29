@@ -64,18 +64,22 @@ func newHarness(t *testing.T, devices ...string) *harness {
 		t: t, ctx: ctx, store: s, registry: clientinboxtest.NewRegistry(), queue: clientinboxtest.NewQueue(),
 		relay: alertinboxtest.NewRelay(), clock: time.Unix(testStart, 0),
 	}
-	users := &clientinboxtest.Users{}
-	users.SetUsers([]string{testOwner})
 	for _, device := range devices {
 		h.registry.SetDevice(&orreryv1.Device{Id: device, User: testOwner})
 	}
-	h.inbox = alertinbox.New(alertinbox.Config{
+	h.inbox = h.newInbox(s)
+	return h
+}
+
+func (h *harness) newInbox(s alertinbox.Store) *alertinbox.Inbox {
+	users := &clientinboxtest.Users{}
+	users.SetUsers([]string{testOwner})
+	return alertinbox.New(alertinbox.Config{
 		Host: testHost, Registry: h.registry, Queue: h.queue, Users: users, Store: s, Relay: h.relay,
 		Now:    func() time.Time { return h.clock },
 		After:  func(time.Duration, func()) func() bool { return func() bool { return false } },
 		Logger: slog.New(slog.DiscardHandler),
 	})
-	return h
 }
 
 // advance moves the fake clock forward by d.
@@ -201,6 +205,53 @@ func TestAlertSupersededByKey(t *testing.T) {
 	for _, device := range want {
 		if _, ok := h.queuedItem(device, clientinbox.ItemAlert, newer.ID); !ok {
 			t.Errorf("device %s was not queued the newer alert", device)
+		}
+	}
+}
+
+type countingStore struct {
+	alertinbox.Store
+	scans int
+	rows  int
+}
+
+func (s *countingStore) OpenAlerts(ctx context.Context) ([]store.AlertRow, error) {
+	open, err := s.Store.OpenAlerts(ctx)
+	s.scans++
+	s.rows += len(open)
+	return open, err
+}
+
+func TestRaiseSessionEventsWithoutScanningOpenAlerts(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, webDevice)
+	s := &countingStore{Store: h.store}
+	h.inbox = h.newInbox(s)
+	key := notice.Key{Session: "s1"}
+	var ids [8]string
+	for i := range ids {
+		ids[i] = alertinbox.MintEventID()
+		h.raise(alertOf(ids[i], key))
+	}
+	if s.scans != 0 {
+		t.Errorf("raising events scanned %d rows in %d OpenAlerts calls, want no calls", s.rows, s.scans)
+	}
+
+	// Ordinary session updates replace each other and leave every event open until Seen.
+	h.raise(alertOf("n-older", key))
+	h.raise(alertOf("n-newer", key))
+	if got := h.alertRow("n-older").ClearedReason; got != "superseded" {
+		t.Errorf("older session alert cleared for %q, want superseded", got)
+	}
+	for _, id := range ids {
+		if item, ok := h.queuedItem(webDevice, clientinbox.ItemAlert, id); !ok || item.Settled {
+			t.Errorf("event %s missing from the device queue or already settled", id)
+		}
+	}
+	h.inbox.SeenKey(h.ctx, key, h.now())
+	for _, id := range ids {
+		if got := h.alertRow(id).ClearedReason; got != "seen" {
+			t.Errorf("event %s cleared for %q, want seen", id, got)
 		}
 	}
 }

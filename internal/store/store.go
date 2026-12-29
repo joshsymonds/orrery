@@ -25,6 +25,7 @@ const readConns = 4
 
 // Store is an open controller store.
 type Store struct {
+	wakeChanges                 wakeChanges
 	db, read, routingRead       *pool
 	promptWriter, receiptWriter *pool
 

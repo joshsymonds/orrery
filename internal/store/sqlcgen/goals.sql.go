@@ -7,6 +7,9 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const createGoal = `-- name: CreateGoal :execrows
@@ -51,7 +54,7 @@ func (q *Queries) GoalCursor(ctx context.Context, sessionID string) (int64, erro
 }
 
 const goalEvents = `-- name: GoalEvents :many
-SELECT seq, kind, payload FROM events WHERE session_id = $1 AND seq > $2
+SELECT seq, kind, payload, write_id, answered FROM events WHERE session_id = $1 AND seq > $2
 AND kind IN ('engine_turn_ended','engine_interrupt','engine_prompt') ORDER BY seq
 `
 
@@ -61,9 +64,11 @@ type GoalEventsParams struct {
 }
 
 type GoalEventsRow struct {
-	Seq     int64
-	Kind    string
-	Payload string
+	Seq      int64
+	Kind     string
+	Payload  string
+	WriteID  string
+	Answered sql.NullString
 }
 
 func (q *Queries) GoalEvents(ctx context.Context, arg GoalEventsParams) ([]GoalEventsRow, error) {
@@ -75,7 +80,13 @@ func (q *Queries) GoalEvents(ctx context.Context, arg GoalEventsParams) ([]GoalE
 	var items []GoalEventsRow
 	for rows.Next() {
 		var i GoalEventsRow
-		if err := rows.Scan(&i.Seq, &i.Kind, &i.Payload); err != nil {
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.Payload,
+			&i.WriteID,
+			&i.Answered,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -87,6 +98,23 @@ func (q *Queries) GoalEvents(ctx context.Context, arg GoalEventsParams) ([]GoalE
 		return nil, err
 	}
 	return items, nil
+}
+
+const goalInstructionWrite = `-- name: GoalInstructionWrite :one
+SELECT write_id FROM events
+WHERE session_id = $1 AND seq = $2 AND kind = 'engine_prompt' AND write_id <> ''
+`
+
+type GoalInstructionWriteParams struct {
+	SessionID string
+	Seq       int64
+}
+
+func (q *Queries) GoalInstructionWrite(ctx context.Context, arg GoalInstructionWriteParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, goalInstructionWrite, arg.SessionID, arg.Seq)
+	var write_id string
+	err := row.Scan(&write_id)
+	return write_id, err
 }
 
 const goalLaunch = `-- name: GoalLaunch :one
@@ -118,6 +146,188 @@ func (q *Queries) GoalSessions(ctx context.Context, includeAll bool) ([]string, 
 			return nil, err
 		}
 		items = append(items, session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const goalSnapshots = `-- name: GoalSnapshots :many
+SELECT session_id, data FROM goals WHERE session_id = ANY($1::text[])
+`
+
+type GoalSnapshotsRow struct {
+	SessionID string
+	Data      []byte
+}
+
+func (q *Queries) GoalSnapshots(ctx context.Context, ids []string) ([]GoalSnapshotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, goalSnapshots, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GoalSnapshotsRow
+	for rows.Next() {
+		var i GoalSnapshotsRow
+		if err := rows.Scan(&i.SessionID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const goalTurnDelta = `-- name: GoalTurnDelta :many
+WITH changes AS (
+    SELECT 0::bigint AS seq, unnest($2::text[]) AS write_id,
+           NULL::text AS answered, ''::text AS sender, ''::text AS prompt_id
+    UNION ALL
+    SELECT e.seq, e.write_id, e.answered,
+           CASE WHEN e.kind = 'engine_prompt' THEN COALESCE(orrery_internal.project_json(e.payload)->>'sender', '') ELSE '' END,
+           CASE WHEN e.kind = 'engine_prompt' THEN COALESCE(orrery_internal.project_json(e.payload)->>'promptId', '') ELSE '' END
+    FROM events e
+    WHERE e.session_id = $1 AND e.seq > $3
+      AND e.kind IN ('engine_prompt', 'engine_turn_ended')
+    UNION ALL
+    (SELECT e.seq, '', NULL, '', '' FROM events e
+     WHERE e.session_id = $1 AND e.seq > $3
+     ORDER BY e.seq DESC LIMIT 1)
+)
+SELECT c.seq, c.write_id::text AS write_id, c.answered, c.sender, c.prompt_id,
+       s.prompts_from, (s.consumed IS NOT NULL)::boolean AS tracked,
+       (c.write_id IN (SELECT value FROM json_array_elements_text(s.carried::json) AS item(value)))::boolean AS carried,
+       COALESCE((SELECT p.state FROM prompt_states p
+                 WHERE p.session_id = $1 AND p.write_id = c.write_id
+                 ORDER BY p.seq DESC LIMIT 1), '')::text AS state
+FROM changes c JOIN sessions s ON s.id = $1 ORDER BY c.seq
+`
+
+type GoalTurnDeltaParams struct {
+	SessionID string
+	Pending   []string
+	AfterSeq  int64
+}
+
+type GoalTurnDeltaRow struct {
+	Seq         int64
+	WriteID     string
+	Answered    sql.NullString
+	Sender      string
+	PromptID    string
+	PromptsFrom int64
+	Tracked     bool
+	Carried     bool
+	State       string
+}
+
+// States can change without an event. Refresh unresolved writes by key
+// alongside the new events, using one database snapshot for both.
+func (q *Queries) GoalTurnDelta(ctx context.Context, arg GoalTurnDeltaParams) ([]GoalTurnDeltaRow, error) {
+	rows, err := q.db.QueryContext(ctx, goalTurnDelta, arg.SessionID, pq.Array(arg.Pending), arg.AfterSeq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GoalTurnDeltaRow
+	for rows.Next() {
+		var i GoalTurnDeltaRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.WriteID,
+			&i.Answered,
+			&i.Sender,
+			&i.PromptID,
+			&i.PromptsFrom,
+			&i.Tracked,
+			&i.Carried,
+			&i.State,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const goalTurnWrites = `-- name: GoalTurnWrites :many
+WITH established AS (
+    SELECT v.seq, orrery_internal.project_json(v.payload) #>> '{fields,goalLaunch}' AS launch
+    FROM events v
+    WHERE v.session_id = $2 AND v.kind = 'engine_changed'
+      AND orrery_internal.project_json(v.payload) #>> '{fields,goalRevision}' = $1::text
+    ORDER BY v.seq LIMIT 1
+), answered_writes AS (
+    SELECT json_array_elements_text(t.answered::json) AS write_id FROM events t
+    WHERE t.session_id = $2 AND t.kind = 'engine_turn_ended'
+      AND t.seq < (SELECT seq FROM established)
+), pending AS (
+    SELECT e.write_id, e.seq, e.payload FROM events e
+    WHERE e.session_id = $2 AND e.kind = 'engine_prompt'
+      AND e.seq < (SELECT seq FROM established) AND e.write_id <> ''
+      AND e.seq > COALESCE((SELECT max(t.seq) FROM events t
+           WHERE t.session_id = $2 AND t.kind = 'engine_turn_ended'
+             AND t.answered IS NULL AND t.seq < (SELECT seq FROM established)), 0)
+      AND NOT EXISTS (SELECT 1 FROM answered_writes a WHERE a.write_id = e.write_id)
+)
+SELECT s.seq, COALESCE(p.seq, 0)::bigint AS prompt_seq, (s.launch IS NULL)::boolean AS unmarked,
+       COALESCE(p.write_id, '')::text AS write_id,
+       COALESCE(s.launch IS DISTINCT FROM 'false' AND $1::text = '1'
+           AND p.seq = (SELECT min(seq) FROM pending)
+           AND COALESCE(orrery_internal.project_json(p.payload)->>'sender', '') = '', false)::boolean AS opening
+FROM established s LEFT JOIN pending p ON true ORDER BY p.seq
+`
+
+type GoalTurnWritesParams struct {
+	Revision  string
+	SessionID string
+}
+
+type GoalTurnWritesRow struct {
+	Seq       int64
+	PromptSeq int64
+	Unmarked  bool
+	WriteID   string
+	Opening   bool
+}
+
+// Bootstrap only. A queued write can survive a different answer and a
+// relaunch. Keep unresolved writes, regardless of their original position.
+func (q *Queries) GoalTurnWrites(ctx context.Context, arg GoalTurnWritesParams) ([]GoalTurnWritesRow, error) {
+	rows, err := q.db.QueryContext(ctx, goalTurnWrites, arg.Revision, arg.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GoalTurnWritesRow
+	for rows.Next() {
+		var i GoalTurnWritesRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.PromptSeq,
+			&i.Unmarked,
+			&i.WriteID,
+			&i.Opening,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

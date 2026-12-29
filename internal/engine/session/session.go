@@ -255,7 +255,6 @@ func (s *Session) Prompt(writeID, text string) error {
 		s.unanswered.drop(writeID)
 		return err
 	}
-	s.unanswered.written(writeID)
 	return nil
 }
 
@@ -284,10 +283,12 @@ func (s *Session) UnansweredPrompts() int {
 // that answers it is read after it is counted; the early set still holds an answer to a uuid not counted, so a send of
 // that uuid recorded after it is not counted.
 type unansweredPrompts struct {
-	mu    sync.Mutex
-	open  map[string]bool
-	early map[string]bool
-	// expected holds the messages counted before their send began (see expect), until the send has written them.
+	mu                sync.Mutex
+	open              map[string]bool
+	early             map[string]bool
+	active            map[string]bool // started in this turn, including starts recovered by replay
+	targetedInterrupt bool
+	// expected holds the messages counted before their send began (see expect), until sending begins.
 	expected map[string]bool
 	owed     int
 }
@@ -296,6 +297,7 @@ func newUnansweredPrompts() *unansweredPrompts {
 	return &unansweredPrompts{
 		open:     make(map[string]bool),
 		early:    make(map[string]bool),
+		active:   make(map[string]bool),
 		expected: make(map[string]bool),
 	}
 }
@@ -313,16 +315,11 @@ func (u *unansweredPrompts) expect(uuid string) {
 func (u *unansweredPrompts) sending(uuid string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if !u.expected[uuid] {
+	if u.expected[uuid] {
+		delete(u.expected, uuid)
+	} else {
 		u.sentLocked(uuid)
 	}
-}
-
-// written forgets that the user message uuid was expected, once its send has written it.
-func (u *unansweredPrompts) written(uuid string) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	delete(u.expected, uuid)
 }
 
 // drop forgets the user message uuid, counted as sent and never sent.
@@ -359,7 +356,7 @@ func (u *unansweredPrompts) sentLocked(uuid string) {
 // answer records that a turn answered the user messages uuids, and returns how many prompts are unanswered after it, as
 // count does. A message that was not recorded as sent is one of the owed prompts while owed is above 0, which it
 // lowers. Otherwise it is kept in early.
-func (u *unansweredPrompts) answer(uuids []string) int {
+func (u *unansweredPrompts) answer(uuids []string, bridge bool) int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	for _, uuid := range uuids {
@@ -372,6 +369,11 @@ func (u *unansweredPrompts) answer(uuids []string) int {
 			u.early[uuid] = true
 		}
 	}
+	// A locally queued bridge prompt can still be withdrawn between this
+	// snapshot and the pump. The pump checks the live count as well.
+	if bridge {
+		return u.atBridge()
+	}
 	return len(u.open) + u.owed
 }
 
@@ -382,16 +384,87 @@ func (u *unansweredPrompts) count() int {
 	return len(u.open) + u.owed
 }
 
+// observeTurn follows the live and replayed stream independently of the
+// manager's cursor. Replay must not change the stored unanswered count.
+func (u *unansweredPrompts) observeTurn(event Event) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	switch ev := event.(type) {
+	case Lifecycle:
+		switch ev.State {
+		case LifecycleStarted:
+			u.active[ev.CommandUUID] = true
+			u.targetedInterrupt = ev.TargetedInterrupt
+		case LifecycleCompleted, LifecycleCancelled, LifecycleDiscarded:
+			delete(u.active, ev.CommandUUID)
+		case LifecycleQueued:
+		}
+	case TurnEnded:
+		clear(u.active)
+	}
+}
+
+// atBridge counts only prompts already sent. Expected prompts keep the
+// conversation working but cannot receive an interrupt. The caller holds mu.
+func (u *unansweredPrompts) atBridge() int {
+	return u.owed + len(u.open) - len(u.expected)
+}
+
+// A bridge runs one write at a time. Older bridges ignore the target,
+// so only send to those when no successor could already be in their queue.
+func (u *unansweredPrompts) interruptTarget(writes []string, bridge bool) string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if bridge && !u.targetedInterrupt && u.atBridge() != 1 {
+		return ""
+	}
+	for _, id := range writes {
+		if u.active[id] {
+			return id
+		}
+	}
+	return ""
+}
+
 // Interrupt writes an interrupt request for the turn in progress, under a fresh random id.
 func (s *Session) Interrupt() error {
+	_, err := s.interrupt(nil)
+	return err
+}
+
+// InterruptTurn checks the current turn under the stdin lock, so a new
+// prompt cannot overtake the interrupt after the check.
+func (s *Session) InterruptTurn(writes []string) (bool, error) {
+	if len(writes) == 0 {
+		return false, nil
+	}
+	return s.interrupt(writes)
+}
+
+func (s *Session) interrupt(writes []string) (bool, error) {
 	id, err := newRequestID()
-	if err == nil {
-		err = s.write(id, func() error { return s.transport.SendInterrupt(id) })
-	}
 	if err != nil {
-		return fmt.Errorf("session: send interrupt: %w", err)
+		return false, fmt.Errorf("session: send interrupt: %w", err)
 	}
-	return nil
+	sent := false
+	err = s.write(id, func() error {
+		var target string
+		if writes != nil {
+			target = s.unanswered.interruptTarget(writes, s.bridge)
+			if target == "" {
+				return nil
+			}
+		}
+		sent = true
+		if s.bridge && target != "" {
+			return s.transport.SendBridgeInterrupt(id, target)
+		}
+		return s.transport.SendInterrupt(id)
+	})
+	if err != nil {
+		return false, fmt.Errorf("session: send interrupt: %w", err)
+	}
+	return sent, nil
 }
 
 // Stop ends the process, closes its stream and returns once the reader has finished. It does not
@@ -485,10 +558,10 @@ func (s *Session) answerPrompts(events []Event) {
 		switch ev := event.(type) {
 		case Lifecycle:
 			if ev.State == LifecycleCancelled || ev.State == LifecycleDiscarded {
-				s.unanswered.answer([]string{ev.CommandUUID})
+				s.unanswered.answer([]string{ev.CommandUUID}, s.bridge)
 			}
 		case TurnEnded:
-			ev.Unanswered = s.unanswered.answer(ev.Answered)
+			ev.Unanswered = s.unanswered.answer(ev.Answered, s.bridge)
 			events[i] = ev
 		}
 	}

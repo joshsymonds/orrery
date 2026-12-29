@@ -13,6 +13,7 @@ import (
 
 // GoalWrite commits a revision alongside the opening prompt or independently.
 type GoalWrite struct {
+	Launch  bool
 	ID      string
 	Version int64
 	Active  bool
@@ -38,6 +39,9 @@ func (g GoalWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time
 		return errors.New("goal changed, read it again")
 	}
 	fields := map[string]string{"goalRevision": fmt.Sprint(g.Version)}
+	if g.Version == 1 {
+		fields["goalLaunch"] = fmt.Sprint(g.Launch)
+	}
 	if g.Resumed {
 		fields["goalResumed"] = "true"
 	}
@@ -58,6 +62,15 @@ func (s *Store) Goal(ctx context.Context, id string) ([]byte, error) {
 		return nil, nil
 	}
 	return b, errors.Join(err)
+}
+
+// GoalSnapshots reads the saved Goals for a set of sessions, omitting missing ones.
+func (s *Store) GoalSnapshots(ctx context.Context, ids []string) ([]sqlcgen.GoalSnapshotsRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := sqlcgen.New(s.read).GoalSnapshots(ctx, ids)
+	return rows, errors.Join(err)
 }
 
 // GoalSessions lists active executions or all retained records.
@@ -93,4 +106,34 @@ func (s *Store) ManagedGoals(ctx context.Context, id string) (bool, error) {
 		return false, fmt.Errorf("launch metadata: %w", err)
 	}
 	return launch.ManagedGoals, nil
+}
+
+// GoalInstructionWrite identifies the exact owner instruction authorized at establishment.
+func (s *Store) GoalInstructionWrite(ctx context.Context, id string, seq int64) (string, error) {
+	write, err := sqlcgen.New(s.read).GoalInstructionWrite(ctx, sqlcgen.GoalInstructionWriteParams{
+		SessionID: id, Seq: seq,
+	})
+	if err != nil {
+		return "", fmt.Errorf("goal instruction: %w", err)
+	}
+	return write, nil
+}
+
+// GoalTurnDeltaRow contains only the attribution metadata for a new event or pending write.
+type GoalTurnDeltaRow = sqlcgen.GoalTurnDeltaRow
+
+// GoalTurnDelta refreshes pending writes and advances through newly committed events.
+func (s *Store) GoalTurnDelta(
+	ctx context.Context,
+	id string,
+	after int64,
+	pending []string,
+) ([]GoalTurnDeltaRow, error) {
+	rows, err := sqlcgen.New(s.read).GoalTurnDelta(ctx, sqlcgen.GoalTurnDeltaParams{
+		SessionID: id, AfterSeq: after, Pending: pending,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("goal turn delta: %w", err)
+	}
+	return rows, nil
 }

@@ -19,6 +19,9 @@ type Driver interface {
 	Prompt(writeID, text string) error
 	UnansweredPrompts() int
 	Interrupt() error
+	// InterruptTurn sends only for a current turn containing one of writes.
+	// A mismatch returns false and must never arm a later interrupt.
+	InterruptTurn(writes []string) (bool, error)
 	CancelQueued(ctx context.Context, writeID string) (bool, error)
 	InterruptCancelQueued(ctx context.Context) ([]string, error)
 	AnswerQuestion(requestID, answer string) error

@@ -3,14 +3,15 @@ package delivery
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -25,10 +26,17 @@ func (c *Controller) RunCommand(
 ) (*connect.Response[v1.RunCommandResponse], error) {
 	actor := r.Header().Get(protocol.HeaderSession)
 	if protocol.DeliverySession(actor) || r.Msg.DesignId != "" {
-		if err := normalizeCommand(r.Msg); err != nil {
-			return nil, err
+		return c.runCommissioned(ctx, r, actor)
+	}
+	// A command_end names only the caller's operation. Resolve a bare read
+	// through Inspect, which rechecks current authority. Mutations still
+	// require explicit Design and generation.
+	if actor != "" && bareCommandRead(r.Msg) {
+		dir := c.planDir(sessionCommandID(actor, r.Msg.OperationId))
+		j, err := readRecord[job](dir, "request")
+		if err == nil && j.directorLink(actor, r.Msg.OperationId) {
+			return c.readDirectorCommand(ctx, r, j.Design, j.Attempt.Agreement)
 		}
-		return c.commissionedCommand(ctx, r)
 	}
 	source, dir, err := c.commandSource(ctx, r, actor)
 	if err != nil {
@@ -39,6 +47,38 @@ func (c *Controller) RunCommand(
 		return nil, err
 	}
 	return connect.NewResponse(out), nil
+}
+
+func bareCommandRead(q *v1.RunCommandRequest) bool {
+	return q.OperationId != "" && proto.Equal(q, &v1.RunCommandRequest{OperationId: q.OperationId, Await: q.Await})
+}
+
+func (c *Controller) runCommissioned(
+	ctx context.Context, r *connect.Request[v1.RunCommandRequest], actor string,
+) (*connect.Response[v1.RunCommandResponse], error) {
+	if err := normalizeCommand(r.Msg); err != nil {
+		return nil, err
+	}
+	if r.Msg.OwnerInstruction != "" {
+		return nil, invalid("project setup is only for ordinary conversations")
+	}
+	if actor == "" || protocol.DeliverySession(actor) || len(r.Msg.Argv) == 0 {
+		return c.commissionedCommand(ctx, r)
+	}
+	if err := c.submitDirectorCommand(ctx, actor, r); err != nil {
+		return nil, err
+	}
+	return c.readDirectorCommand(ctx, r, r.Msg.DesignId, r.Msg.Generation)
+}
+
+func (c *Controller) readDirectorCommand(
+	ctx context.Context, r *connect.Request[v1.RunCommandRequest], design string, generation int64,
+) (*connect.Response[v1.RunCommandResponse], error) {
+	read := connect.NewRequest(&v1.RunCommandRequest{
+		DesignId: design, Generation: generation, OperationId: r.Msg.OperationId, Await: r.Msg.Await,
+	})
+	maps.Copy(read.Header(), r.Header())
+	return c.commissionedCommand(ctx, read)
 }
 
 func (c *Controller) runCommand(
@@ -53,7 +93,7 @@ func (c *Controller) runCommand(
 		q.Readback {
 		return nil, invalid("supply the Design for a commissioned command")
 	}
-	id := fmt.Sprintf("run-%x", sha256.Sum256([]byte(actor+"\x00"+q.OperationId)))
+	id := sessionCommandID(actor, q.OperationId)
 	gate := c.gate(id)
 	gate.Lock()
 	if q.Schedule != nil || exists(filepath.Join(c.root, "commands", id), planFile) {
@@ -61,6 +101,9 @@ func (c *Controller) runCommand(
 		return c.scheduleSession(ctx, id, actor, source, dir, q)
 	}
 	j, err := c.commandRequest(actor, source, dir, id, q)
+	if err == nil {
+		err = c.trackCommand(ctx, id, actor, q.OperationId, j.Notify, false)
+	}
 	gate.Unlock()
 	if err != nil {
 		return nil, err
@@ -75,29 +118,37 @@ func (c *Controller) runCommand(
 }
 
 func (c *Controller) driveCommand(ctx context.Context, spool, id string, q *v1.RunCommandRequest) error {
-	if q.Cancel {
-		if err := markOnce(spool, "cancel"); err != nil {
-			return err
-		}
-	}
-	select {
-	case c.commandWake <- struct{}{}:
-	default:
-	}
+	c.wakeCommands()
 	if q.Await {
 		return c.awaitCommand(ctx, spool, id)
 	}
 	return nil
 }
 
+func (c *Controller) wakeCommands() {
+	select {
+	case c.commandWake <- struct{}{}:
+	default:
+	}
+}
+
+const canceling = "canceling"
+
 func commandView(spool, id, operation, host string) (*v1.RunCommandResponse, error) {
+	out, _, err := commandViewResult(spool, id, operation, host)
+	return out, err
+}
+
+func commandViewResult(spool, id, operation, host string) (*v1.RunCommandResponse, time.Time, error) {
 	out := &v1.RunCommandResponse{OperationId: operation, Execution: id, Host: host, Phase: pending}
+	var ended time.Time
 	switch {
 	case exists(spool, "receipt"):
 		r, failure := savedReceipt(spool, id)
 		if failure != nil {
-			return nil, failure
+			return nil, ended, failure
 		}
+		ended = commandEnded(r.Ended)
 		out.Output, out.Redacted, out.Truncated = r.Result.Text, r.Result.Redacted, r.Result.Truncated
 		out.Limitation = r.Limit
 		out.ExitCode = &r.Result.ExitCode
@@ -112,11 +163,11 @@ func commandView(spool, id, operation, host string) (*v1.RunCommandResponse, err
 			out.Phase = failed
 		}
 	case exists(spool, "cancel"):
-		out.Phase = "canceling"
+		out.Phase = canceling
 	case exists(spool, "accepted") || exists(spool, "staged"):
 		out.Phase = running
 	}
-	return out, nil
+	return out, ended, nil
 }
 
 func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunCommandRequest) (*job, error) {
@@ -129,6 +180,9 @@ func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunComm
 		}
 		if !j.matchesCommand(q, actor, id) {
 			return nil, invalid("command ID already used with different input")
+		}
+		if q.Cancel && !exists(spool, receiptFile) {
+			return &j, markOnce(spool, cancelFile)
 		}
 		return &j, nil
 	}
@@ -143,6 +197,7 @@ func (c *Controller) commandRequest(actor, source, dir, id string, q *v1.RunComm
 		return nil, fmt.Errorf("prepare command: %w", err)
 	}
 	j = job{
+		Notify:     actor != "" && !q.Await,
 		Root:       c.root,
 		Dir:        dir,
 		RequestDir: q.Directory,
@@ -190,41 +245,76 @@ func (c *Controller) finishCommand(ctx context.Context, dir, id string) error {
 	if err := readPrivate(filepath.Join(dir, "request"), &j); err != nil {
 		return err
 	}
+	if j.Attempt.GetOrigin() == directorCommand {
+		return c.followDirectorCommand(ctx, id, &j)
+	}
 	if j.Attempt.GetOrigin() != ordinary {
 		return errors.New("foreign command request")
+	}
+	g := c.gate(id)
+	g.Lock()
+	err := c.trackCommand(ctx, id, j.Attempt.Actor, j.Attempt.Id, j.Notify, false)
+	g.Unlock()
+	if err != nil {
+		return err
 	}
 	r, err := c.watch(ctx, dir, id, j.Attempt.Host)
 	if err != nil {
 		return err
 	}
-	if !exists(dir, "receipt") {
-		r.Execution = id
-		return persist(filepath.Join(dir, "receipt"), r)
+	g.Lock()
+	defer g.Unlock()
+	r.Execution = id
+	if failure := c.writeReceipt(dir, r); failure != nil {
+		return failure
 	}
-	return nil
+	return c.settleCommand(id, j.Attempt.Actor)
 }
 
 func (c *Controller) resumeCommand(ctx context.Context, id string) {
-	dir := filepath.Join(c.root, "commands", id)
-	if exists(dir, planFile) {
-		if !exists(dir, "settled") {
-			c.schedule(ctx, "@"+id)
-		}
+	if _, busy := c.checking.Load(id); busy {
 		return
 	}
-	if !exists(dir, "request") || exists(dir, "receipt") {
+	if settled, err := c.commandMarker(id, "settled"); err != nil {
 		return
+	} else if settled {
+		c.liveCommands.Delete(id)
+		return
+	}
+	if plan, err := c.commandMarker(id, planFile); err != nil {
+		return
+	} else if plan {
+		c.liveCommands.Store(id, true)
+		c.schedule(ctx, "@"+id)
+		return
+	}
+	// A pre-upgrade receipt has no registration. A detached worker
+	// can also finish after registration but before the kick.
+	if request, err := c.commandMarker(id, "request"); err != nil || !request {
+		return
+	}
+	if receipt, err := c.commandMarker(id, receiptFile); err != nil {
+		return
+	} else if receipt {
+		if registered, readErr := c.commandMarker(id, registeredFile); readErr != nil {
+			return
+		} else if !registered {
+			c.liveCommands.Delete(id)
+			return
+		}
 	}
 	if _, busy := c.checking.LoadOrStore(id, true); busy {
 		return
 	}
+	c.liveCommands.Store(id, false)
 	c.wg.Go(func() {
-		if err := c.finishCommand(ctx, dir, id); err != nil && ctx.Err() == nil {
+		if err := c.finishCommand(ctx, c.planDir(id), id); err != nil && ctx.Err() == nil {
 			c.log.WarnContext(ctx, "command recovery pending", "execution", id, "error", err)
 		}
 	})
 }
 
+// Only startup enumerates the spool. Subsequent retries visit live commands.
 func (c *Controller) resumeCommands(ctx context.Context) {
 	ids, err := filepath.Glob(filepath.Join(c.root, "commands", "run-*"))
 	if err != nil {
@@ -233,6 +323,16 @@ func (c *Controller) resumeCommands(ctx context.Context) {
 	for _, dir := range ids {
 		c.resumeCommand(ctx, filepath.Base(dir))
 	}
+}
+
+func (c *Controller) retryCommands(ctx context.Context, includePlans bool) {
+	c.liveCommands.Range(func(key, value any) bool {
+		id, ok := key.(string)
+		if ok && (includePlans || value == false) {
+			c.resumeCommand(ctx, id)
+		}
+		return true
+	})
 }
 
 func (c *Controller) commandSource(
@@ -257,9 +357,13 @@ func (c *Controller) commandSource(
 	return cmp.Or(row.Host, c.host), filepath.Join(row.Dir, r.Msg.Directory), nil
 }
 
-func (j *job) matchesCommand(q *v1.RunCommandRequest, actor, id string) bool {
+func (j *job) sessionCommand(actor, operation, id string) bool {
 	a := j.Attempt
-	return a.GetActor() == actor && a.GetId() == q.OperationId && a.GetExecution() == id &&
-		(len(q.Argv) == 0 || cmp.Or(q.Host, j.SourceHost) == a.Host &&
+	return a.GetOrigin() == ordinary && a.Actor == actor && a.Id == operation && a.Execution == id
+}
+
+func (j *job) matchesCommand(q *v1.RunCommandRequest, actor, id string) bool {
+	return j.sessionCommand(actor, q.OperationId, id) &&
+		(len(q.Argv) == 0 || cmp.Or(q.Host, j.SourceHost) == j.Attempt.Host &&
 			slices.Equal(q.Argv, j.Argv) && q.Directory == j.RequestDir)
 }

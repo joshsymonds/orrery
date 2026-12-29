@@ -512,10 +512,20 @@ const ownerCommand = "owner command"
 // The scheduled plan is the commit record. Until it exists the prior grant
 // remains effective. Recovery finishes the same publication after a restart.
 func (c *Controller) commitSession(ctx context.Context, s *state, selection *projectSelection) error {
-	path := filepath.Join(c.planDir(s.id), planFile)
+	// The RPC can fail after rename (directory sync or grant publication)
+	// and never reach advancePlan. Let live retries reopen the committed
+	// plan under the command gate, just as startup would.
+	commit := func() error {
+		dir := c.planDir(s.id)
+		err := persist(filepath.Join(dir, planFile), s.sessionPlan)
+		if err == nil || exists(dir, planFile) {
+			c.liveCommands.Store(strings.TrimPrefix(s.id, "@"), true)
+		}
+		return err
+	}
 	p := selection.grant
 	if p == nil {
-		return persist(path, s.sessionPlan)
+		return commit()
 	}
 	c.sourceMu.Lock()
 	defer c.sourceMu.Unlock()
@@ -549,6 +559,6 @@ func (c *Controller) commitSession(ctx context.Context, s *state, selection *pro
 	if err := persist(profilePath(c.root, publicationPrefix+p.Source), intent); err != nil {
 		return err
 	}
-	err := persist(path, s.sessionPlan)
+	err := commit()
 	return errors.Join(err, c.recoverSource(ctx, p.Source))
 }

@@ -421,9 +421,21 @@ trace and never inserts a second spend record.
 The cron scheduler runs the same reconciliation pass on startup, a wake or its next timer. The controller reads
 turn boundaries and interruptions after the cursor and resolves a named child against its durable step end. A receipt
 survives restart. A keyed continuation uses the existing prompt path. The recorded prompt determines the next
-sequence number if a controller exits before saving a receipt. Waiting holds unrelated wakes. Finished siblings
-can share one receipt. A checked step needs explicit completion for success and can hand back a real blocker. A tool, CLI command or authenticated conversation control reaches the same
-state transitions. Clients receive a compact projection through the headless list and conversation stream.
+sequence number if a controller exits before saving a receipt. Goal accounting follows the opening write, explicit
+worker reports and Goal continuations through the provider's answered writes. Independent turns remain separate.
+A checked step needs explicit completion for success and can hand back a real blocker. A tool, CLI command or
+authenticated conversation control reaches the same state transitions. Clients receive a compact projection
+through the headless list and conversation stream.
+
+[Session wakes](reference.md#session-wakes) share the cron scheduler and the existing caller event path.
+A pending wait reserves only its selected results. The scheduler keeps the latest checked outcomes in the
+schedule and reads only unfinished members again. It commits the decision and caller receipts together.
+A Design wake whose authorization can still change retains provisional coverage until its prompt starts.
+Cancellation releases outstanding results. Finished siblings can share one digest. The prompt sender and
+the event cursor recorded before delivery distinguish a started event from an owner message or a discarded write.
+For a Goal wait the same pass considers the result, the one-shot reconsideration time and wall expiry.
+An actionable owner Goal transition and its pending notification commit together, so a normal reply
+can reach the owner independently and restart can resume routing.
 
 ## Project schedules
 

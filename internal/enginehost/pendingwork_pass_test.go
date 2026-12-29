@@ -2,11 +2,14 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // invented names of the work and the sessions of the pending-work pass tests.
@@ -102,6 +105,77 @@ func passEndedRow(session, callerKind, id string) store.OwedStepEnd {
 			Started: fixedClock().Add(-time.Minute), Ended: fixedClock(),
 		},
 		Caller: store.CallerSession{ID: session, Kind: callerKind, State: "idle"},
+	}
+}
+
+// Leave one result outstanding so the wake holds the ended step until cancellation.
+func pendingStepWake(ctx context.Context, goals *Goals) error {
+	_, err := goals.wakeRPC(ctx, passSession, &v1.ApplyGoalRequest{
+		Tool:      "wake_when",
+		Arguments: `{"id":"both","mode":"all","steps":["step-1"],"commands":["build"]}`,
+	})
+	return err
+}
+
+func newPendingStepCaller(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	db, path := openStore(t)
+	add := store.EngineAdd{ID: passSession, ManagedGoals: true}
+	if err := db.ApplyEngine(t.Context(), []store.EngineOp{add}, fixedClock()); err != nil {
+		t.Fatal(err)
+	}
+	addEndedCallerStep(t, db, store.Caller{Session: passSession}, "green")
+	return db, path
+}
+
+type registrationSnapshot struct {
+	*store.Store
+	goals *Goals
+}
+
+func (s registrationSnapshot) OwedStepEnds(ctx context.Context) ([]store.OwedStepEnd, error) {
+	if s.goals.stepDelivery.TryLock() {
+		s.goals.stepDelivery.Unlock()
+		return nil, errors.New("owed snapshot outside registration lock")
+	}
+	return s.Store.OwedStepEnds(ctx)
+}
+
+func TestPendingWorkRegistrationBeforeSnapshot(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, _ := newPendingStepCaller(t)
+	var sent passDeliveries
+	pass := stepEndPass(newPassSender(t, &sent, db), db)
+	goals := &Goals{DB: db, Wake: func() {}}
+	pass.Goals = func() *Goals { return goals }
+	// Probe the same lock at both boundaries. Neither assertion depends on
+	// the order in which two goroutines happen to be scheduled.
+	pass.Store = registrationSnapshot{db, goals}
+	goals.Command = func(context.Context, string, string) (string, time.Time, error) {
+		if goals.stepDelivery.TryLock() {
+			goals.stepDelivery.Unlock()
+			t.Error("command resolved outside registration lock")
+		}
+		return "running", time.Time{}, nil
+	}
+	if err := pendingStepWake(ctx, goals); err != nil {
+		t.Fatal(err)
+	}
+	passStep(t, pass)
+	if len(sent.deliver) != 0 || eventMarked(t, db, passSession) {
+		t.Fatalf("ordinary pass consumed a covered end: %+v", sent.deliver)
+	}
+
+	_, err := goals.wakeRPC(ctx, passSession, &v1.ApplyGoalRequest{Tool: "wake_cancel", Arguments: `{"id":"both"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	passStep(t, pass)
+	passStep(t, pass)
+	want := DeliverRequest{ID: passSession, PromptID: callerStepEvent, Text: wantStepEndBlock("green")}
+	if len(sent.deliver) != 1 || sent.deliver[0] != want || !eventMarked(t, db, passSession) {
+		t.Fatalf("deliveries after cancellation = %+v, want %+v once and marked", sent.deliver, want)
 	}
 }
 
@@ -203,5 +277,34 @@ func TestPendingWorkRecordPassRendersStepEnd(t *testing.T) {
 	}
 	if !rows.marks[passOwedKey{session: passStepCaller, event: "step:" + passStepWork}] {
 		t.Errorf("step end %s is not marked under %s after its send", "step:"+passStepWork, passStepCaller)
+	}
+}
+
+func TestPendingWorkQuietSession(t *testing.T) {
+	t.Parallel()
+	opt, count := storetest.Counting()
+	db, _ := openStore(t, opt)
+	addSessions(t, db, passSession)
+	addEndedCallerStep(t, db, store.Caller{Session: passSession}, "green")
+	m := NewManager(Config{Store: db})
+	m.quiet[passSession] = struct{}{}
+	c := &Goals{DB: db, Manager: m}
+	var sent passDeliveries
+	sender := newPassSender(t, &sent, db)
+	sender.deliver = m.Deliver
+	pass := stepEndPass(sender, db)
+	pass.Goals = func() *Goals { return c }
+	for range 2 {
+		passStep(t, pass)
+	}
+	batch, single := count.Reads("PriorStepWrites"), count.Reads("WakeReceipt")
+	if batch != 0 || single != 0 || eventMarked(t, db, passSession) {
+		t.Fatalf("quiet session scanned receipts %d/%d or consumed its end", batch, single)
+	}
+	m.allowGoal(passSession)
+	pass.Sender = newPassSender(t, &sent, db)
+	passStep(t, pass)
+	if len(sent.deliver) != 1 || !eventMarked(t, db, passSession) {
+		t.Fatalf("after owner returned: %v", sent.deliver)
 	}
 }

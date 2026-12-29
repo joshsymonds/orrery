@@ -161,7 +161,7 @@ func TestWithdrawQueuedReadoptedSessionOwesNoPrompt(t *testing.T) {
 	if !slices.Contains(restarted.Live(), id) {
 		t.Fatalf("session %s is not live after the restart: live %v", id, restarted.Live())
 	}
-	owed, err := rig.store.HolderPromptsUnanswered(t.Context(), id)
+	owed, err := rig.store.HolderPromptsUnanswered(t.Context(), id, nil)
 	if err != nil {
 		t.Fatalf("HolderPromptsUnanswered: %v", err)
 	}

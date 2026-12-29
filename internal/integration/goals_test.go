@@ -4,9 +4,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/cli"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -250,16 +257,59 @@ func TestGoalEmpty(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
 	wantExit(t, p.orrery(t, "goal", "set", d.Session, "objective"), 0)
-	for range 2 {
+	goals := enginev1connect.NewGoalsClient(p.client, cli.SessionBaseURL)
+	args, err := json.Marshal(fields{"session": d.Session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readGoal := func() string {
+		t.Helper()
+		req := connect.NewRequest(&v1.ApplyGoalRequest{Tool: "goal_get", Arguments: string(args)})
+		resp, err := goals.ApplyGoal(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.Msg.GetResult()
+	}
+	type snapshot struct {
+		Status, Reason string
+		Empty          int
+	}
+	decode := func(view string) snapshot {
+		t.Helper()
+		g := snapshot{Empty: -1}
+		if err := json.Unmarshal([]byte(view), &g); err != nil {
+			t.Fatalf("invalid Goal %q: %v", view, err)
+		}
+		return g
+	}
+	// The owner set this Goal during an ordinary turn. Only the following
+	// three Goal turns count towards the empty-turn limit.
+	for empty := range 3 {
 		d.send(t, fields{"prose": ""})
-		d = p.goalPeer(t)
+		d = p.startedConversation(t, d.Session)
+		var view string
+		if empty == 0 {
+			view = d.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+		} else {
+			view = readGoal()
+		}
+		if g := decode(view); g.Status != "active" || g.Empty != empty {
+			t.Fatalf("want active Goal after %d empty Goal turns, got %s", empty, view)
+		}
 	}
 	d.send(t, fields{"prose": ""})
 	waittest.Until(t, nil, "goal stops on repeated empty turns", func() bool {
-		out := p.orrery(t, "goal", "get", d.Session)
-		return strings.Contains(out.stdout, "blocked")
+		return decode(readGoal()).Status == "blocked"
 	})
-	p.assertGoalTurns(t, 3)
+	out := p.orrery(t, "goal", "get", d.Session)
+	wantExit(t, out, 0)
+	g := decode(out.stdout)
+	if g.Status != "blocked" || g.Empty != 3 ||
+		!regexp.MustCompile(`(?i)\b(no|without)\s+progress\b`).MatchString(g.Reason) {
+		t.Fatal(g)
+	}
+	p.assertGoalTurns(t, 4)
 }
 
 func TestGoalLimit(t *testing.T) {
@@ -483,6 +533,8 @@ func TestGoalIndependentEnds(t *testing.T) {
 		},
 		true,
 	)
+	p.yieldWake(t, d, "waiting")
+	var g struct{ ID, Status, Dependency string }
 	for _, child := range []*deliveryPeer{other, first} {
 		child.run(
 			t,
@@ -494,23 +546,33 @@ func TestGoalIndependentEnds(t *testing.T) {
 		)
 		child.send(t, fields{"return": fields{"status": "done", "result": "ok"}})
 		if child == other {
-			waittest.Until(t, nil, "independent step ended", func() bool {
-				return strings.Contains(
-					d.run(t, fields{"tool": "step_status", "input": fields{"id": other.Session}}, true),
-					`"end":"done"`,
-				)
-			})
-			p.assertGoalTurns(t, 3)
-			d.send(t, fields{"prose": "waiting"})
+			next := p.wakeEvent(t, d.Session, "step_end", other.Session)
+			view := next.run(t, fields{"tool": "goal_get", "input": fields{}}, true)
+			if err := json.Unmarshal([]byte(view), &g); err != nil {
+				t.Fatal(err)
+			}
+			if g.ID == "" || g.Status != "waiting" || g.Dependency != first.Session {
+				t.Fatalf("want Goal waiting on %s, got %s", first.Session, view)
+			}
+			p.yieldWake(t, next, "independent work")
+			p.assertGoalTurns(t, 4)
 		}
 	}
-	receipt := p.goalPeer(t)
-	for _, child := range []*deliveryPeer{first, other} {
-		if !strings.Contains(receipt.Prompt, child.Session) {
-			t.Fatalf("missing %s in %s", child.Session, receipt.Prompt)
-		}
+	receipt := p.startedConversation(t, d.Session)
+	var request struct {
+		Message struct{ Content []struct{ Text string } }
 	}
-	p.assertGoalTurns(t, 4)
+	if err := json.Unmarshal([]byte(receipt.Prompt), &request); err != nil || len(request.Message.Content) != 1 {
+		t.Fatalf("unexpected provider message %s: %v", receipt.Prompt, err)
+	}
+	body := request.Message.Content[0].Text
+	// Match whole IDs (including the Goal's revision suffix) and the reported outcome.
+	words := regexp.MustCompile(`[\w-]+`).FindAllString(body, -1)
+	if !slices.Contains(words, g.ID) || !slices.Contains(words, first.Session) || !slices.Contains(words, "done") ||
+		strings.Contains(receipt.Prompt, other.Session) {
+		t.Fatalf("want Goal %s continued for step %s alone, got %s", g.ID, first.Session, body)
+	}
+	p.assertGoalTurns(t, 5)
 }
 
 func TestGoalStepLimit(t *testing.T) {

@@ -45,6 +45,7 @@ type EngineRow struct {
 // HolderPrompt is a prompt sent to an engine session that its holder has not yet consumed: the prompt's write id
 // and text.
 type HolderPrompt struct {
+	EventID string
 	WriteID string
 	Text    string
 }
@@ -85,7 +86,7 @@ func (s *Store) HolderPrompts(ctx context.Context, id string) ([]HolderPrompt, e
 	}
 	out := make([]HolderPrompt, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, HolderPrompt{WriteID: row.WriteID, Text: row.Text})
+		out = append(out, HolderPrompt{WriteID: row.WriteID, Text: row.Text, EventID: row.EventID})
 	}
 	return out, nil
 }
@@ -94,9 +95,12 @@ func (s *Store) HolderPrompts(ctx context.Context, id string) ([]HolderPrompt, e
 // answers: the engine_prompt events that carry a write id and are above the session's prompts_from or named by its
 // carried list, and that no engine_turn_ended with a greater seq answers. A turn end answers a prompt when its answered
 // column lists the prompt's write id, and a turn end with a NULL answered column, stored before the column existed,
-// answers every earlier prompt. It returns 0 for an id that names no engine session.
-func (s *Store) HolderPromptsUnanswered(ctx context.Context, id string) (int, error) {
-	count, err := sqlcgen.New(s.read).CountHolderPromptsUnanswered(ctx, id)
+// answers every earlier prompt. A non-nil written restricts the count to those write IDs. A nil slice counts all
+// unanswered prompts, including ones still waiting for transmission.
+func (s *Store) HolderPromptsUnanswered(ctx context.Context, id string, written []string) (int, error) {
+	count, err := sqlcgen.New(s.read).CountHolderPromptsUnanswered(ctx, sqlcgen.CountHolderPromptsUnansweredParams{
+		ID: id, Written: written,
+	})
 	if err != nil {
 		return 0, fmt.Errorf("count holder prompts no turn end answers of engine session %s: %w", id, err)
 	}

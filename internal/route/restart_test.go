@@ -43,6 +43,7 @@ var errStore = errors.New("synthetic store failure")
 // faults say which store calls fail, or block until their context ends.
 type faults struct {
 	floor    bool   // NoticeIDFloor fails
+	list     bool   // Notices fails
 	putPhase string // PutNotice fails for a row in this phase
 	puts     bool   // every PutNotice fails
 	deletes  bool   // every DeleteNotice fails
@@ -123,6 +124,13 @@ func (s *flakyRows) blockedCalls(run func()) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.calls[start:])
+}
+
+func (s *flakyRows) Notices(ctx context.Context) ([]store.NoticeRow, error) {
+	if s.current().list {
+		return nil, errStore
+	}
+	return s.Store.Notices(ctx)
 }
 
 func (s *flakyRows) NoticeIDFloor(ctx context.Context) (int64, error) {

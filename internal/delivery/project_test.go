@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -82,6 +83,14 @@ func TestRemoteProjectScheduling(t *testing.T) {
 		t.Fatal("a failed snapshot granted permission")
 	}
 	q.OwnerInstruction = words
+	var registrations atomic.Int32
+	y.CommandPending = func(_ context.Context, actor, operation string) error {
+		if actor != "talk" || operation != "third" {
+			t.Errorf("unexpected command wake for %s/%s", actor, operation)
+		}
+		registrations.Add(1)
+		return nil
+	}
 	worker, stop := context.WithCancel(ctx)
 	y.Start(worker)
 	t.Cleanup(func() { stop(); y.Wait() })
@@ -138,8 +147,26 @@ func TestRemoteProjectScheduling(t *testing.T) {
 	}
 	q.OwnerInstruction = expansion
 	q.Host = "builder"
+	q.Schedule = &v1.Schedule{}
+	q.Await = false
+	if n := registrations.Load(); n != 0 {
+		t.Fatalf("got %d wake registrations before async submission, want 0", n)
+	}
+	if _, failure := run(); failure != nil {
+		t.Fatal(failure)
+	}
+	if n := registrations.Load(); n != 1 {
+		t.Fatalf("got %d wake registrations on async return, want 1", n)
+	}
+	q.Await = true
 	if next, failure := run(); failure != nil || next.Phase != passed {
 		t.Fatalf("authorized expansion %v: %v", next, failure)
+	}
+	if n := registrations.Load(); n != 1 {
+		t.Fatalf("got %d wake registrations after awaited replay, want 1", n)
+	}
+	if !exists(y.planDir(sessionCommandID("talk", "third")), registeredFile) {
+		t.Fatal("missing async command wake after replay with project defaults")
 	}
 	if y.currentProject(order) {
 		t.Fatal("superseded grant still current")
@@ -287,6 +314,8 @@ func TestRemoteProjectShipping(t *testing.T) {
 	if err = os.WriteFile(lock, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	var changes int
+	y.DesignChanged = func() { changes++ }
 	if err = start("first", head); !errors.Is(err, store.ErrCommitUnknown) {
 		t.Fatalf("locked publication was not recoverable: %v", err)
 	}
@@ -295,6 +324,9 @@ func TestRemoteProjectShipping(t *testing.T) {
 	}
 	if err = start("first", head); err != nil {
 		t.Fatal(err)
+	}
+	if changes != 1 {
+		t.Fatalf("committed amendment and branch recovery signaled %d Design changes", changes)
 	}
 	if env := y.state("first").Environment; env.Recipe.Scheduling.Hosts[0].Host != "desk" {
 		t.Fatalf("amendment retained old environment %v", env)
