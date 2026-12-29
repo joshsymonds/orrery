@@ -513,14 +513,16 @@ func openInAll(j *job, st seat, plans []*planner) bool {
 	return !slices.ContainsFunc(plans, func(p *planner) bool { return !p.open(j, st) })
 }
 
-// Distinguish no choice, a sole fit and multiple choices.
+const multipleChoices = 2
+
+// openChoices stops counting as soon as the job has an alternative.
 func openChoices(j *job, plans []*planner) (seat, int) {
 	var first seat
 	count := 0
 	for _, st := range j.seats {
 		if openInAll(j, st, plans) {
 			if count > 0 {
-				return first, 2
+				return first, multipleChoices
 			}
 			first, count = st, 1
 		}
@@ -868,7 +870,7 @@ func clearStartedPeers(starts []start) {
 func (pl *planner) fillChoice(j *job, turn []*job, plans []*planner) (start, bool) {
 	var peers []start
 	if j.preferred && len(j.seats) > 1 && len(turn) > 1 {
-		if only, n := openChoices(j, plans); n < 2 {
+		if only, n := openChoices(j, plans); n < multipleChoices {
 			return start{job: j, seat: only}, n == 1
 		}
 		peers = solePeers([]*job{j}, turn, plans)
