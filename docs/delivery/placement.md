@@ -77,6 +77,14 @@ directly. Each reader keeps its own session, checkout fingerprint and evidence. 
 open step records before cleanup so a restart or a held reader preserves the snapshot.
 Writers, experimental execution and other remote roles keep private repositories and linked worktrees.
 Prepared trees use the preparation execution ID.
+
+At handoff, a prepared remote role or a new reader of a shared snapshot gets the controller's local
+tags on the selected commit and its ancestors. This includes tags added since preparation. A replacement
+Engineer correcting a Candidate starts from the reviewed revision. A pending return remains available by
+commit ID without bringing in tags unique to that later history. Use `git tag --merged HEAD` in the
+checkout to inspect the applicable tags. A conflicting tag stops placement for inspection, even when
+both tags point to the same commit. Orrery neither fetches tags from a remote nor selects a release version.
+
 The Director and independent Review roles run read-only. Mapping, discovery, materiality,
 verification, assessment, convergence and closure use the native Review handoffs. Remote role tools require a
 node that authenticates the calling holder and a matching active step on the admitted host.

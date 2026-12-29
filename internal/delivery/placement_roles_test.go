@@ -232,6 +232,70 @@ func TestPlacementPreparedReviewer(t *testing.T) {
 	}
 }
 
+func TestPlacementPreparedCorrectionTags(t *testing.T) {
+	f := newCheckFixture(t, "true")
+	s := f.state(t)
+	ctx := t.Context()
+	host := hostexec.NewLocal()
+	f.steps = placementSteps(hostexec.Map{"build": host})
+	s.Placement = &v1.DesignPlacement{Host: "build"}
+	f.discover(ctx, s)
+	repo, base := s.agreement().Repository, s.agreement().Base
+	roleGit(t, repo, "tag", "stable", base)
+	roleGit(t, repo, "commit", "--allow-empty", "-qm", "reviewed")
+	k := s.Candidates[0]
+	k.Revision = strings.TrimSpace(roleGit(t, repo, "rev-parse", "HEAD"))
+	roleGit(t, repo, "commit", "--allow-empty", "-qm", "pending return")
+	roleGit(t, repo, "tag", "later")
+	e := s.Invocations[0]
+	e.Generation, e.State, e.Status = s.Generation, ended, ready
+	e.Revision = strings.TrimSpace(roleGit(t, repo, "rev-parse", "HEAD"))
+	ch := s.Changes[0]
+	s.correctionBase(ch, k)
+	if err := f.replaceEngineer(ctx, s, ch.Commission.Id); err != nil {
+		t.Fatal(err)
+	}
+	i := s.invocation(ch.Engineer)
+	i.EnvironmentVersion = s.Environment.Version
+	a := &v1.CommandAttempt{
+		Origin: prepareRole, Execution: "replacement", Host: "build", Actor: i.Id,
+		Manifest: &v1.InputManifest{Environment: i.EnvironmentVersion, Revision: i.Base},
+	}
+	j := &job{Repo: repo, Dir: f.preparedDir(a), Attempt: a, Prepare: true}
+	if err := f.transfer(ctx, j, commandTarget{Host: host}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.checkoutProject(ctx, nil, &receipt{Manifest: a.Manifest}); err != nil {
+		t.Fatal(err)
+	}
+	a.Ended, a.Status = 1, &v1.ExecutionStatus{Phase: passed}
+	s.Attempts = append(s.Attempts, a)
+
+	// Tags can arrive at the controller after preparation, before the handoff.
+	roleGit(t, repo, "tag", "-am", "Release notes", "release/one", base)
+	roleGit(t, repo, "tag", "candidate", k.Revision)
+	roleGit(t, repo, "pack-refs", "--all")
+	start := enginehost.StepStart{Host: "build"}
+	if err := f.placeRole(ctx, s, i, &start); err != nil {
+		t.Fatal(err)
+	}
+	dir := start.Workspace
+	if roleGit(t, dir, "rev-parse", "HEAD", e.Revision+"^{commit}") != k.Revision+"\n"+e.Revision+"\n" {
+		t.Fatal("lost the reviewed base or the pending return")
+	}
+	if got := roleGit(t, dir, "tag", "--sort=refname"); got != "candidate\nrelease/one\nstable\n" {
+		t.Fatalf("replacement Engineer tags = %q", got)
+	}
+	ref := "refs/tags/release/one"
+	if roleGit(t, dir, "rev-parse", ref, "candidate") != roleGit(t, repo, "rev-parse", ref, "candidate") {
+		t.Fatal("changed tag object or lightweight target")
+	}
+	roleGit(t, dir, "update-ref", ref, base)
+	if err := f.placeRole(ctx, s, i, &start); err == nil || roleGit(t, dir, "rev-parse", ref) != base+"\n" {
+		t.Fatal("accepted or overwrote a different tag object with the same peeled commit")
+	}
+}
+
 func TestPlacementSharedReview(t *testing.T) {
 	f := newCheckFixture(t, "true")
 	s := f.state(t)
@@ -264,7 +328,11 @@ func TestPlacementSharedReview(t *testing.T) {
 	if err := os.Remove(scratch); err != nil {
 		t.Fatal(err)
 	}
+	roleGit(t, s.agreement().Repository, "tag", "-am", "release", "v2", base)
 	second := place(discovery)
+	if roleGit(t, second.Workspace, "tag", "--merged", "HEAD", "--sort=refname") != "v1\nv2\n" {
+		t.Fatal("reused a snapshot missing a reachable tag")
+	}
 	if first.Workspace != second.Workspace {
 		t.Fatalf("duplicated snapshot %s and %s", first.Workspace, second.Workspace)
 	}

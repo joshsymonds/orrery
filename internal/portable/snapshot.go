@@ -68,6 +68,8 @@ const checkAttributes = `
    fail "unsupported Git filter, encoding or ident attribute"
 `
 
+const tagRefs = `git for-each-ref --sort=refname --merged="$head" --format='create %(refname) %(objectname)' refs/tags`
+
 const capture = `
  head=$(git rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
  test -z "$1" || test "$head" = "$1" || fail "expected full commit ID"
@@ -109,7 +111,7 @@ const capture = `
  # manifest in the private object directory, even for a clean revision.
  tags=-
  if test "$2" = true; then
-   git for-each-ref --sort=refname --merged="$head" --format='create %(refname) %(objectname)' refs/tags > "$tmp/tags"
+   ` + tagRefs + ` > "$tmp/tags"
    if test -s "$tmp/tags"; then
      tags=$(GIT_OBJECT_DIRECTORY="$tmp/objects" git hash-object -w "$tmp/tags")
    fi

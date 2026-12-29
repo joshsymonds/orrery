@@ -176,6 +176,22 @@ func TestReleaseTagsOnSeededCopy(t *testing.T) {
 	if portable.Copy(t.Context(), src, dst, base) == nil {
 		t.Fatal("accepted incomplete tags on retry")
 	}
+
+	// A Delivery handoff can explicitly repair a verified copy. A conflict
+	// must leave even the nonconflicting part of the transaction unapplied.
+	original := git(t, dst.Dir, "rev-parse", "refs/tags/v1")
+	git(t, dst.Dir, "tag", "local")
+	git(t, dst.Dir, "branch", "keep")
+	git(t, dst.Dir, "tag", "-f", "v1", base)
+	if portable.RefreshTags(t.Context(), src, dst, base) == nil || git(t, dst.Dir, "tag", "-l", "stable") != "" {
+		t.Fatal("partially refreshed conflicting tags")
+	}
+	git(t, dst.Dir, "update-ref", "refs/tags/v1", original, base)
+	must(t, portable.RefreshTags(t.Context(), src, dst, base))
+	want := strings.Join([]string{base, original, base, base}, "\n")
+	if got := git(t, dst.Dir, "rev-parse", "stable", "v1", "local", "keep"); got != want {
+		t.Fatalf("refreshed refs = %q", got)
+	}
 }
 
 func TestRevisionAndRefusals(t *testing.T) {
