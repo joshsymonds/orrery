@@ -13,7 +13,7 @@ import (
 
 func TestWakeAggregateReplay(t *testing.T) {
 	t.Parallel()
-	db, _ := openStore(t)
+	db, path := openStore(t)
 	ctx := t.Context()
 	const actor = "caller"
 	now := fixedClock()
@@ -90,6 +90,23 @@ func TestWakeAggregateReplay(t *testing.T) {
 	}
 	if owed, err := db.OwedStepEnds(ctx); err != nil || len(owed) != 0 || len(calls) != 2 {
 		t.Fatalf("owed %d calls %d err %v", len(owed), len(calls), err)
+	}
+	// A crash with a missing per-result mark must not turn consumed work
+	// back into an ordinary single-step prompt after restart.
+	raw := openStoreDB(t, path)
+	if _, err := raw.ExecContext(
+		ctx,
+		"DELETE FROM caller_events WHERE session=$1 AND event=$2",
+		actor,
+		"step:"+req.Steps[0],
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := create().PrepareWakes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if owed, err := db.OwedStepEnds(ctx); err != nil || len(owed) != 0 {
+		t.Fatalf("after lost mark %v %v", owed, err)
 	}
 	for _, id := range req.Steps {
 		if row, err := db.Step(ctx, id); err != nil || len(row.Result) != 4096 {
