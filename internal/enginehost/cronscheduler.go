@@ -155,6 +155,10 @@ func (s *CronScheduler) pass(ctx context.Context) {
 	}
 }
 
+func cronPromptID(id string, due time.Time) string {
+	return "cron:" + id + ":" + strconv.FormatInt(due.Unix(), 10)
+}
+
 // fire delivers the fire of job due at due to its session, at now, which is at or after due. It returns the job's next
 // due, which is ahead of now, or the zero time when the job has no fire left. A delivery that fails leaves job as it
 // is, and returns the zero time, so the next pass tries the same fire again.
@@ -166,7 +170,7 @@ func (s *CronScheduler) fire(
 	ctx context.Context, job store.CronJob, due time.Time, final bool, now time.Time,
 ) time.Time {
 	req := DeliverRequest{
-		ID: job.Session, Text: job.Prompt, PromptID: "cron:" + job.ID + ":" + strconv.FormatInt(due.Unix(), 10),
+		ID: job.Session, Text: job.Prompt, PromptID: cronPromptID(job.ID, due),
 	}
 	if err := s.deliver(ctx, req); err != nil {
 		if cronWaiting(err) {
