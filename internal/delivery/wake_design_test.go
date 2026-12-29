@@ -82,6 +82,104 @@ func TestWakeDesign(t *testing.T) {
 	}
 }
 
+func TestWakeDesignPausedMessage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		laterEvidence bool
+		wantMandatory bool
+	}{
+		{name: "message alone", wantMandatory: true},
+		{name: "later evidence", laterEvidence: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newWakeDesignFixture(t)
+			ctx := t.Context()
+			s := f.state(t)
+			s.DirectorSession = "origin"
+			s.agreement().AuthorizeWork = true
+			save := func() {
+				t.Helper()
+				if err := f.save(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			save()
+			initial, allowed, mandatory, err := f.WakeDesign(ctx, "origin", s.id)
+			if err != nil || !allowed || mandatory {
+				t.Fatal(initial, allowed, mandatory, err)
+			}
+			if err := s.execution(paused); err != nil {
+				t.Fatal(err)
+			}
+			var kicks int
+			f.DesignChanged = func() { kicks++ }
+			save()
+			if kicks != 1 {
+				t.Fatal("missed pause", kicks)
+			}
+			if err := s.message("message", "Check the publication plan"); err != nil {
+				t.Fatal(err)
+			}
+			save()
+			if tc.laterEvidence {
+				s.Observations = append(s.Observations, &v1.Observation{Id: "later", Actor: "engineer"})
+				save()
+			}
+			key, allowed, mandatory, err := f.WakeDesign(ctx, "origin", s.id)
+			if connect.CodeOf(err) != connect.CodeFailedPrecondition || key != "" || allowed || mandatory {
+				t.Fatal("progress exposed during pause", key, allowed, mandatory, err)
+			}
+			if kicks != 1 {
+				t.Fatal("progress triggered a callback during pause", kicks)
+			}
+
+			f.Controller = New(f.db, nil, t.TempDir(), f.host, f.log, nil)
+			s = f.state(t)
+			if err := s.execution(active); err != nil {
+				t.Fatal(err)
+			}
+			save()
+			key, allowed, mandatory, err = f.WakeDesign(ctx, "origin", s.id)
+			if err != nil || !allowed || key == "" || key == initial || mandatory != tc.wantMandatory {
+				t.Fatal("wrong notice coverage on resume", key, allowed, mandatory, err)
+			}
+		})
+	}
+}
+
+func TestWakeDesignPublicationRevocation(t *testing.T) {
+	f := newWakeDesignFixture(t)
+	ctx := t.Context()
+	s := f.state(t)
+	s.DirectorSession = "origin"
+	s.agreement().AuthorizeWork = true
+	s.agreement().Destinations = []string{"app"}
+	s.direct("fixed", "accepted", "base")
+	var kicks int
+	f.DesignChanged = func() { kicks++ }
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	before, allowed, mandatory, err := f.WakeDesign(ctx, "origin", s.id)
+	if err != nil || !allowed || !mandatory {
+		t.Fatal(before, allowed, mandatory, err)
+	}
+
+	kicks = 0
+	revoke := &v1.PublicationGrant{Candidate: "fixed", Destinations: []string{"app"}, Revoke: true}
+	if err := s.grant(ctx, "revoke", revoke, f.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	after, allowed, mandatory, err := f.WakeDesign(ctx, "origin", s.id)
+	if err != nil || !allowed || mandatory || after == "" || after == before || kicks != 1 {
+		t.Fatal("missed publication revocation", after, allowed, mandatory, err, kicks)
+	}
+}
+
 func TestWakeDesignAuthority(t *testing.T) {
 	f := newWakeDesignFixture(t)
 	s := f.state(t)
