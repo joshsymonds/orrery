@@ -88,9 +88,16 @@ func TestDirectorCommandCommitReads(t *testing.T) {
 	var kicks atomic.Int32
 	f.CommandChanged = func() { kicks.Add(1) }
 	ctx, cancel := context.WithCancel(ctx)
-	defer f.Wait()
-	defer cancel()
 	f.resumeCommands(ctx)
+	drained := make(chan struct{})
+	go func() {
+		f.Wait()
+		close(drained)
+	}()
+	defer func() {
+		cancel()
+		<-drained
+	}()
 	guard, stop := waittest.Guard(t)
 	defer stop()
 	select {
@@ -116,7 +123,11 @@ func TestDirectorCommandCommitReads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.Wait()
+	select {
+	case <-drained:
+	case <-guard:
+		t.Fatal("command followers did not drain after Director transfer")
+	}
 	if got := kicks.Load(); got != count-1 {
 		t.Fatalf("got %d completion kicks, want %d", got, count-1)
 	}
