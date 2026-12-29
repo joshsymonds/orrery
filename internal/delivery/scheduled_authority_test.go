@@ -495,6 +495,9 @@ func checkFirstApproval(t *testing.T, committed bool) {
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.transferPermission(ctx, j); err == nil {
+		t.Error("permitted another transfer under obsolete host tools")
+	}
 	r, err := f.sendScheduled(ctx, dir, a, target, fl)
 	if probes.Load() != 0 || err != nil || r == nil || r.Acknowledged != 0 ||
 		!strings.Contains(r.Limit, "approved project environment") {
