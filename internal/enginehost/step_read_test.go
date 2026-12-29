@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // Drive the loop's retry without sending another turn or waking the caller.
@@ -124,8 +125,19 @@ func TestStepReadRetryStoredReturn(t *testing.T) {
 	clock := stepReadClock(f)
 	_, done := f.start(t)
 	stepReadRetry(t, f, clock) <- fixedClock()
-	second := <-clock.armed
-	second.fire <- fixedClock()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case second := <-clock.armed:
+		if second.d != callerEventRetry {
+			t.Fatalf("second retry after %v, want %v", second.d, callerEventRetry)
+		}
+		second.fire <- fixedClock()
+	case <-done:
+		t.Fatal("step ended before the second retry")
+	case <-guard:
+		t.Fatal("second PendingSteps failure did not arm another retry")
+	}
 	waitRunEnd(t, done)
 	got := f.row(t)
 	if got.End != stepLoopEndReturned || got.Status != "blocked" || got.Result != result ||

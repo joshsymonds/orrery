@@ -67,22 +67,30 @@ func latestDirectorNotice(d *v1.Design) *v1.Notice {
 // created it. Reusing an older unacknowledged notice here would suppress
 // unrelated progress. Transferring a notice can change its recipient in place.
 func (s *state) prepareDesignWake() ([]byte, error) {
-	if s.directorWakePaused() {
-		// A transfer, amendment or closure during pause must also recheck
-		// the original Director's waits, even if this Design never resumes.
-		return fmt.Appendf(nil, "paused:%d:%s", s.Generation, s.DirectorSession), nil
-	}
-	if !s.canWakeDirector() {
+	held := s.directorWakePaused()
+	if !held && !s.canWakeDirector() {
 		// Distinguish loss of authority from an empty cache after restart.
 		return []byte("inactive"), nil
 	}
 	n := latestDirectorNotice(s.Design)
-	sum, err := designWakeDigest(s.Design, n)
-	if err != nil {
-		return nil, err
+	stamp := n != nil && n != s.savedNotice && !n.Acknowledged && n.SupersededBy == 0
+	// A paused message covers its own snapshot, even if more work arrives
+	// before resume. Keep the change callback on the pause marker meanwhile.
+	var sum []byte
+	if !held || stamp {
+		var err error
+		sum, err = designWakeDigest(s.Design, n)
+		if err != nil {
+			return nil, err
+		}
+		if stamp {
+			s.record.DirectorNoticeDigest = sum
+		}
 	}
-	if n != nil && n != s.savedNotice && !n.Acknowledged && n.SupersededBy == 0 {
-		s.record.DirectorNoticeDigest = sum
+	if held {
+		// A transfer, amendment or closure during pause must also recheck
+		// the original Director's waits, even if this Design never resumes.
+		return fmt.Appendf(nil, "paused:%d:%s", s.Generation, s.DirectorSession), nil
 	}
 	return sum, nil
 }
@@ -101,6 +109,7 @@ func designWakeDigest(d *v1.Design, notice *v1.Notice) ([]byte, error) {
 		Candidates:       d.Candidates,
 		Reviews:          d.Reviews,
 		Releases:         d.Releases,
+		Grants:           d.Grants,
 		Audience:         d.Audience,
 		Incidents:        d.Incidents,
 		Findings:         d.Findings,

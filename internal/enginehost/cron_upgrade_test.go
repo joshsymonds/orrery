@@ -32,22 +32,34 @@ func TestCronUpgradeHeldOneShot(t *testing.T) {
 	fx := newFireTest(db, newFakeFireDeliver(), due)
 	fx.sched.Goals = cronUpgradeGoal(t, db, "paused")
 	job := fireJob(false, cronFireDaily)
+	job.Prompt = "held one-shot"
 	storeFireJob(t, db, job)
+	future := fireJob(false, cronFireHourly)
+	future.ID, future.ToolUseID = "future", "future-tool"
+	storeFireJob(t, db, future)
+	independent := fireJob(false, cronFireDaily)
+	independent.ID, independent.ToolUseID, independent.Session = "other-job", "other-tool", "other"
+	addSessions(t, db, independent.Session)
+	storeFireJob(t, db, independent)
+
 	if err := fx.sched.PrepareWakes(ctx); err != nil {
 		t.Fatal(err)
 	}
 	fx.sched.pass(ctx)
-	if calls := fx.deliver.taken(); len(calls) != 0 {
-		t.Fatalf("upgrade delivered held cron: %+v", calls)
-	}
+	requireFired(t, fx.deliver, independent, due)
 	held, err := fx.sched.Goals.cronRecovery(ctx, job.Session)
 	if err != nil || len(held) != 1 || held[0].PromptID != firePromptID(job, due) ||
 		held[0].JobID != job.ID || !held[0].Due.Equal(due) || held[0].Prompt != job.Prompt {
 		t.Fatalf("held cron: %+v, %v", held, err)
 	}
-	if jobs := storedJobs(t, db); len(jobs) != 0 {
-		t.Fatalf("held one-shot still scheduled: %+v", jobs)
+	if jobs := storedJobs(t, db); len(jobs) != 1 || jobs[0].ID != future.ID {
+		t.Fatalf("scheduled jobs after upgrade: %+v, want only %s", jobs, future.ID)
 	}
+
+	next := fireTime(0, 11, 0)
+	fx.clock.set(next)
+	fx.sched.pass(ctx)
+	requireFired(t, fx.deliver, future, next)
 }
 
 func TestCronUpgradeRecurring(t *testing.T) {
@@ -118,34 +130,6 @@ func TestCronUpgradeActiveGoal(t *testing.T) {
 	}
 	if jobs := storedJobs(t, db); len(jobs) != 0 {
 		t.Fatalf("still due after upgrade: %+v", jobs)
-	}
-}
-
-func TestCronUpgradeKeepsIndependentJobs(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	db, _ := openStore(t)
-	now := fireTime(0, 10, 30)
-	fx := newFireTest(db, newFakeFireDeliver(), now)
-	fx.sched.Goals = cronUpgradeGoal(t, db, "paused")
-	future := fireJob(false, cronFireHourly)
-	storeFireJob(t, db, future)
-	independent := fireJob(false, cronFireDaily)
-	independent.ID, independent.Session = "other-job", "other"
-	addSessions(t, db, independent.Session)
-	storeFireJob(t, db, independent)
-	if err := fx.sched.PrepareWakes(ctx); err != nil {
-		t.Fatal(err)
-	}
-	fx.sched.pass(ctx)
-	if calls := fx.deliver.taken(); len(calls) != 1 || calls[0].PromptID != firePromptID(independent, now) {
-		t.Fatalf("independent job due at startup: %+v", calls)
-	}
-	due := fireTime(0, 11, 0)
-	fx.clock.set(due)
-	fx.sched.pass(ctx)
-	if calls := fx.deliver.taken(); len(calls) != 1 || calls[0].PromptID != firePromptID(future, due) {
-		t.Fatalf("newly due job in paused session: %+v", calls)
 	}
 }
 
