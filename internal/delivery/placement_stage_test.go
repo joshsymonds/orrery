@@ -1,0 +1,123 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/fleettest"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/portable"
+)
+
+// Lose the connection after the controller records the registration, before
+// Git sees the move. Cleanup cannot reach the worker either.
+type interruptedStage struct {
+	hostexec.Host
+	cancel context.CancelFunc
+	stage  string
+}
+
+func (h *interruptedStage) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
+	args := call.Args
+	if n := len(args); n >= 4 && args[n-4] == "worktree" && args[n-3] == "move" {
+		h.stage = args[n-2]
+		h.cancel()
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return h.Host.Git(ctx, call)
+}
+
+func TestPlacementStageRetry(t *testing.T) {
+	ctx := t.Context()
+	repo := t.TempDir()
+	roleGit(t, repo, "init", "-q")
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("scratch\n"), privateMode); err != nil {
+		t.Fatal(err)
+	}
+	roleGit(t, repo, "add", ".gitignore")
+	roleGit(t, repo, "-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "base")
+	base := strings.TrimSpace(roleGit(t, repo, "rev-parse", "HEAD"))
+	nodes := fleettest.Start(t, "build")
+	root := filepath.Join(nodes.Roots["build"], "delivery")
+	if err := os.MkdirAll(filepath.Join(root, "profiles"), dirMode); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "writer")
+	src := portable.Location{Host: nodes.Hosts["build"], Dir: dir + "-source"}
+	c := &Controller{root: root, steps: placementSteps(nodes.Hosts)}
+	env := &v1.ProjectEnvironment{Version: "example", Repository: filepath.Join(repo, ".git")}
+	lost, cancel := context.WithCancel(ctx)
+	defer cancel()
+	h := &interruptedStage{Host: src.Host, cancel: cancel}
+	first := src
+	first.Host = h
+	err := copyRole(lost, first, repo, dir, base, c.trackRole("build", dir, env))
+	if !errors.Is(err, context.Canceled) || h.stage == "" {
+		t.Fatalf("expected interrupted move, got %v", err)
+	}
+	before, err := identifyCheckout(ctx, h.stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry := func() error { return copyRole(ctx, src, repo, dir, base, c.trackRole("build", dir, env)) }
+	checkStagePreserved(t, h.stage, before.Admin, retry)
+	if err = retry(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := identifyCheckout(ctx, dir)
+	if err != nil || before.AdminId != after.AdminId || before.CommonId != after.CommonId {
+		t.Errorf("retry replaced registration: %v, %v, %v", before, after, err)
+	}
+	if err = c.removeRemote(ctx, "build", dir, base, ""); err != nil {
+		t.Error(err)
+	}
+	for _, path := range []string{h.stage, dir, src.Dir} {
+		if _, err = os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("left %s: %v", path, err)
+		}
+	}
+}
+
+// Each refusal must leave the original registration recoverable.
+func checkStagePreserved(t *testing.T, stage, admin string, retry func() error) {
+	t.Helper()
+	scratch := filepath.Join(stage, "scratch")
+	if err := os.WriteFile(scratch, []byte("scratch\n"), privateMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := retry(); err == nil || !strings.Contains(err.Error(), "changed staged role checkout") {
+		t.Fatalf("expected refusal of ignored work, got %v", err)
+	}
+	if data, err := os.ReadFile(scratch); err != nil || string(data) != "scratch\n" {
+		t.Fatal("lost ignored work", err)
+	}
+	if err := os.Remove(scratch); err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep the original inode allocated. The new registration has the same
+	// path, contents and commit but must never acquire the original identity.
+	old := filepath.Join(filepath.Dir(stage), "original-admin")
+	if err := os.Rename(admin, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(admin, os.DirFS(old)); err != nil {
+		t.Fatal(err)
+	}
+	if err := retry(); err == nil || !strings.Contains(err.Error(), "identity changed during placement") {
+		t.Fatalf("expected refusal of replaced registration, got %v", err)
+	}
+	if err := os.RemoveAll(admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(old, admin); err != nil {
+		t.Fatal(err)
+	}
+}
