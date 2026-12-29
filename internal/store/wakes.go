@@ -12,11 +12,12 @@ import (
 // WakeWrite commits the schedule, its covered caller receipts and (when
 // present in the same ApplyEngine) the corresponding Goal transition together.
 type WakeWrite struct {
-	Key, Session string
-	Version      int64
-	Data         []byte
-	Results      []string
-	Finished     bool
+	Key, Session  string
+	Version       int64
+	Data          []byte
+	Results       []string
+	Hold, Release []string
+	Finished      bool
 }
 
 func (w WakeWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
@@ -39,6 +40,16 @@ func (w WakeWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time
 	if n != 1 {
 		return ErrSchedulingConflict
 	}
+	if len(w.Hold) > 0 {
+		if err = q.HoldWakeSteps(ctx, w.Hold); err != nil {
+			return fmt.Errorf("hold selected steps: %w", err)
+		}
+	}
+	if len(w.Release) > 0 {
+		if err = q.ReleaseWakeSteps(ctx, w.Release); err != nil {
+			return fmt.Errorf("release selected steps: %w", err)
+		}
+	}
 	if len(w.Results) > 0 {
 		return (CallerReceipts{Session: w.Session, Events: w.Results}).applyEngine(ctx, q, now)
 	}
@@ -46,8 +57,18 @@ func (w WakeWrite) applyEngine(ctx context.Context, q *sqlcgen.Queries, now time
 }
 
 // OpenWakes reads only live schedules. Stable IDs can still look up settled ones.
-func (s *Store) OpenWakes(ctx context.Context) ([]sqlcgen.SchedulingRecord, error) {
-	rows, err := sqlcgen.New(s.read).ListOpenWakes(ctx)
+func (s *Store) OpenWakes(
+	ctx context.Context,
+	prefix string,
+	cached map[string]int64,
+) ([]sqlcgen.ListOpenWakesRow, error) {
+	// Both global and per-actor prefixes end in a slash.
+	args := sqlcgen.ListOpenWakesParams{StartKey: prefix, EndKey: prefix[:len(prefix)-1] + "0"}
+	for k, v := range cached {
+		args.Keys = append(args.Keys, k)
+		args.Versions = append(args.Versions, v)
+	}
+	rows, err := sqlcgen.New(s.read).ListOpenWakes(ctx, args)
 	return rows, errors.Join(err)
 }
 
@@ -80,6 +101,7 @@ func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string) ([]S
 				Status:      r.Status,
 				DoneValue:   r.DoneValue,
 				Ended:       unixTime(r.Ended),
+				LoopStage:   r.LoopStage,
 				LoopHeld:    r.LoopHeld,
 				LoopLimited: r.LoopLimited,
 				LoopRound:   int(r.LoopRound),

@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
+	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/wake"
 )
 
@@ -19,7 +21,11 @@ func TestWakeHeldRecovery(t *testing.T) {
 	ctx, now := t.Context(), fixedClock()
 	const actor = "prior"
 	addSessions(t, db, actor)
-	c := Goals{DB: db, Wake: func() {}, DeliverEvent: func(context.Context, DeliverRequest) error { return ErrSessionBusy }}
+	c := Goals{
+		DB:           db,
+		Wake:         func() {},
+		DeliverEvent: func(context.Context, DeliverRequest) error { return ErrSessionBusy },
+	}
 	ops := []store.EngineOp{}
 	for _, id := range []string{"done", "held", "limited", "checks"} {
 		ops = append(ops, store.StepAdd{ID: id, Caller: store.Caller{Session: actor}})
@@ -32,7 +38,12 @@ func TestWakeHeldRecovery(t *testing.T) {
 	if err := db.ApplyEngine(ctx, ops, now); err != nil {
 		t.Fatal(err)
 	}
-	req := wake.Request{ID: "test", Steps: []string{"done", "held", "limited", "checks"}, Mode: "all", Commands: []string{}}
+	req := wake.Request{
+		ID:       "test",
+		Steps:    []string{"done", "held", "limited", "checks"},
+		Mode:     "all",
+		Commands: []string{},
+	}
 	for _, id := range []string{"test", "test", "overlap"} {
 		req.ID = id
 		w, e := c.registerWake(ctx, actor, req, now)
@@ -79,11 +90,28 @@ func TestWakeDesignTransfer(t *testing.T) {
 	ctx, now := t.Context(), fixedClock()
 	addSessions(t, db, "director")
 	allowed := true
-	c := Goals{DB: db, Wake: func() {}, Design: func(context.Context, string, string) (string, bool, bool, error) { return "same", allowed, false, nil }, DeliverEvent: func(context.Context, DeliverRequest) error { return ErrSessionBusy }}
-	if err := db.ApplyEngine(ctx, []store.EngineOp{store.StepAdd{ID: "s", Caller: store.Caller{Session: "director"}}, store.StepEnd{ID: "s", End: "done"}}, now); err != nil {
+	c := Goals{
+		DB:           db,
+		Wake:         func() {},
+		Design:       func(context.Context, string, string) (string, bool, bool, error) { return "same", allowed, false, nil },
+		DeliverEvent: func(context.Context, DeliverRequest) error { return ErrSessionBusy },
+	}
+	if err := db.ApplyEngine(
+		ctx,
+		[]store.EngineOp{
+			store.StepAdd{ID: "s", Caller: store.Caller{Session: "director"}},
+			store.StepEnd{ID: "s", End: "done"},
+		},
+		now,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.registerWake(ctx, "director", wake.Request{ID: "test", Steps: []string{"s"}, DesignID: "D"}, now); err != nil {
+	if _, err := c.registerWake(
+		ctx,
+		"director",
+		wake.Request{ID: "test", Steps: []string{"s"}, DesignID: "D"},
+		now,
+	); err != nil {
 		t.Fatal(err)
 	}
 	for _, allowed = range []bool{true, false} {
@@ -108,18 +136,27 @@ func TestWakeGoalSnapshot(t *testing.T) {
 	}
 	phase := "running"
 	fingerprint := "1"
-	c := Goals{DB: db, Wake: func() {}, Design: func(context.Context, string, string) (string, bool, bool, error) { return fingerprint, true, true, nil },
-		Command: func(context.Context, string, string) (string, error) {
+	c := Goals{
+		DB:     db,
+		Wake:   func() {},
+		Design: func(context.Context, string, string) (string, bool, bool, error) { return fingerprint, true, true, nil },
+		Command: func(context.Context, string, string) (string, time.Time, error) {
 			if phase == "" {
-				return "", errors.New("transient")
+				return "", time.Time{}, errors.New("transient")
 			}
-			return phase, nil
-		}}
+			return phase, now, nil
+		},
+	}
 	if err := c.save(ctx, &g, 0); err != nil {
 		t.Fatal(err)
 	}
 	due := now.Add(time.Hour)
-	if _, err := c.registerWake(ctx, id, wake.Request{ID: "trigger", Commands: []string{"build"}, DesignID: "D", ReconsiderAt: due.Format(time.RFC3339)}, now); err != nil {
+	if _, err := c.registerWake(
+		ctx,
+		id,
+		wake.Request{ID: "trigger", Commands: []string{"build"}, DesignID: "D", ReconsiderAt: due.Format(time.RFC3339)},
+		now,
+	); err != nil {
 		t.Fatal(err)
 	}
 	g, err := c.load(ctx, id)
@@ -156,14 +193,21 @@ func TestWakeCommandOrder(t *testing.T) {
 	const actor = "caller"
 	addSessions(t, db, actor)
 	seen := map[string]int{}
-	c := Goals{DB: db, Wake: func() {}, DeliverEvent: func(context.Context, DeliverRequest) error { return ErrSessionBusy },
-		Command: func(_ context.Context, _, id string) (string, error) {
+	c := Goals{
+		DB:           db,
+		Wake:         func() {},
+		DeliverEvent: func(context.Context, DeliverRequest) error { return ErrSessionBusy },
+		Command: func(_ context.Context, _, id string) (string, time.Time, error) {
 			seen[id]++
 			if id == "pending" {
-				return "running", nil
+				return "running", time.Time{}, nil
 			}
-			return "passed", nil
-		}}
+			if id == "earlier" {
+				return "passed", now.Add(-time.Minute), nil
+			}
+			return "passed", now, nil
+		},
+	}
 	for _, r := range []wake.Request{
 		{ID: "first", Commands: []string{"later", "earlier"}, Outcome: "success"},
 		{ID: "all", Commands: []string{"done", "pending"}, Mode: "all"},
@@ -214,5 +258,77 @@ func TestWakeNestedRepair(t *testing.T) {
 	}
 	if owed, e := db.OwedStepEnds(ctx); e != nil || len(owed) != 0 {
 		t.Fatalf("replayed %v %v", owed, e)
+	}
+}
+
+type retryGoalInterrupt struct{ goalInterruptDriver }
+
+func (d *retryGoalInterrupt) Interrupt() error {
+	d.sent++
+	if d.sent == 1 {
+		return errors.New("transient interrupt failure")
+	}
+	return nil
+}
+
+func TestGoalRetryStop(t *testing.T) {
+	t.Parallel()
+	fx, c := newGoalFireTest(t)
+	ctx, now := t.Context(), fx.clock.read()
+	const id = cronFireSession
+	d := &retryGoalInterrupt{}
+	c.Manager.sessions[id] = &liveSession{id: id, turning: true, sess: &session.Attached{Driver: d}}
+	var g goal.State
+	if err := g.Set(id, goalOwner, goal.Spec{Objective: "stop", Duration: "1m"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(ctx, &g, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DB.ApplyEngine(ctx, []store.EngineOp{
+		store.EnginePrompt{ID: id, WriteID: "current", Sender: store.PromptSenderCron, PromptID: nextGoalPrompt(&g)},
+		store.EnginePromptState{ID: id, WriteID: "current", State: store.PromptStarted},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	fx.clock.set(g.Until)
+	if next := c.Pass(ctx, g.Until); !next.Equal(g.Until.Add(callerEventRetry)) {
+		t.Errorf("retry due %v", next)
+	}
+	fx.clock.set(g.Until.Add(callerEventRetry))
+	for range 2 {
+		c.Pass(ctx, fx.clock.read())
+	}
+	if ids, err := c.DB.GoalSessions(ctx, false); err != nil || len(ids) != 0 || d.sent != 2 {
+		t.Fatalf("interrupts %d, still open %v %v", d.sent, ids, err)
+	}
+}
+
+func TestWakeRollback(t *testing.T) {
+	t.Parallel()
+	opt, count := storetest.Counting()
+	db, _ := openStore(t, opt)
+	ctx, now := t.Context(), fixedClock()
+	addSessions(t, db, "caller")
+	var sent []string
+	c := Goals{
+		DB:           db,
+		Wake:         func() {},
+		Command:      func(context.Context, string, string) (string, time.Time, error) { return "passed", now, nil },
+		DeliverEvent: func(_ context.Context, r DeliverRequest) error { sent = append(sent, r.PromptID); return nil },
+	}
+	if err := c.CommandPending(ctx, "caller", "build"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.registerWake(ctx, "caller", wake.Request{ID: "test", Commands: []string{"build"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	fault := errors.New("transient")
+	count.FailStatement(func(q string) bool { return q == "MarkWakeResults" }, fault)
+	if _, err := c.passWakes(ctx, now); !errors.Is(err, fault) || len(sent) != 0 {
+		t.Fatalf("failed commit sent %v: %v", sent, err)
+	}
+	if _, err := c.passWakes(ctx, now); err != nil || len(sent) != 1 || sent[0] != "wake:test" {
+		t.Fatalf("retry sent %v: %v", sent, err)
 	}
 }

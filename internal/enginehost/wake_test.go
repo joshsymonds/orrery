@@ -38,6 +38,7 @@ func TestWakeAggregateReplay(t *testing.T) {
 		}}
 	}
 	c := create()
+	payload := func(id string) string { return id + strings.Repeat("x", 4096) }
 	req := wake.Request{ID: "all", Mode: "all"}
 	ops := make([]store.EngineOp, 0, 301)
 	ops = append(ops, store.EngineAdd{ID: actor, ManagedGoals: true})
@@ -47,7 +48,7 @@ func TestWakeAggregateReplay(t *testing.T) {
 		ops = append(
 			ops,
 			store.StepAdd{ID: id, Agent: "research", Prompt: "check", Caller: store.Caller{Session: actor}},
-			store.StepReturn{ID: id, Result: strings.Repeat("x", 4096)},
+			store.StepReturn{ID: id, Result: payload(id)},
 			store.StepEnd{ID: id, End: "done", Status: "passed"},
 		)
 	}
@@ -109,8 +110,22 @@ func TestWakeAggregateReplay(t *testing.T) {
 	if owed, err := db.OwedStepEnds(ctx); err != nil || len(owed) != 0 {
 		t.Fatalf("after lost mark %v %v", owed, err)
 	}
-	for _, id := range req.Steps {
-		if row, err := db.Step(ctx, id); err != nil || len(row.Result) != 4096 {
+	rows, err := raw.QueryContext(ctx, "SELECT id,result FROM steps WHERE caller=$1 ORDER BY id", actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for _, want := range req.Steps {
+		var id, result string
+		if !rows.Next() || rows.Scan(&id, &result) != nil || id != want || result != payload(want) {
+			t.Fatalf("wrong result for %s", want)
+		}
+	}
+	if rows.Next() || rows.Err() != nil {
+		t.Fatalf("unexpected results: %v", rows.Err())
+	}
+	for _, id := range []string{req.Steps[0], req.Steps[len(req.Steps)-1]} {
+		if row, err := db.Step(ctx, id); err != nil || row.Result != payload(id) {
 			t.Fatalf("result %s %v", id, err)
 		}
 	}
@@ -127,7 +142,7 @@ func TestWakeCommandCoverage(t *testing.T) {
 	c := Goals{
 		DB:      db,
 		Wake:    func() {},
-		Command: func(_ context.Context, _, op string) (string, error) { return states[op], nil },
+		Command: func(_ context.Context, _, op string) (string, time.Time, error) { return states[op], time.Time{}, nil },
 		DeliverEvent: func(ctx context.Context, r DeliverRequest) error {
 			texts = append(texts, r.Text)
 			return db.ApplyEngine(

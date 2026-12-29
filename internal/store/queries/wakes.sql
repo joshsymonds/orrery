@@ -1,8 +1,12 @@
 -- Open schedules occupy a key range. Retained receipts live outside it.
 -- name: ListOpenWakes :many
-SELECT key, version, data FROM scheduling_records
-WHERE key >= 'wake/' AND key < 'wake0' AND key LIKE 'wake/%'
-ORDER BY key;
+WITH cached AS (
+    SELECT unnest(sqlc.arg(keys)::text[]) AS key, unnest(sqlc.arg(versions)::bigint[]) AS version
+)
+SELECT r.key, r.version, CASE WHEN c.version IS NULL THEN r.data END::bytea AS data
+FROM scheduling_records r LEFT JOIN cached c USING (key,version)
+WHERE r.key >= sqlc.arg(start_key) AND r.key < sqlc.arg(end_key)
+ORDER BY r.key;
 
 -- name: FinishWake :execrows
 UPDATE scheduling_records SET key = 'settled/' || key
@@ -25,7 +29,7 @@ SELECT EXISTS (
 
 -- Read the checked outcome, never the (possibly very large) step result.
 -- name: WakeSteps :many
-SELECT id, end_value, status, done_value, ended, loop_held, loop_limited, loop_round, checks
+SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks
 FROM steps WHERE caller=sqlc.arg(caller) AND id=ANY(sqlc.arg(ids)::text[])
 ORDER BY ended,id;
 
@@ -35,3 +39,18 @@ ORDER BY ended,id;
 SELECT data FROM scheduling_records
 WHERE key LIKE sqlc.arg(prefix)::text || '/%'
 AND split_part(key, '/', 4) IN ('wake','digest','recovery');
+
+-- A live step hold is a reference count, not a delivery receipt. It exists
+-- only for the duration of selection by one or more pending schedules.
+-- name: HoldWakeSteps :exec
+INSERT INTO scheduling_records (key, version, data)
+SELECT 'held-step/' || unnest(sqlc.arg(ids)::text[]), 1, ''::bytea
+ON CONFLICT (key) DO UPDATE SET version=scheduling_records.version+1;
+
+-- name: ReleaseWakeSteps :exec
+WITH released AS (
+    SELECT 'held-step/' || unnest(sqlc.arg(ids)::text[]) AS key
+), removed AS (
+    DELETE FROM scheduling_records WHERE key IN (SELECT key FROM released) AND version=1
+)
+UPDATE scheduling_records SET version=version-1 WHERE key IN (SELECT key FROM released) AND version>1;

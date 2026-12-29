@@ -233,4 +233,5 @@ SELECT sqlc.embed(pending_steps), sessions.id AS caller_id, sessions.kind AS cal
        sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
 FROM pending_steps JOIN sessions ON sessions.id = pending_steps.caller
 WHERE pending_steps.end_value <> ''
+  AND NOT EXISTS (SELECT 1 FROM scheduling_records WHERE key='held-step/' || pending_steps.id)
 ORDER BY pending_steps.ended, pending_steps.id;

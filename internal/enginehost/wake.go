@@ -44,7 +44,9 @@ type wakeSchedule struct {
 	Kind    string `json:"kind"`
 	Goal    string `json:"goal,omitempty"`
 	Design  string `json:"design,omitempty"`
+	After   int64  `json:"after,omitempty"`
 	version int64
+	held    []string
 }
 
 func wakeKey(actor, kind, id string) string {
@@ -68,23 +70,101 @@ func decodeWake(version int64, b []byte) (*wakeSchedule, error) {
 	if err := json.Unmarshal(b, w); err != nil {
 		return nil, fmt.Errorf("read wake: %w", err)
 	}
+	w.held = w.holdSteps(false)
 	return w, nil
 }
 
 func (c *Goals) openWakes(ctx context.Context) ([]*wakeSchedule, error) {
-	rows, err := c.DB.OpenWakes(ctx)
+	return c.listWakes(ctx, "", nil)
+}
+
+func (c *Goals) actorWakes(ctx context.Context, actor string) ([]*wakeSchedule, error) {
+	return c.listWakes(ctx, actor, nil)
+}
+
+// The scheduler holds mu. A cached snapshot is immutable, including its
+// slices. Each pass replaces results on its own copy and reuses a snapshot
+// only if the store returns the same version. Drop closed rows immediately.
+func (c *Goals) listWakes(ctx context.Context, actor string, cache map[string]wakeSchedule) ([]*wakeSchedule, error) {
+	prefix := "wake/"
+	if actor != "" {
+		prefix += fmt.Sprintf("%x/", sha256.Sum256([]byte(actor)))
+	}
+	versions := make(map[string]int64, len(cache))
+	for k, v := range cache {
+		versions[k] = v.version
+	}
+	rows, err := c.DB.OpenWakes(ctx, prefix, versions)
 	if err != nil {
 		return nil, fmt.Errorf("open wakes: %w", err)
 	}
 	out := make([]*wakeSchedule, 0, len(rows))
 	for _, row := range rows {
-		w, e := decodeWake(row.Version, row.Data)
-		if e != nil {
-			return nil, e
+		w := cache[row.Key]
+		if w.version != row.Version {
+			value, e := decodeWake(row.Version, row.Data)
+			if e != nil {
+				return nil, e
+			}
+			w = *value
+			if cache != nil {
+				cache[row.Key] = w
+			}
 		}
-		out = append(out, w)
+		delete(versions, row.Key)
+		out = append(out, &w)
+	}
+	for key := range versions {
+		delete(cache, key)
 	}
 	return out, nil
+}
+
+// At registration, reserve ordinary step delivery. When a Design trigger
+// can still be withdrawn, retain only the terminal members of its decision
+// until the prompt starts. Later completions are immediately independent.
+func (w *wakeSchedule) holdSteps(finish bool) []string {
+	if finish || w.Kind != wakeExplicit {
+		return nil
+	}
+	if w.Status == wakePending {
+		return w.Steps
+	}
+	if w.DesignID == "" {
+		return nil
+	}
+	var held []string
+	for _, r := range w.Results {
+		if id, ok := strings.CutPrefix(r.Ref, "step:"); ok && r.Terminal {
+			held = append(held, id)
+		}
+	}
+	return held
+}
+
+func (w *wakeSchedule) coverage(op *store.WakeWrite) {
+	held := w.holdSteps(op.Finished)
+	if w.version == 0 {
+		op.Hold = held
+	} else if len(held) != len(w.held) {
+		keep := make(map[string]bool, len(held))
+		for _, id := range held {
+			keep[id] = true
+		}
+		for _, id := range w.held {
+			if !keep[id] {
+				op.Release = append(op.Release, id)
+			}
+		}
+	}
+	if w.Status == wakePending || w.Status == wakeCancelled || w.DesignID != "" && !op.Finished {
+		return
+	}
+	for _, r := range w.Results {
+		if r.Terminal {
+			op.Results = append(op.Results, r.Ref)
+		}
+	}
 }
 
 func (w *wakeSchedule) write(finish bool) (store.WakeWrite, error) {
@@ -99,13 +179,7 @@ func (w *wakeSchedule) write(finish bool) (store.WakeWrite, error) {
 		Data:     b,
 		Finished: finish,
 	}
-	if w.Status != wakePending && w.Status != wakeCancelled {
-		for _, r := range w.Results {
-			if r.Terminal {
-				op.Results = append(op.Results, r.Ref)
-			}
-		}
-	}
+	w.coverage(&op)
 	return op, nil
 }
 
@@ -116,6 +190,13 @@ func (c *Goals) saveWake(
 	finish bool,
 	extra ...store.EngineOp,
 ) error {
+	if !finish && w.Status != wakePending && w.After == 0 {
+		after, e := c.DB.GoalCursor(ctx, w.Actor)
+		if e != nil {
+			return fmt.Errorf("wake cursor: %w", e)
+		}
+		w.After = after
+	}
 	op, err := w.write(finish)
 	if err != nil {
 		return err
@@ -123,6 +204,7 @@ func (c *Goals) saveWake(
 	if err = c.DB.ApplyEngine(ctx, append(extra, op), now); err != nil {
 		return fmt.Errorf("commit wake: %w", err)
 	}
+	w.held = w.holdSteps(finish)
 	w.version++
 	return nil
 }
@@ -152,7 +234,7 @@ func (c *Goals) wakeRPC(
 }
 
 func (c *Goals) wakeAction(ctx context.Context, actor, tool string, r wake.Request) (any, error) {
-	if err := c.authorizeWake(ctx, actor); err != nil {
+	if err := c.authorizeWake(ctx, actor, tool == "wake_inspect"); err != nil {
 		return nil, err
 	}
 	now := time.Now()
@@ -179,7 +261,7 @@ func (c *Goals) inspectWake(ctx context.Context, actor, id string) (any, error) 
 		}
 		return w.wakeView, nil
 	}
-	ws, err := c.openWakes(ctx)
+	ws, err := c.actorWakes(ctx, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -197,12 +279,26 @@ func (c *Goals) inspectWake(ctx context.Context, actor, id string) (any, error) 
 	if debt != nil {
 		out["recovery"] = debt.wakeView
 	}
+	held, e := c.cronRecovery(ctx, actor)
+	if e != nil {
+		return nil, e
+	}
+	if len(held) > 0 {
+		out["cronRecovery"] = held
+	}
 	return out, nil
 }
 
 func (c *Goals) registerWake(ctx context.Context, actor string, r wake.Request, now time.Time) (wakeView, error) {
 	if err := wake.Validate(r); err != nil {
 		return wakeView{}, fmt.Errorf("wake: %w", err)
+	}
+	// Match the omitempty representation used by durable requests.
+	if len(r.Commands) == 0 {
+		r.Commands = nil
+	}
+	if len(r.Steps) == 0 {
+		r.Steps = nil
 	}
 	prior, err := c.readWake(ctx, actor, wakeExplicit, r.ID)
 	if err != nil {
@@ -283,7 +379,7 @@ func (c *Goals) CommandPending(ctx context.Context, actor, operation string) err
 	return nil
 }
 
-func (c *Goals) authorizeWake(ctx context.Context, actor string) error {
+func (c *Goals) authorizeWake(ctx context.Context, actor string, inspect bool) error {
 	if actor == "" || protocol.DeliverySession(actor) {
 		return errors.New("use a conversation or an ordinary step that can yield")
 	}
@@ -293,6 +389,10 @@ func (c *Goals) authorizeWake(ctx context.Context, actor string) error {
 	}
 	switch row.Kind {
 	case store.KindEngine:
+		// Prior launches also receive ordinary digests and can read their references.
+		if inspect {
+			return nil
+		}
 		if ok, e := c.DB.ManagedGoals(ctx, actor); e != nil || !ok {
 			return errors.New("use a managed conversation")
 		}

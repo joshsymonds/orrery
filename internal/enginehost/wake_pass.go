@@ -13,36 +13,72 @@ import (
 )
 
 func (c *Goals) wakeResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
+	// Ended operations are immutable. Only ask the source for open ones,
+	// including after restart and while another member of the wait is running.
 	out := make([]wake.Result, 0, len(w.Steps)+len(w.Commands))
-	if len(w.Steps) > 0 {
-		steps, e := c.stepResults(ctx, w)
-		if e != nil {
-			return nil, e
+	done := make(map[string]bool)
+	for _, r := range w.Results {
+		if r.Terminal {
+			out = append(out, r)
+			done[r.Ref] = true
+		}
+	}
+	var ids []string
+	for _, id := range w.Steps {
+		if !done["step:"+id] {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 {
+		steps, err := c.stepResults(ctx, w, ids)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, steps...)
 	}
 	for _, id := range w.Commands {
-		phase, err := c.Command(ctx, w.Actor, id)
+		if done["command:"+id] {
+			continue
+		}
+		phase, ended, err := c.Command(ctx, w.Actor, id)
 		if err != nil {
 			return nil, fmt.Errorf("read your command %q: %w", id, err)
 		}
-		out = append(out, wake.CommandResult(id, phase))
+		r := wake.CommandResult(id, phase)
+		if r.Terminal {
+			r.Ended = ended.UTC()
+		}
+		out = append(out, r)
 	}
+	slices.SortFunc(out, func(a, b wake.Result) int {
+		if a.Ended.IsZero() != b.Ended.IsZero() {
+			if a.Ended.IsZero() {
+				return 1
+			}
+			return -1
+		}
+		if n := a.Ended.Compare(b.Ended); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Ref, b.Ref)
+	})
 	return out, nil
 }
 
-// Coverage ends with the decision. An explicit wait that fires covers only
-// terminal results in that snapshot, never a later finish of another child.
-func covered(ws []*wakeSchedule, actor, step, command string) bool {
-	for _, w := range ws {
-		if w.Actor != actor || w.Kind != wakeExplicit || w.Status != wakePending {
-			continue
+type commandKey struct{ actor, id string }
+
+func (w *wakeSchedule) coverCommands(covered map[commandKey]bool) {
+	if w.Status == wakePending {
+		for _, id := range w.Commands {
+			covered[commandKey{w.Actor, id}] = true
 		}
-		if step != "" && slices.Contains(w.Steps, step) || command != "" && slices.Contains(w.Commands, command) {
-			return true
+	} else if w.DesignID != "" && w.Status != wakeCancelled {
+		for _, r := range w.Results {
+			if id, ok := strings.CutPrefix(r.Ref, "command:"); ok && r.Terminal {
+				covered[commandKey{w.Actor, id}] = true
+			}
 		}
 	}
-	return false
 }
 
 // passWakes shares the cron clock. Check explicit waits before individual
@@ -50,26 +86,43 @@ func covered(ws []*wakeSchedule, actor, step, command string) bool {
 func (c *Goals) passWakes(ctx context.Context, now time.Time) (time.Time, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ws, err := c.openWakes(ctx)
+	if c.wakeCache == nil {
+		c.wakeCache = make(map[string]wakeSchedule)
+	}
+	ws, err := c.listWakes(ctx, "", c.wakeCache)
 	if err != nil {
 		return time.Time{}, err
 	}
 	var next time.Time
 	var errs []error
-	for _, commands := range []bool{false, true} {
-		for _, w := range ws {
-			if (w.Kind == wakeCommand) != commands || w.Kind == wakeRecovery {
-				continue
-			}
-			if commands && covered(ws, w.Actor, "", w.ID) {
-				continue
-			}
-			due, e := c.advanceWake(ctx, w, now)
-			if e != nil {
-				errs = append(errs, e)
-			}
-			next = soonerOf(next, due)
+	covered := make(map[commandKey]bool)
+	for _, w := range ws {
+		if w.Kind == wakeCommand || w.Kind == wakeRecovery {
+			continue
 		}
+		before := *w
+		due, e := c.advanceWake(ctx, w, now)
+		if e != nil {
+			errs = append(errs, e)
+			// A failed transaction cannot release the previous selection.
+			if w.version == before.version {
+				w = &before
+			}
+		}
+		if w.Kind == wakeExplicit {
+			w.coverCommands(covered)
+		}
+		next = soonerOf(next, due)
+	}
+	for _, w := range ws {
+		if w.Kind != wakeCommand || covered[commandKey{w.Actor, w.ID}] {
+			continue
+		}
+		due, e := c.advanceWake(ctx, w, now)
+		if e != nil {
+			errs = append(errs, e)
+		}
+		next = soonerOf(next, due)
 	}
 	return next, errors.Join(errs...)
 }
@@ -127,6 +180,7 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, 
 			return time.Time{}, c.withdrawWake(ctx, w, now, "included in wake")
 		}
 	}
+	priorDesign := w.Design
 	var changed, mandatory bool
 	if w.DesignID != "" {
 		fingerprint, allowed, notice, e := c.Design(ctx, w.Actor, w.DesignID)
@@ -138,15 +192,22 @@ func (c *Goals) decideWake(ctx context.Context, w *wakeSchedule, now time.Time, 
 		}
 		changed = fingerprint != w.Design
 		mandatory = changed && notice
+		if mandatory && w.Goal != "" {
+			// The mandatory notice already woke the Director. Keep the finite
+			// fallback armed if that turn did not report on this Goal.
+			w.Design = fingerprint
+			changed, mandatory = false, false
+		}
 	}
 	results, err := c.wakeResults(ctx, w)
 	if err != nil {
 		return time.Time{}, err
 	}
+	updated := priorDesign != w.Design || !slices.Equal(w.Results, results)
 	w.Results = results
 	w.Status, w.Reason = wake.Evaluate(w.Request, now, results, changed)
 	if w.Status == wakePending {
-		return c.nextWake(ctx, w, now)
+		return c.nextWake(ctx, w, now, updated)
 	}
 	if mandatory && w.Goal == "" {
 		w.Reason = "covered by mandatory Design notice"
@@ -170,10 +231,11 @@ func (w *wakeSchedule) prompt() DeliverRequest {
 		len(w.Results),
 		w.ID,
 	)
-	if refs := w.summary(); len(body)+len(refs) < store.StepEndBlockCap/2 {
-		body += " " + refs
-	}
 	switch w.Kind {
+	case wakeExplicit:
+		if refs := w.summary(); len(body)+len(refs) < store.StepEndBlockCap/2 {
+			body += " " + refs
+		}
 	case wakeCommand:
 		id, kind = "command:"+w.ID, "command_end"
 		body = fmt.Sprintf("command:%s %s. Read run_command operationId %s.", w.ID, w.Results[0].Phase, w.ID)
@@ -189,15 +251,6 @@ func (w *wakeSchedule) prompt() DeliverRequest {
 }
 
 func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time, kind string) error {
-	if w.DesignID != "" {
-		_, allowed, _, e := c.Design(ctx, w.Actor, w.DesignID)
-		if e != nil {
-			return fmt.Errorf("confirm Design access: %w", e)
-		}
-		if !allowed {
-			return c.withdrawWake(ctx, w, now, "Design authority ended")
-		}
-	}
 	r := w.prompt()
 	started, err := c.DB.WakePromptStarted(ctx, w.Actor, r.PromptID)
 	if err != nil {
@@ -209,6 +262,15 @@ func (c *Goals) deliverWake(ctx context.Context, w *wakeSchedule, now time.Time,
 	sent, err := c.DB.EnginePromptSent(ctx, w.Actor, r.PromptID)
 	if err != nil || sent {
 		return errors.Join(err)
+	}
+	if w.DesignID != "" {
+		_, allowed, _, e := c.Design(ctx, w.Actor, w.DesignID)
+		if e != nil {
+			return fmt.Errorf("confirm Design access: %w", e)
+		}
+		if !allowed {
+			return c.withdrawWake(ctx, w, now, "Design authority ended")
+		}
 	}
 	if kind == store.KindStep {
 		err = c.Steps.DeliverChildEnd(ctx, r)
@@ -235,7 +297,7 @@ func (w *wakeSchedule) summary() string {
 // A step can yield without a structured return while it has an outstanding
 // wake. Final returns always pass through normal schema and checkout checks.
 func (c *Goals) awaitingWake(ctx context.Context, actor string) (bool, error) {
-	ws, err := c.openWakes(ctx)
+	ws, err := c.actorWakes(ctx, actor)
 	if err != nil {
 		return false, err
 	}
@@ -257,13 +319,13 @@ func (c *Goals) awaitingWake(ctx context.Context, actor string) (bool, error) {
 	return false, nil
 }
 
-func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule) ([]wake.Result, error) {
-	out := make([]wake.Result, 0, len(w.Steps))
-	rows, err := c.DB.WakeSteps(ctx, w.Actor, w.Steps)
+func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule, ids []string) ([]wake.Result, error) {
+	out := make([]wake.Result, 0, len(ids))
+	rows, err := c.DB.WakeSteps(ctx, w.Actor, ids)
 	if err != nil {
 		return nil, fmt.Errorf("wake results: %w", err)
 	}
-	if len(rows) != len(w.Steps) {
+	if len(rows) != len(ids) {
 		return nil, errors.New("select steps you commissioned")
 	}
 	for _, row := range rows {
@@ -282,7 +344,7 @@ func (c *Goals) stepResults(ctx context.Context, w *wakeSchedule) ([]wake.Result
 	return out, nil
 }
 
-func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time) (time.Time, error) {
+func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time, updated bool) (time.Time, error) {
 	if w.Goal != "" {
 		g, e := c.load(ctx, w.Actor)
 		if e != nil {
@@ -291,6 +353,11 @@ func (c *Goals) nextWake(ctx context.Context, w *wakeSchedule, now time.Time) (t
 		if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
 			w.Status, w.Reason = wakeFired, "reconsider: "+w.summary()
 			return time.Time{}, c.saveWake(ctx, w, now, true)
+		}
+	}
+	if updated {
+		if err := c.saveWake(ctx, w, now, false); err != nil {
+			return time.Time{}, err
 		}
 	}
 	if w.At == "" {

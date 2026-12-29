@@ -29,22 +29,57 @@ func (q *Queries) FinishWake(ctx context.Context, arg FinishWakeParams) (int64, 
 	return result.RowsAffected()
 }
 
-const listOpenWakes = `-- name: ListOpenWakes :many
-SELECT key, version, data FROM scheduling_records
-WHERE key >= 'wake/' AND key < 'wake0' AND key LIKE 'wake/%'
-ORDER BY key
+const holdWakeSteps = `-- name: HoldWakeSteps :exec
+INSERT INTO scheduling_records (key, version, data)
+SELECT 'held-step/' || unnest($1::text[]), 1, ''::bytea
+ON CONFLICT (key) DO UPDATE SET version=scheduling_records.version+1
 `
 
+// A live step hold is a reference count, not a delivery receipt. It exists
+// only for the duration of selection by one or more pending schedules.
+func (q *Queries) HoldWakeSteps(ctx context.Context, ids []string) error {
+	_, err := q.db.ExecContext(ctx, holdWakeSteps, pq.Array(ids))
+	return err
+}
+
+const listOpenWakes = `-- name: ListOpenWakes :many
+WITH cached AS (
+    SELECT unnest($3::text[]) AS key, unnest($4::bigint[]) AS version
+)
+SELECT r.key, r.version, CASE WHEN c.version IS NULL THEN r.data END::bytea AS data
+FROM scheduling_records r LEFT JOIN cached c USING (key,version)
+WHERE r.key >= $1 AND r.key < $2
+ORDER BY r.key
+`
+
+type ListOpenWakesParams struct {
+	StartKey string
+	EndKey   string
+	Keys     []string
+	Versions []int64
+}
+
+type ListOpenWakesRow struct {
+	Key     string
+	Version int64
+	Data    []byte
+}
+
 // Open schedules occupy a key range. Retained receipts live outside it.
-func (q *Queries) ListOpenWakes(ctx context.Context) ([]SchedulingRecord, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenWakes)
+func (q *Queries) ListOpenWakes(ctx context.Context, arg ListOpenWakesParams) ([]ListOpenWakesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenWakes,
+		arg.StartKey,
+		arg.EndKey,
+		pq.Array(arg.Keys),
+		pq.Array(arg.Versions),
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SchedulingRecord
+	var items []ListOpenWakesRow
 	for rows.Next() {
-		var i SchedulingRecord
+		var i ListOpenWakesRow
 		if err := rows.Scan(&i.Key, &i.Version, &i.Data); err != nil {
 			return nil, err
 		}
@@ -73,6 +108,20 @@ type MarkWakeResultsParams struct {
 
 func (q *Queries) MarkWakeResults(ctx context.Context, arg MarkWakeResultsParams) error {
 	_, err := q.db.ExecContext(ctx, markWakeResults, pq.Array(arg.Refs), arg.Session, arg.At)
+	return err
+}
+
+const releaseWakeSteps = `-- name: ReleaseWakeSteps :exec
+WITH released AS (
+    SELECT 'held-step/' || unnest($1::text[]) AS key
+), removed AS (
+    DELETE FROM scheduling_records WHERE key IN (SELECT key FROM released) AND version=1
+)
+UPDATE scheduling_records SET version=version-1 WHERE key IN (SELECT key FROM released) AND version>1
+`
+
+func (q *Queries) ReleaseWakeSteps(ctx context.Context, ids []string) error {
+	_, err := q.db.ExecContext(ctx, releaseWakeSteps, pq.Array(ids))
 	return err
 }
 
@@ -131,7 +180,7 @@ func (q *Queries) WakePromptStarted(ctx context.Context, arg WakePromptStartedPa
 }
 
 const wakeSteps = `-- name: WakeSteps :many
-SELECT id, end_value, status, done_value, ended, loop_held, loop_limited, loop_round, checks
+SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks
 FROM steps WHERE caller=$1 AND id=ANY($2::text[])
 ORDER BY ended,id
 `
@@ -147,6 +196,7 @@ type WakeStepsRow struct {
 	Status      string
 	DoneValue   string
 	Ended       int64
+	LoopStage   string
 	LoopHeld    bool
 	LoopLimited bool
 	LoopRound   int64
@@ -169,6 +219,7 @@ func (q *Queries) WakeSteps(ctx context.Context, arg WakeStepsParams) ([]WakeSte
 			&i.Status,
 			&i.DoneValue,
 			&i.Ended,
+			&i.LoopStage,
 			&i.LoopHeld,
 			&i.LoopLimited,
 			&i.LoopRound,

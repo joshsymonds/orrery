@@ -1366,7 +1366,7 @@ func (h *sessionHost) wireGoals(ctx context.Context, st *store.Store, stateDir s
 	h.delivery.CommandPending = h.cron.Goals.CommandPending
 	h.delivery.CommandChanged = h.cron.Changed
 	h.delivery.DesignChanged = h.cron.Changed
-	return errors.Join(h.cron.Goals.PrepareWakes(ctx))
+	return errors.Join(h.cron.PrepareWakes(ctx))
 }
 
 // newDelivery returns the delivery controller over st, whose alerts reach the owner's inbox and devices.

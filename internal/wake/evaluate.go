@@ -26,19 +26,30 @@ const (
 // Result describes one selected operation. A step's Goal can signal a
 // blocker before the step ends.
 type Result struct {
-	Ref      string `json:"ref"`
-	Phase    string `json:"phase"`
-	Terminal bool   `json:"terminal"`
-	Success  bool   `json:"success"`
-	Blocked  bool   `json:"blocked"`
+	Ended    time.Time `json:"endedAt,omitzero"`
+	Ref      string    `json:"ref"`
+	Phase    string    `json:"phase"`
+	Terminal bool      `json:"terminal"`
+	Success  bool      `json:"success"`
+	Blocked  bool      `json:"blocked"`
 }
 
 // StepResult uses the end recorded after checks. Result may still contain
 // an unchecked return, even after a failed end.
 func StepResult(row store.StepRow) Result {
+	phase := row.LoopStage
+	switch {
+	case row.LoopLimited:
+		phase = store.StepStageLimited
+	case row.LoopHeld:
+		phase = store.StepStageHeld
+	case phase == store.StepStageTurn:
+		phase = "running"
+	}
 	return Result{
+		Ended:    row.Ended,
 		Ref:      stepPrefix + row.ID,
-		Phase:    cmp.Or(row.End, row.LoopStage, "running"),
+		Phase:    cmp.Or(row.End, phase, "running"),
 		Terminal: row.End != "",
 		Success:  row.End == "done",
 		Blocked:  row.End == "returned" && row.Status == blocked,

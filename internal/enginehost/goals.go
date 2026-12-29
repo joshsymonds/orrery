@@ -14,7 +14,6 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/delivery/peer"
-	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
@@ -34,7 +33,9 @@ const goalWaiting = "waiting"
 // Goals serializes decisions with dispatch. Prompt IDs survive lost acknowledgments.
 type Goals struct {
 	mu           sync.Mutex
-	Command      func(context.Context, string, string) (string, error)
+	wakeCache    map[string]wakeSchedule
+	Now          func() time.Time
+	Command      func(context.Context, string, string) (string, time.Time, error)
 	Design       func(context.Context, string, string) (string, bool, bool, error)
 	DeliverEvent func(context.Context, DeliverRequest) error
 	WakeCaller   func()
@@ -89,7 +90,7 @@ func (c *Goals) save(ctx context.Context, g *goal.State, version int64) error {
 			ops = append(ops, bind)
 		}
 	}
-	if g.Status == goalLimited && g.Caller != goalOwner {
+	if g.Settling && g.Status == goalLimited && g.Caller != goalOwner {
 		partial, e := c.partialReturn(ctx, g.Session)
 		if e != nil {
 			return e
@@ -250,6 +251,9 @@ func (c *Goals) writeCommand(
 	}
 	g.Receipts[key] = digest
 	g.Resumed = tool == goalControl && a.Action == goalResume
+	if tool == goalControl {
+		g.Settling = needsStop(&g)
+	}
 	if saveErr := c.save(ctx, &g, version); saveErr != nil {
 		return nil, saveErr
 	}
@@ -260,8 +264,10 @@ func (c *Goals) writeCommand(
 }
 
 func (c *Goals) afterCommand(ctx context.Context, g *goal.State, tool string, a goal.Command) {
-	if g.Status == goalCancelled && tool == goalControl {
-		c.stopLimited(ctx, g)
+	if g.Settling && tool == goalControl {
+		if err := c.settle(ctx, g, c.now()); err != nil {
+			c.Logger.WarnContext(ctx, "stop cancelled Goal", "err", err)
+		}
 	}
 	if tool == goalControl && a.Action == goalResume {
 		c.Manager.allowGoal(g.Session)
@@ -297,25 +303,35 @@ func (c *Goals) mutate(
 	}
 }
 
+func (c *Goals) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
 // Pass reconciles open executions and returns their earliest deadline.
 func (c *Goals) Pass(ctx context.Context, now time.Time) time.Time {
 	ids, err := c.DB.GoalSessions(ctx, false)
 	if err != nil {
 		c.Logger.WarnContext(ctx, "list active goals", "err", err)
-		return now.Add(callerEventRetry)
+		return c.now().Add(callerEventRetry)
 	}
 	next, wakeErr := c.passWakes(ctx, now)
 	if wakeErr != nil {
 		c.Logger.WarnContext(ctx, "reconcile wakes", "err", wakeErr)
-		next = soonerOf(next, now.Add(callerEventRetry))
 	}
+	retry := wakeErr != nil
 	for _, id := range ids {
-		due, e := c.reconcile(ctx, id, now)
+		due, e := c.reconcile(ctx, id, c.now(), wakeErr != nil)
 		if e != nil {
 			c.Logger.WarnContext(ctx, "reconcile goal", "session", id, "err", e)
-			due = now.Add(callerEventRetry)
+			retry = true
 		}
 		next = soonerOf(next, due)
+	}
+	if retry {
+		next = soonerOf(next, c.now().Add(callerEventRetry))
 	}
 	return next
 }
@@ -392,7 +408,9 @@ func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error
 			g.Wake("wake "+w.ID+" "+w.Status+" "+w.Reason, now)
 			return nil
 		}
-		state = "wake " + w.ID + " pending " + w.summary()
+		// Only the scheduler may settle an explicit wait at its deadline.
+		// A pending record can be a stale snapshot after a failed read.
+		return nil
 	}
 	if !g.ReconsiderAt.IsZero() && !now.Before(g.ReconsiderAt) {
 		g.Wake("reconsider: "+state, now)
@@ -400,7 +418,7 @@ func (c *Goals) receive(ctx context.Context, g *goal.State, now time.Time) error
 	return nil
 }
 
-func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.Time, error) {
+func (c *Goals) reconcile(ctx context.Context, id string, now time.Time, wakeFailed bool) (time.Time, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	g, err := c.load(ctx, id)
@@ -414,18 +432,24 @@ func (c *Goals) reconcile(ctx context.Context, id string, now time.Time) (time.T
 	if updateErr := c.advance(ctx, &g, now); updateErr != nil {
 		return time.Time{}, updateErr
 	}
+	g.Settling = needsStop(&g)
 	if g.Revision != version || cursor != g.Cursor {
 		if saveErr := c.save(ctx, &g, version); saveErr != nil {
 			return time.Time{}, saveErr
 		}
 	}
 	if !g.Open() {
-		if g.Status == goalLimited || g.Status == goalCancelled && g.Reason != "step ended" {
-			c.stopLimited(ctx, &g)
+		if g.Settling {
+			return time.Time{}, c.settle(ctx, &g, now)
 		}
 		return time.Time{}, nil
 	}
 	if g.Status == goalWaiting {
+		// The explicit schedule still owns this expired timer. A failed
+		// read gets a retry, not an immediate pass on the same stale snapshot.
+		if wakeFailed && g.WakeID != "" && !g.ReconsiderAt.After(now) {
+			return g.Until, nil
+		}
 		return soonerOf(g.Until, g.ReconsiderAt), nil
 	}
 	if !c.ready(&g) {
@@ -444,12 +468,15 @@ func (c *Goals) dispatch(ctx context.Context, g *goal.State, now time.Time) erro
 	if err := c.account(ctx, g, now); err != nil {
 		return err
 	}
+	// Accounting can itself cross the wall limit.
+	now = c.now()
+	g.Expire(now)
 	if !g.Open() {
+		g.Settling = needsStop(g)
 		if err := c.save(ctx, g, version); err != nil {
 			return err
 		}
-		c.stopLimited(ctx, g)
-		return nil
+		return c.settle(ctx, g, now)
 	}
 	key := nextGoalPrompt(g)
 	text := g.Prompt(now)
@@ -503,36 +530,6 @@ func openingGoal(id, caller string, s *v1.GoalSpec, now time.Time) (store.GoalWr
 	return goalWrite(&g, 0)
 }
 
-func (r *stepRun) goalTurn(ctx context.Context, ended session.TurnEnded) (bool, bool) {
-	c := r.goals
-	g, err := c.load(ctx, r.id)
-	if err == nil && g.Open() {
-		err = c.observe(ctx, &g, r.now())
-	}
-	if err != nil {
-		r.finish(ctx, stepLoopEndFailed, "", err.Error())
-		return true, false
-	}
-	if g.ID == "" || g.Status == "complete" {
-		return false, false
-	}
-	c.Wake()
-	if g.Status == goalLimited {
-		return true, true
-	}
-	if g.Status == goalBlocked {
-		if len(ended.StructuredOutput) > 0 && !r.Done(ended) {
-			return true, r.checkReturn(ctx, r.round+1, ended)
-		}
-		r.finish(ctx, stepLoopEndFailed, "", g.Reason)
-		return true, false
-	}
-	if ended.IsError && !r.Done(ended) && g.Status == goalActive {
-		return true, r.checkReturn(ctx, r.round+1, ended)
-	}
-	return true, true
-}
-
 func (c *Goals) report(ctx context.Context, g *goal.State, actor string, a goal.Command, now time.Time) error {
 	if actor != "" && actor != a.Session || a.Spec != (goal.Spec{}) {
 		return errors.New("only report on your own goal")
@@ -581,16 +578,15 @@ func (c *Goals) account(ctx context.Context, g *goal.State, now time.Time) error
 	return nil
 }
 
-func (c *Goals) stopLimited(ctx context.Context, g *goal.State) {
-	var err error
+func needsStop(g *goal.State) bool {
+	return g.Status == goalLimited || g.Status == goalCancelled && g.Reason != "step ended"
+}
+
+func (c *Goals) stopLimited(ctx context.Context, g *goal.State) error {
 	if g.Caller != goalOwner {
-		err = c.Steps.Stop(ctx, g.Session)
-	} else {
-		err = c.interruptGoal(ctx, g, g.WorkWrites...)
+		return c.Steps.Stop(ctx, g.Session)
 	}
-	if err != nil {
-		c.Logger.WarnContext(ctx, "stop limited goal", "session", g.Session, "err", err)
-	}
+	return c.interruptGoal(ctx, g, g.WorkWrites...)
 }
 
 // Absorb consumes redundant wakes when the Goal already owns the corresponding continuation.
@@ -857,11 +853,19 @@ func (c *Goals) permitted(ctx context.Context, actor string) bool {
 }
 
 func (c *Goals) settle(ctx context.Context, g *goal.State, now time.Time) error {
-	if c.Manager.goalBusy(g.Session) {
-		return nil
-	}
-	if err := c.account(ctx, g, now); err != nil {
-		return err
+	// Closing the mandate and stopping its turn span a store commit
+	// and a provider call. Keep the closed Goal selectable until both succeed.
+	if needsStop(g) {
+		if err := c.stopLimited(ctx, g); err != nil {
+			return err
+		}
+	} else {
+		if c.Manager.goalBusy(g.Session) {
+			return nil
+		}
+		if err := c.account(ctx, g, now); err != nil {
+			return err
+		}
 	}
 	g.Settling = false
 	return c.save(ctx, g, g.Revision)

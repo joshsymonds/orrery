@@ -633,9 +633,9 @@ func TestCronGoalRetryAfterSlowWakeRead(t *testing.T) {
 	if err := c.CommandPending(ctx, cronFireSession, "build"); err != nil {
 		t.Fatal(err)
 	}
-	c.Command = func(context.Context, string, string) (string, error) {
+	c.Command = func(context.Context, string, string) (string, time.Time, error) {
 		fx.clock.set(fx.clock.read().Add(2 * callerEventRetry))
-		return "", errors.New("transient")
+		return "", time.Time{}, errors.New("transient")
 	}
 	fx.sched.pass(ctx)
 	if wait := fx.timers.takeArmed(t).d; wait != callerEventRetry {
@@ -645,7 +645,9 @@ func TestCronGoalRetryAfterSlowWakeRead(t *testing.T) {
 		t.Fatalf("delivered after failed lookup: %+v", calls)
 	}
 	fx.clock.set(fx.clock.read().Add(callerEventRetry))
-	c.Command = func(context.Context, string, string) (string, error) { return "passed", nil }
+	c.Command = func(context.Context, string, string) (string, time.Time, error) {
+		return "passed", fx.clock.read(), nil
+	}
 	fx.sched.pass(ctx)
 	if calls := fx.deliver.taken(); len(calls) != 1 || calls[0].ID != cronFireSession ||
 		calls[0].PromptID != "command:build" {
@@ -681,9 +683,9 @@ func TestCronGoalExpiresDuringWakeRead(t *testing.T) {
 	if err := c.CommandPending(ctx, cronFireSession, "build"); err != nil {
 		t.Fatal(err)
 	}
-	c.Command = func(context.Context, string, string) (string, error) {
+	c.Command = func(context.Context, string, string) (string, time.Time, error) {
 		fx.clock.set(g.Until)
-		return "running", nil
+		return "running", time.Time{}, nil
 	}
 	fx.sched.pass(ctx)
 	if dispatch.prompt != "" {

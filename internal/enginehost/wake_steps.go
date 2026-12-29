@@ -100,17 +100,10 @@ func (c *Goals) routeSteps(ctx context.Context, rows []store.OwedStepEnd) ([]sto
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	ws, err := c.openWakes(ctx)
-	if err != nil {
-		return nil, err
-	}
 	var ready []store.OwedStepEnd
 	for _, row := range rows {
 		if row.Caller.Kind == "" {
 			ready = append(ready, row)
-			continue
-		}
-		if covered(ws, row.Caller.ID, row.Step.ID, "") {
 			continue
 		}
 		skip, e := c.Absorb(ctx, DeliverRequest{ID: row.Caller.ID, PromptID: row.Step.Event}, false)
@@ -166,7 +159,13 @@ func (c *Goals) repairMarks(ctx context.Context, rows []store.OwedStepEnd) error
 	if err != nil {
 		return err
 	}
-	for actor, ids := range groupEnds(rows) {
+	callers := make(map[string][]string)
+	for _, row := range rows {
+		if row.Caller.Kind == store.KindEngine || row.Caller.Kind == store.KindStep {
+			callers[row.Caller.ID] = append(callers[row.Caller.ID], row.Step.ID)
+		}
+	}
+	for actor, ids := range callers {
 		prefix := fmt.Sprintf("settled/wake/%x", sha256.Sum256([]byte(actor)))
 		records, e := c.DB.SettledStepWakes(ctx, prefix)
 		if e != nil {
@@ -203,7 +202,7 @@ func repairableMarks(active []*wakeSchedule, records [][]byte, actor string, ids
 		missing["step:"+id] = true
 	}
 	for _, w := range active {
-		if w.Actor == actor {
+		if w.Actor == actor && w.DesignID == "" {
 			w.restore(missing)
 		}
 	}

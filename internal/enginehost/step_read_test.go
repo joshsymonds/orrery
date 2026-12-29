@@ -44,7 +44,7 @@ func TestStepReadRetryYield(t *testing.T) {
 	f := newStepLoopFixture(t, nil)
 	f.run.goals = &Goals{DB: f.store, Wake: func() {}}
 	// An unreadable open schedule makes the wake check fail.
-	const key = "wake/yield"
+	key := wakeKey(stepLoopID, wakeExplicit, "yield")
 	f.commit(t, store.WakeWrite{Key: key, Version: 1, Data: []byte(`"unreadable"`)})
 	clock := stepReadClock(f)
 	f.start(t)
