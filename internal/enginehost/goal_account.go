@@ -1,13 +1,16 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/ledger"
@@ -18,6 +21,10 @@ import (
 // first write is independent. Merely queueing another prompt does not make
 // it part of that answer.
 type goalTurns struct {
+	goalID    string
+	cursor    int64
+	claimed   []string
+	pending   map[string]int64
 	delegated bool
 	prompts   map[string]bool
 	answers   map[string]bool
@@ -43,13 +50,27 @@ func (t goalTurns) group(writes []string) bool {
 	return true
 }
 
-func goalPrompt(opening bool, sender, promptID, goalID string) bool {
-	if opening && (sender == "" || sender == store.PromptSenderOwner) {
-		return true
+// setOwnerGoal pins a quoted instruction before later controls can advance
+// Instruction. Direct owner commands carry no conversation write.
+func (c *Goals) setOwnerGoal(ctx context.Context, g *goal.State, actor string, a goal.Command, now time.Time) error {
+	if err := g.Set(a.Session, goalOwner, a.Spec, now); err != nil {
+		return errors.Join(err)
 	}
-	return (sender == store.PromptSenderCron || sender == store.PromptSenderEvent) &&
-		strings.HasPrefix(promptID, "goal:"+goalID+":")
+	if actor == "" {
+		return nil
+	}
+	write, err := c.DB.GoalInstructionWrite(ctx, g.Session, g.Instruction)
+	if err != nil {
+		return fmt.Errorf("resolve goal opener: %w", err)
+	}
+	g.WorkWrites = []string{write}
+	return nil
 }
+
+// goalTurnIndex is a disposable projection under Goals.mu. The observation
+// cursor can lag accounting, so keep the projection's own high water mark.
+// Only owned answers and unresolved writes survive between reads.
+type goalTurnIndex map[string]*goalTurns
 
 func (c *Goals) goalTurns(ctx context.Context, g *goal.State, claimed ...string) (goalTurns, error) {
 	if g.Caller != goalOwner {
@@ -57,41 +78,138 @@ func (c *Goals) goalTurns(ctx context.Context, g *goal.State, claimed ...string)
 		// the opening brief and bounded check retries.
 		return goalTurns{delegated: true}, nil
 	}
-	t := goalTurns{prompts: make(map[string]bool), answers: make(map[string]bool), usage: make(map[string]string)}
-	for _, id := range claimed {
+	if claimed == nil {
+		claimed = g.WorkWrites
+	}
+	if c.turnIndex == nil {
+		c.turnIndex = make(goalTurnIndex)
+	}
+	t := c.turnIndex[g.Session]
+	if t == nil || t.goalID != g.ID || !t.extendClaims(claimed) {
+		var err error
+		t, err = c.startGoalTurns(ctx, g, claimed)
+		if err != nil {
+			return goalTurns{}, err
+		}
+	}
+	rows, err := c.DB.GoalTurnDelta(ctx, g.Session, t.cursor, slices.Collect(maps.Keys(t.pending)))
+	if err != nil {
+		return goalTurns{}, fmt.Errorf("read goal turn changes: %w", err)
+	}
+	delete(c.turnIndex, g.Session)
+	if err = t.advance(rows); err != nil {
+		return goalTurns{}, err
+	}
+	if g.Open() {
+		c.turnIndex[g.Session] = t
+	}
+	return *t, nil
+}
+
+// Normally a report adds one running write. If the claim was rolled back
+// or the answer already passed this cursor, rebuild from committed records.
+func (t *goalTurns) extendClaims(claimed []string) bool {
+	n := len(t.claimed)
+	if len(claimed) < n || !slices.Equal(t.claimed, claimed[:n]) {
+		return false
+	}
+	for _, id := range claimed[n:] {
+		if _, ok := t.pending[id]; !ok {
+			return false
+		}
+	}
+	for _, id := range claimed[n:] {
 		t.prompts[id] = true
 	}
+	t.claimed = claimed
+	return true
+}
+
+func (c *Goals) startGoalTurns(ctx context.Context, g *goal.State, claimed []string) (*goalTurns, error) {
 	revision := strings.TrimPrefix(g.ID, g.Session+"-")
 	rows, err := c.DB.GoalTurnWrites(ctx, g.Session, revision)
 	if err != nil {
-		return t, fmt.Errorf("read goal turns: %w", err)
+		return nil, fmt.Errorf("read goal turns: %w", err)
 	}
-	// Only the opener can be adopted at establishment. Other owner
-	// prompts may be queued behind it and answered by a later turn.
-	opening := true
+	t := &goalTurns{
+		goalID: g.ID, claimed: claimed, pending: make(map[string]int64),
+		prompts: make(map[string]bool), answers: make(map[string]bool), usage: make(map[string]string),
+	}
+	for _, id := range claimed {
+		t.prompts[id] = true
+	}
 	for _, row := range rows {
-		if row.Answered.Valid {
-			var ids []string
-			if err = json.Unmarshal([]byte(row.Answered.String), &ids); err != nil {
-				return t, fmt.Errorf("read answered writes: %w", err)
-			}
-			t.answers[row.Answered.String] = t.group(ids)
-			t.running = slices.DeleteFunc(t.running, func(id string) bool { return slices.Contains(ids, id) })
+		t.cursor = row.Seq
+		if row.WriteID == "" {
 			continue
 		}
-		if row.WriteID == "" || row.State == store.PromptDiscarded || row.State == store.PromptCancelled {
-			continue
+		t.pending[row.WriteID] = row.PromptSeq
+		opening := row.Opening
+		// Before launch markers and pinned instructions, the verified
+		// instruction sequence is the only evidence for a carried opener.
+		if row.Unmarked && revision == "1" && g.Instruction != 0 && g.Instruction < row.Seq {
+			opening = row.PromptSeq == g.Instruction
 		}
-		if goalPrompt(opening && row.Opening, row.Sender, row.PromptID, g.ID) {
+		if opening {
 			t.prompts[row.WriteID] = true
 		}
-		opening = false
-		if row.State == store.PromptStarted {
-			t.running = append(t.running, row.WriteID)
+	}
+	return t, nil
+}
+
+func (t *goalTurns) advance(rows []store.GoalTurnDeltaRow) error {
+	// A running mixed group is tentative until the provider identifies
+	// the actual answer. Never retain a charge for a write it omits.
+	for _, id := range t.running {
+		delete(t.usage, id)
+	}
+	t.running = nil
+	for _, row := range rows {
+		t.cursor = max(t.cursor, row.Seq)
+		if row.Answered.Valid {
+			if err := t.end(row.Answered.String); err != nil {
+				return err
+			}
+		} else if row.WriteID != "" {
+			t.prompt(row)
 		}
 	}
+	t.running = slices.DeleteFunc(t.running, func(id string) bool { return t.pending[id] == 0 })
+	slices.SortFunc(t.running, func(a, b string) int { return cmp.Compare(t.pending[a], t.pending[b]) })
 	t.group(t.running)
-	return t, nil
+	return nil
+}
+
+func (t *goalTurns) prompt(row store.GoalTurnDeltaRow) {
+	if row.State == store.PromptDiscarded || row.State == store.PromptCancelled {
+		delete(t.pending, row.WriteID)
+		delete(t.prompts, row.WriteID)
+		return
+	}
+	if (row.Sender == store.PromptSenderCron || row.Sender == store.PromptSenderEvent) &&
+		strings.HasPrefix(row.PromptID, "goal:"+t.goalID+":") {
+		t.prompts[row.WriteID] = true
+	}
+	if row.Seq != 0 {
+		t.pending[row.WriteID] = row.Seq
+	}
+	if row.State == store.PromptStarted {
+		t.running = append(t.running, row.WriteID)
+	}
+}
+
+func (t *goalTurns) end(answer string) error {
+	var ids []string
+	if err := json.Unmarshal([]byte(answer), &ids); err != nil {
+		return fmt.Errorf("read answered writes: %w", err)
+	}
+	if t.group(ids) {
+		t.answers[answer] = true
+	}
+	for _, id := range ids {
+		delete(t.pending, id)
+	}
+	return nil
 }
 
 // claimGoalTurn is called while accepting a worker report. An otherwise
@@ -122,6 +240,9 @@ func (c *Goals) goalUsage(ctx context.Context, g *goal.State, claimed ...string)
 // turn boundaries and incoming prompts. A Goal limit must not quiet the
 // whole conversation or cancel the owner's queue.
 func (c *Goals) interruptGoal(ctx context.Context, g *goal.State, claimed ...string) error {
+	if !g.Open() {
+		defer delete(c.turnIndex, g.Session)
+	}
 	m := c.Manager
 	defer m.calls.enter()()
 	live, err := m.live(g.Session)
