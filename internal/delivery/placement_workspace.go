@@ -73,12 +73,12 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 	} else if a.Host != start.Host || a.Status.Phase != passed {
 		return errors.New("preparation belongs to another host or did not pass")
 	}
-	if err := checkRoleCheckout(ctx, checkout, i.Base); err != nil {
-		return err
+	if failure := checkRoleCheckout(ctx, checkout, i.Base); failure != nil {
+		return failure
 	}
 	if a != nil {
-		if err := refreshSnapshot(ctx, source, s.roleRepository(i), i.Base); err != nil {
-			return err
+		if failure := refreshSnapshot(ctx, source, s.roleRepository(i), i.Base); failure != nil {
+			return failure
 		}
 	}
 	start.Workspace = dir

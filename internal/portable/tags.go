@@ -33,8 +33,8 @@ func RefreshTags(ctx context.Context, from, to Location, revision string) error 
 	if snap.tags == "-" {
 		return nil
 	}
-	if err := transfer(ctx, source, scratch(to), snap, false); err != nil {
-		return err
+	if failure := transfer(ctx, source, scratch(to), snap, false); failure != nil {
+		return failure
 	}
 	_, err = to.run(ctx, nil, locate+addTags, scratch(to).name, snap.head, snap.tags)
 	return err
