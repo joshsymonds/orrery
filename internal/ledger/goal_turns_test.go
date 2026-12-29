@@ -153,3 +153,84 @@ func TestGoalUsageOverlapBoundaries(t *testing.T) {
 		t.Fatalf("overlapping answers: %+v %v", got, err)
 	}
 }
+
+func TestGoalUsageRunningPriority(t *testing.T) {
+	l := observations(t)
+	ctx := t.Context()
+	const id = "live"
+	owned := map[string]string{"goal": "goal"}
+	check := func(tokens, requests int64, running ...string) {
+		t.Helper()
+		got, err := l.GoalTurnUsage(ctx, id, 1, owned, running...)
+		if err != nil || got.Tokens != tokens || got.Requests != requests {
+			t.Fatalf("running %v: %+v %v, want %d tokens in %d requests", running, got, err, tokens, requests)
+		}
+	}
+	if err := l.RecordClaude(ctx, id, 5, &session.Report{
+		Summary: true, WriteID: "goal", Input: new(int64(55)), Output: new(int64(15)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(70, 0, "goal")
+	check(0, 0, "goal", "ordinary")
+	check(70, 0, "ordinary") // Goal answered separately.
+	if err := l.RecordClaude(ctx, id, 6, &session.Report{
+		ID: "assistant", WriteID: "goal", Input: new(int64(45)), Output: new(int64(10)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(55, 1, "goal")
+	check(0, 0, "goal", "ordinary")
+	if err := l.RecordCompletion(ctx, "muse", "host", ledger.Start{Context: id, ObservedMS: 7}, session.TurnUsage{
+		ID: "request", Model: "model", Thread: "thread", WriteID: "goal", Input: 45, Output: 6,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(51, 1, "goal", "ordinary")
+}
+
+func TestGoalUsageLateAttribution(t *testing.T) {
+	l := observations(t)
+	ctx := t.Context()
+	const id = "paused"
+	if err := l.Observe(ctx, []ledger.Execution{
+		{Session: id, Action: "session"},
+		{Session: id, Action: "prompt", Ref: "goal", At: 2},
+		{Session: id, Action: "taken", Ref: "goal", At: 3},
+		{Session: id, Action: "turn_end", Answered: []string{"goal"}, At: 10, Outcome: "success"},
+		{Session: id, Action: "bind", Thread: "thread"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(tokens int64) {
+		t.Helper()
+		got, err := l.GoalTurnUsage(ctx, id, 1, map[string]string{"goal": "goal"})
+		if err != nil || got.Tokens != tokens || got.Requests != 1 || got.Incomplete {
+			t.Fatalf("usage %+v %v, want %d tokens", got, err, tokens)
+		}
+	}
+	// The explicit completion arrives after the answer.
+	if err := l.RecordClaude(ctx, id, 100, &session.Report{
+		ID: "message", WriteID: "goal", Input: new(int64(40)), Output: new(int64(8)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(48)
+	// A delayed gateway request takes priority only while uniquely bound.
+	request, err := l.Start(ctx, ledger.Start{ClaudeSession: "thread", Attempt: &ledger.Attempt{StartedMS: 7}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = l.Finish(ctx, request, ledger.Finish{
+		InputTokens:  60,
+		OutputTokens: 10,
+		Attempt:      &ledger.Attempt{Kind: "gateway", Usage: "complete", Outcome: "success"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(70)
+	if err = l.Observe(ctx, []ledger.Execution{{Session: "other", Action: "bind", Thread: "thread"}}); err != nil {
+		t.Fatal(err)
+	}
+	check(48)
+}
