@@ -2,6 +2,7 @@ package goal_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ func TestWaitSnapshot(t *testing.T) {
 	for name, input := range map[string]string{
 		"step":   `{"status":"waiting","dependency":"child","reconsiderAt":"2026-12-28T10:27:00Z"}`,
 		"timer":  `{"status":"waiting","reconsiderAt":"2026-12-28T10:27:00Z"}`,
+		"wake":   `{"status":"waiting","wakeId":"build","reconsiderAt":"2026-12-28T10:27:00Z"}`,
 		"legacy": `{"status":"waiting","dependency":"child"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -85,5 +87,132 @@ func TestInterruptedBlockStaysPaused(t *testing.T) {
 	}
 	if g.Status != "paused" || g.Ready || g.Empty != 0 {
 		t.Fatalf("after interruption and unrelated turns: %+v", g)
+	}
+}
+
+func TestInvalidWaitLeavesGoalActive(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, at := range []string{"tomorrow", now.UTC().Format(time.RFC3339), "1970-01-01T00:00:00Z"} {
+		g := startGoal(t, now)
+		c := goal.Command{Status: "waiting", Dependency: "child", ReconsiderAt: at, Progress: "build"}
+		if err := g.Report(c, now); err == nil {
+			t.Errorf("accepted reconsiderAt %q", at)
+		}
+		if g.Status != "active" || g.Dependency != "" || g.Progress != "" || g.Revision != 1 {
+			t.Fatalf("invalid wait changed state: %+v", g)
+		}
+	}
+}
+
+func TestWakeBeforeTurnEnds(t *testing.T) {
+	now := time.Unix(100, 0)
+	g := startGoal(t, now)
+	at := now.Add(time.Hour)
+	wait := goal.Command{
+		Status: "waiting", Dependency: "child", ReconsiderAt: at.UTC().Format(time.RFC3339), Evidence: "compiled",
+	}
+	if err := g.Report(wait, now); err != nil {
+		t.Fatal(err)
+	}
+	const reason = "child completed"
+	if !g.Wake(reason, now.Add(time.Minute)) {
+		t.Fatal("missed early completion")
+	}
+	g.End(false, false, now.Add(2*time.Minute))
+	if g.Status != "active" || !g.Ready || g.Waiting != time.Minute || g.Empty != 0 || g.Reported ||
+		g.Dependency != "" || !g.ReconsiderAt.IsZero() || !strings.Contains(g.Prompt(now), reason) {
+		t.Fatalf("lost receipt or left timer armed: %+v", g)
+	}
+	revision := g.Revision
+	if g.Wake("old timer", at) || g.Revision != revision {
+		t.Fatal("duplicate wake after early satisfaction")
+	}
+}
+
+func TestInterruptionSuspendsWait(t *testing.T) {
+	now := time.Unix(100, 0)
+	g := startGoal(t, now)
+	at := now.Add(time.Minute)
+	if err := g.Report(goal.Command{Status: "waiting", ReconsiderAt: at.UTC().Format(time.RFC3339)}, now); err != nil {
+		t.Fatal(err)
+	}
+	g.End(false, true, now)
+	if g.Wake("elapsed", at) || g.Status != "paused" || g.Ready {
+		t.Fatalf("woke interrupted wait: %+v", g)
+	}
+	later := at.Add(time.Hour)
+	if err := g.Control(goal.Command{Action: "resume"}, later); err != nil {
+		t.Fatal(err)
+	}
+	if !g.ReconsiderAt.Equal(at) || g.Status != "waiting" || g.Ready {
+		t.Fatalf("resume moved the timer: %+v", g)
+	}
+	if !g.Wake("elapsed", later) || g.Wake("elapsed again", later) || !g.Ready {
+		t.Fatalf("expected a single continuation: %+v", g)
+	}
+}
+
+func TestResumeUndatedWait(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, status := range []string{"paused", "blocked", "waiting"} {
+		g := goal.State{ID: "g", Status: status, Dependency: "child", Until: now.Add(time.Hour)}
+		if err := g.Control(goal.Command{Action: "resume"}, now); err != nil {
+			t.Fatal(err)
+		}
+		if g.Status != "waiting" || g.Dependency != "child" || !g.ReconsiderAt.After(now) ||
+			!g.ReconsiderAt.Before(g.Until) || g.Ready {
+			t.Fatalf("missing bounded fallback for %s: %+v", status, g)
+		}
+	}
+}
+
+func TestWaitLimits(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, limit := range []string{"cancel", "deadline", "tokens"} {
+		g := startGoal(t, now)
+		g.Until = now.Add(time.Hour)
+		g.TokenBudget = 100
+		if err := g.Report(goal.Command{Status: "waiting", Dependency: "child"}, now); err != nil {
+			t.Fatal(err)
+		}
+		at := g.ReconsiderAt
+		switch limit {
+		case "cancel":
+			if err := g.Control(goal.Command{Action: "cancel"}, now); err != nil {
+				t.Fatal(err)
+			}
+		case "deadline":
+			at = g.Until
+		case "tokens":
+			g.Charge(100, 0, 0, now)
+		}
+		if g.Wake("completed", at) || g.Open() || g.Ready || !g.ReconsiderAt.IsZero() {
+			t.Errorf("wait survived %s: %+v", limit, g)
+		}
+	}
+}
+
+func TestWakeReference(t *testing.T) {
+	now := time.Unix(100, 0)
+	g := startGoal(t, now)
+	wait := goal.Command{Status: "waiting", WakeID: "build"}
+	if err := g.Report(wait, now); err == nil {
+		t.Fatal("accepted unbounded wake")
+	}
+	wait.ReconsiderAt = now.Add(time.Hour).UTC().Format(time.RFC3339)
+	wait.Dependency = "child"
+	if err := g.Report(wait, now); err == nil {
+		t.Fatal("accepted ambiguous wake")
+	}
+	wait.Dependency = ""
+	if err := g.Report(wait, now); err != nil {
+		t.Fatal(err)
+	}
+	g.End(false, false, now)
+	if g.WakeID != wait.WakeID || g.Ready || g.Empty != 1 {
+		t.Fatalf("unexpected pending wake: %+v", g)
+	}
+	if !g.Wake("build passed", now) || g.WakeID != "" || !g.ReconsiderAt.IsZero() {
+		t.Fatalf("result left a pending wake: %+v", g)
 	}
 }

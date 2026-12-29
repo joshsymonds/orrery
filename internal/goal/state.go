@@ -29,16 +29,18 @@ type Spec struct {
 // Command is a caller operation on one execution.
 type Command struct {
 	Spec
-	Session     string `json:"session,omitempty"`
-	Operation   string `json:"operationId,omitempty"`
-	Expected    int64  `json:"expectedRevision,omitempty"`
-	Instruction string `json:"ownerInstruction,omitempty"`
-	Action      string `json:"action,omitempty"`
-	Status      string `json:"status,omitempty"`
-	Progress    string `json:"progress,omitempty"`
-	Evidence    string `json:"evidence,omitempty"`
-	Dependency  string `json:"dependency,omitempty"`
-	Reason      string `json:"reason,omitempty"`
+	Session      string `json:"session,omitempty"`
+	Operation    string `json:"operationId,omitempty"`
+	Expected     int64  `json:"expectedRevision,omitempty"`
+	Instruction  string `json:"ownerInstruction,omitempty"`
+	Action       string `json:"action,omitempty"`
+	Status       string `json:"status,omitempty"`
+	Progress     string `json:"progress,omitempty"`
+	Evidence     string `json:"evidence,omitempty"`
+	Dependency   string `json:"dependency,omitempty"`
+	WakeID       string `json:"wakeId,omitempty"`
+	ReconsiderAt string `json:"reconsiderAt,omitempty"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 // Entry captures the evidence at a transition.
@@ -82,6 +84,8 @@ type State struct {
 	Progress      string            `json:"progress"`
 	Evidence      string            `json:"evidence"`
 	Dependency    string            `json:"dependency"`
+	WakeID        string            `json:"wakeId,omitempty"`
+	ReconsiderAt  time.Time         `json:"reconsiderAt,omitzero"`
 	Empty         int               `json:"empty"`
 	Reported      bool              `json:"reported"`
 	Settling      bool              `json:"settling,omitempty"`
