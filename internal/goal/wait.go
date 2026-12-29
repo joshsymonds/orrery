@@ -34,12 +34,14 @@ func (g *State) dependencyFallback(now time.Time) time.Time {
 	if g.Until.IsZero() {
 		return now.Add(time.Hour)
 	}
-	return now.Add(g.Until.Sub(now) / 2)
+	const halves = 2
+	return now.Add(g.Until.Sub(now) / halves)
 }
 
 func (g *State) resume(now time.Time) error {
 	undated := g.Dependency != "" && g.ReconsiderAt.IsZero()
-	if g.Status != paused && g.Status != blocked && !(g.Status == waiting && undated) {
+	canResume := g.Status == paused || g.Status == blocked || g.Status == waiting && undated
+	if !canResume {
 		return errors.New("resume a paused or blocked goal or an undated dependency wait")
 	}
 	g.Empty, g.Reported = 0, false
