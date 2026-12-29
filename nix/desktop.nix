@@ -17,7 +17,7 @@ pkgs.stdenvNoCC.mkDerivation {
     substituteInPlace "$out/share/applications/${id}.desktop" --replace-fail Exec=orrery-desktop "Exec=$out/bin/orrery-desktop"
     cat > "$out/bin/orrery-desktop" <<EOF_WRAPPER
     #!${pkgs.runtimeShell}
-    if [[ "\$1" == --version ]]; then echo "vada-desktop $version"; exit 0; fi
+    if [[ "\$1" == --version ]]; then echo "\''${0##*/} $version"; exit 0; fi
     unset ELECTRON_RUN_AS_NODE ELECTRON_ENABLE_LOGGING NODE_OPTIONS
     exec ${pkgs.electron}/bin/electron --ozone-platform=wayland --wayland-app-id=${id} --class=${id} --name=${id} --disable-logging "$out/lib" "\$@"
     EOF_WRAPPER

@@ -330,10 +330,10 @@ linters:
         # The Old patterns ban names this module declares. A dependency's own API is out of their reach: the sqlite
         # driver names a pre-update hook's replaced row SQLitePreUpdateData.Old, and the store must call it.
         - pattern: '.*Old$'
-          pkg: '^github\.com/joshsymonds/orrery(/.*)?$'
+          pkg: '^github\.com/joshsymonds/vada(/.*)?$'
           msg: "NO 'Old' prefix/suffix - delete old code"
         - pattern: '^Old.*'
-          pkg: '^github\.com/joshsymonds/orrery(/.*)?$'
+          pkg: '^github\.com/joshsymonds/vada(/.*)?$'
           msg: "NO 'Old' prefix - delete old code"
         - pattern: '.*Deprecated$'
           msg: "NO 'Deprecated' - remove deprecated code"
