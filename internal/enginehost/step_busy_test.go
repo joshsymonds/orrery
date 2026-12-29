@@ -8,6 +8,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // A writing step has reached its first Git check. Only shutdown releases the host.
@@ -129,25 +130,40 @@ func TestStepBusyEndDuringCleanup(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	steps := &Steps{runs: map[string]*stepRun{stepLoopID: f.run}}
-	entered, release := make(chan struct{}), make(chan struct{})
+	entered := make(chan struct{})
+	cleanup, release := context.WithCancel(t.Context())
+	defer release()
 	wakes := 0
 	f.run.wake = func() { wakes++ }
 	f.run.cleanup = func(context.Context) error {
 		close(entered)
-		<-release
+		<-cleanup.Done()
 		return nil
 	}
 	_, done := f.start(t)
 	f.run.Return(stepDoneReturn("abc"))
 	<-entered
 	req := DeliverRequest{ID: stepLoopID, PromptID: "step:child", Text: "ready"}
-	err := steps.DeliverChildEnd(t.Context(), req)
-	close(release)
+	requireDelivery := func(want error) {
+		t.Helper()
+		result := make(chan error, 1)
+		go func() { result <- steps.DeliverChildEnd(t.Context(), req) }()
+		guard, stop := waittest.Guard(t)
+		defer stop()
+		select {
+		case err := <-result:
+			if !errors.Is(err, want) {
+				t.Fatalf("delivery = %v, want %v", err, want)
+			}
+		case <-guard:
+			t.Fatalf("delivery waited for the step loop, want %v", want)
+		}
+	}
+	requireDelivery(ErrSessionBusy)
+	release()
 	waitRunEnd(t, done)
-	if !errors.Is(err, ErrSessionBusy) || wakes != 2 {
-		t.Fatalf("delivery during cleanup = %v, wakes = %d, want busy and wakes at commit and cleanup", err, wakes)
+	if wakes != 2 {
+		t.Fatalf("wakes = %d, want wakes at commit and cleanup", wakes)
 	}
-	if err = steps.DeliverChildEnd(t.Context(), req); !errors.Is(err, ErrStepNotRunning) {
-		t.Fatalf("delivery after cleanup = %v, want ended", err)
-	}
+	requireDelivery(ErrStepNotRunning)
 }
