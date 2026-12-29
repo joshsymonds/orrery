@@ -63,6 +63,10 @@ func TestWakeNoticeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(10, 3, "fake reply 9")
+	if err = m.Deliver(ctx, DeliverRequest{ID: id, PromptID: "delivery-build-notice-1", Text: "investigation returned"}); err != nil {
+		t.Fatal(err)
+	}
+	check(11, 3, "fake reply 9")
 }
 
 func TestWakeNoticeGoalReplay(t *testing.T) {
