@@ -62,6 +62,7 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 		if failure := placeSnapshot(ctx, checkout, s.roleRepository(i), i.Base); failure != nil {
 			return failure
 		}
+		c.rememberCheckout(ctx, h, start.Host, dir, s.Environment)
 		start.Workspace, start.PreparedWorktree = dir, dir
 		return nil
 	}
@@ -80,6 +81,7 @@ func (c *Controller) placeRole(ctx context.Context, s *state, i *v1.Invocation, 
 	if head != i.Base || dirty {
 		return errors.New("role checkout changed before launch")
 	}
+	c.rememberCheckout(ctx, h, start.Host, dir, s.Environment)
 	start.Workspace = dir
 	if start.ReadOnly {
 		start.PreparedWorktree = dir

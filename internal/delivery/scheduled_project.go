@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // A project groups linked checkouts for placement and fairness. It carries
@@ -83,61 +85,103 @@ func identifyCheckout(ctx context.Context, dir string) (*wire.CheckoutIdentity, 
 	return id, nil
 }
 
-// A recorded remote workspace inherits the controller's approved public
-// inputs. A path match across hosts alone conveys no such association.
+// Record both ends while placing the workspace. This also lets a mapped
+// worktree keep its association after a rename. Older nodes can still run
+// roles, but a historical path alone cannot establish a scheduling grant.
+type mappedSource struct {
+	Workspace string
+	Source    string
+}
+
+func checkoutVersion(host string, id *wire.CheckoutIdentity) string {
+	return gitProject(host, id.CommonId) + "." + digestOf(id.AdminId)
+}
+
+func (c *Controller) rememberCheckout(ctx context.Context, h hostexec.Host, host, dir string, env *v1.ProjectEnvironment) {
+	node, ok := h.(commandNode)
+	if !ok || env.GetVersion() == "" {
+		return
+	}
+	answer, err := node.RunCommand(ctx, &wire.CommandWork{
+		Operation: wire.CommandOperation_COMMAND_OPERATION_CHECKOUT, Execution: rand.Text(), Directory: dir,
+	})
+	id := answer.GetSource().GetCheckout()
+	if err == nil && id.GetCommonId() != "" && id.GetAdminId() != "" {
+		err = persist(profilePath(c.root, "mapped-"+checkoutVersion(host, id)), mappedSource{Workspace: dir, Source: sourceKey(env)})
+	}
+	if err != nil {
+		c.log.WarnContext(ctx, "could not bind remote checkout for ordinary scheduling", "error", err)
+	}
+}
+
 func (c *Controller) sessionEnvironment(
 	ctx context.Context,
 	host, dir string,
 	id *wire.CheckoutIdentity,
 ) (*v1.ProjectEnvironment, error) {
-	if host == "" {
-		host = c.host
+	if id.GetCommonId() == "" || id.GetAdminId() == "" || !filepath.IsAbs(id.Common) || !filepath.IsAbs(id.Admin) {
+		return nil, invalid("source node must report the Git checkout identity")
 	}
-	if host != c.host {
-		loc, mapped, err := c.mappedCheckout(ctx, host, dir)
-		if err != nil {
-			return nil, err
-		}
-		if mapped {
-			id, err = identifyCheckout(ctx, loc.dir)
-			if err != nil {
-				return nil, err
-			}
-			return c.localSessionProfile(ctx, id, true)
-		}
+	if host == "" || host == c.host {
+		return c.localSessionProfile(ctx, id, "")
 	}
-	if host == c.host {
-		return c.localSessionProfile(ctx, id, false)
+	var bound mappedSource
+	err := readPrivate(profilePath(c.root, "mapped-"+checkoutVersion(host, id)), &bound)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
-	return c.hostToolsProfile(host, id)
+	repo, err := c.mappedRepository(ctx, host, dir, bound)
+	if err != nil {
+		return nil, err
+	}
+	if repo == "" {
+		return c.hostToolsProfile(host, id)
+	}
+	local, err := identifyCheckout(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return c.localSessionProfile(ctx, local, bound.Source)
 }
 
-func (c *Controller) mappedCheckout(ctx context.Context, host, dir string) (projectLocation, bool, error) {
+func (c *Controller) mappedRepository(ctx context.Context, host, dir string, bound mappedSource) (string, error) {
 	records, err := c.threadSources(ctx)
 	if err != nil {
-		return projectLocation{}, false, err
+		return "", err
 	}
-	index := threadDirectory{roots: map[projectLocation]projectLocation{}, aliases: map[string]projectLocation{}}
-	for _, record := range records {
-		index.indexWorkspaces(c, record)
+	var repo string
+	for _, r := range records {
+		d := r.record.Design
+		if len(d.GetAgreements()) == 0 {
+			continue
+		}
+		for _, inv := range d.Invocations {
+			if inv.Host != host || inv.Workspace == "" || inv.Workspace != dir && inv.Workspace != bound.Workspace {
+				continue
+			}
+			if bound.Source == "" || bound.Workspace != inv.Workspace {
+				return "", stale("remote workspace identity changed or predates checkout tracking")
+			}
+			path := d.Agreements[len(d.Agreements)-1].Repository
+			if repo != "" && repo != path {
+				return "", invalid("ambiguous remote workspace association")
+			}
+			repo = path
+		}
 	}
-	loc, ok := index.roots[c.location(host, dir)]
-	if ok && loc.host != "" {
-		return loc, false, invalid("ambiguous remote workspace association")
-	}
-	return loc, ok, nil
+	return repo, nil
 }
 
 func (c *Controller) localSessionProfile(
 	ctx context.Context,
 	id *wire.CheckoutIdentity,
-	mapped bool,
+	mapped string,
 ) (*v1.ProjectEnvironment, error) {
 	env := &v1.ProjectEnvironment{Host: c.host, Repository: id.Common, Worktree: id.Admin}
 	c.sourceMu.Lock()
 	defer c.sourceMu.Unlock()
 	key := sourceWithIDs(env, id.CommonId, id.AdminId)
-	if key != sourceKey(env) {
+	if key != sourceKey(env) || mapped != "" && mapped != key {
 		return nil, stale("source checkout changed during capture")
 	}
 	if err := c.recoverSource(ctx, key); err != nil {
@@ -146,7 +190,7 @@ func (c *Controller) localSessionProfile(
 	if p := c.sourceProfile(key); p != nil {
 		return c.publicCommandProfile(p)
 	}
-	if _, err := os.Lstat(profilePath(c.root, key)); mapped || !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(profilePath(c.root, key)); mapped != "" || !errors.Is(err, os.ErrNotExist) {
 		return nil, stale("restore the approved project environment")
 	}
 	if err := c.checkNewSource(key, id); err != nil {
@@ -160,7 +204,7 @@ func (c *Controller) hostToolsProfile(host string, id *wire.CheckoutIdentity) (*
 		return nil, invalid("source node must report the Git checkout identity")
 	}
 	env := &v1.ProjectEnvironment{Host: host, Repository: id.Common, Worktree: id.Admin}
-	env.Version = gitProject(host, id.CommonId) + "." + digestOf(id.AdminId)
+	env.Version = checkoutVersion(host, id)
 	env.Recipe = &v1.ProjectRecipe{Activate: hostTools}
 	if err := holder.PrepareDir(filepath.Join(c.root, "profiles")); err != nil {
 		return nil, fmt.Errorf("prepare public profile: %w", err)

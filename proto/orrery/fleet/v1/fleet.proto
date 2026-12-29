@@ -1424,6 +1424,8 @@ enum CommandOperation {
   COMMAND_OPERATION_CLEAN = 6;
   COMMAND_OPERATION_SAMPLE = 7;
   COMMAND_OPERATION_SNAPSHOT = 8;
+  // Resolve checkout identity at role placement without creating a pack.
+  COMMAND_OPERATION_CHECKOUT = 9;
 }
 
 // CommandWork addresses one durable spool. Only stage carries the job.
