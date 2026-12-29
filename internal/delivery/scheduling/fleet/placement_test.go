@@ -85,7 +85,7 @@ func TestHardConstraintsBlockVisibly(t *testing.T) {
 		request func(*fleet.Request)
 	}{
 		{fleet.ReasonPlatform, nil, func(r *fleet.Request) { r.Platform = "darwin/arm64" }},
-		{fleet.ReasonProject, func(h *fleet.Host) { h.Projects = nil }, nil},
+		{fleet.ReasonProject, nil, nil},
 		{fleet.ReasonTrust, nil, func(r *fleet.Request) { r.Trust = []string{"private-bindings"} }},
 		{fleet.ReasonCapability, nil, func(r *fleet.Request) { r.Capabilities = []string{"kvm"} }},
 		{fleet.ReasonIsolation, nil, func(r *fleet.Request) { r.Isolation = "vm" }},
@@ -113,6 +113,9 @@ func TestHardConstraintsBlockVisibly(t *testing.T) {
 				tc.request(&r)
 			}
 			y.join(h)
+			if tc.code == fleet.ReasonProject {
+				y.must(y.ApplyPolicy(t.Context(), y.changeProject(h.ID, "exclude", r.Project)))
+			}
 			y.enqueue(r)
 			got := y.round()
 			d := decision(t, got, "job")
@@ -545,8 +548,11 @@ func TestOnlyRelevantHostsCanDelayPlanning(t *testing.T) {
 		t.Fatal("ignored delayed feasible host")
 	}
 	h.Projects = []string{"elsewhere"}
-	if snap.Relevant(fleet.HostStatus{Host: h}) {
-		t.Fatal("waited for an unrelated project")
+	if !snap.Relevant(fleet.HostStatus{Host: h}) {
+		t.Fatal("old membership blocked probing")
+	}
+	if snap.Relevant(fleet.HostStatus{Host: h, Owner: fleet.OwnerPolicy{Only: "elsewhere"}}) {
+		t.Fatal("waited for an excluded project")
 	}
 	h = hostB()
 	snap.Queue[0].Request.Need = size(6, 12, 1)

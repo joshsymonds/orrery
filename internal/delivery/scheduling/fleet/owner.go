@@ -8,9 +8,12 @@ import (
 )
 
 // OwnerPolicy applies only to new scheduled work. An operator drain, protected
-// capacity and project grants remain independent. Revision changes on a new
+// capacity and private input permissions remain independent. Revision changes on a new
 // membership or owner edit, never on unrelated observations or placements.
 type OwnerPolicy struct {
+	Preferred []string `json:"preferred,omitempty"`
+	Excluded  []string `json:"excluded,omitempty"`
+	Only      string   `json:"only,omitempty"`
 	// Probes names attempts that may have reached a worker. Only a matching,
 	// still unacknowledged grant can hold up an owner reservation.
 	Probes        []Ticket  `json:"probes,omitempty"`
@@ -23,6 +26,7 @@ type OwnerPolicy struct {
 // PolicyChange is the immutable decision for one trusted message. Binding the
 // prior revision prevents a delayed cancellation from affecting a later booking.
 type PolicyChange struct {
+	Project  string    `json:"project,omitempty"`
 	Host     string    `json:"host"`
 	Revision int64     `json:"revision"`
 	Message  string    `json:"message"`
@@ -53,6 +57,10 @@ func (l *Ledger) ApplyPolicy(ctx context.Context, change PolicyChange) error {
 
 func (s *state) editPolicy(m *member, change PolicyChange, now time.Time) error {
 	switch change.Action {
+	case "prefer", "unprefer", "only", "unonly", "exclude", "unexclude":
+		if err := s.editProject(m, change); err != nil {
+			return err
+		}
 	case "light":
 		m.Owner.Light = true
 	case "clear":
@@ -117,11 +125,17 @@ func (s *state) expirePolicies(now time.Time) bool {
 
 // CheckTransfer checks owner availability before sending a pack or staging
 // private bindings. A grant may predate the owner's reservation.
-func (l *Ledger) CheckTransfer(ctx context.Context, host string) error {
+func (l *Ledger) CheckTransfer(ctx context.Context, host, project string) error {
 	return l.apply(ctx, func(s *state, now time.Time) error {
 		m := s.Hosts[host]
 		if m == nil {
 			return fmt.Errorf("%w: host %s", ErrUnknown, host)
+		}
+		if project == "" {
+			return fmt.Errorf("%w: project required for transfer to %s", ErrFenced, host)
+		}
+		if reason := m.Owner.ProjectReason(project); reason != nil {
+			return fmt.Errorf("%w: %s %s", ErrFenced, host, reason.Detail)
 		}
 		if now.Before(m.Owner.ReservedUntil) {
 			return fmt.Errorf("%w: %s reserved %s", ErrFenced, host, m.reservedReason().Detail)
@@ -161,4 +175,71 @@ func (l *Ledger) BeginProbe(ctx context.Context, t Ticket) error {
 		}
 		return nil
 	})
+}
+
+// ProjectReason reports an explicit scheduling restriction. A preference never excludes work.
+func (p OwnerPolicy) ProjectReason(project string) *Reason {
+	switch {
+	case slices.Contains(p.Excluded, project):
+		return &Reason{Code: ReasonProject, Detail: "owner excluded project " + project}
+	case p.Only != "" && p.Only != project:
+		return &Reason{Code: ReasonProject, Detail: "owner permits only project " + p.Only}
+	}
+	return nil
+}
+
+func (s *state) editProject(m *member, c PolicyChange) error {
+	p, id := &m.Owner, c.Project
+	if id == "" {
+		return fmt.Errorf("%w: project required", ErrInvalid)
+	}
+	switch c.Action {
+	case "prefer", "unprefer":
+		p.Preferred = membership(p.Preferred, id, c.Action == "prefer")
+	case "exclude", "unexclude":
+		p.Excluded = membership(p.Excluded, id, c.Action == "exclude")
+	case "only":
+		if p.Only != "" && p.Only != id {
+			return fmt.Errorf("%w: remove exclusive project %s first", ErrInvalid, p.Only)
+		}
+		p.Only = id
+	case "unonly":
+		if p.Only != id {
+			return fmt.Errorf("%w: %s is not exclusive to %s", ErrStale, c.Host, id)
+		}
+		p.Only = ""
+	}
+	if p.Only != "" && slices.Contains(p.Excluded, p.Only) {
+		return fmt.Errorf("%w: exclusive project %s is excluded", ErrInvalid, p.Only)
+	}
+	if c.Action != "only" && c.Action != "exclude" {
+		return nil
+	}
+	p.Probes = s.pendingProbes(m)
+	for _, r := range s.liveOn(c.Host) {
+		reason := p.ProjectReason(r.Request.Project)
+		if reason == nil {
+			continue
+		}
+		if slices.Contains(p.Probes, r.Ticket) {
+			return fmt.Errorf("%w: waiting for %s to confirm worker start or cancellation", ErrBusy, c.Host)
+		}
+		if r.Phase == Reserved {
+			reason.Host = c.Host
+			s.void(r, *reason)
+		}
+	}
+	return nil
+}
+
+func membership(ids []string, id string, include bool) []string {
+	i, found := slices.BinarySearch(ids, id)
+	switch {
+	case found && !include:
+		return slices.Delete(ids, i, i+1)
+	case !found && include:
+		return slices.Insert(ids, i, id)
+	default:
+		return ids
+	}
 }
