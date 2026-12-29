@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -121,7 +122,7 @@ fun IconButton(
 }
 
 /**
- * Round 8's raised icon button on touch (D7: Back and More on the phone are raised): a square a touch control wide on the
+ * A circular icon button for Back and More on the phone, a touch control wide on the
  * raised ground, its [glyph] in the first ink, named [description] for the reader since it shows no words.
  */
 @Composable
@@ -129,7 +130,7 @@ fun RaisedIconButton(glyph: Glyph, description: String, onClick: () -> Unit, mod
     Box(
         modifier = modifier
             .size(OrreryTokens.Size.controlTouch)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
+            .clip(CircleShape)
             .background(OrreryTokens.Surface.raised)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },

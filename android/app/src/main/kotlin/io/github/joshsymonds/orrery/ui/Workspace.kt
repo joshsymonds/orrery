@@ -41,6 +41,7 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
 import io.github.joshsymonds.orrery.ui.theme.pulseSpec
+import io.github.joshsymonds.orrery.ui.theme.tabPalette
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -212,7 +213,7 @@ internal fun WorkspaceBar(
             }) {
                 val tint = book.active?.color ?: T.Ink.two
                 Text(tabs.size.toString(), style = T.Type.label, color = tint,
-                    modifier = Modifier.border(T.Size.hairline, tint, RoundedCornerShape(T.Radius.one)).padding(horizontal = T.Space.eight, vertical = T.Space.four))
+                    modifier = Modifier.border(T.Size.hairline, tint, RoundedCornerShape(40)).padding(horizontal = T.Space.eight, vertical = T.Space.four))
             }
             IconButton(Glyph.PLUS, "Open conversation from Inbox", newTab, Modifier.testTag("workspace-new"))
         }
@@ -285,15 +286,19 @@ private fun TabLine(tab: OpenTab, current: Boolean, waiting: Boolean, panes: Lis
                     close: (OpenTab) -> Unit, modifier: Modifier) {
     val unread = panes.any { it.state.isNotEmpty() && it.changed > it.seen }
     val stopped = panes.any { it.ended || it.state in setOf("stopped", "failed", "interrupted", "idle", "done") }
-    val shape = RoundedCornerShape(T.Radius.two)
+    val shape = RoundedCornerShape(topStart = T.Space.sixteen, topEnd = T.Radius.two, bottomEnd = T.Radius.two, bottomStart = T.Radius.two)
     Row(modifier.clip(shape).background(if (current) tab.color.copy(alpha = .17f) else T.Surface.well)
-        .then(if (current) Modifier.border(T.Size.hairline, tab.color, shape) else Modifier),
+        .then(if (current) Modifier.border(T.Size.hairline, tab.color, shape).vadaTab(tab.color) else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min = T.Size.controlTouch).semantics { selected = current }
             .clickable(role = Role.Tab) { go(tab) }.padding(start = T.Space.twelve, top = T.Space.four, bottom = T.Space.four),
             verticalAlignment = Alignment.CenterVertically) {
+            if (tab.shared.accent.isNotEmpty()) {
+                TabMark(tabPalette[tab.tint])
+                Spacer(Modifier.width(T.Space.eight))
+            }
             Column(Modifier.weight(1f).padding(end = T.Space.four)) {
-                Text(tab.title, color = tab.color, style = T.Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(tab.title, color = tab.color, style = vadaTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (current) FontWeight.Bold else FontWeight.Medium)
                 if (tab.directory.isNotBlank()) Text(lastPathElement(tab.directory), color = T.Ink.two,
                     style = T.Type.code, maxLines = 1, overflow = TextOverflow.Ellipsis)

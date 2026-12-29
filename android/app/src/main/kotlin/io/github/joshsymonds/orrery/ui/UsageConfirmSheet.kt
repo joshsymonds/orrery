@@ -82,7 +82,7 @@ internal fun UsageConfirmSheet(
             )
             Text(if (clear) "Clear the default account?" else "Make $name the default?", style = OrreryTokens.Type.title, color = OrreryTokens.Ink.one)
             Text(
-                if (clear) "$name will stay in Orrery. Unpinned directories will use your own login. You can then remove $name."
+                if (clear) "$name will stay in Vada. Unpinned directories will use your own login. You can then remove $name."
                 else "Directories without a pin send their requests from $name.",
                 style = OrreryTokens.Type.body,
                 color = OrreryTokens.Ink.two,

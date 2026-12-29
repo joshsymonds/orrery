@@ -72,7 +72,7 @@ private const val SESSION_BETA = "fedcba9876543210fedcba9876543210"
 private const val SESSION_STARTED = "aabbccddeeff00112233445566778899"
 private const val SESSION_ENDED = "11111111111111111111111111111111"
 private const val HOST_STATUS = "/orrery.v1.Host/Status"
-private const val WELCOME_QUESTION = "Which orrery server should this phone talk to?"
+private const val WELCOME_QUESTION = "Which Vada server should this phone talk to?"
 private const val ADDRESS_PLACEHOLDER = "https://host.your-tailnet.ts.net"
 private const val NO_ANSWER = "No answer from that address. Nothing was changed."
 private val ID_FORM = Regex("^[0-9a-f]{32}$")
@@ -458,7 +458,7 @@ class MainActivityTest {
         awaitNode(hasText("/b/project · machine"))
         awaitNode(hasText("Idle"))
         assertAbsent(hasText("Held"))
-        assertEquals("Shipper · /b/project · machine · Orrery", activity.get().title)
+        assertEquals("Shipper · /b/project · machine · Vada", activity.get().title)
         assertEquals(listOf(SESSION_ALPHA, SESSION_BETA), server.requests.filter { it.rawPath == WATCH_PATH }.map(::watchedId))
         composeRule.onNodeWithTag("head-back").performClick()
         awaitNode(hasTestTag("convo:session:$SESSION_ALPHA"))
@@ -509,12 +509,12 @@ class MainActivityTest {
         awaitNode(hasTestTag("convo:session:$SESSION_ALPHA"))
         composeRule.onNodeWithTag("convo:session:$SESSION_ALPHA").performClick()
         awaitNode(titled("alpha-session"))
-        assertEquals("alpha-session · Orrery", controller.get().title)
+        assertEquals("alpha-session · Vada", controller.get().title)
 
         controller.recreate()
 
         awaitNode(titled("alpha-session"))
-        assertEquals("alpha-session · Orrery", controller.get().title)
+        assertEquals("alpha-session · Vada", controller.get().title)
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag("convo:session:$SESSION_ALPHA"))
         composeRule.awaitUntil { controller.get().title == context.getString(R.string.app_name) }

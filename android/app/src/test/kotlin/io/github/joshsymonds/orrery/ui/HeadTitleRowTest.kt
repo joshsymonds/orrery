@@ -13,11 +13,13 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.ConversationContext
 import io.github.joshsymonds.orrery.api.HostEntry
@@ -135,12 +137,13 @@ class HeadTitleRowTest {
     }
 
     @Test
-    fun theTitleIsBodyBoldOnAtMostTwoLinesCutShortAsRound6sTouchTitleRowDrawsIt() {
+    fun theTitleUsesTheHeavyFaceAtBodySizeAndEllipsizesAfterTwoLines() {
         setRow()
 
         val input = textLayout("head-text").layoutInput
         assertEquals(OrreryTokens.Type.body.fontSize, input.style.fontSize)
-        assertEquals(OrreryTokens.Font.Weight.bold, input.style.fontWeight)
+        assertEquals(FontWeight.Black, input.style.fontWeight)
+        assertEquals(vadaTitle.fontFamily, input.style.fontFamily)
         assertEquals(2, input.maxLines)
         assertEquals(TextOverflow.Ellipsis, input.overflow)
     }
@@ -162,11 +165,11 @@ class HeadTitleRowTest {
     // Round 8 (audit 1 H8, components.css .touch .titlerow .heading .dirline): the project line is small type at regular
     // weight in the place colour, where round 7 drew it in the inbox's project name style, body and bold.
     @Test
-    fun theRowDrawsNoOrreryIconOrCountAndOpensOnTheProjectLineSmallRegularInThePlaceColour() {
+    fun theRowDrawsNoVadaIconOrCountAndOpensOnTheProjectLineSmallRegularInThePlaceColour() {
         setRow()
 
         val inRow = hasAnyAncestor(hasTestTag("head-title"))
-        composeRule.onAllNodes(inRow and (hasTestTag("title-mark") or hasTestTag("orrery")), useUnmergedTree = true)
+        composeRule.onAllNodes(inRow and (hasTestTag("title-mark") or hasContentDescription("Vada")), useUnmergedTree = true)
             .assertCountEquals(0)
         val texts = composeRule.onAllNodes(inRow, useUnmergedTree = true).fetchSemanticsNodes()
             .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }

@@ -107,9 +107,6 @@ fun SettingsScreen(
     var lastCheck by remember { mutableStateOf<AddressCheck?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val fontLicence = remember {
-        context.resources.openRawResource(R.raw.orrery_mono_ofl).bufferedReader().use { it.readText() }
-    }
 
     Column(modifier = modifier.fillMaxSize()) {
         if (licence) {
@@ -122,7 +119,12 @@ fun SettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
             ) {
-                Text(fontLicence, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                for (resource in listOf(R.raw.orrery_mono_ofl, R.raw.dm_sans_ofl)) {
+                    val text = remember(resource) {
+                        context.resources.openRawResource(resource).bufferedReader().use { it.readText() }
+                    }
+                    Text(text, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                }
             }
         } else {
             TitleRow(crumbs = listOf(Crumb("Settings")), onBack = onBack)
@@ -179,7 +181,7 @@ fun SettingsScreen(
                 SectionHead("About")
                 ListItem(
                     title = "Font licence",
-                    supporting = "Orrery Mono, a subset of Maple Mono NF",
+                    supporting = "DM Sans and Orrery Mono (a subset of Maple Mono NF)",
                     onClick = { licence = true },
                     end = { Text("›", color = OrreryTokens.Ink.three) },
                 )
@@ -189,16 +191,16 @@ fun SettingsScreen(
     }
 }
 
-/** Whether Android lets Orrery post notifications at all. */
+/** Whether Android lets Vada post notifications at all. */
 private fun postsAllowed(context: Context): Boolean =
     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-/** When Android does not let Orrery post, says so and opens Android's notification settings for the app. */
+/** When Android does not let Vada post, says so and opens Android's notification settings for the app. */
 @Composable
 private fun PostPermissionNote() {
     val context = LocalContext.current
     if (postsAllowed(context)) return
-    InlineNote("Android does not let Orrery post notifications.", NoteTone.Error)
+    InlineNote("Android does not let Vada post notifications.", NoteTone.Error)
     TextButton(
         onClick = {
             context.startActivity(
@@ -211,7 +213,7 @@ private fun PostPermissionNote() {
     }
 }
 
-/** One channel: its name, the importance Android holds for it, and a Switch for whether Orrery posts that kind. */
+/** One channel: its name, the importance Android holds for it, and a Switch for whether Vada posts that kind. */
 @Composable
 private fun ChannelRow(channelId: String, name: String) {
     val context = LocalContext.current

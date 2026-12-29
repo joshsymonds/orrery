@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -55,7 +57,7 @@ class SettingsScreenTest {
         const val NO_ANSWER = "No answer from that address. Nothing was changed."
         val QUESTIONS = PushNotifier.QUESTIONS_CHANNEL_NAME
         val REST = PushNotifier.REST_CHANNEL_NAME
-        const val DENIED = "Android does not let Orrery post notifications."
+        const val DENIED = "Android does not let Vada post notifications."
         const val OPEN_SETTINGS = "Open Android's notification settings"
         const val OFF = "Off in Android's settings"
         const val SILENT = "Silent"
@@ -233,13 +235,14 @@ class SettingsScreenTest {
         setContent()
 
         composeRule.onNodeWithText("Font licence").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Orrery Mono, a subset of Maple Mono NF").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("DM Sans and Orrery Mono (a subset of Maple Mono NF)").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("Font licence").performClick()
 
         composeRule.onNodeWithText("Copyright (c) 2022, subframe7536", substring = true).performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("SIL OPEN FONT LICENSE Version 1.1", substring = true).performScrollTo()
+        composeRule.onAllNodesWithText("SIL OPEN FONT LICENSE Version 1.1", substring = true).assertCountEquals(2)
+        composeRule.onNodeWithText("Copyright 2014 The DM Sans Project Authors", substring = true).performScrollTo()
             .assertIsDisplayed()
         assertFalse(shown(hasTestTag(ADDRESS_FIELD_TAG)))
     }

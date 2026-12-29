@@ -11,6 +11,7 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.tabAccents
+import io.github.joshsymonds.orrery.ui.theme.tabAssignmentOrder
 import io.github.joshsymonds.orrery.ui.theme.tabPalette
 import io.github.joshsymonds.orrery.gen.orrery.v1.SharedTab
 import io.github.joshsymonds.orrery.gen.orrery.v1.TabTarget
@@ -56,7 +57,7 @@ internal data class OpenTab(
     val id get() = shared.id
     val destination get() = target.takeIf { it.id.isNotEmpty() }
     fun targets(rows: TreeData?) = shared.targetsList.map { it.address(rows) }
-    val color get() = if (shared.accent.isEmpty()) OrreryTokens.Ink.one else tabPalette[tint]
+    val color get() = if (shared.accent.isEmpty()) OrreryTokens.Ink.one else tabPalette[tint].color
     fun describe(pane: Pane) = copy(
         title = pane.roleTitle ?: shared.label.ifBlank { pane.label.ifBlank { pane.command.ifBlank { title } } },
         directory = pane.cwd.ifBlank { directory },
@@ -143,7 +144,7 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
         if (target == selected) return
         var tab = if (target == null) null else tabs.firstOrNull { target in it.targets(rows) }
         if (target != null && tab == null) {
-            val color = tabPalette.indices.minBy { index -> tabs.count { it.tint == index } }
+            val color = tabAssignmentOrder.minBy { index -> tabs.count { it.tint == index } }
             val row = rows?.panes?.find { it.destination == target }
             val opened = OpenTab(target, color, session = row?.orreryId.orEmpty())
             tab = row?.let(opened::describe) ?: opened

@@ -96,7 +96,7 @@ internal fun ProjectCard(
  * A directory's name as its inbox card's head draws it, in the place colour; a conversation's title row draws its
  * directory in it too.
  */
-val ProjectNameStyle: TextStyle = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold)
+val ProjectNameStyle: TextStyle = vadaTitle
 
 @Composable
 private fun ProjectHead(

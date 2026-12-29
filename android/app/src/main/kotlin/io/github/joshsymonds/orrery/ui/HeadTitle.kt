@@ -59,6 +59,7 @@ internal fun HeadTitleRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .stationEdge(compact = true)
             .padding(
                 start = OrreryTokens.Space.four,
                 end = OrreryTokens.Space.four,
@@ -92,7 +93,7 @@ internal fun HeadTitleRow(
                     text = title,
                     modifier = Modifier.testTag("head-text"),
                     color = LocalOpenTab.current?.color ?: OrreryTokens.Ink.one,
-                    style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                    style = vadaTitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

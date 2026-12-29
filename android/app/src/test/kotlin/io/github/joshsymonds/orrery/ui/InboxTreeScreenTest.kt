@@ -556,7 +556,7 @@ class InboxTreeScreenTest {
     }
 
     @Test
-    fun headIsTheOrreryMarkSearchTheBellSettingsAndNewWithNoFilter() {
+    fun headIsTheVadaMarkSearchTheBellSettingsAndNewWithNoFilter() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30)))
@@ -564,7 +564,7 @@ class InboxTreeScreenTest {
             awaitNode(hasTestTag(convoTag("%1")))
 
             assertEquals(1, countNodes(hasTestTag("title-mark")))
-            assertEquals(1, countNodes(hasText("orrery")))
+            assertEquals(1, countNodes(hasContentDescription("Vada")))
             assertEquals(1, countNodes(hasContentDescription(SEARCH_LABEL) and hasTestTag("open-search")))
             assertEquals(1, countNodes(hasContentDescription("Notices") and hasTestTag("open-notices")))
             assertEquals(1, countNodes(hasText("New") and hasAnyAncestor(hasTestTag("picker-new"))))

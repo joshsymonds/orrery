@@ -53,7 +53,7 @@ fun WelcomeScreen(
                 .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
             verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
         ) {
-            Text("Which orrery server should this phone talk to?")
+            Text("Which Vada server should this phone talk to?")
             Field(
                 value = address,
                 onValueChange = { address = it },

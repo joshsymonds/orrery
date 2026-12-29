@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h800dp")
@@ -44,6 +45,26 @@ class WorkspaceTest {
         select(first)
         select(second)
         select(first)
+    }
+
+    @Test fun newTabsUseTheBroadcastOrderWhileSyncAndRestartKeepTheSavedIndices() {
+        val book = WorkspaceBook(context, "server")
+        val indices = listOf(0, 2, 4, 1, 3, 6, 5, 7, 8, 9)
+        val accents = listOf(
+            "#fb8caa", "#64dcb6", "#bb98ff", "#ffbd72", "#79b9ff",
+            "#b4e96a", "#ee8adc", "#51ddf6", "#ff8a65", "#ffe46c",
+        )
+        repeat(indices.size) { book.select(Destination(it.toString())) }
+        assertEquals(indices, book.tabs.map { it.tint })
+        val sent = book.projection()
+        assertEquals(accents, sent.map { it.accent })
+        book.receive(sent, TabsSyncResponse.newBuilder().addAllTabs(sent.reversed()).build())
+        val restored = WorkspaceBook(context, "server")
+        assertEquals(indices.reversed(), restored.tabs.map { it.tint })
+        assertEquals(sent.reversed(), restored.projection())
+        restored.close(restored.tabs.single { it.tint == 1 })
+        restored.select(Destination("next"))
+        assertEquals(1, restored.active?.tint)
     }
 
     @Test fun desktopOrderCopiesAndCloseSurviveRestartWithoutSharingDrafts() {
@@ -224,13 +245,15 @@ class WorkspaceTest {
     }
 
     @Test @Config(qualifiers = "w920dp-h650dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun expandedWindowShowsDirectoryAndCanChangeSelectionWithoutASheet() {
         val book = open()
         rule.setContent { OrreryTheme { WorkspaceBar(book, book.selected, book::select) } }
         rule.onAllNodesWithText("orrery", useUnmergedTree = true).assertCountEquals(2)
         rule.onNodeWithText("Review").assertIsSelected()
-        rule.onNodeWithText("Release").performClick().assertIsSelected()
+        rule.onNodeWithText("Release").performClick()
         rule.runOnIdle { assertEquals(second, book.selected) }
+        rule.onNodeWithText("Release").assertIsSelected()
     }
 
     @Test fun compactLimitsShowOneRowPerProviderIncludingIdleNodeSubscriptions() {

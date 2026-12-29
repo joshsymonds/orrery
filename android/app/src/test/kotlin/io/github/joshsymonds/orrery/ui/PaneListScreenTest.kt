@@ -9,7 +9,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -315,14 +315,14 @@ class PaneListScreenTest {
     }
 
     @Test
-    fun titleRowShowsTheIconAsADiscLeftOfTheWord() {
+    fun titleRowShowsTheRibbonLeftOfTheWordmark() {
         FakeOrreryServer().use { server ->
             server.respond(PANES_LIST, panesBody())
             setScreen(server)
             awaitRow("%1")
 
             val mark = composeRule.onNodeWithTag("title-mark").fetchSemanticsNode().boundsInRoot
-            val title = composeRule.onNodeWithText("orrery").fetchSemanticsNode().boundsInRoot
+            val title = composeRule.onNodeWithContentDescription("Vada").fetchSemanticsNode().boundsInRoot
             assertTrue(mark.right <= title.left)
             assertEquals(title.center.y.toDouble(), mark.center.y.toDouble(), 1.0)
             assertEquals(title.height.toDouble(), mark.height.toDouble(), 1.0)

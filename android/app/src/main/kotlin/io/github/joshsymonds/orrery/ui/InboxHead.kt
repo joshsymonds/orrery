@@ -5,11 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,10 +25,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,12 +64,12 @@ private enum class InboxSlot { LEAD, END }
 
 /** New's word, the type it is set in, its padding either side and the gap between the plus and the word. */
 private const val NEW_WORD = "New"
-private val NEW_STYLE = OrreryTokens.Type.small
+private val NEW_STYLE = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold)
 private val NEW_PAD = OrreryTokens.Space.sixteen
 private val NEW_GAP = OrreryTokens.Space.eight
 
 /**
- * The inbox head, after round 6's phone head: the Orrery mark and the name, then Search, the Notices bell with its
+ * The inbox head shows the Vada ribbon and wordmark, then Search, the Notices bell with its
  * [unread] count, Hosts, Settings and New, the last a button with its word, the rest icon buttons named for the
  * reader. The bar is one line at any width: when the actions do not fit, Hosts and Settings fold into More, then
  * Search, and at the last New gives up its word. The bell always stays in the bar.
@@ -136,18 +134,21 @@ internal fun InboxHead(
     }
 }
 
-/** The mark and the name, in bold body type, the mark as high as the name's line. */
+/** Keep the lockup on a single body line as the text size changes. */
 @Composable
 private fun InboxLead() {
-    Row(modifier = Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-        TitleMark(modifier = Modifier.fillMaxHeight())
+    val height = with(LocalDensity.current) { OrreryTokens.Type.body.lineHeight.toDp() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(
+            painter = painterResource(R.drawable.vada_ribbon),
+            contentDescription = null,
+            modifier = Modifier.size(height).testTag("title-mark"),
+        )
         Spacer(modifier = Modifier.width(OrreryTokens.Space.eight))
-        Text(
-            "orrery",
-            color = OrreryTokens.Ink.one,
-            style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-            maxLines = 1,
-            softWrap = false,
+        Image(
+            painter = painterResource(R.drawable.vada_word),
+            contentDescription = stringResource(R.string.app_name),
+            modifier = Modifier.size(width = height * 2.1f, height = height),
         )
     }
 }
@@ -222,18 +223,15 @@ private fun InboxMore(actions: List<InboxAction>) {
     }
 }
 
-/**
- * New, as round 6's button: raised, a touch control high, the plus and the word. Without its [words] it is a square of
- * the plus alone, named New for the reader.
- */
+/** New collapses to a labelled plus button when its word no longer fits. */
 @Composable
 private fun NewButton(words: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .testTag("picker-new")
             .height(OrreryTokens.Size.controlTouch)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
-            .background(OrreryTokens.Surface.raised)
+            .clip(CircleShape)
+            .background(OrreryTokens.Role.primary)
             .clickable(role = Role.Button, onClick = onClick)
             .then(
                 if (words) {
@@ -245,28 +243,7 @@ private fun NewButton(words: Boolean, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(NEW_GAP, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlyphIcon(Glyph.PLUS, OrreryTokens.Ink.one)
-        if (words) Text(NEW_WORD, color = OrreryTokens.Ink.one, style = NEW_STYLE, maxLines = 1, softWrap = false)
-    }
-}
-
-/**
- * The app's colour icon as a disc: the launcher's background and foreground layers, clipped to a
- * circle. The 72-unit centre of the 108 canvas fills the circle, so each layer is scaled by 1.5
- * about the disc's centre. Decorative, so it has no content description.
- */
-@Composable
-private fun TitleMark(modifier: Modifier) {
-    Box(modifier = modifier.aspectRatio(1f).clip(CircleShape).testTag("title-mark")) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_background),
-            contentDescription = null,
-            modifier = Modifier.matchParentSize().scale(1.5f),
-        )
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = null,
-            modifier = Modifier.matchParentSize().scale(1.5f),
-        )
+        GlyphIcon(Glyph.PLUS, OrreryTokens.Ink.onAccent)
+        if (words) Text(NEW_WORD, color = OrreryTokens.Ink.onAccent, style = NEW_STYLE, maxLines = 1, softWrap = false)
     }
 }

@@ -49,6 +49,7 @@ fun TitleRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .stationEdge()
             .padding(horizontal = OrreryTokens.Space.eight, vertical = OrreryTokens.Space.four),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -74,7 +75,7 @@ fun TitleRow(
                         // The separator keeps its width; a crumb wider than the row gives way and ends in an ellipsis.
                         val room = Modifier.weight(1f, fill = false).testTag("crumb:$index")
                         if (index == last) {
-                            Text(crumb.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = room)
+                            Text(crumb.label, style = vadaTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = room)
                         } else {
                             TextButton(
                                 onClick = { crumb.onGo?.invoke() },
