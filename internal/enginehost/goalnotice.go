@@ -22,12 +22,20 @@ func (c *Goals) commitGoal(ctx context.Context, g *goal.State, ops []store.Engin
 	if err != nil {
 		return err
 	}
+	if n.Session == "" {
+		return errors.Join(c.DB.ApplyEngine(ctx, ops, time.Now()))
+	}
+	if router, ok := noticeRouter(c.Manager.notifier); ok {
+		err = router.CommitEvent(ctx, sourcedNotice(n), func(row store.NoticeRow) error {
+			return errors.Join(c.DB.ApplyEngine(ctx, append(ops, store.GoalNotice(row)), time.Now()))
+		})
+		return errors.Join(err)
+	}
+	// In-memory sinks have no pending rows to resume.
 	if err = c.DB.ApplyEngine(ctx, ops, time.Now()); err != nil {
 		return errors.Join(err)
 	}
-	if n.Session != "" {
-		c.Manager.notifyNotice(ctx, n)
-	}
+	c.Manager.notifyNotice(ctx, n)
 	return nil
 }
 

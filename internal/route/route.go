@@ -258,8 +258,13 @@ func (r *Router) Seen(ctx context.Context, key notice.Key, seen int64) {
 	if r.cfg.Inbox != nil {
 		r.cfg.Inbox.SeenKey(ctx, key, seen)
 	}
-	if ent := r.pending[key]; ent != nil && seen >= ent.at {
-		r.endLocked(ent, None, reasonSeen)
+	for pending, ent := range r.pending {
+		if (ent.n.Key == key || pending == key) && seen >= ent.at {
+			if pending != key && r.cfg.Inbox != nil {
+				r.cfg.Inbox.SeenKey(ctx, pending, seen)
+			}
+			r.endLocked(ent, None, reasonSeen)
+		}
 	}
 }
 
@@ -285,7 +290,7 @@ func (r *Router) Close() {
 	}
 	r.retryLocked()
 	for _, ent := range r.sortedPendingLocked() {
-		if r.rowStoredLocked(ent) {
+		if r.rowStoredLocked(ent) || ent.committedEvent() && ent.row != 0 {
 			r.stopLocked(ent)
 			continue
 		}
@@ -470,6 +475,15 @@ func (r *Router) raise(ctx context.Context, ent *entry, dn deskstream.Notice, bu
 	ent.mintID()
 	ent.phase, ent.due, ent.silent = phaseRaised, 0, quiet
 	r.rowLocked(ent)
+	if ent.committedEvent() && !r.rowStoredLocked(ent) {
+		// The initial row is durable. Retry the whole decision so the desk
+		// post cannot run ahead of its raised receipt or repeat on restore.
+		delete(r.rowPuts, ent.row)
+		ent.phase = phaseDeciding
+		r.laterLocked(ent, RowRetry, func() { r.decide(ctx, ent) })
+		r.mu.Unlock()
+		return
+	}
 	if built {
 		r.cfg.Desk.Post(dn)
 	}
@@ -526,7 +540,7 @@ func alertOf(ent *entry, dn deskstream.Notice) alertinbox.Alert {
 	}
 	return alertinbox.Alert{
 		ID:    ent.alertID,
-		Key:   ent.n.Key,
+		Key:   pendingKey(ent.n.Key, ent.alertID),
 		State: dn.State,
 		Title: dn.Title,
 		Body:  dn.Body,
@@ -569,8 +583,8 @@ func (r *Router) stopLocked(ent *entry) {
 		ent.stop()
 	}
 	ent.stop = nil
-	if r.pending[ent.n.Key] == ent {
-		delete(r.pending, ent.n.Key)
+	if key := pendingKey(ent.n.Key, ent.alertID); r.pending[key] == ent {
+		delete(r.pending, key)
 	}
 }
 

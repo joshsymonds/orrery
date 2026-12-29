@@ -9,45 +9,50 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Notify on the ordinary done path unless every answered prompt was
-// internal. Use committed answers, including held and followed turns, so a
-// later prompt or a holder re-adoption cannot change the audience.
+// Use committed answers, including held and followed turns, so a later
+// prompt or a holder re-adoption cannot change the audience.
 func (m *Manager) notifyDone(ctx context.Context, live *liveSession, reply string) {
 	if m.notifier == nil {
 		return
 	}
 	prompts, err := m.store.NoticePrompts(ctx, live.id)
 	if err != nil {
-		m.logger.WarnContext(ctx, "read answered prompts for notice", "session", live.id, "err", err)
+		// Retry while the turn is still ordered. A failed read is not
+		// evidence of a legacy turn and must not publish internal text.
+		prompts, err = m.store.NoticePrompts(context.WithoutCancel(ctx), live.id)
+		if err != nil {
+			m.logger.WarnContext(ctx, "read answered prompts for notice", "session", live.id, "err", err)
+			return
+		}
 	}
-	// Legacy turns and failed reads cannot establish internal provenance.
-	if err == nil && len(prompts) > 0 {
+	if len(prompts) > 0 {
 		first := slices.IndexFunc(prompts, func(p store.NoticePrompt) bool { return !internalPrompt(p) })
 		if first < 0 {
 			return
 		}
 		if prompts[first].TurnSeq != prompts[0].TurnSeq {
 			// An internal turn followed the owner's turn. Keep its text private.
-			reply, err = m.store.DeferredReply(ctx, live.id, prompts[first].TurnSeq)
-			if err != nil {
-				m.logger.WarnContext(ctx, "read owner reply for notice", "session", live.id, "err", err)
-			}
+			reply = m.ownerReply(ctx, live.id, prompts[first].TurnSeq)
 		}
 	}
 	m.notify(ctx, live.id, live.dir, string(protocol.StateDone), reply)
 }
 
-// A client can choose a prompt ID. Its prefix alone cannot silence a reply.
+func (m *Manager) ownerReply(ctx context.Context, id string, turn int64) string {
+	body, err := m.store.DeferredReply(ctx, id, turn)
+	if err != nil {
+		body, err = m.store.DeferredReply(context.WithoutCancel(ctx), id, turn)
+		if err != nil {
+			m.logger.WarnContext(ctx, "read owner reply for notice", "session", id, "err", err)
+			return ""
+		}
+	}
+	return body
+}
+
+// The manager assigns the sender. Event IDs vary across callers, including
+// Director notices. A client can choose a similar ID for its own message.
 func internalPrompt(p store.NoticePrompt) bool {
-	kind, key, _ := strings.Cut(p.PromptID, ":")
-	if key == "" {
-		return false
-	}
-	switch kind {
-	case "step", "wake", "command", "digest":
-		return p.Sender == store.PromptSenderEvent
-	case "goal":
-		return p.Sender == store.PromptSenderCron || p.Sender == store.PromptSenderEvent
-	}
-	return false
+	return p.Sender == store.PromptSenderEvent ||
+		p.Sender == store.PromptSenderCron && strings.HasPrefix(p.PromptID, "goal:")
 }

@@ -63,6 +63,34 @@ func TestWakeNoticeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(10, 3, "fake reply 9")
+	if err = m.Deliver(
+		ctx,
+		DeliverRequest{ID: id, PromptID: "delivery-build-notice-1", Text: "investigation returned"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	check(11, 3, "fake reply 9")
+
+	// A question from internal work still needs exactly one owner decision.
+	request := DeliverRequest{ID: id, PromptID: "wake:question", Text: "ASK"}
+	if err = m.Deliver(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, engineOf(m), "question", func() bool { return len(rig.inbox.pushes()) >= 4 })
+	if err = m.Deliver(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Answer(ctx, id, "ask-11", "red"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, engineOf(m), "answered", func() bool { return wakes.Load() >= 12 })
+	rig.router.Wait()
+	rig.inbox.inbox.Wait()
+	pushes, desk := rig.inbox.pushes(), rig.desk.got()
+	if len(pushes) != 4 || len(desk) != 4 || pushes[3].Question != "Which color?" || pushes[3].Request != "ask-11" ||
+		desk[3].Body != "Which color?" {
+		t.Fatalf("want three replies and one decision, desk %v, pushes %v", desk, pushes)
+	}
 }
 
 func TestWakeNoticeGoalReplay(t *testing.T) {
@@ -126,42 +154,6 @@ func TestWakeNoticeGoalReplay(t *testing.T) {
 				t.Fatal("replayed notification")
 			}
 		})
-	}
-}
-
-func TestWakeNoticeDecision(t *testing.T) {
-	t.Parallel()
-	db, _ := openStore(t)
-	rig := newRestartRig(t, db)
-	m := newNoticeManagerOn(t, db, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: rig.router}))
-	ctx := t.Context()
-	var wakes atomic.Int32
-	m.cronWake = func(string) { wakes.Add(1) }
-	id, err := m.Start(ctx, StartRequest{Dir: t.TempDir(), Prompt: "hello"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, engineOf(m), "opening reply", func() bool { return wakes.Load() == 1 })
-	rig.router.Wait()
-	rig.inbox.inbox.Wait()
-	request := DeliverRequest{ID: id, PromptID: "wake:question", Text: "ASK"}
-	if err = m.Deliver(ctx, request); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, engineOf(m), "question", func() bool { return len(rig.inbox.pushes()) >= 2 })
-	if err = m.Deliver(ctx, request); err != nil {
-		t.Fatal(err)
-	}
-	if err = m.Answer(ctx, id, "ask-2", "red"); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, engineOf(m), "answered", func() bool { return wakes.Load() >= 2 })
-	rig.router.Wait()
-	rig.inbox.inbox.Wait()
-	pushes, desk := rig.inbox.pushes(), rig.desk.got()
-	if len(pushes) != 2 || len(desk) != 2 || pushes[1].Question != "Which color?" || pushes[1].Request != "ask-2" ||
-		desk[1].Body != "Which color?" {
-		t.Fatalf("want the opening reply and one decision, desk %v, pushes %v", desk, pushes)
 	}
 }
 
