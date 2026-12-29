@@ -316,7 +316,71 @@ func TestReservationAfterProbeCheck(t *testing.T) {
 	}
 }
 
-func TestJointStagedMandateRecovery(t *testing.T) {
+func TestPrivateConsentAfterProbeCheck(t *testing.T) {
+	t.Run("scheduling", func(t *testing.T) { checkProbeConsent(t, false) })
+	t.Run("binding host", func(t *testing.T) { checkProbeConsent(t, true) })
+}
+
+func checkProbeConsent(t *testing.T, removeHost bool) {
+	t.Helper()
+	f := newCaptureFixture(t)
+	var probes atomic.Int32
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.Operation == probeCommand {
+			probes.Add(1)
+			return &wire.CommandAnswer{Fence: q.Request.Attempt.Placement.Fence}, nil
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run}, &v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192})
+	ctx := t.Context()
+	approve := func(bindings, scheduling bool) {
+		s := f.state(t)
+		recipe := s.Environment.Recipe
+		recipe.BindingHosts = nil
+		if bindings {
+			recipe.BindingHosts = []string{"builder"}
+		}
+		recipe.Scheduling.Hosts[0].Bindings = scheduling
+		recipe.Export = []string{"EXAMPLE_VALUE"}
+		recipe.Bindings = map[string]string{"EXAMPLE_VALUE": "first"}
+		if err := f.configure(ctx, s, recipe, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	approve(true, true)
+	dir, o, fl, target, _ := f.authorityFlight(t)
+	a := o.workerAttempt(fl)
+	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if r, err := f.beforeProbe(ctx, dir, a, target, fl); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if j.Profile.Values["EXAMPLE_VALUE"] != "first" {
+		t.Fatal("expected a private binding in the staged job")
+	}
+	// Publication precedes the probe, but the fleet has not refreshed its trust.
+	approve(!removeHost, removeHost)
+	if err := f.ledger.CheckStart(ctx, fl.Reservation.Ticket); err != nil {
+		t.Fatal("expected stale ledger permission", err)
+	}
+	r, err := f.sendScheduled(ctx, dir, a, target, fl)
+	if probes.Load() != 0 || err != nil || r == nil || r.Acknowledged != 0 ||
+		!strings.Contains(r.Limit, "private bindings") {
+		t.Fatal("probes", probes.Load(), r, err)
+	}
+	if pending := schedulerSnapshot(t, f.Controller).Hosts[0].Owner.Probes; len(pending) != 0 {
+		t.Fatal("committed probe after revocation", pending)
+	}
+}
+
+func stageJointDelivery(t *testing.T) (*yard, *order, *flight) {
+	t.Helper()
 	y := newYard(t)
 	ctx := t.Context()
 	y.policy = nil
@@ -379,6 +443,64 @@ func TestJointStagedMandateRecovery(t *testing.T) {
 	if r, failure := y.stageRemote(ctx, dir, j, target); failure != nil || r != nil {
 		t.Fatal(r, failure)
 	}
+	return y, o, fl
+}
+
+func TestAdoptedShipperProjectExclusion(t *testing.T) {
+	t.Run("active", func(t *testing.T) { checkAdoptedExclusion(t, false) })
+	t.Run("mandate expired", func(t *testing.T) { checkAdoptedExclusion(t, true) })
+}
+
+func checkAdoptedExclusion(t *testing.T, expired bool) {
+	t.Helper()
+	y, o, fl := stageJointDelivery(t)
+	ctx := t.Context()
+	y.pass(o.Design)
+	a := y.state(o.Design).attempt(o.Attempt)
+	if a.Host != "builder" || a.Started == 0 || a.Placement.Launches != 0 {
+		t.Fatal("expected adopted host before acknowledgment", a)
+	}
+	snap := schedulerSnapshot(t, y.Controller)
+	if err := y.ledger.ApplyPolicy(ctx, fleet.PolicyChange{
+		Host: a.Host, Revision: snap.Hosts[0].Owner.Revision, Message: "exclude",
+		Action: "exclude", Project: o.Request.Project,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if expired {
+		y.skew += 2 * time.Hour
+		y.ledger = fleet.New(ledgerStorage{y.db}, fleet.DefaultPolicy(), y.Controller.now)
+	}
+	if err := y.drive(ctx, fl.Reservation, nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := readReceipt(y.spool(a))
+	if err != nil || r.Acknowledged != 0 || r.Fence != fl.Reservation.Ticket.Fence {
+		t.Fatal(r, err)
+	}
+	y.pass(o.Design)
+	next := y.state(o.Design).attempt(o.Attempt)
+	if expired {
+		if r.Replace != "" || !strings.HasPrefix(r.Limit, "delivery authority withdrawn") || next.Ended == 0 {
+			t.Fatal("replanned without mandate", r, next)
+		}
+		return
+	}
+	if r.Replace != replaceNever || !strings.Contains(r.Limit, "owner excluded project "+o.Request.Project) ||
+		next.Ended != 0 || next.Started != 0 || next.Execution == a.Execution || next.Placement.Launches != 0 {
+		t.Fatal("expected replacement after exclusion", r, next)
+	}
+	y.pass(o.Design)
+	snap = schedulerSnapshot(t, y.Controller)
+	if len(snap.Queue) != 1 || snap.Queue[0].Request.ID != next.Execution || len(snap.Live) != 0 {
+		t.Fatal("replacement not queued", snap)
+	}
+}
+
+func TestJointStagedMandateRecovery(t *testing.T) {
+	y, o, fl := stageJointDelivery(t)
+	ctx := t.Context()
+	id, dir, steps := o.Design, y.flightDir(o.Request.ID), y.steps
 	y.skew += 2 * time.Hour
 	y.restart(nil)
 	y.ledger = fleet.New(ledgerStorage{y.db}, fleet.DefaultPolicy(), y.Controller.now)
