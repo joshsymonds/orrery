@@ -480,6 +480,7 @@ func (s *state) decline(o *Offer, chosen Option, p Policy, now time.Time, why st
 		}
 		e.BackfillByHost = nil
 		e.Declined, e.DeclinedUntil, e.DeclinedWhy = nil, time.Time{}, ""
+		e.LastAction, e.LastReasons = ActionWait, nil
 		for _, other := range o.Options {
 			for _, st := range other.Start {
 				// Where the chosen starts already occupy the host, the choice
@@ -488,8 +489,12 @@ func (s *state) decline(o *Offer, chosen Option, p Policy, now time.Time, why st
 					len(s.crowded(s.Hosts[st.Host], e.Request, s.demand(e.Request, s.Hosts[st.Host]))) == 0 {
 					e.DeclinedUntil, e.DeclinedWhy = until, why
 					e.Declined = append(e.Declined, st.Host)
+					e.LastReasons = append(e.LastReasons, Reason{Code: ReasonDeclined, Host: st.Host, Detail: why})
 				}
 			}
+		}
+		if len(e.Declined) == 0 {
+			e.LastReasons = []Reason{{Code: ReasonHeld, Detail: why}}
 		}
 	}
 }
