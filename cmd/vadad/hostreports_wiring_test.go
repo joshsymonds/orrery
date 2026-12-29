@@ -23,7 +23,7 @@ func waitingPaneReport(host string) *fleetv1.ReportRequest {
 			Server: "-L synthetic-server",
 			Pane: &vadav1.Pane{
 				Id:       noticeHostPane,
-				VadaId: "synthetic-id-" + host,
+				VadaId:   "synthetic-id-" + host,
 				Session:  "synthetic-session-" + host,
 				Window:   2,
 				State:    string(protocol.StateWaiting),

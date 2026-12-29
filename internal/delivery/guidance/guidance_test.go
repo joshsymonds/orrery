@@ -217,7 +217,7 @@ func TestLinkedInstructions(t *testing.T) {
 		"docs/more.md":                 "More.\n",
 		"docs/recover me.md":           "Recover.\n",
 		".github/workflows/deploy.yml": "on: push\n",
-		".vada/shipping.json":        "{}\n",
+		".vada/shipping.json":          "{}\n",
 		"RELEASE.md":                   "Announce.\n",
 		"docs/logo.png":                "\x89PNG\x00\n",
 	})

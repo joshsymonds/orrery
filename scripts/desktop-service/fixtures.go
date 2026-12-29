@@ -216,7 +216,7 @@ func (r row) pane() *v1.Pane {
 		State:         r.State,
 		Summary:       r.Summary,
 		Host:          r.Host,
-		VadaId:      r.ArchiveID,
+		VadaId:        r.ArchiveID,
 		ClaudeSession: r.ID,
 	}
 }

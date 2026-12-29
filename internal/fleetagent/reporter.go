@@ -439,7 +439,7 @@ func (r *reporter) paneOf(snap node.PaneSnapshot) (*vadav1.Pane, error) {
 	}
 	return &vadav1.Pane{
 		Id:                  snap.Pane,
-		VadaId:            snap.ID,
+		VadaId:              snap.ID,
 		Host:                r.cfg.Host,
 		Session:             snap.Session,
 		Window:              window,

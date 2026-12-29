@@ -24,16 +24,16 @@ import (
 )
 
 const (
-	binDirEnv    = "VADA_TMUXCONF_BIN_DIR"
-	goldenPath   = "testdata/plugin.golden"
-	goldenVada = "/synthetic/bin/vada"
-	noConfig     = "/dev/null"
-	testCommand  = "sleep 300"
-	synthetic    = "synthetic"
-	changedAt    = "100"
-	seenAfter    = "200"
-	pollEvery    = 10 * time.Millisecond
-	quietWindow  = 1500 * time.Millisecond
+	binDirEnv   = "VADA_TMUXCONF_BIN_DIR"
+	goldenPath  = "testdata/plugin.golden"
+	goldenVada  = "/synthetic/bin/vada"
+	noConfig    = "/dev/null"
+	testCommand = "sleep 300"
+	synthetic   = "synthetic"
+	changedAt   = "100"
+	seenAfter   = "200"
+	pollEvery   = 10 * time.Millisecond
+	quietWindow = 1500 * time.Millisecond
 )
 
 // TestMain first stops the tmux servers that earlier test binaries started and outlived (see tmuxtest.Reaper), then

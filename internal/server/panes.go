@@ -379,7 +379,7 @@ func paneMessages(panes []map[string]json.RawMessage) ([]*v1.Pane, error) {
 			QuestionHash:        questionHash,
 			NewestReply:         newestReply,
 			LastTurnEnd:         lastTurnEnd,
-			VadaId:            vadaID,
+			VadaId:              vadaID,
 			Unbound:             pane.Command == "claude" && claudeSession == "",
 			ConversationSummary: summary,
 		})
