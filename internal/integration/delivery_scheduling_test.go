@@ -17,9 +17,8 @@ import (
 )
 
 // These journeys use only what an owner or a role can use: the owner's CLI, the
-// role's delivery tools and the effects of the commands themselves. Each
-// grantHosts approves the project's source for the named hosts. Enrollment
-// alone must grant nothing.
+// role's delivery tools and the effects of the commands themselves.
+// grantHosts represents an existing legacy list.
 func (p *deliveryProject) grantHosts(t *testing.T, names ...string) {
 	t.Helper()
 	hosts := make([]fields, 0, len(names))
@@ -277,7 +276,6 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 	e := p.direct(t, "")
 	argv := p.launching("baseline", hold+`; echo "$TOOL" | tee report`)
 	policy := fields{
-		"hosts":        []fields{{"host": testHost}},
 		"budgetMicros": 1000000000,
 		"outputs":      []fields{{"argv": argv, "paths": []string{"report"}}},
 	}
@@ -450,13 +448,6 @@ func (p *deliveryProject) placementReason(t *testing.T, id, why string) {
 				t.Fatalf("expected request waiting for %q, got %v", why, a)
 			}
 			reason := strings.ToLower(a.Placement.GetReason())
-			if why == "host approval" && a.Status.GetPhase() == "waiting" {
-				if !strings.Contains(reason, "host") ||
-					!strings.Contains(reason, "approv") && !strings.Contains(reason, "grant") {
-					t.Fatalf("no host approval guidance: %s", reason)
-				}
-				return true
-			}
 			if strings.Contains(reason, why) {
 				return true
 			}
@@ -477,7 +468,7 @@ func TestSchedulingUsesATransientWorker(t *testing.T) {
 	argv := p.launching("burst", hold+"; ./list 3")
 	need := fields{"cpus": 2, "memoryMib": 1024, "seconds": 600, "repeatable": true}
 	e.schedule(t, "burst", argv, need)
-	p.placementReason(t, "burst", "host approval")
+	p.placementReason(t, "burst", "enroll")
 	p.fleet(
 		t,
 		fields{
@@ -493,7 +484,7 @@ func TestSchedulingUsesATransientWorker(t *testing.T) {
 			},
 		},
 	)
-	policy := fields{"hosts": []fields{{"host": testHost}}}
+	policy := fields{}
 	configure := func(id string) { p.control(t, id, "environment", fields{"activate": "host", "scheduling": policy}) }
 	configure("unfunded")
 	p.placementReason(t, "burst", "budget")

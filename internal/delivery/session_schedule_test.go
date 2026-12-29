@@ -2,6 +2,8 @@ package delivery
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/fleettest"
@@ -150,8 +152,8 @@ func TestConversationSharesWithEngineer(t *testing.T) {
 	}
 }
 
-// A remote session's checkout and the controller's source can have different
-// paths. Only a recorded mapping connects the two, even if the paths match.
+// Identical path strings on different nodes are different checkouts.
+// A mapped workspace uses the approved public environment of its source.
 func TestScheduledRemoteSession(t *testing.T) {
 	f := newCaptureFixture(t)
 	ctx := t.Context()
@@ -165,10 +167,24 @@ func TestScheduledRemoteSession(t *testing.T) {
 		Argv:        []string{"true"},
 		Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
 	}
-	if _, err := f.runCommand(ctx, "actor", "builder", f.repo, q); err == nil {
-		t.Fatal("a same-named remote checkout inherited the controller's grant")
-	}
 	s := f.state(t)
+	fresh := t.TempDir()
+	f.shell(t, "git clone -q . "+fresh)
+	worker, stop := context.WithCancel(ctx)
+	f.Start(worker)
+	t.Cleanup(func() { stop(); f.Wait() })
+	q.Await = true
+	q.Argv = []string{"git", "rev-parse", "HEAD"}
+	q.Host = "builder"
+	got, err := f.runCommand(ctx, "actor", "builder", fresh, q)
+	if err != nil || got.Phase != passed || got.Output != f.base+"\n" {
+		t.Fatalf("unmapped remote checkout %v: %v", got, err)
+	}
+	remote, err := readRecord[order](f.flightDir(got.Execution), orderFile)
+	if err != nil || remote.Request.Project == projectOf(s.Environment) || remote.Environment == s.Environment.Version {
+		t.Fatal(remote, err)
+	}
+	q.OperationId = "mapped"
 	i := s.invocation(engineer)
 	i.Host = "builder"
 	i.Workspace = t.TempDir()
@@ -182,7 +198,7 @@ func TestScheduledRemoteSession(t *testing.T) {
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.runCommand(ctx, "actor", "builder", i.Workspace, q)
+	got, err = f.runCommand(ctx, "actor", "builder", i.Workspace, q)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,5 +209,41 @@ func TestScheduledRemoteSession(t *testing.T) {
 	p, err := f.approvedProfile(o.Environment)
 	if err != nil || len(p.Values) != 0 || len(p.Files) != 0 {
 		t.Fatal("ordinary job needs a public profile", err)
+	}
+}
+
+func TestScheduledGitIdentity(t *testing.T) {
+	f := newCaptureFixture(t)
+	root := t.TempDir()
+	clone, moved, linked := filepath.Join(root, "repo"), filepath.Join(root, "moved"), filepath.Join(root, "linked")
+	f.shell(t, "git clone -q . "+clone)
+	project := func(dir string) string {
+		t.Helper()
+		q := &v1.RunCommandRequest{OperationId: dir, Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+		got, err := f.runCommand(t.Context(), "actor", f.host, dir, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := readRecord[order](f.flightDir(got.Execution), orderFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.Request.Project
+	}
+	first := project(clone)
+	if err := os.Rename(clone, moved); err != nil {
+		t.Fatal(err)
+	}
+	f.shell(t, "git -C "+moved+" worktree add -q --detach "+linked+" HEAD")
+	if first == "" || first != project(moved) || first != project(linked) || first == project(f.repo) {
+		t.Fatal("lost project identity across move, linked checkout or clone")
+	}
+	env := f.state(t).Environment
+	if err := os.Remove(profilePath(f.root, env.Version)); err != nil {
+		t.Fatal(err)
+	}
+	q := &v1.RunCommandRequest{OperationId: "broken", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+	if _, err := f.runCommand(t.Context(), "actor", f.host, f.repo, q); err == nil {
+		t.Fatal("lost binding replaced with public host tools")
 	}
 }

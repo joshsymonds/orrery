@@ -108,6 +108,10 @@ func TestOnlyAdmissibleProbesDelayPlanning(t *testing.T) {
 	}
 	snap.Queue[0].Request.SetupStorage = 64 * mebibyte
 	check(answerWithin)
+	pinned := q
+	pinned.Hosts = []string{ready.ID}
+	snap.Queue = append(snap.Queue, fleet.Queued{Request: pinned})
+	check(0)
 	snap.PlacementOff = true
 	check(0)
 }
