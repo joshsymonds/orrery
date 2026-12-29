@@ -7751,6 +7751,8 @@ func (x *Design) GetIncidents() []*ReleaseIncident {
 // Controller-only persistence envelope. Never served as an Inspect response.
 type DeliveryRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Substantive state covered by the latest mandatory Director notice.
+	DirectorNoticeDigest []byte `protobuf:"bytes,43,opt,name=director_notice_digest,json=directorNoticeDigest,proto3" json:"director_notice_digest,omitempty"`
 	// Retired historical Candidate command obligations without changing the agreement.
 	ChecksRetired bool              `protobuf:"varint,42,opt,name=checks_retired,json=checksRetired,proto3" json:"checks_retired,omitempty"`
 	Consumers     map[string]string `protobuf:"bytes,40,rep,name=consumers,proto3" json:"consumers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
@@ -7812,6 +7814,13 @@ func (x *DeliveryRecord) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeliveryRecord.ProtoReflect.Descriptor instead.
 func (*DeliveryRecord) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_delivery_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *DeliveryRecord) GetDirectorNoticeDigest() []byte {
+	if x != nil {
+		return x.DirectorNoticeDigest
+	}
+	return nil
 }
 
 func (x *DeliveryRecord) GetChecksRetired() bool {
@@ -16119,8 +16128,9 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\asources\x18\x17 \x03(\v2 .orrery.engine.v1.ShippingMemberR\asources\x12>\n" +
 	"\baudience\x18d \x03(\v2\".orrery.engine.v1.AudienceDecisionR\baudience\x123\n" +
 	"\x05scope\x18e \x01(\v2\x1d.orrery.engine.v1.DesignScopeR\x05scope\x12@\n" +
-	"\tincidents\x18\xb4\x01 \x03(\v2!.orrery.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xab\r\n" +
-	"\x0eDeliveryRecord\x12%\n" +
+	"\tincidents\x18\xb4\x01 \x03(\v2!.orrery.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xe1\r\n" +
+	"\x0eDeliveryRecord\x124\n" +
+	"\x16director_notice_digest\x18+ \x01(\fR\x14directorNoticeDigest\x12%\n" +
 	"\x0echecks_retired\x18* \x01(\bR\rchecksRetired\x12M\n" +
 	"\tconsumers\x18( \x03(\v2/.orrery.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12Y\n" +
 	"\rprerequisites\x18) \x03(\v23.orrery.engine.v1.DeliveryRecord.PrerequisitesEntryR\rprerequisites\x120\n" +

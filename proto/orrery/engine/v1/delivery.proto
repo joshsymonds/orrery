@@ -946,6 +946,8 @@ message Design {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 message DeliveryRecord {
+  // Substantive state covered by the latest mandatory Director notice.
+  bytes director_notice_digest = 43;
   // Retired historical Candidate command obligations without changing the agreement.
   bool checks_retired = 42;
   map<string, string> consumers = 40;
