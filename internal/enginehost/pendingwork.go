@@ -23,6 +23,23 @@ type StepEndEvents struct {
 
 // Pass tries every owed end. A failed read or delivery leaves that end owed for retry.
 func (p *StepEndEvents) Pass(ctx context.Context) error {
+	panes, err := p.passSessions(ctx)
+	if len(panes) == 0 {
+		return err
+	}
+	errs := []error{err}
+	for _, row := range panes {
+		if sendErr := p.send(ctx, row); sendErr != nil {
+			errs = append(errs, sendErr)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Keep wake registration serialized with the owed snapshot, coverage check and
+// session deliveries. Panes cannot register wakes, so defer their agent calls
+// until after releasing the lock, even if a session delivery failed.
+func (p *StepEndEvents) passSessions(ctx context.Context) ([]store.OwedStepEnd, error) {
 	var goals *Goals
 	if p.Goals != nil {
 		goals = p.Goals()
@@ -33,24 +50,35 @@ func (p *StepEndEvents) Pass(ctx context.Context) error {
 	}
 	owed, err := p.Store.OwedStepEnds(ctx)
 	if err != nil {
-		return fmt.Errorf("read owed step ends: %w", err)
+		return nil, fmt.Errorf("read owed step ends: %w", err)
 	}
 	if goals != nil {
 		owed, err = goals.routeSteps(ctx, owed)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
+	var panes []store.OwedStepEnd
 	var errs []error
 	for _, row := range owed {
-		step, readErr := p.Store.Step(ctx, row.Step.ID)
-		if readErr != nil {
-			errs = append(errs, fmt.Errorf("read step %s: %w", row.Step.ID, readErr))
+		if row.Caller.Kind == "" {
+			panes = append(panes, row)
 			continue
 		}
-		if sendErr := p.Sender.SendStepEnd(ctx, row.Caller, row.Step.Event, store.StepEndBlock(step)); sendErr != nil {
-			errs = append(errs, fmt.Errorf("send end of step %s to caller %s: %w", step.ID, row.Caller.ID, sendErr))
+		if sendErr := p.send(ctx, row); sendErr != nil {
+			errs = append(errs, sendErr)
 		}
 	}
-	return errors.Join(errs...)
+	return panes, errors.Join(errs...)
+}
+
+func (p *StepEndEvents) send(ctx context.Context, row store.OwedStepEnd) error {
+	step, err := p.Store.Step(ctx, row.Step.ID)
+	if err != nil {
+		return fmt.Errorf("read step %s: %w", row.Step.ID, err)
+	}
+	if err = p.Sender.SendStepEnd(ctx, row.Caller, row.Step.Event, store.StepEndBlock(step)); err != nil {
+		return fmt.Errorf("send end of step %s to caller %s: %w", step.ID, row.Caller.ID, err)
+	}
+	return nil
 }
