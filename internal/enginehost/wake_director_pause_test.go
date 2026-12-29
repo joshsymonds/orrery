@@ -140,10 +140,11 @@ func TestWakeMixedPause(t *testing.T) {
 	due := now.Add(time.Hour)
 	for _, tc := range []struct {
 		name, mode, design string
-		busy               bool
+		busy, transfer     bool
 	}{
 		{name: "ordinary", mode: "any"},
 		{name: "deadline", mode: "all"},
+		{name: "transfer", mode: "all", transfer: true},
 		{name: "design", mode: "any", design: "D"},
 		{name: "unsent", mode: "any", busy: true},
 		{name: "unsent-all", mode: "all", busy: true},
@@ -151,7 +152,7 @@ func TestWakeMixedPause(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, actor := t.Context(), tc.name
 			addSessions(t, db, actor)
-			var paused, busy bool
+			var paused, busy, revoked bool
 			var sent []string
 			ordinary, director := "running", "running"
 			pause := connect.NewError(connect.CodeFailedPrecondition, errors.New("paused"))
@@ -161,6 +162,12 @@ func TestWakeMixedPause(t *testing.T) {
 				Command: func(_ context.Context, _, id string) (string, time.Time, error) {
 					if id == "ordinary" {
 						return ordinary, now, nil
+					}
+					if revoked {
+						return "", time.Time{}, connect.NewError(
+							connect.CodePermissionDenied,
+							errors.New("transferred"),
+						)
 					}
 					if paused {
 						return "", time.Time{}, pause
@@ -221,6 +228,19 @@ func TestWakeMixedPause(t *testing.T) {
 				if err != nil || !ok || len(v.Results) != 1 || v.Results[0].Ref != "command:ordinary" ||
 					strings.Contains(v.Reason, "command:director") {
 					t.Fatalf("inspection before deadline %+v, err %v", view, err)
+				}
+				repeated, err := c.registerWake(ctx, actor, req, now)
+				if err != nil || repeated.Reason != v.Reason || !slices.Equal(repeated.Results, v.Results) {
+					t.Fatalf("retry during pause %+v, err %v", repeated, err)
+				}
+				if tc.transfer {
+					paused, revoked = false, true
+					pass(now)
+					pass(due)
+					if !slices.Equal(sent, []string{"command:ordinary"}) {
+						t.Fatalf("after transfer %v", sent)
+					}
+					return
 				}
 				pass(due)
 				reason = "at " + req.At

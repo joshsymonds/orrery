@@ -356,8 +356,8 @@ func (c *Goals) confirmWake(ctx context.Context, w *wakeSchedule, now time.Time,
 		}
 		if reason != w.Reason || len(visible) != len(w.Results) {
 			w.Status, w.Reason, w.Results = status, reason, visible
-			if err := c.saveWake(ctx, w, now, false); err != nil {
-				return time.Time{}, err
+			if saveErr := c.saveWake(ctx, w, now, false); saveErr != nil {
+				return time.Time{}, saveErr
 			}
 		}
 	}
@@ -368,11 +368,16 @@ func (c *Goals) visibleResults(ctx context.Context, w *wakeSchedule) ([]wake.Res
 	if len(w.Scoped) == 0 {
 		return w.Results, nil
 	}
+	var revoked error
 	visible := make([]wake.Result, 0, len(w.Results))
 	for _, result := range w.Results {
 		if id, cmd := strings.CutPrefix(result.Ref, "command:"); cmd && w.Scoped[id] {
 			_, _, err := c.Command(ctx, w.Actor, id)
-			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+			switch connect.CodeOf(err) {
+			case connect.CodeFailedPrecondition:
+				continue
+			case connect.CodePermissionDenied:
+				revoked = err
 				continue
 			}
 			if err != nil {
@@ -381,7 +386,7 @@ func (c *Goals) visibleResults(ctx context.Context, w *wakeSchedule) ([]wake.Res
 		}
 		visible = append(visible, result)
 	}
-	return visible, nil
+	return visible, revoked
 }
 
 func (c *Goals) sendWake(ctx context.Context, w *wakeSchedule, r DeliverRequest, now time.Time, kind string) error {

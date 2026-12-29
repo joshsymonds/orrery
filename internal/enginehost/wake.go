@@ -285,6 +285,10 @@ func (c *Goals) inspectWake(ctx context.Context, actor, id string) (any, error) 
 		}
 		return c.visibleWake(ctx, w)
 	}
+	return c.inspectWakes(ctx, actor)
+}
+
+func (c *Goals) inspectWakes(ctx context.Context, actor string) (map[string]any, error) {
 	ws, err := c.actorWakes(ctx, actor)
 	if err != nil {
 		return nil, err
