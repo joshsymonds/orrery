@@ -112,6 +112,7 @@ func TestOnlyAdmissibleProbesDelayPlanning(t *testing.T) {
 	pinned.Hosts = []string{ready.ID}
 	snap.Queue = append(snap.Queue, fleet.Queued{Request: pinned})
 	check(0)
+	snap.Queue = snap.Queue[:1]
 	snap.PlacementOff = true
 	check(0)
 }
