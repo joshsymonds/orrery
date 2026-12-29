@@ -32,15 +32,15 @@ type goalTurns struct {
 	running   []string
 }
 
-func (t goalTurns) owns(write string) bool {
+func (t *goalTurns) owns(write string) bool {
 	return t.delegated || t.prompts[write]
 }
 
-func (t goalTurns) answered(answer sql.NullString) bool {
+func (t *goalTurns) answered(answer sql.NullString) bool {
 	return t.delegated || t.answers[answer.String]
 }
 
-func (t goalTurns) group(writes []string) bool {
+func (t *goalTurns) group(writes []string) bool {
 	if !slices.ContainsFunc(writes, t.owns) {
 		return false
 	}
