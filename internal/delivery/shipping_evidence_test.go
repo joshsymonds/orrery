@@ -640,3 +640,41 @@ func TestUpgradeAfterShippingSubmit(t *testing.T) {
 		t.Fatal("lost the outstanding Review on an old integration")
 	}
 }
+
+// A forward fix can put the whole integration on main before rollout.
+// Ancestry alone cannot establish that the fix survived. Once verified,
+// the Shipper must be able to submit that exact head without an extra commit.
+func TestShipVerifiedTargetAfterForwardFix(t *testing.T) {
+	y := newYard(t)
+	y.together()
+	y.policy["base"] = "refs/heads/main"
+	y.counted("count")
+	y.agree()
+	first := y.commit(y.base, map[string]string{"notes": "one\n"})
+	second := y.commit(y.base, map[string]string{"notes": "two\n"})
+	y.design("first", first, nil)
+	y.design("second", second, nil)
+	y.settle()
+	id := y.lane().Batches[0].Id
+	merged := y.resolved(id, first, second, map[string]string{"list": shippedList})
+	y.settle()
+	head := y.commit(merged, map[string]string{"fix": "forward\n"})
+	y.git("checkout", "-q", "main")
+	y.git("merge", "--ff-only", head)
+	y.Controller = y.restarted()
+	y.settle()
+	next := y.lane().Batches[1].Id
+	if s := y.state(next); len(s.Releases) != 0 || s.change(combinationChange).Engineer == "" {
+		t.Fatal("a possible revert must reach the Shipper before publication")
+	}
+	before := y.ran("count")
+	y.submitResolution(next, head)
+	y.settle()
+	s := y.state(next)
+	if len(s.Reviews) != 0 || len(s.Releases) != 1 || s.Releases[0].Revision != head || y.ran("count") != before+1 {
+		t.Fatalf("expected fresh checks on the verified target, history %v", s.History)
+	}
+	y.publish(next)
+	y.settle()
+	y.wantStates("dissolved first second; released first second")
+}

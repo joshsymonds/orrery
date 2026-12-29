@@ -93,6 +93,11 @@ func (x examination) integrate(ctx context.Context) (string, *Conflict, error) {
 		}
 		tip = commit
 	}
+	if tip == x.subject.Base {
+		// Main can contain every input and a later revert. Require the
+		// Shipper to inspect its behavior before selecting this revision.
+		return "", &Conflict{Onto: tip, Source: x.subject.Sources[0].Ref}, nil
+	}
 	return tip, nil, nil
 }
 

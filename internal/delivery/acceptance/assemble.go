@@ -260,7 +260,10 @@ func (x examination) resolved(ctx context.Context, plan Plan) error {
 // materialize retains the result and checks it out where nothing else works.
 func (a *Merge) materialize(ctx context.Context) error {
 	s := a.Subject
-	if s.Revision == s.Base || len(s.Sources) == 1 && s.Revision == s.Sources[0].Revision {
+	// The Shipper may explicitly verify the target itself after resolving
+	// a possible revert. resolved has checked every source against it.
+	verifiedTarget := s.Revision == s.Base && a.Plan.Resolution == s.Base
+	if !verifiedTarget && (s.Revision == s.Base || len(s.Sources) == 1 && s.Revision == s.Sources[0].Revision) {
 		return fmt.Errorf("%w: %s integrates nothing new; inspect the source itself", ErrInput, s.Revision)
 	}
 	if err := workspace.Pin(ctx, s.Repository, s.Revision); err != nil {

@@ -544,7 +544,8 @@ func (c *Controller) explain(ctx context.Context, s *state, cause, detail string
 
 func conflictText(conflict *acceptance.Conflict) string {
 	if len(conflict.Paths) == 0 {
-		return "The target already contains the earlier resolution. Check for reverts and reconcile behavior before shipping."
+		return "The target contains the sources. Check for reverts and test the required behavior. " +
+			"If it holds, submit the exact target as the resolution. Otherwise repair it before shipping."
 	}
 	return fmt.Sprintf("%s/%s does not merge onto %s in %s. Reproduce with git merge.", conflict.Source.Design,
 		conflict.Source.Candidate, conflict.Onto, strings.Join(conflict.Paths, ", "))

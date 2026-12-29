@@ -70,6 +70,10 @@ attempt and the retained resolution. It must contain the target and every accept
 resolution needs edits outside the sources' paths. The replacement runs its own checks. A late result
 cannot authorize the revision it replaced.
 
+If the target already contains the sources, the Shipper checks for reverts and tests the required
+behavior. It can submit the exact target as the resolution when the behavior holds. That revision
+still owes the applicable release checks. No extra commit is required.
+
 When the target advances, reuse a checked resolution only for the same ordered members on an ancestor
 base. Check the resulting revision again. An unrelated target, changed sources or outstanding defects
 cannot authorize reuse. Existing bounded Reviews from before this change keep their original verdict
