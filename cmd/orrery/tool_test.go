@@ -75,7 +75,7 @@ func (f *toolFake) take() []toolRPC {
 
 // startToolDaemon serves fake on sessions.sock in a temporary directory, the session socket that `orrery tool` and
 // `orrery mcp` dial beside the daemon socket. It returns the daemon socket path that `--socket` names.
-func startToolDaemon(t *testing.T, fake *toolFake) string {
+func startToolDaemon(t *testing.T, fake http.Handler) string {
 	t.Helper()
 	dir := t.TempDir()
 	ln, err := enginehost.Listen(filepath.Join(dir, "sessions.sock"))

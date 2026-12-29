@@ -157,11 +157,17 @@ func scheduleTools(set serverOptions) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
+	description := "Schedule a prompt for this project. Each run starts a fresh conversation the owner sees, and the " +
+		"schedule outlives this one. Give one of at, after or cron."
+	if set.hasWakes() {
+		description += " To wake this conversation once, use wake_when with at."
+	} else {
+		description += " To wake this conversation itself, use CronCreate."
+	}
 	return []Tool{
 		{
-			Name: "schedule_create",
-			Description: "Schedule a prompt for this project. Each run starts a fresh conversation the owner sees, and the " +
-				"schedule outlives this one. Give one of at, after or cron. To wake this conversation itself, use CronCreate.",
+			Name:        "schedule_create",
+			Description: description,
 			InputSchema: create,
 			Handler:     tools.create,
 		},

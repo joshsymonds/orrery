@@ -67,10 +67,21 @@ func TestDeliverNowCanceledEventPromptLosesItsMarkAndReadsUnsent(t *testing.T) {
 		t.Fatalf("event ev1 reads sent after its prompt was canceled, want not sent")
 	}
 
+	// An owner can choose the event ID between cancellation and the
+	// caller's late acknowledgement. It cannot acknowledge the event.
+	applyPromptOps(t, s,
+		EnginePrompt{ID: "e1", Text: "owner", PromptID: "ev1", Sender: PromptSenderOwner, WriteID: "owner"})
+	markEventFor(t, s, "ev1")
+	if markedOf(t, s, "ev1") {
+		t.Fatal("an owner prompt hid cancellation from the late event mark")
+	}
+
 	applyPromptOps(t, s,
 		EnginePrompt{ID: "e1", Text: "event again", PromptID: "ev1", Sender: PromptSenderEvent, WriteID: "w2"})
-	if !sentOf(t, s, "ev1") {
-		t.Fatalf("event ev1 reads not sent after a second engine_prompt with its prompt id, want sent")
+	markEventFor(t, s, "ev1")
+	sent, _, err := s.WakeReceipt(t.Context(), cancelTestSession, "ev1", 0)
+	if err != nil || !sent || !markedOf(t, s, "ev1") {
+		t.Fatalf("the second event write did not restore delivery: %v", err)
 	}
 }
 

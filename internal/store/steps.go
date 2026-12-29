@@ -168,6 +168,7 @@ type StepRow struct {
 	Reason          string
 	Fault           string
 	Ended           time.Time
+	EndSecondOnly   bool // WakeSteps read a pre-upgrade end without fractional precision.
 	Purpose         string
 	LoopRound       int
 	LoopFailures    []StepLoopFailure
@@ -294,6 +295,7 @@ func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	}
 	if err = queries.UpdateStepEnd(ctx, sqlcgen.UpdateStepEndParams{
 		EndValue: op.End, Status: op.Status, Reason: op.Reason, Fault: op.Fault, Ended: now.Unix(), ID: op.ID,
+		Millis: int64(now.Nanosecond()) / int64(time.Millisecond),
 	}); err != nil {
 		return fmt.Errorf("update end of step %s: %w", op.ID, err)
 	}

@@ -36,8 +36,8 @@ type PromptState struct {
 // taken in read as not delivered. It appends no event.
 //
 // A canceled or discarded state that is recorded for the write of an event prompt, one with sender event and a prompt
-// id, also deletes the caller_events mark of that prompt id under the session, so the event is owed to the session
-// again. A state that the started rule drops deletes no mark.
+// id, also deletes the caller_events mark of that prompt id under the session unless an aggregate wake independently
+// covers the step. A state that the started rule drops deletes no mark.
 type EnginePromptState struct {
 	ID      string
 	WriteID string
@@ -95,8 +95,7 @@ func (op EngineReconcilePrompt) applyEngine(ctx context.Context, queries *sqlcge
 
 // EnginePromptsDiscard records PromptDiscarded for every prompt of the engine session ID above the session's
 // prompts_from whose newest state is queued or that has no state, so a prompt the session has started or finished keeps
-// its state. It appends no event. It also deletes the caller_events mark of each event prompt it discards, as
-// EnginePromptState does for a state it records.
+// its state. It appends no event. It unmarks discarded event prompts under the same rules as EnginePromptState.
 type EnginePromptsDiscard struct {
 	ID string
 }
@@ -104,7 +103,7 @@ type EnginePromptsDiscard struct {
 // EngineUnstartedDiscard records PromptDiscarded for every prompt of the engine session ID that Claude has not started:
 // the prompts above the session's prompts_from whose states are none or queued, the selection EnginePromptsDiscard makes.
 // A session that is not a step keeps its owner prompts queued, so they stay owed; a step's owner prompts are discarded.
-// It deletes the caller_events mark of each event prompt it discards, as EnginePromptsDiscard does.
+// It unmarks discarded event prompts under the same rules as EnginePromptsDiscard.
 type EngineUnstartedDiscard struct {
 	ID string
 }

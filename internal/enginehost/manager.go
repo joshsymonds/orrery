@@ -144,9 +144,11 @@ type Store interface {
 	OwedPrompts(ctx context.Context, id string) ([]store.OwedPrompt, error)
 	StoredBlocking(ctx context.Context, id string) (store.TurnBlocking, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
-	EnginePromptSent(ctx context.Context, sessionID, promptID string) (bool, error)
-	PromptWrite(ctx context.Context, id, promptID string) (store.PromptWrite, bool, error)
+	WakeReceipt(ctx context.Context, id, prompt string, after int64) (sent, started bool, err error)
+	PromptWriteBy(ctx context.Context, id, promptID, sender string) (store.PromptWrite, bool, error)
 	PromptsOfWrites(ctx context.Context, id string, writeIDs []string) ([]store.WritePrompt, error)
+	NoticePrompts(ctx context.Context, id string) ([]store.NoticePrompt, error)
+	DeferredReply(ctx context.Context, id string, turnSeq int64) (string, error)
 	DeleteSessionCronJobs(ctx context.Context, session string) (int, error)
 	RenameSession(ctx context.Context, id, title string) error
 }
@@ -346,6 +348,8 @@ type Manager struct {
 	writer           *Writer
 	now              func() time.Time
 	notifier         NoticeSink
+	goals            *Goals
+	replyReads       sync.Map // session id to *replyRead while an owner notice awaits the store
 	store            Store
 	logger           *slog.Logger
 	metrics          *telemetry.Daemon
@@ -419,10 +423,8 @@ type Manager struct {
 	// lossWaits holds, by session id, the lost rows that wait for their host to have room, as a LossJudge's verdict of
 	// resume_when_room says (see waitForRoom). An owner's Say or Resume ends a wait (see endLossWait). It is guarded by mu.
 	lossWaits map[string]*lossWait
-	// attemptMu guards attempts. attempts holds the keyed calls running now, by key: a Start that names a session id, or
-	// a Say that names a prompt id. A key's attempt is removed when it ends, so a later call with that key checks the
-	// store as an unkeyed call would. An attempt that failed after it stored its record stays, with its error, so a
-	// later call with that key returns the error.
+	// attemptMu guards attempts, the running keyed calls and any failures
+	// retained by their recorded checks (see keyed).
 	attemptMu sync.Mutex
 	attempts  map[attemptKey]*attempt
 
@@ -658,10 +660,11 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (string, error) {
 	)
 }
 
-// attemptKey names a keyed call: a Start of a session id, which has an empty prompt, or a Say of a prompt id in a
-// session, which has a non-empty one. So a Start and a Say never share a key.
+// attemptKey names a Start (session only) or one sender's prompt within
+// a session. An owner can choose the same prompt ID as an event or cron fire.
 type attemptKey struct {
 	session string
+	sender  string
 	prompt  string
 }
 
@@ -675,8 +678,8 @@ type attempt struct {
 // keyed runs the keyed call key as one attempt, unless an attempt with key is running or has kept its error, which it
 // waits for or returns instead. run receives a context that ctx's cancellation does not reach, so the attempt finishes
 // its store, spawn or resume, and send even when ctx ends. A caller whose ctx ends first returns ctx's error and leaves
-// the attempt running. recorded reports whether the record of key exists, or cannot be checked, and is asked only of an
-// attempt that returned an error (see execute).
+// the attempt running. recorded decides whether to retain a failed attempt's
+// error for later callers (see execute).
 func (m *Manager) keyed(
 	ctx context.Context,
 	key attemptKey,
@@ -699,9 +702,8 @@ func (m *Manager) keyed(
 	}
 }
 
-// execute runs the attempt at with run, then wakes the callers that wait for it. It frees key unless the attempt
-// failed after it stored its record, which keeps key with the error for later calls. An attempt whose record cannot be
-// checked is kept too.
+// execute runs the attempt, frees its key unless recorded retains the
+// failure, and wakes all callers waiting on it.
 func (m *Manager) execute(
 	ctx context.Context,
 	key attemptKey,
@@ -927,6 +929,7 @@ func (m *Manager) Seen(ctx context.Context, id string) error {
 		return err
 	}
 	if m.notifier != nil {
+		m.finishReply(ctx, id, false)
 		m.notifier.Seen(ctx, id, now)
 	}
 	return nil
@@ -950,7 +953,7 @@ type SayRequest struct {
 // stored conversation has the prompt ahead of its reply. An empty req.PromptID is minted first (see newWriteID). The
 // attempt for a prompt id runs once per session: while an attempt for it runs, a Say with that id waits for the attempt
 // and returns its result, and sends nothing. Once begun, the attempt finishes even if ctx ends, and a Say whose ctx ends
-// returns ctx's error. With no attempt running, a req.PromptID that an engine_prompt event of the session already carries
+// returns ctx's error. With no attempt running, a req.PromptID that an owner prompt of the session already carries
 // makes Say return nil and do nothing else. An attempt that fails after it stores the prompt keeps its error, and a later
 // Say with that prompt id returns the error and does nothing else. Once the prompt is recorded, Say succeeds: a send of it
 // that then fails is recorded as the session's failed state with its notice, and the message stays queued, so the next
@@ -990,11 +993,11 @@ func (m *Manager) sayPrompt(ctx context.Context, req SayRequest, sender string) 
 		}
 		req.PromptID = promptID
 	}
+	key := attemptKey{session: req.ID, sender: sender, prompt: req.PromptID}
 	_, err := m.keyed(
-		ctx,
-		attemptKey{session: req.ID, prompt: req.PromptID},
+		ctx, key,
 		func(ctx context.Context) (string, error) {
-			recorded, err := m.promptRecorded(ctx, req.ID, req.PromptID)
+			recorded, err := m.promptRecorded(ctx, key, 0)
 			if err != nil {
 				return "", err
 			}
@@ -1004,18 +1007,25 @@ func (m *Manager) sayPrompt(ctx context.Context, req SayRequest, sender string) 
 			return "", m.say(ctx, req, sender)
 		},
 		func(ctx context.Context) bool {
-			recorded, err := m.promptRecorded(ctx, req.ID, req.PromptID)
+			recorded, err := m.promptRecorded(ctx, key, 0)
 			return recorded || err != nil
 		},
 	)
 	return err
 }
 
-// promptRecorded reports whether session id has the prompt promptID sent: an engine_prompt event of the session carries it.
-func (m *Manager) promptRecorded(ctx context.Context, id, promptID string) (bool, error) {
-	sent, err := m.store.EnginePromptSent(ctx, id, promptID)
+// promptRecorded checks this sender's writes only. A discarded event is owed
+// again, while an owner or cron prompt always retains its idempotency key.
+func (m *Manager) promptRecorded(ctx context.Context, key attemptKey, after int64) (bool, error) {
+	var sent bool
+	var err error
+	if key.sender == store.PromptSenderEvent {
+		sent, _, err = m.store.WakeReceipt(ctx, key.session, key.prompt, after)
+	} else {
+		_, sent, err = m.store.PromptWriteBy(ctx, key.session, key.prompt, key.sender)
+	}
 	if err != nil {
-		return false, fmt.Errorf("check prompt %s of session %s: %w", promptID, id, err)
+		return false, fmt.Errorf("check prompt %s of session %s: %w", key.prompt, key.session, err)
 	}
 	return sent, nil
 }
@@ -1208,8 +1218,10 @@ func (m *Manager) Resume(ctx context.Context, id string) error {
 }
 
 // DeliverRequest is what Deliver needs: the session ID, the text of the event's prompt, and the PromptID that the
-// prompt is deduplicated by. An empty PromptID is not deduplicated.
+// prompt is deduplicated by. An empty PromptID is not deduplicated. After is
+// the event cursor before the first delivery attempt, zero for all history.
 type DeliverRequest struct {
+	After    int64
 	ID       string
 	Text     string
 	PromptID string
@@ -1225,12 +1237,12 @@ type DeliverRequest struct {
 // resumed from its row, as Say resumes one, unless its row is stopped, which returns ErrCallerStopped, or the owner
 // interrupted it and has said nothing to it since, as when the idle check stopped it after his Interrupt, which returns
 // ErrCallerQuiet and resumes nothing. A step session returns an error naming it. A non-empty req.PromptID that an
-// engine_prompt of the session already carries makes Deliver return nil and do nothing else, also after a restart. It
+// event prompt of this session carries after req.After makes Deliver return nil, including after restart. It
 // returns ErrEmptyPrompt for empty text. A non-empty req.PromptID runs as one attempt per session and prompt id, as
 // Say's does (see keyed).
 func (m *Manager) Deliver(ctx context.Context, req DeliverRequest) error {
 	defer m.calls.enter()()
-	return m.deliverKeyed(ctx, req, m.deliverEvent)
+	return m.deliverKeyed(ctx, req, store.PromptSenderEvent, m.deliverEvent)
 }
 
 // DeliverCron sends req.Text to the headless session req.ID as its next prompt, stored with the sender cron and
@@ -1245,14 +1257,14 @@ func (m *Manager) Deliver(ctx context.Context, req DeliverRequest) error {
 // session returns an error naming it.
 func (m *Manager) DeliverCron(ctx context.Context, req DeliverRequest) error {
 	defer m.calls.enter()()
-	return m.deliverKeyed(ctx, req, m.deliverCron)
+	return m.deliverKeyed(ctx, req, store.PromptSenderCron, m.deliverCron)
 }
 
-// deliverKeyed is the delivery that Deliver and DeliverCron share. It returns ErrEmptyPrompt for empty text. A
-// non-empty req.PromptID that an engine_prompt of the session already carries makes it return nil and do nothing else,
-// and any other non-empty req.PromptID runs as one attempt per session and prompt id (see keyed). deliver sends req.
+// deliverKeyed shares concurrent attempts by sender and prompt. For events,
+// recheck the durable receipt on every retry. A temporary refusal or read
+// failure cannot settle delivery, and even a queued write may be discarded.
 func (m *Manager) deliverKeyed(
-	ctx context.Context, req DeliverRequest, deliver func(context.Context, DeliverRequest) error,
+	ctx context.Context, req DeliverRequest, sender string, deliver func(context.Context, DeliverRequest) error,
 ) error {
 	if req.Text == "" {
 		return ErrEmptyPrompt
@@ -1260,22 +1272,22 @@ func (m *Manager) deliverKeyed(
 	if req.PromptID == "" {
 		return deliver(ctx, req)
 	}
+	key := attemptKey{session: req.ID, sender: sender, prompt: req.PromptID}
 	_, err := m.keyed(
-		ctx,
-		attemptKey{session: req.ID, prompt: req.PromptID},
+		ctx, key,
 		func(ctx context.Context) (string, error) {
-			sent, err := m.store.EnginePromptSent(ctx, req.ID, req.PromptID)
-			if err != nil {
-				return "", fmt.Errorf("check prompt %s of session %s: %w", req.PromptID, req.ID, err)
-			}
-			if sent {
-				return "", nil
+			sent, err := m.promptRecorded(ctx, key, req.After)
+			if err != nil || sent {
+				return "", err
 			}
 			return "", deliver(ctx, req)
 		},
 		func(ctx context.Context) bool {
-			sent, err := m.store.EnginePromptSent(ctx, req.ID, req.PromptID)
-			return sent || err != nil
+			if sender == store.PromptSenderEvent {
+				return false
+			}
+			sent, err := m.promptRecorded(ctx, key, req.After)
+			return err == nil && sent
 		},
 	)
 	return err
@@ -1414,7 +1426,7 @@ func (m *Manager) queueWaiting(
 	if err != nil {
 		return true, fmt.Errorf("queue prompt of session %s: %w", ado.id, err)
 	}
-	m.changed(ctx, ado.id)
+	m.promptChanged(ctx, message)
 	return true, nil
 }
 
@@ -1614,7 +1626,7 @@ func (m *Manager) sendRecorded(
 // write id the prompt is sent under. The prompt counts as sent from before the write (see session.Session.ExpectPrompt). A
 // prompt to a session that is not a step is stored queued in that write, whatever its sender, since claude has not yet taken
 // it in (see store.EnginePromptState). A write that fails stores nothing, and the caller settles the turn. A step sends no
-// notice, and an engine session's owner is told the session changed.
+// notice. An owner-facing prompt tells the owner the session changed.
 func (m *Manager) record(
 	ctx context.Context,
 	live *liveSession,
@@ -1639,7 +1651,7 @@ func (m *Manager) record(
 		return "", fmt.Errorf("record prompt of session %s: %w", id, err)
 	}
 	if !live.step {
-		m.changed(ctx, id)
+		m.promptChanged(ctx, prompt)
 	}
 	return writeID, nil
 }
@@ -1673,7 +1685,7 @@ func (m *Manager) failSend(ctx context.Context, live *liveSession, err error) er
 }
 
 // Continue sends prompt to the step id as its next prompt, which ends the step's hand-off: the step is busy again until
-// this turn ends. A non-empty prompt.PromptID that an engine_prompt of the step already carries makes Continue return nil
+// this turn ends. A non-empty prompt.PromptID already sent by this sender to the step makes Continue return nil
 // and do nothing else, as Say does. A step that is not live, as after an idle stop or a drain at its hand-off, is
 // respawned first from its rows (see respawnStep). The prompt is recorded with its PromptID, sender and round, and a failed
 // send records the step failed without a notice. It returns an error wrapping ErrNoSession when id is not a step row, and
@@ -1689,7 +1701,8 @@ func (m *Manager) continueWithFiles(ctx context.Context, id string, prompt StepP
 		return ErrEmptyPrompt
 	}
 	if prompt.PromptID != "" {
-		sent, err := m.store.EnginePromptSent(ctx, id, prompt.PromptID)
+		key := attemptKey{session: id, sender: prompt.Sender, prompt: prompt.PromptID}
+		sent, err := m.promptRecorded(ctx, key, prompt.After)
 		if err != nil {
 			return fmt.Errorf("check prompt %s of step %s: %w", prompt.PromptID, id, err)
 		}
@@ -1966,6 +1979,7 @@ func (m *Manager) Decline(ctx context.Context, id, requestID string) ([]string, 
 		return nil, err
 	}
 	if m.notifier != nil {
+		m.finishReply(ctx, id, false)
 		m.notifier.Seen(ctx, id, m.now())
 	}
 	return texts, nil
@@ -2068,7 +2082,7 @@ func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, 
 	if promptID == "" {
 		return nil, nil
 	}
-	prompt, found, err := m.store.PromptWrite(ctx, id, promptID)
+	prompt, found, err := m.store.PromptWriteBy(ctx, id, promptID, store.PromptSenderOwner)
 	if err != nil {
 		return nil, fmt.Errorf("withdraw from session %s: %w", id, err)
 	}
@@ -2826,10 +2840,17 @@ func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, prompts 
 			}
 			continue
 		}
+		allowed, err := m.allowQueuedWake(ctx, live.id, prompt)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			continue
+		}
 		live.sess.ExpectPrompt(prompt.WriteID)
 		m.setTurning(live, true)
 		m.metrics.PromptSent(ctx, role, "", int64(len(prompt.Text)))
-		if err := live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
+		if err = live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
 		}
 	}
@@ -2909,6 +2930,7 @@ func (m *Manager) Close() {
 		live.cancel()
 	}
 	m.pumps.Wait()
+	m.finishReplies(ctx)
 	// Each host watcher ends at once, since Close cancelled it (see watchHostAdopting), and none starts after the close.
 	m.watchers.Wait()
 	// Each waiting re-adoption ends once its cancel has ended its readopt, since the close is already begun (see adopt).
@@ -3074,7 +3096,7 @@ func (m *Manager) settleIdleHeld(ctx context.Context, live *liveSession) {
 		m.logger.WarnContext(ctx, "record idle held session done", "session", live.id, "err", err)
 		return
 	}
-	m.notify(ctx, live.id, live.dir, string(protocol.StateDone), "")
+	m.notifyDone(ctx, live, "")
 }
 
 // busy reports whether live has a turn running, an open request, a background task, or a hand-off the next prompt has
@@ -3657,6 +3679,9 @@ func (m *Manager) storeLine(ctx context.Context, live *liveSession, line session
 		}
 		ops = appendConsumed(ops, consumed, line)
 	}
+	if ended && !live.step {
+		m.finishReply(ctx, live.id, true)
+	}
 	written := true
 	if err := m.writeLine(ctx, live, ops, ended || holdsExit(line)); err != nil {
 		m.logger.WarnContext(ctx, "record session event", "session", live.id, "err", err)
@@ -4086,6 +4111,7 @@ func (m *Manager) notifyNotice(ctx context.Context, n Notice) {
 	if m.notifier == nil {
 		return
 	}
+	m.finishReply(ctx, n.Session, false)
 	m.notifier.Notify(ctx, n)
 }
 
@@ -4101,6 +4127,10 @@ func (m *Manager) tellOwner(ctx context.Context, live *liveSession, rec recorded
 		return
 	}
 	if state, body, notify := eventNotice(rec.event, rec.reply, rec.interrupted); notify {
+		if state == string(protocol.StateDone) {
+			m.notifyDone(ctx, live, body)
+			return
+		}
 		options, request := requestChoices(rec.event)
 		m.notifyNotice(ctx, Notice{
 			Session: live.id, Dir: live.dir, State: state, Body: body, Options: options, Request: request,
@@ -4116,6 +4146,7 @@ func (m *Manager) changed(ctx context.Context, id string) {
 	if m.notifier == nil {
 		return
 	}
+	m.finishReply(ctx, id, false)
 	m.notifier.Changed(ctx, id)
 }
 

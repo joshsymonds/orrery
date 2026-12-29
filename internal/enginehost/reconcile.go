@@ -1349,10 +1349,12 @@ func (m *Manager) readoptOutcome(ctx context.Context, row store.EngineRow, err e
 // host did not report gone. Its session is drained: the holder is on the host, and its lines are recorded (see registerErr).
 var errHolderEnded = errors.New("holder ended")
 
+func holderGone(err error) bool { return errors.Is(err, holder.ErrGone) }
+
 // holderEnded reports whether err is the end of a holder, or its loss, that readopt returns: the host reports it gone, or
 // unattachable, or with no exit record, or the holder ended with an exit record.
 func holderEnded(err error) bool {
-	return errors.Is(err, holder.ErrGone) || errors.Is(err, holder.ErrUnattachable) ||
+	return holderGone(err) || errors.Is(err, holder.ErrUnattachable) ||
 		errors.Is(err, holder.ErrNoExitRecord) || errors.Is(err, errHolderEnded)
 }
 
@@ -1625,7 +1627,7 @@ func (m *Manager) awaitAttached(ctx context.Context, ado *adoption, process hold
 // followSettles reports whether a register or a write that failed with err failed because its follow had settled: a write to
 // a settled follow fails as gone, and a settled stdout ends as the transport's stdout end.
 func followSettles(err error) bool {
-	return errors.Is(err, holder.ErrGone) || errors.Is(err, transport.ErrStdoutEnded)
+	return holderGone(err) || errors.Is(err, transport.ErrStdoutEnded)
 }
 
 // endFollowed settles the session of row, a remote session re-adopted over its follow, whose register failed once the follow

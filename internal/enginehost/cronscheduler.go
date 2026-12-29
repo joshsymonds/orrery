@@ -125,18 +125,18 @@ func (s *CronScheduler) kickRun() {
 // pass makes one pass over every job at the clock's now. A job with no fire left is deleted. A job due after now counts
 // toward the earliest due still ahead. A job due at or before now is fired (see fire), and the job it leaves due ahead,
 // if any, counts too. Then the armed timer is stopped and one is armed for the earliest due, if any is ahead. A failed
-// list leaves the timer as it is: the jobs are not read, so the next kick or timer fire runs the pass again.
+// list schedules a retry without displacing an earlier Goal deadline.
 func (s *CronScheduler) pass(ctx context.Context) {
 	now := s.now()
 	loc := now.Location()
+	var earliest time.Time
 	jobs, err := s.store.AllCronJobs(ctx)
 	if err != nil {
 		s.logger.WarnContext(ctx, "list cron jobs", "err", err)
-		return
+		earliest = s.now().Add(callerEventRetry)
 	}
-	var earliest time.Time
 	if s.Goals != nil {
-		earliest = s.Goals.Pass(ctx, now)
+		earliest = soonerOf(earliest, s.Goals.Pass(ctx, now))
 	}
 	for _, job := range jobs {
 		due, final := cronNextFire(job, loc)
@@ -151,8 +151,12 @@ func (s *CronScheduler) pass(ctx context.Context) {
 	}
 	s.stopTimer()
 	if !earliest.IsZero() {
-		s.timer = s.newTimer(earliest.Sub(now))
+		s.timer = s.newTimer(earliest.Sub(s.now()))
 	}
+}
+
+func cronPromptID(id string, due time.Time) string {
+	return "cron:" + id + ":" + strconv.FormatInt(due.Unix(), 10)
 }
 
 // fire delivers the fire of job due at due to its session, at now, which is at or after due. It returns the job's next
@@ -166,7 +170,7 @@ func (s *CronScheduler) fire(
 	ctx context.Context, job store.CronJob, due time.Time, final bool, now time.Time,
 ) time.Time {
 	req := DeliverRequest{
-		ID: job.Session, Text: job.Prompt, PromptID: "cron:" + job.ID + ":" + strconv.FormatInt(due.Unix(), 10),
+		ID: job.Session, Text: job.Prompt, PromptID: cronPromptID(job.ID, due),
 	}
 	if err := s.deliver(ctx, req); err != nil {
 		if cronWaiting(err) {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -174,19 +173,9 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 	}
 	sender := enginehost.NewCallerSender(enginehost.CallerSenderConfig{
 		Deliver: func(ctx context.Context, req enginehost.DeliverRequest) error {
-			if h.cron != nil && h.cron.Goals != nil {
-				if skip, e := h.cron.Goals.Absorb(ctx, req, false); skip || e != nil {
-					return errors.Join(e)
-				}
-			}
 			return h.manager.Deliver(ctx, req)
 		},
 		DeliverStep: func(ctx context.Context, req enginehost.DeliverRequest) error {
-			if h.cron != nil && h.cron.Goals != nil {
-				if skip, e := h.cron.Goals.Absorb(ctx, req, false); skip || e != nil {
-					return errors.Join(e)
-				}
-			}
 			return h.steps.DeliverChildEnd(ctx, req)
 		},
 		WakePane:    enginehost.HostPaneWake(opts.orrery, local, opts.paneAgents),
@@ -195,14 +184,24 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 		Now:         time.Now,
 		Logger:      logger,
 	})
-	var pass enginehost.CallerPass = &enginehost.StepEndEvents{Store: st, Sender: sender}
+	var pass enginehost.CallerPass = &enginehost.StepEndEvents{Store: st, Sender: sender, Goals: func() *enginehost.Goals {
+		if h.cron != nil {
+			return h.cron.Goals
+		}
+		return nil
+	}}
 	if opts.callerEventPassed != nil {
 		pass = passedPass{pass: pass, passed: opts.callerEventPassed}
 	}
 	h.callerEvents = enginehost.NewCallerEvents(enginehost.CallerEventsConfig{
 		Pass: pass, NewTimer: opts.callerEventTimer, Logger: logger,
 	})
-	st.OnCallerEvent(h.callerEvents.Wake)
+	st.OnCallerEvent(func() {
+		h.callerEvents.Wake()
+		if h.cron != nil {
+			h.cron.Changed()
+		}
+	})
 }
 
 // startCallerEvents runs h.callerEvents until shutdown, on one goroutine. Its Run makes one round at its start, then

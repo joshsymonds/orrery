@@ -45,6 +45,7 @@ type EngineRow struct {
 // HolderPrompt is a prompt sent to an engine session that its holder has not yet consumed: the prompt's write id
 // and text.
 type HolderPrompt struct {
+	EventID string
 	WriteID string
 	Text    string
 }
@@ -85,7 +86,7 @@ func (s *Store) HolderPrompts(ctx context.Context, id string) ([]HolderPrompt, e
 	}
 	out := make([]HolderPrompt, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, HolderPrompt{WriteID: row.WriteID, Text: row.Text})
+		out = append(out, HolderPrompt{WriteID: row.WriteID, Text: row.Text, EventID: row.EventID})
 	}
 	return out, nil
 }

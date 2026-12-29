@@ -60,14 +60,26 @@ func (n *Notifier) Notify(ctx context.Context, event Notice) {
 	if !notifies(event.State) || n.route == nil {
 		return
 	}
-	ctx = context.WithoutCancel(ctx)
+	n.route.Notify(context.WithoutCancel(ctx), sourcedNotice(event))
+}
+
+func noticeRouter(sink NoticeSink) (*route.Router, bool) {
+	n, ok := sink.(*Notifier)
+	if !ok {
+		return nil, false
+	}
+	router, ok := n.route.(*route.Router)
+	return router, ok
+}
+
+func sourcedNotice(event Notice) route.Notice {
 	incoming := sessionNotice(event)
 	// A Notice holds only strings, which always marshal. Were that ever to fail, the notice still routes, with no
 	// row to restore it from.
 	if data, err := json.Marshal(event); err == nil {
 		incoming.Source = route.Source{Kind: SessionSource, Data: data}
 	}
-	n.route.Notify(ctx, incoming)
+	return incoming
 }
 
 // RestoreNotice rebuilds the notice that a stored row of SessionSource describes, from the Notice JSON in data. It
