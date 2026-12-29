@@ -192,15 +192,19 @@ func (q *Queries) SettledStepWakes(ctx context.Context, prefix string) ([][]byte
 
 const wakeSteps = `-- name: WakeSteps :many
 SELECT id, end_value, status, done_value, ended, loop_stage, loop_held, loop_limited, loop_round, checks,
-       COALESCE(convert_from(clock.data, 'UTF8')::bigint, -1)::bigint AS millis
+       COALESCE(convert_from(clock.data, 'UTF8')::bigint, -1)::bigint AS millis,
+       g.data AS child_goal
 FROM steps LEFT JOIN scheduling_records clock ON clock.key = 'step-clock/' || steps.id
-WHERE caller=$1 AND id=ANY($2::text[])
+LEFT JOIN goals g ON $1::boolean AND g.session_id = steps.id
+    AND steps.end_value = '' AND NOT steps.loop_held AND NOT steps.loop_limited
+WHERE caller=$2 AND id=ANY($3::text[])
 ORDER BY ended,id
 `
 
 type WakeStepsParams struct {
-	Caller string
-	Ids    []string
+	WatchBlockers bool
+	Caller        string
+	Ids           []string
 }
 
 type WakeStepsRow struct {
@@ -215,11 +219,12 @@ type WakeStepsRow struct {
 	LoopRound   int64
 	Checks      string
 	Millis      int64
+	ChildGoal   []byte
 }
 
 // Read the checked outcome, never the (possibly very large) step result.
 func (q *Queries) WakeSteps(ctx context.Context, arg WakeStepsParams) ([]WakeStepsRow, error) {
-	rows, err := q.db.QueryContext(ctx, wakeSteps, arg.Caller, pq.Array(arg.Ids))
+	rows, err := q.db.QueryContext(ctx, wakeSteps, arg.WatchBlockers, arg.Caller, pq.Array(arg.Ids))
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +244,7 @@ func (q *Queries) WakeSteps(ctx context.Context, arg WakeStepsParams) ([]WakeSte
 			&i.LoopRound,
 			&i.Checks,
 			&i.Millis,
+			&i.ChildGoal,
 		); err != nil {
 			return nil, err
 		}

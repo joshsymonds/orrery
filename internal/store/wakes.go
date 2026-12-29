@@ -72,13 +72,21 @@ func (s *Store) OpenWakes(
 	return rows, errors.Join(err)
 }
 
-// WakeSteps reads only the caller's outcomes, in end order.
-func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string) ([]StepRow, error) {
-	rows, err := sqlcgen.New(s.read).WakeSteps(ctx, sqlcgen.WakeStepsParams{Caller: caller, Ids: ids})
+// WakeStep includes the child Goal only when it can signal a blocker.
+type WakeStep struct {
+	StepRow
+	ChildGoal []byte
+}
+
+// WakeSteps reads the caller's outcomes and optional Goal snapshots in one statement.
+func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string, watchBlockers bool) ([]WakeStep, error) {
+	rows, err := sqlcgen.New(s.read).WakeSteps(ctx, sqlcgen.WakeStepsParams{
+		Caller: caller, Ids: ids, WatchBlockers: watchBlockers,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("wake steps: %w", err)
 	}
-	out := make([]StepRow, 0, len(rows))
+	out := make([]WakeStep, 0, len(rows))
 	for _, r := range rows {
 		checks, e := decodeStepChecks(r.Checks)
 		if e != nil {
@@ -88,23 +96,21 @@ func (s *Store) WakeSteps(ctx context.Context, caller string, ids []string) ([]S
 		if r.EndValue != "" {
 			ended = time.Unix(r.Ended, max(r.Millis, 0)*int64(time.Millisecond)).UTC()
 		}
-		out = append(
-			out,
-			StepRow{
-				ID:            r.ID,
-				Caller:        caller,
-				End:           r.EndValue,
-				Status:        r.Status,
-				DoneValue:     r.DoneValue,
-				Ended:         ended,
-				EndSecondOnly: r.EndValue != "" && r.Millis < 0,
-				LoopStage:     r.LoopStage,
-				LoopHeld:      r.LoopHeld,
-				LoopLimited:   r.LoopLimited,
-				LoopRound:     int(r.LoopRound),
-				Checks:        checks,
-			},
-		)
+		step := StepRow{
+			ID:            r.ID,
+			Caller:        caller,
+			End:           r.EndValue,
+			Status:        r.Status,
+			DoneValue:     r.DoneValue,
+			Ended:         ended,
+			EndSecondOnly: r.EndValue != "" && r.Millis < 0,
+			LoopStage:     r.LoopStage,
+			LoopHeld:      r.LoopHeld,
+			LoopLimited:   r.LoopLimited,
+			LoopRound:     int(r.LoopRound),
+			Checks:        checks,
+		}
+		out = append(out, WakeStep{StepRow: step, ChildGoal: r.ChildGoal})
 	}
 	return out, nil
 }
