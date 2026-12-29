@@ -78,8 +78,9 @@ func (c *Controller) scheduledProject(key string) string {
 		return key
 	}
 	var env v1.ProjectEnvironment
-	if readPrivate(profilePath(c.root, key), &env) == nil && env.Host == c.host && sourceKey(&env) == key {
-		if project := projectOf(&env); project != "" {
+	if readPrivate(profilePath(c.root, key), &env) == nil && (env.Host == c.host || env.CheckoutId != "") &&
+		sourceKey(&env) == key {
+		if project := c.placementProject(&env); project != "" {
 			return project
 		}
 	}

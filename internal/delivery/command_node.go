@@ -41,16 +41,10 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 	c := &Controller{root: root, WorkerScope: scope}
 	answer := &fleet.CommandAnswer{Root: root}
 	switch q.Operation {
-	case projectCommand:
-		project, err := nodeProject(ctx, q.Directory)
-		answer.Project = project
-		return answer, err
+	case projectCommand, checkoutCommand:
+		return answer, inspectCheckout(ctx, q, answer)
 	case sampleCommand:
 		return answer, nodeSample(root, answer, q)
-	case fleet.CommandOperation_COMMAND_OPERATION_CHECKOUT:
-		source, err := roleCheckout(ctx, q)
-		answer.Source = source
-		return answer, err
 	case snapshotCommand:
 		return answer, nodeSnapshot(ctx, dir, q, answer)
 	case reserveCommand:

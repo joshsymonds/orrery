@@ -171,7 +171,7 @@ func (c *Controller) stillGranted(ctx context.Context, o *order, id string) bool
 	}
 	p, err := c.approvedProfile(o.Environment)
 	return err == nil && p.Source == policyKey(o.Request) &&
-		c.projectAllowed(ctx, f.Target.Host, projectOf(p.Public)) &&
+		c.projectAllowed(ctx, f.Target.Host, c.placementProject(p.Public)) &&
 		c.checkScheduledGrant(f.Target.Host, p) == nil
 }
 

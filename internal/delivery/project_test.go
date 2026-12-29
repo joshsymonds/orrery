@@ -332,7 +332,10 @@ func TestRemoteProjectShipping(t *testing.T) {
 	if err = y.checkScheduledGrant(worker, pending); err == nil {
 		t.Fatal("transfer still permitted after revocation")
 	}
-	env, _, err := y.sessionProject(ctx, "talk", "desk", y.repo, q, projectIdentity(ctx, t, y.repo))
+	y.write(projectFile, "invalid")
+	y.commitCheckout()
+	q.Schedule = &v1.Schedule{Cpus: 1, MemoryMib: 512}
+	env, _, err := y.sessionProject(ctx, "talk", "desk", y.repo, q)
 	if err != nil || env.Version != next.Environment.Version || env.CheckoutId != "" {
 		t.Fatalf("explicit empty policy fell back to project file: %v %v", env, err)
 	}
@@ -342,7 +345,7 @@ func TestRemoteProjectShipping(t *testing.T) {
 	if y.currentProject(order) || y.checkScheduledGrant(worker, pending) == nil {
 		t.Fatal("losing the explicit approval revived a superseded order")
 	}
-	if _, _, err = y.sessionProject(ctx, "", "desk", y.repo, q, projectIdentity(ctx, t, y.repo)); err == nil {
+	if _, _, err = y.sessionProject(ctx, "", "desk", y.repo, q); err == nil {
 		t.Fatal("missing retained approval silently reverted to the checkout recipe")
 	}
 }
@@ -370,7 +373,6 @@ func TestLocalProjectFlake(t *testing.T) {
 			y.host,
 			y.repo,
 			&v1.RunCommandRequest{Schedule: &v1.Schedule{}},
-			projectIdentity(ctx, t, y.repo),
 		)
 		return env, err
 	}
@@ -418,21 +420,34 @@ func TestInvalidProjectSettings(t *testing.T) {
 
 func TestExistingProjectSchedule(t *testing.T) {
 	f := newCaptureFixture(t)
-	f.scheduledHost(
-		t,
-		fleettest.Options{RunCommand: idleNode},
-		&v1.FleetHost{Name: "existing", Cpus: 4, MemoryMib: 8192},
-	)
-	f.shell(t, "echo invalid > .orrery.toml")
-	q := &v1.RunCommandRequest{Host: "existing", Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
-	env, _, err := f.sessionProject(t.Context(), "talk", f.host, f.repo, q, projectIdentity(t.Context(), t, f.repo))
-	if err != nil || env.CheckoutId != "" || env.Recipe.Scheduling.GetBudgetMicros() == 0 {
-		t.Fatalf("explicit grant lost: %v %v", env, err)
+	ctx := t.Context()
+	s := f.state(t)
+	policy := &v1.SchedulingPolicy{BudgetMicros: new(int64(1000)), Hosts: []*v1.HostGrant{{Host: "existing"}}}
+	if err := f.configure(ctx, s, &v1.ProjectRecipe{Activate: hostTools, Scheduling: policy}, ""); err != nil {
+		t.Fatal(err)
 	}
-	q.Host = "builder"
-	other, _, err := f.sessionProject(t.Context(), "talk", f.host, f.repo, q, projectIdentity(t.Context(), t, f.repo))
-	if err != nil || !proto.Equal(other, env) {
-		t.Fatalf("new public host changed the explicit environment or budget: %v %v", other, err)
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	f.shell(t, "echo invalid > .orrery.toml")
+	q := &v1.RunCommandRequest{
+		OperationId: "pin",
+		Argv:        []string{"true"},
+		Host:        "builder",
+		Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512, Selected: true},
+	}
+	plan, err := f.planSession(ctx, "@run-pin", "talk", f.host, f.repo, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := readRecord[order](f.flightDir(plan.Attempts[0].Execution), orderFile)
+	if err != nil || len(o.Request.Hosts) != 1 || o.Request.Hosts[0] != "builder" ||
+		o.Request.Budget != budgetOf(
+			sourceKey(s.Environment),
+			plan.id,
+		) || !proto.Equal(plan.Environment, s.Environment) ||
+		plan.Environment.Recipe.Scheduling.GetBudgetMicros() != 1000 {
+		t.Fatal("unlisted host pin changed explicit profile or budget", o, err)
 	}
 }
 
@@ -500,6 +515,21 @@ func TestLocalProjectReplacement(t *testing.T) {
 	if explicit.Environment.Version != first.Environment.Version ||
 		len(explicit.Environment.Recipe.GetScheduling().GetHosts()) != 0 {
 		t.Fatal("retention bypassed the original checkout policy")
+	}
+	first.Invocations = append(first.Invocations, &v1.Invocation{Host: "builder", Workspace: "/role"})
+	if err := y.save(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	role := projectIdentity(ctx, t, y.repo)
+	if err := persist(
+		profilePath(y.root, "mapped-"+checkoutVersion("builder", role)),
+		mappedSource{Workspace: "/role", Source: sourceKey(first.Environment)},
+	); err != nil {
+		t.Fatal(err)
+	}
+	public, err := y.sessionEnvironment(ctx, "builder", "/role", role)
+	if err != nil || public.Version != "public-"+first.Environment.Version {
+		t.Fatal("lost mapped public inputs", public, err)
 	}
 	old := first.agreement().Repository
 	d, err := y.directory(ctx)
@@ -574,7 +604,6 @@ func TestScheduledProjectTransition(t *testing.T) {
 		&v1.RunCommandRequest{
 			Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
 		},
-		projectIdentity(ctx, t, y.repo),
 	); failure == nil {
 		t.Fatal("missing configuration fell back to host tools")
 	}

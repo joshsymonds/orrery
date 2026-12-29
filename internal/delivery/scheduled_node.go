@@ -597,7 +597,7 @@ func (c *Controller) launchPermission(ctx context.Context, f *flight, o *order) 
 		return err
 	}
 	p, err := c.approvedProfile(o.Environment)
-	if err != nil || p.Source != policyKey(q) || q.Project != projectOf(p.Public) || !c.currentProject(o) {
+	if err != nil || p.Source != policyKey(q) || q.Project != c.placementProject(p.Public) || !c.currentProject(o) {
 		return transport.ErrDenied
 	}
 	if failure := c.checkScheduledGrant(f.Target.Host, p); failure != nil {
@@ -790,7 +790,7 @@ func (c *Controller) transferPermission(ctx context.Context, j *job) error {
 	if err := c.checkScheduledGrant(j.Attempt.Host, j.Profile); err != nil {
 		return err
 	}
-	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host, projectOf(j.Profile.Public))
+	err := c.ledger.CheckTransfer(ctx, j.Attempt.Host, c.placementProject(j.Profile.Public))
 	if errors.Is(err, fleet.ErrFenced) {
 		return errors.Join(err, markOnce(c.spool(j.Attempt), "reserved"))
 	}

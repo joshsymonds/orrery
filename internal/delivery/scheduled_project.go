@@ -53,7 +53,7 @@ func (c *Controller) scheduledProjects() (map[string]string, error) {
 	}
 	for _, file := range files {
 		if env, path := c.namedEnvironment(file.Name()); env != nil {
-			if project := projectOf(env); project != "" {
+			if project := c.placementProject(env); project != "" && !legacyProject(project) {
 				out[project] = path
 			}
 		}
@@ -233,7 +233,10 @@ func (c *Controller) mappedRepository(ctx context.Context, host, dir string, bou
 			if bound.Source == "" || bound.Workspace != inv.Workspace {
 				return "", stale("remote workspace identity changed or predates checkout tracking")
 			}
-			path := d.Agreements[len(d.Agreements)-1].Repository
+			path := c.approvalDirectory(d.Checkout, d.Agreements[len(d.Agreements)-1].Repository)
+			if path == "" {
+				return "", stale("restore the original project checkout")
+			}
 			if repo != "" && repo != path {
 				return "", invalid("ambiguous remote workspace association")
 			}
@@ -346,9 +349,14 @@ func (c *Controller) indexSources() error {
 }
 
 func (c *Controller) noteSource(key string, env *v1.ProjectEnvironment) {
-	if env.GetOriginVersion() != "" || env.GetHost() == c.host && env.Repository != "" && env.Worktree != "" {
+	if env.GetCheckoutId() != "" || env.GetOriginVersion() != "" ||
+		env.GetHost() == c.host && env.Repository != "" && env.Worktree != "" {
 		c.knownSources[key] = &v1.ProjectEnvironment{
-			Host: env.Host, Repository: env.Repository, Worktree: env.Worktree, OriginVersion: env.OriginVersion,
+			Host:          env.Host,
+			Repository:    env.Repository,
+			Worktree:      env.Worktree,
+			CheckoutId:    env.CheckoutId,
+			OriginVersion: c.originVersion(env),
 		}
 	}
 }

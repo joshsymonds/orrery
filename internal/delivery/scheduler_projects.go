@@ -18,6 +18,7 @@ import (
 type schedulerProjects map[string]struct{ name, label string }
 
 func (c *Controller) schedulerProjects(ctx context.Context) schedulerProjects {
+	c.recoverOrigins(ctx)
 	return c.projectLabels(ctx, true)
 }
 

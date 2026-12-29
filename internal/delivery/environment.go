@@ -78,15 +78,22 @@ func sourceWithIDs(e *v1.ProjectEnvironment, common, admin string) string {
 	)
 }
 
+// Retention isolates the release queue. Use the original local checkout
+// for both environment discovery and mapped workspace scheduling.
+func (c *Controller) approvalDirectory(src *v1.ProjectCheckout, repo string) string {
+	if src == nil || src.Host != c.host || src.Repository != repo {
+		return repo
+	}
+	if src.CheckoutId == "" || workspace.CheckoutID(src.Directory) != src.CheckoutId {
+		return ""
+	}
+	return src.Directory
+}
+
 func (c *Controller) source(ctx context.Context, s *state) *v1.ProjectEnvironment {
-	repo := s.agreement().Repository
-	// Retention isolates the release queue. The local checkout's existing
-	// environment remains authoritative for commands and owner controls.
-	if src := s.Checkout; src != nil && src.Host == c.host && src.Repository == repo {
-		if src.CheckoutId == "" || workspace.CheckoutID(src.Directory) != src.CheckoutId {
-			return &v1.ProjectEnvironment{Host: c.host}
-		}
-		repo = src.Directory
+	repo := c.approvalDirectory(s.Checkout, s.agreement().Repository)
+	if repo == "" {
+		return &v1.ProjectEnvironment{Host: c.host}
 	}
 	common, admin, err := workspace.Source(ctx, repo)
 	if err != nil {
@@ -578,7 +585,7 @@ func inputRecipe(e *v1.ProjectEnvironment) *v1.ProjectRecipe {
 
 func equivalentProfile(prev, next profile) bool {
 	return prev.FromHost == next.FromHost && prev.FromCheckout == next.FromCheckout && prev.Setup == next.Setup &&
-		prev.Source == next.Source &&
+		prev.Source == next.Source && prev.Public.OriginVersion == next.Public.OriginVersion &&
 		proto.Equal(inputRecipe(prev.Public), inputRecipe(next.Public)) &&
 		maps.Equal(prev.Trusted, next.Trusted) &&
 		maps.Equal(prev.Values, next.Values) &&
@@ -730,6 +737,7 @@ func (c *Controller) resumeSource(ctx context.Context, key string) error {
 }
 
 func (c *Controller) recoverSources(ctx context.Context) {
+	defer c.recoverOrigins(ctx)
 	files, err := os.ReadDir(filepath.Join(c.root, "profiles"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		c.log.ErrorContext(ctx, "list pending sources", "error", err)

@@ -124,11 +124,19 @@ func (c *Controller) planSession(
 	}
 	original := sessionRequest(q)
 	q = proto.CloneOf(q)
-	var project *projectSelection
 	if !projectDefaults(q.Schedule) {
 		if err := checkSchedule(q.Schedule); err != nil {
 			return nil, err
 		}
+	}
+	// Resolve defaults and authority before allocating a spool, pinning a
+	// commit or requesting a remote pack. Bind capture to that same checkout.
+	env, project, err := c.sessionProject(ctx, actor, source, dir, q)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkSchedule(q.Schedule); err != nil {
+		return nil, err
 	}
 	a := &v1.CommandAttempt{Origin: workspaceCapture, Actor: actor, Schedule: q.Schedule, Manifest: &v1.InputManifest{
 		Directory: ".", Argv: displayArgs(q.Argv),
@@ -140,22 +148,14 @@ func (c *Controller) planSession(
 	if failure := holder.PrepareDir(spool); failure != nil {
 		return nil, fmt.Errorf("prepare scheduled command: %w", failure)
 	}
-	err := c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
+	err = c.newOrder(s, a, q.Host, q.Argv, func(pack string) (transport.Source, error) {
 		var checkout *wire.CheckoutIdentity
 		src, failure := c.snapshotCheckout(ctx, i, q.Schedule, "", pack, &checkout)
 		if failure != nil {
 			return packed(src, failure)
 		}
-		var env *v1.ProjectEnvironment
-		env, project, failure = c.sessionProject(ctx, actor, source, dir, q, checkout)
-		if failure != nil {
-			return src, failure
-		}
-		if project.Revision != "" && project.Revision != src.Revision {
-			return src, stale("project revision changed during snapshot")
-		}
-		if invalidSchedule := checkSchedule(q.Schedule); invalidSchedule != nil {
-			return src, invalidSchedule
+		if !proto.Equal(project.Checkout, checkout) || project.Revision != "" && project.Revision != src.Revision {
+			return src, stale("project revision or checkout changed during snapshot")
 		}
 		plan.Environment, s.Environment, a.Manifest.Environment = env, env, env.Version
 		a.Manifest.Revision, a.Manifest.Tree = src.Revision, src.Tree

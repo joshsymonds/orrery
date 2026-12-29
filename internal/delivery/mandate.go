@@ -148,7 +148,8 @@ func (c *Controller) deliveryHost(ctx context.Context, s *state, i *v1.Invocatio
 		adopted := cmd.Started != 0 && cmd.Ended == 0 && cmd.Placement.GetHost() == cmd.Host &&
 			cmd.Placement.GetFence() != 0
 		if c.checkScheduledGrant(cmd.Host, p) != nil ||
-			!adopted && cmd.Placement.GetLaunches() == 0 && !c.projectAllowed(ctx, cmd.Host, projectOf(p.Public)) {
+			!adopted && cmd.Placement.GetLaunches() == 0 &&
+				!c.projectAllowed(ctx, cmd.Host, c.placementProject(p.Public)) {
 			return denied("select an eligible delivery host with permission for the required inputs")
 		}
 		return nil

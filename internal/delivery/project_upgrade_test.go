@@ -1,0 +1,224 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type checkoutProbe struct {
+	hostexec.Host
+	root   string
+	packed bool
+}
+
+func (n *checkoutProbe) RunCommand(ctx context.Context, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+	if q.Operation == snapshotCommand {
+		n.packed = true
+		return nil, errors.New("unexpected snapshot")
+	}
+	return NodeCommand(ctx, n.root, "", q)
+}
+
+func (y *yard) commitCheckout() {
+	y.git("add", ".")
+	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "project")
+}
+
+func TestProjectBeforeSnapshot(t *testing.T) {
+	y := newYard(t)
+	y.commitCheckout()
+	ctx := t.Context()
+	n := &checkoutProbe{Host: hostexec.NewLocal(), root: t.TempDir()}
+	y.steps = placementSteps(hostexec.Map{"desk": n})
+	legacy, err := n.RunCommand(
+		ctx,
+		&wire.CommandWork{Operation: projectCommand, Directory: y.repo, Execution: "inspect"},
+	)
+	if err != nil || legacy.GetProject().GetCheckoutId() == "" || legacy.Project.Revision != "" {
+		t.Error("old controller could agree an unconfigured checkout", legacy, err)
+	}
+	q := &v1.RunCommandRequest{Argv: []string{"true"}, Schedule: &v1.Schedule{}}
+	for _, host := range []string{y.host, "desk"} {
+		_, err = y.planSession(ctx, "@run-"+host, "", host, y.repo, q)
+		if err == nil || !strings.Contains(err.Error(), "cpus") || n.packed {
+			t.Error("expected missing resources before capture", host, err, n.packed)
+		}
+	}
+	if refs := y.git("for-each-ref", "refs/orrery/retained"); refs != "" {
+		t.Error("retained a rejected command", refs)
+	}
+	if dirs, _ := os.ReadDir(filepath.Join(y.root, "commands")); len(dirs) != 0 {
+		t.Error("allocated rejected spools", dirs)
+	}
+	y.write(projectFile, projectTOML)
+	y.commitCheckout()
+	if err = os.Remove(filepath.Join(y.repo, projectFile)); err != nil {
+		t.Fatal(err)
+	}
+	q.Schedule = &v1.Schedule{Cpus: 1, MemoryMib: 512, Selected: true}
+	if _, err = y.planSession(ctx, "@run-selected", "", y.host, y.repo, q); err == nil {
+		t.Fatal("selected HEAD dropped committed project configuration")
+	}
+}
+
+func TestStandaloneMove(t *testing.T) {
+	y := newYard(t)
+	y.write(projectFile, projectTOML)
+	y.commitCheckout()
+	plan := func(id, actor string) (*state, error) {
+		return y.planSession(
+			t.Context(),
+			"@run-"+id,
+			actor,
+			y.host,
+			y.repo,
+			&v1.RunCommandRequest{OperationId: id, Argv: []string{"true"}, Schedule: &v1.Schedule{}},
+		)
+	}
+	prior, err := plan("before", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(y.repo, y.repo+"-new"); err != nil {
+		t.Fatal(err)
+	}
+	y.repo += "-new"
+	if _, err = plan("unapproved", "talk"); err == nil {
+		t.Fatal("reused authority after move")
+	}
+	next, err := plan("after", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := y.sourceProfile(sourceKey(next.Environment))
+	if prior.Environment.Version == next.Environment.Version ||
+		projectOf(prior.Environment) != projectOf(next.Environment) ||
+		p == nil ||
+		y.checkScheduledGrant("builder", p) != nil {
+		t.Fatal("expected fresh permission for same project", next.Environment)
+	}
+	if _, err = plan("again", "talk"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Recreate both halves of the base approval, before OriginVersion existed.
+func (y *yard) legacyApproval(env *v1.ProjectEnvironment) *profile {
+	y.t.Helper()
+	key := sourceKey(env)
+	p := y.sourceProfile(key)
+	if p == nil {
+		y.t.Fatal("missing approval")
+	}
+	p.Public.OriginVersion = ""
+	if err := persist(profilePath(y.root, p.Public.Version), p); err != nil {
+		y.t.Fatal(err)
+	}
+	if err := persist(profilePath(y.root, key), p.Public); err != nil {
+		y.t.Fatal(err)
+	}
+	y.knownSources = nil
+	return p
+}
+
+func TestLegacyStandalone(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	y.write(projectFile, projectTOML)
+	y.commitCheckout()
+	q := &v1.RunCommandRequest{OperationId: "prior", Argv: []string{"true"}, Schedule: &v1.Schedule{}}
+	s, err := y.planSession(ctx, "@run-prior", "", y.host, y.repo, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := y.legacyApproval(s.Environment)
+	o, err := readRecord[order](y.flightDir(s.Attempts[0].Execution), orderFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !y.currentProject(o) || y.checkScheduledGrant("builder", p) != nil {
+		t.Error("unchanged legacy approval cannot resume")
+	}
+	y.git("rm", projectFile)
+	y.commitCheckout()
+	q.Schedule = &v1.Schedule{Cpus: 1, MemoryMib: 512}
+	if _, err = y.planSession(ctx, "@run-bare", "", y.host, y.repo, q); err == nil {
+		t.Error("missing legacy recipe fell back to host tools")
+	}
+	if workspace.CheckoutID(y.repo) != p.Public.CheckoutId {
+		t.Fatal("checkout changed")
+	}
+}
+
+func TestLegacyRemoteProject(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	y.steps = placementSteps(hostexec.Map{"desk": &checkoutProbe{Host: hostexec.NewLocal(), root: t.TempDir()}})
+	y.write(projectFile, projectTOML)
+	y.commitCheckout()
+	id := projectIdentity(ctx, t, y.repo)
+	env := &v1.ProjectEnvironment{
+		Host:       "desk",
+		Repository: y.repo,
+		CheckoutId: workspace.CheckoutID(y.repo),
+		Recipe:     &v1.ProjectRecipe{Activate: hostTools},
+		Version:    "OLD",
+	}
+	key := sourceKey(env)
+	if err := os.MkdirAll(filepath.Join(y.root, "profiles"), dirMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := persist(profilePath(y.root, key), env); err != nil {
+		t.Fatal(err)
+	}
+	expected := gitProject("desk", id.CommonId)
+	if got, _ := y.schedulerProjects(ctx).resolve(filepath.Base(y.repo)); got != expected {
+		t.Errorf("legacy rule targets %q, want %q", got, expected)
+	}
+}
+
+func TestLegacyRetainedProject(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	y.write(projectFile, projectTOML)
+	y.commitCheckout()
+	y.steps = placementSteps(hostexec.Map{"desk": &checkoutProbe{Host: hostexec.NewLocal(), root: t.TempDir()}})
+	remoteThreadRows(t, y, store.EngineAdd{ID: "talk", Kind: store.KindEngine, Host: "desk", Dir: y.repo})
+	s := y.state("old")
+	a := &v1.AgreeRequest{DesignId: s.id, Base: y.git("rev-parse", "HEAD")}
+	if err := y.selectCheckout(ctx, s, "talk", a); err != nil {
+		t.Fatal(err)
+	}
+	s.Checkout.OriginVersion = ""
+	s.Agreements = []*v1.AgreeRequest{a}
+	s.Generation, s.Execution = 1, active
+	y.discover(ctx, s)
+	if err := y.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	want := gitProject("desk", projectIdentity(ctx, t, y.repo).CommonId)
+	key := sourceKey(s.Environment)
+	y.recoverSources(ctx)
+	if got := y.scheduledProject(key); got != want {
+		t.Errorf("legacy Design request resolves to %s, want %s", got, want)
+	}
+	next := y.state("next")
+	if err := y.selectCheckout(ctx, next, "talk", a); err != nil {
+		t.Fatal(err)
+	}
+	next.Agreements = []*v1.AgreeRequest{a}
+	y.discover(ctx, next)
+	if projectOf(next.Environment) != want {
+		t.Fatal("reused automatic profile lost original project", next.Environment)
+	}
+}

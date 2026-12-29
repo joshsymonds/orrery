@@ -518,6 +518,10 @@ func TestPlacementSharedReview(t *testing.T) {
 	if place(discovery).Workspace != first.Workspace {
 		t.Fatal("did not join versionless reader")
 	}
+	id := projectIdentity(ctx, t, first.Workspace)
+	if exists(filepath.Join(f.root, "profiles"), "mapped-"+checkoutVersion("build", id)) {
+		t.Fatal("joining reader granted scheduling authority to a versionless copy")
+	}
 }
 
 func TestPlacementTagCleanup(t *testing.T) {

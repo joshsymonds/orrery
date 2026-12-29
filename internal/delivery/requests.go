@@ -85,7 +85,7 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 		Hosts:   o.Request.Hosts,
 		ID:      a.Execution,
 		Design:  s.id,
-		Project: projectOf(s.Environment),
+		Project: c.placementProject(s.Environment),
 		Title:   s.id + "/" + a.Id,
 		Workload: digestOf(
 			[]any{

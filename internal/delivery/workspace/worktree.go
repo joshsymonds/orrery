@@ -309,6 +309,11 @@ func CheckoutID(root string) string {
 			return ""
 		}
 	}
+	return RegistrationID(common, admin)
+}
+
+// RegistrationID rechecks a saved checkout against its original Git directories.
+func RegistrationID(common, admin string) string {
 	h := sha256.New()
 	for _, path := range []string{common, admin} {
 		st, failure := os.Stat(path)
