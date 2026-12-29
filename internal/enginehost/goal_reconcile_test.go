@@ -9,7 +9,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/goal"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 func TestGoalStopBeforeReplacement(t *testing.T) {
@@ -105,19 +104,19 @@ func TestGoalResumeAfterInterrupt(t *testing.T) {
 
 func TestGoalDispatchReceiptRetry(t *testing.T) {
 	t.Parallel()
-	opt, count := storetest.Counting()
-	db, _ := openStore(t, opt)
+	db, _ := openStore(t)
 	ctx, now := t.Context(), fixedClock()
 	addSessions(t, db, cronFireSession)
 	c := Goals{Logger: slog.Default(), DB: db, Manager: NewManager(Config{Store: db}), Now: fixedClock}
 	storeWaitingGoal(t, &c, now, now, "")
 	fault := errors.New("receipt unavailable")
-	count.FailStatement(func(q string) bool { return q == "WakeReceipt" }, fault)
+	c.Manager.store = failingStore{err: fault}
 	_, err := c.reconcile(ctx, cronFireSession, now)
 	g, readErr := c.load(ctx, cronFireSession)
 	if !errors.Is(err, fault) || readErr != nil || g.Status != goalActive || !g.Ready {
 		t.Fatalf("dispatch %v, saved %s ready=%t, %v", err, g.Status, g.Ready, readErr)
 	}
+	c.Manager.store = db
 	limitOps(t, &c, store.EnginePrompt{ID: cronFireSession, Sender: store.PromptSenderEvent, WriteID: "sent", PromptID: nextGoalPrompt(&g)})
 	if _, err = c.reconcile(ctx, cronFireSession, now); err != nil {
 		t.Fatal(err)
