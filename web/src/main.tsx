@@ -20,6 +20,7 @@ import { changesRows } from "./refresh";
 import { type Address, type Entry, formatAddress, parseAddress } from "./router";
 import type { Row } from "./rows";
 import { realClock, type SeenWindow } from "./seen";
+import { windowTitle } from "./titleparts";
 import { noUsage, type UsageData } from "./usagedata";
 import { createUsageReads } from "./usageload";
 
@@ -279,7 +280,7 @@ export function start(
   // A wide window opened at the root also shows a conversation. Remember that
   // implicit choice on this history entry, independently of any other tab.
   const onWindow = (label: string, shown: Address) => {
-    document.title = label ? `${label} · Vada` : "Vada";
+    document.title = windowTitle(label);
     if (window.location.hash || holding || window.history.state?.vada) return;
     if (shown.entry?.kind === "session" || shown.entry?.kind === "pane") {
       window.history.replaceState({ ...window.history.state, vada: formatAddress(shown) }, "", window.location.href);
@@ -598,7 +599,7 @@ if (mount) {
   void register(clients.devices, device)
     .catch(() => undefined)
     .then(() => {
-      const bridge = (window as Window & { vadaDesktop?: DesktopSession["bridge"] }).vadaDesktop;
+      const bridge = window.vadaDesktop;
       start(mount, clients, undefined, undefined, window, bundledPage, bridge ? { bridge, tabs: createClient(Tabs, transport) } : undefined);
     });
 }

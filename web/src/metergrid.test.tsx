@@ -49,14 +49,14 @@ test("MeterGrid: the hosts view's meters are one grid of equal columns, each at 
   assert.equal(declaredValue(rules, ".host-row .stats", "display"), "grid");
   assert.equal(
     declaredValue(rules, ".host-row .stats", "grid-template-columns"),
-    "repeat(auto-fill, minmax(calc(var(--o-size-meter-bar-width) * 2), var(--o-layout-meter-cell)))",
+    "repeat(auto-fill, minmax(calc(var(--vada-size-meter-bar-width) * 2), var(--vada-layout-meter-cell)))",
     "every column is one minmax, capped at the meterCell token",
   );
-  assert.equal(tokenValue("--o-layout-meter-cell"), "160px", "meterCell is 160px");
+  assert.equal(tokenValue("--vada-layout-meter-cell"), "160px", "meterCell is 160px");
 });
 
 test("MeterGrid: a cell's declared minimum is twice the bar's width, 96px, and a host row's two meters are cells of one grid", async () => {
-  assert.equal(px(tokenValue("--o-size-meter-bar-width")) * 2, 96, "two bar widths make the 96px minimum cell");
+  assert.equal(px(tokenValue("--vada-size-meter-bar-width")) * 2, 96, "two bar widths make the 96px minimum cell");
   const status = create(HostStatusResponseSchema, {
     host: "den",
     hosts: [
@@ -99,7 +99,7 @@ test("MeterGrid: a value wraps inside its cell, and no meter rule ellipsizes, cl
 
 test("MeterGrid: a cell under meterCellLine stacks its name, then its value, then its bar across the cell", () => {
   const { meterCellLine } = tokensJson.layout;
-  assert.equal(`${meterCellLine}px`, tokenValue("--o-layout-meter-cell-line"), "meterCellLine is the token's 136px");
+  assert.equal(`${meterCellLine}px`, tokenValue("--vada-layout-meter-cell-line"), "meterCellLine is the token's 136px");
   const { bodies } = splitBlocks(sheet, `@container (width < ${meterCellLine}px) {`);
   assert.equal(bodies.length, 1, `style.css has one @container (width < ${meterCellLine}px) query`);
   const stacked = rulesOf(bodies[0]);
@@ -111,9 +111,9 @@ test("MeterGrid: a cell under meterCellLine stacks its name, then its value, the
 });
 
 test("MeterGrid: a stat with no percent draws an empty bar line of the bar's height", async () => {
-  assert.equal(declaredValue(rules, ".meter .bar", "height"), "var(--o-size-meter-bar-height)");
-  assert.equal(tokenValue("--o-size-meter-bar-height"), "4px", "the bar's height token is 4px");
-  assert.equal(declaredValue(rules, ".meter .bar", "background"), "var(--o-line-soft)", "the empty line is the track");
+  assert.equal(declaredValue(rules, ".meter .bar", "height"), "var(--vada-size-meter-bar-height)");
+  assert.equal(tokenValue("--vada-size-meter-bar-height"), "4px", "the bar's height token is 4px");
+  assert.equal(declaredValue(rules, ".meter .bar", "background"), "var(--vada-line-soft)", "the empty line is the track");
   await withMeters(
     <>
       <Meter stat={{ label: "up", value: "3", level: "ok" }} series={1} />

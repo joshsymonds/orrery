@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -41,10 +41,12 @@ const scenario: Scenario = {
     const executable = output + "/bin/vada-desktop";
     const version = run(executable, "--version");
     const profile = join(process.env.HOME!, "profile");
-    const entry = readFileSync(join(profile, "share/applications", appId + ".desktop"), "utf8");
+    const entry = readFileSync(join(profile, "share/applications", appId + ".desktop"), "utf8").split("\n");
     assert("private installation",
+      readdirSync(join(output, "bin")).length === 1 &&
       realpathSync(join(profile, "bin/vada-desktop")) === executable &&
-      entry.split("\n").includes("Name=Vada") && entry.split("\n").includes("Exec=" + executable) &&
+      entry.includes("Name=Vada") && entry.includes("Exec=" + executable) &&
+      entry.includes("Icon=" + appId) && entry.includes("StartupWMClass=" + appId) &&
       version === "vada-desktop 1.0.0-" + revision &&
       existsSync(join(profile, "share/icons/hicolor/scalable/apps", appId + ".svg")));
     console.log(executable, version);

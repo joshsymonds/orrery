@@ -93,6 +93,9 @@ test("DesktopLabels authoritative propagation", async t => {
   assert.equal(inbox[0].label, "Review");
   assert.deepEqual(first.titles, ["Review · Vada"]);
   assert.deepEqual(second.titles, ["Review · 2 · Vada"]);
+  a.refreshTitle([{ ...row, label: "Notes · Vada" }]);
+  assert.equal(first.titles.at(-1), "Notes · Vada");
+  assert.equal(document.title, "Notes · Vada");
 });
 
 test("DesktopLabels refusal and external update", async t => {

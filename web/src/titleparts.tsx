@@ -3,6 +3,12 @@ import type { JSX } from "preact";
 import type { Row } from "./rows";
 import { ReplyText } from "./text";
 
+// A conversation or a private tab label may already include the app name.
+export function windowTitle(label: string): string {
+  if (!label) return "Vada";
+  return label === "Vada" || label.endsWith(" · Vada") ? label : `${label} · Vada`;
+}
+
 // lastPathElement is the last element of a directory path, which names the directory in a title.
 export function lastPathElement(path: string): string {
   const parts = path.split("/").filter((part) => part !== "");

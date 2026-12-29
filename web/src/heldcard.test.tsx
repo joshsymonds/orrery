@@ -106,14 +106,14 @@ test("HeldCard: the head names the running thing after its working glyph, with i
     assertSame(body.previousElementSibling, one(container, ".held-head"));
   }));
 
-test("HeldCard OpenColour: the spine and Fold back are on var(--o-ground-open), and Fold back's hover is on var(--o-ground-open-hover)", () =>
+test("HeldCard OpenColour: the spine and Fold back are on var(--vada-ground-open), and Fold back's hover is on var(--vada-ground-open-hover)", () =>
   withDom((container) => {
     card(container);
     one(container, ".held-card > .held-spine");
     one(container, ".held-head > .held-line > button.fold-back");
-    assert.equal(styleDeclaration(".held-spine", "background"), "var(--o-ground-open)");
-    assert.equal(styleDeclaration(".fold-back", "background"), "var(--o-ground-open)");
-    assert.equal(styleDeclaration(".fold-back:hover", "background"), "var(--o-ground-open-hover)");
+    assert.equal(styleDeclaration(".held-spine", "background"), "var(--vada-ground-open)");
+    assert.equal(styleDeclaration(".fold-back", "background"), "var(--vada-ground-open)");
+    assert.equal(styleDeclaration(".fold-back:hover", "background"), "var(--vada-ground-open-hover)");
   }));
 
 test("HeldLayout: the phone's sheet heads with its glyph, its kind word and its title, keeps its X at the right, has no Fold back, and a press on the X calls onClose", () =>

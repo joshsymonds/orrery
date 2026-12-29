@@ -206,8 +206,8 @@ test("HostsWebUnreachable: a pane with Pane.unreachable, and a session on the do
 });
 
 test("HostsWebUnreachable: the unreachable glyph and the offline words are in grey ink, not stopped's tone", () => {
-  assert.equal(styleDeclaration('.glyph[data-state="unreachable"]', "color"), "var(--o-ink-3)", "the glyph is grey ink");
-  assert.equal(styleDeclaration(".unreach", "color"), "var(--o-ink-3)", "the words are grey ink");
+  assert.equal(styleDeclaration('.glyph[data-state="unreachable"]', "color"), "var(--vada-ink-3)", "the glyph is grey ink");
+  assert.equal(styleDeclaration(".unreach", "color"), "var(--vada-ink-3)", "the words are grey ink");
 });
 
 test("HostsWebUnreachable: a card whose host does not answer says it is offline beside its host in its head", async () => {

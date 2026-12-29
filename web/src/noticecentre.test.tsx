@@ -161,13 +161,13 @@ test("NoticeCentre: a row draws its clock in place of its age, and holds no butt
 });
 
 test("NoticeCentre: every row's title is bold, as round 8 draws the centre, and an unread row has the new role's dot, which a read row has not", async () => {
-  assert.equal(styleDeclaration(".notice .t", "font-weight"), "var(--o-font-weight-bold)");
+  assert.equal(styleDeclaration(".notice .t", "font-weight"), "var(--vada-font-weight-bold)");
   assert.equal(
     readFileSync(join(process.cwd(), "web/src/style.css"), "utf8").includes(".notice.flat .t {"),
     false,
     "no rule makes a centre row's title lighter than a stack row's",
   );
-  assert.equal(styleDeclaration(".notice.flat.unread .t::after", "background"), "var(--o-role-new)");
+  assert.equal(styleDeclaration(".notice.flat.unread .t::after", "background"), "var(--vada-role-new)");
   await withCentre({}, (container) => {
     const buttons = rowButtons(container);
     assert.ok(buttons[0].classList.contains("unread"), "the unread row is not marked");

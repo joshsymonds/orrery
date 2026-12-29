@@ -6,7 +6,7 @@ import type { VNode } from "preact";
 // the rows and the directory draw in it.
 export function inboxColumn(content: VNode): VNode {
   return (
-    <div class="inbox" style={{ width: "var(--o-layout-inbox-width)", background: "var(--o-surface-side)" }}>
+    <div class="inbox" style={{ width: "var(--vada-layout-inbox-width)", background: "var(--vada-surface-side)" }}>
       {content}
     </div>
   );

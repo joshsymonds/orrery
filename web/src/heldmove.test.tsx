@@ -230,11 +230,11 @@ const dataMoveRules = rules.filter((rule) => /\[data-move[=\]]/.test(rule.select
 
 const noPreference = "@media (prefers-reduced-motion: no-preference)";
 
-test("PaneMotion motion: every rule that animates a [data-move] selector is inside the no-preference condition and names a --o-move token", () => {
+test("PaneMotion motion: every rule that animates a [data-move] selector is inside the no-preference condition and names a --vada-move token", () => {
   assert.ok(dataMoveRules.length > 0, "style.css animates some [data-move] rule");
   for (const rule of dataMoveRules) {
     assert.ok(rule.within.includes(noPreference), `${rule.selector} is inside ${noPreference}`);
-    assert.match(rule.body, /var\(--o-move-[a-z]+\)/, `${rule.selector} names a --o-move token`);
+    assert.match(rule.body, /var\(--vada-move-[a-z]+\)/, `${rule.selector} names a --vada-move token`);
   }
 });
 
@@ -272,10 +272,10 @@ function frameOf(name: string, stop: string): string {
   return found.body.trim();
 }
 
-// waitingRules are the rules that name var(--o-delay-rise): the card's rise, the sheet's unfold, the chat's return and the necks'
+// waitingRules are the rules that name var(--vada-delay-rise): the card's rise, the sheet's unfold, the chat's return and the necks'
 // draw-back.
 function waitingRules(): Rule[] {
-  return rules.filter((rule) => rule.body.includes("var(--o-delay-rise)"));
+  return rules.filter((rule) => rule.body.includes("var(--vada-delay-rise)"));
 }
 
 const cardRising = '.held-card:is([data-move="open"], [data-move="switch"]';
@@ -286,14 +286,14 @@ const sheetFolding = '.held-sheet:is([data-move="close"], [data-move="leave"])';
 // lineAt is the clip of a card that is only a point on its spine at the open row's height: all six points at --held-aim.
 const lineAt = Array(6)
   .fill(0)
-  .map((_, index) => `${index === 0 || index === 5 ? "0" : "var(--o-space-8)"} var(--held-aim, 0)`)
+  .map((_, index) => `${index === 0 || index === 5 ? "0" : "var(--vada-space-8)"} var(--held-aim, 0)`)
   .join(", ");
 // whole is the clip of the whole card.
-const whole = "0 0, 100% 0, 100% 100%, var(--o-space-8) 100%, var(--o-space-8) 100%, 0 100%";
+const whole = "0 0, 100% 0, 100% 100%, var(--vada-space-8) 100%, var(--vada-space-8) 100%, 0 100%";
 // spineUp is the clip of the spine from the card's top down to the open row's height.
-const spineUp = "0 0, var(--o-space-8) 0, var(--o-space-8) 0, var(--o-space-8) 0, var(--o-space-8) var(--held-aim, 0), 0 var(--held-aim, 0)";
+const spineUp = "0 0, var(--vada-space-8) 0, var(--vada-space-8) 0, var(--vada-space-8) 0, var(--vada-space-8) var(--held-aim, 0), 0 var(--held-aim, 0)";
 // topBand is spineUp with the band across the card's top begun, at no height.
-const topBand = "0 0, 100% 0, 100% 0, var(--o-space-8) 0, var(--o-space-8) var(--held-aim, 0), 0 var(--held-aim, 0)";
+const topBand = "0 0, 100% 0, 100% 0, var(--vada-space-8) 0, var(--vada-space-8) var(--held-aim, 0), 0 var(--held-aim, 0)";
 
 test("HeldMove motion: opening, a line runs from the open row up the card's spine to its top, then the card folds down from the top", () => {
   const unfold = ruleOf(cardRising);
@@ -304,26 +304,26 @@ test("HeldMove motion: opening, a line runs from the open row up the card's spin
   assert.equal(frameOf("held-unfold", "to"), `clip-path: polygon(${whole});`, "the band folds down to the foot");
 });
 
-test("HeldMove motion: the card opens on var(--o-move-state) once the neck has grown, after var(--o-delay-rise), for an open and a switch", () => {
-  assert.equal(animationOf(ruleOf(cardRising)), "held-unfold var(--o-move-state) var(--o-delay-rise) backwards");
+test("HeldMove motion: the card opens on var(--vada-move-state) once the neck has grown, after var(--vada-delay-rise), for an open and a switch", () => {
+  assert.equal(animationOf(ruleOf(cardRising)), "held-unfold var(--vada-move-state) var(--vada-delay-rise) backwards");
 });
 
-test("HeldMove motion: the neck grows out of its row on var(--o-move-press), before the card opens", () => {
+test("HeldMove motion: the neck grows out of its row on var(--vada-move-press), before the card opens", () => {
   const grow = animatedBy("neck-grow");
   assert.equal(grow.length, 1, "one rule grows the necks");
-  assert.equal(animationOf(grow[0]), "neck-grow var(--o-move-press)");
+  assert.equal(animationOf(grow[0]), "neck-grow var(--vada-move-press)");
 });
 
-test("HeldMove motion: folding back, the card folds up into its top, then the line runs down the spine into the row, on var(--o-move-press), before the neck draws back after var(--o-delay-rise)", () => {
+test("HeldMove motion: folding back, the card folds up into its top, then the line runs down the spine into the row, on var(--vada-move-press), before the neck draws back after var(--vada-delay-rise)", () => {
   const fold = ruleOf(cardFolding);
-  assert.equal(animationOf(fold), "held-foldup var(--o-move-press) both", "the card folds on the neck's beat, and holds its end");
+  assert.equal(animationOf(fold), "held-foldup var(--vada-move-press) both", "the card folds on the neck's beat, and holds its end");
   assert.equal(frameOf("held-foldup", "from"), `clip-path: polygon(${whole});`);
   assert.equal(frameOf("held-foldup", "74%"), `clip-path: polygon(${topBand});`, "the band has folded up into the top");
   assert.equal(frameOf("held-foldup", "75%"), `clip-path: polygon(${spineUp});`, "the spine is left");
   assert.equal(frameOf("held-foldup", "to"), `clip-path: polygon(${lineAt});`, "the line has run down into the row");
 });
 
-test("HeldMove motion: the necks draw back var(--o-move-leave) after var(--o-delay-rise), on the rows", () => {
+test("HeldMove motion: the necks draw back var(--vada-move-leave) after var(--vada-delay-rise), on the rows", () => {
   const draw = animatedBy("neck-draw");
   assert.equal(draw.length, 1, "one rule draws the necks back");
   const selector = normalized(draw[0].selector);
@@ -332,40 +332,40 @@ test("HeldMove motion: the necks draw back var(--o-move-leave) after var(--o-del
     /\.inbox [^,]*\.row\b.*?\[data-held\]:is\(\[data-move="close"\], \[data-move="leave"\]\)::before/,
     "the rows draw back",
   );
-  assert.equal(animationOf(draw[0]), "neck-draw var(--o-move-leave) var(--o-delay-rise) both", "the draw-back waits for the card, then runs its own time");
+  assert.equal(animationOf(draw[0]), "neck-draw var(--vada-move-leave) var(--vada-delay-rise) both", "the draw-back waits for the card, then runs its own time");
 });
 
-test("HeldMove motion: the chat pushes over on var(--o-move-press) as the card opens, on the neck's beat", () => {
+test("HeldMove motion: the chat pushes over on var(--vada-move-press) as the card opens, on the neck's beat", () => {
   assert.equal(
     animationOf(ruleOf('.read.held[data-move="open"] > :is(.reader, .send)')),
-    "chat-move var(--o-move-press)",
+    "chat-move var(--vada-move-press)",
     "the chat pushes over with the neck",
   );
 });
 
-test("HeldMove motion: the chat moves back on var(--o-move-layout) after var(--o-delay-rise) when the card folds back", () => {
+test("HeldMove motion: the chat moves back on var(--vada-move-layout) after var(--vada-delay-rise) when the card folds back", () => {
   assert.equal(
     animationOf(ruleOf('.read[data-move="close"] > :is(.reader, .send)')),
-    "chat-move var(--o-move-layout) var(--o-delay-rise) backwards",
+    "chat-move var(--vada-move-layout) var(--vada-delay-rise) backwards",
     "the chat moves back on the layout's time, after the neck has begun to draw back",
   );
 });
 
-test("HeldMove motion: the sheet unfolds from scale(1, 0.15) and var(--o-distance-rise) over var(--o-move-rise) after var(--o-delay-rise), solid at 30%", () => {
+test("HeldMove motion: the sheet unfolds from scale(1, 0.15) and var(--vada-distance-rise) over var(--vada-move-rise) after var(--vada-delay-rise), solid at 30%", () => {
   const unfold = ruleOf(sheetUnfolding);
-  assert.equal(animationOf(unfold), "sheet-unfold var(--o-move-rise) var(--o-delay-rise) backwards", "the sheet unfolds over the rise's time, after the delay");
+  assert.equal(animationOf(unfold), "sheet-unfold var(--vada-move-rise) var(--vada-delay-rise) backwards", "the sheet unfolds over the rise's time, after the delay");
   const from = frameOf("sheet-unfold", "from");
-  assert.ok(from.includes("translateY(calc(-1 * var(--o-distance-rise))) scale(1, 0.15)"), "the sheet starts scale(1, 0.15), var(--o-distance-rise) up");
+  assert.ok(from.includes("translateY(calc(-1 * var(--vada-distance-rise))) scale(1, 0.15)"), "the sheet starts scale(1, 0.15), var(--vada-distance-rise) up");
   assert.equal(frameOf("sheet-unfold", "30%"), "opacity: 1;", "the sheet is solid at 30%");
 });
 
-test("HeldMove motion: the sheet folds over var(--o-move-fold), and is solid until 70% of the way out", () => {
-  assert.equal(animationOf(ruleOf(sheetFolding)), "sheet-fold var(--o-move-fold) both", "the sheet folds over the fold's time, and holds its end");
+test("HeldMove motion: the sheet folds over var(--vada-move-fold), and is solid until 70% of the way out", () => {
+  assert.equal(animationOf(ruleOf(sheetFolding)), "sheet-fold var(--vada-move-fold) both", "the sheet folds over the fold's time, and holds its end");
   assert.equal(frameOf("sheet-fold", "70%"), "opacity: 1;", "the sheet is solid at 70%");
-  assert.ok(frameOf("sheet-fold", "to").includes("translateY(calc(-1 * var(--o-distance-rise))) scale(1, 0.15)"), "the sheet folds up to scale(1, 0.15)");
+  assert.ok(frameOf("sheet-fold", "to").includes("translateY(calc(-1 * var(--vada-distance-rise))) scale(1, 0.15)"), "the sheet folds up to scale(1, 0.15)");
 });
 
-test("HeldMove motion: every rule that waits for var(--o-delay-rise) holds its first frame, with animation fill backwards or both", () => {
+test("HeldMove motion: every rule that waits for var(--vada-delay-rise) holds its first frame, with animation fill backwards or both", () => {
   const waiting = waitingRules();
   assert.deepEqual(
     waiting.map(keyframesOf).sort(),
@@ -377,7 +377,7 @@ test("HeldMove motion: every rule that waits for var(--o-delay-rise) holds its f
   }
 });
 
-test("HeldMove motion: every rule that waits for var(--o-delay-rise) is inside prefers-reduced-motion: no-preference", () => {
+test("HeldMove motion: every rule that waits for var(--vada-delay-rise) is inside prefers-reduced-motion: no-preference", () => {
   for (const rule of waitingRules()) {
     assert.ok(rule.within.includes(noPreference), `${rule.selector} is inside ${noPreference}`);
   }

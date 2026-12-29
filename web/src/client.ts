@@ -13,7 +13,7 @@ import { Usage } from "./gen/vada/v1/usage_pb";
 import { createOutbox, type OutboxClock } from "./outbox";
 import { realClock } from "./seen";
 
-// The server requires a client header and records its value on prompts. Keep the same wire identity across releases.
+// The server requires a client header and records its value on prompts.
 const clientHeader = "X-Vada-Client";
 const clientValue = "vada web";
 

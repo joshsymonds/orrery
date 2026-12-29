@@ -16,7 +16,7 @@ const sender = { ...profile, window: "w", topLevel: true, authorized: true, orig
 const live = rowTarget({ kind: "pane", id: "%2", host: "one", archiveId: "session-a" });
 const saved = rowTarget({ kind: "session", id: "session-a", host: "", archiveId: "session-a" });
 const state: Workspace = {
-  // An existing profile carries the installed desktop ID even when the display name changes.
+  // Pin the saved workspace identity independently of the renderer constant.
   ...profile, version: 1, appId: "io.github.joshsymonds.Vada", revision: 3,
   windows: [{
     id: "w", selected: "t", pins: ["t"], recent: [],
@@ -52,7 +52,7 @@ test("DesktopContract identity round trip", () => {
 test("DesktopContract invalid boundary", () => {
   const update = { ...envelope, kind: "update", revision: 3, next: state.windows[0] };
   assert.ok(validCommand(update, sender));
-  for (const patch of [{ version: 2 }, { window: "other" }, { profile: "other" }, { service: "other" },
+  for (const patch of [{ version: 2 }, { appId: "other" }, { window: "other" }, { profile: "other" }, { service: "other" },
     { revision: -1 }, { kind: "exec" }, { extra: true }, { next: { ...update.next, selected: "lost" } }]) {
     assert.equal(validCommand({ ...update, ...patch }, sender), false);
   }
@@ -60,6 +60,8 @@ test("DesktopContract invalid boundary", () => {
     assert.equal(validCommand(update, { ...sender, ...patch }), false);
   }
   assert.equal(validWorkspace({ ...state, version: 0 }, profile), false);
+  assert.equal(validWorkspace({ ...state, appId: "other" }, profile), false);
+  assert.equal(validEvent({ ...envelope, appId: "other", kind: "snapshot", state }, sender), false);
   const invalid = structuredClone(state);
   invalid.windows[0].tabs[0].panes[1].opacity = 2;
   assert.equal(validEvent({ ...envelope, kind: "snapshot", state: invalid }, sender), false);

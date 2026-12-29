@@ -24,7 +24,7 @@ export interface PaneProps {
 
 function TintControl({tint, change}: {tint: string; change: (color: string) => void}) {
   const [draft, setDraft] = useState<string>();
-  const [base] = useState(() => window.getComputedStyle(document.documentElement).getPropertyValue("--o-palette-base").trim());
+  const [base] = useState(() => window.getComputedStyle(document.documentElement).getPropertyValue("--vada-palette-base").trim());
   return <div class="dt-tint-control">
     <label>Tint<input type="color" aria-label="Tint color" value={tint || base}
       onInput={e => change(e.currentTarget.value)} /></label>

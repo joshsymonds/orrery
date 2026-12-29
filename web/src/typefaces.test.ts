@@ -51,8 +51,8 @@ test("TypeFaces: style.css declares Vada Mono at 400 normal, 700 normal and 400 
 
 const systemUrl = new URL("../visual/system/SYSTEM.md", import.meta.url);
 
-// codeLevel is the font code text takes: the --o-type-code token, Vada Mono at 13/18.
-const codeLevel = "var(--o-type-code)";
+// codeLevel is the font code text takes: the --vada-type-code token, Vada Mono at 13/18.
+const codeLevel = "var(--vada-type-code)";
 
 // styleRules is every rule of style.css with comments removed: its selectors, and its declarations by property.
 function styleRules(): { selectors: string[]; declarations: Map<string, string> }[] {

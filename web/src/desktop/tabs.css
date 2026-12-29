@@ -3,13 +3,13 @@
   --dt-size:18px;
   --dt-small:max(13px, calc(var(--dt-size) - 3px));
   --dt-caption:max(12px, calc(var(--dt-size) - 5px));
-  --o-type-body-line:calc(var(--dt-size) + 8px);
-  --o-type-body:400 var(--dt-size)/var(--o-type-body-line) var(--o-font-inter);
-  --o-type-small:400 var(--dt-small)/1.35 var(--o-font-inter);
-  --o-type-code:400 var(--dt-small)/1.35 var(--o-font-mono);
-  --o-type-label:700 var(--dt-caption)/1.3 var(--o-font-mono);
-  --o-type-title:700 calc(var(--dt-size) + 3px)/1.35 var(--o-font-inter);
-  font:var(--o-type-body);
+  --vada-type-body-line:calc(var(--dt-size) + 8px);
+  --vada-type-body:400 var(--dt-size)/var(--vada-type-body-line) var(--vada-font-inter);
+  --vada-type-small:400 var(--dt-small)/1.35 var(--vada-font-inter);
+  --vada-type-code:400 var(--dt-small)/1.35 var(--vada-font-mono);
+  --vada-type-label:700 var(--dt-caption)/1.3 var(--vada-font-mono);
+  --vada-type-title:700 calc(var(--dt-size) + 3px)/1.35 var(--vada-font-inter);
+  font:var(--vada-type-body);
 }
 .dt-workspace .panes[data-inbox="list"] { grid-template-columns:minmax(0,1fr); }
 /* Retain each open transcript's layout at the workspace size. Switching tabs
@@ -23,8 +23,8 @@
 .dt-pane { min-width:0; height:100%; overflow:hidden; }
 .dt-bar {
   position:relative; z-index:5; display:flex; align-items:center; gap:5px; padding:0 10px;
-  height:max(52px, calc(var(--dt-size,18px) * 2.5 + 7px)); flex:none; user-select:none; background:color-mix(in srgb,var(--o-surface-side) 70%,transparent);
-  border-top:1px solid var(--o-line-firm); color:var(--o-ink-2);
+  height:max(52px, calc(var(--dt-size,18px) * 2.5 + 7px)); flex:none; user-select:none; background:color-mix(in srgb,var(--vada-surface-side) 70%,transparent);
+  border-top:1px solid var(--vada-line-firm); color:var(--vada-ink-2);
 }
 .dt-bar button {
   display:flex; align-items:center; justify-content:center; background:transparent; color:inherit;
@@ -42,12 +42,12 @@
   background:#abaece91; border-radius:4px;
 }
 .dt-bar .dt-pins { flex:none; max-width:32%; }
-.dt-bar .dt-pins:not(:empty) { padding-right:8px; border-right:1px solid var(--o-line-firm); }
+.dt-bar .dt-pins:not(:empty) { padding-right:8px; border-right:1px solid var(--vada-line-firm); }
 /* Reserve room for history and waiting even when they disappear. The tab viewport
    must not resize or lose its scroll offset as the selected conversation changes. */
 .dt-bar .dt-actions {
   display:flex; align-items:center; justify-content:flex-end; gap:inherit;
-  font:var(--o-type-small); flex:1 0 calc(118px + 9em); min-width:0;
+  font:var(--vada-type-small); flex:1 0 calc(118px + 9em); min-width:0;
 }
 .dt-actions > button { white-space:nowrap; flex:none; }
 .dt-actions:has([aria-label="Go back"]:disabled):has([aria-label="Go forward"]:disabled) > :disabled { display:none; }
@@ -57,13 +57,13 @@
   color:#c3c6da; border-left:3px solid var(--tab-color,transparent);
   background:color-mix(in srgb,var(--tab-color,transparent) 13%,transparent);
 }
-.dt-bar .dt-tab:hover { background:color-mix(in srgb,var(--tab-color,var(--o-role-primary)) 22%,transparent); }
+.dt-bar .dt-tab:hover { background:color-mix(in srgb,var(--tab-color,var(--vada-role-primary)) 22%,transparent); }
 /* The selected tab keeps its shape even when the window loses focus or a
    waiting tab glows. Inset decoration leaves the strip geometry unchanged. */
 .dt-bar .dt-tab:has([aria-selected=true]) {
   --selected-accent:var(--tab-color,#b4bcff);
   color:white;
-  background:color-mix(in srgb,var(--selected-accent) 27%,var(--o-surface-side));
+  background:color-mix(in srgb,var(--selected-accent) 27%,var(--vada-surface-side));
   outline:1px solid var(--selected-accent);
   outline-offset:-1px;
   border-radius:16px 8px 8px; border-left-color:transparent;
@@ -86,24 +86,24 @@
 .dt-bar .dt-lines b,.dt-bar small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .dt-bar .dt-lines b { color:var(--tab-color,inherit); font-size:var(--dt-small,15px); font-family:var(--heading-face); font-weight:700; letter-spacing:-.01em; }
 .dt-bar .dt-tab [aria-selected=true] .dt-lines b { font-weight:900; color:#fffef7; }
-.dt-bar .dt-lines small { color:var(--o-ink-2); }
-.dt-bar [aria-selected=true] .dt-lines small { color:var(--o-ink-1); }
-.dt-bar small { color:#afb5cf; font:var(--dt-caption,13px)/1.25 var(--o-font-mono); }
+.dt-bar .dt-lines small { color:var(--vada-ink-2); }
+.dt-bar [aria-selected=true] .dt-lines small { color:var(--vada-ink-1); }
+.dt-bar small { color:#afb5cf; font:var(--dt-caption,13px)/1.25 var(--vada-font-mono); }
 .dt-bar .dt-tab > button:last-child:not([role]) { opacity:0; min-width:22px; height:22px; margin-right:6px; }
 .dt-bar .dt-tab:is(:hover,:focus-within,:has([aria-selected=true])) > button:last-child:not([role]) { opacity:1; }
 .dt-bar .dt-tab i { width:6px; height:6px; border-radius:50%; background:#efc979; flex:none; }
 /* Badge the conversation icon without changing the space available for its title. */
-.dt-bar .dt-tab:not([data-pinned]) i { position:absolute; left:25px; bottom:calc(50% - 12px); outline:1.5px solid var(--o-surface-side); }
+.dt-bar .dt-tab:not([data-pinned]) i { position:absolute; left:25px; bottom:calc(50% - 12px); outline:1.5px solid var(--vada-surface-side); }
 /* Only the glow fades. Titles, unread dots and conversation text stay steady. */
-.dt-bar .dt-tab[data-unread] i { width:9px; height:9px; background:var(--o-role-ref); }
+.dt-bar .dt-tab[data-unread] i { width:9px; height:9px; background:var(--vada-role-ref); }
 .dt-bar .dt-tab[data-stopped] i {
   width:10px; height:10px; border-radius:2px; box-sizing:border-box;
-  border:2px solid var(--o-ink-2); background:var(--o-surface-well);
+  border:2px solid var(--vada-ink-2); background:var(--vada-surface-well);
 }
-.dt-bar .dt-tab[data-stopped][data-unread] i { border-color:var(--o-role-ref); background:var(--o-role-ref); }
+.dt-bar .dt-tab[data-stopped][data-unread] i { border-color:var(--vada-role-ref); background:var(--vada-role-ref); }
 .dt-bar .dt-tab[data-waiting] i {
-  background:var(--o-state-waiting);
-  box-shadow:0 0 0 2px var(--o-role-attention-line),0 0 9px var(--o-state-waiting);
+  background:var(--vada-state-waiting);
+  box-shadow:0 0 0 2px var(--vada-role-attention-line),0 0 9px var(--vada-state-waiting);
 }
 .dt-bar .dt-tab[data-waiting]::before,
 .dt-view:not([hidden]) .dt-pane[data-waiting] .desktop-panel::after {
@@ -111,12 +111,12 @@
 }
 .dt-bar .dt-tab[data-waiting]::before {
   inset:0 0 0 -3px; border-radius:inherit;
-  box-shadow:inset 0 0 0 1px var(--o-state-waiting),inset 0 0 16px var(--o-role-attention-line);
+  box-shadow:inset 0 0 0 1px var(--vada-state-waiting),inset 0 0 16px var(--vada-role-attention-line);
 }
 .dt-view:not([hidden]) .dt-pane[data-waiting] .desktop-panel::after {
   inset:0 0 auto; height:26px; z-index:5;
-  background:linear-gradient(var(--o-role-attention-line),transparent);
-  border-top:2px solid var(--o-state-waiting);
+  background:linear-gradient(var(--vada-role-attention-line),transparent);
+  border-top:2px solid var(--vada-state-waiting);
 }
 @media (prefers-reduced-motion:no-preference) {
   .dt-bar .dt-tab[data-waiting]::before,
@@ -133,24 +133,24 @@
 .dt-bar [data-pinned]::after { content:"◆"; font-size:8px; line-height:1; position:absolute; top:3px; right:4px; pointer-events:none; }
 .dt-bar [data-pinned] i { position:absolute; bottom:6px; right:4px; }
 .dt-bar .dt-popup,.dt-bar .dt-undo {
-  position:absolute; right:8px; font:var(--o-type-small); bottom:calc(100% + 6px); background:var(--o-surface-raised); color:var(--o-ink-1);
-  border:1px solid var(--o-line-firm); border-radius:10px; box-shadow:0 12px 32px #0006; padding:10px;
+  position:absolute; right:8px; font:var(--vada-type-small); bottom:calc(100% + 6px); background:var(--vada-surface-raised); color:var(--vada-ink-1);
+  border:1px solid var(--vada-line-firm); border-radius:10px; box-shadow:0 12px 32px #0006; padding:10px;
 }
 .dt-bar .dt-popup { display:grid; gap:4px; max-height:min(85vh, calc(100dvh - 100% - 16px)); overflow:auto; width:min(410px,calc(100vw - 16px)); grid-template-columns:minmax(0,1fr); }
 .dt-bar .dt-popup button { justify-content:space-between; gap:10px; text-align:left; height:auto; min-height:34px; overflow-wrap:anywhere; }
 .dt-bar .dt-popup input { min-width:0; padding:8px; font:inherit; }
-.dt-bar .dt-popup input::placeholder { color:var(--o-ink-3); }
+.dt-bar .dt-popup input::placeholder { color:var(--vada-ink-3); }
 .dt-bar .dt-popup strong { padding:4px 6px; }
 .dt-bar .dt-popup[role=dialog] button:has(small) { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; padding:7px; }
 .dt-bar .dt-popup[role=dialog] button:has(.tab-key) { grid-template-columns:24px minmax(0,1fr); column-gap:8px; }
 .dt-bar .dt-popup .tab-key { grid-row:1 / 3; align-self:center; }
 .dt-bar .dt-popup .tab-key svg { display:block; }
 .dt-bar .dt-popup .tab-key ~ small { grid-column:2; }
-.dt-bar .dt-popup[role=dialog] small { white-space:normal; overflow-wrap:anywhere; color:var(--o-ink-3); }
-.dt-bar .dt-size { display:flex; align-items:center; flex-wrap:wrap; padding:6px; gap:4px; border-block:1px solid var(--o-line-firm); }
+.dt-bar .dt-popup[role=dialog] small { white-space:normal; overflow-wrap:anywhere; color:var(--vada-ink-3); }
+.dt-bar .dt-size { display:flex; align-items:center; flex-wrap:wrap; padding:6px; gap:4px; border-block:1px solid var(--vada-line-firm); }
 .dt-bar .dt-size span { margin-right:auto; }
-.dt-bar .dt-size button { justify-content:center; background:var(--o-surface-well); min-width:34px; }
-.dt-bar .dt-size button:hover:not([aria-disabled=true]) { background:var(--o-surface-pressed); }
+.dt-bar .dt-size button { justify-content:center; background:var(--vada-surface-well); min-width:34px; }
+.dt-bar .dt-size button:hover:not([aria-disabled=true]) { background:var(--vada-surface-pressed); }
 .dt-bar .dt-size button[aria-label="Reset text size"] { min-width:5em; }
 @media(max-width:940px) {
   .dt-bar { gap:1px; padding-inline:5px; }
@@ -172,10 +172,10 @@
   bottom:calc(100% + 3px); right:50%; transform:translateX(50%);
   min-height:28px; height:28px; padding:0 12px; line-height:1.1; white-space:nowrap;
 }
-.dt-bar button.dt-undo:hover:not(:disabled) { background:var(--o-surface-pressed); }
+.dt-bar button.dt-undo:hover:not(:disabled) { background:var(--vada-surface-pressed); }
 
 .dt-bar > button { flex:none; white-space:nowrap; }
-.dt-bar > button[aria-label="Search open tabs"] { gap:4px; padding-inline:5px; min-width:calc(30px + 3ch); font:var(--o-type-small); font-variant-numeric:tabular-nums; }
+.dt-bar > button[aria-label="Search open tabs"] { gap:4px; padding-inline:5px; min-width:calc(30px + 3ch); font:var(--vada-type-small); font-variant-numeric:tabular-nums; }
 @media(max-width:580px) {
   .dt-bar .dt-tab .dt-lines b { font-size:14px; }
   .dt-bar .dt-tab [role=tab] { gap:5px; padding-left:5px; }
@@ -185,10 +185,10 @@
 .dt-bar .dt-waiting-list button span { font-weight:600; }
 .dt-bar .dt-waiting-list small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .dt-bar .dt-waiting {
-  gap:5px; padding:0 8px; color:var(--o-state-waiting);
-  background:var(--o-role-attention-fill); font:var(--o-type-small);
+  gap:5px; padding:0 8px; color:var(--vada-state-waiting);
+  background:var(--vada-role-attention-fill); font:var(--vada-type-small);
 }
-.dt-bar .dt-waiting[aria-expanded=true] { box-shadow:inset 0 0 0 1px var(--o-role-attention-line); }
+.dt-bar .dt-waiting[aria-expanded=true] { box-shadow:inset 0 0 0 1px var(--vada-role-attention-line); }
 @media (max-width:940px) {
   .dt-bar .dt-waiting span { display:none; }
 }

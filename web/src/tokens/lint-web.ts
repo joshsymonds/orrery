@@ -25,7 +25,7 @@ interface TokenSet {
 }
 
 let tokenSet: TokenSet | undefined;
-// The --o- names tokens.css defines, the two page breakpoints tokens.json's layout names, and the container breakpoints
+// The --vada- names tokens.css defines, the two page breakpoints tokens.json's layout names, and the container breakpoints
 // it names: the conversation head's own width and the meter cell's line.
 function tokens(): TokenSet {
   if (tokenSet === undefined) {
@@ -33,7 +33,7 @@ function tokens(): TokenSet {
       layout: { breakpointPhone: number; breakpointNarrow: number; breakpointHeadNarrow: number; meterCellLine: number };
     };
     tokenSet = {
-      defined: new Set([...read("web/src/tokens.css").matchAll(/(--o-[a-z0-9-]+)\s*:/g)].map((m) => m[1])),
+      defined: new Set([...read("web/src/tokens.css").matchAll(/(--vada-[a-z0-9-]+)\s*:/g)].map((m) => m[1])),
       breakpoints: new Set([layout.breakpointPhone, layout.breakpointNarrow]),
       containerBreakpoints: new Set([layout.breakpointHeadNarrow, layout.meterCellLine]),
     };
@@ -54,7 +54,7 @@ const STRICT: readonly (readonly [RegExp, string])[] = [
   [/\bfont-size\s*:/, "font-size: set font to a type token"],
   [FAMILY, "font-family: set font to a type token, whose family is Inter or Vada Mono"],
   [/\bline-height\s*:/, "line-height: the type token carries it"],
-  [/\bfont-weight\s*:(?!\s*var\()/, "a raw font-weight: use --o-font-weight-*"],
+  [/\bfont-weight\s*:(?!\s*var\()/, "a raw font-weight: use --vada-font-weight-*"],
   [/\bletter-spacing\s*:(?!\s*(var\(|0(?![.\d])|normal))/, "raw letter-spacing: use the label's tracking"],
   [/\bopacity\s*:\s*0?\.\d/, "dimming with opacity: draw it in a lower ink instead"],
   [/\bz-index\s*:(?!\s*var\()/, "a raw z-index: use a layer token"],
@@ -102,11 +102,11 @@ export function lintCss(file: string, css: string): Problem[] {
     }
     for (const [pattern, reason] of STRICT) if (pattern.test(text)) fail(line, reason);
     if (NAMED.test(text)) fail(line, "a named colour: name a token");
-    for (const [, name] of text.matchAll(/var\((--o-[a-z0-9-]+)/g)) {
-      if (name.startsWith("--o-palette-")) fail(line, `${name}: a component never names a hue, only a role, an ink or a line`);
+    for (const [, name] of text.matchAll(/var\((--vada-[a-z0-9-]+)/g)) {
+      if (name.startsWith("--vada-palette-")) fail(line, `${name}: a component never names a hue, only a role, an ink or a line`);
       else if (!defined.has(name)) fail(line, `${name} is not a token`);
     }
-    for (const [, name, comma] of text.matchAll(/var\((--(?!o-)[a-z0-9-]+)(\s*,)?/g)) {
+    for (const [, name, comma] of text.matchAll(/var\((--(?!vada-)[a-z0-9-]+)(\s*,)?/g)) {
       // A local variable is set in this sheet, or read with a fallback (the markup sets it).
       if (!comma && !new RegExp(`(?<![\\w-])${name}\\s*:`).test(sheet)) fail(line, `${name} is read and never set`);
     }

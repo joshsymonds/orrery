@@ -5,7 +5,7 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .desktop-surface { flex: 1; }
 .desktop-panel { display: flex; flex-direction: column; container: panel / inline-size; }
 .desktop-tint { position: absolute; inset: 0; overflow: hidden; }
-.desktop-tint { background: var(--o-surface-page); pointer-events: none; }
+.desktop-tint { background: var(--vada-surface-page); pointer-events: none; }
 .desktop-content { position:relative; min-height:0; flex: 1; overflow: auto; }
 /* Keep project actions inside the pane, above the native tab strip. */
 .desktop-content .starter-scrim { position: absolute; }
@@ -24,12 +24,12 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
   .desktop-content .read > .reader { flex: 1; min-height: 0; overflow-y: auto; }
 }
 
-.dt-pane .inbox .row > .glyph { margin-top:calc((var(--o-type-body-line) - var(--o-size-glyph)) / 2); }
-.dt-pane .inbox .row > .dot { margin-top:calc((var(--o-type-body-line) - var(--o-size-dot)) / 2); }
+.dt-pane .inbox .row > .glyph { margin-top:calc((var(--vada-type-body-line) - var(--vada-size-glyph)) / 2); }
+.dt-pane .inbox .row > .dot { margin-top:calc((var(--vada-type-body-line) - var(--vada-size-dot)) / 2); }
 .dt-pane .list { grid-template-columns:minmax(0,1fr); }
 .dt-pane .inbox-head { flex-wrap:wrap; }
-.dt-pane .send .dock { padding-inline:0; padding-bottom:var(--o-space-16); }
-.dt-pane .dock-input button.go { height:max(32px, var(--o-type-body-line)); width:max(32px, var(--o-type-body-line)); }
+.dt-pane .send .dock { padding-inline:0; padding-bottom:var(--vada-space-16); }
+.dt-pane .dock-input button.go { height:max(32px, var(--vada-type-body-line)); width:max(32px, var(--vada-type-body-line)); }
 .dt-pane .reader:not(:has(.gut:not(:empty))) .t,
 .dt-view[data-split] .reader .t { grid-template-columns:minmax(0,1fr); }
 .dt-pane .reader:not(:has(.gut:not(:empty))) .t > .gut,
@@ -44,7 +44,7 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-pane .panes[data-desktop-list="sidebar"] { --inbox-track:clamp(300px, 27cqw, 420px); }
 .dt-pane .panes[data-desktop-list] > .list[hidden] { display:none; }
 .dt-pane .panes[data-inbox=list] .list { padding-inline:clamp(0px,4cqw,80px); border:none; }
-.dt-pane .inbox-head .name { font:var(--o-type-title); text-transform:none; letter-spacing:normal; }
+.dt-pane .inbox-head .name { font:var(--vada-type-title); text-transform:none; letter-spacing:normal; }
 .dt-pane .inbox-head { padding-block:16px; }
 .dt-pane .inbox .row { padding-block:10px; }
 .dt-pane .inbox .row .title { font-weight:560; }
@@ -55,32 +55,32 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
   .dt-pane .panes[data-desktop-list=sidebar] { --inbox-track:0px; }
   .dt-pane .panes[data-desktop-list=sidebar] > .list {
     position:absolute; inset:0 auto 0 0; width:min(360px,100%); z-index:10;
-    display:flex; background:var(--o-surface-side); box-shadow:8px 0 20px #0005; overflow:auto;
+    display:flex; background:var(--vada-surface-side); box-shadow:8px 0 20px #0005; overflow:auto;
   }
   .dt-pane .list .inbox { min-width:0; }
   .dt-pane .panes[data-inbox=list] .list { padding-inline:0; }
 }
-.dt-pane .dt-head { min-height:var(--head-height,0); flex:none; border-bottom:1px solid var(--o-line-soft); z-index:4; position:relative; }
+.dt-pane .dt-head { min-height:var(--head-height,0); flex:none; border-bottom:1px solid var(--vada-line-soft); z-index:4; position:relative; }
 .dt-pane .dt-head > .title-row {
   display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; white-space:normal;
-  padding:6px clamp(12px, 2cqw, 28px); border:none; min-height:46px; font:var(--o-type-small);
+  padding:6px clamp(12px, 2cqw, 28px); border:none; min-height:46px; font:var(--vada-type-small);
 }
 .dt-head .dt-directory {
   flex:0 1 auto; min-width:0; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .dt-pane .dt-head > .title-row .dt-name {
-  color:var(--tab-color,inherit); font:var(--o-type-body); font-weight:650;
+  color:var(--tab-color,inherit); font:var(--vada-type-body); font-weight:650;
   min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere;
 }
 .dt-head .dt-directory {
-  font:var(--o-type-code); color:var(--tab-color,#a6d4ff); border:none; background:none; padding:0;
+  font:var(--vada-type-code); color:var(--tab-color,#a6d4ff); border:none; background:none; padding:0;
   text-align:left; direction:rtl; unicode-bidi:plaintext; opacity:1;
 }
 .dt-directory:enabled { cursor:pointer; }
 .dt-directory:enabled:hover { text-decoration:underline; }
-.dt-head .dt-offline { color:var(--o-role-bad); }
+.dt-head .dt-offline { color:var(--vada-role-bad); }
 .dt-head .title-row .machine-band {
-  display:contents; font:inherit; color:var(--o-ink-2);
+  display:contents; font:inherit; color:var(--vada-ink-2);
 }
 .dt-head .title-row .machine-band .machine-lead { min-width:0; max-width:100%; flex-wrap:wrap; overflow-wrap:anywhere; }
 .dt-head .machine-band .pane-strip-host { min-width:0; max-width:100%; flex-wrap:wrap; }
@@ -110,18 +110,18 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
    shared dock's focus-within rule is loaded later. */
 .dt-pane .dock .dock-box { border:none; border-radius:0; background:none; box-shadow:none; }
 .dt-pane .dock-box .dock-input {
-  padding:9px 12px; background:color-mix(in srgb,var(--o-surface-well) 76%,transparent);
-  border:1px solid var(--o-line-firm); border-radius:12px; align-items:center;
+  padding:9px 12px; background:color-mix(in srgb,var(--vada-surface-well) 76%,transparent);
+  border:1px solid var(--vada-line-firm); border-radius:12px; align-items:center;
 }
 .dt-pane .dock-box.focused .dock-input { border-color:#baaff68c; }
-.dt-pane .dock-input textarea { background:none; font:var(--o-type-body); }
+.dt-pane .dock-input textarea { background:none; font:var(--vada-type-body); }
 .dt-pane .dock-input .go { border-radius:9px; }
 .dt-pane .dock-box:is([data-state=idle],[data-state=done]) .statebar:not(:has(button)) { display:none; }
 .dt-pane .dock-box .statebar { padding:6px 8px 6px 13px; border:none; background:none; }
 
 .desktop-options {
-  position:fixed; inset:auto; margin:0; color:var(--o-ink-1); font:var(--o-type-small);
-  border:1px solid var(--o-line-firm); background:var(--o-surface-raised); border-radius:12px;
+  position:fixed; inset:auto; margin:0; color:var(--vada-ink-1); font:var(--vada-type-small);
+  border:1px solid var(--vada-line-firm); background:var(--vada-surface-raised); border-radius:12px;
   width:min(370px,calc(100vw - 16px)); max-height:calc(100vh - 88px); overflow:auto;
   box-shadow:0 16px 48px #0007; padding:12px;
 }
@@ -131,14 +131,14 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
   padding:7px 10px; border:0; border-radius:7px; min-height:34px; color:inherit; background:none;
   font:inherit; text-align:left; cursor:pointer;
 }
-.desktop-options button:hover, .desktop-options select { background:var(--o-surface-well); }
+.desktop-options button:hover, .desktop-options select { background:var(--vada-surface-well); }
 .desktop-options select, .desktop-options input { appearance:auto; }
 .desktop-options label, .dt-options-title { display:flex; align-items:center; gap:8px; padding-left:8px; }
 .dt-options-title { font-weight:600; justify-content:space-between; }
 .desktop-options input { min-width:0; flex:1; accent-color:#bfa6ff; }
 .desktop-options output { min-width:4ch; }
 .dt-tint-control { display:flex; align-items:center; gap:8px; }
-.dt-tint-control input { border:1px solid var(--o-line-firm); border-radius:7px; background:var(--o-surface-well); height:34px; }
+.dt-tint-control input { border:1px solid var(--vada-line-firm); border-radius:7px; background:var(--vada-surface-well); height:34px; }
 .dt-tint-control input[type=color] { flex:none; width:38px; padding:2px; cursor:pointer; }
 .dt-tint-control input[type=text] { padding:0 6px; color:inherit; font:inherit; font-family:monospace; }
 .dt-view[data-split] { position:relative; --ratio:clamp(min(280px,50%),var(--preview,var(--split)),max(50%,100% - 280px)); }
@@ -148,7 +148,7 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
   position:absolute; left:var(--ratio); top:0; bottom:0; width:11px; margin-left:-5.5px;
   z-index:3; cursor:col-resize; touch-action:none;
 }
-.dt-divider::before,.dt-divider::after { content:""; position:absolute; inset:0 5px; background:var(--o-line-firm); }
+.dt-divider::before,.dt-divider::after { content:""; position:absolute; inset:0 5px; background:var(--vada-line-firm); }
 .dt-divider::after { inset:calc(50% - 26px) 4px; background:#9999bc; border-radius:4px; }
 .dt-divider:is(:hover,:active)::after { background:#d1baff; }
 .dt-workspace :is(.reader,.inbox-rows,.dt-popup) {
@@ -159,9 +159,9 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 }
 
 .dt-pane .inbox .dir { background:transparent; border-radius:0; }
-.dt-pane .dir-head { border-bottom:1px solid var(--o-line-soft); padding-block:6px; }
+.dt-pane .dir-head { border-bottom:1px solid var(--vada-line-soft); padding-block:6px; }
 .dt-pane .dir-head .proj:has(.path:not(:empty)) .project-name { display:none; }
-.dt-pane .dir-head .proj .path { color:#accff8; font:var(--o-type-code); }
+.dt-pane .dir-head .proj .path { color:#accff8; font:var(--vada-type-code); }
 .dt-pane .dir-head .proj > .icon { grid-row:1; }
 .dt-pane .inbox .row { border-bottom:1px solid #b4bded12; }
 .dt-head .machine-band .pane-strip-host .icon { width:16px; height:16px; min-height:0; }
@@ -211,5 +211,5 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-pane .dt-head > .title-row .dt-name, .dt-pane .dt-head > .title-row .dt-directory { min-height:0; }
 .dt-pane .dt-head > .title-row .dt-name { line-height:1.4; }
 .dt-pane .dt-head > .title-row .acts .btn.more { height:32px; width:32px; min-height:32px; }
-.dt-pane .dt-head > .title-row .acts .btn.more:hover { background:var(--o-surface-raised); }
+.dt-pane .dt-head > .title-row .acts .btn.more:hover { background:var(--vada-surface-raised); }
 .dt-pane .dock-input button.go { min-height:0; }

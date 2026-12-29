@@ -17,11 +17,11 @@ test("AskStyle: a question's options take the Ask's own grid", () => {
 });
 
 test("InboxStyle: at phone width the fold line takes the touch height", () => {
-  assert.equal(declaredValue(phone, ".fold-line", "min-height"), "var(--o-size-control-touch)");
+  assert.equal(declaredValue(phone, ".fold-line", "min-height"), "var(--vada-size-control-touch)");
 });
 
 test("LineStyle: a refused call's line takes the bad role", () => {
-  assert.equal(declaredValue(rules, ".inote.error", "color"), "var(--o-role-bad)");
+  assert.equal(declaredValue(rules, ".inote.error", "color"), "var(--vada-role-bad)");
 });
 
 test("TitleRow: the row's first line never wraps: back, crumbs, state and commands share it", () => {
@@ -59,22 +59,22 @@ test("TitleRow: no rule is left for the mark and count the title row no longer d
 });
 
 test("TitleRow: a project's name, in the inbox and in a title row, takes one class: bold body type in the place colour", () => {
-  assert.equal(declaredValue(rules, ".project-name", "color"), "var(--o-role-place)");
-  assert.equal(declaredValue(rules, ".project-name", "font"), "var(--o-type-body)");
-  assert.equal(declaredValue(rules, ".project-name", "font-weight"), "var(--o-font-weight-bold)");
+  assert.equal(declaredValue(rules, ".project-name", "color"), "var(--vada-role-place)");
+  assert.equal(declaredValue(rules, ".project-name", "font"), "var(--vada-type-body)");
+  assert.equal(declaredValue(rules, ".project-name", "font-weight"), "var(--vada-font-weight-bold)");
   assert.equal(css.includes(".dir-head .nm"), false, "the inbox's name has no rule of its own");
 });
 
 test("TitleRow: at the desk a conversation's title is one step down the type scale from the title type: bold body", () => {
   const desk = rulesOf(phoneBlocks.outside);
   const here = ".convo-head > .title-row .crumb.here";
-  assert.equal(declaredValue(desk, here, "font"), "var(--o-type-body)");
-  assert.equal(declaredValue(desk, here, "font-weight"), "var(--o-font-weight-bold)");
+  assert.equal(declaredValue(desk, here, "font"), "var(--vada-type-body)");
+  assert.equal(declaredValue(desk, here, "font-weight"), "var(--vada-font-weight-bold)");
 });
 
 test("TitleRow: the plain crumb rule yields to a crumb's own class, so a project crumb keeps the inbox's project-name look", () => {
   assert.equal(declaredValue(rules, ".crumb", "color"), undefined, "a bare .crumb rule would outrank .project-name by coming later");
   assert.equal(declaredValue(rules, ".crumb", "font"), undefined);
-  assert.equal(declaredValue(rules, ":where(.crumb)", "color"), "var(--o-ink-2)");
+  assert.equal(declaredValue(rules, ":where(.crumb)", "color"), "var(--vada-ink-2)");
   assert.equal(declaredValue(rules, ":where(.crumb)", "font"), "inherit");
 });

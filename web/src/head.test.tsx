@@ -253,7 +253,7 @@ test("HeadBand: a row whose host does not answer draws the band with the word ma
 });
 
 test("HeadBand: a meter is a cell of the meter's width on the desk's band, and the band's word is in the label face's capitals", () => {
-  assert.equal(styleDeclaration(".machine-band .meter", "width"), "var(--o-layout-meter-cell)");
+  assert.equal(styleDeclaration(".machine-band .meter", "width"), "var(--vada-layout-meter-cell)");
   assert.equal(styleDeclaration(".machine-band .rowlabel", "text-transform"), "uppercase");
 });
 
@@ -351,8 +351,8 @@ test("HeadTitle: More is a raised button that says More, its tip naming what it 
 });
 
 test("HeadTitle: no control of the head is a bare icon: Find and More are raised buttons, their icons at the icon's size, round 8's D7", () => {
-  assert.equal(styleDeclaration(".btn", "background"), "var(--o-surface-raised)", "a raised button's ground");
-  assert.equal(styleDeclaration(".convo-head > .title-row .btn > .icon", "width"), "var(--o-size-icon)");
+  assert.equal(styleDeclaration(".btn", "background"), "var(--vada-surface-raised)", "a raised button's ground");
+  assert.equal(styleDeclaration(".convo-head > .title-row .btn > .icon", "width"), "var(--vada-size-icon)");
 });
 
 test("HeadTitle: each menu item runs its callback and closes the menu", async () => {
@@ -515,8 +515,8 @@ test("PhoneHead: a folded head is the title row alone, with no line of asks or b
 const phoneRule = (selector: string, property: string) => styleDeclaration(`  ${selector}`, property);
 
 test("PhoneHead: on the phone Back and More are raised, More as its icon alone at the touch size, and Find is in More, round 8's D7", () => {
-  assert.equal(phoneRule(".convo-head > .title-row .back", "background"), "var(--o-surface-raised)");
-  assert.equal(phoneRule(".convo-head > .title-row .btn.more", "width"), "var(--o-size-control-touch)");
+  assert.equal(phoneRule(".convo-head > .title-row .back", "background"), "var(--vada-surface-raised)");
+  assert.equal(phoneRule(".convo-head > .title-row .btn.more", "width"), "var(--vada-size-control-touch)");
   assert.equal(phoneRule(".convo-head > .title-row .btn.more > span", "display"), "none");
   assert.equal(phoneRule(".convo-head > .title-row .btn.find", "display"), "none");
 });

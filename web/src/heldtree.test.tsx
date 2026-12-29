@@ -62,9 +62,9 @@ async function draw(
   }
 }
 
-test("OpenColour the held thing's row is the only row data-held=open, and its row and neck are on var(--o-ground-open)", () => {
-  assert.equal(styleDeclaration('.inbox .row[data-held="open"]', "background"), "var(--o-ground-open)", "the open row is on the open ground");
-  assert.equal(styleDeclaration('.inbox .row[data-held="open"]', "--held-ground"), "var(--o-ground-open)", "the open row's neck takes the open ground");
+test("OpenColour the held thing's row is the only row data-held=open, and its row and neck are on var(--vada-ground-open)", () => {
+  assert.equal(styleDeclaration('.inbox .row[data-held="open"]', "background"), "var(--vada-ground-open)", "the open row is on the open ground");
+  assert.equal(styleDeclaration('.inbox .row[data-held="open"]', "--held-ground"), "var(--vada-ground-open)", "the open row's neck takes the open ground");
   assert.ok(styleDeclaration(".inbox .row[data-held]::before", "background")?.includes("var(--held-ground)"), "the neck is drawn on the held ground");
   return draw(heldRun, [explore, dev], (container) => {
     const open = container.querySelectorAll('[data-held="open"]');
@@ -74,13 +74,13 @@ test("OpenColour the held thing's row is the only row data-held=open, and its ro
   });
 });
 
-test("OpenColour the open row is on var(--o-ground-open-hover) under the pointer", () => {
-  assert.equal(styleDeclaration('.inbox .row[data-held="open"]:hover', "background"), "var(--o-ground-open-hover)", "the hovered open row is the hover colour");
-  assert.equal(styleDeclaration('.inbox .row[data-held="open"]:hover', "--held-ground"), "var(--o-ground-open-hover)", "the hovered neck is the hover colour");
+test("OpenColour the open row is on var(--vada-ground-open-hover) under the pointer", () => {
+  assert.equal(styleDeclaration('.inbox .row[data-held="open"]:hover', "background"), "var(--vada-ground-open-hover)", "the hovered open row is the hover colour");
+  assert.equal(styleDeclaration('.inbox .row[data-held="open"]:hover', "--held-ground"), "var(--vada-ground-open-hover)", "the hovered neck is the hover colour");
 });
 
 test("OpenColour the conversation's row is data-held=convo, on surface-page", () => {
-  assert.equal(styleDeclaration('.inbox .row[data-held="convo"]', "background"), "var(--o-surface-page)", "the conversation's row is on the page's ground");
+  assert.equal(styleDeclaration('.inbox .row[data-held="convo"]', "background"), "var(--vada-surface-page)", "the conversation's row is on the page's ground");
   return draw(heldRun, [explore, dev], (container) => {
     const row = container.querySelector('[data-held="convo"]');
     assert.equal(row?.getAttribute("data-key"), lampKey, "the conversation's row is marked convo");
@@ -88,7 +88,7 @@ test("OpenColour the conversation's row is data-held=convo, on surface-page", ()
 });
 
 test("OpenColour the conversation's block is the tab, data-held=tab, on surface-raised", () => {
-  assert.equal(styleDeclaration('.inbox .convo-block[data-held="tab"]', "background"), "var(--o-surface-raised)", "the tab is on the bracket's ground");
+  assert.equal(styleDeclaration('.inbox .convo-block[data-held="tab"]', "background"), "var(--vada-surface-raised)", "the tab is on the bracket's ground");
   return draw(heldRun, [explore, dev], (container) => {
     assert.equal(container.querySelector(".convo-block")?.getAttribute("data-held"), "tab", "the conversation's block is the tab");
   });

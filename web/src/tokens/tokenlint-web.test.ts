@@ -20,35 +20,35 @@ const reasonsAt = (problems: Problem[], line: number): string => problems.filter
 // A sheet that is tokenized throughout, and so passes.
 const CLEAN_SHEET = `@font-face { font-family: "Vada Mono"; src: url("vada_mono_regular.ttf") format("truetype"); font-weight: 400; }
 .card {
-  --gap: var(--o-space-8);
+  --gap: var(--vada-space-8);
   display: grid;
   gap: var(--gap);
-  padding: var(--o-space-16);
-  border: var(--o-size-hairline) solid var(--o-line-soft);
-  border-radius: var(--o-radius-2);
-  background: var(--o-role-you-fill);
-  color: var(--o-ink-1);
-  font: var(--o-type-body);
+  padding: var(--vada-space-16);
+  border: var(--vada-size-hairline) solid var(--vada-line-soft);
+  border-radius: var(--vada-radius-2);
+  background: var(--vada-role-you-fill);
+  color: var(--vada-ink-1);
+  font: var(--vada-type-body);
   font-family: "Vada Mono";
-  letter-spacing: var(--o-type-label-tracking);
+  letter-spacing: var(--vada-type-label-tracking);
   opacity: 1;
 }
 .card:hover {
-  background: var(--o-role-you-line);
+  background: var(--vada-role-you-line);
 }
 .card dt {
-  color: var(--o-ink-2);
-  font-weight: var(--o-font-weight-bold);
+  color: var(--vada-ink-2);
+  font-weight: var(--vada-font-weight-bold);
 }
 @keyframes fade {
   0% { opacity: 0; }
   100% { opacity: 1; }
 }
 @media (min-width: 760px) {
-  .card { padding: var(--o-space-24); }
+  .card { padding: var(--vada-space-24); }
 }
 @media (max-width: 1249px) {
-  .card { gap: var(--o-space-12); }
+  .card { gap: var(--vada-space-12); }
 }
 `;
 
@@ -92,7 +92,7 @@ test("TokenLint: a ms or s duration fails on its line, named by file and line", 
 });
 
 test("TokenLint: font-size fails on its line, named by file and line", () => {
-  const problems = lintCss("fixture.css", ".a {\n  font-size: var(--o-type-body-size);\n}\n");
+  const problems = lintCss("fixture.css", ".a {\n  font-size: var(--vada-type-body-size);\n}\n");
   assert.deepEqual(located(problems), ["fixture.css:2"]);
   assert.match(reasonsAt(problems, 2), /font-size/);
 });
@@ -127,7 +127,7 @@ test("TokenLint: line-height fails on its line, named by file and line", () => {
 });
 
 test("TokenLint: a raw font-weight fails on its line, and a font-weight token passes", () => {
-  const problems = lintCss("fixture.css", ".a {\n  font-weight: 600;\n  font-weight: var(--o-font-weight-bold);\n}\n");
+  const problems = lintCss("fixture.css", ".a {\n  font-weight: 600;\n  font-weight: var(--vada-font-weight-bold);\n}\n");
   assert.deepEqual(located(problems), ["fixture.css:2"]);
   assert.match(reasonsAt(problems, 2), /font-weight/);
 });
@@ -135,7 +135,7 @@ test("TokenLint: a raw font-weight fails on its line, and a font-weight token pa
 test("TokenLint: a raw letter-spacing fails on its line, and a token, 0 and normal pass", () => {
   const problems = lintCss(
     "fixture.css",
-    ".a {\n  letter-spacing: 0.04;\n  letter-spacing: var(--o-type-label-tracking);\n  letter-spacing: 0;\n  letter-spacing: normal;\n}\n",
+    ".a {\n  letter-spacing: 0.04;\n  letter-spacing: var(--vada-type-label-tracking);\n  letter-spacing: 0;\n  letter-spacing: normal;\n}\n",
   );
   assert.deepEqual(located(problems), ["fixture.css:2"]);
   assert.match(reasonsAt(problems, 2), /letter-spacing/);
@@ -159,12 +159,12 @@ test("TokenLint: opacity: 0 at the end of a fade passes, in a 100% keyframe and 
 
 test("TokenLint: opacity: 0 inside @starting-style passes, as the start of a fade", () => {
   assert.deepEqual(
-    lintCss("fixture.css", ".a {\n  transition: opacity var(--o-move-state);\n  @starting-style {\n    opacity: 0;\n  }\n}"),
+    lintCss("fixture.css", ".a {\n  transition: opacity var(--vada-move-state);\n  @starting-style {\n    opacity: 0;\n  }\n}"),
     [],
   );
   const dimmed = lintCss(
     "fixture.css",
-    ".a {\n  transition: opacity var(--o-move-state);\n  @starting-style {\n    opacity: 0.4;\n  }\n}",
+    ".a {\n  transition: opacity var(--vada-move-state);\n  @starting-style {\n    opacity: 0.4;\n  }\n}",
   );
   assert.deepEqual(located(dimmed), ["fixture.css:4"]);
 });
@@ -175,26 +175,26 @@ test("TokenLint: a raw z-index fails on its line, named by file and line", () =>
   assert.match(reasonsAt(problems, 2), /z-index/);
 });
 
-test("TokenLint: a var(--o-...) that tokens.css does not define fails on its line, and a defined one passes", () => {
-  const problems = lintCss("fixture.css", ".a {\n  color: var(--o-ink-missing);\n  color: var(--o-ink-1);\n}\n");
+test("TokenLint: a var(--vada-...) that tokens.css does not define fails on its line, and a defined one passes", () => {
+  const problems = lintCss("fixture.css", ".a {\n  color: var(--vada-ink-missing);\n  color: var(--vada-ink-1);\n}\n");
   assert.deepEqual(located(problems), ["fixture.css:2"]);
-  assert.match(reasonsAt(problems, 2), /--o-ink-missing is not a token/);
+  assert.match(reasonsAt(problems, 2), /--vada-ink-missing is not a token/);
 });
 
-test("TokenLint: a var(--o-palette-...) fails on its line, since a component never names a hue", () => {
-  const problems = lintCss("fixture.css", ".a {\n  color: var(--o-palette-red);\n}\n");
+test("TokenLint: a var(--vada-palette-...) fails on its line, since a component never names a hue", () => {
+  const problems = lintCss("fixture.css", ".a {\n  color: var(--vada-palette-red);\n}\n");
   assert.deepEqual(located(problems), ["fixture.css:2"]);
   assert.match(reasonsAt(problems, 2), /never names a hue/);
 });
 
 test("TokenLint: color-mix( fails on its line, named by file and line", () => {
-  const problems = lintCss("fixture.css", ".a {\n  background: color-mix(in srgb, var(--o-ink-1) 10%, transparent);\n}\n");
+  const problems = lintCss("fixture.css", ".a {\n  background: color-mix(in srgb, var(--vada-ink-1) 10%, transparent);\n}\n");
   assert.deepEqual(located(problems), ["fixture.css:2"]);
   assert.match(reasonsAt(problems, 2), /color-mix\(/);
 });
 
 test("TokenLint: a local variable read with no fallback and never set fails, and one with a fallback passes", () => {
-  const problems = lintCss("fixture.css", ".a {\n  color: var(--tint);\n  padding: var(--gap, var(--o-space-4));\n}\n");
+  const problems = lintCss("fixture.css", ".a {\n  color: var(--tint);\n  padding: var(--gap, var(--vada-space-4));\n}\n");
   assert.deepEqual(located(problems), ["fixture.css:2"]);
   assert.match(reasonsAt(problems, 2), /--tint is read and never set/);
 });
@@ -263,7 +263,7 @@ test("TokenLint: a fully tokenized sheet passes with no problem", () => {
 });
 
 test("TokenLint: a comment is blanked before matching, so a value named only in one passes", () => {
-  const problems = lintCss("fixture.css", "/* color: #fff; padding: 4px; font-size: 12px */\n.a {\n  color: var(--o-ink-1);\n}\n");
+  const problems = lintCss("fixture.css", "/* color: #fff; padding: 4px; font-size: 12px */\n.a {\n  color: var(--vada-ink-1);\n}\n");
   assert.deepEqual(problems, []);
 });
 

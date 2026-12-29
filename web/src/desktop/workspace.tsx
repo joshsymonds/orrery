@@ -5,6 +5,7 @@ import { App } from "../app";
 import { useStartedSessions } from "../started";
 import { type Row, waitsOnYou } from "../rows";
 import type { Address } from "../router";
+import { windowTitle } from "../titleparts";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
 import { durableSession, rowTarget, setPaneDraft, type Pane, type Tab, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
@@ -198,7 +199,7 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
     });
   }, []);
   const tabRows = aliases.size ? [...app.rows, ...aliases.values()] : app.rows;
-  const title = selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows).title) + " · Vada" : "Vada";
+  const title = windowTitle(selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows).title) : "");
   useLayoutEffect(() => {
     if (!w) return;
     document.title = title;

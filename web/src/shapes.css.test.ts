@@ -13,14 +13,14 @@ const block = '.reader [data-shape="block"]';
 
 // The tone each Block takes, with the rail token it sets and the tint token it sets.
 const blockTones: [string, string, string][] = [
-  ["you", "var(--o-role-you)", "var(--o-role-you-fill)"],
-  ["engine", "var(--o-role-engine)", "var(--o-role-engine-fill)"],
-  ["ok", "var(--o-role-ok)", "var(--o-role-ok-fill)"],
-  ["bad", "var(--o-role-bad)", "var(--o-role-bad-fill)"],
+  ["you", "var(--vada-role-you)", "var(--vada-role-you-fill)"],
+  ["engine", "var(--vada-role-engine)", "var(--vada-role-engine-fill)"],
+  ["ok", "var(--vada-role-ok)", "var(--vada-role-ok-fill)"],
+  ["bad", "var(--vada-role-bad)", "var(--vada-role-bad-fill)"],
 ];
 
 test("Shapes: a Block has a 3 px rail in its rail token's colour, and its ground is its tint over the well", () => {
-  assert.equal(declaredValue(rules, block, "border-left"), "var(--o-size-rail) solid var(--rail)");
+  assert.equal(declaredValue(rules, block, "border-left"), "var(--vada-size-rail) solid var(--rail)");
   assert.equal(declaredValue(rules, block, "background"), "linear-gradient(var(--tint), var(--tint)), var(--ground)");
 });
 
@@ -29,7 +29,7 @@ test("Shapes: each Block tone sets its rail colour token and its tint token", ()
     assert.equal(declaredValue(rules, `${block}.${tone}`, "--rail"), rail, `tone ${tone} rail`);
     assert.equal(declaredValue(rules, `${block}.${tone}`, "--tint"), tint, `tone ${tone} tint`);
   }
-  assert.equal(declaredValue(rules, `${block}.quiet`, "--rail"), "var(--o-ink-3)", "tone quiet rail");
+  assert.equal(declaredValue(rules, `${block}.quiet`, "--rail"), "var(--vada-ink-3)", "tone quiet rail");
 });
 
 test("Shapes: a Block's label is upper case in its rail's colour and never wraps inside a word", () => {
@@ -71,14 +71,14 @@ test("Shapes: a Block's head end wraps its content onto more lines, and may shri
 });
 
 test("Shapes: every Line hangs on a 1 px hairline thread in the firm line colour, with no rail", () => {
-  assert.equal(declaredValue(rules, ".reader .line", "border-left"), "var(--o-size-hairline) solid var(--o-line-firm)");
+  assert.equal(declaredValue(rules, ".reader .line", "border-left"), "var(--vada-size-hairline) solid var(--vada-line-firm)");
 });
 
 test("Shapes: a running line's thread is the live tone, drawn as a hairline", () => {
-  assert.equal(declaredValue(rules, ".reader .line.running", "border-left"), "var(--o-size-hairline) solid var(--o-role-live)");
+  assert.equal(declaredValue(rules, ".reader .line.running", "border-left"), "var(--vada-size-hairline) solid var(--vada-role-live)");
   assert.equal(
     declaredValue(rules, ".reader .line.run:has(> .fold.running)", "border-left"),
-    "var(--o-size-hairline) solid var(--o-role-live)",
+    "var(--vada-size-hairline) solid var(--vada-role-live)",
   );
 });
 
@@ -93,7 +93,7 @@ test("Shapes: no .line or .rule rule sets a 3 px border or shadow, only a Block'
     (rule) =>
       rule.selectors.some((selector) => selector.startsWith(".reader") && lineOrRule.test(selector)) &&
       ["border", "border-left", "box-shadow"].some((property) =>
-        (rule.declarations.get(property) ?? "").includes("--o-size-rail"),
+        (rule.declarations.get(property) ?? "").includes("--vada-size-rail"),
       ),
   );
   assert.deepEqual(
@@ -103,8 +103,8 @@ test("Shapes: no .line or .rule rule sets a 3 px border or shadow, only a Block'
 });
 
 test("Shapes: a quote's bar in a reply or a Block is 3 px in the prose marker", () => {
-  assert.equal(declaredValue(rules, ".reader .reply blockquote", "border-left"), "var(--o-size-rail) solid var(--o-prose-marker)");
-  assert.equal(declaredValue(rules, `${block} blockquote`, "border-left"), "var(--o-size-rail) solid var(--o-prose-marker)");
+  assert.equal(declaredValue(rules, ".reader .reply blockquote", "border-left"), "var(--vada-size-rail) solid var(--vada-prose-marker)");
+  assert.equal(declaredValue(rules, `${block} blockquote`, "border-left"), "var(--vada-size-rail) solid var(--vada-prose-marker)");
 });
 
 test("Shapes: a Rule's label is upper case between two hairlines that span the rule", () => {
@@ -115,8 +115,8 @@ test("Shapes: a Rule's label is upper case between two hairlines that span the r
 
 test("Shapes: a compaction or a day Rule draws its hairlines in the soft line", () => {
   for (const kind of ["compaction", "day"]) {
-    assert.equal(declaredValue(rules, `.reader .rule.${kind}::before`, "background"), "var(--o-line-soft)", `${kind} before`);
-    assert.equal(declaredValue(rules, `.reader .rule.${kind}::after`, "background"), "var(--o-line-soft)", `${kind} after`);
+    assert.equal(declaredValue(rules, `.reader .rule.${kind}::before`, "background"), "var(--vada-line-soft)", `${kind} before`);
+    assert.equal(declaredValue(rules, `.reader .rule.${kind}::after`, "background"), "var(--vada-line-soft)", `${kind} after`);
   }
 });
 
@@ -128,21 +128,21 @@ test("Shapes: a Rule's row spans the column with no gutter time, a compaction's 
 });
 
 test("Shapes: a chip is neutral, but attention on an Ask and live on a New session result", () => {
-  assert.equal(declaredValue(rules, ".chip", "background"), "var(--o-surface-raised)");
-  assert.equal(declaredValue(rules, ".chip", "color"), "var(--o-ink-2)");
-  assert.equal(declaredValue(rules, ".ask .chip.attention", "color"), "var(--o-role-attention)");
-  assert.equal(declaredValue(rules, ".ask .chip.attention", "background"), "var(--o-role-attention-fill)");
-  assert.equal(declaredValue(rules, ".pick-row .chip.live", "color"), "var(--o-role-live)");
-  assert.equal(declaredValue(rules, ".pick-row .chip.live", "background"), "var(--o-role-live-fill)");
+  assert.equal(declaredValue(rules, ".chip", "background"), "var(--vada-surface-raised)");
+  assert.equal(declaredValue(rules, ".chip", "color"), "var(--vada-ink-2)");
+  assert.equal(declaredValue(rules, ".ask .chip.attention", "color"), "var(--vada-role-attention)");
+  assert.equal(declaredValue(rules, ".ask .chip.attention", "background"), "var(--vada-role-attention-fill)");
+  assert.equal(declaredValue(rules, ".pick-row .chip.live", "color"), "var(--vada-role-live)");
+  assert.equal(declaredValue(rules, ".pick-row .chip.live", "background"), "var(--vada-role-live-fill)");
 });
 
 test("Shapes: a chip in the reader is neutral unless its tone is ok, bad or quiet, and the quiet tone is ink", () => {
   assert.equal(declaredValue(rules, ".reader .chip", "color"), undefined);
   assert.equal(declaredValue(rules, ".reader .chip", "background"), undefined);
-  assert.equal(declaredValue(rules, ".reader .chip.ok", "color"), "var(--o-role-ok)");
-  assert.equal(declaredValue(rules, ".reader .chip.ok", "background"), "var(--o-role-ok-fill)");
-  assert.equal(declaredValue(rules, ".chip.bad", "color"), "var(--o-role-bad)");
-  assert.equal(declaredValue(rules, ".reader .chip.quiet", "color"), "var(--o-ink-3)");
+  assert.equal(declaredValue(rules, ".reader .chip.ok", "color"), "var(--vada-role-ok)");
+  assert.equal(declaredValue(rules, ".reader .chip.ok", "background"), "var(--vada-role-ok-fill)");
+  assert.equal(declaredValue(rules, ".chip.bad", "color"), "var(--vada-role-bad)");
+  assert.equal(declaredValue(rules, ".reader .chip.quiet", "color"), "var(--vada-ink-3)");
 });
 
 test("Shapes: a fold resets its whole border, so a run's button draws no border of its own", () => {
@@ -157,7 +157,7 @@ test("Shapes: the Reply is plain, with no ground, border or padding around it", 
 });
 
 test("Shapes: a Markdown heading is no larger than the title size", () => {
-  const sizes = ["var(--o-type-title)", "var(--o-type-body)"];
+  const sizes = ["var(--vada-type-title)", "var(--vada-type-body)"];
   for (const heading of ["h1", "h2", "h3", "h4", "h5", "h6"]) {
     const font = declaredValue(rules, `.reader .reply ${heading}`, "font");
     assert.ok(font !== undefined && sizes.includes(font), `heading ${heading} takes title or body: ${font}`);
@@ -173,8 +173,8 @@ test("Shapes: a code block and a table scroll inside the column, in a reply and 
 });
 
 test("Shapes: inline code sits sunk in the well, in a reply and in a Block's body", () => {
-  assert.equal(declaredValue(rules, ".reader .reply code", "background"), "var(--o-surface-well)");
-  assert.equal(declaredValue(rules, `${block} code`, "background"), "var(--o-surface-well)");
+  assert.equal(declaredValue(rules, ".reader .reply code", "background"), "var(--vada-surface-well)");
+  assert.equal(declaredValue(rules, `${block} code`, "background"), "var(--vada-surface-well)");
 });
 
 test("Shapes: no rule targets a class no markup draws, the transcript's retired shapes are gone", () => {
@@ -212,19 +212,19 @@ test("Shapes: a Line's label is a flex item that never shrinks, so its word neve
 });
 
 test("Shapes: at the desk the find bar is a field in its own row, across the column between the reader's sides", () => {
-  assert.equal(declaredValue(desk, ".read > .find", "height"), "var(--o-size-control-desk)");
+  assert.equal(declaredValue(desk, ".read > .find", "height"), "var(--vada-size-control-desk)");
   assert.equal(declaredValue(desk, ".read:has(> .find)", "grid-template-rows"), "auto auto minmax(0, 1fr) auto");
-  assert.equal(declaredValue(desk, ".read > .find", "margin"), "var(--o-space-8) var(--o-layout-page-pad-desk) 0");
+  assert.equal(declaredValue(desk, ".read > .find", "margin"), "var(--vada-space-8) var(--vada-layout-page-pad-desk) 0");
 });
 
 test("Shapes: an opened Line's prose sinks its inline code in the well, as a reply does", () => {
-  assert.equal(declaredValue(rules, ".reader .opened code", "background"), "var(--o-surface-well)");
+  assert.equal(declaredValue(rules, ".reader .opened code", "background"), "var(--vada-surface-well)");
 });
 
 test("Shapes: the reader's rows fill the reader between its gutters, with no measure capping their width", () => {
   assert.equal(declaredValue(rules, ".reader .t", "max-width"), undefined);
   assert.equal(declaredValue(rules, ".reader .t", "width"), undefined);
-  assert.equal(declaredValue(desk, ".read > .reader", "padding"), "var(--o-space-16) var(--o-space-24) var(--o-space-8)", "the gutters stay");
+  assert.equal(declaredValue(desk, ".read > .reader", "padding"), "var(--vada-space-16) var(--vada-space-24) var(--vada-space-8)", "the gutters stay");
 });
 
 test("Shapes: a prompt's YOU leads the first line of its words, beside the time, so the prompt takes no line of its own for it", () => {
@@ -238,6 +238,6 @@ test("Shapes: a Block's head has no padding of its own, so the desk's reader-hea
 });
 
 test("Shapes: a Block row's gutter time drops by the Block's top padding, so it reads on the Block's first line", () => {
-  assert.equal(declaredValue(rules, `.reader .t:has(> .body > [data-shape="block"]) > .gut`, "padding-top"), "var(--o-space-8)");
-  assert.equal(declaredValue(rules, block, "padding"), "var(--o-space-8) var(--o-space-12)", "the Block's top padding is the same token");
+  assert.equal(declaredValue(rules, `.reader .t:has(> .body > [data-shape="block"]) > .gut`, "padding-top"), "var(--vada-space-8)");
+  assert.equal(declaredValue(rules, block, "padding"), "var(--vada-space-8) var(--vada-space-12)", "the Block's top padding is the same token");
 });

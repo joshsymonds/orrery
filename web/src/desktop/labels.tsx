@@ -3,6 +3,7 @@ import { couldNotTell, nothingChanged, runWrite, type WriteOutcome } from "../ac
 import type { Clients } from "../actions";
 import { RenameField } from "../renamefield";
 import { serviceName, type Row } from "../rows";
+import { windowTitle } from "../titleparts";
 import { swatches, Ribbon } from "./ribbons";
 import type { AppInputs, ViewContext } from "./context";
 import { appId, version, type DesktopBridge, type Tab, type Target, type Workspace } from "./contracts";
@@ -41,7 +42,7 @@ export function connectLabels(bridge: DesktopBridge, rows: () => Row[], publish:
     const previous = conversation(target, rows());
     const current = conversation(target, next);
     if (!previous || !current || current.label === previous.label) return;
-    const title = tabTitle(tab, { rows: next }, current.project || current.id) + " · Vada";
+    const title = windowTitle(tabTitle(tab, { rows: next }, current.project || current.id));
     document.title = title;
     void bridge.invoke({ appId, version, ...bridge.scope, request: crypto.randomUUID(), kind: "title", title })
       .then(answer => {

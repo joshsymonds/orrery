@@ -110,7 +110,7 @@ test("DeviceWeb registers the page's device on its first load", async () => {
   assert.deepEqual(server.registrations, [{ id: device.id, kind: "DEVICE_KIND_WEB", name: "Firefox on Linux" }]);
 });
 
-test("DeviceWeb registers with the ID saved by an earlier release", async () => {
+test("DeviceWeb registers and sends requests with the saved Vada device ID", async () => {
   const storage = memoryStorage();
   const server = deviceServer();
   const id = "61ee0853-4c57-4895-94d7-617f2b9adf4c";

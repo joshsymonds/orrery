@@ -1290,6 +1290,8 @@ test("A restart cannot replace a window's session with a neighbouring conversati
     failed.length = 0;
     server.headless = [headlessSession("my-work", "Renamed")];
     await until(t.signal, () => document.title === "Renamed · Vada", "a renamed session");
+    server.headless = [headlessSession("my-work", "Vada")];
+    await until(t.signal, () => document.title === "Vada", "a session named Vada");
     await clickRow(root, "pane:box:%1");
     assert.equal(document.title, "api · Vada");
   }));

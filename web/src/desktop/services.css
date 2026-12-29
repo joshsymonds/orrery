@@ -4,15 +4,15 @@ svg[data-service] { width:21px; height:21px; color:var(--service-color); flex:no
 .dt-head .dt-name[data-service] { display:inline-flex; align-items:center; gap:8px; }
 .dt-pane .dt-head > .title-row .dt-name[data-service],
 .dt-bar .dt-tab[data-service] .dt-lines b { color:var(--service-color); }
-.dt-role-status, .dt-placement { color:var(--o-ink-2); overflow-wrap:anywhere; min-width:0; }
-.dt-placement { font:var(--o-type-small); }
+.dt-role-status, .dt-placement { color:var(--vada-ink-2); overflow-wrap:anywhere; min-width:0; }
+.dt-placement { font:var(--vada-type-small); }
 
 .inbox-rows, .pconvs { container: inbox-list / inline-size; }
 .service-row {
   display:grid; width:100%; align-items:center; cursor:pointer; text-align:left;
   grid-template-columns:auto auto minmax(0,1fr) auto; gap:12px;
   white-space:normal; overflow-wrap:anywhere; color:var(--service-color);
-  font:var(--o-type-small); line-height:1.35;
+  font:var(--vada-type-small); line-height:1.35;
 }
 .service-row > .icon { opacity:.85; }
 .service-symbol { display:grid; place-items:center; }
@@ -20,9 +20,9 @@ svg[data-service] { width:21px; height:21px; color:var(--service-color); flex:no
 .service-title b { color:var(--service-color); font-size:calc(var(--dt-size,18px) - 1px); }
 .service-row[data-unseen] b::after {
   content:""; display:inline-block; vertical-align:middle; margin-left:8px;
-  border-radius:50%; width:7px; height:7px; background:var(--o-role-new);
+  border-radius:50%; width:7px; height:7px; background:var(--vada-role-new);
 }
-.service-question { grid-column:1/-1; color:var(--o-role-attention); }
+.service-question { grid-column:1/-1; color:var(--vada-role-attention); }
 .service-row[data-service=scheduler] {
   grid-template-columns:auto minmax(0,1fr) minmax(0,54%) auto;
   margin:4px 0 12px; padding:18px 19px; gap:16px; border-radius:13px;
@@ -34,7 +34,7 @@ svg[data-service] { width:21px; height:21px; color:var(--service-color); flex:no
 }
 .service-symbol [data-service=scheduler] { width:31px; height:31px; stroke-width:1.4; }
 .service-row[data-service=scheduler] .service-title { color:#b1cdcf; }
-.service-row[data-service=scheduler] b { font:var(--o-type-title); }
+.service-row[data-service=scheduler] b { font:var(--vada-type-title); }
 .service-row[data-service=scheduler]:not(:has(.service-hosts)) .service-title { grid-column:2/4; }
 .service-hosts {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8em),1fr)); row-gap:10px;
@@ -44,7 +44,7 @@ svg[data-service] { width:21px; height:21px; color:var(--service-color); flex:no
   display:grid; align-content:start; gap:5px; padding-inline:clamp(8px,2cqw,24px) 4px;
   border-left:1px solid #88dad128;
 }
-.service-host strong { font:var(--o-type-small); color:#d7e8ec; font-weight:600; }
+.service-host strong { font:var(--vada-type-small); color:#d7e8ec; font-weight:600; }
 .service-host > span::before {
   content:""; display:inline-block; width:7px; height:7px; margin-right:6px;
   border-radius:50%; background:var(--service-color);
@@ -56,7 +56,7 @@ svg[data-service] { width:21px; height:21px; color:var(--service-color); flex:no
 .service-symbol [data-service=shipper] { width:23px; height:23px; }
 .service-status {
   justify-self:end; border-radius:7px; padding:4px 10px; color:#dad5ef;
-  font:var(--dt-caption,13px)/1.4 var(--o-font-inter); font-weight:600; background:#cdd6f411;
+  font:var(--dt-caption,13px)/1.4 var(--vada-font-inter); font-weight:600; background:#cdd6f411;
 }
 .service-row:is(:focus-visible,[aria-current]) { outline:2px solid var(--service-color); outline-offset:-2px; }
 

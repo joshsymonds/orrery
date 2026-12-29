@@ -639,7 +639,7 @@ test("NoticeStack: the directory is drawn in its own element, and the words foll
 });
 
 test("NoticeStack: the directory is drawn in the place colour, as style.css's .notice .t .dirn rule sets it", () => {
-  assert.equal(styleDeclaration(".notice .t .dirn", "color"), "var(--o-role-place)");
+  assert.equal(styleDeclaration(".notice .t .dirn", "color"), "var(--vada-role-place)");
 });
 
 test("NoticeStack: the stack sits at the right of the reading area, so style.css's .notices rule sets right and no left", () => {
@@ -777,14 +777,14 @@ test("NoticeStack: the rail and the lead take the notice's tone, which data-tone
     });
     assert.equal(noticeRoot(container).getAttribute("data-tone"), "bad");
   });
-  assert.equal(styleDeclaration('.notice[data-tone="attention"]', "--rail"), "var(--o-role-attention)");
-  assert.equal(styleDeclaration('.notice[data-tone="bad"]', "--rail"), "var(--o-role-bad)");
+  assert.equal(styleDeclaration('.notice[data-tone="attention"]', "--rail"), "var(--vada-role-attention)");
+  assert.equal(styleDeclaration('.notice[data-tone="bad"]', "--rail"), "var(--vada-role-bad)");
   assert.equal(styleDeclaration(".notice[data-tone] > .icon, .notice[data-tone] > .glyph", "color"), "var(--rail)");
 });
 
 test("NoticeCentre: a centre row keeps its rail, and its title is bold, as a stack row's is, round 8's notices", () => {
-  assert.equal(styleDeclaration(".notice .t", "font-weight"), "var(--o-font-weight-bold)");
-  assert.match(styleDeclaration(".notice.flat", "border-left") ?? "", /var\(--o-size-rail\) solid var\(--rail\)/);
+  assert.equal(styleDeclaration(".notice .t", "font-weight"), "var(--vada-font-weight-bold)");
+  assert.match(styleDeclaration(".notice.flat", "border-left") ?? "", /var\(--vada-size-rail\) solid var\(--rail\)/);
 });
 
 test("NoticeStack: the stack is a status block", async () => {

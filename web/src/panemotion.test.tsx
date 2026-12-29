@@ -296,9 +296,9 @@ test("PaneMotion phone: the phone's sheet opens with data-move=open, and the cha
     assertNone(container.querySelector("section.read[data-move]"), "the chat does not move");
   }));
 
-test("PaneMotion phone: the band under the head arrives over var(--o-move-state) while the sheet that hangs from it opens, and its own animationend clears its move", (t) =>
+test("PaneMotion phone: the band under the head arrives over var(--vada-move-state) while the sheet that hangs from it opens, and its own animationend clears its move", (t) =>
   mountApp(t.signal, phone, async (container) => {
-    assert.equal(styleDeclaration('  .convo-head > .head-band[data-move="open"]', "animation"), "move-fade var(--o-move-state)");
+    assert.equal(styleDeclaration('  .convo-head > .head-band[data-move="open"]', "animation"), "move-fade var(--vada-move-state)");
     await openLine(container, "a1");
     const band = one(container, ".convo-head > .head-band");
     assert.equal(band.getAttribute("data-move"), "open", "the band arrives with the sheet");

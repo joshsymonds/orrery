@@ -98,7 +98,7 @@ test("send: an id and a device_seq rising across outboxes sharing storage", asyn
   assert.equal(storage.getItem(seqStorageKey), "3");
 });
 
-test("send continues the device sequence shared with earlier releases", async () => {
+test("send continues the saved Vada device sequence", async () => {
   const fake = new FakeInbox(answering);
   const storage = memoryStorage();
   storage.setItem("vada.device.seq", "41");

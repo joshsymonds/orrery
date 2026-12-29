@@ -56,26 +56,26 @@ const wide = "@media (min-width: 760px)";
 const narrow = "@media (min-width: 760px) and (max-width: 1250px)";
 
 test("InboxRail: the rail is 64 wide at the left edge, and collapsed the inbox's list is not drawn", () => {
-  assert.equal(tokenValue("--o-layout-rail-width"), "64px");
-  assert.equal(declared(declarationsOf(sheet, ".rail.start"), "width"), "var(--o-layout-rail-width)");
+  assert.equal(tokenValue("--vada-layout-rail-width"), "64px");
+  assert.equal(declared(declarationsOf(sheet, ".rail.start"), "width"), "var(--vada-layout-rail-width)");
   assert.equal(declared(declarationsOf(mediaBody(wide), ".panes > .rail.start"), "grid-column"), "1");
   assert.equal(declared(declarationsOf(mediaBody(wide), '.panes[data-inbox="collapsed"] > .list'), "display"), "none");
 });
 
 test("InboxRail: collapsed, the inbox's track is the rail's 64, and the rail is shown in it", () => {
   const track = declarationsOf(mediaBody(wide), '.panes[data-inbox="collapsed"]');
-  assert.equal(declared(track, "--inbox-track"), "var(--o-layout-rail-width)");
+  assert.equal(declared(track, "--inbox-track"), "var(--vada-layout-rail-width)");
   assert.equal(declared(declarationsOf(mediaBody(wide), '.panes[data-inbox="collapsed"] > .rail.start'), "display"), "flex");
 });
 
 test("InboxRail: expanded, the inbox's track is 340 wide, and 316 at 1250 px and under", () => {
-  assert.equal(declared(declarationsOf(mediaBody(wide), ".panes"), "--inbox-track"), "var(--o-layout-inbox-width)");
-  assert.equal(tokenValue("--o-layout-inbox-width"), "340px");
+  assert.equal(declared(declarationsOf(mediaBody(wide), ".panes"), "--inbox-track"), "var(--vada-layout-inbox-width)");
+  assert.equal(tokenValue("--vada-layout-inbox-width"), "340px");
   assert.equal(
     declared(declarationsOf(mediaBody(wide), ".panes.overlay"), "--inbox-track"),
-    "var(--o-layout-inbox-width-narrow)",
+    "var(--vada-layout-inbox-width-narrow)",
   );
-  assert.equal(tokenValue("--o-layout-inbox-width-narrow"), "316px");
+  assert.equal(tokenValue("--vada-layout-inbox-width-narrow"), "316px");
 });
 
 test("InboxRail: no rule serves a retired inbox state, and nothing lays the inbox's list over the page", () => {
@@ -120,14 +120,14 @@ test("InboxRail: the project tiles scroll in their own area between the mark and
 
 test("InboxRail: a project tile sets its name sideways in the place colour, ending in an ellipsis past its height", () => {
   const tile = declarationsOf(sheet, ".vtile");
-  assert.equal(declared(tile, "color"), "var(--o-role-place)");
+  assert.equal(declared(tile, "color"), "var(--vada-role-place)");
   assert.equal(declared(tile, "flex-direction"), "column");
-  assert.equal(declared(tile, "width"), "calc(var(--o-space-32) + var(--o-space-8))");
-  assert.equal(tokenValue("--o-role-place"), "var(--o-palette-sapphire)");
+  assert.equal(declared(tile, "width"), "calc(var(--vada-space-32) + var(--vada-space-8))");
+  assert.equal(tokenValue("--vada-role-place"), "var(--vada-palette-sapphire)");
   const name = declarationsOf(sheet, ".vtile .vn");
   assert.equal(declared(name, "writing-mode"), "vertical-rl");
   assert.equal(declared(name, "transform"), "rotate(180deg)");
-  assert.equal(declared(name, "max-height"), "calc(var(--o-space-48) * 2 + var(--o-space-16))");
+  assert.equal(declared(name, "max-height"), "calc(var(--vada-space-48) * 2 + var(--vada-space-16))");
   assert.equal(declared(name, "text-overflow"), "ellipsis");
   assert.equal(declared(name, "overflow"), "hidden");
 });
@@ -135,29 +135,29 @@ test("InboxRail: a project tile sets its name sideways in the place colour, endi
 test("InboxRail: a quiet project tile has no ground, a hairline outline, and its name in ink.3 at regular weight", () => {
   const quiet = declarationsOf(sheet, ".vtile.quiet");
   assert.equal(declared(quiet, "background"), "none");
-  assert.equal(declared(quiet, "box-shadow"), "inset 0 0 0 var(--o-size-hairline) var(--o-line-soft)");
-  assert.equal(declared(quiet, "color"), "var(--o-ink-3)");
-  assert.equal(declared(quiet, "font-weight"), "var(--o-font-weight-regular)");
+  assert.equal(declared(quiet, "box-shadow"), "inset 0 0 0 var(--vada-size-hairline) var(--vada-line-soft)");
+  assert.equal(declared(quiet, "color"), "var(--vada-ink-3)");
+  assert.equal(declared(quiet, "font-weight"), "var(--vada-font-weight-regular)");
 });
 
 test("InboxRail: a project tile's dots stand in a column under its name, its live dot yellow and its new dot lavender", () => {
   assert.equal(declared(declarationsOf(sheet, ".vtile .vdots"), "flex-direction"), "column");
-  assert.equal(declared(declarationsOf(sheet, ".vtile .vdots i.live"), "background"), "var(--o-role-live)");
-  assert.equal(tokenValue("--o-role-live"), "var(--o-palette-yellow)");
-  assert.equal(tokenValue("--o-palette-yellow"), "#ffca52");
-  assert.equal(declared(declarationsOf(sheet, ".vtile .vdots i.new"), "background"), "var(--o-role-new)");
-  assert.equal(tokenValue("--o-role-new"), "var(--o-palette-lavender)");
-  assert.equal(tokenValue("--o-palette-lavender"), "#c1b5ff");
+  assert.equal(declared(declarationsOf(sheet, ".vtile .vdots i.live"), "background"), "var(--vada-role-live)");
+  assert.equal(tokenValue("--vada-role-live"), "var(--vada-palette-yellow)");
+  assert.equal(tokenValue("--vada-palette-yellow"), "#ffca52");
+  assert.equal(declared(declarationsOf(sheet, ".vtile .vdots i.new"), "background"), "var(--vada-role-new)");
+  assert.equal(tokenValue("--vada-role-new"), "var(--vada-palette-lavender)");
+  assert.equal(tokenValue("--vada-palette-lavender"), "#c1b5ff");
 });
 
 test("ProjectFlyout lies beside the rail over the page, twelve 32s wide, and its rows scroll when they are long", () => {
   assert.equal(declared(declarationsOf(sheet, ".rail.start"), "position"), "relative");
   const fly = declarationsOf(sheet, ".pfly");
   assert.equal(declared(fly, "position"), "absolute");
-  assert.equal(declared(fly, "left"), "calc(var(--o-layout-rail-width) + var(--o-space-8))");
-  assert.equal(declared(fly, "width"), "calc(var(--o-space-32) * 12)");
+  assert.equal(declared(fly, "left"), "calc(var(--vada-layout-rail-width) + var(--vada-space-8))");
+  assert.equal(declared(fly, "width"), "calc(var(--vada-space-32) * 12)");
   assert.equal(declared(fly, "max-height"), "100%");
-  assert.equal(declared(fly, "z-index"), "var(--o-z-menu)");
+  assert.equal(declared(fly, "z-index"), "var(--vada-z-menu)");
   assert.equal(declared(declarationsOf(sheet, ".pf-rows"), "overflow-y"), "auto");
-  assert.equal(declared(declarationsOf(sheet, ".pf-row .s.asks"), "color"), "var(--o-role-attention)");
+  assert.equal(declared(declarationsOf(sheet, ".pf-row .s.asks"), "color"), "var(--vada-role-attention)");
 });

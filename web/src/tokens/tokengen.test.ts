@@ -86,32 +86,32 @@ test("TokenGen: --check on a copy with one output altered and another deleted ex
   }
 });
 
-// The meta.css checks on a stylesheet at rel: ink.1 is --o-ink-1, each role and series colour has -fill and -line tints,
+// The meta.css checks on a stylesheet at rel: ink.1 is --vada-ink-1, each role and series colour has -fill and -line tints,
 // and each type is one font shorthand.
 function assertFollowsMeta(rel: string): void {
   const css = new Map(
-    [...read(rel).matchAll(/(--o-[a-z0-9-]+):\s*([^;]+);/g)].map((m): [string, string] => [m[1], m[2].trim()]),
+    [...read(rel).matchAll(/(--vada-[a-z0-9-]+):\s*([^;]+);/g)].map((m): [string, string] => [m[1], m[2].trim()]),
   );
-  assert.ok(css.has("--o-ink-1"), "--o-ink-1 is not defined");
+  assert.ok(css.has("--vada-ink-1"), "--vada-ink-1 is not defined");
   const percent = (alpha: number): string => `${Math.round(alpha * 100)}%`;
   for (const group of ["role", "series"]) {
     for (const key of Object.keys(tokens[group])) {
-      const base = `--o-${group}-${key}`;
+      const base = `--vada-${group}-${key}`;
       assert.ok(css.has(base), `${base} is not defined`);
       assert.equal(css.get(`${base}-fill`), `color-mix(in srgb, var(${base}) ${percent(tokens.alpha.tintFill)}, transparent)`);
       assert.equal(css.get(`${base}-line`), `color-mix(in srgb, var(${base}) ${percent(tokens.alpha.tintLine)}, transparent)`);
     }
   }
   for (const [name, t] of Object.entries(tokens.type) as [string, any][]) {
-    assert.equal(css.get(`--o-type-${name}`), `${refValue(t.weight)} ${t.size}px/${t.line}px var(--o-font-${t.face})`);
+    assert.equal(css.get(`--vada-type-${name}`), `${refValue(t.weight)} ${t.size}px/${t.line}px var(--vada-font-${t.face})`);
   }
 }
 
-test("TokenGen: web/src/tokens.css follows meta.css: ink.1 is --o-ink-1, each role and series colour has -fill and -line tints, and --o-type-body is one font shorthand", () => {
+test("TokenGen: web/src/tokens.css follows meta.css: ink.1 is --vada-ink-1, each role and series colour has -fill and -line tints, and --vada-type-body is one font shorthand", () => {
   assertFollowsMeta("web/src/tokens.css");
 });
 
-test("TokenGen: web/visual/system/tokens.css follows meta.css: ink.1 is --o-ink-1, each role and series colour has -fill and -line tints, and each type is one font shorthand", () => {
+test("TokenGen: web/visual/system/tokens.css follows meta.css: ink.1 is --vada-ink-1, each role and series colour has -fill and -line tints, and each type is one font shorthand", () => {
   assertFollowsMeta("web/visual/system/tokens.css");
 });
 
@@ -122,6 +122,10 @@ test("Shared tab colors on Android match the desktop swatches", () => {
   for (const [name, hex] of Object.entries(accents)) {
     assert.equal(tokens.palette["tab" + name], hex);
   }
+});
+
+test("TokenGen: VadaTokens belongs to the Vada Android theme package", () => {
+  assert.ok(kotlin().split("\n").includes("package io.github.joshsymonds.vada.ui.theme"));
 });
 
 test("TokenGen: VadaTokens has one nested object per top-level group of tokens.json, named for it, and no other at its top level", () => {
@@ -244,7 +248,7 @@ test("TokenGen: each move is a Timing of its duration in millis and an Easing fr
   }
 });
 
-test("TokenGen: each motion.delay is an Int of its millis in Motion.Delay and a --o-delay-<name> of its ms in web/src/tokens.css, 0ms in the reduced-motion block; each motion.distance is a Dp in Motion.Distance and a --o-distance-<name> in px", () => {
+test("TokenGen: each motion.delay is an Int of its millis in Motion.Delay and a --vada-delay-<name> of its ms in web/src/tokens.css, 0ms in the reduced-motion block; each motion.distance is a Dp in Motion.Distance and a --vada-distance-<name> in px", () => {
   const motion = bodyOf(kotlin(), "object Motion {");
   const css = read("web/src/tokens.css");
   const reducedAt = css.indexOf("@media (prefers-reduced-motion: reduce)");
@@ -254,13 +258,13 @@ test("TokenGen: each motion.delay is an Int of its millis in Motion.Delay and a 
   const delays = members(bodyOf(motion, "object Delay {"));
   for (const [name, ms] of Object.entries(tokens.motion.delay) as [string, number][]) {
     assert.ok(delays.includes(`val ${name}: Int = ${ms}`), `${name} is not an Int of ${ms} in Motion.Delay`);
-    assert.ok(normal.includes(`--o-delay-${name}: ${ms}ms;`), `--o-delay-${name} is not ${ms}ms`);
-    assert.ok(reduced.includes(`--o-delay-${name}: 0ms;`), `--o-delay-${name} is not 0ms under reduced motion`);
+    assert.ok(normal.includes(`--vada-delay-${name}: ${ms}ms;`), `--vada-delay-${name} is not ${ms}ms`);
+    assert.ok(reduced.includes(`--vada-delay-${name}: 0ms;`), `--vada-delay-${name} is not 0ms under reduced motion`);
   }
   const distances = members(bodyOf(motion, "object Distance {"));
   for (const [name, px] of Object.entries(tokens.motion.distance) as [string, number][]) {
     assert.ok(distances.includes(`val ${name}: Dp = ${px}.dp`), `${name} is not a Dp of ${px} in Motion.Distance`);
-    assert.ok(css.includes(`--o-distance-${name}: ${px}px;`), `--o-distance-${name} is not ${px}px`);
+    assert.ok(css.includes(`--vada-distance-${name}: ${px}px;`), `--vada-distance-${name} is not ${px}px`);
   }
 });
 
@@ -308,7 +312,7 @@ test("TokenGen: a type whose face is neither inter nor mono stops the generator 
 
 // The custom properties of a generated stylesheet at rel, by name.
 const cssVars = (rel: string): Map<string, string> =>
-  new Map([...read(rel).matchAll(/(--o-[a-z0-9-]+):\s*([^;]+);/g)].map((m): [string, string] => [m[1], m[2].trim()]));
+  new Map([...read(rel).matchAll(/(--vada-[a-z0-9-]+):\s*([^;]+);/g)].map((m): [string, string] => [m[1], m[2].trim()]));
 // The first family a font stack names, without its quotes: "Vada Mono", ui-monospace names Vada Mono.
 const firstFamily = (stack: string): string => stack.split(",")[0].trim().replace(/^"(.*)"$/, "$1");
 // The font resources a FontFamily val in Type.kt is built from, such as inter_regular.
@@ -326,13 +330,13 @@ const styleRules = (): { selectors: string[]; declarations: Map<string, string> 
 
 test("TypeScale: web/src/tokens.css sets label 12/16, small 13/18, body 15/22, title 18/24, display 28/34 and code 13/18, with no tracking but the label's", () => {
   const css = cssVars("web/src/tokens.css");
-  assert.equal(css.get("--o-type-label"), "700 12px/16px var(--o-font-mono)");
-  assert.equal(css.get("--o-type-small"), "400 13px/18px var(--o-font-inter)");
-  assert.equal(css.get("--o-type-body"), "400 15px/22px var(--o-font-inter)");
-  assert.equal(css.get("--o-type-title"), "700 18px/24px var(--o-font-inter)");
-  assert.equal(css.get("--o-type-display"), "700 28px/34px var(--o-font-inter)");
-  assert.equal(css.get("--o-type-code"), "400 13px/18px var(--o-font-mono)");
-  assert.deepEqual([...css.keys()].filter((name) => name.endsWith("-tracking")), ["--o-type-label-tracking"]);
+  assert.equal(css.get("--vada-type-label"), "700 12px/16px var(--vada-font-mono)");
+  assert.equal(css.get("--vada-type-small"), "400 13px/18px var(--vada-font-inter)");
+  assert.equal(css.get("--vada-type-body"), "400 15px/22px var(--vada-font-inter)");
+  assert.equal(css.get("--vada-type-title"), "700 18px/24px var(--vada-font-inter)");
+  assert.equal(css.get("--vada-type-display"), "700 28px/34px var(--vada-font-inter)");
+  assert.equal(css.get("--vada-type-code"), "400 13px/18px var(--vada-font-mono)");
+  assert.deepEqual([...css.keys()].filter((name) => name.endsWith("-tracking")), ["--vada-type-label-tracking"]);
 });
 
 test("TypeScale: VadaTokens.Type sets label 12/16, small 13/18, body 15/22, title 18/24, display 28/34 and code 13/18 in sp, with no tracking but the label's, and code in VadaMono", () => {
@@ -357,15 +361,15 @@ test("TypeScale: VadaTokens.Type sets label 12/16, small 13/18, body 15/22, titl
 
 test("TypeScale: layout meterCell is 160 and meterCellLine 136, in web/src/tokens.css and in VadaTokens.Layout", () => {
   const css = cssVars("web/src/tokens.css");
-  assert.equal(css.get("--o-layout-meter-cell"), "160px");
-  assert.equal(css.get("--o-layout-meter-cell-line"), "136px");
+  assert.equal(css.get("--vada-layout-meter-cell"), "160px");
+  assert.equal(css.get("--vada-layout-meter-cell-line"), "136px");
   const layout = members(bodyOf(kotlin(), "object Layout {"));
   assert.ok(layout.includes("val meterCell: Dp = 160.dp"));
   assert.ok(layout.includes("val meterCellLine: Dp = 136.dp"));
 });
 
 test("TypeScale: the read measure is 70ch, and .running-brief and .ctx-note take it as max-width; a chat reply runs the column's width, as a tool line does", () => {
-  assert.equal(cssVars("web/src/tokens.css").get("--o-layout-read-measure-ch"), "70ch");
+  assert.equal(cssVars("web/src/tokens.css").get("--vada-layout-read-measure-ch"), "70ch");
   const rules = styleRules();
   assert.equal(
     rules.some((rule) => rule.selectors.includes(".reader .reply") && rule.declarations.has("max-width")),
@@ -377,16 +381,16 @@ test("TypeScale: the read measure is 70ch, and .running-brief and .ctx-note take
       .filter((rule) => rule.selectors.includes(selector) && rule.declarations.has("max-width"))
       .map((rule) => rule.declarations.get("max-width"));
     assert.ok(widths.length > 0, `${selector} sets no max-width`);
-    for (const width of widths) assert.equal(width, "var(--o-layout-read-measure-ch)", `${selector} does not take the read measure`);
+    for (const width of widths) assert.equal(width, "var(--vada-layout-read-measure-ch)", `${selector} does not take the read measure`);
   }
 });
 
 test("TypeFaces: web/src/tokens.css resolves small, body, title and display through their var to the Inter family, and label and code to Vada Mono", () => {
   const css = cssVars("web/src/tokens.css");
-  assert.equal(css.get("--o-font-inter"), '"Inter", system-ui, sans-serif');
+  assert.equal(css.get("--vada-font-inter"), '"Inter", system-ui, sans-serif');
   for (const [level, family] of [["small", "Inter"], ["body", "Inter"], ["title", "Inter"], ["display", "Inter"], ["label", "Vada Mono"], ["code", "Vada Mono"]]) {
-    const face = /var\((--o-font-[a-z]+)\)$/.exec(css.get(`--o-type-${level}`) ?? "");
-    assert.ok(face, `--o-type-${level} names no font family`);
+    const face = /var\((--vada-font-[a-z]+)\)$/.exec(css.get(`--vada-type-${level}`) ?? "");
+    assert.ok(face, `--vada-type-${level} names no font family`);
     assert.equal(firstFamily(css.get(face[1]) ?? ""), family, `${level} does not resolve to ${family}`);
   }
 });

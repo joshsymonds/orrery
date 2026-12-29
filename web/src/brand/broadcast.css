@@ -14,7 +14,7 @@
 }
 
 /* Keep the original type scale and line boxes at every text size. */
-:root { --heading-face: "DM Sans", var(--o-font-inter); }
+:root { --heading-face: "DM Sans", var(--vada-font-inter); }
 .dt-workspace .inbox-head .name,
 html .dt-pane .dt-head > .title-row .dt-name,
 html .convo-head > .title-row .crumb.here,
@@ -29,12 +29,12 @@ html .title-row .crumb.here {
   .dt-usage .u-name b { font-family: var(--heading-face); font-weight: 900; letter-spacing: -.02em; }
 }
 
-.inbox-head .mark + .name { position: relative; color: transparent; width: var(--o-space-48); min-width: 0; }
+.inbox-head .mark + .name { position: relative; color: transparent; width: var(--vada-space-48); min-width: 0; }
 .inbox-head .wordmark { position: absolute; inset: 0; width: 100%; height: 100%; }
 .inbox-head .end > .btn:not(.quiet) {
-  background: var(--o-role-primary);
-  color: var(--o-ink-on-accent);
-  border-radius: var(--o-radius-round);
+  background: var(--vada-role-primary);
+  color: var(--vada-ink-on-accent);
+  border-radius: var(--vada-radius-round);
   -webkit-text-stroke: .32px currentColor;
 }
 .inbox-head .end > .btn:not(.quiet):hover { background: #cebaff; }
@@ -57,7 +57,7 @@ html .title-row .crumb.here {
 /* On small phones, give the signature the spare gutter and keep all four
    controls at their touch size. New keeps its text when the plus drops out. */
 @media (max-width: 383px) {
-  .inbox-head:has(.mark) { margin-inline: calc(-1 * var(--o-space-8)); padding-inline: 0; }
+  .inbox-head:has(.mark) { margin-inline: calc(-1 * var(--vada-space-8)); padding-inline: 0; }
 }
 @media (max-width: 351px) {
   .inbox-head:has(.mark) .end > .btn:not(.quiet) .icon { display: none; }

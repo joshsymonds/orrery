@@ -222,7 +222,7 @@ test("BackgroundTaskRow: an agent_finished item draws a TaskLine ending finished
     );
     assert.equal(
       styleDeclaration(".reader .line.task.failed > .end", "color"),
-      "var(--o-role-bad)",
+      "var(--vada-role-bad)",
       "a failed task line's end is in the bad role",
     );
     assert.deepEqual(findMatches(items, "Map the repo"), [{ item: 0, start: 8 }], "find searches the line's description after its name");
