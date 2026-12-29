@@ -1,4 +1,4 @@
-"""Separate v7 snapshot and v8 checks. These never answer fleet promotion requests."""
+"""Separate v8 snapshot and v9 checks. These never answer fleet promotion requests."""
 from pathlib import Path
 import runpy
 import time
@@ -21,7 +21,7 @@ class JointLook(probe["Look"]):
         results = [self.registration_for(node, replaced, now, hosts) for node in (self.controller, self.canary)]
         # Keep the ordinary revision and freshness checks. The controller
         # phase permits a protocol change, so explicitly require the new pair.
-        expected = 8 if replaced else 7
+        expected = 9 if replaced else 8
         for result in results:
             if result["outcome"] == PASS and result["registration"]["protocol"] != expected:
                 result.update(outcome=FAIL, detail=f"expected fleet protocol {expected}")

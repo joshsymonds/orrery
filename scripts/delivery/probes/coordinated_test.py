@@ -93,7 +93,7 @@ class PairTest(unittest.TestCase):
 
         def hosts(look):
             rows = {h: dict(heard=100, build="new", protocol=protocol) for h in plan["hosts"]}
-            if protocol == 8:
+            if protocol == 9:
                 samples.append(look.attempt["looks"])
                 if case == "alternating":
                     del rows["node" if len(samples) % 2 else "control"]
@@ -104,7 +104,7 @@ class PairTest(unittest.TestCase):
                 elif case == "old controller":
                     rows["control"]["build"] = "old"
                 elif case == "controller protocol":
-                    rows["control"]["protocol"] = 7
+                    rows["control"]["protocol"] = 8
             return 100, rows
 
         with patch.multiple(JointLook, cli=cli, hosts=hosts, processes=processes, releases=fact, sessions=fact,
@@ -119,16 +119,16 @@ class PairTest(unittest.TestCase):
                     receipts.clear()
                     reads.clear()
                     deadline = time.time() + 5
-                    serving, protocol = source, 7
+                    serving, protocol = source, 8
                     with self.assertRaises(ValueError):
                         check(root, plan, "controller", target, deadline)
                     check(root, plan, "snapshot", source, deadline)
                     original, = receipts
                     self.assertEqual(reads, [original])
                     reads.clear()
-                    serving, protocol = target, 8
+                    serving, protocol = target, 9
                     if case == "wrong protocol":
-                        protocol = 7
+                        protocol = 8
                     if case == "lost receipt":
                         receipts[original]["output"] = "changed"
                     if case.startswith("transient"):

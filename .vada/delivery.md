@@ -53,7 +53,7 @@ establish recovery before publication. Stop the source, prevent competing writes
 verify the complete copy at the serving endpoint before allowing writes. Preserve the
 original data. Prove safe return before writes and forward recovery once writes become
 possible. The observer and recovery path must survive the controller and Shipper going away.
-For the combined v7 to v8 and scheduling schema change, hold publication until the installed
+For the combined v8 to v9 and database namespace change, hold publication until the installed
 [coordinated executor and recovery route](../docs/delivery/vada-fleet.md#coordinated-protocol-and-schema-change)
 are proven for the selected hosts. The ordinary rolling canary cannot promote that pair.
 

@@ -219,8 +219,8 @@ func TestCronTakeoverServiceNeedsSession(t *testing.T) {
 	}
 }
 
-// Older MCP servers recognize a refusal only by the first words of the RPC response.
-func TestCronRefusalReachesLegacyClient(t *testing.T) {
+// MCP tools recognize a refusal only by the first words of the RPC response.
+func TestCronRefusalCarriesMarkerOnWire(t *testing.T) {
 	t.Parallel()
 	service := cronService{crons: NewCronAnswers(CronAnswersConfig{})}
 	req := connect.NewRequest(&v1.CronCallRequest{ToolName: "CronDelete", ToolInput: "{}"})
@@ -229,7 +229,7 @@ func TestCronRefusalReachesLegacyClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := res.Msg.GetReason(); !strings.HasPrefix(got, "vada refused this call") {
-		t.Fatalf("legacy client would count %q as a success", got)
+	if got := res.Msg.GetReason(); !strings.HasPrefix(got, cronRefusalPrefix) {
+		t.Fatalf("MCP tool would count %q as a success", got)
 	}
 }
