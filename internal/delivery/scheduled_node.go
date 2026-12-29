@@ -182,16 +182,16 @@ func prepareDispatch(dir string, o *order, f *flight) (*receipt, error) {
 	return nil, nil //nolint:nilnil // ready to watch
 }
 
-func (c *Controller) checkScheduledGrant(j *job, p *profile) error {
+func (c *Controller) checkScheduledGrant(host string, p *profile) error {
 	if p == nil || p.Public == nil {
 		return transport.ErrDenied
 	}
 	if len(p.Files)+len(p.Values) == 0 {
-		_, err := c.policyOf(p.Source)
+		_, err := c.policyOf(sourceKey(p.Public))
 		return err
 	}
-	grant, err := (grants{c}).host(p.Source, j.Attempt.Host)
-	if err != nil || !grant.Bindings || !p.allows(j.Attempt.Host) || !c.currentBindings(p.Public) {
+	grant, err := (grants{c}).host(p.Source, host)
+	if err != nil || !grant.Bindings || !p.allows(host) || !c.currentBindings(p.Public) {
 		return errors.New("private bindings not granted for scheduled host")
 	}
 	return nil
@@ -559,8 +559,8 @@ func (c *Controller) launchPermission(ctx context.Context, f *flight) error {
 	if err != nil || p.Source != policyKey(q) || (q.Project != projectOf(p.Public) && q.Project != p.Source) {
 		return transport.ErrDenied
 	}
-	if err = c.checkScheduledGrant(&job{Attempt: o.workerAttempt(f)}, p); err != nil {
-		return err
+	if failure := c.checkScheduledGrant(f.Target.Host, p); failure != nil {
+		return failure
 	}
 	policy, err := c.policyOf(p.Source)
 	if err != nil {
@@ -742,7 +742,7 @@ func (c *Controller) checkTransfer(ctx context.Context, j *job, target commandTa
 	if err := c.verifyTarget(ctx, target, j.scheduledTarget(), root, true); err != nil {
 		return err
 	}
-	if err := c.checkScheduledGrant(j, j.Profile); err != nil {
+	if err := c.checkScheduledGrant(j.Attempt.Host, j.Profile); err != nil {
 		return err
 	}
 	return c.transferPermission(ctx, j)

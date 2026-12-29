@@ -46,6 +46,11 @@ func claimedPair(t *testing.T) *captureFixture {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	h := schedulerBuilder()
+	h.ID = "local"
+	if err = f.ledger.SetHost(ctx, h); err != nil {
+		t.Fatal(err)
+	}
 	f.openSharing(ctx)
 	t.Cleanup(func() { f.closeSharing(ctx) })
 	for _, id := range []string{"first", "second"} {

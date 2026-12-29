@@ -170,7 +170,16 @@ func TestScheduledReuseControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := schedulerSnapshot(t, f.Controller)
-	if err := f.ledger.ApplyPolicy(ctx, fleet.PolicyChange{Host: h.ID, Project: o.Request.Project, Revision: snap.Hosts[0].Owner.Revision, Action: "exclude", Message: "exclude"}); err != nil {
+	if err := f.ledger.ApplyPolicy(
+		ctx,
+		fleet.PolicyChange{
+			Host:     h.ID,
+			Project:  o.Request.Project,
+			Revision: snap.Hosts[0].Owner.Revision,
+			Action:   "exclude",
+			Message:  "exclude",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.shared.Receipt(ctx, reader); !errors.Is(err, reuse.ErrDenied) {

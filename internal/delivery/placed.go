@@ -248,7 +248,7 @@ func (c *Controller) installJob(
 		j.Profile = p
 	}
 	if j.Source != nil {
-		if err := c.checkScheduledGrant(j, j.Profile); err != nil {
+		if err := c.checkScheduledGrant(j.Attempt.Host, j.Profile); err != nil {
 			return lostReceipt(err.Error()), nil
 		}
 	}

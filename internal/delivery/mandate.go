@@ -142,8 +142,9 @@ func (c *Controller) deliveryHost(ctx context.Context, s *state, i *v1.Invocatio
 		return denied("restore the approved project environment before delivery")
 	}
 	if cmd.Schedule != nil && cmd.Host != "" {
-		if !p.allows(cmd.Host) || c.checkScheduledGrant(&job{Attempt: cmd}, p) != nil {
-			return denied("restore the scheduling grant for the selected delivery host")
+		if c.checkScheduledGrant(cmd.Host, p) != nil ||
+			cmd.Placement.GetLaunches() == 0 && !c.projectAllowed(ctx, cmd.Host, projectOf(p.Public)) {
+			return denied("select an eligible delivery host with permission for the required inputs")
 		}
 		return nil
 	}

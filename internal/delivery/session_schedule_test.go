@@ -219,7 +219,11 @@ func TestScheduledGitIdentity(t *testing.T) {
 	f.shell(t, "git clone -q . "+clone)
 	project := func(dir string) string {
 		t.Helper()
-		q := &v1.RunCommandRequest{OperationId: dir, Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+		q := &v1.RunCommandRequest{
+			OperationId: dir,
+			Argv:        []string{"true"},
+			Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
+		}
 		got, err := f.runCommand(t.Context(), "actor", f.host, dir, q)
 		if err != nil {
 			t.Fatal(err)
@@ -245,11 +249,19 @@ func TestScheduledGitIdentity(t *testing.T) {
 	if err := f.save(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
+	names, err := f.scheduledProjects()
+	if err != nil || names[first] != moved || names[projectOf(s.Environment)] != f.repo {
+		t.Fatal(names, err)
+	}
 	env := s.Environment
 	if err := os.Remove(profilePath(f.root, env.Version)); err != nil {
 		t.Fatal(err)
 	}
-	q := &v1.RunCommandRequest{OperationId: "broken", Argv: []string{"true"}, Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512}}
+	q := &v1.RunCommandRequest{
+		OperationId: "broken",
+		Argv:        []string{"true"},
+		Schedule:    &v1.Schedule{Cpus: 1, MemoryMib: 512},
+	}
 	if _, err := f.runCommand(t.Context(), "actor", f.host, f.repo, q); err == nil {
 		t.Fatal("lost binding replaced with public host tools")
 	}

@@ -165,17 +165,11 @@ func (c *Controller) stillGranted(ctx context.Context, o *order, id string) bool
 	if err != nil {
 		return false
 	}
-	snap, err := c.ledger.Active(ctx)
-	if err != nil {
+	if !c.projectAllowed(ctx, f.Target.Host, o.Request.Project) {
 		return false
 	}
-	for _, h := range snap.Hosts {
-		if h.Host.ID == f.Target.Host && h.Owner.ProjectReason(o.Request.Project) != nil {
-			return false
-		}
-	}
 	p, err := c.approvedProfile(o.Environment)
-	return err == nil && p.Source == policyKey(o.Request) && c.checkScheduledGrant(&job{Attempt: &v1.CommandAttempt{Host: f.Target.Host}}, p) == nil
+	return err == nil && p.Source == policyKey(o.Request) && c.checkScheduledGrant(f.Target.Host, p) == nil
 }
 
 func sameOutputs(a, b []string) bool {

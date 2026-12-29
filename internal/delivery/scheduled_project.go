@@ -3,17 +3,15 @@ package delivery
 import (
 	"context"
 	"errors"
-
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
-
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	wire "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 )
 
 // A project groups linked checkouts for placement and fairness. It carries
@@ -51,8 +49,8 @@ func (c *Controller) scheduledProjects() (map[string]string, error) {
 		switch {
 		case strings.HasPrefix(name, "source-"):
 			env = new(v1.ProjectEnvironment)
-			if err := readPrivate(profilePath(c.root, name), env); err != nil {
-				return nil, err
+			if failure := readPrivate(profilePath(c.root, name), env); failure != nil {
+				return nil, failure
 			}
 			if sourceKey(env) != name {
 				continue
@@ -87,52 +85,81 @@ func identifyCheckout(ctx context.Context, dir string) (*wire.CheckoutIdentity, 
 
 // A recorded remote workspace inherits the controller's approved public
 // inputs. A path match across hosts alone conveys no such association.
-func (c *Controller) sessionEnvironment(ctx context.Context, host, dir string, id *wire.CheckoutIdentity) (*v1.ProjectEnvironment, error) {
+func (c *Controller) sessionEnvironment(
+	ctx context.Context,
+	host, dir string,
+	id *wire.CheckoutIdentity,
+) (*v1.ProjectEnvironment, error) {
 	if host == "" {
 		host = c.host
 	}
-	mapped := false
 	if host != c.host {
-		records, err := c.threadSources(ctx)
+		loc, mapped, err := c.mappedCheckout(ctx, host, dir)
 		if err != nil {
 			return nil, err
 		}
-		index := threadDirectory{roots: map[projectLocation]projectLocation{}, aliases: map[string]projectLocation{}}
-		for _, record := range records {
-			index.indexWorkspaces(c, record)
-		}
-		if loc, ok := index.roots[c.location(host, dir)]; ok {
-			if loc.host != "" {
-				return nil, invalid("ambiguous remote workspace association")
-			}
+		if mapped {
 			id, err = identifyCheckout(ctx, loc.dir)
 			if err != nil {
 				return nil, err
 			}
-			host, mapped = c.host, true
+			return c.localSessionProfile(ctx, id, true)
 		}
 	}
+	if host == c.host {
+		return c.localSessionProfile(ctx, id, false)
+	}
+	return c.hostToolsProfile(host, id)
+}
+
+func (c *Controller) mappedCheckout(ctx context.Context, host, dir string) (projectLocation, bool, error) {
+	records, err := c.threadSources(ctx)
+	if err != nil {
+		return projectLocation{}, false, err
+	}
+	index := threadDirectory{roots: map[projectLocation]projectLocation{}, aliases: map[string]projectLocation{}}
+	for _, record := range records {
+		index.indexWorkspaces(c, record)
+	}
+	loc, ok := index.roots[c.location(host, dir)]
+	if ok && loc.host != "" {
+		return loc, false, invalid("ambiguous remote workspace association")
+	}
+	return loc, ok, nil
+}
+
+func (c *Controller) localSessionProfile(
+	ctx context.Context,
+	id *wire.CheckoutIdentity,
+	mapped bool,
+) (*v1.ProjectEnvironment, error) {
+	env := &v1.ProjectEnvironment{Host: c.host, Repository: id.Common, Worktree: id.Admin}
+	c.sourceMu.Lock()
+	defer c.sourceMu.Unlock()
+	key := sourceWithIDs(env, id.CommonId, id.AdminId)
+	if key != sourceKey(env) {
+		return nil, stale("source checkout changed during capture")
+	}
+	if err := c.recoverSource(ctx, key); err != nil {
+		return nil, err
+	}
+	if p := c.sourceProfile(key); p != nil {
+		return c.publicCommandProfile(p)
+	}
+	if _, err := os.Lstat(profilePath(c.root, key)); mapped || !errors.Is(err, os.ErrNotExist) {
+		return nil, stale("restore the approved project environment")
+	}
+	if err := c.checkNewSource(key, id); err != nil {
+		return nil, err
+	}
+	return c.hostToolsProfile(c.host, id)
+}
+
+func (c *Controller) hostToolsProfile(host string, id *wire.CheckoutIdentity) (*v1.ProjectEnvironment, error) {
 	if id.GetCommonId() == "" || id.GetAdminId() == "" || !filepath.IsAbs(id.Common) || !filepath.IsAbs(id.Admin) {
 		return nil, invalid("source node must report the Git checkout identity")
 	}
 	env := &v1.ProjectEnvironment{Host: host, Repository: id.Common, Worktree: id.Admin}
-	if host == c.host {
-		c.sourceMu.Lock()
-		defer c.sourceMu.Unlock()
-		key := sourceKey(env)
-		if err := c.recoverSource(ctx, key); err != nil {
-			return nil, err
-		}
-		if p := c.sourceProfile(key); p != nil {
-			return c.publicCommandProfile(p)
-		}
-		if _, err := os.Lstat(profilePath(c.root, key)); mapped || !errors.Is(err, os.ErrNotExist) {
-			return nil, stale("restore the approved project environment")
-		}
-		if err := c.checkNewSource(key, id); err != nil {
-			return nil, err
-		}
-	}
 	env.Version = gitProject(host, id.CommonId) + "." + digestOf(id.AdminId)
 	env.Recipe = &v1.ProjectRecipe{Activate: hostTools}
 	if err := holder.PrepareDir(filepath.Join(c.root, "profiles")); err != nil {
@@ -174,7 +201,8 @@ func (c *Controller) checkNewSource(key string, id *wire.CheckoutIdentity) error
 
 func (p *profile) matchesSource(host string, scheduled bool) bool {
 	if strings.HasPrefix(p.Public.GetVersion(), "git-") {
-		return scheduled && p.Source == p.Public.Version && len(p.Values)+len(p.Files) == 0 && p.Public.Recipe.GetActivate() == hostTools
+		return scheduled && p.Source == p.Public.Version && len(p.Values)+len(p.Files) == 0 &&
+			p.Public.Recipe.GetActivate() == hostTools
 	}
 	return p.Public.GetHost() == host && p.Source == sourceKey(p.Public)
 }

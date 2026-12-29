@@ -52,7 +52,16 @@ func checkReservedTransfer(t *testing.T, afterStage, exclude bool) {
 		if err != nil {
 			return err
 		}
-		return f.ledger.ApplyPolicy(ctx, fleet.PolicyChange{Host: "builder", Revision: snap.Hosts[0].Owner.Revision, Message: "deny", Action: "exclude", Project: project})
+		return f.ledger.ApplyPolicy(
+			ctx,
+			fleet.PolicyChange{
+				Host:     "builder",
+				Revision: snap.Hosts[0].Owner.Revision,
+				Message:  "deny",
+				Action:   "exclude",
+				Project:  project,
+			},
+		)
 	}
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		if q.Operation == stageCommand {
