@@ -83,41 +83,24 @@ func testBinary(t *testing.T) string {
 }
 
 func TestBinarySearch(t *testing.T) {
-	legacy, current, adjacent := t.TempDir(), t.TempDir(), t.TempDir()
-	install := func(dir, name string) string {
-		t.Helper()
-		path := filepath.Join(dir, name)
-		exectest.WriteFile(t, path, []byte("#!/bin/sh\n"), 0o700)
-		return path
-	}
-	old := install(legacy, "vada")
-	newPath := install(current, "vada")
-	for _, tc := range []struct {
-		name, path, want string
-	}{
-		{"vada only", current, newPath},
-		{"legacy only", legacy, old},
-		{"private test build before installed vada", legacy + string(os.PathListSeparator) + current, old},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("PATH", tc.path)
-			if got, err := Binary(""); err != nil || got != tc.want {
-				t.Fatalf("Binary = %q, %v, want %q", got, err, tc.want)
-			}
-		})
+	first := testBinary(t)
+	installed := t.TempDir()
+	second := filepath.Join(installed, "vada")
+	t.Setenv("PATH", filepath.Dir(first)+string(os.PathListSeparator)+installed)
+	exectest.WriteFile(t, second, []byte("#!/bin/sh\n"), 0o700)
+	if got, err := Binary(""); err != nil || got != first {
+		t.Fatalf("first vada on PATH = %q, %v, want %q", got, err, first)
 	}
 
-	t.Setenv("PATH", current)
-	install(current, "vada")
-	if got, err := Binary(""); err != nil || got != newPath {
-		t.Fatalf("both names on PATH = %q, %v, want %q", got, err, newPath)
+	exe := filepath.Join(installed, "vadad")
+	if got, err := defaultBinary(exe); err != nil || got != second {
+		t.Fatalf("vada beside vadad = %q, %v, want %q", got, err, second)
 	}
-	exe := filepath.Join(adjacent, "vadad")
-	for _, name := range []string{"vada", "vada"} {
-		want := install(adjacent, name)
-		if got, err := defaultBinary(exe); err != nil || got != want {
-			t.Fatalf("beside daemon = %q, %v, want %q", got, err, want)
-		}
+	if err := os.Chmod(second, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := defaultBinary(exe); err != nil || got != first {
+		t.Fatalf("non-executable sibling fallback = %q, %v, want %q", got, err, first)
 	}
 }
 

@@ -77,7 +77,7 @@ func TestCronTakeoverHookPrintsVadaAnswer(t *testing.T) {
 	for _, answer := range []string{
 		"Scheduled job 4 for */5 * * * *.\nCall CronList to see it, or CronDelete to end it.",
 		"Vada scheduled this job as cron-12345678.",
-		"vada scheduled this job as cron-12345678.",
+		"Vada canceled job cron-12345678; it will not fire again.",
 	} {
 		var stdout bytes.Buffer
 		client := answering(answer)

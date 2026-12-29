@@ -266,6 +266,8 @@ func TestPluginSourcesCleanly(t *testing.T) {
 // counts once.
 func TestPluginSourcedAgainReplacesItsHooksAndStatus(t *testing.T) {
 	s := startServer(t)
+	const prefix = " Vada project #{session_name} "
+	s.must(t, "set-option", "-g", "status-right", prefix)
 	s.sourcePlugin(t, "/old/bin/vada")
 	s.sourcePlugin(t, "/new/bin/vada")
 	for _, hook := range []string{"window-pane-changed", "session-window-changed", "client-session-changed"} {
@@ -278,13 +280,13 @@ func TestPluginSourcedAgainReplacesItsHooksAndStatus(t *testing.T) {
 		}
 	}
 	status := s.must(t, "show-options", "-g", "-v", "status-right")
-	if n := strings.Count(status, " vada "); n != 1 {
-		t.Fatalf("status-right holds the vada counts %d times after a second source, want once: %q", n, status)
+	if !strings.HasPrefix(status, prefix) || strings.Count(status, " Vada #[fg=") != 1 {
+		t.Fatalf("status-right = %q, want the original format and one set of Vada counts", status)
 	}
 }
 
 // TestServerRunShellHasVadaDaemonSocket checks that run-shell jobs of a test server, the focus hooks' jobs
-// included, see VADA_SOCKET under the test's temp dir, so an vada command a test runs cannot reach the owner's
+// included, see VADA_SOCKET under the test's temp dir, so a vada command a test runs cannot reach the owner's
 // vadad.
 func TestServerRunShellHasVadaDaemonSocket(t *testing.T) {
 	s := startServer(t)
@@ -398,8 +400,8 @@ func TestStatusRightCountsWaitingAndNew(t *testing.T) {
 	s.setPane(t, shell[0], string(protocol.StateWaiting), "")
 
 	out := s.must(t, "display", "-p", "-t", "work", "#{E:status-right}")
-	if plain := styleSpan.ReplaceAllString(out, ""); !strings.Contains(plain, "vada 1 waiting 1 new") {
-		t.Fatalf("expanded status-right without styles = %q, want it to contain %q", plain, "vada 1 waiting 1 new")
+	if plain := styleSpan.ReplaceAllString(out, ""); !strings.Contains(plain, "Vada 1 waiting 1 new") {
+		t.Fatalf("expanded status-right without styles = %q, want it to contain %q", plain, "Vada 1 waiting 1 new")
 	}
 	for _, want := range []string{"#[fg=#ff925c]1#[default]", "#[fg=#b59aff]1#[default]"} {
 		if !strings.Contains(out, want) {

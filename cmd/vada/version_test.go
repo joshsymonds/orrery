@@ -47,13 +47,13 @@ func TestVersionCLI(t *testing.T) {
 		name, marker string
 		// absent leaves no marker, and directory puts a directory in its place.
 		absent, directory bool
-		alias             bool
+		symlink           bool
 		args              []string
 		code              int
 		stdout, stderr    string
 	}{
 		{name: "SHA-1", marker: full1 + "\n", stdout: full1 + "\n"},
-		{name: "vada symlink", alias: true, marker: full1 + "\n", stdout: full1 + "\n"},
+		{name: "invoked through a symlink", symlink: true, marker: full1 + "\n", stdout: full1 + "\n"},
 		{name: "SHA-256", marker: full256 + "\n", stdout: full256 + "\n"},
 		{name: "without a newline", marker: full1, stdout: full1 + "\n"},
 		{name: "surrounding whitespace", marker: " \t\n" + full256 + "\r\n\n ", stdout: full256 + "\n"},
@@ -93,11 +93,12 @@ func TestVersionCLI(t *testing.T) {
 			if err := os.Link(built, exe); err != nil {
 				t.Fatalf("link the installed vada: %v", err)
 			}
-			if tc.alias {
-				exe = filepath.Join(root, "bin", "vada")
-				if err := os.Symlink("vada", exe); err != nil {
-					t.Fatalf("link vada to vada: %v", err)
+			if tc.symlink {
+				link := filepath.Join(t.TempDir(), "client")
+				if err := os.Symlink(exe, link); err != nil {
+					t.Fatalf("symlink to installed vada: %v", err)
 				}
+				exe = link
 			}
 			var err error
 			switch {

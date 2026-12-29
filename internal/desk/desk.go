@@ -45,7 +45,7 @@ func (SystemClock) After(d time.Duration) <-chan time.Time {
 	return time.After(d)
 }
 
-// SSHCommand runs notices over ssh with the vada alias for hosts running older releases.
+// SSHCommand runs vada notices over ssh on the remote host.
 // The connection is batch-only, never shares a ControlMaster, and sends its own keepalive,
 // so a dead network ends the stream within about 45 seconds.
 func SSHCommand(host string) []string {

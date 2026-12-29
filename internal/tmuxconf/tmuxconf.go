@@ -27,8 +27,7 @@ const hookIndex = "[47]"
 // Match the label only beside the plugin's styled counts. Other status text may mention Vada too.
 const (
 	statusMark    = " Vada "
-	countsPattern = `(#[[]fg=.*` + protocol.OptionState + `.* waiting )`
-	legacyCounts  = " vada " + countsPattern
+	countsPattern = `#[[]fg=.*` + protocol.OptionState + `.* waiting `
 )
 
 // Print writes the Vada tmux plugin for the Vada binary at executable to out. It writes nothing and returns an
@@ -54,7 +53,11 @@ func checkPath(executable string) error {
 	}
 	for i := range len(executable) {
 		if !isPathByte(executable[i]) {
-			return fmt.Errorf("Vada executable path %q holds byte %q outside [A-Za-z0-9/._+-]", executable, executable[i])
+			return fmt.Errorf(
+				"Vada executable path %q holds byte %q outside [A-Za-z0-9/._+-]",
+				executable,
+				executable[i],
+			)
 		}
 	}
 	return nil
@@ -74,17 +77,10 @@ func plugin(executable string) (string, error) {
 		return "", err
 	}
 	seen := seenHook(executable)
-	// Upgrade the old counts in place, preserving any surrounding status formats. Keep the old marker in
-	// an unrendered branch so a previous plugin sourced later still recognizes the counts.
 	lines := slices.Concat(binds, []string{
 		`%if "#{?#{m/r:` + statusMark + countsPattern + `,#{status-right}},0,1}"`,
-		`%if "#{m/r:` + legacyCounts + `,#{status-right}}"`,
-		`set -gF status-right '#{s|` + legacyCounts + `|` + statusMark + `\1|:status-right}'`,
-		`%else`,
 		`set -ga status-right "` + statusMark + palette.Tmux(palette.Peach, paneCount(waitingPane())) + ` waiting ` +
 			palette.Tmux(palette.Mauve, paneCount(newPane())) + ` new "`,
-		`%endif`,
-		`set -ga status-right "#{?0, vada ,}"`,
 		`%endif`,
 		`set -g pane-border-status top`,
 		`set -g pane-border-format "#{?` + option(protocol.OptionState) + `,` + stateStyles() +

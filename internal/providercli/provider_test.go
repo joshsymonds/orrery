@@ -88,11 +88,11 @@ func TestMCPBinaryWireName(t *testing.T) {
 	const path = "/bin/vada"
 	var cfg Config
 	if err := json.Unmarshal([]byte(`{"vada":"/bin/vada"}`), &cfg); err != nil || cfg.MCPBinary != path {
-		t.Fatalf("legacy config decoded to %q, %v", cfg.MCPBinary, err)
+		t.Fatalf("Vada command decoded to %q, %v", cfg.MCPBinary, err)
 	}
 	data, err := json.Marshal(cfg)
 	if err != nil || !bytes.Contains(data, []byte(`"vada":"/bin/vada"`)) {
-		t.Fatalf("missing legacy command field in %s, %v", data, err)
+		t.Fatalf("missing vada command field in %s, %v", data, err)
 	}
 }
 

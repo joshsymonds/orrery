@@ -58,7 +58,7 @@ func cmdlineArgs(t *testing.T, pid int) []string {
 
 // TestStartRunsChildUnderHolderForSession pins that Start runs the child under vada holder for the session:
 // the child's parent is the holder process, with the session's name in its argv. The config names no scope, so
-// the holder is started plainly, using the vada alias installed by holdertest.
+// the holder is started plainly, using the vada binary installed by holdertest.
 func TestStartRunsChildUnderHolderForSession(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

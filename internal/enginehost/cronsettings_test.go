@@ -28,7 +28,7 @@ type cronHookSettings struct {
 	} `json:"hooks"`
 }
 
-// testVada returns the client path used by holders and hooks. holdertest installs it under the vada alias.
+// testVada returns the path of the vada binary that holdertest installs for holders and hooks.
 func testVada(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("vada")

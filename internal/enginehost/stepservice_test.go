@@ -711,8 +711,11 @@ func TestStepStartNativeAssignment(t *testing.T) {
 // A saved step carries its original agent name and the inline definition keyed by that name.
 func TestSavedInlineStepKeepsItsProvider(t *testing.T) {
 	t.Parallel()
-	const agents = `{"vada-muse":{"harness":"muse","model":"requested","prompt":"keep this"}}`
-	role, err := inlineRole(agents, "vada-muse")
+	const agents = `{
+		"vada-muse":{"harness":"muse","model":"default"},
+		"reviewer":{"harness":"muse","model":"requested","prompt":"keep this"}
+	}`
+	role, err := inlineRole(agents, "reviewer")
 	if err != nil || role.Harness != "muse" || role.Model != "requested" || role.Prompt != "keep this" {
 		t.Fatalf("saved assignment %+v, err %v", role, err)
 	}

@@ -165,8 +165,8 @@ func ScopeFlags(unit string) []string {
 	}
 }
 
-// Binary returns the absolute path of the Vada executable. An empty path searches beside the running
-// executable first, then each directory on PATH, preferring vada over the legacy vada in each directory.
+// Binary returns the absolute path of the Vada executable. An empty path searches for vada
+// beside the running executable first, then on PATH.
 func Binary(path string) (string, error) {
 	if path == "" {
 		if exe, err := os.Executable(); err == nil {
@@ -181,29 +181,22 @@ func Binary(path string) (string, error) {
 	return abs, nil
 }
 
-// Keep PATH order so a private build of cmd/vada takes precedence over a system installation of vada.
+// defaultBinary finds the client installed with exe, falling back to the first vada on PATH.
 func defaultBinary(exe string) (string, error) {
-	dirs := filepath.SplitList(os.Getenv("PATH"))
 	if exe != "" {
-		dirs = append([]string{filepath.Dir(exe)}, dirs...)
-	}
-	for _, dir := range dirs {
-		if dir == "" {
-			dir = "."
-		}
-		for _, name := range []string{"vada", "vada"} {
-			// Keep the slash even for "." so LookPath only checks this directory.
-			path, err := exec.LookPath(dir + string(filepath.Separator) + name)
-			if err != nil {
-				continue
-			}
-			if !filepath.IsAbs(path) {
-				return "", fmt.Errorf("holder: find %s: %w", name, exec.ErrDot)
-			}
-			return filepath.Clean(path), nil
+		beside := filepath.Join(filepath.Dir(exe), "vada")
+		if client, err := exec.LookPath(beside); err == nil {
+			return client, nil
 		}
 	}
-	return "", fmt.Errorf("holder: find vada or vada: %w", exec.ErrNotFound)
+	client, err := exec.LookPath("vada")
+	if err != nil {
+		return "", fmt.Errorf("holder: find vada: %w", err)
+	}
+	if !filepath.IsAbs(client) {
+		return "", fmt.Errorf("holder: find vada: %w", exec.ErrDot)
+	}
+	return client, nil
 }
 
 // dialServing dials sock every launchDialEvery on clock until the holder serves it. It fails when held ends first, when
