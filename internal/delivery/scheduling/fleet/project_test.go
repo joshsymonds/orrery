@@ -453,6 +453,58 @@ func TestPreferenceStaysOnItsWorker(t *testing.T) {
 	}
 }
 
+func TestPreferenceInOversizedTurn(t *testing.T) {
+	t.Parallel()
+	for _, guestAt := range []int{2, 10} {
+		for _, preferred := range []string{"", "a", "b"} {
+			y := newYard(t)
+			a := hostB()
+			a.ID = "a"
+			y.join(a, hostB())
+			y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "alpha")))
+			if preferred != "" {
+				y.must(y.ApplyPolicy(t.Context(), y.changeProject(preferred, "prefer", "frame")))
+			}
+			y.enqueue(job("alpha", a.Capacity, pinnedTo("a"), project("alpha")))
+			for i := 2; i <= 11; i++ {
+				switch i {
+				case guestAt:
+					y.enqueue(job("guest", a.Capacity, pinnedTo("b"), project("guest")))
+				case guestAt + 1:
+					y.enqueue(job("frame", a.Capacity, project("frame")))
+				default:
+					id := fmt.Sprint(i)
+					y.enqueue(job(id, a.Capacity, pinnedTo("a"), project(id)))
+				}
+			}
+			winner := "guest"
+			if preferred == "b" {
+				winner = "frame"
+			}
+			got := placed(y.round())
+			if len(got) != 2 || got["alpha"] != "a" || got[winner] != "b" {
+				t.Errorf("guest position %d, frame preferred on %q: got %v, want alpha on a and %s on b",
+					guestAt, preferred, got, winner)
+			}
+		}
+	}
+}
+
+func TestLatePreferenceLeavesDeviceAvailable(t *testing.T) {
+	t.Parallel()
+	y := newYard(t)
+	a := hostA()
+	a.Slots = 1
+	y.join(a, hostB())
+	y.must(y.ApplyPolicy(t.Context(), y.changeProject("a", "prefer", "frame")))
+	for i := range 10 {
+		id := fmt.Sprint(i)
+		y.enqueue(job(id, size(4, 8, 1), project(id)))
+	}
+	y.enqueue(job("frame", size(4, 8, 0), project("frame")))
+	wantPlaced(t, y.round(), map[string]string{"0": "a", "frame": "b"})
+}
+
 func TestPreferenceRequiresRoomForPeer(t *testing.T) {
 	t.Parallel()
 	y := newYard(t)
