@@ -97,7 +97,7 @@ func (c *Goals) goalTurns(ctx context.Context, g *goal.State, claimed ...string)
 		return goalTurns{}, fmt.Errorf("read goal turn changes: %w", err)
 	}
 	delete(c.turnIndex, g.Session)
-	if err = t.advance(rows); err != nil {
+	if err := t.advance(rows); err != nil {
 		return goalTurns{}, err
 	}
 	if g.Open() {

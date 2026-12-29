@@ -235,13 +235,21 @@ func TestGoalAccountInstruction(t *testing.T) {
 			db, _ := openStore(t)
 			ctx, now := t.Context(), fixedClock()
 			c := Goals{DB: db, Wake: func() {}}
-			ops := []store.EngineOp{
+			ops := make([]store.EngineOp, 0, 5+len(tc.before)+len(tc.after))
+			ops = append(ops,
 				store.EngineAdd{ID: id, ManagedGoals: true},
 				store.EnginePrompt{ID: id, WriteID: "prior"},
-			}
+			)
 			ops = append(ops, tc.before...)
-			ops = append(ops,
-				store.EnginePrompt{ID: id, WriteID: "instruction", Sender: store.PromptSenderOwner, OwnerVerified: true, Text: "test the parser"},
+			ops = append(
+				ops,
+				store.EnginePrompt{
+					ID:            id,
+					WriteID:       "instruction",
+					Sender:        store.PromptSenderOwner,
+					OwnerVerified: true,
+					Text:          "test the parser",
+				},
 				store.EnginePromptState{ID: id, WriteID: "instruction", State: store.PromptQueued},
 			)
 			ops = append(ops, tc.after...)
@@ -258,8 +266,12 @@ func TestGoalAccountInstruction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !slices.Equal(g.WorkWrites, []string{"instruction"}) {
+				t.Fatalf("saved opening writes %v", g.WorkWrites)
+			}
 			turns, err := c.goalTurns(ctx, &g, g.WorkWrites...)
-			if err != nil || !turns.owns("instruction") || turns.owns("other") || !slices.Contains(turns.running, "instruction") {
+			if err != nil || !turns.owns("instruction") || turns.owns("other") ||
+				!slices.Contains(turns.running, "instruction") {
 				t.Errorf("wrong opener %+v, %v", turns, err)
 			}
 			if err = db.ApplyEngine(ctx, []store.EngineOp{
@@ -319,8 +331,9 @@ func TestGoalAccountIncremental(t *testing.T) {
 	if err := c.save(ctx, &g, 0); err != nil {
 		t.Fatal(err)
 	}
-	var ops []store.EngineOp
-	for i := range 100 {
+	const ordinary = 100
+	ops := make([]store.EngineOp, 0, 2*ordinary+2)
+	for i := range ordinary {
 		write := fmt.Sprintf("ordinary-%d", i)
 		ops = append(ops,
 			store.EnginePrompt{ID: id, Sender: store.PromptSenderEvent, WriteID: write},

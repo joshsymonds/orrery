@@ -114,7 +114,12 @@ func (s *Store) GoalInstructionWrite(ctx context.Context, id string, seq int64) 
 type GoalTurnDeltaRow = sqlcgen.GoalTurnDeltaRow
 
 // GoalTurnDelta refreshes pending writes and advances through newly committed events.
-func (s *Store) GoalTurnDelta(ctx context.Context, id string, after int64, pending []string) ([]GoalTurnDeltaRow, error) {
+func (s *Store) GoalTurnDelta(
+	ctx context.Context,
+	id string,
+	after int64,
+	pending []string,
+) ([]GoalTurnDeltaRow, error) {
 	rows, err := sqlcgen.New(s.read).GoalTurnDelta(ctx, sqlcgen.GoalTurnDeltaParams{
 		SessionID: id, AfterSeq: after, Pending: pending,
 	})
