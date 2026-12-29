@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -202,5 +203,101 @@ func TestGoalAccountReportedWork(t *testing.T) {
 	turns, err := c.goalTurns(ctx, &g, claimed...)
 	if err != nil || turns.usage["work"] != "work" || len(turns.usage) != 1 || len(turns.running) != 0 {
 		t.Fatalf("claimed work %+v: %v", turns, err)
+	}
+}
+
+func TestGoalAccountInstruction(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		before, after []store.EngineOp
+	}{
+		{"carried", nil, []store.EngineOp{
+			store.EngineTurnEnded{ID: "session", Answered: []string{"prior"}},
+			store.EngineLaunch{ID: "session", Carried: []string{"instruction"}},
+		}},
+		{"substitution", []store.EngineOp{
+			store.EngineTurnEnded{ID: "session", Answered: []string{"prior"}},
+			store.EnginePrompt{ID: "session", WriteID: "other", Sender: store.PromptSenderOwner},
+			store.EnginePromptState{ID: "session", WriteID: "other", State: store.PromptQueued},
+		}, nil},
+		{"ordinary first", []store.EngineOp{
+			store.EngineTurnEnded{ID: "session", Answered: []string{"prior"}},
+			store.EnginePrompt{ID: "session", WriteID: "other", Sender: store.PromptSenderEvent},
+			store.EnginePromptState{ID: "session", WriteID: "other", State: store.PromptQueued},
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const id = "session"
+			db, _ := openStore(t)
+			ctx, now := t.Context(), fixedClock()
+			c := Goals{DB: db, Wake: func() {}}
+			ops := []store.EngineOp{
+				store.EngineAdd{ID: id, ManagedGoals: true},
+				store.EnginePrompt{ID: id, WriteID: "prior"},
+			}
+			ops = append(ops, tc.before...)
+			ops = append(ops,
+				store.EnginePrompt{ID: id, WriteID: "instruction", Sender: store.PromptSenderOwner, OwnerVerified: true, Text: "test the parser"},
+				store.EnginePromptState{ID: id, WriteID: "instruction", State: store.PromptQueued},
+			)
+			ops = append(ops, tc.after...)
+			ops = append(ops, store.EnginePromptState{ID: id, WriteID: "instruction", State: store.PromptStarted})
+			if err := db.ApplyEngine(ctx, ops, now); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.apply(ctx, id, "goal_set", goal.Command{
+				Session: id, Operation: "set", Instruction: "test the parser", Spec: goal.Spec{Objective: "parser"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			g, err := c.load(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turns, err := c.goalTurns(ctx, &g, g.WorkWrites...)
+			if err != nil || !turns.owns("instruction") || turns.owns("other") || !slices.Contains(turns.running, "instruction") {
+				t.Errorf("wrong opener %+v, %v", turns, err)
+			}
+			if err = db.ApplyEngine(ctx, []store.EngineOp{
+				store.EngineTurnEnded{ID: id, Answered: []string{"instruction"}},
+				store.EngineTurnEnded{ID: id, Answered: []string{"other"}, IsError: true},
+			}, now); err != nil {
+				t.Fatal(err)
+			}
+			restarted := Goals{DB: db}
+			if err = restarted.observe(ctx, &g, now); err != nil || g.Empty != 1 || g.Status != goalActive {
+				t.Errorf("progress after restart empty=%d status=%s err=%v", g.Empty, g.Status, err)
+			}
+		})
+	}
+}
+
+func TestGoalAccountDirectSet(t *testing.T) {
+	t.Parallel()
+	const id = "direct"
+	db, _ := openStore(t)
+	ctx, now := t.Context(), fixedClock()
+	c := Goals{DB: db, Wake: func() {}}
+	if err := db.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: id, ManagedGoals: true},
+		store.EnginePrompt{ID: id, WriteID: "ordinary"},
+		store.EnginePromptState{ID: id, WriteID: "ordinary", State: store.PromptStarted},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.apply(ctx, "", "goal_set", goal.Command{
+		Session: id, Operation: "set", Spec: goal.Spec{Objective: "parser"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := c.load(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns, err := c.goalTurns(ctx, &g, g.WorkWrites...)
+	if err != nil || turns.owns("ordinary") || len(turns.usage) != 0 {
+		t.Fatalf("direct set adopted ordinary work %+v, %v", turns, err)
 	}
 }
