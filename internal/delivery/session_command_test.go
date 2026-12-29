@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -125,6 +127,95 @@ func TestDirectorCommandRecovery(t *testing.T) {
 		if _, _, err := f.WakeCommandResult(ctx, session, q.OperationId); err == nil {
 			t.Fatalf("command visible to %q after transfer", session)
 		}
+	}
+}
+
+func TestDirectorCommandPause(t *testing.T) {
+	t.Run("finish while paused", func(t *testing.T) { checkDirectorPause(t, true) })
+	t.Run("finish after resume", func(t *testing.T) { checkDirectorPause(t, false) })
+}
+
+func checkDirectorPause(t *testing.T, finishPaused bool) {
+	t.Helper()
+	f, ctx, actor, q := directorCommandFixture(t)
+	s := f.state(t)
+	s.agreement().AuthorizeWork = true
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	registered := 0
+	f.CommandPending = func(context.Context, string, string) error {
+		registered++
+		return nil
+	}
+	if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); err != nil {
+		t.Fatal(err)
+	}
+	s = f.state(t)
+	save := func(intent v1.ExecutionIntent) {
+		t.Helper()
+		if err := s.execution(intent); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.save(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hidden := func(want connect.Code) {
+		t.Helper()
+		phase, at, err := f.restarted().WakeCommandResult(ctx, actor, q.OperationId)
+		if connect.CodeOf(err) != want || phase != "" || !at.IsZero() {
+			t.Errorf("got %q at %v, %v, want no result and %v", phase, at, err, want)
+		}
+	}
+	var kicks int
+	f.DesignChanged = func() { kicks++ }
+	save(paused)
+	hidden(connect.CodeFailedPrecondition)
+	if bound, err := f.restarted().WakeCommandScope(ctx, actor, q.OperationId); err != nil || !bound {
+		t.Fatalf("lost Director binding during pause: %v", err)
+	}
+	resume := func() {
+		t.Helper()
+		kicks = 0
+		save(active)
+		if kicks != 1 {
+			t.Fatalf("resume scheduled %d rechecks", kicks)
+		}
+	}
+	if !finishPaused {
+		resume()
+		checkCommandResult(t, f.restarted(), actor, q.OperationId, running, time.Time{})
+	}
+	a := s.attempt(q.OperationId)
+	r := &receipt{Execution: a.Execution, Ended: 1730000000012}
+	if err := f.record(ctx, s, a, r); err != nil {
+		t.Fatal(err)
+	}
+	changed := 0
+	f.CommandChanged = func() { changed++ }
+	f.resumeCommands(ctx)
+	f.Wait()
+	if finishPaused {
+		hidden(connect.CodeFailedPrecondition)
+		resume()
+	}
+	if changed != 1 || registered != 1 {
+		t.Fatalf("completion kicks %d, registrations %d", changed, registered)
+	}
+	checkCommandResult(t, f.restarted(), actor, q.OperationId, passed, time.UnixMilli(r.Ended))
+
+	save(paused)
+	kicks = 0
+	if finishPaused {
+		save(withdrawn)
+	} else {
+		s.DirectorSession = "successor"
+		save(paused)
+	}
+	hidden(connect.CodePermissionDenied)
+	if kicks != 1 {
+		t.Fatalf("retiring a paused command scheduled %d rechecks", kicks)
 	}
 }
 

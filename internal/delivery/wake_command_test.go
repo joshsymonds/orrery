@@ -27,6 +27,9 @@ func TestWakeCommandResultDirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCommandResult(t, c, actor, op, pending, time.Time{})
+	if scope, err := c.WakeCommandScope(t.Context(), actor, op); err != nil || scope {
+		t.Fatalf("ordinary scope %v, %v", scope, err)
+	}
 	r := &receipt{Execution: got.Execution, Ended: 1730000000123}
 	r.Result.ExitCode = 7
 	if err = c.writeReceipt(c.planDir(got.Execution), r); err != nil {
@@ -54,6 +57,9 @@ func TestWakeCommandResultScheduled(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCommandResult(t, c, actor, op, pending, time.Time{})
+	if scope, err := c.WakeCommandScope(t.Context(), actor, op); err != nil || scope {
+		t.Fatalf("ordinary scope %v, %v", scope, err)
+	}
 	a.Ended = 1730000000456
 	a.Status = status(passed, "reused", op, a.Ended)
 	a.Placement = &v1.ProcessPlacement{Outcome: reusedRun, OriginalEnded: a.Ended - 5000}
@@ -61,4 +67,19 @@ func TestWakeCommandResultScheduled(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCommandResult(t, c, actor, op, passed, time.UnixMilli(a.Ended))
+}
+
+func TestWakeCommandScope(t *testing.T) {
+	f, ctx, actor, q := directorCommandFixture(t)
+	if _, err := f.RunCommand(ctx, commissionedRequest(actor, q)); err != nil {
+		t.Fatal(err)
+	}
+	c := f.restarted()
+	scope, err := c.WakeCommandScope(ctx, actor, q.OperationId)
+	if err != nil || !scope {
+		t.Fatalf("Director scope %v, %v", scope, err)
+	}
+	if scope, err = c.WakeCommandScope(ctx, "other", q.OperationId); err == nil || scope {
+		t.Fatalf("foreign command scope %v, %v", scope, err)
+	}
 }

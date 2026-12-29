@@ -15,6 +15,7 @@ import (
 
 // WakeDesign reads one committed snapshot for a conversation that can yield
 // and resume. The caller authenticates actor and rechecks before delivery.
+// FailedPrecondition holds an existing wait without disclosing progress.
 // Mandatory means the existing notice path covers exactly this fingerprint,
 // even if notice delivery and acknowledgment won the race with this read.
 func (c *Controller) WakeDesign(
@@ -26,6 +27,9 @@ func (c *Controller) WakeDesign(
 	s, err := c.snapshot(ctx, design)
 	if err != nil {
 		return "", false, false, err
+	}
+	if s.DirectorSession == actor && s.directorWakePaused() {
+		return "", false, false, stale("Design paused")
 	}
 	if s.DirectorSession != actor || !s.canWakeDirector() {
 		return "", false, false, nil
@@ -40,6 +44,12 @@ func (c *Controller) WakeDesign(
 func (s *state) canWakeDirector() bool {
 	return s.DirectorSession != "" && len(s.Agreements) > 0 && s.Execution == active &&
 		s.authorized(s.invocation(s.DirectorSession))
+}
+
+// Only a mandate that can resume in this generation can hold a wake.
+func (s *state) directorWakePaused() bool {
+	return s.Execution == paused && s.DirectorSession != "" && len(s.Agreements) > 0 &&
+		s.agreement().AuthorizeWork && !s.closed() && s.responsible(s.invocation(s.DirectorSession))
 }
 
 func latestDirectorNotice(d *v1.Design) *v1.Notice {
@@ -57,6 +67,11 @@ func latestDirectorNotice(d *v1.Design) *v1.Notice {
 // created it. Reusing an older unacknowledged notice here would suppress
 // unrelated progress. Transferring a notice can change its recipient in place.
 func (s *state) prepareDesignWake() ([]byte, error) {
+	if s.directorWakePaused() {
+		// A transfer, amendment or closure during pause must also recheck
+		// the original Director's waits, even if this Design never resumes.
+		return fmt.Appendf(nil, "paused:%d:%s", s.Generation, s.DirectorSession), nil
+	}
 	if !s.canWakeDirector() {
 		// Distinguish loss of authority from an empty cache after restart.
 		return []byte("inactive"), nil
