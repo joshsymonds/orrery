@@ -212,6 +212,13 @@
               };
             };
           };
+          # The import rehearsal needs the v0.107.0 schema in a sandbox without Git history.
+          previousRelease = pkgs.fetchFromGitHub {
+            owner = "joshsymonds";
+            repo = "vada";
+            rev = "6209018a2768a6d49625c65f5a3e407df643c94c";
+            hash = "sha256-YyuW+VsVxyE34+tvY0rsj739lgzWQCtz0oUkwJvbIXI=";
+          };
           localRootsFile = local.config.xdg.configFile."vada/roots".source or "";
           localRoleDefinitionsFile = local.config.xdg.configFile."vada/role-definitions.toml".source or "";
           localRolesFile = local.config.xdg.configFile."vada/roles.toml".source or "";
@@ -263,6 +270,7 @@
                 export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$(pgtest_parallelism "$NIX_BUILD_CORES")"
                 go test -p "$NIX_BUILD_CORES" -count=1 \
                   ./cmd/vada ./cmd/vadad ./internal/webui ./internal/store/postgres
+                export VADA_TEST_PREVIOUS_POSTGRES=${previousRelease}/internal/store/postgres
                 python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
               '';
               installPhase = "touch $out";

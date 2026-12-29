@@ -86,7 +86,9 @@ stopped database and has no authority to switch services.
    cross-release switch.
 
 The [disposable rehearsal](import_v0_107_0_test.py) reads the provisioner
-and SQL from the local Git tag `v0.107.0`. The importer itself needs no Git
+and SQL from the local Git tag `v0.107.0`. The Nix check supplies the same files
+from the pinned release source via `VADA_TEST_PREVIOUS_POSTGRES`.
+The importer itself needs no Git
 history.
 
 ## Cut over to a new schema

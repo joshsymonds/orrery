@@ -27,9 +27,14 @@ class ImportTest(unittest.TestCase):
         self.env.update(LC_ALL="C", PGHOST=private.name)
         self.source = self.root / "original/pgdata"
         self.stage = self.root / "new"
+        previous = os.environ.get("VADA_TEST_PREVIOUS_POSTGRES")
         for name in ("provision.sh", "baseline.sql", "changes.sql", "roles.sql"):
-            (self.root / name).write_bytes(subprocess.check_output(
-                ["git", "show", f"v0.107.0:internal/store/postgres/{name}"], cwd=HERE))
+            if previous:
+                data = (Path(previous) / name).read_bytes()
+            else:
+                data = subprocess.check_output(
+                    ["git", "show", f"v0.107.0:internal/store/postgres/{name}"], cwd=HERE)
+            (self.root / name).write_bytes(data)
         self.run_pg("bash", self.root / "provision.sh", self.source.parent)
         self.start(self.source)
         self.system = self.sql("SELECT system_identifier FROM pg_control_system()")
