@@ -166,20 +166,20 @@ func (j *job) directorAttempt(s *state) *v1.CommandAttempt {
 func (c *Controller) directorCommandResult(
 	ctx context.Context, j *job, actor, op string,
 ) (string, time.Time, error) {
-	if !j.directorLink(actor, op) {
-		return "", time.Time{}, denied("use the submitting session")
-	}
 	s, err := c.snapshot(ctx, j.Design)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if s.DirectorSession != actor || !s.canWakeDirector() || s.Generation != j.Attempt.Agreement ||
-		j.directorAttempt(s) == nil {
+	if s.DirectorSession != actor || s.Generation != j.Attempt.Agreement || j.directorAttempt(s) == nil ||
+		!s.canWakeDirector() && !s.directorWakePaused() {
 		return "", time.Time{}, denied("use the active Director conversation")
 	}
 	a := s.visibleAttempt(s.invocation(actor), op)
 	if a == nil {
 		return "", time.Time{}, denied("select an accessible attempt")
+	}
+	if s.Execution == paused {
+		return "", time.Time{}, stale("Design paused")
 	}
 	p := sessionPlan{Attempt: a}
 	return p.wakePhase(), commandEnded(a.Ended), nil

@@ -3,6 +3,8 @@ package delivery
 import (
 	"testing"
 
+	"connectrpc.com/connect"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -110,6 +112,13 @@ func TestWakeDesignAuthority(t *testing.T) {
 	save()
 	deniedRead("origin", s.id)
 	s.Execution = paused
+	save()
+	deniedRead("origin", s.id)
+	key, allowed, mandatory, err := f.WakeDesign(ctx, "other", s.id)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || key != "" || allowed || mandatory {
+		t.Fatalf("paused Director got %q %v %v %v", key, allowed, mandatory, err)
+	}
+	s.Delivered = &v1.Fulfillment{}
 	save()
 	deniedRead("other", s.id)
 	s.Execution, s.Delivered = active, &v1.Fulfillment{}
