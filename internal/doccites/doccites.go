@@ -1,5 +1,5 @@
 // Package doccites checks that the Go symbols docs/ cites still exist. A doc cites code by symbol, `package.Func`,
-// `package.Type.Method` or `package.Type.Field`, or with a command's path, `cmd/orreryd.startSessions`, and a rename
+// `package.Type.Method` or `package.Type.Field`, or with a command's path, `cmd/vadad.startSessions`, and a rename
 // that leaves the doc behind makes the cite point at nothing. Check reads the declarations of every Go package under
 // the repository's internal and cmd directories and reports each cite whose package is one of them and whose symbol is
 // not declared there.
@@ -85,7 +85,7 @@ func (b Broken) String() string {
 }
 
 // Load reads the Go packages under root's internal and cmd directories, test files included, since a doc may cite a
-// test. Each package is keyed by its name and, for a package under cmd, by its path too, so `cmd/orreryd.x` resolves;
+// test. Each package is keyed by its name and, for a package under cmd, by its path too, so `cmd/vadad.x` resolves;
 // packages that share a name are read as one.
 func Load(root string) (map[string]*Package, error) {
 	packages := map[string]*Package{}

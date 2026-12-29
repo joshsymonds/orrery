@@ -39,7 +39,7 @@ type entryOutcome struct {
 }
 
 // SweepWorktrees removes the orphan entries of the step worktrees directory on the host named hostName, and reports the
-// entries it kept or left. It runs when a host becomes ready to take work (see wakeOnTake in cmd/orreryd), so a
+// entries it kept or left. It runs when a host becomes ready to take work (see wakeOnTake in cmd/vadad), so a
 // worktree that a start or a removal left behind is cleared. Each entry is judged under its id, which the sweep holds
 // while it judges and removes the entry, as a start holds its id (see hold). An entry is kept when an open step row has
 // its id, or a start in flight holds it. Otherwise:

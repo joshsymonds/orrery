@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 	os.Exit(runWithOrrery(m))
 }
 
-// runWithOrrery builds cmd/orrery into a fresh directory, points the tests at it, and runs them.
+// runWithOrrery builds cmd/vada into a fresh directory, points the tests at it, and runs them.
 func runWithOrrery(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "orrery-tmuxconf-")
 	if err != nil {
@@ -53,7 +53,7 @@ func runWithOrrery(m *testing.M) int {
 		return 1
 	}
 	defer os.RemoveAll(dir)
-	out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "orrery"), "../../cmd/orrery").CombinedOutput()
+	out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "orrery"), "../../cmd/vada").CombinedOutput()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "build orrery: %v\n%s", err, out)
 		return 1

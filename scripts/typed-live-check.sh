@@ -562,9 +562,9 @@ elif [ $# -eq 1 ]; then
     esac
 fi
 
-echo "build: go build ./cmd/orrery"
+echo "build: go build ./cmd/vada"
 build=$(mktemp -d "$scratch_base/orrery-live-build-XXXXXX")
-(cd "$repo" && go build -o "$build/vada" ./cmd/orrery)
+(cd "$repo" && go build -o "$build/vada" ./cmd/vada)
 
 workdir=$(mktemp -d "$scratch_base/orrery-live-XXXXXX")
 workdir=$(cd "$workdir" && pwd -P)

@@ -70,7 +70,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// runHolder holds a child as cmd/orrery does: --session NAME --state-dir DIR -- PATH ARGS.
+// runHolder holds a child as cmd/vada does: --session NAME --state-dir DIR -- PATH ARGS.
 func runHolder(args []string) error {
 	split := slices.Index(args, "--")
 	dir, err := holder.SessionDir(filepath.Join(args[3], "holders"), args[1])

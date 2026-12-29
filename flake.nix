@@ -63,8 +63,8 @@
             # Only the package builds the page. Vendoring runs without Mermaid or the web toolchain.
             overrideModAttrs = _: { preBuild = ""; };
             subPackages = [
-              "cmd/orrery"
-              "cmd/orreryd"
+              "cmd/vada"
+              "cmd/vadad"
             ];
             # SQLite remains the independent local request ledger.
             tags = ["libsqlite3"];
@@ -83,6 +83,10 @@
                 commit = if self ? rev then self.rev + "\n" else "";
               in
               ''
+                # Installed fleet supervisors compare /proc/PID/exe to the old paths.
+                # Retain the physical names until all supervisors can identify either.
+                mv "$out/bin/vada" "$out/bin/orrery"
+                mv "$out/bin/vadad" "$out/bin/orreryd"
                 ln -s orrery "$out/bin/vada"
                 ln -s orreryd "$out/bin/vadad"
                 mkdir -p "$out/share/orrery" "$out/libexec/orrery"
@@ -268,7 +272,7 @@
                 cp ${orrery}/bin/orrery "$ORRERY_TEST_HOLDER_DIR/"
                 export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$(pgtest_parallelism "$NIX_BUILD_CORES")"
                 go test -p "$NIX_BUILD_CORES" -count=1 \
-                  ./cmd/orrery ./cmd/orreryd ./internal/webui ./internal/store/postgres
+                  ./cmd/vada ./cmd/vadad ./internal/webui ./internal/store/postgres
                 python3 -B -m unittest discover -s internal/store/postgres -p '*_test.py'
               '';
               installPhase = "touch $out";

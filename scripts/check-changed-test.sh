@@ -10,10 +10,10 @@
 # for a run. Covers the base each source
 # selects (argument, the merge base with origin/main) and the first line that names it, the lint call on ./... and on
 # the selected packages, and a change to check-changed.sh selecting this test. Also covers a change to each toolchain
-# file selecting every package, and the holdertest rule: a scratch cmd/orrery imports engine, and server's test imports a
-# holdertest stub, so a change to engine selects server, with cmd/orrery, internal/integration and internal/tmuxconf. A
+# file selecting every package, and the holdertest rule: a scratch cmd/vada imports engine, and server's test imports a
+# holdertest stub, so a change to engine selects server, with cmd/vada, internal/integration and internal/tmuxconf. A
 # Go file under internal/base/testdata, which base embeds and go list never names, selects base and its importers, and
-# preflight lints base alone. A selected cmd/orreryd (a scratch one imports daemon) selects internal/integration.
+# preflight lints base alone. A selected cmd/vadad (a scratch one imports daemon) selects internal/integration.
 # A list of changed files longer than a pipe holds still runs every check it selects.
 #
 # Usage: scripts/check-changed-test.sh   (exits 0 when every case passes)
@@ -131,12 +131,12 @@ toolchain=(flake.nix flake.lock devenv.nix devenv-base.nix devenv.yaml devenv.lo
 for f in "${toolchain[@]}"; do
     printf 'placeholder\n' >"$f"
 done
-# The holdertest rule: cmd/orrery imports engine; server's test imports the holdertest stub, which stands in for
-# internal/holdertest, and server does not import cmd/orrery, so only the rule can select it.
-mkdir -p internal/engine internal/holdertest internal/server cmd/orrery
-printf 'package engine\n\n// Run is what cmd/orrery starts.\nfunc Run() {}\n' >internal/engine/engine.go
-printf 'package main\n\nimport "example.com/scratch/internal/engine"\n\nfunc main() { engine.Run() }\n' >cmd/orrery/main.go
-printf 'package holdertest\n\n// Main stands in for holdertest.Main, which go installs cmd/orrery.\nfunc Main() {}\n' \
+# The holdertest rule: cmd/vada imports engine; server's test imports the holdertest stub, which stands in for
+# internal/holdertest, and server does not import cmd/vada, so only the rule can select it.
+mkdir -p internal/engine internal/holdertest internal/server cmd/vada
+printf 'package engine\n\n// Run is what cmd/vada starts.\nfunc Run() {}\n' >internal/engine/engine.go
+printf 'package main\n\nimport "example.com/scratch/internal/engine"\n\nfunc main() { engine.Run() }\n' >cmd/vada/main.go
+printf 'package holdertest\n\n// Main stands in for holdertest.Main, which go installs cmd/vada.\nfunc Main() {}\n' \
     >internal/holdertest/holdertest.go
 printf 'package server\n\n// Serve is a stand-in for a package whose tests use holdertest.\nfunc Serve() {}\n' >internal/server/server.go
 cat >internal/server/server_test.go <<'EOF'
@@ -150,11 +150,11 @@ import (
 
 func TestServer(t *testing.T) { holdertest.Main() }
 EOF
-# The binary rule: cmd/orreryd imports daemon, and nothing imports either binary, so only the rule can select
+# The binary rule: cmd/vadad imports daemon, and nothing imports either binary, so only the rule can select
 # internal/integration.
-mkdir -p internal/daemon cmd/orreryd
-printf 'package daemon\n\n// Serve is what cmd/orreryd starts.\nfunc Serve() {}\n' >internal/daemon/daemon.go
-printf 'package main\n\nimport "example.com/scratch/internal/daemon"\n\nfunc main() { daemon.Serve() }\n' >cmd/orreryd/main.go
+mkdir -p internal/daemon cmd/vadad
+printf 'package daemon\n\n// Serve is what cmd/vadad starts.\nfunc Serve() {}\n' >internal/daemon/daemon.go
+printf 'package main\n\nimport "example.com/scratch/internal/daemon"\n\nfunc main() { daemon.Serve() }\n' >cmd/vadad/main.go
 cp "$checked" scripts/check-changed.sh
 cp "$lint" scripts/lint.sh
 cat >scripts/check-changed-test.sh <<'EOF'
@@ -422,20 +422,20 @@ done
 printf 'changed\n' >>"$repo/internal/engine/engine.go"
 run_check "$base_head"
 git checkout -q -- internal/engine/engine.go
-holder_line="check-changed: Go packages: ./cmd/orrery ./internal/engine ./internal/integration ./internal/server ./internal/tmuxconf"
+holder_line="check-changed: Go packages: ./cmd/vada ./internal/engine ./internal/integration ./internal/server ./internal/tmuxconf"
 if [ "$rc" -eq 0 ] && contains_line "$out" "$holder_line"; then
-    pass "a package whose test imports holdertest (./internal/server), ./internal/integration and ./internal/tmuxconf are selected with ./cmd/orrery when a package cmd/orrery imports (./internal/engine) changed"
+    pass "a package whose test imports holdertest (./internal/server), ./internal/integration and ./internal/tmuxconf are selected with ./cmd/vada when a package cmd/vada imports (./internal/engine) changed"
 else
-    fail "a holdertest-importing package, ./internal/integration or ./internal/tmuxconf is not selected with ./cmd/orrery" "$out"
+    fail "a holdertest-importing package, ./internal/integration or ./internal/tmuxconf is not selected with ./cmd/vada" "$out"
 fi
 
 printf 'changed\n' >>"$repo/internal/other/other.go"
 trace_tests=yes run_check "$base_head"
 git checkout -q -- internal/other/other.go
 if [ "$rc" -eq 0 ] && contains_line "$out" "check-changed: Go packages: ./internal/other"; then
-    pass "a change cmd/orrery does not reach (./internal/other) selects none of ./cmd/orrery, ./internal/server, ./internal/integration or ./internal/tmuxconf"
+    pass "a change cmd/vada does not reach (./internal/other) selects none of ./cmd/vada, ./internal/server, ./internal/integration or ./internal/tmuxconf"
 else
-    fail "a change cmd/orrery does not reach selects one of the holdertest or binary packages" "$out"
+    fail "a change cmd/vada does not reach selects one of the holdertest or binary packages" "$out"
 fi
 
 # A program that this project's rollouts run is tested by journeys that no import leads to. They take minutes, so
@@ -488,15 +488,15 @@ else
     fail "preflight does not lint ./internal/base alone for a change to a Go file under its testdata" "$out_tool_pre"
 fi
 
-# internal/integration builds and runs cmd/orreryd, so a change to a package the binary is built from selects it.
+# internal/integration builds and runs cmd/vadad, so a change to a package the binary is built from selects it.
 printf 'changed\n' >>"$repo/internal/daemon/daemon.go"
 run_check "$base_head"
 git checkout -q -- internal/daemon/daemon.go
-daemon_line="check-changed: Go packages: ./cmd/orreryd ./internal/daemon ./internal/integration"
+daemon_line="check-changed: Go packages: ./cmd/vadad ./internal/daemon ./internal/integration"
 if [ "$rc" -eq 0 ] && contains_line "$out" "$daemon_line"; then
-    pass "./internal/integration, not ./internal/tmuxconf, is selected with ./cmd/orreryd when a package cmd/orreryd imports (./internal/daemon) changed"
+    pass "./internal/integration, not ./internal/tmuxconf, is selected with ./cmd/vadad when a package cmd/vadad imports (./internal/daemon) changed"
 else
-    fail "a change cmd/orreryd is built from does not select exactly ./internal/integration with it" "$out"
+    fail "a change cmd/vadad is built from does not select exactly ./internal/integration with it" "$out"
 fi
 
 # A changed list far longer than a pipe holds, whose docs/ and Go files come first, still runs every check they select.

@@ -36,11 +36,11 @@ func CapTurnText() {}
 const Limit = 1
 `,
 		"internal/store/store_test.go": "package store\n\nfunc TestStore() {}\n",
-		"cmd/orreryd/main.go":          "package main\n\nfunc startSessions() {}\n",
+		"cmd/vadad/main.go":          "package main\n\nfunc startSessions() {}\n",
 		"docs/spec.md": "Cites `store.Store.SaveRow`, `store.SaveRow`, `store.Store.Close`, `store.Store.Path`, " +
-			"`store.Host.Git`, `store.CapTurnText`, `store.Limit`, `store.TestStore` and `cmd/orreryd.startSessions`.\n" +
+			"`store.Host.Git`, `store.CapTurnText`, `store.Limit`, `store.TestStore` and `cmd/vadad.startSessions`.\n" +
 			"Names files `store.go` and `hosts.toml`, an unknown package `other.Thing`, and a span `store.X == y`.\n" +
-			"Broken: `store.capTurnText`, `store.Store.Gone` and `cmd/orreryd.startNodeChecks`.\n" +
+			"Broken: `store.capTurnText`, `store.Store.Gone` and `cmd/vadad.startNodeChecks`.\n" +
 			"## 13. Freeze\n\n" +
 			"History names `store.ParkNodeMetAtBase`, which is gone.\n",
 	})
@@ -55,7 +55,7 @@ const Limit = 1
 	want := []Broken{
 		{File: "docs/spec.md", Line: 3, Cite: "store.capTurnText"},
 		{File: "docs/spec.md", Line: 3, Cite: "store.Store.Gone"},
-		{File: "docs/spec.md", Line: 3, Cite: "cmd/orreryd.startNodeChecks"},
+		{File: "docs/spec.md", Line: 3, Cite: "cmd/vadad.startNodeChecks"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Check = %+v, want %+v", got, want)

@@ -280,7 +280,7 @@ func relayController(t *testing.T) string {
 	}
 	path := filepath.Join(t.TempDir(), "overlay.json")
 	writeFile(t, path, string(overlay), 0o600)
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-overlay", path, "-o", bin, "../../cmd/orreryd")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-overlay", path, "-o", bin, "../../cmd/vadad")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("test controller: %v: %s", err, b)
 	}

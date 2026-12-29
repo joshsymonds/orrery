@@ -19,7 +19,7 @@ import (
 	"github.com/joshsymonds/vada/internal/exectest"
 )
 
-// Main installs cmd/orrery into a fresh temporary directory, puts that directory first on PATH, runs the tests,
+// Main installs cmd/vada into a fresh temporary directory, puts that directory first on PATH, runs the tests,
 // removes the directory, and returns the exit code. A run that leaves a holder from that build running fails: Main
 // names each such holder and kills it (reportLeaks). A build failure prints the go output to stderr and returns 1
 // without running the tests.
@@ -111,7 +111,7 @@ func installHolder(dir, shared string) error {
 }
 
 func buildHolder(dir string) error {
-	build := exec.CommandContext(context.Background(), "go", "install", "github.com/joshsymonds/vada/cmd/orrery")
+	build := exec.CommandContext(context.Background(), "go", "install", "github.com/joshsymonds/vada/cmd/vada")
 	build.Env = append(os.Environ(), "GOBIN="+dir)
 	out, err := build.CombinedOutput()
 	if err != nil {

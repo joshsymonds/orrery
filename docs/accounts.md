@@ -314,7 +314,7 @@ A refusal names the context, the seat, the selector or the account at fault, and
 
 ## Importing a routes file
 
-`vada routes import FILE` stores a routes file as the route registry. The file is the registry JSON document that patchbay reads: `default_context`, and `seats` and `contexts` as objects keyed by id. Its seat and context members are the ones this document defines, and a context's `subagents` takes `default_seat`, `agent_types` and `models`. A routes file carries no token and names no account: a context's `account` is no longer a member, so a file that names one is refused. `import` takes no flags: a help flag after it prints the usage and exits 0, and any other flag in place of `FILE` exits 2 and reads no file (`cmd/orrery.routesCommand`).
+`vada routes import FILE` stores a routes file as the route registry. The file is the registry JSON document that patchbay reads: `default_context`, and `seats` and `contexts` as objects keyed by id. Its seat and context members are the ones this document defines, and a context's `subagents` takes `default_seat`, `agent_types` and `models`. A routes file carries no token and names no account: a context's `account` is no longer a member, so a file that names one is refused. `import` takes no flags: a help flag after it prints the usage and exits 0, and any other flag in place of `FILE` exits 2 and reads no file (`cmd/vada.routesCommand`).
 
 The command parses the file, then calls `Accounts.ReplaceRoutes` on vadad's session socket. vadad holds the parsed registry to the rules above, and replaces every stored route in one write. A file the parser or those rules refuse stores nothing, and the stored routes stay as they were. The parser refuses the whole file when:
 

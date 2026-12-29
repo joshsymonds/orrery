@@ -13,7 +13,7 @@
 # by line.
 #
 # Each Go symbol a doc cites, `package.Func`, `package.Type.Method` or
-# `cmd/orreryd.func`, must still be declared: a rename that leaves the doc
+# `cmd/vadad.func`, must still be declared: a rename that leaves the doc
 # behind fails here (internal/doccites). A doc's history section, from its
 # Freeze heading on, names removed symbols on purpose and is not checked.
 

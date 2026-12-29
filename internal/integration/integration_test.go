@@ -146,7 +146,7 @@ func runWithBinaries(m *testing.M) int {
 	go func() { prepared <- storetest.Prepare() }()
 	// One go build builds both commands at once, where two builds ran one after the other. With -o naming a directory,
 	// each binary lands there under its command's name.
-	out, buildErr := exec.Command("go", "build", "-o", dir+string(os.PathSeparator), "../../cmd/orrery", "../../cmd/orreryd").
+	out, buildErr := exec.Command("go", "build", "-o", dir+string(os.PathSeparator), "../../cmd/vada", "../../cmd/vadad").
 		CombinedOutput()
 	if prepareErr := <-prepared; prepareErr != nil {
 		fmt.Fprintf(os.Stderr, "make the migrated store image: %v\n", prepareErr)

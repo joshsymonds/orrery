@@ -89,21 +89,21 @@ func TestOldNoticeCallsGoneInbox(t *testing.T) {
 	}
 	t.Logf("routed pane notice became alert %s; Take of %s sent it", open[0].ID, inboxDeviceA)
 
-	list := exec.CommandContext(ctx, "go", "list", "-deps", "./cmd/orreryd")
+	list := exec.CommandContext(ctx, "go", "list", "-deps", "./cmd/vadad")
 	list.Dir = "../.."
 	out, err := list.Output()
 	if err != nil {
-		t.Fatalf("go list -deps ./cmd/orreryd: %v", err)
+		t.Fatalf("go list -deps ./cmd/vadad: %v", err)
 	}
 	deps := strings.Fields(string(out))
 	if !slices.Contains(deps, "github.com/joshsymonds/vada/internal/alertinbox") {
-		t.Fatalf("go list -deps ./cmd/orreryd names %d packages and not the alert inbox, so it is not orreryd's list",
+		t.Fatalf("go list -deps ./cmd/vadad names %d packages and not the alert inbox, so it is not orreryd's list",
 			len(deps))
 	}
 	if slices.Contains(deps, inappPackage) {
-		t.Errorf("go list -deps ./cmd/orreryd names %s, want no in-app hub in the build", inappPackage)
+		t.Errorf("go list -deps ./cmd/vadad names %s, want no in-app hub in the build", inappPackage)
 	}
-	t.Logf("go list -deps ./cmd/orreryd names %d packages, and %s is not one of them", len(deps), inappPackage)
+	t.Logf("go list -deps ./cmd/vadad names %d packages, and %s is not one of them", len(deps), inappPackage)
 }
 
 // openAlertsOf returns the open alerts of st.

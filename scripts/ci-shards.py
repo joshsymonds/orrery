@@ -39,8 +39,8 @@ def packages():
 
     # CPU budgets underweight packages that wait on child processes.
     seconds = {
-        "cmd/orreryd": 60, "internal/node": 36, "internal/fleethost": 60,
-        "internal/store": 60, "internal/delivery/capture": 24, "cmd/orrery": 27,
+        "cmd/vadad": 60, "internal/node": 36, "internal/fleethost": 60,
+        "internal/store": 60, "internal/delivery/capture": 24, "cmd/vada": 27,
         "internal/portable": 17, "internal/holder": 15, "internal/conversation": 13,
         "internal/open": 13, "internal/tui": 35, "internal/delivery/publication": 11,
         "internal/delivery/rollout": 20, "internal/holderhost": 13, "internal/store/postgres": 11,

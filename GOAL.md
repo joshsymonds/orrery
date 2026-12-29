@@ -158,7 +158,7 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   usage holds. 2321994a1 wired committed authority checks and targeted Design wakes.
   dc0456865 had exposed two reads for one modified Design. At 2321994a1 gnomon
   race-enabled delivery, enginehost and all delivery integration tests passed (38.541s
-  integration). cmd/orreryd had no tests matching the focused regex.
+  integration). cmd/vadad had no tests matching the focused regex.
 - 7a64ea8ff J6Specialist and J3ArtifactReference both red at the model tool boundary.
   f3b4aa4ec supported both and c8fe98b6f fixed a role-list refactor compile error.
   b8204bf59 stronger checks found notices with neither question, answer nor summary.
@@ -383,7 +383,7 @@ results and subscription usage. They are not estimates of tokens or cost.
   exact commit independently and repeat mandatory checks against dc7b904ef.
 - 7dc70a31f preflight passed. Nix and check-changed caught missing
   retryCheck coverage in the CLI operation inventory. 053c2aa74 added
-  its CLI and MCP round trip. cmd/orrery delivery tests and Nix passed.
+  its CLI and MCP round trip. cmd/vada delivery tests and Nix passed.
   check-changed also caught TestDeliveryContinuityOldWait. Transfer open
   questions on revisions within one agreement. A fresh commission after
   amendment leaves prior waits historical unless explicitly retained.

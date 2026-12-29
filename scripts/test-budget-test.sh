@@ -39,13 +39,13 @@ cat >"$root/base.json" <<'EOF'
   "internal/small": 10,
   "internal/tiny": 1,
   "internal/zero": 0,
-  "cmd/orreryd": 20.5
+  "cmd/vadad": 20.5
 }
 EOF
 
-run within $'internal/store 170.2\ninternal/server 110\ncmd/orreryd 25.4\n'
+run within $'internal/store 170.2\ninternal/server 110\ncmd/vadad 25.4\n'
 check "a run within every budget exits 0" "$rc" 0
-check "a run within every budget reports only the count" "$out" "test-budget: cost cmd/orreryd 25.4
+check "a run within every budget reports only the count" "$out" "test-budget: cost cmd/vadad 25.4
 test-budget: cost internal/server 110.0
 test-budget: cost internal/store 170.2
 test-budget: 3 packages checked, none over twice its baseline"
@@ -155,12 +155,12 @@ test-budget: 1 of 1 packages over twice their baseline"
 lines lines-malformed $'internal/store\n'
 check "--lines keeps exit 1 for a malformed record and writes no line" "$rc:$written" "1:"
 
-printf 'internal/store 150.04\ninternal/server 90\ncmd/orreryd 3\n' >"$root/run1"
+printf 'internal/store 150.04\ninternal/server 90\ncmd/vadad 3\n' >"$root/run1"
 printf 'internal/store 140.26\ninternal/server 95\ninternal/server 1\ninternal/new 7.77\n' >"$root/run2"
 out=$("$budget" update "$root/updated.json" "$root/run1" "$root/run2")
 check "update says what it wrote" "$out" "test-budget: wrote 4 packages to $root/updated.json"
 check "update keeps each package's lowest run, to one decimal, sorted" "$(cat "$root/updated.json")" '{
-  "cmd/orreryd": 3.0,
+  "cmd/vadad": 3.0,
   "internal/new": 7.8,
   "internal/server": 90.0,
   "internal/store": 140.3

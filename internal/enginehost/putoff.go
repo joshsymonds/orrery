@@ -53,7 +53,7 @@ type PaneQuestion struct {
 // host's tmux lists no pane with that id. DeclinePane sends the pane its guarded Escape for the question whose
 // protocol.QuestionHash is questionHash. Its errors wrap ErrQuestionNotOpen when the guard refuses, and ErrPaneInMode
 // when the pane is in a tmux mode. PaneSeen reports the pane seen at seen to the notice router, which ends the pane's
-// pending notice as the notifier's Seen ends a session's. cmd/orreryd's implementation reads the controller's own
+// pending notice as the notifier's Seen ends a session's. cmd/vadad's implementation reads the controller's own
 // panes from its tmux and every other host's through that host's agent.
 type PaneQuestions interface {
 	PaneQuestion(ctx context.Context, host, pane string) (PaneQuestion, error)

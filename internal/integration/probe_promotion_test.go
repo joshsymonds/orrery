@@ -282,7 +282,7 @@ func (f *probeFleet) incompatible(t *testing.T) {
 		t.Fatal(err)
 	}
 	build := exec.CommandContext(t.Context(), "go", "build", "-overlay", filepath.Join(dir, "overlay.json"),
-		"-o", program, "../../cmd/orrery")
+		"-o", program, "../../cmd/vada")
 	if out, buildErr := build.CombinedOutput(); buildErr != nil {
 		t.Fatalf("build the next node: %v: %s", buildErr, out)
 	}

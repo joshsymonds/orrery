@@ -8,7 +8,7 @@ instrumentation=(-race -covermode=atomic -coverpkg=./...)
 # large test packages. Prime their race builds once for the other runners.
 if [[ $mode == prime ]]; then
     exec go test "${instrumentation[@]}" -c -o /dev/null \
-        ./cmd/orreryd ./internal/{enginehost,delivery,server,fleethost}
+        ./cmd/vadad ./internal/{enginehost,delivery,server,fleethost}
 fi
 
 report() {

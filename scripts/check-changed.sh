@@ -13,10 +13,10 @@
 #     own code or its tests'. A changed file's package is the nearest directory, its own or one above it, that holds a
 #     .go file, so a file a package embeds or its tests read, such as a testdata fixture, selects the
 #     package it sits under. go ignores testdata, so a .go file under one selects the package above the testdata, which
-#     is also the package --preflight lints for it. A selected cmd/orrery or cmd/orreryd also selects the tests that
-#     build and run those binaries, internal/integration and, for cmd/orrery, internal/tmuxconf. A selected
-#     cmd/orrery also selects every package whose test variant depends on internal/holdertest, since holdertest.Main
-#     builds cmd/orrery for its tests; that dependency is read from the same go list output, so a new test that uses
+#     is also the package --preflight lints for it. A selected cmd/vada or cmd/vadad also selects the tests that
+#     build and run those binaries, internal/integration and, for cmd/vada, internal/tmuxconf. A selected
+#     cmd/vada also selects every package whose test variant depends on internal/holdertest, since holdertest.Main
+#     builds cmd/vada for its tests; that dependency is read from the same go list output, so a new test that uses
 #     holdertest is picked up without an edit. Lint and `go test -race` run on those. A change to go.mod, go.sum,
 #     store schema, sqlc.yaml, protocol tooling, or the toolchain (flake.nix, flake.lock, devenv.nix, devenv-base.nix,
 #     devenv.yaml, devenv.lock, .golangci.yml, justfile or scripts/in-devenv), selects every package.
@@ -99,7 +99,7 @@ scans='
 ./internal/engine ^TestEngineHoldsNoPrivateDetail$ ^internal/engine/
 ./internal/help ^TestReadmeDailyUseMatchesCard$ ^README\.md$
 ./internal/store ^TestReaderPoolRestoreOrderIsStated$ ^docs/architecture\.md$
-./cmd/orreryd ^TestMetrics ^observability/
+./cmd/vadad ^TestMetrics ^observability/
 ./internal/holder . ^internal/enginehost/testdata/
 ./internal/engine/session . ^internal/engine/capture/testdata/
 '
@@ -201,11 +201,11 @@ else
             }')
         pkgs=$(printf '%s\n' "$pkgs" | sed "s#^$module#.#" | sort -u | tr '\n' ' ')
     fi
-    # The tests that run cmd/orrery through internal/holdertest.Main, which go installs it, read the binary's sources,
-    # which no import names, so a selected cmd/orrery selects every package whose test variant depends on holdertest.
+    # The tests that run cmd/vada through internal/holdertest.Main, which go installs it, read the binary's sources,
+    # which no import names, so a selected cmd/vada selects every package whose test variant depends on holdertest.
     # A test variant is "<path> [<path>.test]", "<path>_test [<path>.test]" or "<path>.test" in the listing. holdertest
     # itself is the package under test, not a user of the binary, so it is left out.
-    case " $pkgs " in *" ./cmd/orrery "*)
+    case " $pkgs " in *" ./cmd/vada "*)
         holders=$(printf '%s\n' "$listing" | awk -F'|' -v holder="$module/internal/holdertest" '
             $1 ~ / \[|\.test$/ {
                 name = $1; sub(/ \[.*$/, "", name); sub(/\.test$/, "", name); sub(/_test$/, "", name)
@@ -215,12 +215,12 @@ else
         pkgs="$pkgs $(printf '%s\n' "$holders" | sed "s#^$module#.#" | tr '\n' ' ')"
         ;;
     esac
-    # The tests that build cmd/orrery and cmd/orreryd and run them read every package the binaries are built from, which
+    # The tests that build cmd/vada and cmd/vadad and run them read every package the binaries are built from, which
     # no import names, so a selected binary selects them.
     case " $pkgs " in
-        *" ./cmd/orrery "* | *" ./cmd/orreryd "*) pkgs="$pkgs ./internal/integration " ;;
+        *" ./cmd/vada "* | *" ./cmd/vadad "*) pkgs="$pkgs ./internal/integration " ;;
     esac
-    case " $pkgs " in *" ./cmd/orrery "*) pkgs="$pkgs ./internal/tmuxconf " ;; esac
+    case " $pkgs " in *" ./cmd/vada "*) pkgs="$pkgs ./internal/tmuxconf " ;; esac
     # shellcheck disable=SC2086 # word splitting is the package list
     pkgs=$(printf '%s\n' $pkgs $tests_only | sort -u | tr '\n' ' ')
     pkgs=${pkgs% }

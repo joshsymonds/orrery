@@ -95,7 +95,7 @@ the node writes the state; plain `vada hook` no longer reports pane events.
   trap 'tmux -S "$socket" kill-server 2>/dev/null || true; rm -f -- "$socket"; rmdir "$d"' EXIT
   tmux -S "$socket" -f /dev/null new-session -d -s demo
   tmux -S "$socket" set-option -p -t demo: @orrery_state working
-  go run ./cmd/orrery -S "$socket" list --json
+  go run ./cmd/vada -S "$socket" list --json
 )
 ```
 

@@ -398,7 +398,7 @@ tui-shots:
     unset TMUX TMUX_PANE
 
     mkdir "$tmp/bin"
-    go build -o "$tmp/bin/orrery" ./cmd/orrery
+    go build -o "$tmp/bin/orrery" ./cmd/vada
     export PATH="$tmp/bin:$PATH"
 
     bash docs/tui/fixture.sh start
